@@ -9,6 +9,8 @@
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "camera/MCCamera.h"
+#include "engine/MCElementBuffer.h"
+#include "engine/MCVfxElement.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fixtures/MCRetailData.h"
 #include "lib/MCFile.h"
@@ -3525,5 +3527,302 @@ TEST_CASE_ISOLATED("game: a mech part whose art lists frames it doesn't hold is 
         }
 
         CHECK(borrowed > 0);
+    }
+}
+
+namespace
+{
+    /// <summary>A mech whose mirrored parts run half a stride off the part they follow in a walk (FollowStride).</summary>
+    struct HalfStrideMech
+    {
+        const char* Name;
+        uint32_t Appearance;
+        /// <summary>Whether it raises its guns in a walk or a run (the gun pose's art).</summary>
+        bool GunPose;
+    };
+
+    /// <summary>All of the game's.</summary>
+    constexpr std::array<HalfStrideMech, 9> HalfStrideMechs = {{{"Thor", 0x01000001, true},
+                                                                {"Awesome", 0x01000003, false},
+                                                                {"Hunchback", 0x01000009, true},
+                                                                {"Centurion", 0x0100000F, true},
+                                                                {"Hollander II", 0x010001AA, true},
+                                                                {"Nova Cat", 0x01000394, false},
+                                                                {"Shadow Cat", 0x01000397, false},
+                                                                {"Fire Falcon", 0x0100039A, false},
+                                                                {"Bushwacker", 0x010003A0, false}}};
+
+    /// <summary>A place in mission 1 on open ground, and the facings a mech is sent off there at: its way has its art
+    /// mirrored from the first, and not from the second.</summary>
+    constexpr float OpenGroundX = -2600.0f;
+    constexpr float OpenGroundY = 2600.0f;
+    constexpr float MirroredFacing = 132.0f;
+    constexpr float OwnFacing = -100.0f;
+
+    /// <summary>Draws <paramref name="mech"/> as the mech of <paramref name="appearance"/>.</summary>
+    std::shared_ptr<MCMechActor> DrawnAs(const std::shared_ptr<MCBattleMech>& mech, uint32_t appearance)
+    {
+        const std::shared_ptr<MCAppearanceType> tree = AppearanceTypeList().GetAppearance(appearance);
+        REQUIRE(tree != nullptr);
+        const auto actor = std::make_shared<MCMechActor>();
+        REQUIRE_EQ(actor->Init(tree, mech), 0);
+        mech->Appearance = actor;
+        return actor;
+    }
+
+    /// <summary>Sends <paramref name="mech"/> off from the open ground facing <paramref name="facing"/>, running or
+    /// walking, the camera on it (Render's stride rule steps only what's drawn).</summary>
+    void SendOff(const std::shared_ptr<MCBattleMech>& mech, float facing, bool run)
+    {
+        constexpr float Way = 1000.0f;
+        MCVector3D place(OpenGroundX, OpenGroundY, 0.0f);
+        place.Z = MCTerrain::GetTerrainElevation(place);
+        mech->GetPilot()->ClearMoveOrders();
+        mech->SetPosition(place);
+        MCTestGame::FaceMech(*mech, facing);
+        Eye()->ChangeTarget(mech, true);
+        const MCFrameOfRef frame = mech->GetFrame();
+        MCVector3D goal = mech->GetPosition();
+        goal.X += frame.J.X * Way;
+        goal.Y += frame.J.Y * Way;
+        mech->GetPilot()->OrderMoveToPoint(0, 1, MCOrderOrigin::Player, goal, -1, run ? 1 : 0);
+    }
+
+    /// <summary>The pixels <paramref name="actor"/>'s parts are drawn on by the elements made from the
+    /// <paramref name="from"/>th on, each from the mech's place.</summary>
+    MCMechParts<std::vector<std::pair<int32_t, int32_t>>> PartPixels(const MCMechActor& actor, size_t from)
+    {
+        constexpr int32_t Side = 300;
+        constexpr int32_t Middle = Side / 2;
+        constexpr uint8_t Clear = 255;
+        MCMechParts<std::vector<std::pair<int32_t, int32_t>>> pixels;
+
+        for (size_t i = from; i < ElementList().MadeCount(); ++i)
+        {
+            const auto* element = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
+
+            if (element == nullptr || element->SunShadow || element->ShapeTable.empty())
+            {
+                continue;
+            }
+
+            for (int32_t part = 0; part < MechPartCount; ++part)
+            {
+                const std::shared_ptr<MCShape> shape = actor.PartShape[part].lock();
+
+                if (shape == nullptr || shape->FrameList().data() != element->ShapeTable.data())
+                {
+                    continue;
+                }
+
+                const std::shared_ptr<MCWindow> window = MCWindow::Make(Side, Side);
+                std::ranges::fill(window->Bytes(), Clear);
+                VfxShapeDraw(MCPane::Over(window), element->ShapeTable, element->FrameNum, Middle, Middle);
+                const int32_t right = element->X - static_cast<int32_t>(std::floor(actor.ScreenPos.X));
+                const int32_t down = element->Y - static_cast<int32_t>(std::floor(actor.ScreenPos.Y));
+
+                for (int32_t y = 0; y < Side; ++y)
+                {
+                    for (int32_t x = 0; x < Side; ++x)
+                    {
+                        if (window->Bytes()[static_cast<size_t>(y * Side + x)] != Clear)
+                        {
+                            const int32_t across = element->Reverse != 0 ? Middle - x : x - Middle;
+                            pixels[part].emplace_back(across + right, y - Middle + down);
+                        }
+                    }
+                }
+            }
+        }
+
+        return pixels;
+    }
+
+    /// <summary>The gap between <paramref name="part"/> and the nearest of the others, in pixels.</summary>
+    int32_t GapOf(const MCMechParts<std::vector<std::pair<int32_t, int32_t>>>& pixels, MCMechPart part)
+    {
+        constexpr int32_t Most = 20;
+        std::set<std::pair<int32_t, int32_t>> others;
+
+        for (int32_t other = 0; other < MechPartCount; ++other)
+        {
+            // An arm hangs on the body, not on the other arm.
+            if (other != static_cast<int32_t>(part) && other != static_cast<int32_t>(MCMechPart::RightArm) &&
+                other != static_cast<int32_t>(MCMechPart::LeftArm))
+            {
+                others.insert(pixels[other].begin(), pixels[other].end());
+            }
+        }
+
+        for (int32_t reach = 1; reach < Most; ++reach)
+        {
+            for (const auto& [x, y] : pixels[part])
+            {
+                for (int32_t by = -reach; by <= reach; ++by)
+                {
+                    if (others.contains({x + by, y - reach}) || others.contains({x + by, y + reach}) ||
+                        others.contains({x - reach, y + by}) || others.contains({x + reach, y + by}) ||
+                        others.contains({x, y}))
+                    {
+                        return reach - 1;
+                    }
+                }
+            }
+        }
+
+        return Most;
+    }
+}
+
+/// <summary>
+/// OB-299 (fixed): each mech whose mirrored parts run half a stride off in a walk limps with all its parts on one frame
+/// the way its art is mirrored too, and no arm or leg comes away from the body.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its parts in step and together")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The Hunchback's arm stands that far off its body in the art itself.
+    constexpr int32_t MostGap = 2;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+    mech->GetPilot()->ClearMoveOrders();
+    Eye()->ChangeTarget(mech, true);
+
+    for (const HalfStrideMech& kind : HalfStrideMechs)
+    {
+        const std::shared_ptr<MCMechActor> actor = DrawnAs(mech, kind.Appearance);
+
+        // Across the screen to its left, where the art is mirrored.
+        for (const float facing : {-150.0f, -100.0f, -60.0f, -30.0f})
+        {
+            MCTest::Scope scope(std::format("{} facing {}", kind.Name, facing));
+            MCTestGame::FaceMech(*mech, facing);
+            mech->TorsoRotation = 0.0f;
+            MCTestGame::RunFrame(FrameSeconds);
+            actor->CurrentGesture = MCLimpGesture;
+            const auto frames = static_cast<int32_t>(actor->MechTree->Gestures[MCLimpGesture].NumFrames);
+            REQUIRE(frames > 0);
+
+            for (int32_t frame = 0; frame < frames; ++frame)
+            {
+                for (int32_t part = 0; part < MechPartCount; ++part)
+                {
+                    actor->CurrentFrame[part] = frame;
+                }
+
+                const size_t drawnFrom = ElementList().MadeCount();
+                actor->Render(0);
+                CHECK(actor->Reverse[MCMechPart::Legs] != 0);
+
+                for (int32_t part = 0; part < MechPartCount; ++part)
+                {
+                    CHECK_EQ(actor->CurrentFrame[part], frame);
+                }
+
+                const auto pixels = PartPixels(*actor, drawnFrom);
+
+                for (const MCMechPart part : {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::LeftArm})
+                {
+                    REQUIRE(!pixels[part].empty());
+                    CHECK(GapOf(pixels, part) <= MostGap);
+                }
+            }
+
+            actor->CurrentGesture = MCStopGesture::Stand;
+        }
+    }
+}
+
+/// <summary>
+/// OB-300 (fixed): a mech walking or running with its legs mirrored lowers its guns with no jump in its legs' stride, and
+/// its upper body takes the stride up in step with them: the mirrored parts half a stride off the others.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mech on the move lowers its guns with its stride unbroken")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float FrameSeconds = 1.0f / 60.0f;
+    constexpr int32_t MostFrames = 400;
+    constexpr int32_t FramesAfter = 30;
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+
+    for (const HalfStrideMech& kind : HalfStrideMechs)
+    {
+        if (!kind.GunPose)
+        {
+            continue;
+        }
+
+        for (const float facing : {MirroredFacing, OwnFacing})
+        {
+            MCTest::Scope scope(std::format("{} facing {}", kind.Name, facing));
+            // The Thor's gun pose is its run's.
+            const bool run = kind.Appearance == HalfStrideMechs.front().Appearance;
+            const int32_t stride = run ? MCStopGesture::Run : MCStopGesture::Walk;
+            const std::shared_ptr<MCMechActor> actor = DrawnAs(mech, kind.Appearance);
+            SendOff(mech, facing, run);
+            const auto mirroredLegs = [&] { return actor->Reverse[MCMechPart::Legs] != 0; };
+
+            for (int32_t i = 0;
+                 i < MostFrames && !(actor->CurrentGesture == stride && mirroredLegs() == (facing == MirroredFacing));
+                 ++i)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+            }
+
+            REQUIRE_EQ(actor->CurrentGesture, stride);
+            REQUIRE(mirroredLegs() == (facing == MirroredFacing));
+            // The guns all but down.
+            actor->CombatModeRaising = false;
+            actor->InCombatMode = false;
+            actor->CombatModeLowering = true;
+
+            for (const MCMechPart part : {MCMechPart::Torso, MCMechPart::RightArm, MCMechPart::LeftArm})
+            {
+                actor->CurrentFrame[part] = 1;
+            }
+
+            const auto frames = static_cast<int32_t>(actor->MechTree->Gestures[stride].NumFrames);
+            // A mirrored part is half a stride on from the others.
+            const int32_t othersApart = mirroredLegs() ? frames - frames / 2 : frames / 2;
+            int32_t legs = actor->CurrentFrame[MCMechPart::Legs];
+            int32_t after = 0;
+
+            for (int32_t i = 0; i < FramesAfter && actor->CurrentGesture == stride; ++i)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+                const int32_t now = actor->CurrentFrame[MCMechPart::Legs];
+                const int32_t stepped = (now - legs + frames) % frames;
+                CHECK(stepped <= 1);
+                legs = now;
+
+                if (actor->CombatModeLowering || actor->CurrentGesture != stride)
+                {
+                    continue;
+                }
+
+                ++after;
+
+                for (const MCMechPart part : {MCMechPart::Torso, MCMechPart::RightArm, MCMechPart::LeftArm})
+                {
+                    const bool asLegs = (actor->Reverse[part] != 0) == mirroredLegs();
+                    const int32_t apart = (actor->CurrentFrame[part] - legs + frames) % frames;
+                    CHECK_EQ(apart, asLegs ? 0 : othersApart);
+                }
+            }
+
+            CHECK(after > 0);
+        }
     }
 }

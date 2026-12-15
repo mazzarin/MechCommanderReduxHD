@@ -155,7 +155,11 @@ namespace
 
         const int32_t reference = frames[data.ArmSymmetrical == 0 ? MCMechPart::LeftArm : MCMechPart::Torso];
 
-        if (!mirrored)
+        // OB-299 (fixed): in the limp a mirrored part keeps in step too. The original ran it half a cycle off, as in a
+        // walk, but a limp's halves aren't alike (one leg drags), so a mech limping to the screen's left (Nova Cat, Fire
+        // Falcon, Shadow Cat and six more) leaned and swung its arms, body and legs against each other, with gaps between
+        // them.
+        if (!mirrored || gesture == MCLimpGesture)
         {
             frames[part] = reference;
             return;
@@ -167,6 +171,16 @@ namespace
         }
 
         frames[part] = HalfStrideOn(data.NumFrames, frames[part], backwards);
+    }
+
+    /// <summary>
+    /// The stride rule (FollowStride): the frame the part followed is on when a mirrored part is on
+    /// <paramref name="frame"/> (<see cref="HalfStrideOn"/> the other way).
+    /// </summary>
+    auto HalfStrideBack(uint32_t numFrames, int32_t frame, bool backwards) -> int32_t
+    {
+        const uint32_t half = numFrames >> 1;
+        return static_cast<int32_t>((static_cast<uint32_t>(frame) + (backwards ? half : numFrames - half)) % numFrames);
     }
 
     /// <summary>Port-only (HDStops): the most gestures a stride drawn on goes through in an update.</summary>
@@ -2115,6 +2129,20 @@ auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
     return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
 }
 
+auto MCMechActor::UpperStrideFrame() const -> int32_t
+{
+    const int32_t legsFrame = CurrentFrame[MCMechPart::Legs];
+
+    if (!MCStrideGesture(CurrentGesture) || CurrentGesture == MCLimpGesture)
+    {
+        return legsFrame;
+    }
+
+    const MCGestureData& data = MechTree->Gestures[CurrentGesture];
+    const bool halfOff = StrideHalfOff(data) && Reverse[MCMechPart::Legs] != 0;
+    return halfOff ? HalfStrideBack(data.NumFrames, legsFrame, PlayBackwards) : legsFrame;
+}
+
 auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pair<float, float>
 {
     return {torso + mech.LeftArmRotation, torso + mech.RightArmRotation};
@@ -2250,7 +2278,8 @@ auto MCMechActor::ReadAhead() -> void
 
         onFromFirst(first);
 
-        if (!StrideHalfOff(data))
+        // A limp's mirrored parts keep in step (OB-299).
+        if (!StrideHalfOff(data) || legs == MCLimpGesture)
         {
             return;
         }
@@ -2467,6 +2496,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     // Port-only (HD art): the legs' in-between as drawn (a turn middle, or on the way to the next frame), which their sun
     // shadow casts too.
     std::optional<MCInBetween> legsMiddle;
+    // OB-299 (fixed): how far each arm is drawn from its own place (a limp's, on a mirrored torso).
+    MCMechParts<MCVector2D> shift{};
+    const auto [rightArmFacing, leftArmFacing] = ArmRotations(*mech, TorsoFacing(*mech));
 
     for (int32_t i = 0; i < MechPartCount; i++)
     {
@@ -2540,16 +2572,27 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             legsMiddle = legs.InBetween;
         }
 
-        auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), placed.X, placed.Y,
-                                                         drawnFrame[part], drawnReverse[part], fadeTable, 1);
+        const bool arm = part == MCMechPart::RightArm || part == MCMechPart::LeftArm;
+
+        if (arm && (held(part) ? DrawnStride->Gesture : upperGesture) == MCLimpGesture &&
+            drawnReverse[MCMechPart::Torso] != 0 && drawnReverse[part] == 0)
+        {
+            // The tree's part 2 is the left arm's sprites, which the right arm is drawn from, and 3 the right's.
+            shift[part] = part == MCMechPart::RightArm ? MechTree->LimpArmShift(2, rightArmFacing, drawnFrame[part])
+                                                       : MechTree->LimpArmShift(3, leftArmFacing, drawnFrame[part]);
+        }
+
+        const MCVector2D at(placed.X + shift[part].X, placed.Y + shift[part].Y);
+        auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), at.X, at.Y, drawnFrame[part],
+                                                         drawnReverse[part], fadeTable, 1);
         element.Feet = feet;
-        element.SubPixel = SmoothPlace(placed);
+        element.SubPixel = SmoothPlace(at);
 
         if (part == MCMechPart::Legs)
         {
             element.InBetween = legsMiddle;
         }
-        else if (part == MCMechPart::RightArm || part == MCMechPart::LeftArm)
+        else if (arm)
         {
             (part == MCMechPart::RightArm ? DrawnRightArm : DrawnLeftArm) = {drawnShape[part], drawnFrame[part],
                                                                              drawnReverse[part]};
@@ -2563,6 +2606,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     if (sunShadow)
     {
         ElementList().OpenGroup(MCSceneLights::ShadowDepth, false);
+        const MCSceneLights::MCLighting lighting = MCSceneLights::ShownLighting();
 
         for (int32_t i = 0; i < MechPartCount; i++)
         {
@@ -2573,10 +2617,13 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
                 continue;
             }
 
-            auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), placed.X, placed.Y,
+            // An arm drawn lower by its shift casts as much nearer the feet.
+            const MCVector2D at(placed.X + shift[part].X - lighting.SunShadowRight * shift[part].Y,
+                                placed.Y + lighting.SunShadowUp * shift[part].Y);
+            auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), at.X, at.Y,
                                                              drawnFrame[part], drawnReverse[part], std::nullopt, 1);
             element.SunShadow = true;
-            element.SubPixel = SmoothPlace(placed);
+            element.SubPixel = SmoothPlace(at);
 
             if (part == MCMechPart::Legs)
             {
@@ -2599,8 +2646,12 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
         if (shapes[part] != nullptr && drawnShape[part] != nullptr)
         {
-            wetParts[wetCount++] = {
-                drawnShape[part]->FrameList(), ScreenPos.X, ScreenPos.Y, drawnFrame[part], drawnReverse[part], 1};
+            wetParts[wetCount++] = {drawnShape[part]->FrameList(),
+                                    ScreenPos.X + shift[part].X,
+                                    ScreenPos.Y + shift[part].Y,
+                                    drawnFrame[part],
+                                    drawnReverse[part],
+                                    1};
         }
     }
 
@@ -3191,6 +3242,9 @@ auto MCMechActor::Update() -> int32_t
         const bool cutHeld = madeCut.has_value() && step != 0 &&
                              CurrentFrame[MCMechPart::Legs] == static_cast<int32_t>(madeCut->RunFrame);
 
+        // Whether the guns came down this step, the upper body with the legs again.
+        bool lowered = false;
+
         for (int32_t i = 0; i < MechPartCount; i++)
         {
             const MCMechPart part = PartOrder[i];
@@ -3198,6 +3252,11 @@ auto MCMechActor::Update() -> int32_t
             // The upper body plays the gun change on its own.
             if (part != MCMechPart::Legs)
             {
+                if (lowered)
+                {
+                    continue;
+                }
+
                 if (CombatModeRaising)
                 {
                     CurrentFrame[part] += step;
@@ -3221,7 +3280,13 @@ auto MCMechActor::Update() -> int32_t
 
                     if (frame < 1)
                     {
-                        const int32_t legsFrame = CurrentFrame[MCMechPart::Legs];
+                        // OB-300 (fixed): the upper body takes the stride up where the legs are. The original gave it
+                        // the legs' frame even where the legs are mirrored and run half a stride off it (FollowStride),
+                        // and stepped the parts still to come on once more: walking to the screen's left, a Centurion's
+                        // legs jumped half a stride as the guns came down, and a Hunchback's, Hollander II's and
+                        // (running) Thor's body and right arm kept out of step with the legs until the stride ended.
+                        const int32_t legsFrame = UpperStrideFrame();
+                        lowered = true;
                         CombatModeLowering = false;
                         CurrentFrame[MCMechPart::Torso] = legsFrame;
                         CurrentFrame[MCMechPart::RightArm] = legsFrame;

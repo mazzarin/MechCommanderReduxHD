@@ -4,7 +4,9 @@
 #include "sprite/MCHdArt.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCMechActor.h"
+#include "sprite/MCMechStops.h"
 #include "sprite/MCShape.h"
+#include "sprite/MCSpriteMath.h"
 
 namespace
 {
@@ -770,6 +772,63 @@ auto MCSpriteTree::GetGesture(int32_t gesture, int32_t part, float rotation, int
     }
 
     return shape;
+}
+
+auto MCSpriteTree::LimpArmShift(int32_t part, float rotation, int32_t frame) -> MCVector2D
+{
+    // The tree's parts 2 and 3 are the arms.
+    constexpr int32_t BothArms = 2 + 3;
+    const int32_t otherPart = BothArms - part;
+    // The other arm as the mirrored torso's other side has it.
+    const std::optional<MCGesturePacket> own = GesturePacket(MCLimpGesture, part, rotation);
+    const std::optional<MCGesturePacket> other = GesturePacket(MCLimpGesture, otherPart, -rotation);
+
+    if (!own.has_value() || !other.has_value())
+    {
+        return {};
+    }
+
+    const auto [entry, made] = LimpArmShifts.try_emplace({own->ListIndex, other->ListIndex});
+    std::vector<MCVector2D>& shifts = entry->second;
+
+    if (made)
+    {
+        constexpr bool zoomedOut = true;
+        const std::optional<MCGesturePacket> ownStand = GesturePacket(MCStopGesture::Stand, part, rotation);
+        const std::optional<MCGesturePacket> otherStand = GesturePacket(MCStopGesture::Stand, otherPart, -rotation);
+        // Only between arms with art of their own: mirrored art's middles are the other side's.
+        const auto load = [&](const std::optional<MCGesturePacket>& where)
+        { return where.has_value() && !where->Reverse ? LoadGesturePacket(*where, zoomedOut) : nullptr; };
+        const std::array<std::shared_ptr<MCShape>, 4> shapes = {load(own), load(ownStand), load(other),
+                                                                load(otherStand)};
+
+        if (std::ranges::all_of(shapes, [](const auto& shape) { return shape != nullptr; }))
+        {
+            const auto middle = [](const MCShape& shape, int32_t at)
+            {
+                const std::span<const uint8_t> table = shape.FrameList();
+                const MCFrameBounds box = MCShapeFrameBounds(table, MCClampShapeFrame(table, at));
+                return MCVector2D(box.MinX + box.Width * Halfway, box.MinY + box.Height * Halfway);
+            };
+
+            // How far an arm has gone since standing.
+            const auto gone = [&](const MCShape& limp, const MCShape& stand, int32_t at)
+            {
+                const MCVector2D now = middle(limp, at);
+                const MCVector2D stood = middle(stand, 0);
+                return MCVector2D(now.X - stood.X, now.Y - stood.Y);
+            };
+
+            for (int32_t at = 0; at < static_cast<int32_t>(Gestures[MCLimpGesture].NumFrames); ++at)
+            {
+                const MCVector2D arm = gone(*shapes[0], *shapes[1], at);
+                const MCVector2D shoulder = gone(*shapes[2], *shapes[3], at);
+                shifts.emplace_back(std::round(-shoulder.X - arm.X), std::round(shoulder.Y - arm.Y));
+            }
+        }
+    }
+
+    return frame >= 0 && static_cast<size_t>(frame) < shifts.size() ? shifts[static_cast<size_t>(frame)] : MCVector2D();
 }
 
 auto MCSpriteTree::LoadGesturePacket(const MCGesturePacket& where, bool zoomedOut) -> std::shared_ptr<MCShape>

@@ -220,6 +220,13 @@ public:
     int32_t UpperGestureOver(int32_t legs) const;
 
     /// <summary>
+    /// OB-300 (fixed): the frame the torso and arms take the legs' gesture up on as the guns come down: the legs', or in
+    /// a stride whose legs are mirrored and run half a cycle off the part they follow (the stride rule, FollowStride),
+    /// the one that leaves the legs where they are.
+    /// </summary>
+    int32_t UpperStrideFrame() const;
+
+    /// <summary>
     /// The arms' rotations as drawn, the original's rotation2 and rotation3: the torso's, <paramref name="torso"/> (the
     /// facing with the torso's turn), with the left arm's, then the right arm's; the right arm is drawn at the first and
     /// the left at the second.

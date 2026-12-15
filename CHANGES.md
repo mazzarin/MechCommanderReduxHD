@@ -634,6 +634,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech facing the camera with its torso or arms turned to one side, as when it aims, draws its near arm in front of
   its torso and its far arm behind it, as at any other facing (OB-284). The original took a turn carried past half a
   circle as the other side's, so a Mad Cat aiming to one side had its far arm's gun drawn over its near missile pod.
+- A mech limping to the screen's left keeps its legs, body and arms in step and together (OB-299). The original drew its
+  left side by mirroring the right's, half a stride off as in a walk, but a limp's two halves aren't alike: a Nova Cat's
+  or Fire Falcon's arm floated clear of its body, a Shadow Cat's body off its legs, and the Awesome, Bushwacker,
+  Centurion, Hollander II, Hunchback and Thor swayed against their own legs.
+- A mech lowering its guns as it walks or runs to the screen's left keeps its stride (OB-300). The original set its body
+  and arms to the wrong half of the stride: a Centurion's legs jumped, and a Hunchback's, Hollander II's or Thor's body
+  and one arm stayed out of step with its legs.
 - **Redux HD.** A tree a mech knocks over no longer vanishes for a moment as it starts to fall. The expansion's trees
   fall and crumble from an empty first frame, which the original's frame lock (15 a second) steps past; the fall now
   starts as it does there at any frame rate.
