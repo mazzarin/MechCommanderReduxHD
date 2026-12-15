@@ -181,11 +181,12 @@ namespace
     MCSavedAt SaveNow(int32_t turn)
     {
         const auto start = std::chrono::steady_clock::now();
-        std::string saved = MCBattleSave::Write();
+        MCBattleSave::MCWritten written = MCBattleSave::Written();
         const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
+        CHECK(MCSavedPlay::Fits(written, std::format("turn {}", turn)));
         return {.Turn = turn,
                 .WriteMs = took.count(),
-                .Saved = std::move(saved),
+                .Saved = std::move(written.Text),
                 .ClockPhase = ClockPhase(),
                 .Then = MCTestGame::PartHashes(),
                 .Listed = Listings(),
@@ -440,6 +441,48 @@ namespace
         }
 
         return number;
+    }
+
+    /// <summary>The frames a second the limits are tried at: a fast screen's, a mech's step caught part way.</summary>
+    constexpr int32_t DrawnASecond = 120;
+
+    /// <summary>
+    /// The battle written after every frame at <paramref name="rate"/> a second: no limit a load holds a save's values
+    /// to (MCSaveArchive::Expect) is broken by the battle itself.
+    /// </summary>
+    void EveryFrameLoads(const MCPlay& anyPlay, int32_t turns, int32_t rate)
+    {
+        REQUIRE(MCTestGame::StartMission(anyPlay.Segment));
+        const MCPace pace(turns, Steady(rate));
+        const MCPlay play = pace.Of(anyPlay);
+        int32_t refused = 0;
+        int32_t frame = 0;
+
+        for (; std::cmp_less(frame, pace.Seconds.size()) && InBattle(); frame++)
+        {
+            play.Turn(frame);
+
+            if (InBattle() && !MCSavedPlay::Fits(MCBattleSave::Written(), std::format("frame {}", frame)))
+            {
+                refused++;
+            }
+        }
+
+        std::cout << std::format("  {} frames, {} would be refused\n", frame, refused);
+        CHECK_EQ(refused, 0);
+    }
+}
+
+/// <summary>
+/// However fast it's drawn, a battle is never saved at a moment a load would refuse: a mech's legs at the frame its next
+/// gesture starts from were, as it stopped (a good save of mission 16 refused, 15 Dec).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a busy battle drawn fast can be loaded from any of its frames")
+{
+    if (MCTestGame::Available())
+    {
+        constexpr int32_t Turns = 320;
+        EveryFrameLoads(BusyPlay, Turns, DrawnASecond);
     }
 }
 
@@ -808,6 +851,25 @@ TEST_CASE_ISOLATED("tool: --mission-save-check saves a mission at random turns a
 
     GoesOnTheSameAt(rate == 0 ? std::function<double(int32_t)>(Uneven) : Steady(rate), AnyMission(segment), savesAt,
                     after);
+}
+
+/// <summary>
+/// Tool (Port-only): <c>--mission-save-fits &lt;segment&gt;</c> plays that mission of the campaign for
+/// <c>--mission-save-turns</c> (1500) in frames of <c>--mission-save-rate</c> a second (120), the battle written after
+/// every one: no limit a load holds a save's values to is broken by the battle itself, however fast it's drawn.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-save-fits writes a mission's battle every frame, and each would load")
+{
+    const int32_t segment = Number("mission-save-fits", 0);
+
+    if (segment == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MostTurns = 1500;
+    EveryFrameLoads(AnyMission(segment), Number("mission-save-turns", MostTurns),
+                    Number("mission-save-rate", DrawnASecond));
 }
 
 /// <summary>

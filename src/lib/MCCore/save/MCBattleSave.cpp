@@ -361,6 +361,18 @@ namespace
         }
     }
 
+    /// <summary>What goes between a battle's parts, and each thing's own.</summary>
+    void CheckAll(MCSaveArchive& a, const std::vector<MCSavedObject>& objects)
+    {
+        MCSaveFields::Check(a);
+
+        for (const MCSavedObject& object : objects)
+        {
+            a.Section(object.Key);
+            MCSaveFields::Check(a, *object.Object);
+        }
+    }
+
     /// <summary>The mission's own objects as its load made them, taken off every list, by part and type.</summary>
     class MCFreshObjects
     {
@@ -486,6 +498,18 @@ namespace
 
 auto MCBattleSave::Write() -> std::string
 {
+    MCWritten written = Written();
+
+    for (const std::string& misfit : written.Misfits)
+    {
+        SDL_Log("The battle saved would be refused: %s", misfit.c_str());
+    }
+
+    return std::move(written.Text);
+}
+
+auto MCBattleSave::Written() -> MCWritten
+{
     const MCBattleObjects objects;
     MCSaveWriter writer;
     writer.Section(MissionSection);
@@ -507,7 +531,13 @@ auto MCBattleSave::Write() -> std::string
     MCSaveArchive archive(writer, objects.Keys());
     State(archive, objects.All());
     MCSaveFields::View(archive);
-    return writer.Take();
+    std::vector<std::string> misfits = archive.Misfits();
+    // (What a load checks between its parts has no lines of its own: what it begins is left.)
+    MCSaveWriter aside;
+    MCSaveArchive between(aside, objects.Keys());
+    CheckAll(between, objects.All());
+    misfits.append_range(between.Misfits());
+    return {.Text = writer.Take(), .Misfits = std::move(misfits)};
 }
 
 auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std::string>
@@ -613,13 +643,7 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
 
     if (!archive.Error())
     {
-        MCSaveFields::Check(archive);
-
-        for (const MCSavedObject& object : objects)
-        {
-            archive.Section(object.Key);
-            MCSaveFields::Check(archive, *object.Object);
-        }
+        CheckAll(archive, objects);
     }
 
     if (archive.Error())

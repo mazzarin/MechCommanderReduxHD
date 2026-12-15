@@ -23,7 +23,8 @@ namespace
 
     /// <summary>
     /// Whether a 'Mech's legs are at a frame of their gesture, or at none yet. (A gesture played backwards past its
-    /// start goes on from the frame after its last.)
+    /// start goes on from the frame after its last.) One gone into at the frame the next is to start from, as standing
+    /// is, can be past its last until it steps: where its speed is one throughout, so none is reckoned from the frame.
     /// </summary>
     bool FitsGesture(const MCMechActor& actor)
     {
@@ -35,9 +36,14 @@ namespace
             return false;
         }
 
-        return frame >= -1 &&
-               frame <=
-                   static_cast<int32_t>(actor.MechTree->Gestures[static_cast<size_t>(actor.CurrentGesture)].NumFrames);
+        const auto& gestures = actor.MechTree->Gestures;
+        const MCGestureVelocities speeds =
+            MCStopVelocities(*actor.MechTree, actor.CurrentGesture, MCMechBrakingInForce());
+        const uint32_t frames =
+            speeds.Start == speeds.End
+                ? std::ranges::max(gestures, {}, [](const auto& gesture) { return gesture.NumFrames; }).NumFrames
+                : gestures[static_cast<size_t>(actor.CurrentGesture)].NumFrames;
+        return frame >= -1 && std::cmp_less_equal(std::max(frame, 0), frames);
     }
 
     /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>

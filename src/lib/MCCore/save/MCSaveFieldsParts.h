@@ -16,7 +16,7 @@
 #define MC_SAVED_WITHIN(field, least, most) \
     (a.Noting() ? a.Unsaved(#field, MCFieldMark::Saved, {}) : a.SavedWithin(#field, o.field, least, most))
 /// Once its fields are read: `fits`, or the save is in error.
-#define MC_EXPECT(name, fits) a.Expect(name, !a.Reading() || (fits))
+#define MC_EXPECT(name, fits) a.Expect(name, a.Noting() || (fits))
 /// Saved, and an error when read longer or shorter than the mission's own load makes it.
 #define MC_SAVED_AS_LONG(field) \
     (a.Noting() ? a.Unsaved(#field, MCFieldMark::Saved, {}) : a.SavedAsLong(#field, o.field))

@@ -198,6 +198,16 @@ auto MCSavedPlay::ShowDifferences(const MCListings& before, const MCListings& af
     }
 }
 
+auto MCSavedPlay::Fits(const MCBattleSave::MCWritten& written, std::string_view when) -> bool
+{
+    for (const std::string& misfit : written.Misfits)
+    {
+        std::cout << std::format("  {}: its save would be refused, {}\n", when, misfit);
+    }
+
+    return written.Misfits.empty();
+}
+
 auto MCSavedPlay::CampaignText() -> std::string
 {
     constexpr std::array<std::string_view, 2> Clocks = {"LastScenarioTime", "LastLogisticsTime"};

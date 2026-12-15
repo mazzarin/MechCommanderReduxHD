@@ -2461,6 +2461,9 @@ namespace
             }
         }
 
+        // With --campaign-fits <n>, the battle written after every nth frame: would each load?
+        const int32_t fitsEvery = NumberOption("campaign-fits", 0);
+
         for (int32_t frame = 0; frame < seconds * hz; ++frame)
         {
             if (Scenario() == nullptr || Mission()->State != MCMissionState::Scenario)
@@ -2472,7 +2475,7 @@ namespace
 
             orders(frame);
 
-            if (hzOption.has_value())
+            if (hzOption.has_value() && fitsEvery == 0)
             {
                 std::this_thread::sleep_until(next);
                 next = std::max(next + period, std::chrono::steady_clock::now());
@@ -2483,6 +2486,12 @@ namespace
             if (saves.has_value())
             {
                 saves->Played(frame);
+            }
+
+            if (fitsEvery > 0 && frame % fitsEvery == 0 && Scenario() != nullptr &&
+                Mission()->State == MCMissionState::Scenario)
+            {
+                CHECK(MCSavedPlay::Fits(MCBattleSave::Written(), std::format("{}, frame {}", label, frame)));
             }
 
             if (frame + 1 == hz)
@@ -2980,7 +2989,8 @@ namespace
 /// each objective and halfway, and each save loaded as a player loads it and played n seconds again, the same, the last
 /// to the end, from where the walk goes on (<c>--campaign-saves-why &lt;scenario&gt;</c>: that mission's every frame
 /// kept as text, so a save of it that parts says which lines do); and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
-/// briefing is written there, so a walk with saves and one without can be compared.
+/// briefing is written there, so a walk with saves and one without can be compared. With <c>--campaign-fits
+/// &lt;n&gt;</c>, the battle is written after every nth frame of play, and each would load (the frames as fast as they go).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {

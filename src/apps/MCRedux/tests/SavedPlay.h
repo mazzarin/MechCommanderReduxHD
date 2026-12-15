@@ -5,6 +5,7 @@
 // each then loaded and played again.
 
 #include "BattleState.h"
+#include "save/MCBattleSave.h"
 
 #include <SDL3/SDL_scancode.h>
 #include <filesystem>
@@ -27,6 +28,12 @@ namespace MCSavedPlay
     /// <summary>The lines two texts differ in, a few of them, each with the section it is in.</summary>
     void ShowDifferences(std::string_view name, const std::string& before, const std::string& after);
     void ShowDifferences(const MCListings& before, const MCListings& after);
+
+    /// <summary>
+    /// Whether a battle as written would load: each limit a load holds its values to held the live battle too. Says
+    /// which didn't, and <paramref name="when"/>.
+    /// </summary>
+    bool Fits(const MCBattleSave::MCWritten& written, std::string_view when);
 
     /// <summary>The campaign as a save made now holds it, but the clocks of the time the player took.</summary>
     std::string CampaignText();

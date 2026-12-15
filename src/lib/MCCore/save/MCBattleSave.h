@@ -11,7 +11,16 @@
 /// </summary>
 namespace MCBattleSave
 {
+    struct MCWritten
+    {
+        std::string Text;
+        /// <summary>The values in it a load of it would refuse: none, or a limit of the save's is wrong.</summary>
+        std::vector<std::string> Misfits;
+    };
+
     /// <summary>The battle under way.</summary>
+    MCWritten Written();
+    /// <summary>Its text alone, the misfits in the log.</summary>
     std::string Write();
 
     /// <summary>

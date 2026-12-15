@@ -133,14 +133,29 @@ public:
         Expect(name, list.size() == length);
     }
 
-    /// <summary>When reading, <paramref name="fits"/> or the save is in error: "doesn't fit" its battle.</summary>
+    /// <summary>
+    /// <paramref name="fits"/>, or a save being read is in error: "doesn't fit" its battle. One being written is only
+    /// noted (<see cref="Misfits"/>): the game got there by itself, so the limit is the one that's wrong.
+    /// </summary>
     void Expect(std::string_view name, bool fits)
     {
-        if (Reading() && !fits)
+        if (fits)
+        {
+            return;
+        }
+
+        if (Reading())
         {
             Fail(name, "doesn't fit");
         }
+        else if (Writing())
+        {
+            _Misfits.push_back(std::format("[{}] {}{}", _Section, _Prefix, name));
+        }
     }
+
+    /// <summary>What was written that a load of it would refuse.</summary>
+    const std::vector<std::string>& Misfits() const { return _Misfits; }
 
     /// <summary>
     /// How many records follow. When reading, at most <paramref name="most"/>, and no more over the whole save than it
@@ -178,6 +193,8 @@ public:
     const MCSaveKeys& Keys() const { return *_Keys; }
 
 private:
+    std::vector<std::string> _Misfits;
+
     /// <summary>The name before a value's own, while a record inside another is gone through.</summary>
     class Nest
     {
