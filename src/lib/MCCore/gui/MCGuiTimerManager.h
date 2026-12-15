@@ -73,10 +73,9 @@ public:
 
     /// <summary>
     /// Fires the due timers: a timer event with the timer's id, or the timer's own event (after which the timer goes,
-    /// unless the handler changed the timers). Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and
-    /// marks"): while a co-op mission's host has it paused (MCCoopMission::Paused), its script's timers
-    /// (MCScriptTimerEvent) stand still, each keeping the time it had left. They count the wall clock: in single player's
-    /// pause they run on, as 1998's.
+    /// unless the handler changed the timers). While the battle is paused (GamePaused), its script's timers
+    /// (MCScriptTimerEvent) stand still, each keeping the time it had left. They count the wall clock, and 1998's ran on
+    /// through a pause (OB-295).
     /// </summary>
     void RunTimers();
 

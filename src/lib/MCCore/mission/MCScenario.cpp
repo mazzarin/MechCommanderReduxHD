@@ -555,7 +555,8 @@ auto MCScenario::CheckAnyoneInCombat() const -> void
             continue;
         }
 
-        std::shared_ptr<MCGameObject> target = warrior->GetLastTarget();
+        // OB-294: a look alone. GetLastTarget gives up a target that died, and this ran with each frame's sound.
+        std::shared_ptr<MCGameObject> target = warrior->PeekLastTarget();
 
         if (target != nullptr && target->GetAlignment() != warrior->Alignment && target->GetAlignment() != 0 &&
             target->IsDisabled() == 0)

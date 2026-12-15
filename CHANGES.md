@@ -314,6 +314,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The battle plays the same wherever you look (OB-294). The original did part of it while drawing: a building burned
   down, an explosive tank went up, a felled tree settled, and a 'Mech's jump or stride came to its end, only on your
   screen. They now happen everywhere, once a turn, as they did in view, and never while the game is paused.
+- A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
+  bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
+  the moment they were off your screen. A match keeps the original's rule for withdrawing units.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
@@ -435,6 +438,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 ### Mission Scripts
 
+- A mission's countdowns stop while the game is paused, and go on with the time they had left (OB-295). The original's
+  ran on, so a long pause in one of the 11 campaign missions that have them could lose you the time to act.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.

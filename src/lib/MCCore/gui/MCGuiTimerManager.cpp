@@ -1,10 +1,10 @@
 #include "stdafx.h"
 #include "gui/MCGuiTimerManager.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
-#include "mission/MCCoopMission.h"
 
 #include <utility>
 
@@ -203,7 +203,7 @@ auto MCGuiTimerManager::RunTimers() -> void
 {
     const uint32_t now = MCPort::Milliseconds();
     const uint32_t sinceLast = now - std::exchange(_LastRun, now);
-    const bool scriptsWait = MCCoopMission::Paused();
+    const bool scriptsWait = GamePaused;
     int32_t count = NumTimers();
 
     // The index runs on past a timer removed by its own handler, so the timer after it waits for the next frame.
