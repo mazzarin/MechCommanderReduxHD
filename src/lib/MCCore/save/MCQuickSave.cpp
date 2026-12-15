@@ -136,7 +136,7 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    MCMissionSave::Play(*name, MCFanCampaign::InPlayId());
+    MCMissionSave::Play(*name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
 }
 
 auto MCQuickSave::TakeKey(const SDL_KeyboardEvent& key) -> bool

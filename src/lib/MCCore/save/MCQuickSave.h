@@ -14,7 +14,9 @@ namespace MCQuickSave
     /// <summary>QUICK SAVE: the mission saved as it is now; pressed again while a save is written, once more after it.</summary>
     void Save();
 
-    /// <summary>QUICK LOAD: the slot's battle in place of this one, paused; with nothing in it, the player is told.</summary>
+    /// <summary>
+    /// QUICK LOAD: the slot's battle in place of this one, playing on as it shows; with nothing in it, the player is told.
+    /// </summary>
     void Load();
 
     /// <summary>A save being written waited for, and said: false when it wasn't kept.</summary>

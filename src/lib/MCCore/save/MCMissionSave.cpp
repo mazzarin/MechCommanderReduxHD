@@ -18,6 +18,7 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCInput.h"
 #include "save/MCBattleSave.h"
 #include "save/MCSaveArchive.h"
 #include "terrain/MCMinimap.h"
@@ -221,10 +222,11 @@ namespace
                       MCLoadRefusal::BattleUnread, restored.error());
     }
 
-    /// <summary>Where a save leads: its battle, or START MISSION's briefing.</summary>
+    /// <summary>Where a save leads: its battle, paused or playing on, or START MISSION's briefing.</summary>
     enum class MCWay : uint8_t
     {
         IntoTheBattle,
+        IntoTheBattlePlayingOn,
         ToItsBriefing,
     };
 
@@ -361,6 +363,7 @@ namespace
         // Whether the mission or campaign up has been taken out for it.
         const auto left = std::make_shared<bool>(false);
         const bool briefing = way == MCWay::ToItsBriefing;
+        const bool playsOn = way == MCWay::IntoTheBattlePlayingOn;
 
         // The screen dark: refused still with nothing changed but the data, which goes back to the campaign held.
         const auto ready = [save, briefing, refused, left]
@@ -394,7 +397,7 @@ namespace
             }
         };
 
-        const auto enter = [save, refused](const std::expected<MCSaveKeys, std::string>& keys)
+        const auto enter = [save, refused, playsOn](const std::expected<MCSaveKeys, std::string>& keys)
         {
             // The screens before it are gone: so are the pictures of the data before it.
             MCFanCampaign::Shown();
@@ -406,13 +409,27 @@ namespace
                 return;
             }
 
+            if (playsOn)
+            {
+                // Nothing moves until the battlefield is in full view (tell). The keys held before the load are let go.
+                GamePaused = true;
+                MCInput::LetGoOfKeys();
+                return;
+            }
+
             // Nothing moves until the player resumes.
             MCPauseScreen::OpenOverMission();
         };
 
         // What's said once a screen is up again: refused on the way, the battle before it comes back first.
-        const auto tell = [save, refused, outgoing, back]
+        const auto tell = [save, refused, outgoing, back, playsOn]
         {
+            if (playsOn && !refused->has_value())
+            {
+                GamePaused = false;
+                return;
+            }
+
             if (refused->has_value() && *outgoing != nullptr)
             {
                 Start(*outgoing, MCWay::IntoTheBattle,
@@ -688,7 +705,7 @@ auto MCMissionSave::Load(const MCMissionSaveFile& file) -> std::expected<void, M
     return Enter(*save, Mission()->LoadSaved(*save->Battle));
 }
 
-auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>& package) -> void
+auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>& package, MCComesIn comesIn) -> void
 {
     if (MCScreenChange::Running())
     {
@@ -731,7 +748,7 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
         }
     }
 
-    Start(save, MCWay::IntoTheBattle);
+    Start(save, comesIn == MCComesIn::PlayingOn ? MCWay::IntoTheBattlePlayingOn : MCWay::IntoTheBattle);
 }
 
 auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<std::string>& package) -> void

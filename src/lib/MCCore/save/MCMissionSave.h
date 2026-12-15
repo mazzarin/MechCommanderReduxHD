@@ -132,13 +132,22 @@ namespace MCMissionSave
     /// </returns>
     std::expected<void, MCRefused> Load(const MCMissionSaveFile& file);
 
+    /// <summary>How a loaded battle comes in.</summary>
+    enum class MCComesIn : uint8_t
+    {
+        /// <summary>LOAD's: paused, the pause menu over it, as the player may have been away from it for long.</summary>
+        Paused,
+        /// <summary>QUICK LOAD's: playing on once the screen is up, as the player is at the keys.</summary>
+        PlayingOn,
+    };
+
     /// <summary>
     /// LOAD and QUICK LOAD: save <paramref name="name"/> of <paramref name="package"/>'s campaign (none: the game's own)
     /// played as <see cref="Load"/> does, from any screen or battle, in a change of screen: what shows fades out, the
-    /// loading screen comes, then the battlefield as it was, paused, the pause menu over it. One that isn't to be
-    /// loaded changes nothing and says why; one whose battle is gone offers START MISSION, its mission's briefing.
+    /// loading screen comes, then the battlefield as it was. One that isn't to be loaded changes nothing and says why;
+    /// one whose battle is gone offers START MISSION, its mission's briefing.
     /// </summary>
-    void Play(std::string_view name, const std::optional<std::string>& package);
+    void Play(std::string_view name, const std::optional<std::string>& package, MCComesIn comesIn);
 
     /// <summary>
     /// A battle's LOAD of a campaign's save, one made between missions: the battle left, its campaign at the briefing it

@@ -563,7 +563,7 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
     // Port-only (Redux HD; SPEC-mission-save.md): CONTINUE's, made in a battle, goes straight to it.
     if (campaign && MCSaves::Game().MadeInMission(name, package))
     {
-        MCMissionSave::Play(name, package);
+        MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused);
         return;
     }
 

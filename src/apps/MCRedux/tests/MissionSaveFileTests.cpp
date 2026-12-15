@@ -398,6 +398,16 @@ namespace
         CHECK(GamePaused);
     }
 
+    /// <summary>A quick load's battle come in: it stands still till the change is over, then plays on.</summary>
+    void ComesInPlayingOn()
+    {
+        REQUIRE(MCScreenChange::Running());
+        REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        CHECK(!MCPauseScreen::Shows());
+        CHECK(!GamePaused);
+    }
+
     /// <summary>The battlefield as shown now against <paramref name="then"/>: how many pixels differ, and where.</summary>
     std::string ScreenDifference(const std::vector<uint8_t>& then)
     {
@@ -445,7 +455,7 @@ namespace
 /// the battle playing on; QUICK LOAD back to the turn it was saved on, paused, and from RESUME the same battle; the
 /// same from the pause menu, again and again.
 /// </summary>
-TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in the battle and its pause menu")
+TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, playing on, in the battle and its pause menu")
 {
     if (!MCTestGame::Available())
     {
@@ -485,13 +495,14 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
         }
 
         Press(SDL_SCANCODE_F8);
-        ComesInPaused();
+        ComesInPlayingOn();
         CHECK_EQ(Turn, savedTurn);
         CHECK_EQ(ScenarioTime, savedAt);
-        // (The objectives' marks blink on in a pause.)
+        MCScreenInput::SaveWindowShot(std::format("quick_load_{}", fromPause ? "from_pause" : "from_battle"));
+        // Paused to be looked at: the objectives' marks blink on in a pause.
+        MCPauseScreen::OpenOverMission();
         REQUIRE(WaitFor([lit] { return MCMinimap::MarkersLit == lit; }));
         CHECK_EQ(ScreenDifference(shown), "");
-        MCScreenInput::SaveWindowShot(std::format("quick_load_{}", fromPause ? "from_pause" : "from_battle"));
         Resume();
         const std::string again = Play(SavedAfter, PlayedOn);
         ShowFirstDifference("the battle", turns, again);
@@ -564,7 +575,7 @@ TEST_CASE_ISOLATED("game: a quick load's way out shows no pause box")
     REQUIRE(GamePaused);
     CHECK(!MCPauseScreen::Shows());
     CHECK(boxPlace() == battle);
-    ComesInPaused();
+    ComesInPlayingOn();
 }
 
 /// <summary>
@@ -621,9 +632,8 @@ TEST_CASE_ISOLATED("game: a quick save never writes over a save the player named
 
     static_cast<void>(Play(SavedAfter + 15, 30));
     Press(SDL_SCANCODE_F8);
-    ComesInPaused();
+    ComesInPlayingOn();
     CHECK_EQ(Turn, savedTurn);
-    Resume();
 
     // No file left for it: said, and QUICK LOAD just after says the same, loading nothing.
     REQUIRE(std::filesystem::remove(PathOf(slot + " 2")));

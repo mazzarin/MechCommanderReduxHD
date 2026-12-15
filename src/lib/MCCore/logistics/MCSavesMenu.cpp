@@ -1323,8 +1323,12 @@ void MCSavesScreen::LeaveAndLoad(const std::string& name, const std::optional<st
         .Second = WhenSentence(save->get()),
         .Answer = "Load",
         .Asks = true,
-        .Answered = [name, package, inMission = save->get().InMission.has_value()]
-        { inMission ? MCMissionSave::Play(name, package) : MCMissionSave::LeaveForCampaign(name, package); },
+        .Answered =
+            [name, package, inMission = save->get().InMission.has_value()]
+        {
+            inMission ? MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused)
+                      : MCMissionSave::LeaveForCampaign(name, package);
+        },
     });
 }
 
@@ -1339,7 +1343,7 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
     // Port-only (Redux HD; SPEC-mission-save.md): one made in a battle goes straight to it.
     if (MCSaves::Game().MadeInMission(name, package))
     {
-        MCMissionSave::Play(name, package);
+        MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused);
         return;
     }
 

@@ -255,7 +255,7 @@ auto MCSavedPlay::PathOf(std::string_view name) -> std::filesystem::path
 
 auto MCSavedPlay::LoadAsAPlayer(const std::string& name) -> void
 {
-    MCMissionSave::Play(name, MCFanCampaign::InPlayId());
+    MCMissionSave::Play(name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::Paused);
     REQUIRE(MCScreenChange::Running());
     REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
     REQUIRE(InBattle());
