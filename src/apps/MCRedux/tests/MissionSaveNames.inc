@@ -94,7 +94,7 @@
 {"MCScenario", "AlwaysRevealed CreatedParts DroppedTons MusicPending Objectives Parts ScenarioBrain ScenarioObjectList ScenarioTuneNum StartUpCountdown StartUpTurns StartingUp ThirtySecondWarningPlayed TimeLimit TwoMinuteWarningPlayed _Warriors"},
 {"MCScenarioMap", "Map PreserveMapTiles PreservedTiles"},
 {"MCPreservedTile", "Cells Col Row"},
-{"MCGlobalMap", "Areas Doors GoalSectorC GoalSectorR"},
+{"MCGlobalMap", "Areas Doors GoalSectorC GoalSectorR PathCostTable"},
 {"MCGlobalMapArea", "Closed Open"},
 {"MCGlobalMapDoor", "Open"},
 {"MCAblRuntime", "MissionMessageCode MissionMessageParam MissionScriptMessages _Blocks _MaxLoopIterations _Stack"},

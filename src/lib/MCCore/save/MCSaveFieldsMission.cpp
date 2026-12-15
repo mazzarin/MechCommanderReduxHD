@@ -25,6 +25,7 @@
 #include "object/MCTrain.h"
 #include "object/MCTrainManager.h"
 #include "save/MCSaveFieldsParts.h"
+#include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
 
 // The fields of the mission itself: its objectives and clock, the scripts, the maps, and the lists, pools and queues the
@@ -291,7 +292,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_NOT_NEEDED(_MinTileC, "the map's making alone uses it");
     MC_NOT_NEEDED(_MaxTileC, "the map's making alone uses it");
     MC_REBUILT(SmallAreaMap, FromFile);
-    MC_REBUILT(PathCostTable, FromFile);
+    MC_SAVED_BELOW(PathCostTable);
+    MC_REBUILT(PathCostsInFile, FromFile);
     MC_REBUILT(AreaMap, FromFile);
     MC_SAVED_AS_LONG(Areas);
     MC_SAVED_AS_LONG(Doors);
@@ -299,6 +301,42 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_REBUILT(DoorLinks, FromFile);
     MC_NOT_NEEDED(_OpenList, Scratch);
     MC_REBUILT(_Rule, FromFile);
+
+    if (a.Noting())
+    {
+        return;
+    }
+
+    // The routes' costs that aren't the file's any more, each by its place: found again since, or closed.
+    std::vector<std::pair<uint32_t, uint8_t>> changed;
+
+    for (size_t i = 0; a.Writing() && i < std::min(o.PathCostTable.size(), o.PathCostsInFile.size()); i++)
+    {
+        if (o.PathCostTable[i] != o.PathCostsInFile[i])
+        {
+            changed.emplace_back(static_cast<uint32_t>(i), o.PathCostTable[i]);
+        }
+    }
+
+    size_t count = changed.size();
+    a.Count("PathCostTable", count, o.PathCostTable.size());
+    changed.resize(count);
+    a.Within("PathCostTable",
+             [&]
+             {
+                 for (size_t i = 0; i < count && !a.Error(); i++)
+                 {
+                     const std::string number = std::to_string(i);
+                     std::array<uint32_t, 2> cost{changed[i].first, changed[i].second};
+                     a.Value(number, cost);
+                     a.Expect(number, cost[0] < o.PathCostTable.size() && std::in_range<uint8_t>(cost[1]));
+
+                     if (a.Reading() && !a.Error())
+                     {
+                         o.PathCostTable[cost[0]] = static_cast<uint8_t>(cost[1]);
+                     }
+                 }
+             });
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMapArea& o) -> void
@@ -417,7 +455,13 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTerrain& o) -> void
     MC_REBUILT(Name, FromFile);
     MC_REBUILT(Windows, MadeByLoad);
     MC_REBUILT(Tiles, FromFile);
-    MC_REBUILT(MapBlocks, FromFile);
+    MC_REBUILT(MapBlocks, "the map's file, then what is broken on it (MCMiscTerrainObject) and the first turn's raise");
+
+    if (a.Reading() && Turn > 0)
+    {
+        o.MapBlocks->RaiseOffMapBlock();
+    }
+
     MC_REBUILT(PreloadedSlots, MadeByLoad);
     MC_REBUILT(ObjectBlocks, FromFile);
 

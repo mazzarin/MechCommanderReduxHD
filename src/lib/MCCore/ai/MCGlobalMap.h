@@ -238,6 +238,8 @@ public:
     std::vector<MCDoorLink> DoorLinks;
     /// <summary>NumAreas x NumAreas steps between areas (0 = no path, 0xff = 255 or more).</summary>
     std::vector<uint8_t> PathCostTable;
+    /// <summary>Port-only: the same as the map's file has it: a battle changes it as routes are found and areas close.</summary>
+    std::vector<uint8_t> PathCostsInFile;
     int32_t GoalSectorR = 0;
     int32_t GoalSectorC = 0;
 

@@ -91,6 +91,18 @@ namespace
         return part > 0;
     }
 
+    /// <summary>
+    /// The place among the mission's parts of a unit it has without a part number, one in no commander's groups; 0 for
+    /// all else. (Its load keeps the place in IdNumber, and a unit made in the battle is numbered far past them.)
+    /// </summary>
+    int32_t PlaceOf(const MCBaseObject& object)
+    {
+        return !HasPart(object.PartId) && IsMoverClass(object.ObjectClass) &&
+                       std::cmp_less_equal(object.IdNumber, Scenario()->Parts.size())
+                   ? static_cast<int32_t>(object.IdNumber)
+                   : 0;
+    }
+
     /// <summary>Every object of the battle in its lists' order, each with its key.</summary>
     class MCBattleObjects
     {
@@ -359,10 +371,10 @@ namespace
             TakeFrom(*Scenario()->ScenarioObjectList);
         }
 
-        /// <summary>The next of that part and type, or null.</summary>
-        std::shared_ptr<MCBaseObject> Take(int32_t part, int32_t type)
+        /// <summary>The next of that part and type, or the unit at that place among the mission's; or null.</summary>
+        std::shared_ptr<MCBaseObject> Take(int32_t part, int32_t type, int32_t place)
         {
-            const auto found = _Objects.find({part, type});
+            const auto found = _Objects.find({part, type, place});
 
             if (found == _Objects.end() || found->second.empty())
             {
@@ -398,7 +410,8 @@ namespace
                 for (std::shared_ptr<MCBaseObject>& object : objects)
                 {
                     list->Release(*object);
-                    std::deque<std::shared_ptr<MCBaseObject>>& same = _Objects[{object->PartId, TypeOf(*object)}];
+                    std::deque<std::shared_ptr<MCBaseObject>>& same =
+                        _Objects[{object->PartId, TypeOf(*object), PlaceOf(*object)}];
                     same.push_back(std::move(object));
                 }
 
@@ -406,7 +419,7 @@ namespace
             }
         }
 
-        std::map<std::pair<int32_t, int32_t>, std::deque<std::shared_ptr<MCBaseObject>>> _Objects;
+        std::map<std::tuple<int32_t, int32_t, int32_t>, std::deque<std::shared_ptr<MCBaseObject>>> _Objects;
     };
 
     /// <summary>An object made in the battle, made again: a marine or a crew with its gear, all else by its type.</summary>
@@ -421,6 +434,12 @@ namespace
 
         if (IsMoverClass(object->ObjectClass))
         {
+            // No other unit is made in a battle: the rest are the mission's own.
+            if (type != DefaultPilotId)
+            {
+                return nullptr;
+            }
+
             LoadMarineProfile(static_cast<MCMover&>(*object));
             // As LetOutBuildingMarines and CreateVehiclePilot set them: a brain's, on foot.
             constexpr int32_t ByBrain = 2;
@@ -475,7 +494,7 @@ auto MCBattleSave::Write() -> std::string
 
     for (const MCSavedObject& object : objects.All())
     {
-        writer.Line(object.Key, std::format("{} {}", object.Type, object.Part));
+        writer.Line(object.Key, std::format("{} {} {}", object.Type, object.Part, PlaceOf(*object.Object)));
     }
 
     writer.Section("lists");
@@ -528,15 +547,18 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
             std::string_view words = value;
             int64_t type = 0;
             int64_t part = 0;
+            int64_t place = 0;
 
-            if (!MCSaveText::Take(words, type) || !MCSaveText::Take(words, part))
+            if (!MCSaveText::Take(words, type) || !MCSaveText::Take(words, part) || !MCSaveText::Take(words, place))
             {
                 return refuse(std::format("[objects] {} can't be read: \"{}\"", key, value));
             }
 
             MCSavedObject object{
                 .Key = std::string(key), .Type = static_cast<int32_t>(type), .Part = static_cast<int32_t>(part)};
-            object.Object = HasPart(object.Part) ? fresh.Take(object.Part, object.Type) : nullptr;
+            object.Object = HasPart(object.Part) || place > 0
+                                ? fresh.Take(object.Part, object.Type, static_cast<int32_t>(place))
+                                : nullptr;
 
             if (object.Object == nullptr)
             {
@@ -545,7 +567,7 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
 
             if (object.Object == nullptr)
             {
-                return refuse(std::format("{}: there is no object type {}", key, type));
+                return refuse(std::format("{}: no object of type {} can be made", key, type));
             }
 
             keys.Add(object.Object, object.Key);

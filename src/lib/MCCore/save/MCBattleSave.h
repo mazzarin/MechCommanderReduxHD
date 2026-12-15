@@ -25,3 +25,18 @@ namespace MCBattleSave
     /// </summary>
     std::expected<void, std::string> ReadView(std::string_view text, const MCSaveKeys& keys);
 }
+
+/// <summary>
+/// What the scripts have that outlives a mission, as it is when made: their global values and the timers running. A
+/// battle refused part way has put its own in their place, which the mission played next would go by.
+/// </summary>
+class MCScriptsAside
+{
+public:
+    MCScriptsAside();
+    void PutBack() const;
+
+private:
+    std::vector<float> _Globals;
+    std::vector<std::array<int32_t, 4>> _Timers;
+};

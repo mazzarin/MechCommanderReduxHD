@@ -352,7 +352,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         start = mover->GetPosition();
         std::shared_ptr<const MCObjectPosition> position = mover->GetObjPosition();
 
-        if (!CellPassable(position->TileR, position->TileC, position->CellR, position->CellC))
+        if (position == nullptr || !CellPassable(position->TileR, position->TileC, position->CellR, position->CellC))
         {
             start = mover->LastValidPosition;
         }

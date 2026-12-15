@@ -87,6 +87,11 @@ public:
     /// screen's time not theirs.
     /// </summary>
     void HoldScripts();
+    /// <summary>
+    /// Port-only: the clock the scripts' timers go by (ms): the wall's, or in a pause or a hold where it stood as the
+    /// timers last ran, the time since still to be put to them.
+    /// </summary>
+    uint32_t ScriptClock() const;
     void LetScriptsGo();
 
     /// <summary>The frame callback that runs the timers.</summary>

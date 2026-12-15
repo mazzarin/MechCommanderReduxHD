@@ -121,9 +121,18 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMiscTerrainObject& o) -> void
     MC_SAVED(JustCreated);
     MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
     MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
+    const bool shown = o.OverlayDestroyed;
     MC_SAVED(OverlayDestroyed);
     MC_SAVED(Damage);
     MC_SAVED(Kind);
+
+    // The ground shows it broken once more: the map's own has it whole.
+    if (a.Reading() && !a.Error() && o.OverlayDestroyed && !shown)
+    {
+        o.ShowDestroyedOverlay();
+        MCTerrain::ForceRedraw = true;
+    }
+
     MC_SAVED(FireObject);
     MC_SAVED(Destroyed);
 }

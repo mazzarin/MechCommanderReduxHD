@@ -42,6 +42,7 @@
 #include "sprite/MCMechActor.h"
 #include "sprite/MCPUAppearance.h"
 #include "sprite/MCVfxAppearance.h"
+#include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
 
 #include <format>
@@ -627,6 +628,19 @@ namespace
         for (const MCGlobalMapDoor& door : doors.Doors)
         {
             state.Field("Door.Open", door.Open);
+        }
+
+        state.Bytes("PathCostTable", doors.PathCostTable);
+
+        // What the ground shows broken, and the ground off the map's edge, which the first turn raises.
+        for (int32_t block = 0; block <= MCTerrain::TotalBlocks; block++)
+        {
+            for (int32_t vertex = 0; vertex < MCTerrain::VerticesBlockSide * MCTerrain::VerticesBlockSide; vertex++)
+            {
+                const MCPrecompVertex& ground = Terrain()->MapBlocks->Block(block)[static_cast<size_t>(vertex)];
+                state.Field("Ground.Overlay", ground.OverlayData);
+                state.Field("Ground.Elevation", ground.Elevation);
+            }
         }
 
         for (const auto& [name, seen] : {std::pair("Seen by the Inner Sphere", Terrain()->ISVisibleBits.get()),

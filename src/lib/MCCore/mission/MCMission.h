@@ -14,6 +14,7 @@ class MCFitIniFile;
 class MCGuiCallback;
 class MCLogistics;
 class MCSaveKeys;
+class MCScriptsAside;
 struct MCMissionLaunch;
 struct MCLogisticsArt;
 
@@ -504,12 +505,17 @@ private:
     /// </summary>
     std::vector<MCScreenChange::MCPiece> WayBackAhead(bool hold) const;
 
+    /// <summary>Port-only: <paramref name="battle"/> put over its mission just loaded.</summary>
+    std::expected<MCSaveKeys, std::string> ReadBattle(std::string_view battle);
+
     /// <summary>Port-only (Redux HD): the mission's end: its steps run, and its way on.</summary>
     MCMissionEnding _Ending;
     /// <summary>Port-only: what the mission was launched with (<see cref="Launch"/>).</summary>
     std::unique_ptr<MCMissionLaunch> _Launch;
     /// <summary>Port-only: the mission loading was launched already, in the run that saved it: nothing is written again.</summary>
     bool _PutBack = false;
+    /// <summary>Port-only: the scripts' own before a saved battle was read, should it be refused.</summary>
+    std::unique_ptr<MCScriptsAside> _ScriptsBefore;
     /// <summary>Port-only (Redux HD): what the results show, from their gathering to their screen.</summary>
     MCMissionResults _Results;
     /// <summary>Port-only (Redux HD): the win's save made, or none to make (<see cref="WinKept"/>).</summary>

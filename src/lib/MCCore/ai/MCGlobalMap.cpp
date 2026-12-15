@@ -255,6 +255,7 @@ auto MCGlobalMap::Read(MCFile& mapFile, std::shared_ptr<MCPriorityQueue> openLis
     }
 
     map->PathCostTable = ReadRaw<uint8_t>(mapFile, map->NumAreas * map->NumAreas);
+    map->PathCostsInFile = map->PathCostTable;
 
     if (std::expected<void, std::string> checked = map->CheckIndexes(); !checked)
     {

@@ -883,24 +883,28 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     refused(
         changed("mission's own]", "Units=", [](std::string_view line) { return std::format("{} 9/extra/9", line); }),
         "other units");
+    const auto with = [](std::string_view value)
+    { return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); }; };
     // A script's variable that is a list of two now, and a line with more on it than its value.
-    refused(changed("script mission]", "Static.",
-                    [](std::string_view line) { return std::format("{}=2 0 0", line.substr(0, line.find('='))); }),
-            "another size");
+    const size_t variable = save.Saved.find("\nStatic.", save.Saved.find("[script mission]")) + 1;
+    const std::string name = save.Saved.substr(variable, save.Saved.find(':', variable) - variable) + "=";
+    refused(changed("script mission]", name, with("2 0 0")), "another size");
     refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
     // One that was a whole number and is a real one now.
     refused(changed("script mission]", "Static.",
                     [](std::string_view line)
                     {
-                        REQUIRE(line.contains(":integer="));
-                        return std::format("{}:real=0", line.substr(0, line.find(':')));
+                        REQUIRE(line.contains(":type=integer"));
+                        return std::format("{}=real", line.substr(0, line.find('=')));
                     }),
+            "another type");
+    // As many numbers, in lists of another shape: the script finds each by its row and column.
+    refused(changed("script mission]", "Static.", [](std::string_view line)
+                    { return std::format("{}=integer[3][2]", line.substr(0, line.find('='))); }),
             "another type");
 
     // Numbers no battle of the game's has, as a save someone made could: counts past any list, and places in lists
     // that aren't there.
-    const auto with = [](std::string_view value)
-    { return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); }; };
     refused(changed("sensors]", "_Sensors=", with("4000000000")), "too many");
     refused(changed("contacts]", "_Pool=", with("60000000")), "too many");
     refused(changed("craters]", "_NextSlot=", with("100000")), "doesn't fit");

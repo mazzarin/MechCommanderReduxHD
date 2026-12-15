@@ -1423,7 +1423,7 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
     State = MCMissionState::StartScenario;
     ShowLoadingScreen();
     LoadScenario(scenarioName);
-    return EnterSaved(battle, MCBattleSave::Read(battle));
+    return EnterSaved(battle, ReadBattle(battle));
 }
 
 auto MCMission::ReadySaved(MCMissionLaunch launch) -> void
@@ -1438,6 +1438,12 @@ auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, 
     const std::string scenario = _Launch->Scenario;
     LoadScenario(scenario);
     _PutBack = false;
+    return ReadBattle(battle);
+}
+
+auto MCMission::ReadBattle(std::string_view battle) -> std::expected<MCSaveKeys, std::string>
+{
+    _ScriptsBefore = std::make_unique<MCScriptsAside>();
     return MCBattleSave::Read(battle);
 }
 
@@ -1460,7 +1466,14 @@ auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKe
     {
         SDL_Log("The battle saved can't be restored: %s", restored.error().c_str());
         LeaveMission();
+
+        if (_ScriptsBefore != nullptr)
+        {
+            _ScriptsBefore->PutBack();
+        }
     }
+
+    _ScriptsBefore.reset();
 
     return restored;
 }
@@ -2361,6 +2374,8 @@ auto MCMission::UnloadMission() -> void
     EndScenarioRequested = 0;
     _Launch.reset();
     MCPlayedSettings::Clear();
+    // (Left for another battle with no results between, both still run.)
+    RemoveCallback(_InterfaceUpdateCallback);
     RemoveCallback(ScenarioCallback);
     TacticalInterface()->EndScenario();
     SomethingOnFire = 0;

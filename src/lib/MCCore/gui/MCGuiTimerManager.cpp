@@ -205,6 +205,11 @@ auto MCGuiTimerManager::HoldScripts() -> void
     _ScriptsHeld = true;
 }
 
+auto MCGuiTimerManager::ScriptClock() const -> uint32_t
+{
+    return GamePaused || _ScriptsHeld ? _LastRun : MCPort::Milliseconds();
+}
+
 auto MCGuiTimerManager::LetScriptsGo() -> void
 {
     if (std::exchange(_ScriptsHeld, false))

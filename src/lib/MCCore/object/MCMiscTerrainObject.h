@@ -125,6 +125,9 @@ public:
     bool Destroyed = false;
 
 private:
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     /// <summary>Adds its kind's step to its vertex's overlay tile, which then shows it destroyed.</summary>
     void ShowDestroyedOverlay();
 };

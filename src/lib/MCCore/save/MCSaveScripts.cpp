@@ -7,6 +7,7 @@
 #include "gui/MCGuiTimerManager.h"
 #include "mission/MCScenario.h"
 #include "object/MCMechWarrior.h"
+#include "save/MCBattleSave.h"
 #include "save/MCSaveFieldsParts.h"
 
 // What the mission's scripts remember: each module's lasting variables and the eternals by the names the scripts give
@@ -22,6 +23,58 @@ namespace
         return event == MCScriptTimerEvent || event == MCObjectiveTimerEvent;
     }
 
+    /// <summary>The battle's timers running, in the manager's order; a script's as long before <paramref name="now"/>.</summary>
+    std::vector<MCSavedTimer> RunningTimers(uint32_t now)
+    {
+        MCGuiTimerManager& timers = *GuiSystem().TimerManager;
+        std::vector<MCSavedTimer> running;
+
+        for (int32_t i = 0; i < timers.NumTimers(); i++)
+        {
+            const MCGuiTimer& timer = *timers.GetTimer(i);
+
+            if (IsBattles(timer.EventType))
+            {
+                const uint32_t clock = timer.EventType == MCScriptTimerEvent ? now : 0;
+                running.push_back({timer.Id, timer.EventType, static_cast<int32_t>(timer.Interval),
+                                   static_cast<int32_t>(timer.LastTime - clock)});
+            }
+        }
+
+        return running;
+    }
+
+    /// <summary>The battle's timers as <paramref name="wanted"/> has them, whatever ran.</summary>
+    /// <returns>The first that can't be one of the battle's: those after it aren't put back.</returns>
+    std::optional<MCSavedTimer> PutTimers(const std::vector<MCSavedTimer>& wanted, uint32_t now)
+    {
+        MCGuiTimerManager& timers = *GuiSystem().TimerManager;
+
+        for (const auto& [id, event, interval, began] : RunningTimers(now))
+        {
+            timers.RemoveTimer(GuiSystem(), static_cast<int16_t>(id));
+        }
+
+        for (const MCSavedTimer& timer : wanted)
+        {
+            const auto& [id, event, interval, began] = timer;
+
+            if (!IsBattles(event) || !std::in_range<int16_t>(id))
+            {
+                return timer;
+            }
+
+            // (The last in the manager's order, not the one by its number: a script that sets a timer again has both
+            // run.)
+            GuiSystem().AddTimer(GuiSystem().weak_from_this(), static_cast<int16_t>(id), interval, event, 0,
+                                 event == MCObjectiveTimerEvent);
+            timers.GetTimer(timers.NumTimers() - 1)->LastTime =
+                static_cast<uint32_t>(began) + (event == MCScriptTimerEvent ? now : 0);
+        }
+
+        return std::nullopt;
+    }
+
     /// <summary>The scalar an array holds in the end, whatever its dimensions.</summary>
     MCAblTypeId ScalarOf(const MCAblRuntime& abl, MCAblTypeId type)
     {
@@ -33,17 +86,31 @@ namespace
         return type;
     }
 
-    /// <summary>What a variable's line is marked with by its type: one of another type since isn't read as this one.</summary>
-    constexpr std::string_view RealMark = ":real";
-    constexpr std::string_view CharMark = ":char";
-    constexpr std::string_view IntegerMark = ":integer";
+    /// <summary>
+    /// A variable's type as its line tells it, an array's with each of its dimensions ("integer[2][3]"): one of another
+    /// type since isn't read as this one.
+    /// </summary>
+    std::string TypeName(const MCAblRuntime& abl, MCAblTypeId type)
+    {
+        std::string dimensions;
+
+        for (; abl.FormOf(type) == MCAblTypeForm::Array; type = abl.Type(type).Array.ElementType)
+        {
+            dimensions += std::format("[{}]", abl.Type(type).Array.ElementCount);
+        }
+
+        const std::string_view scalar = type == MCAblTypeId::Real      ? "real"
+                                        : type == MCAblTypeId::Char    ? "char"
+                                        : type == MCAblTypeId::Boolean ? "boolean"
+                                                                       : "integer";
+        return std::format("{}{}", scalar, dimensions);
+    }
 
     /// <summary>A variable's values: one, or an array's all.</summary>
     template <typename T>
-    void Values(MCSaveArchive& a, const std::string& variable, std::string_view mark, MCAblRuntime& abl,
+    void Values(MCSaveArchive& a, const std::string& name, const std::string& type, MCAblRuntime& abl,
                 MCAblAddress address, size_t count)
     {
-        const std::string name = std::format("{}{}", variable, mark);
         std::vector<T> values(count);
         const std::span<uint8_t> bytes = abl.Bytes(address);
 
@@ -54,9 +121,10 @@ namespace
 
         std::memcpy(values.data(), bytes.data(), count * sizeof(T));
         const bool had = !a.Reading() || a.Line(name).has_value();
+        std::string saved = type;
+        a.Value(name + ":type", saved);
 
-        if (!had && std::ranges::any_of(std::array{RealMark, CharMark, IntegerMark}, [&](std::string_view other)
-                                        { return a.Line(std::format("{}{}", variable, other)).has_value(); }))
+        if (saved != type)
         {
             a.Fail(name, "another type");
             return;
@@ -85,22 +153,23 @@ namespace
         const size_t bytes = scalar == MCAblTypeId::Char ? sizeof(int8_t) : sizeof(int32_t);
         const size_t count = array ? static_cast<size_t>(abl.Type(variable.Type).Size) / bytes : 1;
         const MCAblAddress at = array ? abl.Load<MCAblStackItem>(address).Address : address;
+        const std::string type = TypeName(abl, variable.Type);
 
         switch (scalar)
         {
             case MCAblTypeId::Real:
             {
-                Values<float>(a, name, RealMark, abl, at, count);
+                Values<float>(a, name, type, abl, at, count);
                 break;
             }
             case MCAblTypeId::Char:
             {
-                Values<int8_t>(a, name, CharMark, abl, at, count);
+                Values<int8_t>(a, name, type, abl, at, count);
                 break;
             }
             default:
             {
-                Values<int32_t>(a, name, IntegerMark, abl, at, count);
+                Values<int32_t>(a, name, type, abl, at, count);
                 break;
             }
         }
@@ -215,24 +284,10 @@ auto MCSaveFields::Scripts(MCSaveArchive& a) -> void
 auto MCSaveFields::Timers(MCSaveArchive& a) -> void
 {
     // In the manager's order, as two due in one turn go off in it. A script's counts the wall clock, which is another at
-    // a load: it began so long before now. An objective's counts the mission's time, saved as it is.
+    // a load and stands still in a pause: it began so long before now. An objective's counts the mission's time, saved
+    // as it is.
     MCGuiTimerManager& timers = *GuiSystem().TimerManager;
-    const uint32_t now = MCPort::Milliseconds();
-    const auto clock = [now](int32_t event) { return event == MCScriptTimerEvent ? now : 0; };
-    std::vector<MCSavedTimer> running;
-
-    for (int32_t i = 0; i < timers.NumTimers(); i++)
-    {
-        const MCGuiTimer& timer = *timers.GetTimer(i);
-
-        if (IsBattles(timer.EventType))
-        {
-            running.push_back({timer.Id, timer.EventType, static_cast<int32_t>(timer.Interval),
-                               static_cast<int32_t>(timer.LastTime - clock(timer.EventType))});
-        }
-    }
-
-    std::vector<MCSavedTimer> saved = running;
+    std::vector<MCSavedTimer> saved = RunningTimers(timers.ScriptClock());
     a.Value("Timers", saved);
 
     if (!a.Reading())
@@ -240,25 +295,26 @@ auto MCSaveFields::Timers(MCSaveArchive& a) -> void
         return;
     }
 
-    for (const auto& [id, event, interval, began] : running)
-    {
-        timers.RemoveTimer(GuiSystem(), static_cast<int16_t>(id));
-    }
-
-    for (const auto& [id, event, interval, began] : saved)
-    {
-        if (!IsBattles(event) || !std::in_range<int16_t>(id))
-        {
-            a.Fail("Timers", std::format("timer {} of event {}", id, event));
-            return;
-        }
-
-        // (The last in the manager's order, not the one by its number: a script that sets a timer again has both run.)
-        GuiSystem().AddTimer(GuiSystem().weak_from_this(), static_cast<int16_t>(id), interval, event, 0,
-                             event == MCObjectiveTimerEvent);
-        timers.GetTimer(timers.NumTimers() - 1)->LastTime = static_cast<uint32_t>(began) + clock(event);
-    }
-
     // Until the battle opens (MCMission::EnterSaved): the loading screen's time isn't theirs.
     timers.HoldScripts();
+
+    if (const std::optional<MCSavedTimer> wrong = PutTimers(saved, timers.ScriptClock()); wrong.has_value())
+    {
+        a.Fail("Timers", std::format("timer {} of event {}", (*wrong)[0], (*wrong)[1]));
+    }
+}
+
+MCScriptsAside::MCScriptsAside()
+    : _Globals(AblGlobalValues().begin(), AblGlobalValues().end()), _Timers(RunningTimers(0))
+{
+}
+
+auto MCScriptsAside::PutBack() const -> void
+{
+    std::ranges::copy(_Globals, AblGlobalValues().begin());
+
+    if (PutTimers(_Timers, 0).has_value())
+    {
+        SDL_Log("A battle refused: the timers before it aren't all put back");
+    }
 }
