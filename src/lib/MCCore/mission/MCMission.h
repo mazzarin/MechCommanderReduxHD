@@ -459,6 +459,8 @@ private:
     MCMissionResults _Results;
     /// <summary>Port-only (Redux HD): the win's save made, or none to make (<see cref="WinKept"/>).</summary>
     bool _WinKept = false;
+    /// <summary>Port-only (Redux HD): the question about a win's save not made, up and unanswered (<see cref="TellNotKept"/>).</summary>
+    bool _NotKeptAsked = false;
     /// <summary>Port-only (Redux HD): the room asks for the way on (<see cref="AskToGoOn"/>).</summary>
     bool _GoOnAsked = false;
     /// <summary>Port-only (Redux HD): when the results show at the latest (<see cref="ShowEnd"/>'s wait).</summary>

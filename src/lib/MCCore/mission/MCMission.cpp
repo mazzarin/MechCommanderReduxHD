@@ -1265,6 +1265,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     _Ending.Start();
     _GoOnAsked = false;
     _WinKept = false;
+    _NotKeptAsked = false;
     // Port-only (Redux HD): the battle model starts empty, as the tactical map this load makes began (salvage may be
     // listed while the mission loads, before the interface starts).
     TacticalInterface()->Battle().Clear();
@@ -1660,9 +1661,11 @@ auto MCMission::WinKept() const -> bool
 
 auto MCMission::TellNotKept() -> void
 {
+    _NotKeptAsked = true;
     const auto again = [this]
     {
         SDL_Log("Mission end: the save asked for again");
+        _NotKeptAsked = false;
         _WinKept = KeepWin();
 
         if (!_WinKept)
@@ -1679,7 +1682,8 @@ auto MCMission::TellNotKept() -> void
     MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(text),
                                           .Main = std::string(MCLogistics::SaveAgainWord),
                                           .Other = std::string(MCLogistics::GoOnUnsavedWord),
-                                          .OnMain = again},
+                                          .OnMain = again,
+                                          .OnOther = [this] { _NotKeptAsked = false; }},
                        MCRmlFlow::MCOn::Mission);
 }
 
@@ -1810,6 +1814,13 @@ auto MCMission::TakeDownResults() -> void
 {
     MCResultsMenu::Close();
     GuiSystem().CursorHidden = false;
+
+    // The question about the save goes with them when a room takes the mission out unanswered: its SAVE AGAIN is this
+    // mission's. The campaign's next save asks again.
+    if (std::exchange(_NotKeptAsked, false))
+    {
+        MCRmlDialogs::Drop(MCRmlFlow::MCOn::Mission);
+    }
 }
 
 auto MCMission::CloseResultsScreen() -> void

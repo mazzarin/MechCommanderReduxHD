@@ -501,8 +501,8 @@ TEST_CASE_ISOLATED("game: a match's guest whose session is lost at the results k
     }
 
     const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::ReachFirstResults(5));
-    const MCMultiPlayer& game = PlayAsLanGuest();
+    REQUIRE(MCTestGame::ReachFirstResults(5, [] { PlayAsLanGuest(); }));
+    const MCMultiPlayer& game = *MultiPlayer();
 
     // The system's word (DPSYS_SESSIONLOST) at the results.
     HandleLocalPlayerRemoved();
@@ -548,9 +548,12 @@ TEST_CASE_ISOLATED("game: a match's results close in the fade into the menus, th
     }
 
     const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::ReachFirstResults(5));
-    PlayAsLanGuest();
-    IsMPlayerGame = false;
+    REQUIRE(MCTestGame::ReachFirstResults(5,
+                                          []
+                                          {
+                                              PlayAsLanGuest();
+                                              IsMPlayerGame = false;
+                                          }));
     const size_t taken = MCFilesAhead::TakenCount();
     // At each present of the close, how far the fade had gone and whether the menus' screens had been made again.
     std::vector<std::pair<int, bool>> shown;
