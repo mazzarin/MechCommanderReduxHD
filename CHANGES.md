@@ -445,6 +445,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   ran on, so a long pause in one of the 11 campaign missions that have them could lose you the time to act.
 - A countdown that ends never holds the battle for a frame, and two that end together each go off once (OB-296). In the
   original, the battle stood still for a frame as the last one ended, and whether it did hung on the interface's timers.
+- A weapon that a 'Mech's file puts in none of its critical spaces, as some fan campaigns' do, fires from the same place
+  each time (OB-297). The original read past the 'Mech's body for it, so its shots could leave from anywhere on it.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.

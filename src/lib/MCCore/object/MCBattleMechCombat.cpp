@@ -1244,7 +1244,7 @@ auto MCBattleMech::FireWeapon(std::shared_ptr<MCGameObject> target, float target
 
             int32_t targetHotSpot = 0;
             const uint8_t weaponEffect = fired.WeaponEffect;
-            const int32_t sourceHotSpot = BodyAt(item.BodyLocation).HotSpotNumber;
+            const int32_t sourceHotSpot = MuzzleOf(item);
 
             if (missilesLeft > 0)
             {
@@ -1339,7 +1339,7 @@ auto MCBattleMech::FireWeapon(std::shared_ptr<MCGameObject> target, float target
             }
             else
             {
-                const int32_t sourceHotSpot = BodyAt(item.BodyLocation).HotSpotNumber;
+                const int32_t sourceHotSpot = MuzzleOf(item);
                 int32_t targetHotSpot = 0;
 
                 if (target != nullptr && target->ObjectClass == MCObjectClass::BattleMech)
@@ -1424,7 +1424,7 @@ auto MCBattleMech::FireWeapon(std::shared_ptr<MCGameObject> target, float target
 
             if (fx != nullptr)
             {
-                LaunchWeaponFX(*this, std::move(fx), nullptr, landing, shot, BodyAt(item.BodyLocation).HotSpotNumber,
+                LaunchWeaponFX(*this, std::move(fx), nullptr, landing, shot, MuzzleOf(item),
                                0);
             }
             else
@@ -1503,7 +1503,7 @@ auto MCBattleMech::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameO
 
                 if (fx != nullptr)
                 {
-                    const int32_t sourceHotSpot = BodyAt(item.BodyLocation).HotSpotNumber;
+                    const int32_t sourceHotSpot = MuzzleOf(item);
                     shot.Init(SharedAs<MCGameObject>(), item.MasterID, fired.Damage * static_cast<float>(numMissiles),
                               -1, entryAngle);
                     CheckDamageRound(shot);
@@ -1528,7 +1528,7 @@ auto MCBattleMech::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameO
             if (fx != nullptr)
             {
                 LaunchWeaponFX(*this, std::move(fx), nullptr, targetPoint, shot,
-                               BodyAt(item.BodyLocation).HotSpotNumber, 0);
+                               MuzzleOf(item), 0);
             }
             else if (targetPoint.has_value())
             {
@@ -1551,7 +1551,7 @@ auto MCBattleMech::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameO
             }
 
             int32_t targetHotSpot = 0;
-            const int32_t sourceHotSpot = BodyAt(item.BodyLocation).HotSpotNumber;
+            const int32_t sourceHotSpot = MuzzleOf(item);
 
             if (missilesPastAMS > 0)
             {
@@ -1604,7 +1604,7 @@ auto MCBattleMech::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameO
 
             if (fx != nullptr)
             {
-                const int32_t sourceHotSpot = BodyAt(item.BodyLocation).HotSpotNumber;
+                const int32_t sourceHotSpot = MuzzleOf(item);
                 int32_t targetHotSpot = 0;
 
                 if (target != nullptr && target->ObjectClass == MCObjectClass::BattleMech)

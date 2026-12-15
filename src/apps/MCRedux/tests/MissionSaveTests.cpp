@@ -16,6 +16,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
+#include "object/MCBullet.h"
 #include "object/MCBuildingMarines.h"
 #include "object/MCCommander.h"
 #include "object/MCExplosion.h"
@@ -673,6 +674,73 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
     };
 
     GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
+}
+
+/// <summary>
+/// OB-297 (fixed): a weapon in none of a 'Mech's critical spaces (LosTech lists some) fires from hot spot 0, not from
+/// whatever number lay past its body's locations: a loaded battle's shots left from another place than the unbroken's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's weapon in none of its critical spaces fires from its hot spot 0")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint8_t NoLocation = 0xff;
+    constexpr float MetersApart = 80.0f;
+    constexpr int32_t MostTries = 60;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    MCMover& shooter = *GetMoverFromPartId(PlayerPart);
+    const std::shared_ptr<MCMover> target = GetMoverFromPartId(EnemyPart);
+    REQUIRE(shooter.ObjectClass == MCObjectClass::BattleMech);
+    // What the original would find there: another hot spot's number, past the body's locations in their own memory.
+    constexpr uint8_t Leftover = 4;
+    const size_t locations = shooter.Body.size();
+    shooter.Body.resize(size_t{NoLocation} + 1);
+    shooter.Body.back().HotSpotNumber = Leftover;
+    shooter.Body.resize(locations);
+    const auto shots = [&shooter]
+    {
+        std::vector<std::shared_ptr<MCBullet>> flying;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                if (const auto bullet = std::dynamic_pointer_cast<MCBullet>(object);
+                    bullet != nullptr && bullet->Owner.lock().get() == &shooter)
+                {
+                    flying.push_back(bullet);
+                }
+            }
+        }
+
+        return flying;
+    };
+
+    for (int32_t tries = 0; tries < MostTries && shots().empty(); tries++)
+    {
+        MCVector3D beside = shooter.GetPosition();
+        beside.X += (tries % 2 == 0 ? MetersApart : -MetersApart) * WorldUnitsPerMeter;
+        target->SetPosition(beside);
+
+        for (int32_t weapon = shooter.NumOther; weapon < shooter.NumOther + shooter.NumWeapons; weapon++)
+        {
+            MCInventoryItem& item = shooter.Inventory[static_cast<size_t>(weapon)];
+            item.BodyLocation = NoLocation;
+            item.ReadyTime = 0.0f;
+            shooter.FireWeapon(target, 0.0f, weapon, 0, -1, std::nullopt);
+        }
+    }
+
+    const std::vector<std::shared_ptr<MCBullet>> flying = shots();
+    REQUIRE(!flying.empty());
+
+    for (const std::shared_ptr<MCBullet>& shot : flying)
+    {
+        CHECK_EQ(shot->OwnerHotSpot, 0);
+    }
 }
 
 /// <summary>The same battle drawn unevenly, as on a machine that can't keep a rate.</summary>

@@ -415,6 +415,9 @@ public:
     bool HeldToWalk = false;
 
 private:
+    /// <summary>The hot spot weapon <paramref name="item"/> fires from: its body location's.</summary>
+    int32_t MuzzleOf(const MCInventoryItem& item) const;
+
     /// <summary>
     /// A hot spot's place in the world: its offset (<paramref name="offsetX"/>, <paramref name="offsetY"/>,
     /// <paramref name="offsetZ"/>, the packet's units) from the mech's position, turned to <paramref name="turned"/>
