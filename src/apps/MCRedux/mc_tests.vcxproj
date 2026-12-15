@@ -617,6 +617,8 @@
     <ClCompile Include="tests\AblTests.cpp" />
     <ClCompile Include="tests\AiTests.cpp" />
     <ClCompile Include="tests\AllocatorTests.cpp" />
+    <ClCompile Include="tests\BattleApartTests.cpp" />
+    <ClCompile Include="tests\BattleState.cpp" />
     <ClCompile Include="tests\BlockStoreTests.cpp" />
     <ClCompile Include="tests\BriefingTests.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
@@ -775,6 +777,7 @@
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="tests\BattleState.h" />
     <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />

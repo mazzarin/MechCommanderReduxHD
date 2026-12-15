@@ -35,6 +35,12 @@
     <ClCompile Include="tests\AllocatorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\BattleApartTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\BattleState.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\BlockStoreTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -475,6 +481,9 @@
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="tests\BattleState.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>
