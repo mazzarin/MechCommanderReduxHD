@@ -12,6 +12,8 @@
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCBuilding.h"
+#include "object/MCTreeBuilding.h"
 #include "object/MCPotentialContact.h"
 #include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
@@ -41,10 +43,11 @@ namespace
                                    });
     }
 
-    /// <summary>Whether a sensor is an object's own.</summary>
-    bool IsOf(const std::shared_ptr<MCSensorSystem>& sensor, const MCGameObject& object)
+    /// <summary>Whether an object's sensor, where it has one, is its own and not one given back.</summary>
+    template <typename T> bool SensorFits(const T& object, std::span<const int32_t> free)
     {
-        return sensor->Owner.lock().get() == &object;
+        const std::shared_ptr<MCSensorSystem> sensor = object.SensorSystem.lock();
+        return sensor == nullptr || (sensor->Owner.lock().get() == &object && !std::ranges::contains(free, sensor->Id));
     }
 
     void CheckPilot(MCSaveArchive& a, const MCMechWarrior& pilot)
@@ -74,14 +77,28 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
     if (const auto* seen = dynamic_cast<const MCBigGameObject*>(&object); seen != nullptr)
     {
         const std::shared_ptr<MCPotentialContact> contact = seen->PotentialContact.lock();
-        a.Expect("PotentialContact", contact == nullptr || contact->Object.lock().get() == seen);
+        a.Expect("PotentialContact",
+                 contact == nullptr || (contact->Object.lock().get() == seen &&
+                                        !std::ranges::contains(PotentialContactManager()._Free, contact->Id)));
+    }
+
+    const std::span<const int32_t> freeSensors = SensorSystemManager()._Free;
+
+    if (const auto* building = dynamic_cast<const MCBuilding*>(&object); building != nullptr)
+    {
+        a.Expect("SensorSystem", SensorFits(*building, freeSensors));
+    }
+
+    if (const auto* treeBuilding = dynamic_cast<const MCTreeBuilding*>(&object); treeBuilding != nullptr)
+    {
+        a.Expect("SensorSystem", SensorFits(*treeBuilding, freeSensors));
     }
 
     if (object.ObjectClass == MCObjectClass::Artillery)
     {
         const auto& artillery = static_cast<const MCArtillery&>(object);
-        a.Expect("SensorSystem", artillery.SensorSystem.expired() ? !artillery.SensorActive
-                                                                  : IsOf(artillery.SensorSystem.lock(), artillery));
+        a.Expect("SensorSystem",
+                 (!artillery.SensorActive || !artillery.SensorSystem.expired()) && SensorFits(artillery, freeSensors));
         return;
     }
 
@@ -94,7 +111,7 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
     const std::shared_ptr<MCMechWarrior> pilot = unit.Pilot.lock();
     a.Expect("Pilot", pilot != nullptr && !pilot->Team.expired());
     a.Expect("Team", !unit.Team.expired());
-    a.Expect("SensorSystem", unit.SensorSystem.expired() || IsOf(unit.SensorSystem.lock(), unit));
+    a.Expect("SensorSystem", SensorFits(unit, freeSensors));
     // (A gate opens for it by its side.)
     a.Expect("Alignment", unit.Alignment >= MCSaveLimits::NoSide && unit.Alignment <= MCRenegadesAlignment);
     // (One the map no longer has can be anywhere.)
@@ -220,8 +237,21 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
                                slot < team->_Sensors.size() && team->_Sensors[slot].lock() == sensors._Sensors[id]);
     }
 
-    a.Expect("sensor", std::ranges::all_of(sensors._Free, [&sensors](auto id)
-                                           { return id >= 0 && std::cmp_less(id, sensors._Sensors.size()); }));
+    // (One given back twice would be two things' next.)
+    std::vector<bool> given(sensors._Sensors.size());
+    a.Expect("sensor", std::ranges::all_of(sensors._Free,
+                                           [&given](int32_t id)
+                                           {
+                                               const bool fits = id >= 0 && std::cmp_less(id, given.size()) &&
+                                                                 !given[static_cast<size_t>(id)];
+
+                                               if (fits)
+                                               {
+                                                   given[static_cast<size_t>(id)] = true;
+                                               }
+
+                                               return fits;
+                                           }));
 
     for (int32_t i = 0; i < MCForces::NumTeams; i++)
     {
