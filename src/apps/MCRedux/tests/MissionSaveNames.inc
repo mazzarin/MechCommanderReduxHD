@@ -6,7 +6,7 @@
 {"MCMinimap", "ScrollX ScrollY ShowRanges Zoom ZoomOffset"},
 {"MCBattleModel", "DataObject DeckHidden Force ObjectivesRevealed Page PaletteShown Reserve Salvage _LanceLinked _Minimap"},
 {"MCCommandParser", "GroupSubjects Subjects"},
-{"MCTacticalInterface", "CommandParser SelectedEnemy SelectedLances SelectedMovers TacMapShown _Battle"},
+{"MCTacticalInterface", "CommandParser SelectedEnemy SelectedLances SelectedMovers TacMapShown _Battle _HighlightedObject"},
 {"MCBaseObject", "IdNumber"},
 {"MCGameObject", "Alignment CollisionsOn Position Selected Status"},
 {"MCBigGameObject", "BlipFrame BlipTime CollisionFreeFrom CollisionFreeTime CurCV Damage ExplDamage ExplRadius Flags MaxCV NumAttackers PotentialContact Salvage Team Tonnage"},

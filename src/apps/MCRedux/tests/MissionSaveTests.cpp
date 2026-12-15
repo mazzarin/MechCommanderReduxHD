@@ -8,9 +8,11 @@
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "camera/MCMainWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
 #include "iface/MCOrderSink.h"
+#include "iface/MCTacticalInterface.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -739,6 +741,88 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
     };
 
     GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
+}
+
+/// <summary>A battle saved with the mouse on a building, whose highlight goes with the mouse once loaded, as before.</summary>
+TEST_CASE_ISOLATED("mission save: a building under the mouse as a battle is saved is let go of once loaded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SettleFrames = 10;
+    constexpr int32_t ScanStep = 6;
+    constexpr float MetersBeside = 80.0f;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    const std::string mission = MissionUp();
+    int32_t part = -1;
+
+    // The mouse moved over the battlefield until <paramref name="there"/>; whether it came.
+    const auto scan = [](const std::function<bool(const MCTacticalInterface&)>& there)
+    {
+        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+        REQUIRE(pane != nullptr);
+
+        for (int32_t y = pane->GlobalY(); y < pane->GlobalY() + pane->Height(); y += ScanStep)
+        {
+            for (int32_t x = pane->GlobalX(); x < pane->GlobalX() + pane->Width(); x += ScanStep)
+            {
+                MCGuiEvent event;
+                event.Clear();
+                event.Type = MCGuiEventType::MouseMove;
+                event.X = x;
+                event.Y = y;
+                event.Target = pane;
+                TacticalInterface()->UpdateMouseState(event);
+
+                if (there(*TacticalInterface()))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    };
+
+    const auto onBuilding = [&part](const MCTacticalInterface& iface)
+    {
+        const auto object = std::static_pointer_cast<MCGameObject>(LockObject(iface.MouseObject));
+        part = object != nullptr && object->IsBuilding() != 0 && object->Selected != 0 ? object->PartId : -1;
+        return part != -1;
+    };
+
+    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+    {
+        for (const std::shared_ptr<MCBaseObject> object : *list)
+        {
+            if (part == -1 && object->ObjectClass == MCObjectClass::Building)
+            {
+                // (The mouse finds only what the player's side sees: one of its units is put beside it.)
+                MCVector3D at = static_cast<MCGameObject&>(*object).GetPosition();
+                ActiveMainCamera()->SetPosition(at);
+                at.X += MetersBeside * WorldUnitsPerMeter;
+                GetMoverFromPartId(PlayerPart)->SetPosition(at);
+
+                for (int32_t frame = 0; frame < SettleFrames; frame++)
+                {
+                    MCTestGame::RunFrame(TurnSeconds);
+                }
+
+                scan(onBuilding);
+            }
+        }
+    }
+
+    REQUIRE(part != -1);
+    const std::string saved = MCBattleSave::Write();
+    REQUIRE(RestoreInTheDark(mission, saved).has_value());
+    const auto building = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+    REQUIRE(building != nullptr);
+    CHECK_EQ(building->Selected, 1);
+    REQUIRE(scan([](const MCTacticalInterface& iface) { return LockObject(iface.MouseObject) == nullptr; }));
+    CHECK_EQ(building->Selected, 0);
 }
 
 /// <summary>

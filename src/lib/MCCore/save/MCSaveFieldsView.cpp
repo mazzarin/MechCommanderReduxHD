@@ -236,7 +236,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTacticalInterface& o) -> void
     MC_NOT_NEEDED(_StylePicked, Settings);
     MC_REBUILT(_OrderSink, MadeByLoad);
     MC_REBUILT(_ScrollCallback, MadeByLoad);
-    MC_NOT_NEEDED(_HighlightedObject, Hands);
+    // (The mouse's, but the building under it is saved as highlighted, and only this lets go of it.)
+    MC_SAVED(_HighlightedObject);
 
     if (a.Noting())
     {
