@@ -540,15 +540,10 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     constexpr uint32_t Lost = 0;
     constexpr uint32_t Won = 4;
 
-    // The campaign's win: its next mission held from the results' close, its own let go of.
-    PlayToResultsAndBack(Won, false);
-    const std::vector<std::string>& missions = Mission()->Scenarios;
-    REQUIRE(missions.size() > 1);
-    CHECK(MCHdArt::HoldsFor(missions[1]));
-    CHECK(!MCHdArt::HoldsFor(missions[0]));
+    REQUIRE(MCTestGame::StartCampaignMission());
 
     // What the way back keeps, by where it goes: a loss replays the mission; a quick-start win goes to SOLO
-    // MISSIONS; a match keeps it for its rematch alone.
+    // MISSIONS; a match keeps it for its rematch alone. (Asked in the mission: once it has ended, its way on is taken.)
     const auto keeps = [](uint32_t result, bool solo)
     {
         const uint32_t wasResult = ScenarioResult;
@@ -568,6 +563,13 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     CHECK(!MCRoomEnd::RematchAfterMatch());
     CHECK(!keeps(Won, false));
     MCGameContext::Current().SetMultiPlayer(nullptr);
+
+    // The campaign's win: its next mission held from the results' close, its own let go of.
+    EndToResultsAndBack(Won, false);
+    const std::vector<std::string>& missions = Mission()->Scenarios;
+    REQUIRE(missions.size() > 1);
+    CHECK(MCHdArt::HoldsFor(missions[1]));
+    CHECK(!MCHdArt::HoldsFor(missions[0]));
 
     // A quick-start mission won: SOLO MISSIONS (stage 2's landing; a screen of its own over the main menu since 6 Dec),
     // and nothing held.

@@ -46,6 +46,7 @@
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCDueArtNotice.h"
+#include "logistics/MCReadAtResults.h"
 #include "logistics/MCReportsNotice.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCGameSession.h"
@@ -53,6 +54,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCPreviewMap.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -90,6 +92,12 @@ namespace
     constexpr std::string_view IntoTheMissionChange = "into the mission";
     constexpr std::string_view IntoTheBattleChange = "into the battle";
     constexpr std::string_view OutOfTheMissionChange = "out of the mission";
+    /// <summary>A mission's result up to this is lost (a script's 4 and 5 are won).</summary>
+    constexpr uint32_t LostUpTo = 3;
+    /// <summary>The campaign's mission starts' extension ("start3.pkk").</summary>
+    constexpr std::string_view StartFileExtension = ".pkk";
+    /// <summary>Port-only: how long a co-op guest's results wait at most for its host's save, the battlefield still.</summary>
+    constexpr std::chrono::milliseconds HostSaveWait{1500};
 
     /// <summary>
     /// Port-only (20 Nov, the A10's 4 GB card: play's first frames with the world, its second and third, waited 16 and
@@ -719,6 +727,14 @@ auto MCMission::Shutdown() -> void
     if (Scenario() != nullptr)
     {
         SaveWindowStatus();
+
+        // Left for nowhere, as a game stopped in its battle is; on its way on already, its way back not yet taken.
+        if (!_Ending.Took(MCEndStep::Go))
+        {
+            static_cast<void>(_Ending.GoTo(MCWayOn::Nowhere));
+        }
+
+        static_cast<void>(_Ending.Take(MCEndStep::Unload, "the mission, as the game stops"));
         Scenario()->Unload();
         MCGameContext::Current().SetScenario(nullptr);
     }
@@ -865,9 +881,27 @@ auto MCMission::Run() -> int32_t
                 MultiPlayer()->ProcessReceiveList();
             }
 
-            // Port-only (Redux HD): the room's end from the results (network/MCRoomEnd.h).
-            MCRoomEnd::Frame();
+            // Port-only (Redux HD): a co-op guest's results wait a moment for its host's save.
+            if (!_Ending.Took(MCEndStep::Show))
+            {
+                ShowEnd();
+            }
+
+            // Port-only (Redux HD): the room's end from the results (network/MCRoomEnd.h), which asks for the way on: once
+            // they're up, the host's save taken, so a guest never leaves its session before it.
+            if (_Ending.Took(MCEndStep::Show))
+            {
+                MCRoomEnd::Frame();
+            }
+
             MCMcoSeats::Frame();
+
+            // (Asked for before they came up, as by a session lost meanwhile: taken once they do.)
+            if (_GoOnAsked && ResultsUp())
+            {
+                _GoOnAsked = false;
+                LeaveResults();
+            }
             break;
         }
         case MCMissionState::Scenario:
@@ -892,12 +926,7 @@ auto MCMission::Run() -> int32_t
                     break;
                 }
 
-                Scenario()->SetupBonus();
-                ShowResults();
-                // Port-only (Redux HD): a co-op host's win saved and sent now, before a guest can leave.
-                MCCoopSession::TakeResults();
-                State = MCMissionState::Results;
-                _PlayingLogisticsMusic = 0;
+                EndBattle();
             }
             break;
         }
@@ -1233,6 +1262,9 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     SoundSystem()->PlayBettySample(0x13);
     EndScenarioRequested = 0;
+    _Ending.Start();
+    _GoOnAsked = false;
+    _WinKept = false;
     // Port-only (Redux HD): the battle model starts empty, as the tactical map this load makes began (salvage may be
     // listed while the mission loads, before the interface starts).
     TacticalInterface()->Battle().Clear();
@@ -1479,6 +1511,223 @@ auto MCMission::StopScenarioCallbacks() -> void
     RemoveCallback(ScenarioCallback);
 }
 
+auto MCMission::EndBattle() -> void
+{
+    if (!_Ending.Take(MCEndStep::Settle, std::format("result {}{}", ScenarioResult,
+                                                     EndScenarioRequested != 0 ? ", the player left the battle" : "")))
+    {
+        return;
+    }
+
+    _Ending.SettleOn(WayOn());
+    Scenario()->SetupBonus();
+    MCMissionEnd::Begin();
+    // The time the pilots heal in (MCLogWarriorList::Heal), whoever reads what the mission gave.
+    TotalScenarioTime = ScenarioTime;
+
+    if (_Ending.Take(MCEndStep::Gather, "the results, and what the mission gives"))
+    {
+        _Results = MCMissionEnd::Gather();
+        WriteResults();
+    }
+
+    State = MCMissionState::Results;
+    _PlayingLogisticsMusic = 0;
+    _ShowBy = std::chrono::steady_clock::now() + HostSaveWait;
+    ShowEnd();
+}
+
+auto MCMission::WriteResults() const -> void
+{
+    if (GlobalGameSegment != 0)
+    {
+        return;
+    }
+
+    if (MultiPlayer() != nullptr)
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's, every seat's.
+        MCCoopSession::GatherResults();
+        return;
+    }
+
+    // Read by the campaign's way on to its next mission alone (MCLogistics' ReadCampaignMission).
+    if (WayOn() != MCWayOn::NextMission)
+    {
+        return;
+    }
+
+    if (const int32_t result = MCMissionLogisticsBridge::MissionResultsStartingFitWriter(
+            ResultsName(Scenarios, CurrentScenario, Scenario()->ScenarioScript));
+        result != 0)
+    {
+        Fatal(result, " Unable to write Mission to Logistics Bridge File ");
+    }
+}
+
+auto MCMission::ShowEnd() -> void
+{
+    // A co-op guest's win is its host's save, sent right behind the result: in this game's copy before its results show,
+    // which then can be left any way.
+    if (!_Ending.Took(MCEndStep::Save) && MCCoopSession::AwaitsWin() && std::chrono::steady_clock::now() < _ShowBy)
+    {
+        return;
+    }
+
+    if (_Ending.Take(MCEndStep::Save, SaveWords()))
+    {
+        _WinKept = KeepWin();
+    }
+
+    if (_Ending.Take(MCEndStep::Tell, TellWords()))
+    {
+        MCCoopSession::TellWin();
+        MCMissionEnd::LeaveBattle();
+    }
+
+    if (_Ending.Take(MCEndStep::Show, "the results"))
+    {
+        MCMissionEnd::SayResult();
+        MCResultsMenu::Show(std::exchange(_Results, {}));
+
+        if (!_WinKept)
+        {
+            TellNotKept();
+        }
+    }
+}
+
+auto MCMission::TellWords() const -> std::string
+{
+    return MultiPlayer() == nullptr    ? "nobody: a game alone"
+           : MCCoopSession::HoldsWin() ? "the guests: who got what, and the co-op campaign's save"
+           : EndScenarioRequested != 0 ? "the session: this game leaves it"
+           : MCCoopIds::InForce()      ? "nobody: the host tells what a win gave"
+                                       : "nobody: each game has the match's result";
+}
+
+auto MCMission::SaveWords() const -> std::string
+{
+    if (MultiPlayer() != nullptr && MCCoopIds::InForce())
+    {
+        return ScenarioResult <= LostUpTo    ? "nothing: a co-op mission lost"
+               : MCCoopSession::HoldsWin()   ? "the co-op campaign, every seat's"
+               : !MCCoopSession::AwaitsWin() ? "the host's co-op save, in this game's copy"
+                                             : "the host's co-op save hasn't come yet";
+    }
+
+    const MCWayOn way = WayOn();
+    return way == MCWayOn::NextMission    ? std::format("the campaign at mission {}", CurrentScenario + 1)
+           : way == MCWayOn::SoloMissions ? "the solo mission marked won"
+           : way == MCWayOn::CampaignEnd  ? "nothing: no mission follows the campaign's last"
+           : way == MCWayOn::Room         ? "nothing: a match"
+                                          : "nothing: the mission isn't won";
+}
+
+auto MCMission::KeepWin() -> bool
+{
+    if (MultiPlayer() != nullptr)
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's, every seat's or none's.
+        return MCCoopSession::SaveWin();
+    }
+
+    if (WayOn() == MCWayOn::SoloMissions)
+    {
+        // Port-only (SPEC-campaigns.md, "Its solo missions"): the win kept (MCMissionName: "campaign" and its .sol's
+        // name), of the package whose data plays, so SOLO MISSIONS marks it WON.
+        MCSoloMissions::Game().Won(MCSaves::SoloOf(MissionName), MCFanCampaign::InPlayId());
+        return true;
+    }
+
+    if (WayOn() != MCWayOn::NextMission)
+    {
+        return true;
+    }
+
+    // The way on to the next briefing, as the player takes it later (BackToCampaign), read now with a logistics of its own
+    // for the save it makes.
+    const MCFrameLog::Scope part("menus.win saved");
+    const MCReadAtResults reading;
+    ReadCampaignOn(reading.Logistics());
+    return !reading.Logistics().TakeNotSaved().has_value();
+}
+
+auto MCMission::WinKept() const -> bool
+{
+    return _WinKept && _Ending.Took(MCEndStep::Save);
+}
+
+auto MCMission::TellNotKept() -> void
+{
+    const auto again = [this]
+    {
+        SDL_Log("Mission end: the save asked for again");
+        _WinKept = KeepWin();
+
+        if (!_WinKept)
+        {
+            TellNotKept();
+            return;
+        }
+
+        MCCoopSession::TellWin();
+    };
+
+    const std::string_view text =
+        MultiPlayer() != nullptr ? MCCoopSession::NotSavedText : MCLogistics::CampaignNotSavedText;
+    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(text),
+                                          .Main = std::string(MCLogistics::SaveAgainWord),
+                                          .Other = std::string(MCLogistics::GoOnUnsavedWord),
+                                          .OnMain = again},
+                       MCRmlFlow::MCOn::Mission);
+}
+
+auto MCMission::AtResults() const -> bool
+{
+    return State == MCMissionState::Results &&
+           (ResultsUp() || (_Ending.Took(MCEndStep::Settle) && !_Ending.Took(MCEndStep::Show)));
+}
+
+auto MCMission::LeavingResults() const -> bool
+{
+    return State == MCMissionState::Results && _Ending.Took(MCEndStep::Go);
+}
+
+auto MCMission::WayOn() const -> MCWayOn
+{
+    // The result settled, its way stays: what it was worked out from moves on.
+    if (_Ending.Way().has_value())
+    {
+        return *_Ending.Way();
+    }
+
+    const bool won = ScenarioResult > LostUpTo;
+
+    if (won && Solo)
+    {
+        return MCWayOn::SoloMissions;
+    }
+
+    // (A result of 3 replays a single mission where it stands, as a campaign's.)
+    if (Solo && ScenarioResult < LostUpTo)
+    {
+        return MCWayOn::SoloAgain;
+    }
+
+    if (GameOver || GlobalGameSegment != 0 || (won && static_cast<uint32_t>(CurrentScenario) == LastScenario))
+    {
+        return MCWayOn::CampaignEnd;
+    }
+
+    if (MultiPlayer() != nullptr)
+    {
+        return MCWayOn::Room;
+    }
+
+    return won ? MCWayOn::NextMission : MCWayOn::SameMission;
+}
+
 auto MCMission::AfterResults() -> void
 {
     if (GlobalGameSegment == 0)
@@ -1557,11 +1806,6 @@ auto MCMission::ResultsFinished() const -> bool
     return MCResultsMenu::Finished();
 }
 
-auto MCMission::ShowResults() -> void
-{
-    MCResultsMenu::Show();
-}
-
 auto MCMission::TakeDownResults() -> void
 {
     MCResultsMenu::Close();
@@ -1575,43 +1819,104 @@ auto MCMission::CloseResultsScreen() -> void
         return;
     }
 
-    TakeDownResults();
-
     // The original's results screen did the rest in its destroy: end the scenario and pick the next state.
     if (Scenario() == nullptr)
+    {
+        TakeDownResults();
+        return;
+    }
+
+    if (_Ending.GoTo(WayOn()))
+    {
+        GoOnAtOnce();
+    }
+}
+
+auto MCMission::StopAtResults() -> void
+{
+    if (!AtResults() || Scenario() == nullptr)
+    {
+        return;
+    }
+
+    // Left already: the mission's own stop unloads it (Shutdown).
+    if (_Ending.GoTo(MCWayOn::Nowhere))
+    {
+        TakeDownResults();
+        UnloadMission();
+    }
+}
+
+auto MCMission::AskToGoOn() -> void
+{
+    _GoOnAsked = true;
+}
+
+auto MCMission::LeaveResults() -> void
+{
+    GoOn(WayOn());
+}
+
+auto MCMission::GoOn(MCWayOn way) -> void
+{
+    if (!ResultsUp())
+    {
+        return;
+    }
+
+    // (Results with no mission under them, a tool's: nothing to go on from.)
+    if (Scenario() == nullptr)
+    {
+        TakeDownResults();
+        return;
+    }
+
+    // Leaving already (a match's REMATCH heard as the player pressed on): the first way on stands.
+    if (!_Ending.GoTo(way))
     {
         return;
     }
 
     // Port-only: the way back to logistics from the results (the screens made again, the campaign loaded, the briefing
     // set up, or a match's room: 75-100 ms on the M4 Pro, two-thirds of it looking for and reading files) is done in
-    // the fade into logistics once the screen is nearly black, then what the fade into the screen it shows does
-    // (FadeOutWhile), where the results screen sat frozen for it before its fade began. From the click the files it
-    // will look for are read ahead on threads of their own (MCFilesAhead: those looked for in the archives while
-    // logistics was up before, its screens made of the same files every time), and the next briefing's map with the
-    // HD pictures; near black the game's thread makes the screens from them. A launcher's match ends at its results
-    // (KillTheGame), at once as the original's. The player's own ways on from the results go through LeaveResults, which
-    // fades them out live first (SPEC-menus.md's stage 1).
-    const bool endsTheGame = EndsAtResults();
-    const std::function<void()> wayBack = EndScenarioLeavingWayBack();
-    LetGoHoldUnlessKept();
-
-    if (wayBack == nullptr)
+    // the dark of a change of screen, where the results screen sat frozen for it before its fade began. From the press,
+    // while the results fade out live, the files the way back looks for are read ahead on threads of their own
+    // (MCFilesAhead: those looked for in the archives while logistics was up before, its screens made of the same files
+    // every time), the next briefing's map and the menus' pictures; the mission's held art is kept for the battlefield
+    // under them until the scenario ends, once dark. Called off, what was read ahead goes.
+    if (!EndsAtResults() && GuiSystem().CanChangeScreen() &&
+        MCScreenChange::Start({.Name = std::string(OutOfTheMissionChange),
+                               .Job = WayBackAhead(false),
+                               .FadeOut = MCScreenChange::MCFadeOut::AtPress,
+                               .Dark = way == MCWayOn::Retry ? RetryClosing() : ResultsClosing(),
+                               .CalledOff = [] { MCFilesAhead::Forget(); },
+                               .Then = [this] { IntoTheRetry(); }}))
     {
-        AfterResults();
         return;
     }
 
-    const auto back = [this, &wayBack]
-    {
-        wayBack();
-        AfterResults();
-    };
+    GoOnAtOnce();
+}
 
-    // A launcher's match ends there (BackToLogistics: KillTheGame).
-    if (endsTheGame)
+auto MCMission::GoOnAtOnce() -> void
+{
+    if (WayOn() == MCWayOn::Retry)
     {
-        back();
+        MCScreenChange::RunPieces(WayBackAhead(true));
+        MCScreenChange::RunPieces(RetryClosing());
+        IntoTheRetry();
+        return;
+    }
+
+    // A launcher's match ends at its results (KillTheGame), at once as the original's, and the campaign's end movies come
+    // up at once.
+    const bool atOnce = EndsAtResults() || WayOn() == MCWayOn::CampaignEnd;
+    TakeDownResults();
+    UnloadMission();
+
+    if (atOnce)
+    {
+        Arrive();
         return;
     }
 
@@ -1625,29 +1930,7 @@ auto MCMission::CloseResultsScreen() -> void
     } forget;
 
     MCScreenChange::RunPieces(WayBackAhead(true));
-    FadeOutWhile(back);
-}
-
-auto MCMission::LeaveResults() -> void
-{
-    // Leaving already (a match's REMATCH heard as the player pressed on).
-    if (MCScreenChange::Name() == OutOfTheMissionChange)
-    {
-        return;
-    }
-
-    // From the press, while the results fade out live, the files the way back looks for are read ahead, the next
-    // briefing's map and the menus' pictures; the mission's held art is kept for the battlefield under them until the
-    // scenario ends, once dark. Called off, what was read ahead goes.
-    if (!ResultsUp() || Scenario() == nullptr || EndsAtResults() || !GuiSystem().CanChangeScreen() ||
-        !MCScreenChange::Start({.Name = std::string(OutOfTheMissionChange),
-                                .Job = WayBackAhead(false),
-                                .FadeOut = MCScreenChange::MCFadeOut::AtPress,
-                                .Dark = ResultsClosing(),
-                                .CalledOff = [] { MCFilesAhead::Forget(); }}))
-    {
-        CloseResultsScreen();
-    }
+    FadeOutWhile([this] { Arrive(); });
 }
 
 auto MCMission::CanRetry() const -> bool
@@ -1658,36 +1941,18 @@ auto MCMission::CanRetry() const -> bool
 
 auto MCMission::Retry() -> void
 {
-    // Leaving already (the move-on button heard first).
-    if (MCScreenChange::Name() == OutOfTheMissionChange || !ResultsUp() || Scenario() == nullptr || !CanRetry())
+    if (CanRetry())
     {
-        return;
+        GoOn(MCWayOn::Retry);
     }
+}
 
-    const std::string scenarioName = Scenarios[static_cast<size_t>(CurrentScenario)];
-    const auto into = [this, scenarioName]
+auto MCMission::IntoTheRetry() -> void
+{
+    if (std::exchange(_Retrying, false))
     {
-        if (std::exchange(_Retrying, false))
-        {
-            StartIntoTheBattle(scenarioName);
-        }
-    };
-
-    // As LeaveResults: the results fade out live, the way back's files read ahead; dark, REPLAY MISSION's way back.
-    if (GuiSystem().CanChangeScreen() && MCScreenChange::Start({.Name = std::string(OutOfTheMissionChange),
-                                                                .Job = WayBackAhead(false),
-                                                                .FadeOut = MCScreenChange::MCFadeOut::AtPress,
-                                                                .Dark = RetryClosing(),
-                                                                .CalledOff = [] { MCFilesAhead::Forget(); },
-                                                                .Then = into}))
-    {
-        return;
+        StartIntoTheBattle(Scenarios[static_cast<size_t>(CurrentScenario)]);
     }
-
-    // At once where no change of screen can run, as CloseResultsScreen.
-    MCScreenChange::RunPieces(WayBackAhead(true));
-    MCScreenChange::RunPieces(RetryClosing());
-    into();
 }
 
 auto MCMission::RetryClosing() -> std::vector<MCScreenChange::MCPiece>
@@ -1736,8 +2001,7 @@ auto MCMission::ResultsClosing() -> std::vector<MCScreenChange::MCPiece>
 
 auto MCMission::ResultsWayBack() -> std::vector<MCScreenChange::MCPiece>
 {
-    // The scenario ended (the bridge file, the sounds, its unload), the way back (the menus made again, the next screen
-    // set up).
+    // The scenario ended (the sounds, its unload), the way back (the menus made again, the next screen set up).
     std::vector<MCScreenChange::MCPiece> pieces;
     pieces.push_back({.Part = "change.scenario ended",
                       .Run = [this]
@@ -1749,8 +2013,7 @@ auto MCMission::ResultsWayBack() -> std::vector<MCScreenChange::MCPiece>
                               return;
                           }
 
-                          _WayBack = EndScenarioLeavingWayBack();
-                          LetGoHoldUnlessKept();
+                          UnloadMission();
 
                           if (const std::optional<size_t> briefed = BriefedAfterResults(); briefed.has_value())
                           {
@@ -1760,14 +2023,7 @@ auto MCMission::ResultsWayBack() -> std::vector<MCScreenChange::MCPiece>
     pieces.push_back({.Part = "change.way back",
                       .Run = [this]
                       {
-                          if (_WayBack != nullptr)
-                          {
-                              const std::function<void()> wayBack = std::move(_WayBack);
-                              _WayBack = nullptr;
-                              wayBack();
-                          }
-
-                          AfterResults();
+                          Arrive();
                           MCFilesAhead::Forget();
                       }});
     return pieces;
@@ -1869,25 +2125,29 @@ auto MCMission::ShowLoadingScreen() -> void
 
 auto MCMission::BriefedAfterResults() const -> std::optional<size_t>
 {
-    // The way back's own choice (EndScenarioLeavingWayBack, BackToLogistics): a solo mission lost goes back to its
-    // campaign's start, won to SOLO MISSIONS (SPEC-menus.md's stage 2).
-    constexpr uint32_t LostBelow = 3;
-    const bool won = ScenarioResult > LostBelow;
+    const auto played = static_cast<size_t>(std::max(CurrentScenario, 0));
+    std::optional<size_t> briefed;
 
-    if (MultiPlayer() != nullptr || GlobalGameSegment != 0 || GameOver || (won && Solo))
+    switch (WayOn())
     {
-        return std::nullopt;
+        case MCWayOn::NextMission:
+            briefed = played + 1;
+            break;
+        case MCWayOn::SameMission:
+        case MCWayOn::Retry:
+            briefed = played;
+            break;
+        case MCWayOn::SoloAgain:
+            briefed = 0;
+            break;
+        case MCWayOn::SoloMissions:
+        case MCWayOn::CampaignEnd:
+        case MCWayOn::Room:
+        case MCWayOn::Nowhere:
+            break;
     }
 
-    const size_t briefed =
-        Solo && ScenarioResult < LostBelow ? 0 : static_cast<size_t>(std::max(CurrentScenario, 0)) + (won ? 1 : 0);
-
-    if (briefed >= Scenarios.size())
-    {
-        return std::nullopt;
-    }
-
-    return briefed;
+    return briefed.has_value() && *briefed < Scenarios.size() ? briefed : std::nullopt;
 }
 
 auto MCMission::KeepsHoldPastEnd() const -> bool
@@ -1962,40 +2222,24 @@ auto MCMission::ResultsName(std::span<const std::string> scenarios, int32_t curr
 
 auto MCMission::EndScenario() -> void
 {
-    const std::function<void()> wayBack = EndScenarioLeavingWayBack();
-    LetGoHoldUnlessKept();
-
-    if (wayBack != nullptr)
+    if (_Ending.GoTo(WayOn()))
     {
-        wayBack();
+        UnloadMission();
+        Arrive();
     }
 }
 
-auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
+auto MCMission::UnloadMission() -> void
 {
-    // The play's end, if the results screen didn't mark it (twice is harmless).
+    if (!_Ending.Take(MCEndStep::Unload, "the mission"))
+    {
+        return;
+    }
+
+    // The play's end, if the results didn't mark it (twice is harmless).
     MCTelemetry::PlayEnded();
     MCFirstUses::PlayEnded();
-    TotalScenarioTime = ScenarioTime;
-
-    if (GlobalGameSegment == 0 && MultiPlayer() == nullptr)
-    {
-        std::string bridgeName = ResultsName(Scenarios, CurrentScenario, Scenario()->ScenarioScript);
-
-        if (const int32_t result = MCMissionLogisticsBridge::MissionResultsStartingFitWriter(bridgeName.data());
-            result != 0)
-        {
-            Fatal(result, " Unable to write Mission to Logistics Bridge File ");
-        }
-    }
-
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's results, gathered while the
-    // mission is still there.
-    if (GlobalGameSegment == 0 && MultiPlayer() != nullptr)
-    {
-        MCCoopSession::GatherResults();
-    }
-
+    MCMissionEnd::End();
     EndScenarioRequested = 0;
     RemoveCallback(ScenarioCallback);
     TacticalInterface()->EndScenario();
@@ -2013,111 +2257,91 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
         MCGameContext::Current().SetScenario(nullptr);
     }
 
-    // Port-only (SPEC-memory.md's "Between missions"): the mission's held art isn't let go of here; the caller lets go of
-    // it unless a mission plays next whose briefing or room takes it (KeepsHoldPastEnd; MCHdArt::StartBriefingHold lets
-    // go of another mission's): a loss replays the same mission, a rematch the same map.
+    // Port-only (SPEC-memory.md's "Between missions"): the mission's held art let go of unless a mission plays next whose
+    // briefing or room takes it (MCHdArt::StartBriefingHold lets go of another mission's): a loss replays the same
+    // mission, a rematch the same map.
+    LetGoHoldUnlessKept();
+}
 
-    // Port-only: each way back to logistics is returned to be done by the caller (EndScenario at once).
-    if (ScenarioResult > 3)
+auto MCMission::Arrive() -> void
+{
+    const auto screens = [this](MCScreenFlow::MCScreenId screen, MCMenuScreens::MCBackWay way)
     {
-        if (Solo != 0)
-        {
-            // Port-only (SPEC-campaigns.md, "Its solo missions"): the win kept (MCMissionName: "campaign" and its .sol's
-            // name), of the package whose data plays, so SOLO MISSIONS marks it WON.
-            MCSoloMissions::Game().Won(MCSaves::SoloOf(MissionName), MCFanCampaign::InPlayId());
+        MCScreenFlow::Land({MCMenuScreens::Main(), screen});
+        MCMenuScreens::ShowBack(screen, way);
+        MCScreenFlow::Noted();
+    };
 
+    switch (WayOn())
+    {
+        case MCWayOn::NextMission:
+        case MCWayOn::SameMission:
+        case MCWayOn::Retry:
+        {
+            ReadCampaignOn(StartLogistics());
+            const MCFrameLog::Scope part("menus.briefing");
+            // Port-only (SPEC-menus.md's stage 2): NEXT MISSION's briefing, or REPLAY MISSION's, the main menu under it.
+            screens(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
+            break;
+        }
+        case MCWayOn::SoloMissions:
+        {
             // A won solo (quick-start) mission: back to the main screen. Port-only (SPEC-menus.md's stage 2): back to SOLO
             // MISSIONS, where it was picked, the main menu under it.
-            return [this]
-            {
-                StartLogistics();
-                LastLogisticsMissionState = 0;
-                State = MCMissionState::Logistics;
-                MCScreenFlow::Land({MCMenuScreens::Main(), MCMenuScreens::Solo()});
-                MCMenuScreens::ShowBack(MCMenuScreens::Solo(), MCMenuScreens::MCBackWay::InPlace);
-                MCScreenFlow::Noted();
-                Solo = false;
-            };
+            StartLogistics();
+            LastLogisticsMissionState = 0;
+            screens(MCMenuScreens::Solo(), MCMenuScreens::MCBackWay::InPlace);
+            Solo = false;
+            break;
         }
-
-        if (static_cast<uint32_t>(CurrentScenario) == LastScenario)
+        case MCWayOn::SoloAgain:
         {
-            GameOver = true;
-        }
-    }
-
-    if (ScenarioResult < 3 && Solo != 0)
-    {
-        // A lost solo mission: restart the campaign at its first briefing.
-        return [this]
-        {
+            // A lost solo mission: restart the campaign at its first briefing.
             MCLogistics& logistics = StartLogistics();
             LastLogisticsMissionState = 0;
-            State = MCMissionState::Logistics;
-            Solo = true;
             logistics.CurrentMission = 0;
             CurrentScenario = 0;
             CurrentMovie = 1;
-            char startName[] = "start1";
-            char extension[] = ".pkk";
-            logistics.LoadCampaign(startName, extension, true, false);
+            logistics.LoadCampaign("start1", StartFileExtension, true, false);
             // Port-only (SPEC-menus.md's stage 2): its briefing again (REPLAY MISSION), the main menu under it.
-            MCScreenFlow::Land({MCMenuScreens::Main(), MCMenuScreens::Campaign()});
-            MCMenuScreens::ShowBack(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
-            MCScreenFlow::Noted();
-        };
+            screens(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
+            break;
+        }
+        case MCWayOn::CampaignEnd:
+        {
+            GameOver = GameOver || ScenarioResult > LostUpTo;
+            State = MCMissionState::Quit;
+            WaitTimer = WaitTime;
+            CurrentScenario = -1;
+            break;
+        }
+        case MCWayOn::Room:
+            BackToRoom();
+            break;
+        case MCWayOn::Nowhere:
+            return;
     }
 
-    if (GlobalGameSegment == 0 && !GameOver)
-    {
-        return [this] { BackToLogistics(); };
-    }
-
-    State = MCMissionState::Quit;
-    WaitTimer = WaitTime;
-    CurrentScenario = -1;
-    return {};
+    AfterResults();
 }
 
-auto MCMission::BackToLogistics() -> void
+auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> void
 {
-    MCLogistics& logistics = StartLogistics();
+    // A win moves on to the next mission, anything else replays this one.
+    const bool replay = WayOn() != MCWayOn::NextMission;
+    CurrentScenario += replay ? 0 : 1;
+    CurrentMovie = CurrentScenario + 1;
+    logistics.CurrentMission = CurrentScenario;
+    logistics.GetCurrentMission();
+    const std::string startName =
+        std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
+    const MCFrameLog::Scope part("menus.campaign");
+    logistics.LoadCampaign(startName, StartFileExtension, replay, false);
+}
 
-    if (MultiPlayer() == nullptr)
-    {
-        // The campaign: a win moves on to the next mission, anything else replays this one.
-        int32_t missionId = CurrentScenario;
-
-        if (ScenarioResult < 4)
-        {
-            logistics.CurrentMission = missionId;
-        }
-        else
-        {
-            missionId++;
-            logistics.CurrentMission = missionId;
-            CurrentScenario = missionId;
-        }
-
-        CurrentMovie = missionId + 1;
-        logistics.GetCurrentMission();
-        const bool replay = ScenarioResult < 4;
-        std::string startName =
-            std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
-        char extension[] = ".pkk";
-        {
-            const MCFrameLog::Scope part("menus.campaign");
-            logistics.LoadCampaign(startName, extension, replay, false);
-        }
-
-        const MCFrameLog::Scope part("menus.briefing");
-        // Port-only (SPEC-menus.md's stage 2): NEXT MISSION's briefing, or REPLAY MISSION's, the main menu under it.
-        MCScreenFlow::Land({MCMenuScreens::Main(), MCMenuScreens::Campaign()});
-        MCMenuScreens::ShowBack(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
-        MCScreenFlow::Noted();
-        return;
-    }
-
+auto MCMission::BackToRoom() -> void
+{
+    StartLogistics();
     LastLogisticsMissionState = 0;
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign takes its mission's
     // results (the host's), its session ready for the next room.

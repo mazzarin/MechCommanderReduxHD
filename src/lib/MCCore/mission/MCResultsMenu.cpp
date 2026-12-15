@@ -21,6 +21,7 @@
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -297,7 +298,6 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("match", _MatchBoxes);
     model.Value("pagesSwitched", _PagesSwitched);
     model.Value("pagesHint", _PagesHint);
-    model.Value("coop", _Coop);
     model.Value("eyebrow", _Eyebrow);
     _Pips.Bind(model);
     model.Value("title", _Title);
@@ -320,8 +320,9 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.List("objectives", _Objectives, std::pair{"name", &MCObjectiveRow::Name},
                std::pair{"points", &MCObjectiveRow::Points}, std::pair{"state", &MCObjectiveRow::State},
                std::pair{"head", &MCObjectiveRow::Head}, std::pair{"shown", &MCObjectiveRow::Shown});
-    model.List("salvage", _Salvage, std::pair{"picture", &MCSalvageRow::Picture},
-               std::pair{"name", &MCSalvageRow::Name}, std::pair{"note", &MCSalvageRow::Note});
+    model.List("salvage", _Salvage, std::pair{"head", &MCSalvageRow::Head},
+               std::pair{"picture", &MCSalvageRow::Picture}, std::pair{"name", &MCSalvageRow::Name},
+               std::pair{"note", &MCSalvageRow::Note});
     // The skills' list first: the pilots' rows hold their skills (RmlUi's register then knows a list of skills).
     model.List("skillTypes", _NoSkills, std::pair{"name", &MCSkill::Name}, std::pair{"value", &MCSkill::Value},
                std::pair{"gain", &MCSkill::Gain}, std::pair{"fill", &MCSkill::Fill},
@@ -375,15 +376,14 @@ void MCResultsScreen::OnDestroy()
     MCRmlScreen::OnDestroy();
 }
 
-void MCResultsScreen::SetUp()
+void MCResultsScreen::SetUp(MCMissionResults results)
 {
     _Match = MultiPlayer() != nullptr;
     _MatchBoxes = !MCMissionEnd::CampaignResults();
     _Coop = _Match && !_MatchBoxes;
     _Begun = true;
-    MCMissionEnd::Begin();
     _Count.Start();
-    _Results = MCMissionEnd::Gather();
+    _Results = std::move(results);
     const bool lost = MCMissionEnd::Lost();
     _Title = lost ? MCResultsMenu::LostTitle : MCResultsMenu::WonTitle;
     _Eyebrow = MissionEyebrow();
@@ -404,8 +404,7 @@ void MCResultsScreen::SetUp()
             MCFigure{.Number = std::to_string(values[at]), .What = std::string(MCResultsMenu::FigureNames[at])});
     }
 
-    // A match's rows read the session's names, before its session is left. Co-op's are the campaign's, as single
-    // player's.
+    // Co-op's rows are the campaign's, as single player's.
     if (_MatchBoxes)
     {
         FillMatch();
@@ -425,8 +424,6 @@ void MCResultsScreen::SetUp()
             MCRmlKeyHint{.Key = std::string(PagesKeys), .Does = std::string(_Coop ? PlayerPagesKeysDo : PagesKeysDo)});
     }
 
-    MCMissionEnd::SayResult();
-    MCMissionEnd::LeaveBattle();
     _RematchShown =
         _Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch() || MCRoomEnd::WaitsForHost());
     _RematchChosen = false;
@@ -497,46 +494,18 @@ void MCResultsScreen::FillSinglePlayer()
         }
     }
 
-    // What the campaign gets (the bridge: the 'Mechs salvaged, and the parts from what was salvaged, each part summed).
-    // Co-op's is dealt among the players by the host's game after the results (MCCoopSession::Gather), each player's
-    // reaching its company with the host's save: the screen lists none.
-    _Salvage.clear();
-    std::vector<std::pair<uint8_t, int32_t>> parts;
-
-    for (const std::shared_ptr<MCGameObject>& object :
-         _Coop ? std::vector<std::shared_ptr<MCGameObject>>() : MCResultsReads::Salvage())
-    {
-        if (object->ObjectClass == MCObjectClass::BattleMech)
-        {
-            auto& mech = static_cast<MCMover&>(*object);
-            _Salvage.push_back(MCSalvageRow{.Picture = WholeOutline(mech),
-                                            .Name = std::string(mech.GetIfaceName()),
-                                            .Note = Tons(mech.TonnageClass)});
-        }
-
-        for (const MCSalvageItem& item : object->GetSalvage())
-        {
-            const auto part = std::ranges::find(parts, item.ItemId, &std::pair<uint8_t, int32_t>::first);
-
-            if (part != parts.end())
-            {
-                part->second += item.NumItems;
-            }
-            else
-            {
-                parts.emplace_back(item.ItemId, item.NumItems);
-            }
-        }
-    }
-
-    for (const auto& [id, count] : parts)
-    {
-        _Salvage.push_back(MCSalvageRow{.Picture = std::string(MCCampaignScreen::NoPicture),
-                                        .Name = MasterComponentList[id].Name,
-                                        .Note = std::format(MCResultsMenu::SalvagedFormat, count)});
-    }
-
     _NoSalvageText = MCRmlDialogs::SentenceCase(GameWord(NoSalvageString)) + ".";
+    _Salvage.clear();
+
+    if (_Coop)
+    {
+        FillCoopSalvage();
+    }
+    else
+    {
+        FillSalvage();
+    }
+
     const auto cardsOf = [this](const std::vector<MCMissionPilotResult>& results)
     {
         std::vector<MCPilotCard> cards;
@@ -570,6 +539,95 @@ void MCResultsScreen::FillSinglePlayer()
     _Pages = {MCPilotPage{.Cards = cardsOf(_Results.Pilots)}};
 }
 
+namespace
+{
+    /// <summary>A 'Mech salvaged, as the salvage list shows it.</summary>
+    MCResultsScreen::MCSalvageRow SalvagedMech(MCMover& mech)
+    {
+        return {
+            .Picture = WholeOutline(mech), .Name = std::string(mech.GetIfaceName()), .Note = Tons(mech.TonnageClass)};
+    }
+
+    /// <summary>How many of component <paramref name="id"/> were salvaged.</summary>
+    MCResultsScreen::MCSalvageRow SalvagedPart(uint8_t id, int32_t count)
+    {
+        return {.Picture = std::string(MCCampaignScreen::NoPicture),
+                .Name = MasterComponentList[id].Name,
+                .Note = std::format(MCResultsMenu::SalvagedFormat, count)};
+    }
+}
+
+void MCResultsScreen::FillSalvage()
+{
+    // What the campaign gets (the bridge: the 'Mechs salvaged, and the parts from what was salvaged, each part summed).
+    std::vector<std::pair<uint8_t, int32_t>> parts;
+
+    for (const std::shared_ptr<MCGameObject>& object : MCResultsReads::Salvage())
+    {
+        if (object->ObjectClass == MCObjectClass::BattleMech)
+        {
+            _Salvage.push_back(SalvagedMech(static_cast<MCMover&>(*object)));
+        }
+
+        for (const MCSalvageItem& item : object->GetSalvage())
+        {
+            const auto part = std::ranges::find(parts, item.ItemId, &std::pair<uint8_t, int32_t>::first);
+
+            if (part != parts.end())
+            {
+                part->second += item.NumItems;
+            }
+            else
+            {
+                parts.emplace_back(item.ItemId, item.NumItems);
+            }
+        }
+    }
+
+    for (const auto& [id, count] : parts)
+    {
+        _Salvage.push_back(SalvagedPart(id, count));
+    }
+}
+
+void MCResultsScreen::FillCoopSalvage()
+{
+    // Dealt among the players by the host's game (MCCoopSession::Gather), which tells the others with the campaign's
+    // save; a mission lost gives none.
+    const std::optional<std::vector<MCCoopSpoilsOf>> spoils = MCCoopSession::Spoils();
+    _SalvageKnown = spoils.has_value() || MCMissionEnd::Lost();
+
+    for (const MCCoopSpoilsOf& player : spoils.value_or(std::vector<MCCoopSpoilsOf>()))
+    {
+        const size_t first = _Salvage.size();
+
+        // The 'Mechs first, as single player's list has them.
+        for (const MCCoopSpoil& thing : player.Things)
+        {
+            if (const auto mech = thing.Unit != 0
+                                      ? std::dynamic_pointer_cast<MCMover>(ObjectList()->FindObjectFromPart(thing.Unit))
+                                      : nullptr;
+                mech != nullptr)
+            {
+                _Salvage.push_back(SalvagedMech(*mech));
+            }
+        }
+
+        for (const MCCoopSpoil& thing : player.Things)
+        {
+            if (thing.Unit == 0)
+            {
+                _Salvage.push_back(SalvagedPart(thing.MasterId, thing.Count));
+            }
+        }
+
+        if (first < _Salvage.size())
+        {
+            _Salvage[first].Head = player.Name;
+        }
+    }
+}
+
 void MCResultsScreen::FillMatch()
 {
     _Earned.clear();
@@ -578,16 +636,16 @@ void MCResultsScreen::FillMatch()
     _Salvage.clear();
     _MatchTime = MCMissionEnd::MatchTime();
     const std::shared_ptr<MCTeam> home = HomeTeam();
-    const std::vector<MCMissionEnd::MCCommanderLine> commanders = MCMissionEnd::CommanderLines(_Results);
-    const auto commander = [&commanders](int32_t number) -> MCOptionalRef<const MCMissionEnd::MCCommanderLine>
+    const std::vector<MCCommanderLine>& commanders = _Results.CommanderLines;
+    const auto commander = [&commanders](int32_t number) -> MCOptionalRef<const MCCommanderLine>
     {
-        const auto found = std::ranges::find(commanders, number, &MCMissionEnd::MCCommanderLine::Number);
-        return found != commanders.end() ? MCOptionalRef<const MCMissionEnd::MCCommanderLine>(*found) : std::nullopt;
+        const auto found = std::ranges::find(commanders, number, &MCCommanderLine::Number);
+        return found != commanders.end() ? MCOptionalRef<const MCCommanderLine>(*found) : std::nullopt;
     };
 
     _Places.clear();
 
-    for (const MCMissionEnd::MCCommanderLine& line : commanders)
+    for (const MCCommanderLine& line : commanders)
     {
         // Port-only (Redux HD): the map's third side's line says what it lost where a team's says its team.
         const std::string side = line.Losses.has_value() ? std::format(MCResultsMenu::LostFormat, *line.Losses)
@@ -608,7 +666,7 @@ void MCResultsScreen::FillMatch()
 
     if (_Best)
     {
-        const MCOptionalRef<const MCMissionEnd::MCCommanderLine> who = commander(mover->GetCommanderId());
+        const MCOptionalRef<const MCCommanderLine> who = commander(mover->GetCommanderId());
         const int32_t kills = _Results.Pilots.front().OldRank;
         _BestWho = warrior->Callsign;
         _BestWhat = mover->GetIfaceName();
@@ -637,8 +695,7 @@ void MCResultsScreen::FillMatch()
             // Whose unit: its name in its commander's colour, as the commanders' list and the chat name them.
             if (const std::shared_ptr<MCMover> unit = MoverOf(*pilot); unit != nullptr)
             {
-                if (const MCOptionalRef<const MCMissionEnd::MCCommanderLine> who = commander(unit->GetCommanderId());
-                    who.has_value())
+                if (const MCOptionalRef<const MCCommanderLine> who = commander(unit->GetCommanderId()); who.has_value())
                 {
                     card.NameColour = MCChatView::ColourOf(who->get().Number);
                 }
@@ -759,7 +816,7 @@ bool MCResultsScreen::ShowCounted()
     }
 
     // The salvage with the debriefing, as 1998's text box came up.
-    set(_NoSalvage, _Count.Finished() && _Salvage.empty());
+    set(_NoSalvage, _Count.Finished() && _Salvage.empty() && _SalvageKnown);
     set(_SalvageShown, _Count.Finished());
     return changed;
 }
@@ -783,7 +840,15 @@ void MCResultsScreen::OnFrame()
 
     const bool choices = _Match && ShowChoices();
 
-    if ((ShowCounted() || choices) && _Model != nullptr)
+    // A co-op guest whose host's word of the salvage came after its results (its save asked for again).
+    const bool salvage = _Coop && !_SalvageKnown && MCCoopSession::Spoils().has_value();
+
+    if (salvage)
+    {
+        FillCoopSalvage();
+    }
+
+    if ((ShowCounted() || choices || salvage) && _Model != nullptr)
     {
         _Model->Changed();
     }
@@ -1061,10 +1126,10 @@ void MCResultsMenu::ReadMapAhead(std::string_view scenario)
     NextMap() = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
 }
 
-void MCResultsMenu::Show()
+void MCResultsMenu::Show(MCMissionResults results)
 {
     MCResultsScreen& screen = MCRmlFlow::Needed(TheScreen(), "the results", MCRmlFlow::MCOn::Mission);
-    screen.SetUp();
+    screen.SetUp(std::move(results));
     screen.Layer().Context().Update();
     screen.Show();
 }

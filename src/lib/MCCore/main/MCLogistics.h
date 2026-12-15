@@ -423,6 +423,11 @@ public:
     void SaveThenLaunch(const std::function<void()>& launch);
     /// <summary>Port-only (Redux HD): the save after a won mission, not made, asked about once the briefing is up.</summary>
     void TellNotSaved();
+    /// <summary>
+    /// Port-only (Redux HD): the save after a won mission not made, taken to be told elsewhere (at the mission's results:
+    /// MCMission::TellNotKept); none when it was made.
+    /// </summary>
+    std::optional<std::string> TakeNotSaved() { return std::exchange(_NotSaved, std::nullopt); }
 
     /// <summary>What a campaign's load reads (<see cref="LoadCampaign"/>).</summary>
     enum class MCCampaignLoad : uint8_t

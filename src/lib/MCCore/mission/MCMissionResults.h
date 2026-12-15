@@ -73,6 +73,25 @@ struct MCMissionStatistics
     }
 };
 
+/// <summary>A commander's line on a match's results: its place by kills, the player's name, the kills.</summary>
+struct MCCommanderLine
+{
+    /// <summary>The place (1-6) by kills, among the commanders listed.</summary>
+    int32_t Place = 0;
+    /// <summary>The player's name (kept: the session may be left before the results close).</summary>
+    std::string Name;
+    /// <summary>The session's player number (the player's colour).</summary>
+    int32_t Number = -1;
+    int32_t Score = 0;
+    /// <summary>The room's team (1 or 2) the commander's pilots fought for; 0 when it can't be told.</summary>
+    int32_t Team = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the map's third side's line (MCMatchFeature::Renegades), under its name, with the
+    /// units they lost; a player's line has none.
+    /// </summary>
+    std::optional<int32_t> Losses;
+};
+
 /// <summary>What the results screen shows: worked out once, when the scenario ends.</summary>
 struct MCMissionResults
 {
@@ -93,6 +112,11 @@ struct MCMissionResults
 
     /// <summary>Multiplayer: every commander's score, best first.</summary>
     std::array<MCMissionCommanderScore, MaxCommanders> Commanders{};
+    /// <summary>
+    /// Port-only (Redux HD): a match's commanders by kills, named while its session was there
+    /// (MCMissionEnd::CommanderLines); empty for a campaign's.
+    /// </summary>
+    std::vector<MCCommanderLine> CommanderLines;
     /// <summary>
     /// Port-only (Redux HD): the name of a match map's third side (MCThirdSide::Name), whose line is its commander's
     /// (MCForces::RenegadesCommander); empty in a match without one.

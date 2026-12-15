@@ -21,6 +21,14 @@
 int RunGame(std::string_view commandLine, std::chrono::milliseconds internetLeaveWait = {});
 
 /// <summary>
+/// Port-only: stops the game once its frames have ended, as <see cref="RunGame"/> does (its window closed, QUIT, or
+/// <c>KillTheGame</c>): a host's goodbye to its room, an internet game's leaving (up to
+/// <paramref name="internetLeaveWait"/>), the menus, then the GUI system with the mission, its results still up among
+/// them.
+/// </summary>
+void StopGame(std::chrono::milliseconds internetLeaveWait = {});
+
+/// <summary>
 /// Reads the command line's switches: <c>-mission n</c> (or <c>+ n</c>), <c>-network file</c>, <c>-load file</c>, and
 /// the port's <c>-renderer</c>, <c>-gpudraw</c>, <c>-gpudump</c>, <c>-framelog</c>, <c>-benchmark</c>, <c>-fps</c>,
 /// <c>-novsync</c>, <c>-hdreaders n</c>, <c>-hdsetreads n</c> and <c>-hdreaderpriority level|below</c>.

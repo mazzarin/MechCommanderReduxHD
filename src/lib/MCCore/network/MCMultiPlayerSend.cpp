@@ -831,6 +831,11 @@ void MCMultiPlayer::SendCoopResults(const MCCoopResults& results)
     SendEach(*this, {MCCoopResultsMessage(results)}, true);
 }
 
+void MCMultiPlayer::SendCoopSpoils(std::span<const MCCoopSpoil> spoils)
+{
+    SendEach(*this, {MCCoopSpoilsMessage(spoils)}, true);
+}
+
 void MCMultiPlayer::SendCoopPause(bool paused)
 {
     auto pause = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::CoopPause);

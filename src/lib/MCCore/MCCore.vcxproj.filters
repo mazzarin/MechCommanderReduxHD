@@ -669,6 +669,9 @@
     <ClCompile Include="logistics\MCQuestionWindow.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCReadAtResults.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -836,6 +839,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionEnd.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionEnding.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp">
@@ -2344,6 +2350,9 @@
     <ClInclude Include="logistics\MCQuestionWindow.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCReadAtResults.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCRegistrySettings.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2503,6 +2512,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionEnd.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">

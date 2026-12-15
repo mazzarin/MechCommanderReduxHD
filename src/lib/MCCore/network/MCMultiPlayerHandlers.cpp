@@ -1689,6 +1689,26 @@ void HandleAppCoopResults(uint32_t fromID, std::span<const uint8_t> msg)
     MCCoopSession::TakeResultsSent(*results);
 }
 
+void HandleAppCoopSpoils(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    std::optional<std::vector<MCCoopSpoil>> spoils = MCReadCoopSpoils(msg);
+
+    if (!spoils.has_value())
+    {
+        Dropped("malformed co-op salvage", fromID);
+        return;
+    }
+
+    // (Its results are up, or come up with it: not InMultiplayerMission.)
+    if (Scenario() == nullptr || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("co-op salvage outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    MCCoopSession::TakeSpoils(std::move(*spoils));
+}
+
 void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg)
 {
     if (msg.size() < sizeof(MCMPCoopMarkMessage))
@@ -2352,6 +2372,7 @@ namespace
             case MCMPMessageType::CoopSeatState:
             case MCMPMessageType::CoopPause:
             case MCMPMessageType::CoopResults:
+            case MCMPMessageType::CoopSpoils:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -2652,6 +2673,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopResults:
         {
             HandleAppCoopResults(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSpoils:
+        {
+            HandleAppCoopSpoils(fromID, bytes);
             break;
         }
 

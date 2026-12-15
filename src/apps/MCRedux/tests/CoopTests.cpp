@@ -23,6 +23,7 @@
 #include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
 #include "camera/MCMainWindow.h"
+#include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
@@ -1920,6 +1921,9 @@ namespace
     constexpr std::string_view CoopSaveBlockedPort = "29317";
     constexpr std::string_view CoopNextMissionPort = "29741";
     constexpr std::string_view CoopNextMissionAlonePort = "29743";
+    constexpr std::string_view CoopHostQuitsPort = "29765";
+    constexpr std::string_view CoopHostDropsAtEndPort = "29767";
+    constexpr std::string_view CoopGuestQuitsPort = "29769";
     /// <summary>Port-only (the r16 review): the tests of a guest whose start file's profiles aren't written, and one that can't read the save.</summary>
     constexpr std::string_view CoopProfileBlockedPort = "29319";
     constexpr std::string_view CoopSaveUnreadPort = "29320";
@@ -1987,6 +1991,8 @@ namespace
     constexpr std::string_view CoopGuestResultFile = "guest-result-";
     /// <summary>The guest's word of the RP its results showed earned, before the round's number.</summary>
     constexpr std::string_view CoopGuestEarnedFile = "guest-earned-";
+    /// <summary>The salvage the guest's results listed, whose it is with it (SalvageShown).</summary>
+    constexpr std::string_view CoopGuestSalvageFile = "guest-salvage-";
     /// <summary>The guest's word of the cards its results showed (CardsShown), before the round's number.</summary>
     constexpr std::string_view CoopGuestCardsFile = "guest-cards-";
     /// <summary>The next-mission test's: the guest's results pressed on (its cards said), and its next mission's room.</summary>
@@ -2462,9 +2468,15 @@ namespace
         NextMission,
         /// <summary>As <see cref="NextMission"/> in CLASSIC, the guest choosing DONE: the host goes on, the guest back.</summary>
         NextMissionAlone,
+        /// <summary>Port-only: 1-1 won, the host quitting the game on its results; the guest's DONE after it.</summary>
+        HostQuits,
+        /// <summary>Port-only: 1-1 won, the host's game dropping on the results without a word.</summary>
+        HostDropsAtEnd,
+        /// <summary>Port-only: 1-1 won, the guest quitting the game on its results; the host's NEXT MISSION after it.</summary>
+        GuestQuits,
     };
 
-    constexpr std::array<std::string_view, 32> CoopPlayNames{"load",
+    constexpr std::array<std::string_view, 35> CoopPlayNames{"load",
                                                              "scripted",
                                                              "lossy",
                                                              "seats",
@@ -2495,7 +2507,10 @@ namespace
                                                              "classic-repairs",
                                                              "twins",
                                                              "next-mission",
-                                                             "next-mission-alone"};
+                                                             "next-mission-alone",
+                                                             "host-quits",
+                                                             "host-drops-at-end",
+                                                             "guest-quits"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -3362,9 +3377,39 @@ namespace
     }
 
     /// <summary>
+    /// The salvage this game's co-op results list, a line each, whose it is first: in one order, so two games' compare
+    /// (each lists its own player's first).
+    /// </summary>
+    std::string SalvageShown()
+    {
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        std::vector<std::string> lines;
+        std::string whose;
+
+        for (const MCResultsScreen::MCSalvageRow& row : results->get().Salvage())
+        {
+            whose = row.Head.empty() ? whose : row.Head;
+            CHECK(!whose.empty());
+            lines.push_back(std::format("{}: {}, {}\n", whose, row.Name, row.Note));
+        }
+
+        std::ranges::sort(lines);
+        std::string text;
+
+        for (const std::string& line : lines)
+        {
+            text += line;
+        }
+
+        return text;
+    }
+
+    /// <summary>
     /// A co-op mission's results on this game (<paramref name="result"/>), the campaign's as single player's are: the
-    /// objectives listed, the tonnage bonus after them when a win earned one, no salvage list and no match's places, and
-    /// a line for each of this game's seat's fielded 'Mechs' MechWarriors alone. The RP they show earned.
+    /// objectives listed, the tonnage bonus after them when a win earned one, what the mission gave every player and no
+    /// match's places, and a line for each of this game's seat's fielded 'Mechs' MechWarriors alone. The RP they show
+    /// earned.
     /// </summary>
     int32_t CheckCoopResults(const MCCoopSession& session, uint32_t result, int32_t played)
     {
@@ -3377,7 +3422,8 @@ namespace
         CHECK(
             screen.Eyebrow().starts_with(std::format(MCResultsMenu::EyebrowFormat, save.Operation, save.Mission, "")));
         CHECK(screen.Places().empty());
-        CHECK(screen.Salvage().empty());
+        CHECK_EQ(screen.Salvage().size(), session.Given.has_value() ? session.Given->size() : 0);
+        CHECK(session.Given.has_value() == (result >= MissionWonFrom));
         CHECK(!screen.Objectives().empty());
         const MCObjectiveList& objectives = Scenario()->Objectives;
         const MCScenarioObjective& bonus = objectives[objectives.Count()];
@@ -3914,6 +3960,7 @@ namespace
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestCardsFile, round), CardsShown());
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestEarnedFile, round),
                             std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result, played)));
+            MCTwoGames::Say(folder / std::format("{}{}", CoopGuestSalvageFile, round), SalvageShown());
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
             // The host's rematch (REPLAY MISSION after a loss): back in its room, a new session, the campaign's save
             // after the mission taken: a newer one after a win, the same after a loss, which keeps nothing.
@@ -4025,6 +4072,14 @@ namespace
             std::ifstream guestCardsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round));
             CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestCardsSaid), {}), guestPage + hostPage);
             CHECK_EQ(CardsShown(), hostPage + guestPage);
+            // Who got which salvage, the same on both.
+            std::ifstream guestSalvage(folder / std::format("{}{}", CoopGuestSalvageFile, round));
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestSalvage), {}), SalvageShown());
+            std::cout << std::format("  salvage listed on both games:\n{}", SalvageShown());
+            // The screen as its counts end, for a look at it (--shots).
+            MCResultsMenu::Screen()->get().Skip();
+            MCTwoGames::PacedFrame();
+            MCScreenInput::SaveWindowShot(std::format("coop_results_{}", round));
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             REQUIRE(results.has_value());
@@ -4482,6 +4537,103 @@ namespace
         MCTwoGames::PlayTo("the guest's next mission's room",
                            [&guestRoom, &ann] { return std::filesystem::exists(guestRoom) || ann.Ended(); });
         CHECK_EQ(WordsSaid(guestRoom), std::to_string(played + 1));
+    }
+
+    /// <summary>The games' words in the tests of a win's results left early: the guest's are up; a game has gone.</summary>
+    constexpr std::string_view CoopGuestResultsSignal = "guest-results";
+    constexpr std::string_view CoopGoneSignal = "gone";
+
+    /// <summary>The mission this game's copy of campaign <paramref name="id"/> is at, as its file reads.</summary>
+    int32_t CopysMission(const std::string& id)
+    {
+        const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(id);
+        REQUIRE(copy.has_value());
+        const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*copy);
+        REQUIRE(facts.has_value());
+        return facts->Mission;
+    }
+
+    /// <summary>
+    /// The guest's part of a win whose results a game leaves early, the briefing up: 1-1, ended as a win. It quits on its
+    /// results itself (<paramref name="play"/> GuestQuits), its copy whole: at the mission or the next. Else the host's
+    /// game goes: its results stay up, the win in its copy, and DONE goes to the LAN games.
+    /// </summary>
+    void PlayLeftResultsAsGuest(const std::filesystem::path& folder, MCCoopPlay play)
+    {
+        const std::string id = CoopSessionHeld().Campaign.Id;
+        const int32_t played = CoopSessionHeld().Campaign.Mission;
+        IntoTheCoopMission(1);
+        MCTwoGames::Say(folder / CoopGuestUnitsFile, "1");
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        MCTwoGames::Say(folder / CoopGuestResultsSignal, "1");
+
+        if (play == MCCoopPlay::GuestQuits)
+        {
+            StopGame();
+            MCTwoGames::Say(folder / CoopGoneSignal, "1");
+            const int32_t kept = CopysMission(id);
+            CHECK(kept == played || kept == played + 1);
+            return;
+        }
+
+        MCTwoGames::PlayTo("the host's game gone",
+                           [&folder] { return std::filesystem::exists(folder / CoopGoneSignal); });
+        CHECK(Mission()->ResultsUp());
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        results->get().MoveOn();
+        MCTwoGames::PlayTo("the LAN games", MCTestGuest::OnLan);
+        CHECK(Scenario() == nullptr);
+        CHECK_EQ(CopysMission(id), played + 1);
+    }
+
+    /// <summary>
+    /// The host's part: 1-1 ended as a win once the guest is in it, then, both games' results up, this game quits or
+    /// drops (<paramref name="play"/>), the win in its copy; or the guest has quit, and NEXT MISSION goes on alone.
+    /// </summary>
+    void PlayLeftResultsAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann, MCCoopPlay play)
+    {
+        const std::string id = CoopSessionHeld().Campaign.Id;
+        const int32_t played = CoopSessionHeld().Campaign.Mission;
+        IntoTheCoopMission(0);
+        const auto said = [&](std::string_view word) { return std::filesystem::exists(folder / word) || ann.Ended(); };
+        MCTwoGames::PlayTo("the guest's mission", [&] { return said(CoopGuestUnitsFile); });
+        EndOnHostAsWin();
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        MCTwoGames::PlayTo("the guest's results", [&] { return said(CoopGuestResultsSignal); });
+
+        if (play == MCCoopPlay::GuestQuits)
+        {
+            MCTwoGames::PlayTo("the guest gone", [&] { return said(CoopGoneSignal); });
+            const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+            REQUIRE(results.has_value());
+            REQUIRE(results->get().RematchShown());
+            results->get().Rematch();
+            MCTwoGames::PlayTo("the next mission's room",
+                               [] { return GlobalLog() != nullptr && MCTestGuest::InRoom(); });
+            CHECK_EQ(CoopSessionHeld().Campaign.Mission, played + 1);
+        }
+        else if (play == MCCoopPlay::HostQuits)
+        {
+            StopGame();
+            MCTwoGames::Say(folder / CoopGoneSignal, "1");
+        }
+        else
+        {
+            MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            manager.HandsOn = true;
+            REQUIRE(manager.LeaveSession());
+            MCTwoGames::Say(folder / CoopGoneSignal, "1");
+        }
+
+        CHECK_EQ(CopysMission(id), played + 1);
+        CHECK(ann.Passed());
+    }
+
+    /// <summary>Whether <paramref name="play"/> is a win whose results a game leaves early.</summary>
+    bool LeavesResultsEarly(MCCoopPlay play)
+    {
+        return play == MCCoopPlay::HostQuits || play == MCCoopPlay::HostDropsAtEnd || play == MCCoopPlay::GuestQuits;
     }
 
     /// <summary>How long the host plays on alone once its one guest has left, in the mission's seconds.</summary>
@@ -6451,6 +6603,43 @@ namespace
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
     }
 
+    /// <summary>An aborted mission's results left with REPLAY MISSION: its room again, in another session.</summary>
+    void BackToTheMissionsRoom()
+    {
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        REQUIRE(results->get().RematchShown());
+        const int32_t played = CoopSessionHeld().Campaign.Mission;
+        const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
+        results->get().Rematch();
+        MCTwoGames::PlayTo("the mission's room again",
+                           [&matchRoom]
+                           {
+                               const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                               return GlobalLog() != nullptr && game != nullptr && game->InMission == 0 &&
+                                      game->SessionManager->CurrentSession() != nullptr &&
+                                      game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
+                           });
+        CHECK_EQ(CoopSessionHeld().Campaign.Mission, played);
+    }
+
+    /// <summary>The together test's last part, its battle's units let go of: REPLAY MISSION on both games.</summary>
+    void ReplayAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
+    {
+        BackToTheMissionsRoom();
+        const std::filesystem::path guestRoom = folder / CoopGuestNextRoomFile;
+        MCTwoGames::PlayTo("the guest in the room",
+                           [&guestRoom, &ann] { return std::filesystem::exists(guestRoom) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(guestRoom), std::to_string(CoopSessionHeld().Campaign.Mission));
+    }
+
+    void ReplayAsGuest(const std::filesystem::path& folder)
+    {
+        BackToTheMissionsRoom();
+        MCTwoGames::Say(folder / CoopGuestNextRoomFile, std::to_string(CoopSessionHeld().Campaign.Mission));
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
     /// <summary>
     /// The together test's guest: its game paused by the host's (its time held, a banner naming the host in either
     /// style, no pause of its own to give), the host's mark on its minimap and its own sent back, the battle again at the
@@ -7534,6 +7723,12 @@ namespace
             return;
         }
 
+        if (LeavesResultsEarly(play))
+        {
+            PlayLeftResultsAsGuest(folder, play);
+            return;
+        }
+
         if (play == MCCoopPlay::ProfileBlocked)
         {
             PlayProfileBlockedAsGuest(folder);
@@ -7633,6 +7828,7 @@ namespace
         if (play == MCCoopPlay::Together)
         {
             PlayTogetherAsGuest(folder);
+            ReplayAsGuest(folder);
             return;
         }
 
@@ -8152,6 +8348,12 @@ namespace
             return;
         }
 
+        if (LeavesResultsEarly(play))
+        {
+            PlayLeftResultsAsHost(folder.Path(), ann, play);
+            return;
+        }
+
         // The fielded test: the host's own first 'Mech and its MechWarrior changed here, the guest's on its seat.
         std::map<size_t, float> changed;
 
@@ -8224,6 +8426,9 @@ namespace
         if (play == MCCoopPlay::Together)
         {
             PlayTogetherAsHost(folder.Path(), ann);
+            ReplayAsHost(folder.Path(), ann);
+            // The guest stays in the room until this game's checks are done (ReplayAsGuest).
+            ended.Say();
             CHECK(ann.Passed());
             return;
         }
@@ -8691,6 +8896,30 @@ TEST_CASE_ISOLATED("game: co-op campaign: past a won mission's results, both gam
 TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")
 {
     PlayCoop(CoopNextMissionAlonePort, MCCoopPlay::NextMissionAlone);
+}
+
+/// <summary>
+/// Port-only: two games win 1-1 in co-op and the host quits the game on its results (its window closed): the win is in
+/// both games' copies, the guest's results stay up, and its DONE goes to the LAN games.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a win whose host quits on the results is in both games' copies")
+{
+    PlayCoop(CoopHostQuitsPort, MCCoopPlay::HostQuits);
+}
+
+/// <summary>The same, the host's game dropping on the results without a word, as a crash or a lost connection.</summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a win whose host drops on the results is in both games' copies")
+{
+    PlayCoop(CoopHostDropsAtEndPort, MCCoopPlay::HostDropsAtEnd);
+}
+
+/// <summary>
+/// Two games win 1-1 in co-op and the guest quits the game on its results: the host's NEXT MISSION goes on alone to the
+/// next mission's room.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a win whose guest quits on the results goes on for its host")
+{
+    PlayCoop(CoopGuestQuitsPort, MCCoopPlay::GuestQuits);
 }
 
 /// <summary>

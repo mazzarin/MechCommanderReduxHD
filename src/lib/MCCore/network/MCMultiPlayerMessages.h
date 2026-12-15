@@ -250,6 +250,12 @@ enum class MCMPMessageType : uint16_t
     /// </summary>
     CoopResults = 82,
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): what a co-op host's won mission gave each
+    /// seat beside its own units (<c>MCMPCoopSpoilsMessage</c>, network/MCCoopSeatMessages.h), to every guest as its
+    /// results come up, just before the campaign's save with it: who got which salvage, on every game's results.
+    /// </summary>
+    CoopSpoils = 83,
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
@@ -927,6 +933,31 @@ struct MCMPCoopGainsEntry
 };
 
 static_assert(sizeof(MCMPCoopGainsEntry) == 0x0c);
+
+/// <summary>
+/// Port-only (Redux HD): what a co-op mission gave the seats (MCMPMessageType::CoopSpoils): then <see cref="Count"/>
+/// things (<c>MCMPCoopSpoilEntry</c>).
+/// </summary>
+struct MCMPCoopSpoilsMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopSpoilsMessage) == 0x0a);
+
+/// <summary>
+/// Port-only (Redux HD): a thing a co-op mission gave a seat: a 'Mech by its part id in the mission (the same on every
+/// game), or (0) how many of the component <see cref="MasterId"/>.
+/// </summary>
+struct MCMPCoopSpoilEntry
+{
+    int32_t Unit = 0;
+    uint16_t Count = 0;
+    uint8_t Seat = 0;
+    uint8_t MasterId = 0;
+};
+
+static_assert(sizeof(MCMPCoopSpoilEntry) == 0x08);
 
 /// <summary>
 /// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one

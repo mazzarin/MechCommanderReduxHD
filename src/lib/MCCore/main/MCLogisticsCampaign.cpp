@@ -1528,8 +1528,9 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
     {
         SetUpOldPurchasing(oldPurchaseFile);
 
-        // Port-only (Redux HD): a co-op seat's company isn't this game's campaign, whose mission start it would save.
-        if (reading.Kind != MCCampaignLoad::CoopSeat)
+        // Port-only (Redux HD): a co-op seat's company isn't this game's campaign, whose mission start it would save; and
+        // a win saved as its results came up is saved once (MCMission::KeepWin).
+        if (reading.Kind != MCCampaignLoad::CoopSeat && !Mission()->WinKept())
         {
             // "Operation %d Mission %d" (a printf format from the string table).
             const std::string format = LoadGameString(CurPlanet == 0 ? 0x37a : 0x386, 199);

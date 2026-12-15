@@ -674,7 +674,8 @@ TEST_CASE_ISOLATED("game: the remade results' first frames read and decode no pi
     MCTestContextScope scope;
     StartAsPlayer(scope, ResultsMission, GuardPack(), true);
     MCFirstUses::Take();
-    MCResultsMenu::Show();
+    MCMissionEnd::Begin();
+    MCResultsMenu::Show(MCMissionEnd::Gather());
 
     for (int32_t frame = 0; frame < ResultsFrames; ++frame)
     {

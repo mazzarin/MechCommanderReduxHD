@@ -40,6 +40,7 @@ class MCCoopSession;
 struct MCCoopImageHead;
 struct MCCoopOrder;
 struct MCCoopResults;
+struct MCCoopSpoil;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
@@ -936,6 +937,11 @@ public:
     /// (MCMPMessageType::CoopResults).
     /// </summary>
     void SendCoopResults(const MCCoopResults& results);
+    /// <summary>
+    /// Port-only (Redux HD): what a co-op host's won mission gave each seat, to every guest
+    /// (MCMPMessageType::CoopSpoils).
+    /// </summary>
+    void SendCoopSpoils(std::span<const MCCoopSpoil> spoils);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
@@ -1296,6 +1302,11 @@ public:
     /// (the session screen's start, or a configured match's); the mech bay reads it, never the session screen.
     /// </summary>
     MPMatchState Match;
+    /// <summary>
+    /// Port-only (Redux HD): the match's players by their numbers, as it started (MCRoomEnd::MatchStarts): its results
+    /// name one who has left since (MCMissionEnd::CommanderLines).
+    /// </summary>
+    std::map<int32_t, std::string> NamesAtStart;
     std::string SessionName;
     std::string PlayerName;
     /// <summary>Per player number: checked in (the DPID on a scripted server).</summary>
