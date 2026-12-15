@@ -7,9 +7,19 @@
 #include "lib/MCOptionalRef.h"
 #include "object/MCBaseObject.h"
 #include "save/MCSaveArchive.h"
+#include "terrain/MCTerrain.h"
 
 /// Written, and read back.
 #define MC_SAVED(field) a.Saved(#field, o.field)
+/// Saved, and an error when read outside `least` to `most`: what the game counts or looks a place up by. (With no battle
+/// up, as the fields are only noted, neither is worked out.)
+#define MC_SAVED_WITHIN(field, least, most) \
+    (a.Noting() ? a.Unsaved(#field, MCFieldMark::Saved, {}) : a.SavedWithin(#field, o.field, least, most))
+/// Once its fields are read: `fits`, or the save is in error.
+#define MC_EXPECT(name, fits) a.Expect(name, !a.Reading() || (fits))
+/// Saved, and an error when read longer or shorter than the mission's own load makes it.
+#define MC_SAVED_AS_LONG(field) \
+    (a.Noting() ? a.Unsaved(#field, MCFieldMark::Saved, {}) : a.SavedAsLong(#field, o.field))
 /// Saved by what follows in the routine, not as it stands.
 #define MC_SAVED_BELOW(field) (static_cast<void>(sizeof(o.field)), a.Unsaved(#field, MCFieldMark::Saved, {}))
 /// Saved, but not here: `where` says where.
@@ -18,6 +28,32 @@
 #define MC_REBUILT(field, why) (static_cast<void>(sizeof(o.field)), a.Unsaved(#field, MCFieldMark::Rebuilt, why))
 /// Nothing after a load depends on it: `why` says why not.
 #define MC_NOT_NEEDED(field, why) (static_cast<void>(sizeof(o.field)), a.Unsaved(#field, MCFieldMark::NotNeeded, why))
+
+/// <summary>The least and most of what the game counts by or looks up, where no table of its own says it.</summary>
+namespace MCSaveLimits
+{
+    /// <summary>An object's status: the nine the scripts' count of them has room for.</summary>
+    inline constexpr int32_t MostStatus = 8;
+    /// <summary>The alignment of what is nobody's.</summary>
+    inline constexpr int32_t NoSide = -1;
+    /// <summary>A pilot's rank: green, regular, veteran, elite.</summary>
+    inline constexpr int32_t MostRank = 3;
+    /// <summary>The cells a unit's path lock is across: one, three or five.</summary>
+    inline constexpr int32_t MostPathLock = 5;
+    /// <summary>Where a 'Mech is hit: its eight locations, then its torso's three backs.</summary>
+    inline constexpr int32_t MostHitLocation = 10;
+    /// <summary>The 'Mechs' gestures that are a state of their own (MCMechActor's transitions are between them).</summary>
+    inline constexpr int32_t MostStateGesture = 8;
+    /// <summary>The steps of a transition, the next of which is looked up too (a row of the type's table has ten).</summary>
+    inline constexpr int32_t TransitionSteps = 9;
+    /// <summary>A part or weapon a unit hasn't: no place in its inventory.</summary>
+    inline constexpr uint8_t NoItem = 0xff;
+
+    inline int32_t VerticesInABlock()
+    {
+        return MCTerrain::VerticesBlockSide * MCTerrain::VerticesBlockSide;
+    }
+}
 
 class MCAppearance;
 class MCControl;

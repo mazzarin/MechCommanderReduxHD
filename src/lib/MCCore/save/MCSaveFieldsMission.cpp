@@ -261,7 +261,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCScenarioMap& o) -> void
     MC_REBUILT(BaseElevation, FromFile);
     MC_SAVED(PreservedTiles);
     MC_SAVED(PreserveMapTiles);
-    MC_NOT_NEEDED(PathMap, "counted and never read");
+    MC_NOT_NEEDED(PathMap, "only a marked path counts on it, and nothing marks one");
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCPreservedTile& o) -> void
@@ -293,8 +293,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_REBUILT(SmallAreaMap, FromFile);
     MC_REBUILT(PathCostTable, FromFile);
     MC_REBUILT(AreaMap, FromFile);
-    MC_SAVED(Areas);
-    MC_SAVED(Doors);
+    MC_SAVED_AS_LONG(Areas);
+    MC_SAVED_AS_LONG(Doors);
     MC_REBUILT(DoorInfos, FromFile);
     MC_REBUILT(DoorLinks, FromFile);
     MC_NOT_NEEDED(_OpenList, Scratch);
@@ -464,8 +464,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterData& o) -> void
 auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterManager& o) -> void
 {
     a.Class("MCCraterManager");
-    MC_SAVED(_Craters);
-    MC_SAVED(_NextSlot);
+    MC_SAVED_AS_LONG(_Craters);
+    MC_SAVED_WITHIN(_NextSlot, 0, std::ssize(o._Craters) - 1);
     MC_REBUILT(_Shapes, FromFile);
     MC_REBUILT(_ShapeCount, FromFile);
     MC_REBUILT(_FileName, FromFile);
@@ -484,7 +484,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCSensorSystemManager& o) -> void
     {
         // All there, each with its number, before the first is read: an object's is found by it.
         size_t count = o._Sensors.size();
-        a.Value("_Sensors", count);
+        a.Count("_Sensors", count);
 
         while (o._Sensors.size() < count && !a.Error())
         {
@@ -507,9 +507,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCPotentialContactManager& o) -> voi
     else
     {
         size_t count = o._Pool.size();
-        a.Value("_Pool", count);
+        // Its numbers are 16-bit.
+        a.Count("_Pool", count, size_t{std::numeric_limits<uint16_t>::max()} + 1);
 
-        while (o._Pool.size() < count && o._Pool.size() <= std::numeric_limits<uint16_t>::max())
+        while (o._Pool.size() < count)
         {
             o._Pool.push_back(std::make_shared<MCPotentialContact>());
             o._Pool.back()->Id = static_cast<uint16_t>(o._Pool.size() - 1);
@@ -553,14 +554,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTrainManager& o) -> void
     else
     {
         size_t count = o._Trains.size();
-        a.Value("_Trains", count);
-        constexpr size_t MostTrains = 1 << 10;
-
-        if (count > MostTrains)
-        {
-            a.Fail("_Trains", "too many");
-            return;
-        }
+        a.Count("_Trains", count);
 
         // A train with no cars left is taken out: the saved ones stand in their places.
         o._Trains.resize(count);
@@ -581,10 +575,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectPosition& o) -> void
 {
     a.Class("MCObjectPosition");
     MC_SAVED_APART(Object, "its key is the record's");
-    MC_SAVED(TileR);
-    MC_SAVED(TileC);
-    MC_SAVED(CellR);
-    MC_SAVED(CellC);
+    MC_SAVED_WITHIN(TileR, 0, GameMap().Height - 1);
+    MC_SAVED_WITHIN(TileC, 0, GameMap().Width - 1);
+    MC_SAVED_WITHIN(CellR, 0, MapCellDim - 1);
+    MC_SAVED_WITHIN(CellC, 0, MapCellDim - 1);
     MC_SAVED(MapCellR);
     MC_SAVED(MapCellC);
 }
@@ -631,7 +625,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectMap& o) -> void
     }
 
     size_t count = records.size();
-    a.Value("_Positions", count);
+    a.Count("_Positions", count);
 
     if (a.Reading())
     {
@@ -713,7 +707,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePathManager& o) -> void
     }
 
     size_t count = o._Queue.size();
-    a.Value("_Queue", count);
+    a.Count("_Queue", count);
 
     if (a.Reading())
     {
@@ -722,7 +716,12 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePathManager& o) -> void
         for (size_t i = 0; i < count && !a.Error(); i++)
         {
             o._Queue.push_back(std::make_shared<MCPathQueueRec>());
-            a.Within("_Queue", [&] { a.Value(std::to_string(i), *o._Queue.back()); });
+            a.Within("_Queue",
+                     [&]
+                     {
+                         a.Value(std::to_string(i), *o._Queue.back());
+                         a.Expect("Pilot", !o._Queue.back()->Pilot.expired());
+                     });
         }
 
         return;
@@ -787,15 +786,7 @@ auto MCSaveFields::Reservations(MCSaveArchive& a) -> void
     a.Value("Whole", filed.Whole);
     std::vector<std::pair<uint64_t, std::vector<int32_t>>> holders(filed.Holders.begin(), filed.Holders.end());
     size_t cells = holders.size();
-    a.Value("Cells", cells);
-    constexpr size_t MostCells = 1 << 16;
-
-    if (cells > MostCells)
-    {
-        a.Fail("Cells", "too many");
-        return;
-    }
-
+    a.Count("Cells", cells);
     holders.resize(cells);
     a.Within("Cells",
              [&]
@@ -809,18 +800,10 @@ auto MCSaveFields::Reservations(MCSaveArchive& a) -> void
              });
     std::vector<MCBattleMech::MCStopClaim> claims = MCBattleMech::AllStopClaims();
     size_t count = claims.size();
-    a.Value("StopClaims", count);
+    a.Count("StopClaims", count);
 
     if (a.Reading())
     {
-        constexpr size_t MostClaims = 1 << 12;
-
-        if (count > MostClaims)
-        {
-            a.Fail("StopClaims", "too many");
-            return;
-        }
-
         claims.assign(count, {});
     }
 

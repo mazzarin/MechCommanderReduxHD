@@ -878,7 +878,8 @@ void MCSaves::FinishLook()
 
     if (look->Writing.has_value())
     {
-        _Written = WrittenOf(*look->Writing, look->Committed);
+        const MCThen then = look->Looks ? MCThen::Look : MCThen::Nothing;
+        _Written[std::to_underlying(then)] = WrittenOf(*look->Writing, look->Committed);
     }
 
     if (look->Looks)
@@ -1577,7 +1578,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
 
     // A look under way taken in first.
     FinishLook();
-    _Written.reset();
+    _Written[std::to_underlying(MCThen::Look)].reset();
     std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts = MCMissionLogisticsBridge::PackSaveGame(name);
 
     if (!parts.has_value())
@@ -1600,7 +1601,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view na
     }
 
     FinishLook();
-    _Written.reset();
+    _Written[std::to_underlying(then)].reset();
     StartWrite(
         name, [save = std::move(save), path = MCFileSystem::ResolveWrite(SaveFile(name))]
         { return save.Write(path) ? 0 : WRITE_ERR; }, then);
@@ -1632,10 +1633,10 @@ void MCSaves::StartWrite(std::string_view name, std::function<int32_t()> commit,
         });
 }
 
-std::optional<MCSaves::MCWritten> MCSaves::WriteEnded()
+std::optional<MCSaves::MCWritten> MCSaves::WriteEnded(MCThen then)
 {
     Update();
-    return std::exchange(_Written, std::nullopt);
+    return std::exchange(_Written[std::to_underlying(then)], std::nullopt);
 }
 
 MCSaves::MCWritten MCSaves::WrittenOf(std::string_view name, int32_t result) const

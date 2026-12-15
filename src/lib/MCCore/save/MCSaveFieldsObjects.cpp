@@ -38,8 +38,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBuilding& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(PixelOffsetX);
     MC_SAVED(PixelOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(CellColumn);
     MC_SAVED(CellRow);
     MC_SAVED(VertexWorldX);
@@ -65,8 +65,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTreeBuilding& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(PixelOffsetX);
     MC_SAVED(PixelOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(CellColumn);
     MC_SAVED(CellRow);
     MC_SAVED(VertexWorldX);
@@ -99,8 +99,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTree& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(PixelOffsetX);
     MC_SAVED(PixelOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(TileCol);
     MC_SAVED(TileRow);
     MC_SAVED(TileWorldX);
@@ -119,8 +119,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMiscTerrainObject& o) -> void
     Fields(a, static_cast<MCGameObject&>(o));
     a.Class("MCMiscTerrainObject");
     MC_SAVED(JustCreated);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(OverlayDestroyed);
     MC_SAVED(Damage);
     MC_SAVED(Kind);
@@ -136,8 +136,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTerrainObject& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(PixelOffsetX);
     MC_SAVED(PixelOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(CellColumn);
     MC_SAVED(CellRow);
     MC_SAVED(VertexWorldX);
@@ -155,8 +155,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGate& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(PixelOffsetX);
     MC_SAVED(PixelOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(TileCol);
     MC_SAVED(TileRow);
     MC_SAVED(TileWorldX);
@@ -185,8 +185,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTurret& o) -> void
     MCSaveParts::Appearance(a, "Appearance", MCOptionalOf<MCAppearance>(o.Appearance.get()));
     MC_SAVED(TileOffsetX);
     MC_SAVED(TileOffsetY);
-    MC_SAVED(VertexNumber);
-    MC_SAVED(BlockNumber);
+    MC_SAVED_WITHIN(VertexNumber, 0, MCSaveLimits::VerticesInABlock() - 1);
+    MC_SAVED_WITHIN(BlockNumber, 0, MCTerrain::TotalBlocks - 1);
     MC_SAVED(TileCol);
     MC_SAVED(TileRow);
     MC_SAVED(TilePositionX);
@@ -234,7 +234,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTrain& o) -> void
 {
     a.Class("MCTrain");
     MC_SAVED(Cars);
-    MC_SAVED(NumCars);
+    MC_SAVED_WITHIN(NumCars, 0, std::ssize(o.Cars));
     MC_SAVED(Speed);
     MC_SAVED(MaxAccel);
     MC_SAVED(MaxDecel);

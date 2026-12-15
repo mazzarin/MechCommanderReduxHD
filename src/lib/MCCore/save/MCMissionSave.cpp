@@ -315,7 +315,11 @@ namespace
 
             if (refused->has_value())
             {
-                static_cast<void>(MCFanCampaign::Change(MCFanCampaign::Held()));
+                if (MCFanCampaign::Change(MCFanCampaign::Held()))
+                {
+                    MCFanCampaign::Shown();
+                }
+
                 return;
             }
 
@@ -328,12 +332,16 @@ namespace
             }
             else if (briefing)
             {
+                MCFanCampaign::Shown();
                 MCSaves::ShowSavedGame(0);
             }
         };
 
         const auto enter = [save, refused](const std::expected<MCSaveKeys, std::string>& keys)
         {
+            // The screens before it are gone: so are the pictures of the data before it.
+            MCFanCampaign::Shown();
+
             if (const std::expected<void, MCMissionSave::MCRefused> entered = Enter(*save, keys); !entered.has_value())
             {
                 *refused = entered.error();

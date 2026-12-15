@@ -15,6 +15,12 @@
 
 namespace
 {
+    /// <summary>The last gesture a 'Mech's art has.</summary>
+    int64_t LastGesture(const MCMechActor& actor)
+    {
+        return actor.MechTree != nullptr ? std::ssize(actor.MechTree->Gestures) - 1 : 0;
+    }
+
     /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>
     void Measured(MCSaveArchive& a, MCAppearance& o)
     {
@@ -74,13 +80,13 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechActor& o) -> void
     MC_SAVED(LastFrame);
     MC_SAVED(Reverse);
     MC_SAVED(ShownReverse);
-    MC_SAVED(CurrentGesture);
-    MC_SAVED(GestureGoal);
-    MC_SAVED(CurrentStateGesture);
+    MC_SAVED_WITHIN(CurrentGesture, 0, LastGesture(o));
+    MC_SAVED_WITHIN(GestureGoal, -1, MCSaveLimits::MostStateGesture);
+    MC_SAVED_WITHIN(CurrentStateGesture, -1, MCSaveLimits::MostStateGesture);
     MC_SAVED(TransitionStep);
-    MC_SAVED(NextGesture);
+    MC_SAVED_WITHIN(NextGesture, -1, LastGesture(o));
     MC_SAVED(JumpVelocity);
-    MC_SAVED(HeightsGesture);
+    MC_SAVED_WITHIN(HeightsGesture, -1, LastGesture(o));
     MC_SAVED(InJump);
     MC_SAVED(JumpParameter);
     MC_SAVED(JumpGoal);
@@ -96,6 +102,9 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechActor& o) -> void
     MC_SAVED(DrawnRightArm);
     MC_SAVED(DrawnLeftArm);
     MC_SAVED(InTransition);
+    MC_EXPECT("InTransition",
+              !o.InTransition || (o.GestureGoal >= 0 && o.CurrentStateGesture >= 0 && o.TransitionStep >= 0 &&
+                                  o.TransitionStep < MCSaveLimits::TransitionSteps));
     MC_SAVED(GestureDone);
     MC_SAVED(PlayBackwards);
     MC_SAVED(GestureSet);
@@ -226,6 +235,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_SAVED(LoopEnd);
     MC_SAVED(CurrentState);
     MC_SAVED(CurrentSubState);
+    MC_EXPECT("CurrentSubState", o.CurrentSubState == NoSubState ||
+                                     (o.AppearType != nullptr && o.CurrentSubState < o.AppearType->SubStates.size()));
     MC_SAVED(HazeLevel);
     MC_SAVED(DamageSet);
     MC_SAVED(TypeChanged);
@@ -235,8 +246,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_NOT_NEEDED(ShapeMaxX, "measured each time it is drawn");
     MC_NOT_NEEDED(ShapeMaxY, "measured each time it is drawn");
 
-    // (A building's is found by its damage, below.)
-    if (dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
+    // (A building's is found by its damage, below. With the fields only noted there is no appearance to ask.)
+    if (!a.Noting() && dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
     {
         Drawn(a, o.CurrentShape,
               [&o]

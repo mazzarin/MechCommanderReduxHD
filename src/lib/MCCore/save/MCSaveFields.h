@@ -155,6 +155,19 @@ struct MCSaveFields
     /// </summary>
     static void View(MCSaveArchive& a);
 
+    /// <summary>
+    /// Once a battle is read: the numbers one part of it looks another up by, each with something there. One that has
+    /// nothing is the save's error, as is a contact in a list that isn't its own.
+    /// </summary>
+    static void Check(MCSaveArchive& a);
+    /// <summary>The same for one object of the battle: what it can't be without, and its places in its own lists.</summary>
+    static void Check(MCSaveArchive& a, MCBaseObject& object);
+    /// <summary>
+    /// After a read that was refused: the sides', sensors' and contacts' numbers for each other taken out, so that the
+    /// mission's end, which takes each object off them, looks nothing up by one that's wrong.
+    /// </summary>
+    static void Sever();
+
     // What the pools and lists keep private, for the save's references.
     static std::shared_ptr<MCSensorSystem> Sensor(int32_t id);
     static std::shared_ptr<MCPotentialContact> Contact(int32_t id);

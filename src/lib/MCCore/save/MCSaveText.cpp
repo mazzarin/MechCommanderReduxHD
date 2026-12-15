@@ -57,7 +57,7 @@ auto MCSaveWriter::Line(std::string_view name, std::string_view value) -> void
     _Text += '\n';
 }
 
-MCSaveReader::MCSaveReader(std::string_view text)
+MCSaveReader::MCSaveReader(std::string_view text) : _Length(text.size())
 {
     _Lines.reserve(static_cast<size_t>(std::ranges::count(text, '\n')));
 

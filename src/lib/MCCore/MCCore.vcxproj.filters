@@ -1480,6 +1480,9 @@
     <ClCompile Include="save\MCSaveArchive.cpp">
       <Filter>save</Filter>
     </ClCompile>
+    <ClCompile Include="save\MCSaveCheck.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
     <ClCompile Include="save\MCSaveFieldsAppearances.cpp">
       <Filter>save</Filter>
     </ClCompile>

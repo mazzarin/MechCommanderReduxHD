@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "save/MCSaveFields.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCAIControl.h"
 #include "object/MCBaseObject.h"
 #include "object/MCBattleMech.h"
@@ -15,6 +16,7 @@
 #include "object/MCGroundVehicleControlData.h"
 #include "object/MCGroundVehicleDynamics.h"
 #include "object/MCJet.h"
+#include "object/MCMasterComponent.h"
 #include "object/MCMechControlData.h"
 #include "object/MCMechDynamics.h"
 #include "object/MCMechGameSystem.h"
@@ -58,8 +60,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGameObject& o) -> void
     MC_SAVED(Position);
     MC_SAVED(CollisionsOn);
     MC_SAVED(Selected);
-    MC_SAVED(Status);
-    MC_SAVED(Alignment);
+    MC_SAVED_WITHIN(Status, 0, MCSaveLimits::MostStatus);
+    MC_SAVED_WITHIN(Alignment, MCSaveLimits::NoSide, MCRenegadesAlignment);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCBigGameObject& o) -> void
@@ -102,15 +104,15 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(DamageRateTally);
     MC_SAVED(DamageRateCheckTime);
     MC_SAVED(TotalDamageTaken);
-    MC_SAVED(Body);
+    MC_SAVED_AS_LONG(Body);
     MC_SAVED(ArmorType);
     MC_SAVED(ArmorTonnage);
-    MC_SAVED(Armor);
-    MC_SAVED(Inventory);
+    MC_SAVED_AS_LONG(Armor);
+    MC_SAVED_AS_LONG(Inventory);
     MC_SAVED(NumOther);
     MC_SAVED(NumWeapons);
     MC_SAVED(NumAmmos);
-    MC_SAVED(AmmoTypeTotal);
+    MC_SAVED_AS_LONG(AmmoTypeTotal);
     MC_SAVED(Pilot);
     MC_SAVED(SensorSystem);
     MC_REBUILT(JammerTracker, "its team's trackers are made again, and give it its own");
@@ -154,7 +156,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(NetPlayerId);
     MC_SAVED(NetRosterIndex);
     MC_NOT_NEEDED(StatusChunk, "a match alone sends it");
-    MC_SAVED(NewMoveChunk);
+    MC_NOT_NEEDED(NewMoveChunk, "a match alone takes one");
     MC_NOT_NEEDED(MoveChunk, "a match alone sends it");
     MC_NOT_NEEDED(NumWeaponFireChunks, "a match alone sends it");
     MC_NOT_NEEDED(WeaponFireChunks, "a match alone sends it");
@@ -176,11 +178,11 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(RefitBuddy);
     MC_SAVED(CrashAvoidSelf);
     MC_SAVED(CrashAvoidPath);
-    MC_SAVED(PathLockLevel);
+    MC_SAVED_WITHIN(PathLockLevel, 0, MCSaveLimits::MostPathLock);
     MC_SAVED(PathLockRange);
     MC_SAVED(CrashYieldTime);
     MC_SAVED(PathRangeLocks);
-    MC_SAVED(OverlayWeightClass);
+    MC_SAVED_WITHIN(OverlayWeightClass, 0, NumMoveLevels - 1);
     MC_SAVED(DeselectTime);
     MC_SAVED(StationaryTime);
     MC_SAVED(StationaryTarget);
@@ -318,7 +320,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCArmorLocation& o) -> void
 auto MCSaveFields::Fields(MCSaveArchive& a, MCInventoryItem& o) -> void
 {
     a.Class("MCInventoryItem");
-    MC_SAVED(MasterID);
+    MC_SAVED_WITHIN(MasterID, 0, std::ssize(MasterComponentList) - 1);
     MC_SAVED(Health);
     MC_SAVED(Disabled);
     MC_SAVED(FacesForward);
@@ -342,10 +344,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCAmmoTally& o) -> void
 auto MCSaveFields::Fields(MCSaveArchive& a, MCPathRangeLock& o) -> void
 {
     a.Class("MCPathRangeLock");
-    MC_SAVED(TileR);
-    MC_SAVED(TileC);
-    MC_SAVED(CellR);
-    MC_SAVED(CellC);
+    MC_SAVED_WITHIN(TileR, 0, GameMap().Height - 1);
+    MC_SAVED_WITHIN(TileC, 0, GameMap().Width - 1);
+    MC_SAVED_WITHIN(CellR, 0, MapCellDim - 1);
+    MC_SAVED_WITHIN(CellC, 0, MapCellDim - 1);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCControl& o) -> void
@@ -360,6 +362,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechAIControl& o) -> void
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCMechAIControl");
     MC_SAVED(Pilot);
+    MC_EXPECT("Pilot", !o.Pilot.expired());
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 
@@ -368,6 +371,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGroundVehicleAIControl& o) -> void
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCGroundVehicleAIControl");
     MC_SAVED(Pilot);
+    MC_EXPECT("Pilot", !o.Pilot.expired());
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 
@@ -376,6 +380,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCElementalAIControl& o) -> void
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCElementalAIControl");
     MC_SAVED(Pilot);
+    MC_EXPECT("Pilot", !o.Pilot.expired());
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 
@@ -470,7 +475,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCWeaponShotInfo& o) -> void
     MC_SAVED(Attacker);
     MC_SAVED(MasterId);
     MC_SAVED(Damage);
-    MC_SAVED(HitLocation);
+    MC_SAVED_WITHIN(HitLocation, -1, MCSaveLimits::MostHitLocation);
     MC_SAVED(EntryAngle);
 }
 

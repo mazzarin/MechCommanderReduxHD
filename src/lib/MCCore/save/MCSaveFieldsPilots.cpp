@@ -28,7 +28,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechWarrior& o) -> void
     MC_REBUILT(BrainStr, "the mission's own load reads it");
     MC_SAVED(Index);
     MC_SAVED(PaintScheme);
-    MC_SAVED(Rank);
+    MC_SAVED_WITHIN(Rank, 0, MCSaveLimits::MostRank);
     MC_SAVED(Skills);
     MC_SAVED(Professionalism);
     MC_SAVED(Decorum);
@@ -109,7 +109,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCAttackerRec& o) -> void
 auto MCSaveFields::Fields(MCSaveArchive& a, MCPilotAlarm& o) -> void
 {
     a.Class("MCPilotAlarm");
-    MC_SAVED(NumTriggers);
+    MC_SAVED_WITHIN(NumTriggers, 0, MCPilotAlarm::MaxTriggers);
     MC_SAVED(Trigger);
 }
 
@@ -170,8 +170,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMoveOrders& o) -> void
     MC_SAVED(OriginalGlobalGoal);
     MC_SAVED(GlobalGoalLocation);
     MC_SAVED(GlobalPath);
-    MC_SAVED(NumGlobalSteps);
-    MC_SAVED(CurGlobalStep);
+    MC_SAVED_WITHIN(NumGlobalSteps, -1, MCGlobalMap::MaxPathSteps);
+    MC_SAVED_WITHIN(CurGlobalStep, -1, MCGlobalMap::MaxPathSteps);
     MC_SAVED(Path);
     MC_SAVED(TimeOfLastStep);
     MC_SAVED(MoveState);
@@ -188,12 +188,12 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePath& o) -> void
     a.Class("MCMovePath");
     MC_SAVED(Goal);
     MC_SAVED(Target);
-    MC_SAVED(NumSteps);
-    MC_SAVED(NumStepsWhenNotPaused);
-    MC_SAVED(CurStep);
-    MC_SAVED(Cost);
     MC_SAVED(StepList);
-    MC_SAVED(Marked);
+    MC_SAVED_WITHIN(NumSteps, 0, std::ssize(o.StepList));
+    MC_SAVED_WITHIN(NumStepsWhenNotPaused, 0, std::ssize(o.StepList));
+    MC_SAVED_WITHIN(CurStep, 0, std::ssize(o.StepList));
+    MC_SAVED(Cost);
+    MC_NOT_NEEDED(Marked, "nothing marks a path");
     MC_SAVED(GlobalStep);
 }
 
@@ -375,17 +375,11 @@ auto MCSaveParts::Trackers(MCSaveArchive& a, std::string_view name,
     }
 
     size_t count = trackers.size();
-    a.Value(name, count);
+    a.Count(name, count);
 
     if (a.Reading())
     {
         trackers.clear();
-
-        if (count > MCSaveArchive::MostListed)
-        {
-            a.Fail(name, std::to_string(count));
-            return;
-        }
 
         for (size_t i = 0; i < count && !a.Error(); i++)
         {

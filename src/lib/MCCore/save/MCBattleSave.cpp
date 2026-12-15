@@ -506,13 +506,12 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
     MCSaveReader reader(text);
 
     // A unit more or fewer, or of another kind, moves every pilot's, sensor's and contact's number after it.
-    if (reader.Section(MissionSection))
+    const std::optional<std::string_view> units =
+        reader.Section(MissionSection) ? reader.Find(UnitsLine) : std::nullopt;
+
+    if (units != MissionsUnits())
     {
-        if (const std::optional<std::string_view> units = reader.Find(UnitsLine);
-            units.has_value() && *units != MissionsUnits())
-        {
-            return std::unexpected("its mission has other units now");
-        }
+        return std::unexpected("its mission has other units now");
     }
 
     MCSaveKeys keys;
@@ -520,6 +519,19 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
 
     {
         MCFreshObjects fresh;
+
+        // Refused on the way, what was taken from the lists goes as a list lets go of it, before the mission does.
+        const auto refuse = [&fresh, &objects](std::string why) -> std::expected<MCSaveKeys, std::string>
+        {
+            for (const MCSavedObject& object : objects)
+            {
+                object.Object->MarkRemoved();
+            }
+
+            fresh.DropRest();
+            MCSaveFields::Sever();
+            return std::unexpected(std::move(why));
+        };
 
         for (const auto& [key, value] : reader.Lines("objects"))
         {
@@ -529,7 +541,7 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
 
             if (!MCSaveText::Take(words, type) || !MCSaveText::Take(words, part))
             {
-                return std::unexpected(std::format("[objects] {} can't be read: \"{}\"", key, value));
+                return refuse(std::format("[objects] {} can't be read: \"{}\"", key, value));
             }
 
             MCSavedObject object{
@@ -543,7 +555,7 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
 
             if (object.Object == nullptr)
             {
-                return std::unexpected(std::format("{}: there is no object type {}", key, type));
+                return refuse(std::format("{}: there is no object type {}", key, type));
             }
 
             keys.Add(object.Object, object.Key);
@@ -587,8 +599,20 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std:
     MCSaveArchive archive(reader, keys);
     State(archive, objects);
 
+    if (!archive.Error())
+    {
+        MCSaveFields::Check(archive);
+
+        for (const MCSavedObject& object : objects)
+        {
+            archive.Section(object.Key);
+            MCSaveFields::Check(archive, *object.Object);
+        }
+    }
+
     if (archive.Error())
     {
+        MCSaveFields::Sever();
         return std::unexpected(*archive.Error());
     }
 

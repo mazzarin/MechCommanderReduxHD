@@ -116,10 +116,15 @@ namespace
 
     /// <summary>
     /// Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3", a fan campaign's by its
-    /// name among <paramref name="known"/>.
+    /// name among <paramref name="known"/>; a single mission's battle by the mission's: "Solo mission · Ace Hunt".
     /// </summary>
     std::string OpensAt(const MCSaves::MCSave& save, const std::vector<MCFanCampaign::MCPackage>& known)
     {
+        if (save.IsSolo())
+        {
+            return std::format(LineFormat, SoloReturn, save.MissionName);
+        }
+
         return std::format(LineFormat, MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Whole,
                            Stands(save.OpensOperation, save.OpensMission));
     }

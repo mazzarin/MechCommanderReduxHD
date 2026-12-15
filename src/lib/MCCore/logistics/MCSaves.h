@@ -464,12 +464,18 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): the write begun (<see cref="BeginWrite"/>) once it has ended, taken in (the list as its look
-    /// found it), from the game's thread each frame: how it went; none while it runs, or with none begun.
+    /// found it), from the game's thread each frame: how it went; none while it runs, or with none begun. A quick
+    /// save's (<see cref="MCThen::Nothing"/>) and a screen's are told apart: neither takes the other's.
     /// </summary>
-    std::optional<MCWritten> WriteEnded();
+    std::optional<MCWritten> WriteEnded(MCThen then = MCThen::Look);
 
     /// <summary>Whether a write begun runs, or has ended and waits for <see cref="WriteEnded"/>.</summary>
-    bool Writes() const { return (_Look != nullptr && _Look->Writing.has_value()) || _Written.has_value(); }
+    bool Writes() const
+    {
+        return (_Look != nullptr && _Look->Writing.has_value()) ||
+               std::ranges::any_of(_Written,
+                                   [](const std::optional<MCWritten>& written) { return written.has_value(); });
+    }
 
     /// <summary>The first default name with no save (the game's "savegame%03i", from 0, as today); none past 999.</summary>
     static std::optional<std::string> FreeName();
@@ -831,8 +837,8 @@ private:
     uint64_t _Reads = 0;
     uint64_t _Looks = 0;
     std::unique_ptr<MCLookJob> _Look;
-    /// <summary>How the write begun went, once its look is taken in, until <see cref="WriteEnded"/> tells it.</summary>
-    std::optional<MCWritten> _Written;
+    /// <summary>How the writes begun went, the last with each MCThen, until <see cref="WriteEnded"/> tells it.</summary>
+    std::array<std::optional<MCWritten>, 2> _Written;
     /// <summary>
     /// The campaigns' scenarios and names, read once from the game's data folders (the game's, the launcher's): by
     /// package (port-only, SPEC-campaigns.md: the release's own by an empty one).

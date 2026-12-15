@@ -29,6 +29,9 @@ public:
     /// <param name="text">The text, which must outlive the reader.</param>
     explicit MCSaveReader(std::string_view text);
 
+    /// <summary>How many characters the save has.</summary>
+    size_t Length() const { return _Length; }
+
     /// <summary>Goes to a section; its lines are the ones Find looks in.</summary>
     /// <returns>Whether the save has it.</returns>
     bool Section(std::string_view name);
@@ -54,6 +57,7 @@ private:
         size_t End = 0;
     };
 
+    size_t _Length = 0;
     std::vector<MCLine> _Lines;
     std::vector<MCSection> _Sections;
     std::unordered_map<std::string_view, size_t> _ByName;

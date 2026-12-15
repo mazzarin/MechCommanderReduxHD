@@ -30,13 +30,9 @@ namespace
     /// <summary>The units with a card, in their order. Their cards are made again from them (RemakeStyle).</summary>
     void Units(MCSaveArchive& a, std::string_view name, std::vector<std::shared_ptr<MCForceUnit>>& units)
     {
-        auto count = static_cast<uint32_t>(units.size());
-        a.Value(name, count);
-
-        if (a.Reading())
-        {
-            units.resize(std::min<size_t>(count, MCSaveArchive::MostListed));
-        }
+        size_t count = units.size();
+        a.Count(name, count);
+        units.resize(count);
 
         for (size_t i = 0; i < units.size(); i++)
         {
@@ -45,7 +41,12 @@ namespace
                 units[i] = std::make_shared<MCForceUnit>();
             }
 
-            a.Within(std::format("{}.{}", name, i), [&] { MCSaveFields::Fields(a, *units[i]); });
+            a.Within(std::format("{}.{}", name, i),
+                     [&]
+                     {
+                         MCSaveFields::Fields(a, *units[i]);
+                         a.Expect("PartId", GetMoverFromPartId(units[i]->PartId) != nullptr);
+                     });
         }
     }
 }
@@ -106,7 +107,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCForceUnit& o) -> void
     a.Class("MCForceUnit");
     MC_SAVED(PartId);
     MC_SAVED(Mover);
-    MC_SAVED(Lance);
+    MC_SAVED_WITHIN(Lance, 0, NoLance);
     MC_SAVED(IsPoint);
     MC_SAVED(Active);
 }

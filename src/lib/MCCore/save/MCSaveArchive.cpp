@@ -58,7 +58,7 @@ auto MCSaveKeys::Of(const std::shared_ptr<const MCBaseObject>& object) const -> 
 auto MCSaveKeys::Object(std::string_view key) const -> std::shared_ptr<MCBaseObject>
 {
     const auto found = _Objects.find(std::string(key));
-    return found != _Objects.end() ? found->second : nullptr;
+    return found != _Objects.end() ? found->second.lock() : nullptr;
 }
 
 auto MCSaveArchive::Section(std::string_view name) -> bool
@@ -100,6 +100,26 @@ auto MCSaveArchive::FindLine(std::string_view name) -> std::optional<std::string
     const std::optional<std::string_view> value = _Reader->Find(_Prefix);
     _Prefix.resize(length);
     return value;
+}
+
+auto MCSaveArchive::Count(std::string_view name, size_t& count, size_t most) -> void
+{
+    const size_t had = count;
+    Value(name, count);
+
+    if (!Reading() || count == had)
+    {
+        return;
+    }
+
+    if (Error() || count > std::min(most, _Room))
+    {
+        Fail(name, "too many");
+        count = had;
+        return;
+    }
+
+    _Room -= count;
 }
 
 auto MCSaveArchive::Fail(std::string_view name, std::string_view value) -> void

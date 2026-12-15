@@ -33,10 +33,17 @@ namespace
         return type;
     }
 
+    /// <summary>What a variable's line is marked with by its type: one of another type since isn't read as this one.</summary>
+    constexpr std::string_view RealMark = ":real";
+    constexpr std::string_view CharMark = ":char";
+    constexpr std::string_view IntegerMark = ":integer";
+
     /// <summary>A variable's values: one, or an array's all.</summary>
     template <typename T>
-    void Values(MCSaveArchive& a, const std::string& name, MCAblRuntime& abl, MCAblAddress address, size_t count)
+    void Values(MCSaveArchive& a, const std::string& variable, std::string_view mark, MCAblRuntime& abl,
+                MCAblAddress address, size_t count)
     {
+        const std::string name = std::format("{}{}", variable, mark);
         std::vector<T> values(count);
         const std::span<uint8_t> bytes = abl.Bytes(address);
 
@@ -47,6 +54,14 @@ namespace
 
         std::memcpy(values.data(), bytes.data(), count * sizeof(T));
         const bool had = !a.Reading() || a.Line(name).has_value();
+
+        if (!had && std::ranges::any_of(std::array{RealMark, CharMark, IntegerMark}, [&](std::string_view other)
+                                        { return a.Line(std::format("{}{}", variable, other)).has_value(); }))
+        {
+            a.Fail(name, "another type");
+            return;
+        }
+
         a.Value(name, values);
 
         // One whose size changed since the save: the battle's script isn't the one it was.
@@ -75,17 +90,17 @@ namespace
         {
             case MCAblTypeId::Real:
             {
-                Values<float>(a, name, abl, at, count);
+                Values<float>(a, name, RealMark, abl, at, count);
                 break;
             }
             case MCAblTypeId::Char:
             {
-                Values<int8_t>(a, name, abl, at, count);
+                Values<int8_t>(a, name, CharMark, abl, at, count);
                 break;
             }
             default:
             {
-                Values<int32_t>(a, name, abl, at, count);
+                Values<int32_t>(a, name, IntegerMark, abl, at, count);
                 break;
             }
         }

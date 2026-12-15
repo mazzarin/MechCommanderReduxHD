@@ -460,6 +460,22 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
     CHECK(std::filesystem::last_write_time(QuickSaveFile()) > before);
     CHECK(GamePaused);
     MCScreenInput::SaveWindowShot("quick_save_paused");
+
+    // Another save begun before a quick one's result is told: each is told its own.
+    MCSaves& saves = MCSaves::Game();
+    MCQuickSave::Save();
+    REQUIRE(!saves.BeginWriteMission("another", MCMissionSave::Take(), MCSaves::MCThen::Look).has_value());
+    std::optional<MCSaves::MCWritten> another;
+    REQUIRE(WaitFor(
+        [&another, &saves]
+        {
+            // (Told once, and asked again after.)
+            another = another.has_value() ? another : saves.WriteEnded();
+            return another.has_value();
+        }));
+    CHECK(*another == MCSaves::MCWritten::Saved);
+    MCQuickSave::Finish();
+    CHECK(!saves.Writes());
 }
 
 namespace
@@ -1222,6 +1238,10 @@ TEST_CASE_ISOLATED("game: a single mission's battle is saved, and loaded from SO
     const std::string on = Play(SavedAfter, PlayedOn);
     EndAndLeave(Won);
     REQUIRE(WaitFor([] { return MCTestGuest::OnSolo(); }));
+
+    // CONTINUE names the mission, which has no place in a campaign.
+    const std::string mission = solos.Rows().front().Mission;
+    CHECK_EQ(MCMainMenuModel::Choices().ContinueLine, std::format("Solo mission · {}", mission));
 
     // LOAD for the mission saved, and for no other.
     CHECK(solos.HasSaves());

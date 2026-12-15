@@ -62,7 +62,7 @@ auto MCQuickSave::Tend() -> void
         return;
     }
 
-    const std::optional<MCSaves::MCWritten> written = MCSaves::Game().WriteEnded();
+    const std::optional<MCSaves::MCWritten> written = MCSaves::Game().WriteEnded(MCSaves::MCThen::Nothing);
 
     if (!written.has_value())
     {

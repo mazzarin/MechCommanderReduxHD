@@ -19,6 +19,8 @@
 #include "object/MCBullet.h"
 #include "object/MCBuildingMarines.h"
 #include "object/MCCommander.h"
+#include "object/MCBattleMech.h"
+#include "object/MCDebris.h"
 #include "object/MCExplosion.h"
 #include "object/MCForces.h"
 #include "object/MCGate.h"
@@ -238,6 +240,12 @@ namespace
             {
                 listedThen = Listings();
             }
+        }
+
+        if (saves.empty())
+        {
+            std::cout << std::format("  {}: over before its first save\n", mission);
+            return;
         }
 
         for (const MCSavedAt& save : saves)
@@ -534,12 +542,18 @@ namespace
             {"a script's timer",
              [] { return GuiSystem().TimerManager->GetTimer(GuiSystem(), ScriptTimer) != nullptr; }},
             {"a crew bailed out", [] { return NumMarines > 0; }},
+            {"an arm torn off, not yet flying",
+             []
+             {
+                 return HasObject(MCObjectClass::Debris,
+                                  [](MCGameObject& debris) { return static_cast<MCDebris&>(debris).JustCreated; });
+             }},
         };
     }
 
     /// <summary>
     /// The busy battle with what it lacks: a mine under a unit, a gate let shut again, many orders in one turn and a way
-    /// of several, a camera drone.
+    /// of several, a camera drone, an arm torn off.
     /// </summary>
     void StageEveryKind(int32_t turn)
     {
@@ -548,6 +562,7 @@ namespace
         constexpr int32_t MineAt = 100;
         constexpr int32_t OrdersAt = 110;
         constexpr int32_t ProbeAt = 130;
+        constexpr int32_t ArmAt = 140;
         constexpr int32_t CameraDroneStrike = 3;
         constexpr float Ahead = 300.0f;
         Stage(turn);
@@ -590,6 +605,13 @@ namespace
         {
             HomeCommander()->SetNumCameraDrones(1);
             CallArtillery(0, CameraDroneStrike, GetMoverFromPartId(EnemyPart)->GetPosition(), 1, 0);
+        }
+
+        if (turn == ArmAt)
+        {
+            MCMover& unit = *GetMoverFromPartId(SecondLancePart);
+            REQUIRE(unit.ObjectClass == MCObjectClass::BattleMech);
+            static_cast<MCBattleMech&>(unit).DestroyBodyLocation(MechLeftArm);
         }
     }
 }
@@ -866,6 +888,23 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
                     [](std::string_view line) { return std::format("{}=2 0 0", line.substr(0, line.find('='))); }),
             "another size");
     refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
+    // One that was a whole number and is a real one now.
+    refused(changed("script mission]", "Static.",
+                    [](std::string_view line)
+                    {
+                        REQUIRE(line.contains(":integer="));
+                        return std::format("{}:real=0", line.substr(0, line.find(':')));
+                    }),
+            "another type");
+
+    // Numbers no battle of the game's has, as a save someone made could: counts past any list, and places in lists
+    // that aren't there.
+    const auto with = [](std::string_view value)
+    { return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); }; };
+    refused(changed("sensors]", "_Sensors=", with("4000000000")), "too many");
+    refused(changed("contacts]", "_Pool=", with("60000000")), "too many");
+    refused(changed("craters]", "_NextSlot=", with("100000")), "doesn't fit");
+    refused(changed("team 0]", "_LosContacts=", with("1 65000")), "doesn't fit");
 }
 
 namespace
@@ -935,6 +974,26 @@ namespace
 
         return lines;
     }
+
+    /// <summary>A save's line with every whole number in its value <paramref name="number"/> instead.</summary>
+    std::string WithNumbers(const std::string& line, std::string_view number)
+    {
+        const size_t value = line.find('=') + 1;
+        std::string changed = line.substr(0, value);
+
+        for (std::string_view rest = std::string_view(line).substr(value); !rest.empty();)
+        {
+            const std::string_view word = rest.substr(0, rest.find(' '));
+            const std::string_view digits = word.starts_with('-') ? word.substr(1) : word;
+            const bool whole =
+                !digits.empty() && std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; });
+            changed += whole ? number : word;
+            rest.remove_prefix(std::min(rest.size(), word.size() + 1));
+            changed += rest.empty() ? "" : " ";
+        }
+
+        return changed;
+    }
 }
 
 /// <summary>
@@ -992,6 +1051,8 @@ TEST_CASE_ISOLATED("tool: --mission-save-heavy saves and loads a battle after ev
 /// <c>same</c>, the load gives that value itself in this battle; <c>seen as it's saved again</c>, the battle holds
 /// another value and saving it again alone shows it: nothing the live comparison reads, nor these turns, goes by it.
 /// <c>--mission-save-first &lt;k&gt;</c> starts at the k-th kind, after one that ended the run.
+/// With <c>--mission-save-wild &lt;number&gt;</c>, each kind's whole numbers are that one instead, as a save someone made
+/// could have them: refused, or played on, never the end of the run.
 /// </summary>
 TEST_CASE_ISOLATED(
     "tool: --mission-save-drops loads a save with each of its values left out, and says which are missed")
@@ -1003,6 +1064,7 @@ TEST_CASE_ISOLATED(
         return;
     }
 
+    const std::optional<std::string_view> wild = MCTest::Option("mission-save-wild");
     const int32_t parts = Number("mission-save-parts", 1);
     const int32_t savedTurn = Number("mission-save-turn", 305);
     const int32_t after = Number("mission-save-after", 60);
@@ -1051,6 +1113,11 @@ TEST_CASE_ISOLATED(
                 without += line.Text;
                 without += '\n';
             }
+            else if (wild.has_value())
+            {
+                without += WithNumbers(line.Text, *wild);
+                without += '\n';
+            }
         }
 
         // (Flushed: a value whose lack ends the run is the last named.)
@@ -1061,6 +1128,18 @@ TEST_CASE_ISOLATED(
         if (!restored.has_value())
         {
             std::cout << std::format("seen, refused ({})\n", restored.error());
+            continue;
+        }
+
+        // Put in wrong, what matters is that it plays on.
+        if (wild.has_value())
+        {
+            for (int32_t turn = 1; turn <= after && InBattle(); turn++)
+            {
+                play.Turn(savedTurn + turn);
+            }
+
+            std::cout << "played on\n";
             continue;
         }
 

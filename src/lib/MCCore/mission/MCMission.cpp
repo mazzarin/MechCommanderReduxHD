@@ -1445,9 +1445,15 @@ auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKe
     -> std::expected<void, std::string>
 {
     IntoTheBattlefield();
-    EnterScenario();
-    std::expected<void, std::string> restored =
-        keys.has_value() ? MCBattleSave::ReadView(battle, *keys) : std::unexpected(keys.error());
+    std::expected<void, std::string> restored = std::unexpected(keys.error_or(std::string()));
+
+    // One that can't be read is never entered: its first draw would look up what isn't there.
+    if (keys.has_value())
+    {
+        EnterScenario();
+        restored = MCBattleSave::ReadView(battle, *keys);
+    }
+
     GuiSystem().TimerManager->LetScriptsGo();
 
     if (!restored.has_value())

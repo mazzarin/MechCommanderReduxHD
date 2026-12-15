@@ -546,6 +546,7 @@
     <ClCompile Include="save\MCPlayedSettings.cpp" />
     <ClCompile Include="save\MCQuickSave.cpp" />
     <ClCompile Include="save\MCSaveArchive.cpp" />
+    <ClCompile Include="save\MCSaveCheck.cpp" />
     <ClCompile Include="save\MCSaveFieldsAppearances.cpp" />
     <ClCompile Include="save\MCSaveFieldsMission.cpp" />
     <ClCompile Include="save\MCSaveFieldsObjects.cpp" />

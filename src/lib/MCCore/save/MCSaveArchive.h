@@ -54,7 +54,8 @@ public:
 
 private:
     std::unordered_map<const MCBaseObject*, std::string> _Keys;
-    std::unordered_map<std::string, std::shared_ptr<MCBaseObject>> _Objects;
+    /// <summary>Held by the battle's lists alone: an object doesn't outlive its mission for a key to it.</summary>
+    std::unordered_map<std::string, std::weak_ptr<MCBaseObject>> _Objects;
 };
 
 /// <summary>A type with a routine of its own in MCSaveFields.</summary>
@@ -65,7 +66,10 @@ class MCSaveArchive
 {
 public:
     MCSaveArchive(MCSaveWriter& writer, const MCSaveKeys& keys) : _Writer(&writer), _Keys(&keys) {}
-    MCSaveArchive(MCSaveReader& reader, const MCSaveKeys& keys) : _Reader(&reader), _Keys(&keys) {}
+    MCSaveArchive(MCSaveReader& reader, const MCSaveKeys& keys) : _Reader(&reader), _Keys(&keys), _Room(reader.Length())
+    {
+    }
+
     /// <summary>Notes the fields it is told of and touches none.</summary>
     explicit MCSaveArchive(std::vector<MCFieldNote>& notes) : _Notes(&notes) {}
 
@@ -102,6 +106,47 @@ public:
 
         Value(name, value);
     }
+
+    /// <summary>
+    /// A number the game counts or looks a place up by: one read outside <paramref name="least"/> to
+    /// <paramref name="most"/> is an error. A save's checksums tell damage, not who wrote it.
+    /// </summary>
+    template <typename T> void SavedWithin(std::string_view name, T& value, int64_t least, int64_t most)
+    {
+        Saved(name, value);
+
+        if constexpr (std::is_enum_v<T>)
+        {
+            Expect(name, std::to_underlying(value) >= least && std::to_underlying(value) <= most);
+        }
+        else
+        {
+            Expect(name, std::cmp_greater_equal(value, least) && std::cmp_less_equal(value, most));
+        }
+    }
+
+    /// <summary>A list as long as the mission's own load makes it: one read with another length is an error.</summary>
+    template <typename T> void SavedAsLong(std::string_view name, T& list)
+    {
+        const size_t length = list.size();
+        Saved(name, list);
+        Expect(name, list.size() == length);
+    }
+
+    /// <summary>When reading, <paramref name="fits"/> or the save is in error: "doesn't fit" its battle.</summary>
+    void Expect(std::string_view name, bool fits)
+    {
+        if (Reading() && !fits)
+        {
+            Fail(name, "doesn't fit");
+        }
+    }
+
+    /// <summary>
+    /// How many records follow. When reading, at most <paramref name="most"/>, and no more over the whole save than it
+    /// has characters (each record takes at least one): a wild count is an error, not all the memory there is.
+    /// </summary>
+    void Count(std::string_view name, size_t& count, size_t most = MostListed);
 
     void Unsaved(std::string_view name, MCFieldMark mark, std::string_view why) const
     {
@@ -191,6 +236,8 @@ private:
     std::string_view _Class;
     std::string _Prefix;
     std::string _Section;
+    /// <summary>The records the lists still to be read may have between them.</summary>
+    size_t _Room = 0;
     std::optional<std::string> _Error;
 };
 
@@ -508,16 +555,8 @@ template <typename T> void MCSaveArchive::Value(std::string_view name, T& value)
     {
         if constexpr (MCSaveTypes::Resized<T>)
         {
-            // The most records one list may say it has: a damaged count takes no more memory than this.
             size_t count = value.size();
-            Value(name, count);
-
-            if (count > MostListed)
-            {
-                Fail(name, "too many");
-                return;
-            }
-
+            Count(name, count);
             value.resize(count);
         }
 
