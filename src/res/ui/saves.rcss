@@ -56,7 +56,12 @@ body.over-battle #frame { padding-top: var(--s-16); padding-bottom: 34dp /* plac
 #pick-campaign { margin-bottom: var(--s-8); white-space: normal; }
 .fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: var(--h-row); white-space: nowrap; }
 .fact .label { flex: 0 0 72dp; font-size: var(--font-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
-#pick .savemap { flex: 1 1 0; margin-top: var(--s-8); }
+#pick .savemap { flex: 1 1 0; margin-top: var(--s-8); position: relative; }
+/* Where a battle's force stood (MCSavesScreen::PlaceForce puts it): a ring round the spot, its word on the map's middle's side. */
+#force { position: absolute; width: 0dp; height: 0dp; }
+#force .ring { position: absolute; left: -5dp /* place */; top: -5dp /* place */; box-sizing: border-box; width: 10dp; height: 10dp; border-radius: 5dp /* place */; border: 2dp var(--c-cream); }
+#force .word { position: absolute; left: 7dp /* place */; top: -5dp /* place */; box-sizing: border-box; width: 30dp /* place */; text-align: center; background-color: var(--c-well-glass); color: var(--c-cream); white-space: nowrap; }
+#force.word-left .word { left: -37dp /* place */; }
 
 #foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
 #foot .name-label { line-height: var(--h-button); }

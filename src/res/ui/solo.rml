@@ -71,6 +71,7 @@
                 <div id="foot" class="row gap8">
                     <div class="button" id="back" data-hint="Back">Back</div>
                     <div class="grow"></div>
+                    <div class="button" id="load-save" data-if="hasSaves" data-hint="Load">Load</div>
                     <div class="button" id="main" data-if="mainWord != ''" data-class-main="mainIsMain &amp;&amp; !mainOff" data-class-off="mainOff" data-attr-data-hint="mainWord">{{mainWord}}</div>
                 </div>
             </div>

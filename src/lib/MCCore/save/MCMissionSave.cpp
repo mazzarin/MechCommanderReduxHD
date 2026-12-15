@@ -2,6 +2,8 @@
 #include "save/MCMissionSave.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCPauseScreen.h"
@@ -12,9 +14,13 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 #include "platform/MCFileSystem.h"
 #include "save/MCBattleSave.h"
 #include "save/MCSaveArchive.h"
+#include "terrain/MCMinimap.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
 
@@ -59,6 +65,7 @@ namespace
                 .Package = launch.Package,
                 .PackageTitle = MCFanCampaign::InPlay().has_value() ? MCFanCampaign::InPlay()->Title : std::string(),
                 .Time = ScenarioTime,
+                .Force = MCMissionSave::ForcePlace(),
                 .Data = launch.Data,
                 .Settings = MCPlayedSettings::All()};
     }
@@ -89,6 +96,13 @@ namespace
         }
 
         file.WriteIdFloat("Time", header.Time);
+
+        if (header.Force.has_value())
+        {
+            file.WriteIdFloat("ForceX", header.Force->X);
+            file.WriteIdFloat("ForceY", header.Force->Y);
+        }
+
         file.WriteIdString("MissionData", std::format("{:016x}", header.Data.Mission));
         file.WriteIdString("MapData", std::format("{:016x}", header.Data.Map));
         file.WriteBlock("Planet");
@@ -349,6 +363,41 @@ auto MCMissionSave::CanSave() -> bool
            Mission()->EndScenarioRequested == 0;
 }
 
+auto MCMissionSave::ForcePlace() -> std::optional<MCMapPlace>
+{
+    std::vector<MCVector3D> units;
+
+    for (const std::shared_ptr<MCMoverGroup>& group : HomeCommander()->Groups)
+    {
+        if (group == nullptr)
+        {
+            continue;
+        }
+
+        for (const std::shared_ptr<MCMover>& unit : group->GetMovers())
+        {
+            if (unit != nullptr && unit->IsDisabled() == 0)
+            {
+                units.push_back(unit->GetPosition());
+            }
+        }
+    }
+
+    if (units.empty())
+    {
+        return std::nullopt;
+    }
+
+    const auto count = static_cast<float>(units.size());
+    const float middleX =
+        std::ranges::fold_left(units, 0.0f, [](float sum, const auto& at) { return sum + at.X; }) / count;
+    const float middleY =
+        std::ranges::fold_left(units, 0.0f, [](float sum, const auto& at) { return sum + at.Y; }) / count;
+    const auto nearest = std::ranges::min_element(units, {}, [=](const MCVector3D& at)
+                                                  { return std::hypot(at.X - middleX, at.Y - middleY); });
+    return TacticalInterface()->Battle().Minimap().PlaceOf(*nearest);
+}
+
 auto MCMissionSave::Take() -> MCMissionSaveFile
 {
     MCMissionSaveFile file;
@@ -389,8 +438,15 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
                     .Package = text("Package"),
                     .PackageTitle = text("PackageTitle").value_or(""),
                     .Time = fit.Read<float>("Time").value_or(0.0f),
+                    .Force = {},
                     .Data = {.Mission = Hash(fit, "MissionData"), .Map = Hash(fit, "MapData")},
                     .Settings = {}};
+
+    if (const MCFitResult<float> x = fit.Read<float>("ForceX"), y = fit.Read<float>("ForceY");
+        x.has_value() && y.has_value())
+    {
+        header.Force = MCMapPlace{.X = std::clamp(*x, 0.0f, 1.0f), .Y = std::clamp(*y, 0.0f, 1.0f)};
+    }
 
     if (fit.SeekBlock(SettingsBlock) == 0)
     {

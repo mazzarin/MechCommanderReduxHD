@@ -2430,6 +2430,13 @@ namespace
                     MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
                 },
                 seconds * hz, NumberOption("campaign-saves", 0) * hz);
+
+            // (Compared by the scenario's name, which the label holds: "mission 19 (mis0402)".)
+            if (const std::optional<std::string_view> why = MCTest::Option("campaign-saves-why");
+                why.has_value() && label.contains(*why))
+            {
+                saves->KeepListings();
+            }
         }
 
         for (int32_t frame = 0; frame < seconds * hz; ++frame)
@@ -2949,7 +2956,8 @@ namespace
 /// <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, the run's frame log and HD trace.
 /// With <c>--campaign-saves &lt;n&gt;</c> (SPEC-mission-save.md), each mission is saved at its start, the first contact,
 /// each objective and halfway, and each save loaded as a player loads it and played n seconds again, the same, the last
-/// to the end, from where the walk goes on; and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
+/// to the end, from where the walk goes on (<c>--campaign-saves-why &lt;scenario&gt;</c>: that mission's every frame
+/// kept as text, so a save of it that parts says which lines do); and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
 /// briefing is written there, so a walk with saves and one without can be compared.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")

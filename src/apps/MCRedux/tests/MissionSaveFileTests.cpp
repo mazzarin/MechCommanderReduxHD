@@ -5,6 +5,7 @@
 #include "BusyBattle.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
 #include "MCTwoGames.h"
 #include "RemadeScreens.h"
 #include "SavedPlay.h"
@@ -22,12 +23,18 @@
 #include "logistics/MCPauseScreen.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCSoloMenu.h"
+#include "logistics/MCSoloMissions.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "object/MCForces.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 #include "platform/MCFileSystem.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
@@ -852,4 +859,146 @@ TEST_CASE_ISOLATED("game: the pause menu's SAVE writes the battle by name and it
     EndAndLeave(Won);
     FinishChange();
     CHECK_EQ(GlobalLog()->CurrentMission, 1);
+}
+
+namespace
+{
+    /// <summary>A 'Mech and a MechWarrior of the stores', by their files.</summary>
+    constexpr std::string_view BoughtMech = "PM206100";
+    constexpr std::string_view BoughtPilot = "PMW00074";
+
+    /// <summary>The units the player has in the battle, with their pilots.</summary>
+    std::string ForceText()
+    {
+        std::string text;
+
+        for (const std::shared_ptr<MCMoverGroup>& group : HomeCommander()->Groups)
+        {
+            for (const std::shared_ptr<MCMover>& unit :
+                 group != nullptr ? group->GetMovers() : std::vector<std::shared_ptr<MCMover>>())
+            {
+                const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+                text += std::format("{} {}\n", unit->PartId, pilot != nullptr ? pilot->Callsign : std::string());
+            }
+        }
+
+        return text;
+    }
+
+    /// <summary>The battle lost, its results' RETRY pressed: the mission from its start, with the force it was launched with.</summary>
+    void LoseAndRetry(const std::string& force)
+    {
+        ScenarioResult = Lost;
+        Mission()->EndScenarioRequested = -1;
+        REQUIRE(WaitFor([] { return Mission()->ResultsUp() && !MCScreenChange::Running(); }));
+        REQUIRE(Mission()->CanRetry());
+        Mission()->Retry();
+        REQUIRE(MCTestGame::CampaignScenarioStarts());
+        CHECK(Turn < static_cast<uint32_t>(SavedAfter));
+        CHECK_EQ(ForceText(), force);
+        CHECK(!GamePaused);
+    }
+}
+
+/// <summary>
+/// A battle loaded from a save and lost gives RETRY as any other: the mission from its start with the force it was
+/// launched with, never from the save; and REPLAY MISSION its briefing, the campaign as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: a loaded battle that is lost gives RETRY from the mission's start")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::string force = ForceText();
+    CHECK(!force.empty());
+    static_cast<void>(Play(0, SavedAfter));
+    REQUIRE(MCMissionSave::Take().Write(PathOf("Retried")));
+    MCSaves::Game().Look();
+    LoadAsAPlayer("Retried");
+    Resume();
+    static_cast<void>(Play(SavedAfter, 15));
+    LoseAndRetry(force);
+    EndAndLeave(Lost);
+    CHECK_EQ(GlobalLog()->CurrentMission, 0);
+    CHECK_EQ(GlobalLog()->ForceMechList->Mechs.size(), NewCampaignMechs);
+}
+
+/// <summary>
+/// A single mission's battle, saved: SOLO MISSIONS has LOAD for that mission alone, which opens LOAD GAME on its save,
+/// the force's place marked on the map; the battle goes on the same, its RETRY starts it again, and won, the mission
+/// is marked so. No campaign's LOAD or CONTINUE offers it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a single mission's battle is saved, and loaded from SOLO MISSIONS' LOAD")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    const auto toSolos = []
+    {
+        MCSoloMenu::Open();
+        REQUIRE(WaitFor([] { return MCTestGuest::OnSolo() && !MCSoloMissions::Game().Looking(); }));
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    };
+
+    REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+    toSolos();
+    MCSoloScreen& solos = MCTestGuest::SoloScreen();
+    REQUIRE(solos.Rows().size() > 1);
+    CHECK(!solos.HasSaves());
+    solos.PressMain();
+    REQUIRE(WaitFor([] { return MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing); }));
+    FinishChange();
+    // A single mission of 1998's starts with no force: one bought, as a player would.
+    REQUIRE(GlobalLog()->MechList->AddMech(BoughtMech, false, false, true) != nullptr);
+    REQUIRE(GlobalLog()->WarriorList->AddWarrior(BoughtPilot, false) >= 0);
+    REQUIRE(MCRemadeTest::CrewAndDeploy("solo") > 0);
+    Mission()->RequestScenario(Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)]);
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    const std::string force = ForceText();
+    static_cast<void>(Play(0, SavedAfter));
+    const std::optional<MCMapPlace> place = MCMissionSave::ForcePlace();
+    REQUIRE(place.has_value());
+    const uint64_t phase = ClockPhase();
+    const uint32_t savedTurn = Turn;
+    MCQuickSave::Save();
+    MCQuickSave::Finish();
+    const std::string on = Play(SavedAfter, PlayedOn);
+    EndAndLeave(Won);
+    REQUIRE(WaitFor([] { return MCTestGuest::OnSolo(); }));
+
+    // LOAD for the mission saved, and for no other.
+    CHECK(solos.HasSaves());
+    MCScreenInput::SaveWindowShot("solo_with_load");
+    solos.Pick(1);
+    CHECK(!solos.HasSaves());
+    solos.Pick(0);
+    CHECK(solos.HasSaves());
+    solos.PressLoad();
+    FinishChange();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    REQUIRE_EQ(load.Rows().size(), size_t{1});
+    CHECK_EQ(load.Picked(), 0);
+    REQUIRE(WaitFor([&load] { return load.ForceShown().has_value(); }));
+    CHECK(std::abs(load.ForceShown()->X - place->X) < 0.001f);
+    CHECK(std::abs(load.ForceShown()->Y - place->Y) < 0.001f);
+    MCScreenInput::SaveWindowShot("load_game_solo");
+    load.PressMain();
+    ComesInPaused();
+    CHECK_EQ(Turn, savedTurn);
+    Resume();
+    MoveClockTo(phase);
+    const std::string again = Play(SavedAfter, PlayedOn);
+    CHECK(on == again);
+    LoseAndRetry(force);
+    EndAndLeave(Lost);
 }

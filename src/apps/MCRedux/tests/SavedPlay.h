@@ -61,6 +61,11 @@ namespace MCSavedPlay
         /// </summary>
         MCMoments(std::function<void(int32_t)> frame, int32_t frames, int32_t after);
 
+        /// <summary>
+        /// Every frame's state kept as text too (a megabyte or more each), so a save that parts names the lines that do.
+        /// </summary>
+        void KeepListings() { _KeepsListings = true; }
+
         /// <summary>Frame <paramref name="frame"/> has run: its state kept, and a save taken where there's cause.</summary>
         void Played(int32_t frame);
 
@@ -87,6 +92,8 @@ namespace MCSavedPlay
         bool _Met = false;
         std::vector<int32_t> _Objectives;
         std::vector<MCTestGame::MCPartHashes> _States;
+        bool _KeepsListings = false;
+        std::vector<MCListings> _Listings;
         std::vector<MCMoment> _Moments;
     };
 }

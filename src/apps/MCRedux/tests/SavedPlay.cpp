@@ -224,6 +224,11 @@ auto MCSavedPlay::MCMoments::Played(int32_t frame) -> void
 
     _States.push_back(MCTestGame::PartHashes());
 
+    if (_KeepsListings)
+    {
+        _Listings.push_back(Listings());
+    }
+
     if (std::string cause = CauseNow(frame);
         !cause.empty() && _Moments.size() < MostMoments && MCMissionSave::CanSave())
     {
@@ -278,6 +283,11 @@ auto MCSavedPlay::MCMoments::Replay(std::string_view label) -> bool
                 {
                     std::cout << std::format("    {} differ\n", MCTestGame::StatePartNames[part]);
                 }
+            }
+
+            if (_KeepsListings)
+            {
+                ShowDifferences(_Listings[static_cast<size_t>(frame)], Listings());
             }
         }
 

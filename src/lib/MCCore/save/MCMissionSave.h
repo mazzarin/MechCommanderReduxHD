@@ -5,6 +5,7 @@
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSaveFile.h"
 #include "save/MCPlayedSettings.h"
+#include "terrain/MCTacticalMapLayout.h"
 
 class MCFitIniFile;
 
@@ -35,11 +36,19 @@ namespace MCMissionSave
         std::string PackageTitle;
         /// <summary>The battle's time so far, in seconds.</summary>
         float Time = 0.0f;
+        /// <summary>The force's place on the mission's map (<see cref="ForcePlace"/>); none with no unit left.</summary>
+        std::optional<MCMapPlace> Force;
         /// <summary>The mission's and its map's own files as it was saved.</summary>
         MCScenarioDataHashes Data;
         /// <summary>The settings that change play, as it was played.</summary>
         std::vector<MCPlayedSettings::MCValue> Settings;
     };
+
+    /// <summary>
+    /// Where the player's force is on the mission's map now, as LOAD GAME marks it: its unit nearest the middle of them
+    /// all, so a force in two places is marked at one of them; none with no unit left.
+    /// </summary>
+    std::optional<MCMapPlace> ForcePlace();
 
     /// <summary>Why a save isn't loaded.</summary>
     enum class MCRefusal : uint8_t

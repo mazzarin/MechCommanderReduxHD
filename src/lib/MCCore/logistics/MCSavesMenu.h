@@ -114,13 +114,23 @@ public:
     ~MCSavesScreen() override;
 
     /// <summary>
-    /// The screen set for <paramref name="mode"/>, the saves read again and the list on <paramref name="campaign"/> of
-    /// <paramref name="package"/>'s data (port-only, SPEC-campaigns.md: a fan campaign's; none, the release's own):
-    /// LOAD GAME with that campaign chosen (without one, or one with no saves, the newest save's) and its newest save
-    /// picked, SAVE GAME with none picked and the first free name typed.
+    /// What the screen opens on: campaign <see cref="Campaign"/> of <see cref="Package"/>'s data (port-only,
+    /// SPEC-campaigns.md: a fan campaign's; none, the release's own), or port-only (SPEC-mission-save.md) single mission
+    /// <see cref="Solo"/> of it, by its file's name.
     /// </summary>
-    void SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campaign,
-               std::optional<std::string> package = std::nullopt);
+    struct MCOn
+    {
+        std::optional<MCSaves::MCCampaign> Campaign;
+        std::optional<std::string> Package;
+        std::optional<std::string> Solo;
+    };
+
+    /// <summary>
+    /// The screen set for <paramref name="mode"/>, the saves read again: LOAD GAME on <paramref name="on"/>'s saves
+    /// (naming nothing, or what has no saves, the newest save's) with the newest of them picked, SAVE GAME on its
+    /// campaign's with none picked and the first free name typed.
+    /// </summary>
+    void SetUp(MCMode mode, const MCOn& on);
 
     /// <summary>
     /// Port-only (SPEC-mission-save.md): the screen over the battle under way set for <paramref name="mode"/>: SAVE GAME
@@ -168,6 +178,8 @@ public:
 
     /// <summary>The map drawn beside the list (its source): the picked save's once it's made, none while it's read.</summary>
     const std::string& MapShown() const { return _Map.Drawn(); }
+    /// <summary>The force's place marked on it; none while it isn't (no battle's save, or its map not drawn yet).</summary>
+    std::optional<MCMapPlace> ForceShown() const { return _ForceShown ? _Force : std::nullopt; }
 
     /// <summary>The screen's window (made on first use).</summary>
     MCGuiHandle<MCSavesDialog> Dialog() const { return _Dialog; }
@@ -201,6 +213,8 @@ private:
     void Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
+    /// <summary>The force's mark put at its place on the map as drawn, or off.</summary>
+    void PlaceForce();
     /// <summary>The count, the buttons and the keys set as the list and mode say.</summary>
     void SetControls();
     void Changed();
@@ -276,6 +290,13 @@ private:
     /// dropped when the screen hides.
     /// </summary>
     MCRmlPictureSlot _Map{"map", "contain left top"};
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): a battle's save's force on that map (none: not marked), marked once the map is
+    /// drawn, and the side of the map it was last placed on.
+    /// </summary>
+    std::optional<MCMapPlace> _Force;
+    bool _ForceShown = false;
+    float _ForceSide = 0.0f;
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>
     /// Port-only (Redux HD): the save SAVE writes, while its disk's work runs off the game's thread
@@ -335,6 +356,11 @@ namespace MCSavesMenu
     /// without one, as the main menu's LOAD GAME opens.
     /// </summary>
     void OpenLoad(std::optional<MCSaves::MCCampaign> campaign, std::optional<std::string> package = std::nullopt);
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): LOAD GAME opened on the single missions' saves, the newest of mission
+    /// <paramref name="solo"/> of <paramref name="package"/>'s picked (SOLO MISSIONS' LOAD).
+    /// </summary>
+    void OpenLoadSolo(std::string_view solo, const std::optional<std::string>& package);
 
     /// <summary>
     /// The words: "This save couldn't be loaded.", the save's, the name's, the disk's and the delete's refusals, the saved

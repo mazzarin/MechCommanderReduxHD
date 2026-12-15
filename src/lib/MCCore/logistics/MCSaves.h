@@ -18,6 +18,7 @@ namespace MCMissionLogisticsBridge
 
 #include "lib/MCOptionalRef.h"
 #include "main/MCFanCampaign.h"
+#include "terrain/MCTacticalMapLayout.h"
 
 #include <SDL3/SDL_time.h>
 
@@ -108,6 +109,8 @@ public:
         std::optional<std::string> Solo;
         /// <summary>The battle's time as it was saved, in seconds.</summary>
         float Time = 0.0f;
+        /// <summary>The force's place on the mission's map, marked there; none with no unit left.</summary>
+        std::optional<MCMapPlace> Force;
 
         bool operator==(const MCInMission&) const = default;
     };

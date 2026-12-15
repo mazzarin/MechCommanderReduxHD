@@ -414,6 +414,13 @@ auto MCMinimap::WorldToTacMap(MCVector3D& pos, bool scrolled) const -> void
     Projection().WorldToMap(pos, scrolled);
 }
 
+auto MCMinimap::PlaceOf(MCVector3D pos) const -> MCMapPlace
+{
+    WorldToTacMap(pos, false);
+    const auto side = static_cast<float>(Square.Side);
+    return {.X = std::clamp(pos.X / side, 0.0f, 1.0f), .Y = std::clamp(pos.Y / side, 0.0f, 1.0f)};
+}
+
 auto MCMinimap::TacMapToWorld(MCVector3D& pos, bool scrolled) const -> void
 {
     // Back to the world, and stand the point on the ground.

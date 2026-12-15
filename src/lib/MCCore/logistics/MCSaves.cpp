@@ -412,7 +412,8 @@ namespace
                                             .Number = header.Number,
                                             .Title = header.Title,
                                             .Solo = header.SoloFile,
-                                            .Time = header.Time};
+                                            .Time = header.Time,
+                                            .Force = header.Force};
             });
     }
 
@@ -1144,7 +1145,8 @@ auto MCSaves::Unsaved(const MCMissionLaunch& launch, float time) -> MCSave
                                                         .Number = launch.Number,
                                                         .Title = launch.Title,
                                                         .Solo = launch.SoloFile,
-                                                        .Time = time}},
+                                                        .Time = time,
+                                                        .Force = MCMissionSave::ForcePlace()}},
                     InPlayCampaign());
     return save;
 }

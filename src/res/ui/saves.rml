@@ -69,7 +69,7 @@
                             <div class="fact" data-if="pickPoints != ''"><div class="label">RP</div><div class="cream">{{pickPoints}}</div></div>
                             <div class="fact" data-if="pickDate != ''"><div class="label">Date</div><div>{{pickDate}}</div></div>
                             <div class="grey" data-if="pickRemoved != ''">{{pickRemoved}}</div>
-                            <div class="savemap" id="map"></div>
+                            <div class="savemap" id="map"><div id="force" data-if="forceShown"><div class="ring"></div><div class="word fine caps">Force</div></div></div>
                         </div>
                     </div>
                 </div>
