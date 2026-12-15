@@ -13,19 +13,32 @@
 
 // The units' and structures' pictures: the gestures and frames the battle goes by.
 
+namespace
+{
+    /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>
+    void Measured(MCSaveArchive& a, MCAppearance& o)
+    {
+        if (!a.Noting())
+        {
+            a.Value("InView", o.InView);
+        }
+    }
+}
+
 auto MCSaveFields::Fields(MCSaveArchive& a, MCAppearance& o) -> void
 {
     a.Class("MCAppearance");
-    MC_SAVED(Visible);
-    MC_SAVED(InView);
+    MC_NOT_NEEDED(Visible, "set each time it is drawn");
+    MC_SAVED_APART(InView,
+                   "with the bounds measured at the first draw; one whose pictures are measured at each has none");
     MC_REBUILT(Owner, "its owner sets it as it is made");
-    MC_SAVED(ScreenPos);
+    MC_NOT_NEEDED(ScreenPos, "where it was last drawn");
     MC_SAVED(HighlightTime);
     MC_SAVED(Highlighting);
     MC_SAVED(Highlighted);
-    MC_SAVED(UpperLeft);
-    MC_SAVED(LowerRight);
-    MC_SAVED(DrawnShift);
+    MC_NOT_NEEDED(UpperLeft, "where it was last drawn");
+    MC_NOT_NEEDED(LowerRight, "where it was last drawn");
+    MC_NOT_NEEDED(DrawnShift, "where it was last drawn");
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCMechActor& o) -> void
@@ -79,6 +92,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechActor& o) -> void
     MC_SAVED(ShapeMinY);
     MC_SAVED(ShapeMaxX);
     MC_SAVED(ShapeMaxY);
+    Measured(a, o);
     MC_SAVED(Wrecked);
     MC_SAVED(StopCountdown);
     MC_SAVED(InCombatMode);
@@ -127,6 +141,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGVAppearance& o) -> void
     MC_SAVED(ShapeMinY);
     MC_SAVED(ShapeMaxX);
     MC_SAVED(ShapeMaxY);
+    Measured(a, o);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCElementalActor& o) -> void
@@ -152,6 +167,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCElementalActor& o) -> void
     MC_SAVED(ShapeMinY);
     MC_SAVED(ShapeMaxX);
     MC_SAVED(ShapeMaxY);
+    Measured(a, o);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCPUAppearance& o) -> void
@@ -170,6 +186,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCPUAppearance& o) -> void
     MC_SAVED(ShapeMinY);
     MC_SAVED(ShapeMaxX);
     MC_SAVED(ShapeMaxY);
+    Measured(a, o);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
@@ -193,10 +210,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_SAVED(DamageSet);
     MC_SAVED(TypeChanged);
     MC_SAVED(Glow);
-    MC_SAVED(ShapeMinX);
-    MC_SAVED(ShapeMinY);
-    MC_SAVED(ShapeMaxX);
-    MC_SAVED(ShapeMaxY);
+    MC_NOT_NEEDED(ShapeMinX, "measured each time it is drawn");
+    MC_NOT_NEEDED(ShapeMinY, "measured each time it is drawn");
+    MC_NOT_NEEDED(ShapeMaxX, "measured each time it is drawn");
+    MC_NOT_NEEDED(ShapeMaxY, "measured each time it is drawn");
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxBuildingAppearance& o) -> void
@@ -228,6 +245,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCArmAppearance& o) -> void
     MC_SAVED(ShapeMinY);
     MC_SAVED(ShapeMaxX);
     MC_SAVED(ShapeMaxY);
+    Measured(a, o);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCOpeningAsked& o) -> void

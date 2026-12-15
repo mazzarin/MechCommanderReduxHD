@@ -11,6 +11,7 @@
 
 class MCGameObject;
 class MCMover;
+class MCTeam;
 
 namespace MCBusyBattle
 {
@@ -41,6 +42,30 @@ namespace MCBusyBattle
     }
 
     void Attack(MCMover& unit, const std::shared_ptr<MCGameObject>& target);
+
+    /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>
+    std::shared_ptr<MCTeam> EnemyTeam();
+
+    /// <summary>How many 'Mechs were ordered to jump, of those that can.</summary>
+    struct MCJumps
+    {
+        int32_t Ordered = 0;
+        int32_t Can = 0;
+    };
+
+    /// <summary>
+    /// Each of the player's units in play ordered to attack the enemy's unit in play nearest it and pursue it, as a
+    /// player sends a lance into a fight. With <paramref name="jumps"/>, each 'Mech that can jump jumps toward it
+    /// instead, half as far as its jets reach or as it is, whichever is nearer; with <paramref name="falls"/> too, its
+    /// pilot has no jumping skill.
+    /// </summary>
+    MCJumps AttackNearest(bool jumps, bool falls);
+
+    /// <summary>
+    /// Orders for any mission, by turn and by the battle alone, so the same battle gets the same ones: attacks, jumps,
+    /// walks along a way of several points, strikes, and units told to withdraw.
+    /// </summary>
+    void SendInto(int32_t turn);
 
     /// <summary>The battle's orders and hits, by turn, the same every time.</summary>
     void Stage(int32_t turn);

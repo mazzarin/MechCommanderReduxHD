@@ -58,6 +58,9 @@ struct MCTacmapProjection
 /// </summary>
 class MCMinimap
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     MCMinimap();
     ~MCMinimap();

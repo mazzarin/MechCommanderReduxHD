@@ -136,18 +136,31 @@ auto MCScenario::Update() -> int32_t
 
     if (musicPending)
     {
-        if (SoundSystem() != nullptr)
-        {
-            SoundSystem()->StopStaticNoise();
-            SoundSystem()->PlayDigitalMusic(ScenarioTuneNum, false);
-        }
-
-        GuiSystem().SetCursorVisible(true);
-        MusicPending = false;
-        MissionStartTime = MCPort::Milliseconds();
+        StartMusic(std::nullopt);
     }
 
     return 0;
+}
+
+auto MCScenario::StartMusic(const std::optional<MCPlayingMusic>& saved) -> void
+{
+    if (SoundSystem() != nullptr)
+    {
+        SoundSystem()->StopStaticNoise();
+
+        if (saved.has_value())
+        {
+            SoundSystem()->PutBackMusic(*saved);
+        }
+        else
+        {
+            SoundSystem()->PlayDigitalMusic(ScenarioTuneNum, false);
+        }
+    }
+
+    GuiSystem().SetCursorVisible(true);
+    MusicPending = false;
+    MissionStartTime = MCPort::Milliseconds();
 }
 
 auto MCScenario::Render(MCGuiObject& window) -> int32_t

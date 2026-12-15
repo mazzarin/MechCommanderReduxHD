@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "BusyBattle.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestFans.h"
@@ -2174,10 +2175,6 @@ namespace
     constexpr uint32_t WonResult = 4;
     /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
     constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
-    /// <summary>
-    /// How far a check's jump goes (--campaign-jumps): this share of the jets' reach, or of the way there.
-    /// </summary>
-    constexpr float ToolJumpShare = 0.5f;
     /// <summary>A gigabyte's bytes as a shift (--campaign-memory, --campaign-card).</summary>
     constexpr int BytesPerGbShift = 30;
     /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
@@ -2249,98 +2246,16 @@ namespace
         }
     }
 
-    /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>
-    std::shared_ptr<MCTeam> EnemyTeam()
-    {
-        return HomeTeam() == InnerSphereTeam() ? ClanTeam() : InnerSphereTeam();
-    }
-
     /// <summary>
-    /// Each of the player's units in play ordered to attack the enemy's unit in play nearest it and pursue it, as a
-    /// player sends a lance into a fight. With <c>--campaign-jumps yes</c>, each 'Mech that can jump jumps toward it
-    /// instead, half as far as its jets reach or as it is, whichever is nearer: a check's jumps; with
-    /// <c>--campaign-jump-falls yes</c> too, its pilot has no jumping skill, so a landing's piloting roll fails, as a poor
-    /// jumper's does: a check's falls after a jump.
+    /// The player's units sent at the enemy's nearest (MCBusyBattle::AttackNearest). With <c>--campaign-jumps yes</c>,
+    /// each 'Mech that can jump jumps toward it instead; with <c>--campaign-jump-falls yes</c> too, its pilot has no
+    /// jumping skill, so a landing's piloting roll fails, as a poor jumper's does: a check's falls after a jump.
     /// </summary>
-    void OrderAttackNearest()
+    void SendAtNearest()
     {
         const bool jumps = MCTest::Option("campaign-jumps") == std::optional<std::string_view>("yes");
-        const bool jumpFalls = MCTest::Option("campaign-jump-falls") == std::optional<std::string_view>("yes");
-        const std::shared_ptr<MCTeam> home = HomeTeam();
-        const std::shared_ptr<MCTeam> enemy = EnemyTeam();
-
-        if (home == nullptr || enemy == nullptr)
-        {
-            return;
-        }
-
-        std::vector<std::shared_ptr<MCMover>> targets;
-        int32_t jumped = 0;
-        int32_t canJump = 0;
-
-        for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
-        {
-            if (mover != nullptr && mover->IsDisabled() == 0)
-            {
-                targets.push_back(mover);
-            }
-        }
-
-        for (const std::shared_ptr<MCMover>& mover : home->GetRoster())
-        {
-            if (mover == nullptr || mover->IsDisabled() != 0 || targets.empty())
-            {
-                continue;
-            }
-
-            const MCVector3D from = mover->GetPosition();
-            const auto distance = [&from](const std::shared_ptr<MCMover>& target)
-            {
-                const MCVector3D at = target->GetPosition();
-                return (at.X - from.X) * (at.X - from.X) + (at.Y - from.Y) * (at.Y - from.Y);
-            };
-
-            const auto nearest = std::ranges::min_element(targets, {}, distance);
-
-            canJump += mover->CanJump() != 0 ? 1 : 0;
-
-            if (jumps && mover->CanJump() != 0)
-            {
-                const MCVector3D at = (*nearest)->GetPosition();
-                const float away = std::sqrt(distance(*nearest));
-                const float reach = std::min(mover->GetJumpRange() / MetersPerWorldUnit, away) * ToolJumpShare;
-
-                if (away > 0.0f && reach > 0.0f)
-                {
-                    MCWayPathPoint landing;
-                    landing.Location = MCVector3D(from.X + (at.X - from.X) / away * reach,
-                                                  from.Y + (at.Y - from.Y) / away * reach, from.Z);
-                    MCTacticalOrder jump;
-                    jump.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::JumpToPoint, 0);
-                    jump.InitWayPath(std::span(&landing, 1));
-                    jump.MoveParams.Wait = 0;
-
-                    if (jumpFalls && mover->GetPilot() != nullptr)
-                    {
-                        mover->GetPilot()->Skills[SkillJumping] = 0;
-                    }
-
-                    mover->HandleTacticalOrder(jump, 1, 0);
-                    ++jumped;
-                    continue;
-                }
-            }
-
-            MCTacticalOrder order;
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-            order.Target = *nearest;
-            order.AttackParams.Type = 1;
-            order.AttackParams.Method = 0;
-            order.AttackParams.Range = -1;
-            order.AttackParams.Pursue = -1;
-            mover->HandleTacticalOrder(order, 1, 0);
-        }
-
+        const bool falls = MCTest::Option("campaign-jump-falls") == std::optional<std::string_view>("yes");
+        const auto [jumped, canJump] = MCBusyBattle::AttackNearest(jumps, falls);
         std::cout << std::format("  jumps: {} ordered, of {} 'Mechs that can jump\n", jumped, canJump);
     }
 
@@ -2443,7 +2358,7 @@ namespace
     {
         const MCObjectiveList& objectives = Scenario()->Objectives;
         std::cout << std::format("  {}: {} objectives, the player's {} units and the enemy's {} in play\n", label,
-                                 objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
+                                 objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(MCBusyBattle::EnemyTeam()));
 
         for (int32_t at = 0; at < objectives.Count(); ++at)
         {
@@ -2503,7 +2418,7 @@ namespace
 
             if (frame % (ProgressSeconds * hz) == 0)
             {
-                OrderAttackNearest();
+                SendAtNearest();
             }
 
             if (hzOption.has_value())
@@ -2522,7 +2437,8 @@ namespace
             if ((frame + 1) % (ProgressSeconds * hz) == 0 && Scenario() != nullptr)
             {
                 std::cout << std::format("  {}: {} s, the player's {} units and the enemy's {} in play\n", label,
-                                         (frame + 1) / hz, UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
+                                         (frame + 1) / hz, UnitsInPlay(HomeTeam()),
+                                         UnitsInPlay(MCBusyBattle::EnemyTeam()));
             }
         }
 

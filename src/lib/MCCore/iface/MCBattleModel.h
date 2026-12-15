@@ -26,6 +26,9 @@ class MCMinimap;
 /// </summary>
 class MCSalvageList
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Adds <paramref name="obj"/> unless it is listed.</summary>
     /// <returns>Whether it was added.</returns>
@@ -134,6 +137,9 @@ struct MCBattleChatLine
 
 class MCBattleModel
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     MCBattleModel();
     /// <summary>Closes the minimap and the fog (<see cref="CloseMinimap"/>, <see cref="CloseFog"/>).</summary>

@@ -5,11 +5,13 @@
 #include "gui/MCGuiTimerManager.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
+#include "object/MCForces.h"
 #include "object/MCGate.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCObjectType.h"
+#include "object/MCTeam.h"
 #include "object/MCTree.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTreeBuildingType.h"
@@ -107,6 +109,168 @@ auto MCBusyBattle::Attack(MCMover& unit, const std::shared_ptr<MCGameObject>& ta
     order.AttackParams.Range = -1;
     order.AttackParams.Pursue = -1;
     unit.HandleTacticalOrder(order, 1, 0);
+}
+
+auto MCBusyBattle::EnemyTeam() -> std::shared_ptr<MCTeam>
+{
+    return HomeTeam() == InnerSphereTeam() ? ClanTeam() : InnerSphereTeam();
+}
+
+auto MCBusyBattle::AttackNearest(bool jumps, bool falls) -> MCJumps
+{
+    constexpr float JumpShare = 0.5f;
+    const std::shared_ptr<MCTeam> home = HomeTeam();
+    const std::shared_ptr<MCTeam> enemy = EnemyTeam();
+    MCJumps counted;
+
+    if (home == nullptr || enemy == nullptr)
+    {
+        return counted;
+    }
+
+    std::vector<std::shared_ptr<MCMover>> targets;
+
+    for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
+    {
+        if (mover != nullptr && mover->IsDisabled() == 0)
+        {
+            targets.push_back(mover);
+        }
+    }
+
+    for (const std::shared_ptr<MCMover>& mover : home->GetRoster())
+    {
+        if (mover == nullptr || mover->IsDisabled() != 0 || targets.empty())
+        {
+            continue;
+        }
+
+        const MCVector3D from = mover->GetPosition();
+        const auto distance = [&from](const std::shared_ptr<MCMover>& target)
+        {
+            const MCVector3D at = target->GetPosition();
+            return (at.X - from.X) * (at.X - from.X) + (at.Y - from.Y) * (at.Y - from.Y);
+        };
+
+        const std::shared_ptr<MCMover>& nearest = *std::ranges::min_element(targets, {}, distance);
+        counted.Can += mover->CanJump() != 0 ? 1 : 0;
+
+        if (jumps && mover->CanJump() != 0)
+        {
+            const MCVector3D at = nearest->GetPosition();
+            const float away = std::sqrt(distance(nearest));
+            const float reach = std::min(mover->GetJumpRange() / MetersPerWorldUnit, away) * JumpShare;
+
+            if (away > 0.0f && reach > 0.0f)
+            {
+                if (falls && mover->GetPilot() != nullptr)
+                {
+                    mover->GetPilot()->Skills[SkillJumping] = 0;
+                }
+
+                OrderTo(*mover, MCTacticalOrderCode::JumpToPoint,
+                        MCVector3D(from.X + (at.X - from.X) / away * reach, from.Y + (at.Y - from.Y) / away * reach,
+                                   from.Z));
+                ++counted.Ordered;
+                continue;
+            }
+        }
+
+        Attack(*mover, nearest);
+    }
+
+    return counted;
+}
+
+auto MCBusyBattle::SendInto(int32_t turn) -> void
+{
+    constexpr int32_t TurnsBetween = 75;
+    constexpr int32_t LargeStrike = 0;
+    constexpr int32_t SensorStrike = 2;
+    constexpr float StepsAside = 250.0f;
+
+    if (turn % TurnsBetween != 0)
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCTeam> home = HomeTeam();
+    const std::shared_ptr<MCTeam> enemy = EnemyTeam();
+
+    if (home == nullptr || enemy == nullptr)
+    {
+        return;
+    }
+
+    const auto firstInPlay = [](MCTeam& team) -> std::shared_ptr<MCMover>
+    {
+        for (const std::shared_ptr<MCMover>& mover : team.GetRoster())
+        {
+            if (mover != nullptr && mover->IsDisabled() == 0)
+            {
+                return mover;
+            }
+        }
+
+        return nullptr;
+    };
+
+    const std::shared_ptr<MCMover> target = firstInPlay(*enemy);
+    const std::shared_ptr<MCMover> unit = firstInPlay(*home);
+    const int32_t round = turn / TurnsBetween;
+
+    switch (round % 8)
+    {
+        case 1:
+        case 5:
+            AttackNearest(true, false);
+            break;
+        case 2:
+        case 6:
+        {
+            if (target != nullptr)
+            {
+                CallArtillery(0, round % 8 == 2 ? LargeStrike : SensorStrike, target->GetPosition(), 3, 0);
+            }
+
+            break;
+        }
+        case 3:
+        {
+            // A way of several points, so orders wait their turn.
+            if (unit != nullptr)
+            {
+                const MCVector3D from = unit->GetPosition();
+                std::array<MCWayPathPoint, 3> way;
+
+                for (size_t i = 0; i < way.size(); i++)
+                {
+                    const float along = StepsAside * static_cast<float>(i + 1);
+                    way[i].Location = OnTheGround(from.X + along, from.Y + (i % 2 == 0 ? StepsAside : 0.0f));
+                }
+
+                MCTacticalOrder order;
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                order.InitWayPath(way);
+                order.MoveParams.Wait = 0;
+                unit->HandleTacticalOrder(order, 1, 0);
+            }
+
+            break;
+        }
+        case 7:
+        {
+            if (target != nullptr && target->GetPilot() != nullptr)
+            {
+                target->GetPilot()->OrderWithdraw(0, MCOrderOrigin::Commander, MCVector3D(0.0f, 0.0f, 0.0f));
+            }
+
+            break;
+        }
+        default:
+            AttackNearest(false, false);
+            break;
+    }
 }
 
 auto MCBusyBattle::Stage(int32_t turn) -> void

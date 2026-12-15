@@ -65,6 +65,11 @@
 #include "object/MCTreeBuilding.h"
 #include "object/MCTurret.h"
 #include "object/MCWeaponShotInfo.h"
+#include "camera/MCCamera.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCCommandParser.h"
+#include "iface/MCTacticalInterface.h"
+#include "terrain/MCMinimap.h"
 #include "save/MCSaveArchive.h"
 #include "sprite/MCArmAppearance.h"
 #include "sprite/MCElementalActor.h"
@@ -130,7 +135,9 @@ namespace
         {
             if constexpr (std::is_convertible_v<T, const char*>)
             {
-                return std::string_view(static_cast<const char*>(value));
+                // A field's own value may be a string, and none.
+                const char* text = value;
+                return text != nullptr ? std::optional(std::string_view(text)) : std::nullopt;
             }
             else
             {
@@ -164,7 +171,7 @@ namespace
 
         for (const MCFieldNote& note : notes)
         {
-            if (note.Class != name)
+            if (note.Class != name || note.Field.empty())
             {
                 continue;
             }

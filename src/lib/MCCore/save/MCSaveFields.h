@@ -8,6 +8,13 @@ class MCSaveArchive;
 
 /// <summary>Every class with a routine, and how it is declared: X(class or struct, name).</summary>
 #define MC_SAVE_CLASSES(X)               \
+    X(class, MCCamera)                   \
+    X(struct, MCForceUnit)               \
+    X(class, MCSalvageList)              \
+    X(class, MCMinimap)                  \
+    X(class, MCBattleModel)              \
+    X(class, MCCommandParser)            \
+    X(class, MCTacticalInterface)        \
     X(class, MCBaseObject)               \
     X(class, MCGameObject)               \
     X(class, MCBigGameObject)            \
@@ -141,6 +148,12 @@ struct MCSaveFields
     static void Reservations(MCSaveArchive& a);
     /// <summary>The part numbers' holders, the next object's number, whose turn's end is to come, and the dice.</summary>
     static void Numbers(MCSaveArchive& a);
+
+    /// <summary>
+    /// What the player has before them: the camera, the selection, the deck's pages, the minimap, the salvage listed and
+    /// the music. Read once the battlefield is up, whose start sets them anew.
+    /// </summary>
+    static void View(MCSaveArchive& a);
 
     // What the pools and lists keep private, for the save's references.
     static std::shared_ptr<MCSensorSystem> Sensor(int32_t id);

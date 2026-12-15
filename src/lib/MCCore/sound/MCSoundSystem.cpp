@@ -1406,6 +1406,20 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
     return 0;
 }
 
+void MCSoundSystem::PutBackMusic(const MCPlayingMusic& music)
+{
+    _MusicState = music.State;
+
+    if (music.Track < 0)
+    {
+        return;
+    }
+
+    // As PlayDigitalMusic is asked for it: the second planet's tracks by the first's numbers.
+    const int32_t track = CurPlanet == 1 ? music.Track - SECOND_PLANET_MUSIC : music.Track;
+    PlayDigitalMusic(track, HasMusicState(MCMusicState::Combat) || HasMusicState(MCMusicState::Ambient));
+}
+
 int32_t MCSoundSystem::PlayBettySample(uint32_t bettyId)
 {
     if (UseSound == 0 || bettyId >= BETTY_SAMPLES)

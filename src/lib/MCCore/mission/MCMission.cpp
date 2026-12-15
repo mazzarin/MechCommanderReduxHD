@@ -1408,8 +1408,10 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
     State = MCMissionState::StartScenario;
     ShowLoadingScreen();
     LoadScenario(scenarioName);
-    std::expected<void, std::string> restored = MCBattleSave::Read(battle);
+    const std::expected<MCSaveKeys, std::string> read = MCBattleSave::Read(battle);
     IntoTheBattlefield();
+    std::expected<void, std::string> restored =
+        read.has_value() ? MCBattleSave::ReadView(battle, *read) : std::unexpected(read.error());
 
     if (!restored.has_value())
     {

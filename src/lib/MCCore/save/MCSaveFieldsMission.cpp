@@ -219,7 +219,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCScenario& o) -> void
     MC_SAVED(TwoMinuteWarningPlayed);
     MC_SAVED(ThirtySecondWarningPlayed);
     MC_SAVED(StartingUp);
-    MC_NOT_NEEDED(MusicPending, "a load starts the music again");
+    MC_SAVED_APART(MusicPending, "with the music");
     MC_REBUILT(_Loaded, MadeByLoad);
     MC_NOT_NEEDED(MissionStartTime, "the wall clock's, read by a match alone");
     MC_NOT_NEEDED(RunningTime, "the wall clock's, read by a match alone");

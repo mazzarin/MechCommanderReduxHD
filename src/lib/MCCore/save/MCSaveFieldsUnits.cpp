@@ -73,9 +73,9 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBigGameObject& o) -> void
     MC_SAVED(Damage);
     MC_SAVED(CollisionFreeFrom);
     MC_SAVED(CollisionFreeTime);
-    MC_SAVED(ScreenPos);
+    MC_NOT_NEEDED(ScreenPos, "where it was last drawn");
     MC_SAVED(Flags);
-    MC_SAVED(WindowsVisible);
+    MC_NOT_NEEDED(WindowsVisible, "the turn it was last drawn");
     MC_SAVED(ExplRadius);
     MC_SAVED(ExplDamage);
     MC_SAVED(Salvage);
@@ -359,7 +359,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechAIControl& o) -> void
 {
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCMechAIControl");
-    MC_REBUILT(Pilot, "its owner sets it as it is made");
+    MC_SAVED(Pilot);
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 
@@ -367,7 +367,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGroundVehicleAIControl& o) -> void
 {
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCGroundVehicleAIControl");
-    MC_REBUILT(Pilot, "its owner sets it as it is made");
+    MC_SAVED(Pilot);
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 
@@ -375,7 +375,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCElementalAIControl& o) -> void
 {
     Fields(a, static_cast<MCControl&>(o));
     a.Class("MCElementalAIControl");
-    MC_REBUILT(Pilot, "its owner sets it as it is made");
+    MC_SAVED(Pilot);
     MC_REBUILT(DynamicsType, "its type gives it as it is made");
 }
 

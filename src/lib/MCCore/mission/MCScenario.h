@@ -18,6 +18,7 @@ class MCMechWarrior;
 class MCBaseObject;
 class MCGameObject;
 class MCMover;
+struct MCPlayingMusic;
 
 /// <summary>The current battle: its settings, warriors, parts, objectives and ABL brain.</summary>
 /// <remarks>
@@ -145,6 +146,11 @@ public:
 
     /// <summary>Checks whether any of the warriors is fighting an enemy (for the music).</summary>
     void CheckAnyoneInCombat() const;
+    /// <summary>
+    /// The start-up's static stops and the music starts: the mission's, or port-only a loaded battle's
+    /// (<paramref name="saved"/>).
+    /// </summary>
+    void StartMusic(const std::optional<MCPlayingMusic>& saved);
 
     /// <summary>Warrior <paramref name="number"/> (1-based), or null.</summary>
     std::shared_ptr<MCMechWarrior> Warrior(uint32_t number) const;

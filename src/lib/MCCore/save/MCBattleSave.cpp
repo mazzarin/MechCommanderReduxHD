@@ -475,10 +475,11 @@ auto MCBattleSave::Write() -> std::string
 
     MCSaveArchive archive(writer, objects.Keys());
     State(archive, objects.All());
+    MCSaveFields::View(archive);
     return writer.Take();
 }
 
-auto MCBattleSave::Read(std::string_view text) -> std::expected<void, std::string>
+auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std::string>
 {
     MCSaveReader reader(text);
     MCSaveKeys keys;
@@ -558,5 +559,14 @@ auto MCBattleSave::Read(std::string_view text) -> std::expected<void, std::strin
         return std::unexpected(*archive.Error());
     }
 
-    return {};
+    return keys;
+}
+
+auto MCBattleSave::ReadView(std::string_view text, const MCSaveKeys& keys) -> std::expected<void, std::string>
+{
+    MCSaveReader reader(text);
+    MCSaveArchive archive(reader, keys);
+    MCSaveFields::View(archive);
+    return archive.Error() ? std::expected<void, std::string>(std::unexpected(*archive.Error()))
+                           : std::expected<void, std::string>();
 }

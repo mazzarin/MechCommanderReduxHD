@@ -110,6 +110,11 @@ public:
     /// </summary>
     void SetStyle(MCInterfaceStyle style);
     /// <summary>
+    /// Port-only: CLASSIC's cards and tactical map made again from the battle model, which a loaded battle filled.
+    /// MODERN's deck reads it each frame.
+    /// </summary>
+    void RemakeStyle();
+    /// <summary>
     /// Port-only (Redux HD): the style switched to the player's (<see cref="InterfaceStyle"/>) when they picked another
     /// since the last call, in Preferences or the pause (a style set otherwise, as the tests' <see cref="SetStyle"/>,
     /// stays until they do). Each battle frame, and as a mission loads.
@@ -424,6 +429,8 @@ public:
     std::weak_ptr<MCViewWindow> DragTarget;
 
 private:
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
     /// <summary>Makes the mech bar along the screen's bottom, hidden until a scenario starts.</summary>
     void MakeMechBar();
     /// <summary>Makes 1998's interface: the mech bar and, in a battle, its cards and the tactical map, from the model.</summary>

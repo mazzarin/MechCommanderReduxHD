@@ -321,6 +321,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMemoryCell& o) -> void
     a.Class("MCMemoryCell");
     // An integer or a real, as the brain keeps it: its 32 bits either way.
     MC_SAVED(Integer);
+    MC_SAVED_APART(Real, "the same 32 bits");
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCWayPath& o) -> void

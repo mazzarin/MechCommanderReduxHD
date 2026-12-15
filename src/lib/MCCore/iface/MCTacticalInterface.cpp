@@ -203,6 +203,15 @@ auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
     }
 }
 
+auto MCTacticalInterface::RemakeStyle() -> void
+{
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        DropClassic();
+        MakeClassic();
+    }
+}
+
 auto MCTacticalInterface::MakeModern() -> void
 {
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();

@@ -69,6 +69,9 @@ public:
     /// <summary>Notes the fields it is told of and touches none.</summary>
     explicit MCSaveArchive(std::vector<MCFieldNote>& notes) : _Notes(&notes) {}
 
+    /// <summary>The most values a list is read with: far over any battle's, so a damaged count can't ask for all memory.</summary>
+    static constexpr size_t MostListed = 1 << 20;
+
     bool Writing() const { return _Writer != nullptr; }
     bool Reading() const { return _Reader != nullptr; }
     bool Noting() const { return _Notes != nullptr; }
@@ -78,7 +81,16 @@ public:
     bool Section(std::string_view name);
 
     /// <summary>The class the fields that follow are of.</summary>
-    void Class(std::string_view name) { _Class = name; }
+    void Class(std::string_view name)
+    {
+        _Class = name;
+
+        // The class itself, so one with no fields is seen to have been gone through.
+        if (Noting())
+        {
+            _Notes->push_back({.Class = _Class, .Field = {}, .Mark = MCFieldMark::Saved, .Why = {}});
+        }
+    }
 
     template <typename T> void Saved(std::string_view name, T& value)
     {
@@ -496,11 +508,10 @@ template <typename T> void MCSaveArchive::Value(std::string_view name, T& value)
         if constexpr (MCSaveTypes::Resized<T>)
         {
             // The most records one list may say it has: a damaged count takes no more memory than this.
-            constexpr size_t Most = 1 << 20;
             size_t count = value.size();
             Value(name, count);
 
-            if (count > Most)
+            if (count > MostListed)
             {
                 Fail(name, "too many");
                 return;

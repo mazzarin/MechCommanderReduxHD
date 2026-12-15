@@ -661,13 +661,15 @@ namespace
                 state.Field("Message.Param", message.Param);
             }
 
-            for (const std::shared_ptr<MCAblModule>& module : abl->Instances())
+            // By number: one gone leaves the last in its place, so their order is the history's, and nothing goes by it.
+            std::vector<std::shared_ptr<MCAblModule>> modules = abl->Instances();
+            std::erase(modules, nullptr);
+            std::ranges::sort(modules, {}, [](const std::shared_ptr<MCAblModule>& module) { return module->Id(); });
+
+            for (const std::shared_ptr<MCAblModule>& module : modules)
             {
-                if (module != nullptr)
-                {
-                    state.On("module", module->Id());
-                    state.Field("ReturnValue", module->ReturnValue());
-                }
+                state.On("module", module->Id());
+                state.Field("ReturnValue", module->ReturnValue());
             }
         }
     }
