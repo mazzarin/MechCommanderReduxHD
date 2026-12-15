@@ -633,7 +633,6 @@ auto MCElemental::Update() -> int32_t
         Position.Z = MCTerrain::GetTerrainElevation(Position);
 
         const int visibleNow = OnScreen();
-        const int offScreen = visibleNow == 0 ? 1 : 0;
 
         if (Withdrawing != 0 && WithdrawalEnds(visibleNow))
         {
@@ -641,9 +640,10 @@ auto MCElemental::Update() -> int32_t
             Removed = true;
         }
 
-        // Original behaviour (OB-002): a marine off the screen is removed. Port-only (Redux HD): a co-op guest's goes when
-        // the host's does, off the host's screen (its state's resend).
-        if (offScreen && ElementalCanJump == 0 && !FollowsHost())
+        // OB-002 (fixed): the original removed a marine once off the player's screen, so where the player looked decided
+        // it. It goes once none of the player's units is near enough to see it. Port-only (Redux HD): a co-op guest's
+        // goes when the host's does (its state's resend).
+        if (ElementalCanJump == 0 && !FollowsHost() && !PlayersNear())
         {
             RemoveMarine(0.8f);
             Removed = true;
@@ -657,6 +657,18 @@ auto MCElemental::Update() -> int32_t
     }
 
     return 1;
+}
+
+auto MCElemental::PlayersNear() -> bool
+{
+    const std::shared_ptr<MCTeam> players = HomeTeam();
+    return players != nullptr && players->MoverWithin(*this, Scenario()->MaxVisualRange,
+                                                      [](MCMover& unit)
+                                                      {
+                                                          return unit.IsDisabled() == 0 &&
+                                                                 (unit.ObjectClass != MCObjectClass::Elemental ||
+                                                                  static_cast<MCElemental&>(unit).ElementalCanJump);
+                                                      });
 }
 
 auto MCElemental::Render() -> void

@@ -26,6 +26,8 @@ public:
     /// a marine off the screen is removed.
     /// </summary>
     int32_t Update() override;
+    /// <summary>Whether a unit of the player's side (not a marine) that can still fight is near enough to see it.</summary>
+    bool PlayersNear();
     /// <summary>
     /// Draws it when seen (a sensor blip when only sensed), and the move path in the terrain-grid debug view.
     /// </summary>

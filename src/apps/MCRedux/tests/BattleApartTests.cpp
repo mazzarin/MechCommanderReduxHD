@@ -10,9 +10,11 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
 #include "platform/MCUtf8Path.h"
+#include "main/MCHdSettings.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
@@ -24,6 +26,7 @@
 #include "object/MCTreeBuilding.h"
 #include "object/MCTreeBuildingType.h"
 #include "object/MCWeaponShotInfo.h"
+#include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
 
 // Port-only: drawing never changes the battle. One busy battle, the same orders and hits each time, ends every turn in
@@ -46,6 +49,8 @@ namespace
         int WindowWidth = 0;
         int WindowHeight = 0;
         bool Sound = false;
+        /// <summary>Whether every HD look is on, as Redux HD starts.</summary>
+        bool Hd = false;
         /// <summary>The turn a minute's pause comes after; none by default.</summary>
         int32_t PauseAfter = -1;
     };
@@ -65,6 +70,8 @@ namespace
     constexpr int32_t LanceUnits = 4;
     constexpr int32_t EnemyPart = 944;
     constexpr int32_t FarEnemyPart = 983;
+    /// <summary>A script's first timer (settimer).</summary>
+    constexpr int16_t ScriptTimer = 7;
 
     template <typename T> std::shared_ptr<T> ObjectOf(int32_t partId)
     {
@@ -178,12 +185,12 @@ namespace
                 PlaceLance(PlayerPart, LanceX, LanceY, Spacing);
                 PlaceLance(SecondLancePart, SecondX, SecondY, Spacing);
                 // The scripts' own countdown: their first timer, 40 seconds.
-                GuiSystem().AddTimer(GuiSystem().weak_from_this(), 7, 40000, MCScriptTimerEvent, 0, false);
+                GuiSystem().AddTimer(GuiSystem().weak_from_this(), ScriptTimer, 40000, MCScriptTimerEvent, 0, false);
                 break;
             }
             case 10:
             {
-                JumpAhead(PlayerPart, 250.0f, 250.0f);
+                JumpAhead(PlayerPart, 300.0f, -200.0f);
                 JumpAhead(SecondLancePart + 1, 300.0f, -200.0f);
 
                 for (int32_t unit = 1; unit < LanceUnits; unit++)
@@ -242,11 +249,94 @@ namespace
                 Attack(*GetMoverFromPartId(SecondLancePart + 3), GetMoverFromPartId(EnemyPart + 1));
                 break;
             }
+            case 70:
+            {
+                // The original's camera decided when a withdrawing unit left.
+                GetMoverFromPartId(EnemyPart + 2)
+                    ->GetPilot()
+                    ->OrderWithdraw(0, MCOrderOrigin::Commander, MCVector3D(0.0f, 0.0f, 0.0f));
+                break;
+            }
             case 300:
                 JumpAhead(SecondLancePart + 3, -250.0f, 250.0f);
                 break;
+            case 400:
+                GetMoverFromPartId(PlayerPart)
+                    ->GetPilot()
+                    ->OrderWithdraw(0, MCOrderOrigin::Player, MCVector3D(0.0f, 0.0f, 0.0f));
+                break;
+            case 450:
+            {
+                // And when a vehicle's crew, bailed out, was gone: one beside the lance, one out of its sight.
+                for (const MCVector3D at : {MCVector3D(-1345.0f, -332.0f, 0.0f), MCVector3D(-790.0f, 3126.0f, 0.0f)})
+                {
+                    const std::shared_ptr<MCGameObject> vehicle =
+                        Nearest(at.X, at.Y,
+                                [](MCGameObject& object)
+                                {
+                                    return object.ObjectClass == MCObjectClass::GroundVehicle &&
+                                           object.GetAlignment() == -1 && object.IsDisabled() == 0 &&
+                                           object.IsDestroyed() == 0;
+                                });
+                    static_cast<MCMover&>(*vehicle).SetAwake(1);
+                    vehicle->GetObjectType()->HandleDestruction(*vehicle, 0);
+                }
+
+                break;
+            }
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Where the camera looks at the battle: on the tank and the tree as they burn and fall, then on a jump, a mech's walk
+    /// and one that paces.
+    /// </summary>
+    MCVector3D InView(int32_t turn)
+    {
+        constexpr int32_t TankTurns = 45;
+        constexpr int32_t JumpTurns = 150;
+        constexpr int32_t WalkTurns = 420;
+
+        if (turn < TankTurns)
+        {
+            return MCVector3D(-2300.0f, -600.0f, 0.0f);
+        }
+
+        const int32_t followed = turn < JumpTurns   ? SecondLancePart + 1
+                                 : turn < WalkTurns ? PlayerPart + 1
+                                                    : SecondLancePart + 2;
+        return GetMoverFromPartId(followed)->GetPosition();
+    }
+
+    /// <summary>That a pause comes with everything under way that drawing or the clock could move.</summary>
+    void CheckUnderWay()
+    {
+        CHECK(GetMoverFromPartId(PlayerPart)->IsJumping() != 0);
+        CHECK(ObjectOf<MCTreeBuilding>(FarTankPart)->Burning);
+        CHECK(ObjectList()->FindIf(
+                  [](MCBaseObject& object)
+                  { return object.ObjectClass == MCObjectClass::Tree && static_cast<MCTree&>(object).Falling; }) !=
+              nullptr);
+        CHECK(ObjectList()->FindIf(
+                  [](MCBaseObject& object)
+                  {
+                      return object.ObjectClass == MCObjectClass::Artillery &&
+                             !static_cast<MCArtillery&>(object).HasImpacted;
+                  }) != nullptr);
+        CHECK(GuiSystem().TimerManager->GetTimer(GuiSystem(), ScriptTimer) != nullptr);
+    }
+
+    /// <summary>Turns every HD look on (not what changes play, nor the interface).</summary>
+    void UseHdLooks()
+    {
+        for (const MCHdSettings::MCSetting& setting : MCHdSettings::All())
+        {
+            if (!setting.Gameplay && !setting.Player)
+            {
+                setting.Value.get() = setting.Personal;
+            }
         }
     }
 
@@ -266,6 +356,12 @@ namespace
         MCTestGame::BootOptions.WindowWidth = showing.WindowWidth;
         MCTestGame::BootOptions.WindowHeight = showing.WindowHeight;
         MCTestGame::BootOptions.Sound = showing.Sound;
+
+        if (showing.Hd)
+        {
+            MCTestGame::BootOptions.Started = UseHdLooks;
+        }
+
         REQUIRE(MCTestGame::StartMission(StageSegment));
         const std::shared_ptr<MCViewWindow> view = MCMainView();
         REQUIRE(view != nullptr);
@@ -280,7 +376,6 @@ namespace
             view->CreateChild<MCSecondDraw>([](MCSecondDraw& made) { made.Init(0, 0, 0, 0, {}); });
         }
 
-        const MCVector3D looksAt = showing.Away ? MCVector3D(0.0f, 5000.0f, 0.0f) : MCVector3D(-2300.0f, -600.0f, 0.0f);
         std::ofstream log = LogOf("battle-log");
         std::ofstream listing = LogOf("battle-listing");
         int32_t listedTurn = -1;
@@ -295,6 +390,7 @@ namespace
         for (int32_t turn = 0; turn < StageTurns; turn++)
         {
             Stage(turn);
+            MCVector3D looksAt = showing.Away ? MCVector3D(0.0f, 5000.0f, 0.0f) : InView(turn);
             ActiveMainCamera()->SetPosition(looksAt);
             MCTestGame::RunFrame(TurnSeconds);
             const MCTestGame::MCPartHashes parts = MCTestGame::PartHashes();
@@ -329,6 +425,7 @@ namespace
             {
                 constexpr float PausedFrame = 0.25f;
                 constexpr int32_t PausedFrames = 240;
+                CheckUnderWay();
                 GamePaused = true;
 
                 for (int32_t frame = 0; frame < PausedFrames; frame++)
@@ -345,8 +442,8 @@ namespace
     }
 
     /// <summary>The battle's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedBattle{0x0b5cda8f, 0x9309c62b, 0xee34e789, 0xd8bfe7dc, 0xf2dca4b8,
-                                                      0xd4ca6143, 0x214ff110, 0xebdda239, 0xaf009ad3, 0xa8ba7d3d};
+    constexpr MCTestGame::MCPartHashes RecordedBattle{0x984aa7f6, 0xd74c07e9, 0x91fa6144, 0x6a472788, 0xaa5f5a06,
+                                                      0x76f994bf, 0x214ff110, 0x4de6c165, 0xc5ca58f8, 0xd2be7ebd};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)
@@ -404,6 +501,16 @@ TEST_CASE_ISOLATED("battle apart: with sound")
     BattleIsTheSame({.Sound = true});
 }
 
+TEST_CASE_ISOLATED("battle apart: with every HD look on")
+{
+    BattleIsTheSame({.Hd = true});
+}
+
+TEST_CASE_ISOLATED("battle apart: with every HD look on, the camera elsewhere, drawn twice")
+{
+    BattleIsTheSame({.Draws = 2, .Away = true, .Hd = true});
+}
+
 TEST_CASE_ISOLATED("battle apart: paused for a minute")
 {
     BattleIsTheSame({.PauseAfter = 55});
@@ -411,67 +518,37 @@ TEST_CASE_ISOLATED("battle apart: paused for a minute")
 
 TEST_CASE_ISOLATED("battle apart: paused for a minute, with sound")
 {
-    BattleIsTheSame({.Sound = true, .PauseAfter = 100});
+    BattleIsTheSame({.Sound = true, .PauseAfter = 55});
 }
 
-TEST_CASE_ISOLATED("battle apart: a mission's things")
+/// <summary>
+/// The music's check of who is fighting, made with each frame's sound and paused too, changes nothing: a pilot whose
+/// target has just died keeps it, and its order, for its own brain to give up. Red before: the check gave both up.
+/// </summary>
+TEST_CASE_ISOLATED("battle apart: the music's check of who is fighting only looks")
 {
-    const std::optional<std::string_view> asked = MCTest::Option("battle-probe");
-
-    if (!asked.has_value() || !MCTestGame::Available())
+    if (!MCTestGame::Available())
     {
         return;
     }
 
-    int32_t segment = 0;
-    std::from_chars(asked->data(), asked->data() + asked->size(), segment);
-    REQUIRE(MCTestGame::StartMission(segment));
+    REQUIRE(MCTestGame::StartMission(StageSegment));
+    constexpr int32_t SettleTurns = 20;
 
-    for (int32_t frame = 0; frame < 30; frame++)
+    for (int32_t turn = 0; turn < SettleTurns; turn++)
     {
-        MCTestGame::RunFrame(1.0f / 15.0f);
+        MCTestGame::RunFrame(TurnSeconds);
     }
 
-    std::map<std::pair<int32_t, int32_t>, int32_t> things;
-
-    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
-    {
-        for (const std::shared_ptr<MCBaseObject> object : *list)
-        {
-            const int32_t type = object->GetObjectType() != nullptr ? object->GetObjectType()->ObjTypeNum : -1;
-            things[{std::to_underlying(object->ObjectClass), type}]++;
-
-            if (object->ObjectClass == MCObjectClass::TreeBuilding &&
-                static_cast<MCGameObject&>(*object).GetObjectType() != nullptr)
-            {
-                const auto& kind = static_cast<const MCTreeBuildingType&>(*object->GetObjectType());
-
-                if (kind.BlownEffectId != 0xffffffff)
-                {
-                    const MCVector3D at = static_cast<MCGameObject&>(*object).GetPosition();
-                    std::cout << std::format("  burns: type {} part {} at {:.0f},{:.0f} level {} burn {} every {} "
-                                             "blast {} radius {} effect {}\n",
-                                             type, static_cast<int32_t>(object->PartId), at.X, at.Y, kind.DmgLevel,
-                                             kind.BurnDamagePerTime, kind.TimeToBurnDamage, kind.ExplDmg, kind.ExplRad,
-                                             kind.BlownEffectId);
-                }
-            }
-        }
-    }
-
-    for (const auto& [kind, count] : things)
-    {
-        std::cout << std::format("  class {} type {}: {}\n", kind.first, kind.second, count);
-    }
-
-    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
-    {
-        if (const std::shared_ptr<MCMover> unit = GetMoverFromPartId(partId); unit != nullptr)
-        {
-            const MCVector3D at = unit->GetPosition();
-            std::cout << std::format("  unit {} class {} side {} at {:.0f},{:.0f} jumps {}\n", partId,
-                                     std::to_underlying(unit->ObjectClass), unit->GetAlignment(), at.X, at.Y,
-                                     unit->CanJump());
-        }
-    }
+    const std::shared_ptr<MCMover> enemy = GetMoverFromPartId(EnemyPart);
+    const std::shared_ptr<MCMechWarrior> pilot = GetMoverFromPartId(PlayerPart)->GetPilot();
+    Attack(*GetMoverFromPartId(PlayerPart), enemy);
+    pilot->SetLastTarget(enemy, 0, 0);
+    Scenario()->CheckAnyoneInCombat();
+    CHECK(InCombat != 0);
+    enemy->GetObjectType()->HandleDestruction(*enemy, 0);
+    const MCTestGame::MCPartHashes before = MCTestGame::PartHashes();
+    Scenario()->CheckAnyoneInCombat();
+    CHECK(InCombat == 0);
+    CHECK(before == MCTestGame::PartHashes());
 }

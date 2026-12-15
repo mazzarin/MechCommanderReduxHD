@@ -93,8 +93,8 @@ public:
     int IsWithdrawing() override;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
-    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. Single player and
-    /// matches keep 1998's rule, once off this game's screen (<paramref name="visibleNow"/> 0). A co-op host's leaves at
+    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. A match keeps 1998's
+    /// rule, once off this game's screen (<paramref name="visibleNow"/> 0). Single player's and a co-op host's leaves at
     /// its way out (MCMechWarrior::AtWithdrawExit): clear of the fight, or cornered once no player sees it
     /// (<see cref="SeenByPlayers"/>), never in front of one. A guest's never decides, and leaves with the host's
     /// (<see cref="WithdrawAsHost"/>).
@@ -601,8 +601,8 @@ public:
     /// <summary>Set once the death explosion has gone off.</summary>
     bool DeathExplosionDone = false;
     /// <summary>
-    /// Set by the withdraw order: the mover leaves the scenario once off the map or off screen (in co-op, at its way
-    /// out: <see cref="WithdrawalEnds"/>).
+    /// Set by the withdraw order: the mover leaves the scenario once off the map or at its way out
+    /// (<see cref="WithdrawalEnds"/>).
     /// </summary>
     bool Withdrawing = false;
     /// <summary>The last position the mover could stand on.</summary>

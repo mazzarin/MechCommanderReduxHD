@@ -1703,7 +1703,9 @@ auto MCMover::IsWithdrawing() -> int
 
 auto MCMover::WithdrawalEnds(int visibleNow) -> bool
 {
-    if (!MCCoopIds::InForce())
+    // Original behaviour: a withdrawing unit left once off the player's screen. A match's still does, on each player's own;
+    // single player's and co-op's go by the battle (OB-294).
+    if (MultiPlayer() != nullptr && !MCCoopIds::InForce())
     {
         return visibleNow == 0;
     }
