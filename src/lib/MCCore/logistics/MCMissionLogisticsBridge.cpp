@@ -1273,6 +1273,16 @@ namespace MCMissionLogisticsBridge
         return 0;
     }
 
+    const std::vector<std::string>& StartRoster()
+    {
+        return StartFileRoster;
+    }
+
+    void SetStartRoster(std::vector<std::string> callsigns)
+    {
+        StartFileRoster = std::move(callsigns);
+    }
+
     int32_t LogisticsStartingFitWriter(std::string_view fileName, bool skipDeployed)
     {
         // OB-287 (fixed): each unit's profile says whether the mission requires it, as a save's does: the original left it

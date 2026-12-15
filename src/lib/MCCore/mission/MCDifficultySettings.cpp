@@ -5,6 +5,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCScenarioReading.h"
 #include "network/MCMultiPlayer.h"
+#include "save/MCPlayedSettings.h"
 
 MCDifficultySettings DifficultySettings;
 
@@ -98,7 +99,8 @@ auto MissionDifficulty() -> int32_t
         }
     }
 
-    return GameDifficulty;
+    // Port-only (Redux HD; the workspace's SPEC-mission-save.md): a mission loaded from a save at the save's.
+    return MCPlayedSettings::Of(GameDifficulty);
 }
 
 auto MissionHasDifficulty() -> bool

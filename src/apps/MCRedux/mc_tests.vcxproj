@@ -716,6 +716,7 @@
     <ClCompile Include="tests\MenuUiTests.cpp" />
     <ClCompile Include="tests\MissionEndTests.cpp" />
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
+    <ClCompile Include="tests\MissionSaveFileTests.cpp" />
     <ClCompile Include="tests\MissionSaveTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />

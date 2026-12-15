@@ -538,7 +538,10 @@
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
     <ClCompile Include="save\MCBattleSave.cpp" />
+    <ClCompile Include="save\MCMissionLaunch.cpp" />
+    <ClCompile Include="save\MCMissionSave.cpp" />
     <ClCompile Include="save\MCMissionSaveFile.cpp" />
+    <ClCompile Include="save\MCPlayedSettings.cpp" />
     <ClCompile Include="save\MCSaveArchive.cpp" />
     <ClCompile Include="save\MCSaveFieldsAppearances.cpp" />
     <ClCompile Include="save\MCSaveFieldsMission.cpp" />
@@ -1142,7 +1145,10 @@
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
     <ClInclude Include="save\MCBattleSave.h" />
+    <ClInclude Include="save\MCMissionLaunch.h" />
+    <ClInclude Include="save\MCMissionSave.h" />
     <ClInclude Include="save\MCMissionSaveFile.h" />
+    <ClInclude Include="save\MCPlayedSettings.h" />
     <ClInclude Include="save\MCSaveArchive.h" />
     <ClInclude Include="save\MCSaveFields.h" />
     <ClInclude Include="save\MCSaveFieldsParts.h" />

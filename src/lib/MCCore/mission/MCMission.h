@@ -6,12 +6,14 @@
 
 #include "gui/MCGuiRef.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCOptionalRef.h"
 #include "mission/MCMissionEnding.h"
 #include "mission/MCMissionResults.h"
 
 class MCFitIniFile;
 class MCGuiCallback;
 class MCLogistics;
+struct MCMissionLaunch;
 struct MCLogisticsArt;
 
 /// <summary>
@@ -148,6 +150,24 @@ public:
     /// stays StartScenario.
     /// </summary>
     void LoadScenario(std::string_view scenarioName);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-mission-save.md): what the mission under way was launched with; none for one that
+    /// can't be saved (a match, co-op, a game segment).
+    /// </summary>
+    MCOptionalRef<const MCMissionLaunch> Launch() const;
+
+    /// <summary>Port-only (the same): the mission up taken out, if there is one, going nowhere: another game is loaded.</summary>
+    void LeaveMission();
+
+    /// <summary>Port-only (the same): logistics, started if a mission took it down.</summary>
+    MCLogistics& BringLogistics();
+
+    /// <summary>
+    /// Port-only (the same): the mission <paramref name="launch"/> launched, its campaign put back
+    /// (MCMissionLaunch::PutBack), loaded with <paramref name="battle"/> over it (<see cref="RestoreBattle"/>).
+    /// </summary>
+    std::expected<void, std::string> RestoreLaunched(MCMissionLaunch launch, std::string_view battle);
 
     /// <summary>Port-only: <see cref="StartScenario"/>'s last part: the scenario loaded plays (state Scenario) from the next frame.</summary>
     void EnterScenario();
@@ -463,6 +483,10 @@ private:
 
     /// <summary>Port-only (Redux HD): the mission's end: its steps run, and its way on.</summary>
     MCMissionEnding _Ending;
+    /// <summary>Port-only: what the mission was launched with (<see cref="Launch"/>).</summary>
+    std::unique_ptr<MCMissionLaunch> _Launch;
+    /// <summary>Port-only: the mission loading was launched already, in the run that saved it: nothing is written again.</summary>
+    bool _PutBack = false;
     /// <summary>Port-only (Redux HD): what the results show, from their gathering to their screen.</summary>
     MCMissionResults _Results;
     /// <summary>Port-only (Redux HD): the win's save made, or none to make (<see cref="WinKept"/>).</summary>

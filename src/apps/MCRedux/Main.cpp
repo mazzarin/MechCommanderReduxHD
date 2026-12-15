@@ -35,6 +35,7 @@
 #include "network/MCRejoinNote.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
+#include "save/MCMissionSave.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCWeatherPace.h"
 #include "ui/MCRmlFlow.h"
@@ -1051,6 +1052,7 @@ int main(int argc, char** argv)
     // record).
     MCTelemetry::SetContent(MCTelemetry::ContentOf(*MakeDisk(), options->DataFolder, record, MC_VERSION_BUILD));
     MCBenchmark::SetBuild(MC_VERSION_SHOWN ", commit " MC_VERSION_COMMIT);
+    MCMissionSave::SetBuild(MC_VERSION_SHOWN, MC_VERSION_COMMIT);
     // The HD art frames kept, in memory and on the GPU, by what this machine says it can spare.
     MCMemoryRoom::SetSystem(MCMakeMemorySystem());
 #ifdef _WIN32

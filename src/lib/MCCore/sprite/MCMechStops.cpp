@@ -3,6 +3,7 @@
 #include "lib/MCWorkers.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCFrameLog.h"
+#include "save/MCPlayedSettings.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCMechStopsKnown.h"
 #include "sprite/MCMechFeetKnown.h"
@@ -64,7 +65,7 @@ auto MCFrameSpeed(MCGestureVelocities velocities, uint32_t numFrames, int32_t fr
 
 auto MCMechBrakingInForce() -> bool
 {
-    return MultiPlayer() == nullptr && GMechBraking != 0;
+    return MultiPlayer() == nullptr && MCPlayedSettings::Of(GMechBraking) != 0;
 }
 
 auto MCPlanStride(float framesLeft, int32_t strideFrames, float metresPerFrame, float metres)

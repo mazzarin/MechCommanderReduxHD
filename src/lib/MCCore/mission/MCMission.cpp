@@ -67,6 +67,8 @@
 #include "object/MCMasterComponent.h"
 #include "object/MCObjectTypeManager.h"
 #include "save/MCBattleSave.h"
+#include "save/MCMissionLaunch.h"
+#include "save/MCPlayedSettings.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
@@ -1279,7 +1281,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     // Port-only (SPEC-menus.md: no stutter): the pause's files read off the game's thread, for its read under the bar.
     MCPauseScreen::ReadFilesAhead();
 
-    if (GlobalGameSegment == 0)
+    if (GlobalGameSegment == 0 && !_PutBack)
     {
         // Port-only (SPEC-menus.md's RETRY): the drop kept by its units, as the start file gives the force back, for a
         // loss's RETRY. Before the start: the mission's own units on the player's side then join the force's lists at
@@ -1287,9 +1289,23 @@ auto MCMission::LoadScenario(std::string_view name) -> void
         if (MultiPlayer() == nullptr)
         {
             MCDeploy::Keep(CurrentScenario);
+
+            // Port-only (Redux HD; the workspace's SPEC-mission-save.md): the launch kept for the mission's saves. A map's
+            // preview is none.
+            if (std::optional<MCMissionLaunch> launch =
+                    MCPreviewMap::Running() ? std::nullopt : MCMissionLaunch::Begin(scenarioName);
+                launch.has_value())
+            {
+                _Launch = std::make_unique<MCMissionLaunch>(std::move(*launch));
+            }
         }
 
         GlobalLog()->PrepareScenario(scenarioName, "bridge");
+
+        if (_Launch != nullptr)
+        {
+            _Launch->TakeFiles();
+        }
     }
 
     if (Logistics != nullptr)
@@ -1400,11 +1416,7 @@ auto MCMission::EnterScenario() -> void
 auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view battle)
     -> std::expected<void, std::string>
 {
-    if (Scenario() != nullptr)
-    {
-        UnloadMission();
-    }
-
+    LeaveMission();
     State = MCMissionState::StartScenario;
     ShowLoadingScreen();
     LoadScenario(scenarioName);
@@ -1420,6 +1432,34 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
         UnloadMission();
     }
 
+    return restored;
+}
+
+auto MCMission::Launch() const -> MCOptionalRef<const MCMissionLaunch>
+{
+    return _Launch != nullptr ? MCOptionalRef<const MCMissionLaunch>(*_Launch) : std::nullopt;
+}
+
+auto MCMission::LeaveMission() -> void
+{
+    if (Scenario() != nullptr)
+    {
+        UnloadMission();
+    }
+}
+
+auto MCMission::BringLogistics() -> MCLogistics&
+{
+    return Logistics != nullptr ? *Logistics : StartLogistics();
+}
+
+auto MCMission::RestoreLaunched(MCMissionLaunch launch, std::string_view battle) -> std::expected<void, std::string>
+{
+    _Launch = std::make_unique<MCMissionLaunch>(std::move(launch));
+    _PutBack = true;
+    const std::string scenario = _Launch->Scenario;
+    const std::expected<void, std::string> restored = RestoreBattle(scenario, battle);
+    _PutBack = false;
     return restored;
 }
 
@@ -2279,6 +2319,8 @@ auto MCMission::UnloadMission() -> void
     MCFirstUses::PlayEnded();
     MCMissionEnd::End();
     EndScenarioRequested = 0;
+    _Launch.reset();
+    MCPlayedSettings::Clear();
     RemoveCallback(ScenarioCallback);
     TacticalInterface()->EndScenario();
     SomethingOnFire = 0;

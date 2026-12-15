@@ -2,6 +2,7 @@
 #include "save/MCMissionSaveFile.h"
 #include "lib/MCPacketFile.h"
 
+#define XXH_INLINE_ALL
 #include <xxhash.h>
 
 namespace

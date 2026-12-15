@@ -1,0 +1,83 @@
+#pragma once
+
+#include "main/MCFanCampaign.h"
+#include "network/MCGameDataHash.h"
+#include "save/MCMissionLaunch.h"
+#include "save/MCMissionSaveFile.h"
+#include "save/MCPlayedSettings.h"
+
+// Port-only (Redux HD; the workspace's SPEC-mission-save.md): a mission in single player saved whole, the campaign it
+// was launched from with it, and loaded in any run of the game.
+
+namespace MCMissionSave
+{
+    /// <summary>The file's layout: a change an earlier build can't read by leaving out what it doesn't know counts on.</summary>
+    inline constexpr int32_t FormatVersion = 1;
+
+    /// <summary>What a save says of itself, in its header: LOAD GAME lists it by this alone.</summary>
+    struct MCHeader
+    {
+        int32_t Format = 0;
+        /// <summary>The build that made it: its version ("0.8.6") and commit.</summary>
+        std::string Version;
+        std::string Commit;
+        /// <summary>The mission's scenario, its operation, its number in it (0 for a single mission) and its name.</summary>
+        std::string Scenario;
+        int32_t Operation = 0;
+        int32_t Number = 0;
+        std::string Title;
+        /// <summary>A single mission's file, by name; none for a campaign's.</summary>
+        std::optional<std::string> SoloFile;
+        /// <summary>The fan campaign's package; none: the game's own.</summary>
+        std::optional<std::string> Package;
+        /// <summary>The battle's time so far, in seconds.</summary>
+        float Time = 0.0f;
+        /// <summary>The mission's and its map's own files as it was saved.</summary>
+        MCScenarioDataHashes Data;
+        /// <summary>The settings that change play, as it was played.</summary>
+        std::vector<MCPlayedSettings::MCValue> Settings;
+    };
+
+    /// <summary>Why a save isn't loaded.</summary>
+    enum class MCRefusal : uint8_t
+    {
+        /// <summary>It isn't a mission save, or its header or its launch can't be read.</summary>
+        Unreadable,
+        /// <summary>The fan campaign it's of isn't installed.</summary>
+        NeedsPackage,
+        /// <summary>The campaign it was launched from is whole, the battle isn't one to go on with: START MISSION's.</summary>
+        BattleGone,
+    };
+
+    struct MCRefused
+    {
+        MCRefusal Refusal = MCRefusal::Unreadable;
+        /// <summary>The cause, for the log.</summary>
+        std::string Why;
+    };
+
+    /// <summary>This build's version and commit, for the saves it makes (the program's own, told as it starts).</summary>
+    void SetBuild(std::string version, std::string commit);
+
+    /// <summary>
+    /// Whether the mission under way can be saved: single player's, launched from its campaign, its battle not yet over.
+    /// Never in co-op or a match.
+    /// </summary>
+    bool CanSave();
+
+    /// <summary>The mission under way, whole, between two turns (<see cref="CanSave"/>); its <c>Pack</c> is any thread's.</summary>
+    MCMissionSaveFile Take();
+
+    /// <summary>The header of a save's file; none for a file that isn't a mission save.</summary>
+    std::optional<MCHeader> ReadHeader(const MCMissionSaveFile& file);
+
+    /// <summary>
+    /// Plays <paramref name="file"/>'s battle from where it was saved, paused: the mission up taken out, its campaign put
+    /// back as at its launch, the mission loaded and the battle put over it.
+    /// </summary>
+    /// <returns>
+    /// Why not. Refused as Unreadable or NeedsPackage, nothing has changed; as BattleGone, no mission is up and the
+    /// campaign is at the mission's briefing.
+    /// </returns>
+    std::expected<void, MCRefused> Load(const MCMissionSaveFile& file);
+}

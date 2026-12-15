@@ -111,6 +111,13 @@ namespace MCMissionLogisticsBridge
     std::vector<bool> GiftsHadAlready(std::span<const std::string> roster, std::span<const std::string> gifts);
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-mission-save.md): the pilots' callsigns in the last start file written, which the
+    /// mission's gifts are matched to (<see cref="GiftsHadAlready"/>); and those a mission save's launch had, put back.
+    /// </summary>
+    const std::vector<std::string>& StartRoster();
+    void SetStartRoster(std::vector<std::string> callsigns);
+
+    /// <summary>
     /// Writes the force and inventory from logistics; with <paramref name="skipDeployed"/>, the force's deployed mechs
     /// are left out.
     /// </summary>
