@@ -198,18 +198,18 @@ namespace
     }
 
     /// <summary>
-    /// The battle as a save writes it, without where on a unit its smoke comes out: the effects' own dice pick that, and
-    /// they start again at a load (nothing in the battle reads it).
+    /// The battle as a save writes it, without what only its picture goes by: where on a unit its smoke comes out (the
+    /// effects' own dice pick that, and start again at a load), and the box its pictures so far fill.
     /// </summary>
     std::string WholeBattle()
     {
-        constexpr std::string_view EffectsOwn = "SmokeHotSpot=";
+        constexpr std::array<std::string_view, 2> PicturesOwn = {"SmokeHotSpot=", "Appearance.Shape"};
         std::istringstream lines(MCBattleSave::Write());
         std::string whole;
 
         for (std::string line; std::getline(lines, line);)
         {
-            if (!line.starts_with(EffectsOwn))
+            if (std::ranges::none_of(PicturesOwn, [&line](std::string_view own) { return line.starts_with(own); }))
             {
                 whole += line;
                 whole += '\n';

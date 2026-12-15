@@ -246,8 +246,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTeam& o) -> void
     MC_SAVED(_Sensors);
     MC_SAVED(_LosContacts);
     MC_SAVED(_SensorContacts);
-    MCSaveParts::Trackers(a, "_Ecms", o._Ecms);
-    MCSaveParts::Trackers(a, "_Jammers", o._Jammers);
+    MCSaveParts::Trackers(a, "_Ecms", o._Ecms, &MCMover::EcmTracker);
+    MCSaveParts::Trackers(a, "_Jammers", o._Jammers, &MCMover::JammerTracker);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCCommander& o) -> void
@@ -365,7 +365,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalPathStep& o) -> void
 }
 
 auto MCSaveParts::Trackers(MCSaveArchive& a, std::string_view name,
-                           std::list<std::shared_ptr<MCSystemTracker>>& trackers) -> void
+                           std::list<std::shared_ptr<MCSystemTracker>>& trackers,
+                           std::weak_ptr<MCSystemTracker> MCMover::* ofUnit) -> void
 {
     if (a.Noting())
     {
@@ -380,10 +381,23 @@ auto MCSaveParts::Trackers(MCSaveArchive& a, std::string_view name,
     {
         trackers.clear();
 
+        if (count > MCSaveArchive::MostListed)
+        {
+            a.Fail(name, std::to_string(count));
+            return;
+        }
+
         for (size_t i = 0; i < count && !a.Error(); i++)
         {
-            trackers.push_back(std::make_shared<MCSystemTracker>());
-            a.Within(name, [&] { a.Value(std::to_string(i), *trackers.back()); });
+            const std::shared_ptr<MCSystemTracker>& tracker =
+                trackers.emplace_back(std::make_shared<MCSystemTracker>());
+            a.Within(name, [&] { a.Value(std::to_string(i), *tracker); });
+
+            // The unit's own, which takes it off the team as the unit goes.
+            if (const auto unit = std::dynamic_pointer_cast<MCMover>(LockObject(tracker->Owner)))
+            {
+                (*unit).*ofUnit = tracker;
+            }
         }
 
         return;

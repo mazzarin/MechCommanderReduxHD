@@ -2,9 +2,13 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCViewWindow.h"
+#include "gui/MCGuiCallback.h"
+#include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTimerManager.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
+#include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCMoverGroup.h"
 #include "save/MCSaveArchive.h"
@@ -253,6 +257,19 @@ auto MCSaveFields::View(MCSaveArchive& a) -> void
         if (a.Reading())
         {
             iface->RemakeStyle();
+        }
+    }
+
+    if (a.Section("frame"))
+    {
+        bool timersFirst =
+            GuiSystem().RunsBefore(*GuiSystem().TimerManager->RunTimersCallback, *Mission()->ScenarioCallback);
+        a.Value("TimersFirst", timersFirst);
+
+        // A frame whose last timer goes off before the turn plays no turn, as the callbacks after it move up one.
+        if (a.Reading() && !timersFirst)
+        {
+            GuiSystem().RunLast(GuiSystem().TimerManager->RunTimersCallback);
         }
     }
 

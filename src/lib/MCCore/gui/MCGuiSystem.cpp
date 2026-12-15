@@ -761,6 +761,25 @@ auto MCGuiSystem::RemoveCallback(const MCGuiCallback& callback) -> int32_t
     return 0;
 }
 
+auto MCGuiSystem::RunsBefore(const MCGuiCallback& first, const MCGuiCallback& second) const -> bool
+{
+    const auto place = [this](const MCGuiCallback& callback)
+    {
+        return std::ranges::find_if(_Callbacks, [&](const std::weak_ptr<MCGuiCallback>& listed)
+                                    { return listed.lock().get() == &callback; });
+    };
+
+    return place(first) < place(second);
+}
+
+auto MCGuiSystem::RunLast(const std::shared_ptr<MCGuiCallback>& callback) -> void
+{
+    if (RemoveCallback(*callback) == 0)
+    {
+        AddCallback(callback);
+    }
+}
+
 auto MCGuiSystem::SetModalObject(MCGuiObject& obj) -> void
 {
     Modal = obj.weak_from_this();

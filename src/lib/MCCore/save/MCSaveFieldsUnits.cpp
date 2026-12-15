@@ -113,8 +113,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(AmmoTypeTotal);
     MC_SAVED(Pilot);
     MC_SAVED(SensorSystem);
-    MC_REBUILT(JammerTracker, "its team's trackers are made again");
-    MC_REBUILT(EcmTracker, "its team's trackers are made again");
+    MC_REBUILT(JammerTracker, "its team's trackers are made again, and give it its own");
+    MC_REBUILT(EcmTracker, "its team's trackers are made again, and give it its own");
     MC_SAVED(Cockpit);
     MC_SAVED(Engine);
     MC_SAVED(LifeSupport);

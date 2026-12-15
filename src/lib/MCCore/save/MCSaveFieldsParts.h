@@ -36,7 +36,8 @@ namespace MCSaveParts
     void Control(MCSaveArchive& a, std::string_view name, MCOptionalRef<MCControl> control);
     void ControlData(MCSaveArchive& a, std::string_view name, MCOptionalRef<MCControlData> data);
     void Dynamics(MCSaveArchive& a, std::string_view name, MCOptionalRef<MCDynamics> dynamics);
-    void Trackers(MCSaveArchive& a, std::string_view name, std::list<std::shared_ptr<MCSystemTracker>>& trackers);
+    void Trackers(MCSaveArchive& a, std::string_view name, std::list<std::shared_ptr<MCSystemTracker>>& trackers,
+                  std::weak_ptr<MCSystemTracker> MCMover::* ofUnit);
 
     /// <summary>The fields of <paramref name="whole"/> as the first of <typeparamref name="Kinds"/> it is.</summary>
     template <typename... Kinds, typename T> void FieldsOfKind(MCSaveArchive& a, T& whole)

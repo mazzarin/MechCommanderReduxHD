@@ -113,6 +113,11 @@ public:
     int32_t AddCallback(std::weak_ptr<MCGuiCallback> callback);
     /// <returns>0, or 1 when not found.</returns>
     int32_t RemoveCallback(const MCGuiCallback& callback);
+    /// <summary>Port-only (the workspace's SPEC-mission-save.md): whether <paramref name="first"/> runs in a frame before
+    /// <paramref name="second"/>; one not there runs last.</summary>
+    bool RunsBefore(const MCGuiCallback& first, const MCGuiCallback& second) const;
+    /// <summary>Port-only (the same): has a callback that's there run after every other.</summary>
+    void RunLast(const std::shared_ptr<MCGuiCallback>& callback);
     /// <summary>The frame callbacks, in order.</summary>
     const std::vector<std::weak_ptr<MCGuiCallback>>& Callbacks() const { return _Callbacks; }
 

@@ -1410,6 +1410,7 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
     LoadScenario(scenarioName);
     const std::expected<MCSaveKeys, std::string> read = MCBattleSave::Read(battle);
     IntoTheBattlefield();
+    EnterScenario();
     std::expected<void, std::string> restored =
         read.has_value() ? MCBattleSave::ReadView(battle, *read) : std::unexpected(read.error());
 
@@ -1417,11 +1418,9 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
     {
         SDL_Log("The battle saved in %s can't be restored: %s", scenarioName.c_str(), restored.error().c_str());
         UnloadMission();
-        return restored;
     }
 
-    EnterScenario();
-    return {};
+    return restored;
 }
 
 auto MCMission::StartInterface() -> void
