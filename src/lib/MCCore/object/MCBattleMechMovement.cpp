@@ -52,10 +52,35 @@
 #include "terrain/MCTerrain.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
+#include "sprite/MCSpriteMath.h"
 #include "object/MCObjectTypeManager.h"
 #include "object/MCWeaponChunkDebug.h"
 #include "object/MCWeaponShotInfo.h"
 #include "object/MCMoverMath.h"
+
+namespace
+{
+    /// <summary>A turn and half of one, in degrees.</summary>
+    constexpr float FullTurnDegrees = 360.0f;
+    constexpr float HalfTurnDegrees = 180.0f;
+
+    /// <summary>
+    /// Port-only (MCBattleMech::MoveAhead): how far along its path a mech's art is read ahead, in seconds of its top
+    /// speed: time enough for the readers to have a corner's facings in before it turns there, the tool's frames of a
+    /// fifteenth of a second each run one after another among them.
+    /// </summary>
+    constexpr float MoveAheadSeconds = 2.0f;
+    /// <summary>
+    /// Port-only (MCBattleMech::MoveAhead): how far off what an order heads for must be for the mech to set out for it
+    /// (nearer, it's there, and the way to it says nothing), in meters.
+    /// </summary>
+    constexpr float MoveAheadArrivedMeters = 20.0f;
+    /// <summary>
+    /// How far a jump a client is told of in its status chunk must land for the mech to take off (SetControlSettings;
+    /// nearer, it stays), in world units: the original's.
+    /// </summary>
+    constexpr float ClientJumpLeastDistance = 8.0f;
+}
 
 auto MCBattleMech::CanMove() -> int
 {
@@ -1501,6 +1526,126 @@ auto MCBattleMech::MoveHeldUp() const -> bool
     return path != nullptr && warrior->MoveGoesOnPast(*path);
 }
 
+auto MCBattleMech::MoveAhead() -> MCMoveAhead
+{
+    MCMoveAhead ahead;
+    const std::shared_ptr<MCMechWarrior> warrior = Pilot.lock();
+
+    if (warrior == nullptr)
+    {
+        return ahead;
+    }
+
+    // The way from one point to another, as the mech's facing reads it: it turns by minus its turn to the goal.
+    const auto facing = static_cast<float>(MCActorFacing(*this));
+    const auto toward = [&](MCVector3D from, MCVector3D to)
+    { return std::remainder(facing - RelFacingFrom(from, to), FullTurnDegrees); };
+
+    const bool reverse = warrior->MoveOrders.MoveState == MCMoveState::Reverse;
+    const bool running = LegStatus == 0 && (MultiPlayerClient() ? MoveChunk.Run : warrior->MoveOrders.Run) != 0;
+    ahead.Goal = reverse          ? MCGestureGoal::Reverse
+                 : LegStatus == 2 ? MCGestureGoal::Limp
+                 : running        ? MCStopState::Run
+                                  : MCStopState::Walk;
+
+    if (InJump)
+    {
+        ahead.Landing = toward(Position, JumpGoal);
+        return ahead;
+    }
+
+    // A client's jump comes in its status chunk, as SetControlSettings takes it (its pilot's orders are the server's).
+    if (MultiPlayerClient() && StatusChunk.JumpOrder != 0)
+    {
+        // Not const: DistanceFrom takes the original's reference.
+        if (MCVector3D landing = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
+            DistanceFrom(landing) > ClientJumpLeastDistance)
+        {
+            ahead.Landing = toward(Position, landing);
+            return ahead;
+        }
+    }
+
+    // Read as it stands: GetMovePath would swap in the next leg.
+    const std::unique_ptr<MCMovePath>& path = warrior->MoveOrders.Path[0];
+
+    // No path yet (an order's is planned a step or more after it's given, and the mech turns as it is), or none of it
+    // left, a hold-up's steps counted (NumSteps stops short of them while it waits): the way to what the order heads for.
+    if (path == nullptr || path->CurStep >= path->NumStepsWhenNotPaused)
+    {
+        const MCTacticalOrder& order = warrior->CurTacOrder;
+        std::optional<MCVector3D> goal;
+
+        switch (order.Code)
+        {
+            case MCTacticalOrderCode::MoveToPoint:
+            case MCTacticalOrderCode::JumpToPoint:
+                goal = order.GetWayPoint(0);
+                break;
+            case MCTacticalOrderCode::AttackPoint:
+                goal = order.AttackParams.TargetPoint;
+                break;
+            case MCTacticalOrderCode::MoveToObject:
+            case MCTacticalOrderCode::AttackObject:
+            case MCTacticalOrderCode::JumpToObject:
+            {
+                if (const std::shared_ptr<MCGameObject> target = order.Target.lock(); target != nullptr)
+                {
+                    goal = target->GetPosition();
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        if (goal.has_value() &&
+            std::hypot(goal->X - Position.X, goal->Y - Position.Y) * MetersPerWorldUnit < MoveAheadArrivedMeters)
+        {
+            goal.reset();
+        }
+
+        if (goal.has_value() && order.IsJumpOrder())
+        {
+            ahead.Landing = toward(Position, *goal);
+        }
+        else if (goal.has_value())
+        {
+            const float way = toward(Position, *goal);
+            ahead.Facings.push_back(reverse ? std::remainder(way + HalfTurnDegrees, FullTurnDegrees) : way);
+            ahead.Seconds.push_back(0.0f);
+        }
+
+        return ahead;
+    }
+
+    const float speed = CalcMaxSpeed();
+    const float reach = speed * MoveAheadSeconds;
+    MCVector3D from = Position;
+    float along = 0.0f;
+
+    const auto steps = std::min(path->NumStepsWhenNotPaused, static_cast<int32_t>(path->StepList.size()));
+
+    for (int32_t step = path->CurStep; step < steps && along <= reach; ++step)
+    {
+        const MCPathStep& next = path->StepList[static_cast<size_t>(step)];
+
+        if (next.IsJump())
+        {
+            ahead.Landing = toward(from, next.Destination);
+            break;
+        }
+
+        const float way = toward(from, next.Destination);
+        ahead.Facings.push_back(reverse ? std::remainder(way + HalfTurnDegrees, FullTurnDegrees) : way);
+        ahead.Seconds.push_back(speed > 0.0f ? along / speed : 0.0f);
+        along += std::hypot(next.Destination.X - from.X, next.Destination.Y - from.Y) * MetersPerWorldUnit;
+        from = next.Destination;
+    }
+
+    return ahead;
+}
+
 auto MCBattleMech::UpdateTorso(float newRotatePerSec) -> void
 {
     std::shared_ptr<MCMechWarrior> warrior = Pilot.lock();
@@ -1587,7 +1732,7 @@ auto MCBattleMech::SetControlSettings(char& newRotate, char& newThrottleSetting,
     {
         JumpGoal = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
 
-        if (DistanceFrom(JumpGoal) > 8.0f)
+        if (DistanceFrom(JumpGoal) > ClientJumpLeastDistance)
         {
             newGestureStateGoal = 6;
             startJump = true;

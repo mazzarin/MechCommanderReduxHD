@@ -360,7 +360,8 @@ namespace
     /// <paramref name="value"/>: <c>-hdreaders n</c> (1 to 32), <c>-hdsetreads n</c> (the sets' reads at once; 0 as many
     /// as there are readers) or <c>-hdreaderpriority level|below</c> (with the game's thread or a step below it); or,
     /// for the tests and benchmarks, <c>-hdhold on|off</c> (a mission's art held whatever the machine's memory:
-    /// MCHdArt::StartHold). A value it can't take is logged and left out.
+    /// MCHdArt::StartHold) and <c>-hdmovesahead on|off</c> (the player's mechs' moves read ahead by where they go:
+    /// MCHdArt::ReaderSettings::MovesAhead). A value it can't take is logged and left out.
     /// </summary>
     /// <summary>Switch <paramref name="word"/>'s on or off; none (noted in the log) for anything else.</summary>
     std::optional<bool> OnOrOff(std::string_view word, std::string_view value)
@@ -379,7 +380,7 @@ namespace
     {
         MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
 
-        if (MCIEquals(word, "-hdhold"))
+        if (MCIEquals(word, "-hdhold") || MCIEquals(word, "-hdmovesahead"))
         {
             const std::optional<bool> on = OnOrOff(word, value);
 
@@ -388,7 +389,14 @@ namespace
                 return;
             }
 
-            settings.Hold = *on;
+            if (MCIEquals(word, "-hdhold"))
+            {
+                settings.Hold = *on;
+            }
+            else
+            {
+                settings.MovesAhead = *on;
+            }
         }
         else if (MCIEquals(word, "-hdreaderpriority"))
         {
@@ -919,7 +927,7 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             i++;
         }
         else if (MCIEquals(word, "-hdreaders") || MCIEquals(word, "-hdsetreads") ||
-                 MCIEquals(word, "-hdreaderpriority") || MCIEquals(word, "-hdhold"))
+                 MCIEquals(word, "-hdreaderpriority") || MCIEquals(word, "-hdhold") || MCIEquals(word, "-hdmovesahead"))
         {
             // Port-only: how HD art's readers read ahead (SetReaderSetting), each default to be measured.
             if (hasArgument)

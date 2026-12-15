@@ -287,8 +287,13 @@ namespace
 
 auto MCMover::RelFacingTo(MCVector3D goal, int32_t) -> float
 {
-    const float x = Position.X;
-    const float y = Position.Y;
+    return RelFacingFrom(Position, goal);
+}
+
+auto MCMover::RelFacingFrom(MCVector3D from, MCVector3D goal) const -> float
+{
+    const float x = from.X;
+    const float y = from.Y;
     const MCFrameOfRef turned = TurnedFrame(Frame);
     MCVector3D facing;
     facing.X = -turned.J.X;

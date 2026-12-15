@@ -57,6 +57,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCTeam.h"
 #include "object/MCObjectType.h"
@@ -64,6 +65,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCMemoryLedger.h"
+#include "platform/MCMemoryRoom.h"
 #include "sound/MCSoundSystem.h"
 #include "gui/MCGuiGlobals.h"
 #include "sprite/MCHdArt.h"
@@ -2170,6 +2172,12 @@ namespace
     constexpr uint32_t WonResult = 4;
     /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
     constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
+    /// <summary>
+    /// How far a check's jump goes (--campaign-jumps): this share of the jets' reach, or of the way there.
+    /// </summary>
+    constexpr float ToolJumpShare = 0.5f;
+    /// <summary>A gigabyte's bytes as a shift (--campaign-memory, --campaign-card).</summary>
+    constexpr int BytesPerGbShift = 30;
     /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
     constexpr int32_t MostFramesToLoad = 3000;
     /// <summary>The most frames the next briefing takes to come up after a won mission's results close.</summary>
@@ -2247,10 +2255,15 @@ namespace
 
     /// <summary>
     /// Each of the player's units in play ordered to attack the enemy's unit in play nearest it and pursue it, as a
-    /// player sends a lance into a fight.
+    /// player sends a lance into a fight. With <c>--campaign-jumps yes</c>, each 'Mech that can jump jumps toward it
+    /// instead, half as far as its jets reach or as it is, whichever is nearer: a check's jumps; with
+    /// <c>--campaign-jump-falls yes</c> too, its pilot has no jumping skill, so a landing's piloting roll fails, as a poor
+    /// jumper's does: a check's falls after a jump.
     /// </summary>
     void OrderAttackNearest()
     {
+        const bool jumps = MCTest::Option("campaign-jumps") == std::optional<std::string_view>("yes");
+        const bool jumpFalls = MCTest::Option("campaign-jump-falls") == std::optional<std::string_view>("yes");
         const std::shared_ptr<MCTeam> home = HomeTeam();
         const std::shared_ptr<MCTeam> enemy = EnemyTeam();
 
@@ -2260,6 +2273,8 @@ namespace
         }
 
         std::vector<std::shared_ptr<MCMover>> targets;
+        int32_t jumped = 0;
+        int32_t canJump = 0;
 
         for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
         {
@@ -2284,6 +2299,36 @@ namespace
             };
 
             const auto nearest = std::ranges::min_element(targets, {}, distance);
+
+            canJump += mover->CanJump() != 0 ? 1 : 0;
+
+            if (jumps && mover->CanJump() != 0)
+            {
+                const MCVector3D at = (*nearest)->GetPosition();
+                const float away = std::sqrt(distance(*nearest));
+                const float reach = std::min(mover->GetJumpRange() / MetersPerWorldUnit, away) * ToolJumpShare;
+
+                if (away > 0.0f && reach > 0.0f)
+                {
+                    MCWayPathPoint landing;
+                    landing.Location = MCVector3D(from.X + (at.X - from.X) / away * reach,
+                                                  from.Y + (at.Y - from.Y) / away * reach, from.Z);
+                    MCTacticalOrder jump;
+                    jump.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::JumpToPoint, 0);
+                    jump.InitWayPath(std::span(&landing, 1));
+                    jump.MoveParams.Wait = 0;
+
+                    if (jumpFalls && mover->GetPilot() != nullptr)
+                    {
+                        mover->GetPilot()->Skills[SkillJumping] = 0;
+                    }
+
+                    mover->HandleTacticalOrder(jump, 1, 0);
+                    ++jumped;
+                    continue;
+                }
+            }
+
             MCTacticalOrder order;
             order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
             order.Target = *nearest;
@@ -2293,6 +2338,8 @@ namespace
             order.AttackParams.Pursue = -1;
             mover->HandleTacticalOrder(order, 1, 0);
         }
+
+        std::cout << std::format("  jumps: {} ordered, of {} 'Mechs that can jump\n", jumped, canJump);
     }
 
     /// <summary>A stock as the store shows it: a count, "sold out" at none, "unlimited" below none.</summary>
@@ -2512,23 +2559,54 @@ namespace
     /// <summary>
     /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
     /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
-    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), to measure them.
+    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), and with
+    /// <c>--campaign-moves-ahead off</c>, the player's mechs' aren't read by where their moves take them
+    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them (with no pack too). With
+    /// <c>--campaign-memory &lt;GB&gt;</c>, the game plans as a machine with that much memory
+    /// (MCMemoryRoom::SetMachineBytes: a memory tier's, as <c>-hdmemory</c>), and with <c>--campaign-card &lt;GB&gt;</c>
+    /// as one drawing on a card of its own with that much (MCMemoryRoom::SetCardBytes, as <c>-hdcard</c>); both only
+    /// with a pack.
     /// </summary>
     void BootWithHdOption()
     {
         const std::optional<std::string_view> pack = MCTest::Option("campaign-hd");
+        const bool movesAhead = MCTest::Option("campaign-moves-ahead") != std::optional<std::string_view>("off");
 
+        // Without a pack, the setting alone: what it changes with no HD art (nothing, as it reads only that).
         if (!pack.has_value())
         {
+            MCTestGame::BootOptions.Started = [movesAhead]
+            {
+                MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+                settings.MovesAhead = movesAhead;
+                MCHdArt::SetReaderSettings(settings);
+            };
+
             return;
         }
 
-        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack)]
+        const int32_t memoryGb = NumberOption("campaign-memory", 0);
+        const int32_t cardGb = NumberOption("campaign-card", 0);
+        REQUIRE(memoryGb >= 0);
+        REQUIRE(cardGb >= 0);
+
+        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack), memoryGb, cardGb, movesAhead]
         {
+            if (memoryGb > 0)
+            {
+                MCMemoryRoom::SetMachineBytes(static_cast<uint64_t>(memoryGb) << BytesPerGbShift);
+            }
+
+            if (cardGb > 0)
+            {
+                MCMemoryRoom::SetCardBytes(static_cast<uint64_t>(cardGb) << BytesPerGbShift);
+            }
+
             GHdArt = 1;
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
             settings.NextStartsAhead = MCTest::Option("campaign-next-starts") != std::optional<std::string_view>("off");
+            settings.MovesAhead = movesAhead;
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };

@@ -46,6 +46,29 @@ struct MCDrawnFeet
 /// </summary>
 [[nodiscard]] float MCDrawnLift(const MCGameObject& object);
 
+/// <summary>
+/// Port-only (SPEC-first-use.md: a turn's frames by its direction): where a mech's move turns it next, as its art's
+/// read-ahead takes them (MCMechActor::MovesAhead), in MCActorFacing's degrees: what its path and jump say, read as they
+/// stand.
+/// </summary>
+struct MCMoveAhead
+{
+    /// <summary>
+    /// The ways the legs face along the path's next steps, nearest first (none: no move ahead); before a path is
+    /// planned, the way to what the order heads for.
+    /// </summary>
+    std::vector<float> Facings;
+    /// <summary>The seconds at the mech's top speed before each of <see cref="Facings"/>' steps starts.</summary>
+    std::vector<float> Seconds;
+    /// <summary>
+    /// The gesture goal the mech's move plays (MCMechActor::SetGestureGoal's: a walk, run, reverse or limp), along
+    /// <see cref="Facings"/> or after a landing; none (0) with no pilot, which never moves it again.
+    /// </summary>
+    int32_t Goal = 0;
+    /// <summary>The way a jump faces as it lands: one under way, or on the path after <see cref="Facings"/>.</summary>
+    std::optional<float> Landing;
+};
+
 /// <summary>A BattleMech: legs and torso, arms, jump jets, heat, and the mech's movement and combat.</summary>
 /// <remarks>Original source: <c>object\mech.cpp</c>, <c>object\mech.h</c>. Its movement is in
 /// <c>MCBattleMechMovement.cpp</c>, its weapons and damage in <c>MCBattleMechCombat.cpp</c>, its network chunks in
@@ -225,6 +248,12 @@ public:
     /// Reads the orders as they stand (MCMechWarrior::GetMovePath would move them on).
     /// </summary>
     bool MoveHeldUp() const;
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a turn's frames by its direction): where the mech's move turns it next
+    /// (<see cref="MCMoveAhead"/>): its path's steps within <c>MoveAheadSeconds</c> of its top speed, up to a jump, or
+    /// the jump under way; the orders read as they stand, as <see cref="MoveHeldUp"/> reads them. Changes nothing.
+    /// </summary>
+    [[nodiscard]] MCMoveAhead MoveAhead();
     /// <summary>Turns the torso toward the target (or back to straight) at the dynamics' rate.</summary>
     void UpdateTorso(float newRotatePerSec);
     /// <summary>Applies the frame's requests to the control data.</summary>

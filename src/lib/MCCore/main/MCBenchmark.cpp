@@ -352,7 +352,8 @@ namespace
 
     /// <summary>
     /// The HD art readers' settings where the command line changed them from the defaults (-hdreaders, -hdsetreads,
-    /// -hdreaderpriority; SPEC-first-use.md, each default measured): "HD readers 8, set reads 2, level"; else nothing.
+    /// -hdreaderpriority, -hdmovesahead; SPEC-first-use.md, each default measured): "HD readers 8, set reads 2, level",
+    /// and ", moves ahead off" with that off; else nothing.
     /// </summary>
     std::string ReadersText()
     {
@@ -363,9 +364,9 @@ namespace
             return {};
         }
 
-        return std::format("HD readers {}, set reads {}, {}", settings.Readers,
+        return std::format("HD readers {}, set reads {}, {}{}", settings.Readers,
                            settings.SetReads == 0 ? std::string("all") : std::to_string(settings.SetReads),
-                           settings.Below ? "below" : "level");
+                           settings.Below ? "below" : "level", settings.MovesAhead ? "" : ", moves ahead off");
     }
 
     /// <summary>

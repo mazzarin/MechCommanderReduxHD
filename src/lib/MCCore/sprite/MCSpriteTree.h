@@ -236,10 +236,12 @@ public:
     /// <paramref name="rotation"/> degrees, the large art's as GetGesture finds it and MCMechActor::Render draws it, and
     /// with <paramref name="turns"/> those of the facings either side of it, which a turn draws next: each whole, or with
     /// <paramref name="start"/> only the frames the gesture starts on, the legs' with their turn middles, unless asked for
-    /// already (the tree's, any mech's of it: MCHdArt::MCAskedPackets; a packet's starts apart from it whole).
+    /// already (the tree's, any mech's of it: MCHdArt::MCAskedPackets; a packet's starts apart from it whole) as
+    /// urgently as <paramref name="as"/> (what the packets are to be read as) or more.
     /// </summary>
     void PacketsAhead(int32_t gesture, int32_t part, float rotation, bool turns,
-                      std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start = std::nullopt);
+                      std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start = std::nullopt,
+                      MCHdArt::ReadAs as = MCHdArt::ReadAs::Set);
 
     /// <summary>
     /// Port-only (HDFootprints): the way part <paramref name="part"/> (the tree's numbering) of gesture
