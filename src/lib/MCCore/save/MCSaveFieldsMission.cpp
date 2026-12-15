@@ -677,6 +677,14 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectMap& o) -> void
         std::ranges::for_each(o._Rows, [](auto& row) { row.clear(); });
     }
 
+    // A unit is always on the map. Anything else can be off it (a train before it comes on).
+    const auto placed = [](const MCObjectPosition& record, const MCGameObject& object)
+    {
+        return GameMap().OnMap(record.TileR, record.TileC)
+                   ? record.CellR >= 0 && record.CellR < MapCellDim && record.CellC >= 0 && record.CellC < MapCellDim
+                   : !IsMoverClass(object.ObjectClass);
+    };
+
     a.Within("_Positions",
              [&]
              {
@@ -689,6 +697,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectMap& o) -> void
                          std::weak_ptr<MCGameObject> object = records[i]->Object;
                          a.Value(number, object);
                          a.Value(number, *records[i]);
+                         const std::shared_ptr<MCGameObject> placedThing = object.lock();
+                         a.Expect(number, placedThing == nullptr || placed(*records[i], *placedThing));
                          continue;
                      }
 
@@ -699,11 +709,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectMap& o) -> void
                      // An object the mission no longer has (a later release's) leaves its record with it.
                      if (const std::shared_ptr<MCGameObject> object = record->Object.lock())
                      {
-                         // A unit is always on the map. Anything else can be off it (a train before it comes on).
-                         const bool onMap = GameMap().OnMap(record->TileR, record->TileC);
-                         a.Expect(number, onMap ? record->CellR >= 0 && record->CellR < MapCellDim &&
-                                                      record->CellC >= 0 && record->CellC < MapCellDim
-                                                : !IsMoverClass(object->ObjectClass));
+                         a.Expect(number, placed(*record, *object));
                          o._Positions.insert(record);
                          object->SetObjPosition(record);
                          o.Link(std::move(record));
@@ -780,7 +786,12 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePathManager& o) -> void
 
     for (const std::shared_ptr<MCPathQueueRec>& request : o._Queue)
     {
-        a.Within("_Queue", [&] { a.Value(std::to_string(index++), *request); });
+        a.Within("_Queue",
+                 [&]
+                 {
+                     a.Value(std::to_string(index++), *request);
+                     a.Expect("Pilot", !request->Pilot.expired());
+                 });
     }
 }
 
