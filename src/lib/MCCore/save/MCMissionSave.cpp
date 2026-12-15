@@ -40,6 +40,11 @@ namespace
 
     constexpr std::string_view SavedChange = "to a saved battle";
 
+    using MCTelemetry::MCLoadRefusal;
+    /// <summary>The files' kinds, as the reports name them (MCTelemetry::MCRefusedLoad's Kind).</summary>
+    constexpr std::string_view MissionSaveKind = "battle";
+    constexpr std::string_view CampaignSaveKind = "sav";
+
     struct MCBuild
     {
         std::string Version;
@@ -65,6 +70,7 @@ namespace
                 .Package = launch.Package,
                 .PackageTitle = MCFanCampaign::InPlay().has_value() ? MCFanCampaign::InPlay()->Title : std::string(),
                 .Time = ScenarioTime,
+                .Date = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())),
                 .Force = MCMissionSave::ForcePlace(),
                 .Data = launch.Data,
                 .Settings = MCPlayedSettings::All()};
@@ -96,6 +102,7 @@ namespace
         }
 
         file.WriteIdFloat("Time", header.Time);
+        file.WriteIdString("Date", header.Date);
 
         if (header.Force.has_value())
         {
@@ -137,10 +144,11 @@ namespace
         return hash;
     }
 
-    std::unexpected<MCMissionSave::MCRefused> Refuse(MCMissionSave::MCRefusal refusal, std::string why)
+    std::unexpected<MCMissionSave::MCRefused> Refuse(MCMissionSave::MCRefusal refusal, MCLoadRefusal reason,
+                                                     std::string why)
     {
         SDL_Log("Mission save: not loaded: %s", why.c_str());
-        return std::unexpected(MCMissionSave::MCRefused{.Refusal = refusal, .Why = std::move(why)});
+        return std::unexpected(MCMissionSave::MCRefused{.Refusal = refusal, .Why = std::move(why), .Reason = reason});
     }
 
     /// <summary>Why <paramref name="save"/>'s campaign wouldn't load, its data in play; none for one that would.</summary>
@@ -154,7 +162,9 @@ namespace
         }
 
         MCMissionSave::MCRefused refused =
-            Refuse(MCMissionSave::MCRefusal::Unreadable, std::format("its campaign wouldn't load ({})", ahead)).error();
+            Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Campaign,
+                   std::format("its campaign wouldn't load ({})", ahead))
+                .error();
         refused.Says = MCSaves::RefusalText(ahead);
         return refused;
     }
@@ -172,7 +182,7 @@ namespace
                 briefing ? save.Launch.PutBackCampaign() : save.Launch.PutBack();
             !back.has_value())
         {
-            return Refuse(MCMissionSave::MCRefusal::Unreadable, back.error());
+            return Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Campaign, back.error());
         }
 
         if (!briefing)
@@ -203,7 +213,7 @@ namespace
         // The mission's load took logistics down: the campaign again, for START MISSION.
         const std::expected<void, std::string> back = save.Launch.PutBackCampaign();
         return Refuse(back.has_value() ? MCMissionSave::MCRefusal::BattleGone : MCMissionSave::MCRefusal::Unreadable,
-                      restored.error());
+                      MCLoadRefusal::BattleUnread, restored.error());
     }
 
     /// <summary>Where a save leads: its battle, or START MISSION's briefing.</summary>
@@ -215,12 +225,28 @@ namespace
 
     void Start(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way);
 
+    /// <summary>What the reports call a save's file: a battle's, or a campaign's made between missions (no header).</summary>
+    std::string_view KindOf(const MCMissionSave::MCChecked& save)
+    {
+        return save.Header.Format > 0 ? MissionSaveKind : CampaignSaveKind;
+    }
+
+    MCMissionSave::MCRefused Unopened(int32_t error)
+    {
+        return Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Unopened,
+                      std::format("it can't be opened ({})", error))
+            .error();
+    }
+
     /// <summary>
     /// Says why a save isn't loaded, over the menus or the battle, which waits meanwhile; one whose battle is gone offers
-    /// START MISSION, <paramref name="save"/>'s mission from its briefing.
+    /// START MISSION, <paramref name="save"/>'s mission from its briefing. The reports say it too, the file by its
+    /// <paramref name="kind"/>.
     /// </summary>
-    void Tell(const MCMissionSave::MCRefused& refused, std::shared_ptr<const MCMissionSave::MCChecked> save)
+    void Tell(const MCMissionSave::MCRefused& refused, std::shared_ptr<const MCMissionSave::MCChecked> save,
+              std::string_view kind)
     {
+        MCTelemetry::LoadRefused({.Reason = refused.Reason, .Kind = std::string(kind), .Player = true});
         const bool inBattle = Scenario() != nullptr;
         // A battle already paused stays so after.
         const bool pauses = inBattle && !std::exchange(GamePaused, true);
@@ -324,12 +350,15 @@ namespace
              .Dark = {MCFanCampaign::ChangePiece(
                  save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
                  [refused](const std::string& why)
-                 { *refused = Refuse(MCMissionSave::MCRefusal::Unreadable, why).error(); })},
+                 {
+                     *refused =
+                         Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why).error();
+                 })},
              .Then = [save, briefing, refused, left, enter]
              {
                  if (refused->has_value())
                  {
-                     Tell(**refused, *left ? nullptr : save);
+                     Tell(**refused, *left ? nullptr : save, KindOf(*save));
                      return;
                  }
 
@@ -338,12 +367,12 @@ namespace
                      const auto keys = std::make_shared<std::expected<MCSaveKeys, std::string>>(std::unexpected(""));
                      MCMission::IntoTheBattle([save, keys] { *keys = Mission()->LoadSaved(*save->Battle); },
                                               [enter, keys] { enter(*keys); },
-                                              [refused]
+                                              [save, refused]
                                               {
                                                   // Over the briefing, once it's up.
                                                   if (refused->has_value())
                                                   {
-                                                      Tell(**refused, nullptr);
+                                                      Tell(**refused, nullptr, KindOf(*save));
                                                   }
                                               });
                  }
@@ -438,6 +467,7 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
                     .Package = text("Package"),
                     .PackageTitle = text("PackageTitle").value_or(""),
                     .Time = fit.Read<float>("Time").value_or(0.0f),
+                    .Date = text("Date").value_or(""),
                     .Force = {},
                     .Data = {.Mission = Hash(fit, "MissionData"), .Map = Hash(fit, "MapData")},
                     .Settings = {}};
@@ -468,21 +498,21 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
 
     if (!header.has_value())
     {
-        return Refuse(MCRefusal::Unreadable, "its header can't be read");
+        return Refuse(MCRefusal::Unreadable, MCLoadRefusal::Unreadable, "its header can't be read");
     }
 
     std::expected<MCMissionLaunch, std::string> launch = MCMissionLaunch::From(file);
 
     if (!launch.has_value())
     {
-        return Refuse(MCRefusal::Unreadable, launch.error());
+        return Refuse(MCRefusal::Unreadable, MCLoadRefusal::Unreadable, launch.error());
     }
 
     if (launch->Package.has_value() && launch->Package != MCFanCampaign::InPlayId() &&
         !MCFanCampaign::Find(MCFileSystem::GameRoot(), MCFileSystem::UserRoot(), *launch->Package).has_value())
     {
         MCRefused refused =
-            Refuse(MCRefusal::NeedsPackage, std::format("its package {} isn't installed", *launch->Package)).error();
+            Refuse(MCRefusal::NeedsPackage, MCLoadRefusal::NeedsPackage, std::format("its package {} isn't installed", *launch->Package)).error();
         refused.Says =
             std::format(NeedsPackageFormat, header->PackageTitle.empty() ? *launch->Package : header->PackageTitle);
         return std::unexpected(std::move(refused));
@@ -504,17 +534,17 @@ auto MCMissionSave::Refusal(const MCChecked& save) -> std::optional<MCRefused>
 
     if (save.Header.Format > FormatVersion)
     {
-        return Refuse(MCRefusal::BattleGone, std::format("a later build's layout ({})", save.Header.Format)).error();
+        return Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleLater, std::format("a later build's layout ({})", save.Header.Format)).error();
     }
 
     if (!save.Battle.has_value())
     {
-        return Refuse(MCRefusal::BattleGone, "its battle is damaged").error();
+        return Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleDamaged, "its battle is damaged").error();
     }
 
     if (MCScenarioDataHash(save.Launch.Scenario).Map != save.Header.Data.Map)
     {
-        return Refuse(MCRefusal::BattleGone, "its map has changed").error();
+        return Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleMap, "its map has changed").error();
     }
 
     return std::nullopt;
@@ -532,7 +562,7 @@ auto MCMissionSave::Load(const MCMissionSaveFile& file) -> std::expected<void, M
     if (std::string why;
         save->Launch.Package != MCFanCampaign::InPlayId() && !MCFanCampaign::Change(save->Launch.Package, why))
     {
-        return Refuse(MCRefusal::Unreadable, why);
+        return Refuse(MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why);
     }
 
     const std::optional<MCRefused> refused = Refusal(*save);
@@ -563,13 +593,18 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
     }
 
     const std::expected<std::vector<uint8_t>, int32_t> bytes = MCSaves::ReadFile(name, package);
-    const std::expected<MCMissionSaveFile, std::string> file =
-        bytes.has_value() ? MCMissionSaveFile::Read(name, *bytes)
-                          : std::unexpected(std::format("it can't be opened ({})", bytes.error()));
+
+    if (!bytes.has_value())
+    {
+        Tell(Unopened(bytes.error()), nullptr, MissionSaveKind);
+        return;
+    }
+
+    const std::expected<MCMissionSaveFile, std::string> file = MCMissionSaveFile::Read(name, *bytes);
 
     if (!file.has_value())
     {
-        Tell(Refuse(MCRefusal::Unreadable, file.error()).error(), nullptr);
+        Tell(Refuse(MCRefusal::Unreadable, MCLoadRefusal::NotPacked, file.error()).error(), nullptr, MissionSaveKind);
         return;
     }
 
@@ -577,7 +612,7 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
 
     if (!checked.has_value())
     {
-        Tell(checked.error(), nullptr);
+        Tell(checked.error(), nullptr, MissionSaveKind);
         return;
     }
 
@@ -588,7 +623,7 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
     {
         if (const std::optional<MCRefused> refused = Refusal(*save); refused.has_value())
         {
-            Tell(*refused, save);
+            Tell(*refused, save, MissionSaveKind);
             return;
         }
     }
@@ -607,7 +642,7 @@ auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<
 
     if (!bytes.has_value())
     {
-        Tell(Refuse(MCRefusal::Unreadable, std::format("it can't be opened ({})", bytes.error())).error(), nullptr);
+        Tell(Unopened(bytes.error()), nullptr, CampaignSaveKind);
         return;
     }
 
@@ -620,7 +655,7 @@ auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<
     {
         if (const std::optional<MCRefused> refused = CampaignRefusal(*save); refused.has_value())
         {
-            Tell(*refused, nullptr);
+            Tell(*refused, nullptr, CampaignSaveKind);
             return;
         }
     }

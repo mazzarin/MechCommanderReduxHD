@@ -292,6 +292,10 @@ namespace
         file.Add("battle", slowest->Saved);
         const std::expected<std::vector<uint8_t>, std::string> packed = file.Pack();
         REQUIRE(packed.has_value());
+        // The list reads no save longer (MCLogisticsCampaign's MostSaveFile), and a part is a packet.
+        constexpr size_t MostSave = size_t{16} << 20;
+        CHECK(packed->size() < MostSave);
+        CHECK(slowest->Saved.size() < MostSave);
         std::cout << std::format(
             "  {}: {} saves loaded, {} turns after each; the slowest {:.1f} ms to write, {} bytes, {} in its file\n",
             mission, saves.size(), after, slowest->WriteMs, slowest->Saved.size(), packed->size());

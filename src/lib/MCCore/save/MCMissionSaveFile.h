@@ -4,6 +4,8 @@
 // container (MCPacketFile), a FIT header first, then its parts, each with a checksum of its own: a damaged one is left
 // out and the rest still read, so a damaged battle never hides the campaign it was launched from.
 
+class MCUpdateDisk;
+
 struct MCMissionSaveFile
 {
     /// <summary>The header, a FIT's text: what LOAD GAME lists the save by.</summary>
@@ -31,6 +33,8 @@ struct MCMissionSaveFile
     /// (PutBytesDurably). From any thread. False, the log told, when it isn't written.
     /// </summary>
     bool Write(const std::filesystem::path& path) const;
+    /// <summary>The same on <paramref name="disk"/> (the tests').</summary>
+    bool Write(MCUpdateDisk& disk, const std::filesystem::path& path) const;
 
     /// <summary>
     /// A file read back, its damaged parts named; an error for one that isn't a save at all. <paramref name="name"/> is

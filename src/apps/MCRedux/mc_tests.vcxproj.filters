@@ -520,6 +520,9 @@
     <ClInclude Include="tests\fakes\MCFakeMemorySystem.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
+    <ClInclude Include="tests\fakes\MCFakeReports.h">
+      <Filter>tests\fakes</Filter>
+    </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeSignaling.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>

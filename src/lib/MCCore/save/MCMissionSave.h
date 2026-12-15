@@ -1,6 +1,7 @@
 #pragma once
 
 #include "main/MCFanCampaign.h"
+#include "main/MCTelemetry.h"
 #include "network/MCGameDataHash.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSaveFile.h"
@@ -36,6 +37,8 @@ namespace MCMissionSave
         std::string PackageTitle;
         /// <summary>The battle's time so far, in seconds.</summary>
         float Time = 0.0f;
+        /// <summary>When it was saved, in UTC ("2026-12-15T12:40:05Z"), whatever becomes of the file's own date.</summary>
+        std::string Date;
         /// <summary>The force's place on the mission's map (<see cref="ForcePlace"/>); none with no unit left.</summary>
         std::optional<MCMapPlace> Force;
         /// <summary>The mission's and its map's own files as it was saved.</summary>
@@ -66,6 +69,8 @@ namespace MCMissionSave
         MCRefusal Refusal = MCRefusal::Unreadable;
         /// <summary>The cause, for the log.</summary>
         std::string Why;
+        /// <summary>The same for the reports, which never say what a file holds.</summary>
+        MCTelemetry::MCLoadRefusal Reason = MCTelemetry::MCLoadRefusal::Other;
         /// <summary>What the player is told, where there's more to say than that it couldn't be loaded.</summary>
         std::string Says = {};
     };

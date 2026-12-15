@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "BattleState.h"
 #include "BusyBattle.h"
+#include "MCContentFixture.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
@@ -11,6 +12,7 @@
 #include "SavedPlay.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCFakeReports.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
@@ -31,6 +33,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -294,6 +297,37 @@ TEST_CASE("mission save: a file damaged in any byte, or cut short, never reads a
     CHECK(named > 0);
 }
 
+/// <summary>A save over another on a disk that fills part of the way: not written, and the one there whole.</summary>
+TEST_CASE("mission save: a full disk leaves the save that was there whole")
+{
+    const MCScratchFolder folder("mc_tests_mission_save", "full-disk");
+    const std::filesystem::path path = folder.Path() / SaveFile;
+    MCMissionSaveFile old;
+    old.Header = "FITini\r\n\r\n[MissionSave]\r\nl Format = 1\r\n\r\nFITend\r\n";
+    old.Add("battle", std::string_view("[scenario]\nTurn=200\n"));
+    MCContentFixture::MCTestDisk disk;
+    REQUIRE(old.Write(disk, path));
+    const std::vector<uint8_t> before = BytesOf(path);
+    MCMissionSaveFile later = old;
+    later.Add("launch", std::string_view("[launch]\nScenario=mis0101\n"));
+    const std::expected<std::vector<uint8_t>, std::string> packed = later.Pack();
+    REQUIRE(packed.has_value());
+
+    for (const size_t room : {size_t{0}, size_t{1}, packed->size() / 2, packed->size() - 1})
+    {
+        MCTest::Scope scope(std::format("room for {} of {} bytes", room, packed->size()));
+        disk.Room = room;
+        CHECK(!later.Write(disk, path));
+        CHECK(BytesOf(path) == before);
+        // Nor is the part written left beside it.
+        CHECK_EQ(std::ranges::distance(std::filesystem::directory_iterator(folder.Path())), 1);
+    }
+
+    disk.Room = packed->size();
+    CHECK(later.Write(disk, path));
+    CHECK(BytesOf(path) == *packed);
+}
+
 namespace
 {
     std::string NoticeWords()
@@ -512,6 +546,19 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
 
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    // What the reports say of the save refused, once: never its name.
+    const auto isReported = [&reports](std::string_view reason)
+    {
+        const auto loads = std::ranges::count_if(
+            reports.Log->Requests, [](const auto& request) { return request.second.contains(R"("kind":"load")"); });
+        CHECK_EQ(loads, 1);
+        CHECK(reports.Log->Requests.back().second.contains(
+            std::format(R"("load":{{"reason":"{}","file":"battle","player":true}}}})", reason)));
+        reports.Log->Requests.clear();
+        reports.Log->Replies.clear();
+    };
     REQUIRE(MCTestGame::StartCampaignMission());
     static_cast<void>(Play(0, SavedAfter));
     const uint32_t savedTurn = Turn;
@@ -587,7 +634,10 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
     onlyTheQuickSave();
     Rewrite([](MCMissionSaveFile& file)
             { SetPart(file, "launch", WithLine(*file.Text("launch"), "Package", "1 no-such-pack")); });
+    reports.Log->Requests.clear();
+    reports.Log->Replies.clear();
     isRefused("This save needs no-such-pack.");
+    isReported("needsPackage");
     Refused().PressMain();
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     FinishChange();
@@ -621,6 +671,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         load.PressMain();
         FinishChange();
         CHECK_EQ(RefusedWith(), std::string("This battle can't be restored."));
+        isReported(late ? "battleUnread" : "battleDamaged");
         MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
         MCScreenInput::SaveWindowShot(std::format("battle_gone_{}", late ? "late" : "at_the_press"));
 
@@ -938,6 +989,55 @@ namespace
         CHECK_EQ(ForceText(), force);
         CHECK(!GamePaused);
     }
+}
+
+/// <summary>
+/// Saving in a mission is single player's alone: with a session up, a match's or co-op's, the battle can't be saved, its
+/// quick keys do nothing and the pause menu has no SAVE or LOAD.
+/// </summary>
+TEST_CASE_ISOLATED("game: a battle of a match or of co-op offers no save and no load")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Places = 3;
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    // The pause menu opened, its SAVE and LOAD looked for, and closed (no frame of the game runs with the session up).
+    const auto offers = [](bool wanted)
+    {
+        MCPauseScreen::OpenOverMission();
+        const std::shared_ptr<MCPauseScreen> pause = MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(pause != nullptr);
+        CHECK_EQ(MCRemadeTest::Visible(*pause, "save"), wanted);
+        CHECK_EQ(MCRemadeTest::Visible(*pause, "load"), wanted);
+        pause->Resume();
+    };
+    CHECK(MCMissionSave::CanSave());
+    offers(true);
+
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29571", "BOB", "NOSAVES", Places);
+    REQUIRE(game != nullptr);
+
+    for (const uint32_t rules : {uint32_t{MCMatchFeature::Coop}, uint32_t{0}})
+    {
+        MCTest::Scope scope(rules != 0 ? "co-op" : "a match");
+        MCSetMatchFeaturesInForce(rules);
+        CHECK(!MCMissionSave::CanSave());
+        CHECK_EQ(MCQuickSave::Slot(), std::string());
+        MCQuickSave::Save();
+        MCQuickSave::Finish();
+        CHECK(!std::filesystem::exists(QuickSaveFile()));
+        MCQuickSave::Load();
+        CHECK(!MCScreenChange::Running());
+        offers(false);
+    }
+
+    MCSetMatchFeaturesInForce(0);
 }
 
 /// <summary>

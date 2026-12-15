@@ -113,6 +113,11 @@ auto MCMissionSaveFile::HeaderWhole() const -> bool
 
 auto MCMissionSaveFile::Write(const std::filesystem::path& path) const -> bool
 {
+    return Write(*MakeDisk(), path);
+}
+
+auto MCMissionSaveFile::Write(MCUpdateDisk& disk, const std::filesystem::path& path) const -> bool
+{
     const std::expected<std::vector<uint8_t>, std::string> packed = Pack();
 
     if (!packed.has_value())
@@ -121,7 +126,7 @@ auto MCMissionSaveFile::Write(const std::filesystem::path& path) const -> bool
         return false;
     }
 
-    return PutBytesDurably(*MakeDisk(), path, TextOf(*packed));
+    return PutBytesDurably(disk, path, TextOf(*packed));
 }
 
 auto MCMissionSaveFile::Read(std::string_view name, std::vector<uint8_t> bytes)
