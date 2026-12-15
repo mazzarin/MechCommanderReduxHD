@@ -556,14 +556,15 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
     // What the reports say of the save refused, once: never its name.
     const auto isReported = [&reports](std::string_view reason)
     {
-        const auto loads = std::ranges::count_if(
-            reports.Log->Requests, [](const auto& request) { return request.second.contains(R"("kind":"load")"); });
+        const auto loads = std::ranges::count_if(reports.Log->Requests, [](const auto& request)
+                                                 { return request.second.contains(R"("kind":"load")"); });
         CHECK_EQ(loads, 1);
         CHECK(reports.Log->Requests.back().second.contains(
             std::format(R"("load":{{"reason":"{}","file":"battle","player":true}}}})", reason)));
         reports.Log->Requests.clear();
         reports.Log->Replies.clear();
     };
+
     REQUIRE(MCTestGame::StartCampaignMission());
     static_cast<void>(Play(0, SavedAfter));
     const uint32_t savedTurn = Turn;
@@ -1022,6 +1023,7 @@ TEST_CASE_ISOLATED("game: a battle of a match or of co-op offers no save and no 
         CHECK_EQ(MCRemadeTest::Visible(*pause, "load"), wanted);
         pause->Resume();
     };
+
     CHECK(MCMissionSave::CanSave());
     offers(true);
 

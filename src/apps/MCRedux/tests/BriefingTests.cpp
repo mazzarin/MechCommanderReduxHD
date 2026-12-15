@@ -2360,8 +2360,8 @@ namespace
     {
         const MCObjectiveList& objectives = Scenario()->Objectives;
         std::cout << std::format(
-            "  {}: {} objectives, the player's {} units and the enemy's {} in play, {} kept back for its script\n", label,
-            objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(MCBusyBattle::EnemyTeam()),
+            "  {}: {} objectives, the player's {} units and the enemy's {} in play, {} kept back for its script\n",
+            label, objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(MCBusyBattle::EnemyTeam()),
             Scenario()->CreatedParts.size());
 
         for (int32_t at = 0; at < objectives.Count(); ++at)

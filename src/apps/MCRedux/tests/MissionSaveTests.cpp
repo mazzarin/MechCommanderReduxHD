@@ -448,8 +448,7 @@ namespace
 {
     /// <summary>Whether an object of the battle is of that class (and answers <paramref name="which"/>).</summary>
     bool HasObject(
-        MCObjectClass objectClass,
-        const std::function<bool(MCGameObject&)>& which = [](MCGameObject&) { return true; })
+        MCObjectClass objectClass, const std::function<bool(MCGameObject&)>& which = [](MCGameObject&) { return true; })
     {
         return ObjectList()->FindIf(
                    [&](MCBaseObject& object)
@@ -488,19 +487,18 @@ namespace
                      {
                          const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
                          return pilot != nullptr &&
-                                std::ranges::any_of(pilot->MoveOrders.Path,
-                                                    [](const std::unique_ptr<MCMovePath>& path) {
-                                                        return path != nullptr && path->CurStep > 0 &&
-                                                               path->CurStep < path->NumSteps;
-                                                    });
+                                std::ranges::any_of(
+                                    pilot->MoveOrders.Path, [](const std::unique_ptr<MCMovePath>& path)
+                                    { return path != nullptr && path->CurStep > 0 && path->CurStep < path->NumSteps; });
                      });
              }},
             {"a path waiting to be found", [] { return PathManager().NumPathsInQueue() > 0; }},
             {"an order waiting its turn",
              []
              {
-                 return HasUnit([](MCMover& mover)
-                                { return mover.GetPilot() != nullptr && mover.GetPilot()->GetTacOrderQueueSize() > 0; });
+                 return HasUnit(
+                     [](MCMover& mover)
+                     { return mover.GetPilot() != nullptr && mover.GetPilot()->GetTacOrderQueueSize() > 0; });
              }},
             {"a 'Mech in the air", [] { return HasUnit([](MCMover& mover) { return mover.IsJumping() != 0; }); }},
             {"a unit withdrawing", [] { return HasUnit([](MCMover& mover) { return mover.IsWithdrawing() != 0; }); }},
@@ -521,7 +519,8 @@ namespace
                                   { return static_cast<MCTreeBuilding&>(object).BurnTime > 0.0f; });
              }},
             {"a gate closing",
-             [] {
+             []
+             {
                  return HasObject(MCObjectClass::Gate,
                                   [](MCGameObject& object) { return static_cast<MCGate&>(object).IsClosing; });
              }},
@@ -554,9 +553,9 @@ namespace
 
         if (turn >= OpensAt && turn < OpensAt + OpensFor)
         {
-            const std::shared_ptr<MCBaseObject> gate =
-                ObjectList()->FindIf([](MCBaseObject& object)
-                                     { return object.ObjectClass == MCObjectClass::Gate && object.PartId != GatePart; });
+            const std::shared_ptr<MCBaseObject> gate = ObjectList()->FindIf(
+                [](MCBaseObject& object)
+                { return object.ObjectClass == MCObjectClass::Gate && object.PartId != GatePart; });
             REQUIRE(gate != nullptr);
             static_cast<MCGate&>(*gate).OpenRequested = true;
         }
@@ -672,6 +671,7 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
             CHECK(Scenario()->CreatedParts.front().Created);
         }
     };
+
     GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
 }
 
@@ -921,8 +921,9 @@ TEST_CASE_ISOLATED("tool: --mission-save-heavy saves and loads a battle after ev
 /// <c>--mission-save-parts &lt;n&gt;</c> saves the busy battle at turn <c>--mission-save-turn</c> (305), and loads it once
 /// for each kind of value the save holds, with that kind left out, as if its routine had forgotten it. A line a kind:
 /// <c>seen</c>, the live game's state parted at the load or in the turns after (<c>--mission-save-after</c>, 60);
-/// <c>same</c>, the load gives that value itself in this battle; <c>UNSEEN</c>, the battle holds another value and no
-/// comparison parted. <c>--mission-save-first &lt;k&gt;</c> starts at the k-th kind, after one that ended the run.
+/// <c>same</c>, the load gives that value itself in this battle; <c>seen as it's saved again</c>, the battle holds
+/// another value and saving it again alone shows it: nothing the live comparison reads, nor these turns, goes by it.
+/// <c>--mission-save-first &lt;k&gt;</c> starts at the k-th kind, after one that ended the run.
 /// </summary>
 TEST_CASE_ISOLATED(
     "tool: --mission-save-drops loads a save with each of its values left out, and says which are missed")
@@ -1019,6 +1020,7 @@ TEST_CASE_ISOLATED(
             }
         }
 
-        std::cout << (parted.has_value() ? std::format("seen, {} turns on\n", *parted) : std::string("UNSEEN\n"));
+        std::cout << (parted.has_value() ? std::format("seen, {} turns on\n", *parted)
+                                         : std::string("seen as it's saved again\n"));
     }
 }

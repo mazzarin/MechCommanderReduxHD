@@ -70,7 +70,8 @@ namespace
                 .Package = launch.Package,
                 .PackageTitle = MCFanCampaign::InPlay().has_value() ? MCFanCampaign::InPlay()->Title : std::string(),
                 .Time = ScenarioTime,
-                .Date = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())),
+                .Date = std::format("{:%FT%TZ}",
+                                    std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())),
                 .Force = MCMissionSave::ForcePlace(),
                 .Data = launch.Data,
                 .Settings = MCPlayedSettings::All()};
@@ -161,10 +162,9 @@ namespace
             return std::nullopt;
         }
 
-        MCMissionSave::MCRefused refused =
-            Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Campaign,
-                   std::format("its campaign wouldn't load ({})", ahead))
-                .error();
+        MCMissionSave::MCRefused refused = Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Campaign,
+                                                  std::format("its campaign wouldn't load ({})", ahead))
+                                               .error();
         refused.Says = MCSaves::RefusalText(ahead);
         return refused;
     }
@@ -351,8 +351,7 @@ namespace
                  save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
                  [refused](const std::string& why)
                  {
-                     *refused =
-                         Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why).error();
+                     *refused = Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why).error();
                  })},
              .Then = [save, briefing, refused, left, enter]
              {
@@ -511,8 +510,9 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
     if (launch->Package.has_value() && launch->Package != MCFanCampaign::InPlayId() &&
         !MCFanCampaign::Find(MCFileSystem::GameRoot(), MCFileSystem::UserRoot(), *launch->Package).has_value())
     {
-        MCRefused refused =
-            Refuse(MCRefusal::NeedsPackage, MCLoadRefusal::NeedsPackage, std::format("its package {} isn't installed", *launch->Package)).error();
+        MCRefused refused = Refuse(MCRefusal::NeedsPackage, MCLoadRefusal::NeedsPackage,
+                                   std::format("its package {} isn't installed", *launch->Package))
+                                .error();
         refused.Says =
             std::format(NeedsPackageFormat, header->PackageTitle.empty() ? *launch->Package : header->PackageTitle);
         return std::unexpected(std::move(refused));
@@ -534,7 +534,9 @@ auto MCMissionSave::Refusal(const MCChecked& save) -> std::optional<MCRefused>
 
     if (save.Header.Format > FormatVersion)
     {
-        return Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleLater, std::format("a later build's layout ({})", save.Header.Format)).error();
+        return Refuse(MCRefusal::BattleGone, MCLoadRefusal::BattleLater,
+                      std::format("a later build's layout ({})", save.Header.Format))
+            .error();
     }
 
     if (!save.Battle.has_value())
