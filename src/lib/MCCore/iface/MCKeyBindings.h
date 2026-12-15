@@ -3,6 +3,8 @@
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCOptionalRef.h"
 
+#include <SDL3/SDL_events.h>
+
 class MCFitIniFile;
 class MCGuiFont;
 

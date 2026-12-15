@@ -1,5 +1,7 @@
 #pragma once
 
+#include <SDL3/SDL_events.h>
+
 // Port-only (Redux HD; the workspace's SPEC-mission-save.md, "Quick save and quick load"): QUICK SAVE and QUICK LOAD, the
 // campaign's one quick slot (a single mission has its own): the mission saved in it without a stop, its disk's work off
 // the game's thread, and loaded from it at once, asking nothing. From the battle or its pause menu; never in co-op or a
