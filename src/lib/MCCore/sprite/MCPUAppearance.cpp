@@ -89,7 +89,6 @@ auto MCPUAppearance::Init(std::shared_ptr<MCAppearanceType> tree, std::weak_ptr<
     CurrentFrame = -1;
     ShapeMaxY = 50.0f;
     ShapeMaxX = 50.0f;
-    FrameRate = 15.0f;
     return 0;
 }
 
@@ -224,7 +223,8 @@ auto MCPUAppearance::Render(int32_t depthFixup) -> int32_t
 
     Rotation = DrawnRotation(*obj, CurrentState);
     const MCPUActorState state = CurrentState;
-    const std::shared_ptr<MCShape> shape = AppearType->GetShape(state, static_cast<int32_t>(Rotation), 0, FrameRate);
+    float frameRate = 0.0f;
+    const std::shared_ptr<MCShape> shape = AppearType->GetShape(state, static_cast<int32_t>(Rotation), 0, frameRate);
     CurrentShape = shape;
 
     const auto depth = static_cast<int32_t>(static_cast<float>(depthFixup) - ScreenPos.Y);
@@ -380,7 +380,9 @@ auto MCPUAppearance::Update() -> int32_t
     }
 
     CurrentTime = FrameLength + CurrentTime;
-    const auto wholeFrames = static_cast<int32_t>(std::floor(static_cast<double>(CurrentTime * FrameRate)));
+    // At its state's rate. (The original took the rate its last draw read, the same in every type: 15 a second.)
+    const MCPUActorData& data = AppearType->StateData(CurrentState);
+    const auto wholeFrames = static_cast<int32_t>(std::floor(static_cast<double>(CurrentTime * data.FrameRate)));
 
     if (LastFrame < wholeFrames)
     {
@@ -392,7 +394,7 @@ auto MCPUAppearance::Update() -> int32_t
         {
             const auto frame = static_cast<uint32_t>(CurrentFrame + advanced);
             CurrentFrame = static_cast<int32_t>(frame);
-            const uint32_t numFrames = AppearType->StateData(CurrentState).NumFrames;
+            const uint32_t numFrames = data.NumFrames;
 
             if (numFrames <= frame)
             {

@@ -369,6 +369,7 @@ namespace
     };
 
     // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
+    // From the salvage on again on 15 Dec, the knocked-out Uller's smoke rolling dice of its own (MCShowDice).
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
         {"the objectives revealed", 0xc8fb61e1},
         {"pages by key", 0xa22ff477},
@@ -384,10 +385,10 @@ namespace
         {"refit hover", 0x3c746a1b},
         {"support by key", 0xddf9013f},
         {"support by click", 0x40fdb3fa},
-        {"salvage", 0xc40754c8},
-        {"map zoom and click", 0x80a612c6},
+        {"salvage", 0x1ca53c66},
+        {"map zoom and click", 0xf0307e88},
     });
-    constexpr uint32_t RecordedTour = 0x3cc777f0;
+    constexpr uint32_t RecordedTour = 0x486727e4;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;

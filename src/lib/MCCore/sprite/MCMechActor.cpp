@@ -196,7 +196,9 @@ namespace
     /// <summary>
     /// The stride rule, for part <paramref name="part"/> of <paramref name="frames"/> in stride gesture
     /// <paramref name="gesture"/> (played <paramref name="backwards"/>): a mirrored part runs half a cycle off the part it
-    /// follows, so the stride alternates; an unmirrored one keeps in step with it.
+    /// follows, so the stride alternates; an unmirrored one keeps in step with it. The part followed is one whose art
+    /// has every facing of its own, so it's never mirrored and never moved by this: the rule gives the same in whatever
+    /// order the parts are stepped, and again on frames it has stepped.
     /// </summary>
     auto FollowStride(const MCSpriteTree& tree, MCMechParts<int32_t>& frames, MCMechPart part, int32_t gesture,
                       bool mirrored, bool backwards) -> void

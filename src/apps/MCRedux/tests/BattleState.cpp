@@ -563,6 +563,8 @@ namespace
                         state.Field("IsClosed", gate.IsClosed);
                         state.Field("IsClosing", gate.IsClosing);
                         state.Field("Destroying", gate.Destroying);
+                        state.Field("Looks", gate.Appearance->CurrentState);
+                        state.Field("OpeningFrame", gate.Appearance->CurrentFrame);
                         break;
                     }
                     case MCObjectClass::Turret:
@@ -575,6 +577,13 @@ namespace
                         state.Field("WeaponDeployed", turret.WeaponDeployed);
                         state.Field("ReadyTime", turret.ReadyTime);
                         state.Link("Target", turret.Target);
+
+                        if (turret.FixedTurret == 0)
+                        {
+                            const auto& popUp = static_cast<MCPUAppearance&>(*turret.Appearance);
+                            state.Field("Looks", popUp.CurrentState);
+                            state.Field("RisingFrame", popUp.CurrentFrame);
+                        }
                         break;
                     }
                     case MCObjectClass::TrainCar:

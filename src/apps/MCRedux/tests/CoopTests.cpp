@@ -757,12 +757,12 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits, whatever
-/// any player's view shows): a co-op host's withdrawing unit leaves at its way out, where its route from the enemy ends,
-/// on its screen or off; 1998's leaves once off this game's screen, wherever it is. Mission 1-1's first Clan unit stands
-/// in, the players' units put beside it and then far off.
+/// A withdrawal counts by the mission's exits, whatever any player's view shows (OB-294; co-op's: the workspace's
+/// SPEC-coop.md, "The script"): single player's and a co-op host's withdrawing unit leaves at its way out, where its
+/// route from the enemy ends, on the screen or off; a match's, as 1998's, once off this game's screen, wherever it is.
+/// Mission 1-1's first Clan unit stands in, the players' units put beside it and then far off.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out, whatever its screen shows")
+TEST_CASE_ISOLATED("game: a withdrawing unit leaves at its way out, whatever the screen shows, but in a match")
 {
     /// <summary>How much farther than the route's range the players' units are put off.</summary>
     constexpr float PastRange = 1.2f;
@@ -799,14 +799,19 @@ TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out,
 
     REQUIRE(!cornered);
 
-    // 1998's: this game's screen alone decides.
+    // A match's: this game's screen alone decides.
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
     CHECK(unit->WithdrawalEnds(0));
     CHECK(!unit->WithdrawalEnds(1));
+    MCGameContext::Current().SetMultiPlayer(nullptr);
 
-    // A co-op host's: not off its screen while the enemy is beside it.
-    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
-    CHECK(!unit->WithdrawalEnds(0));
-    CHECK(!unit->WithdrawalEnds(1));
+    // Single player's and a co-op host's: not off the screen while the enemy is beside it.
+    for (const uint32_t rules : {uint32_t{0}, MCMatchFeature::Coop})
+    {
+        MCSetMatchFeaturesInForce(rules);
+        CHECK(!unit->WithdrawalEnds(0));
+        CHECK(!unit->WithdrawalEnds(1));
+    }
 
     // Far off, past the route's range: at its way out, on the screen too.
     const float halfSide = WorldUnitsMapSide * 0.5f;
@@ -814,10 +819,13 @@ TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out,
     putPlayers(start + MCVector3D(start.X + farOff <= halfSide ? farOff : -farOff, 0.0f, 0.0f));
     MCVector3D farPlace = players.front()->GetPosition();
     REQUIRE(unit->DistanceFrom(farPlace) > MCMechWarrior::WithdrawRange);
-    CHECK(unit->WithdrawalEnds(0));
-    CHECK(unit->WithdrawalEnds(1));
-    MCSetMatchFeaturesInForce(0);
-    CHECK(!unit->WithdrawalEnds(1));
+
+    for (const uint32_t rules : {MCMatchFeature::Coop, uint32_t{0}})
+    {
+        MCSetMatchFeaturesInForce(rules);
+        CHECK(unit->WithdrawalEnds(0));
+        CHECK(unit->WithdrawalEnds(1));
+    }
 }
 
 /// <summary>

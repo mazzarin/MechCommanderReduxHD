@@ -57,8 +57,6 @@ public:
     float TurretOffset = 0.0f;
     /// <summary>Seconds into the animation.</summary>
     float CurrentTime = 0.0f;
-    /// <summary>The frame rate (15 after init).</summary>
-    float FrameRate = 15.0f;
     /// <summary>Frames played so far.</summary>
     int32_t LastFrame = 0;
     /// <summary>The current state.</summary>

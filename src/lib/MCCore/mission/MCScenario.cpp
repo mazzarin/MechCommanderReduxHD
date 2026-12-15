@@ -309,8 +309,9 @@ auto MCScenario::Run() -> int32_t
         }
     }
 
-    // OB-294 (fixed): what the original did as it drew, from the turn it first drew (Render).
-    if (1 < Turn)
+    // OB-294 (fixed): what the original did as it drew, from the turn it first drew (Render). Not once a lost session
+    // has ended the mission in this turn (TakeHeldSessionLoss, ProcessReceiveList): the battle is unloaded by then.
+    if (1 < Turn && _Loaded)
     {
         MCFrameLog::Scope part("logic.turnend");
         ObjectList()->EndTurn();

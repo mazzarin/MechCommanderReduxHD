@@ -14,6 +14,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
+#include "object/MCGate.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
@@ -25,6 +26,7 @@
 #include "object/MCTree.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTreeBuildingType.h"
+#include "object/MCTurret.h"
 #include "object/MCWeaponShotInfo.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
@@ -70,6 +72,9 @@ namespace
     constexpr int32_t LanceUnits = 4;
     constexpr int32_t EnemyPart = 944;
     constexpr int32_t FarEnemyPart = 983;
+    /// <summary>An enemy gate and a pop-up turret, both away from where the camera looks.</summary>
+    constexpr int32_t GatePart = 49808;
+    constexpr int32_t TurretPart = 50112;
     /// <summary>A script's first timer (settimer).</summary>
     constexpr int16_t ScriptTimer = 7;
 
@@ -257,9 +262,22 @@ namespace
                     ->OrderWithdraw(0, MCOrderOrigin::Commander, MCVector3D(0.0f, 0.0f, 0.0f));
                 break;
             }
+            case 200:
+            {
+                // The gate is blown open, and a mech comes up to the turret, which rises to fire at it.
+                ObjectOf<MCGate>(GatePart)->BlownOpen = true;
+                const MCVector3D turret = ObjectOf<MCTurret>(TurretPart)->GetPosition();
+                MCVector3D beside = OnTheGround(turret.X - 250.0f, turret.Y - 250.0f);
+                GetMoverFromPartId(SecondLancePart + 1)->SetPosition(beside);
+                break;
+            }
             case 300:
+            {
+                CHECK(ObjectOf<MCGate>(GatePart)->IsOpen);
+                CHECK(ObjectOf<MCTurret>(TurretPart)->WeaponDeployed != 0);
                 JumpAhead(SecondLancePart + 3, -250.0f, 250.0f);
                 break;
+            }
             case 400:
                 GetMoverFromPartId(PlayerPart)
                     ->GetPilot()
@@ -442,8 +460,8 @@ namespace
     }
 
     /// <summary>The battle's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedBattle{0x984aa7f6, 0xd74c07e9, 0x91fa6144, 0x6a472788, 0xaa5f5a06,
-                                                      0x76f994bf, 0x214ff110, 0x4de6c165, 0xc5ca58f8, 0xd2be7ebd};
+    constexpr MCTestGame::MCPartHashes RecordedBattle{0x18e5519e, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xa2683975,
+                                                      0x6d5ec138, 0x214ff110, 0x7dea731f, 0xc6c4fc52, 0x13e8cfcf};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)

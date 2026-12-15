@@ -508,7 +508,12 @@ auto MCFireLink::BurnTurn(MCGameObject& object, bool& burning, float& burnTime, 
     if (seconds < burnSum)
     {
         burnTime = 0.0f;
-        object.HitByFire(damage);
+
+        // Nothing is left to hurt of a destroyed one, and in a match each hit is sent to every player.
+        if (object.IsDestroyed() == 0)
+        {
+            object.HitByFire(damage);
+        }
     }
 
     return true;
