@@ -48,16 +48,12 @@ namespace
     }
 
     /// <summary>
-    /// Whether an effect's frames played are no more than its time played has: the game stops at one that has more
-    /// (MCVfxAppearance::Update). One of a single frame counts neither, whatever its file's rate.
+    /// Whether an appearance has states of its own to be in. A building's hasn't, and its AppearType is no
+    /// MCVfxAppearanceType though it says so (MCVfxAppearance::Init, the original's): nothing may be read of it there.
     /// </summary>
-    bool FitsTimePlayed(const MCVfxAppearance& effect)
+    bool HasStates(const MCVfxAppearance& appearance)
     {
-        const MCActorData& state = effect.AppearType->StateData(effect.CurrentState);
-        const uint32_t frames = effect.CurrentSubState != NoSubState
-                                    ? effect.AppearType->SubStates[effect.CurrentSubState].NumFrames
-                                    : state.NumFrames;
-        return frames <= 1 || static_cast<float>(effect.LastFrame) <= effect.CurrentTime * state.FrameRate;
+        return dynamic_cast<const MCVfxBuildingAppearance*>(&appearance) == nullptr;
     }
 
     /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>
@@ -275,12 +271,16 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_SAVED(LoopStart);
     MC_SAVED(LoopEnd);
     MC_SAVED(CurrentState);
-    MC_EXPECT("CurrentState", o.CurrentState >= MCActorState::Normal && o.AppearType != nullptr &&
-                                  std::cmp_less(std::to_underlying(o.CurrentState), o.AppearType->States.size()));
+    MC_EXPECT("CurrentState",
+              !HasStates(o) || (o.CurrentState >= MCActorState::Normal && o.AppearType != nullptr &&
+                                std::cmp_less(std::to_underlying(o.CurrentState), o.AppearType->States.size())));
+    // (The frames played are counted from the time played, and never past it.)
+    MC_EXPECT("LastFrame",
+              a.Error() || !HasStates(o) ||
+                  static_cast<float>(o.LastFrame) <= o.CurrentTime * o.AppearType->StateData(o.CurrentState).FrameRate);
     MC_SAVED(CurrentSubState);
-    MC_EXPECT("CurrentSubState", o.CurrentSubState == NoSubState ||
+    MC_EXPECT("CurrentSubState", !HasStates(o) || o.CurrentSubState == NoSubState ||
                                      (o.AppearType != nullptr && o.CurrentSubState < o.AppearType->SubStates.size()));
-    MC_EXPECT("LastFrame", a.Error() || FitsTimePlayed(o));
     MC_SAVED(HazeLevel);
     MC_SAVED(DamageSet);
     MC_SAVED(TypeChanged);
@@ -291,7 +291,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_NOT_NEEDED(ShapeMaxY, "measured each time it is drawn");
 
     // (A building's is found by its damage, below. With the fields only noted there is no appearance to ask.)
-    if (!a.Noting() && !a.Error() && dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
+    if (!a.Noting() && !a.Error() && HasStates(o))
     {
         Drawn(a, o.CurrentShape,
               [&o]
