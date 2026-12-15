@@ -28,6 +28,7 @@
 #include "platform/MCFrameLog.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 
 float ActualTime = 0.0f;
@@ -334,6 +335,9 @@ auto MCScenario::Run() -> int32_t
 
 auto MCScenario::Unload() -> void
 {
+    // Port-only (Redux HD): its 'Mechs and MechWarriors held for a co-op win's results go with it, however it's left.
+    MCCoopSession::MissionGone();
+
     // Faithful: the id wraps to a short when the timer is removed (0x249f1 -> 0x49f1).
     for (uint32_t id = 0x249f1; id < static_cast<uint32_t>(Objectives.Count()) + 0x249f1u; id++)
     {

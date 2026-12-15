@@ -2377,7 +2377,6 @@ auto MCMission::UnloadMission() -> void
     MCTelemetry::PlayEnded();
     MCFirstUses::PlayEnded();
     MCMissionEnd::End();
-    MCCoopSession::MissionGone();
     EndScenarioRequested = 0;
     _Launch.reset();
     MCPlayedSettings::Clear();
