@@ -470,7 +470,8 @@ template <typename T> void MCSaveArchive::Value(std::string_view name, T& value)
         {
             std::string_view text = *line;
 
-            if (!Take(text, value))
+            // Read to its end, or it isn't what this build takes it for.
+            if (!Take(text, value) || text.find_first_not_of(' ') != std::string_view::npos)
             {
                 Fail(name, *line);
             }

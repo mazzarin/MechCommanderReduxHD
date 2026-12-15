@@ -40,6 +40,7 @@
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
 #include "save/MCQuickSave.h"
+#include "terrain/MCMinimap.h"
 
 #include <filesystem>
 #include <fstream>
@@ -311,6 +312,41 @@ namespace
         CHECK(GamePaused);
     }
 
+    /// <summary>The battlefield as shown now against <paramref name="then"/>: how many pixels differ, and where.</summary>
+    std::string ScreenDifference(const std::vector<uint8_t>& then)
+    {
+        const std::vector<uint8_t> now = MCScreenInput::ShownScreen();
+
+        if (now.size() != then.size())
+        {
+            return std::format("{} pixels, not {}", now.size(), then.size());
+        }
+
+        const auto across = static_cast<size_t>(ScreenWindow()->Width());
+        size_t differ = 0;
+        size_t left = across;
+        size_t right = 0;
+        size_t top = 0;
+        size_t bottom = 0;
+
+        for (size_t at = 0; at < now.size(); at++)
+        {
+            if (now[at] == then[at])
+            {
+                continue;
+            }
+
+            top = differ == 0 ? at / across : top;
+            bottom = at / across;
+            left = std::min(left, at % across);
+            right = std::max(right, at % across);
+            differ++;
+        }
+
+        return differ == 0 ? std::string()
+                           : std::format("{} pixels differ, in {},{} to {},{}", differ, left, top, right, bottom);
+    }
+
     /// <summary>The original campaign's quick slot, in the saves' folder the game uses now.</summary>
     std::filesystem::path QuickSaveFile()
     {
@@ -343,6 +379,8 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
 
     // The battlefield as the player sees it, the ground explored and the minimap included.
     const std::vector<uint8_t> shown = MCScreenInput::ShownScreen();
+    MCScreenInput::SaveWindowShot("quick_save");
+    const bool lit = MCMinimap::MarkersLit;
     const float savedAt = ScenarioTime;
     const uint32_t savedTurn = Turn;
     Press(SDL_SCANCODE_F6);
@@ -364,7 +402,9 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
         ComesInPaused();
         CHECK_EQ(Turn, savedTurn);
         CHECK_EQ(ScenarioTime, savedAt);
-        CHECK(MCScreenInput::ShownScreen() == shown);
+        // (The objectives' marks blink on in a pause.)
+        REQUIRE(WaitFor([lit] { return MCMinimap::MarkersLit == lit; }));
+        CHECK_EQ(ScreenDifference(shown), "");
         MCScreenInput::SaveWindowShot(std::format("quick_load_{}", fromPause ? "from_pause" : "from_battle"));
         Resume();
         const std::string again = Play(SavedAfter, PlayedOn);

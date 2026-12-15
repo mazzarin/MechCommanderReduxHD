@@ -134,6 +134,13 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMinimap& o) -> void
     MC_REBUILT(MapPort, MadeByLoad);
     MC_REBUILT(MapPane, MadeByLoad);
 
+    // The objectives' blink, the same for every map.
+    if (!a.Noting())
+    {
+        a.Value("MarkersLit", MCMinimap::MarkersLit);
+        a.Value("MarkerBlinkTime", MCMinimap::MarkerBlinkTime);
+    }
+
     if (a.Reading())
     {
         o.SetMetersPerPixel();

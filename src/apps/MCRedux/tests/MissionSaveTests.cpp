@@ -6,6 +6,7 @@
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "gui/MCGuiSystem.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -98,12 +99,22 @@ namespace
     }
 
     /// <summary>
+    /// The battle put back over the one up, its picture dark first: a load's fade on the tests' clock is 256 frames on
+    /// the screen, most of its three seconds.
+    /// </summary>
+    std::expected<void, std::string> RestoreInTheDark(const std::string& mission, std::string_view battle)
+    {
+        std::ranges::fill(GuiSystem().CurrentPalette, MCVfxRgb{});
+        return Mission()->RestoreBattle(mission, battle);
+    }
+
+    /// <summary>
     /// The save loaded over the mission loaded afresh: the battle it holds is the one that was saved, both as the save
     /// writes it and as the live game holds it. Whether it is.
     /// </summary>
     bool LoadsAsSaved(const std::string& mission, const MCSavedAt& save)
     {
-        const std::expected<void, std::string> restored = Mission()->RestoreBattle(mission, save.Saved);
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, save.Saved);
         // A load waits here and there, which moves the clock.
         MoveClockTo(save.ClockPhase);
 
@@ -454,4 +465,307 @@ TEST_CASE_ISOLATED("tool: --mission-save-check saves a mission at random turns a
 
     GoesOnTheSameAt(rate == 0 ? std::function<double(int32_t)>(Uneven) : Steady(rate), AnyMission(segment), savesAt,
                     after);
+}
+
+/// <summary>
+/// A save of another release (SPEC-mission-save.md, "After a new release"): what this one doesn't know is skipped, what
+/// the save lacks stays as the mission starts it, and the battle plays on; a script's variable of another size, or a
+/// mission with other units, isn't restored.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and is refused where the mission changed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedTurn = 120;
+    constexpr int32_t After = 60;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= SavedTurn; turn++)
+    {
+        BusyPlay.Turn(turn);
+    }
+
+    const MCSavedAt save = SaveNow(SavedTurn);
+    // The save with the first line that begins so and all after it in its section changed by <c>change</c>.
+    const auto changed = [&save](std::string_view section, std::string_view name,
+                                 const std::function<std::string(std::string_view)>& change)
+    {
+        std::string text = save.Saved;
+        const size_t head = text.find(std::format("[{}", section));
+        REQUIRE(head != std::string::npos);
+        const size_t from = text.find(std::format("\n{}", name), head) + 1;
+        REQUIRE(from != std::string::npos + 1);
+        const size_t end = text.find('\n', from);
+        text.replace(from, end - from, change(std::string_view(text).substr(from, end - from)));
+        return text;
+    };
+
+    const auto refused = [&mission](const std::string& text, std::string_view why)
+    {
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, text);
+        REQUIRE(!restored.has_value());
+        std::cout << std::format("  refused: {}\n", restored.error());
+        CHECK(restored.error().contains(why));
+    };
+
+    // Values and whole sections this release has never heard of: the battle goes on as saved.
+    const std::string later = changed("battle]", "Turn=", [](std::string_view line)
+                                      { return std::format("{}\nMorale=12 high\nWeather.Wind=0x3f800000", line); }) +
+                              "[weather fronts]\nFront.0=rain 4\n";
+    REQUIRE(RestoreInTheDark(mission, later).has_value());
+    MoveClockTo(save.ClockPhase);
+    CHECK(MCTestGame::PartHashes() == save.Then);
+
+    // Without a section it would have had: as the mission starts it, and it plays on.
+    const std::string older = [&save]
+    {
+        std::string text = save.Saved;
+        const size_t from = text.find("[craters]");
+        REQUIRE(from != std::string::npos);
+        text.erase(from, text.find("\n[", from) + 1 - from);
+        return text;
+    }();
+    REQUIRE(RestoreInTheDark(mission, older).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        BusyPlay.Turn(turn);
+        REQUIRE(InBattle());
+    }
+
+    refused(
+        changed("mission's own]", "Units=", [](std::string_view line) { return std::format("{} 9/extra/9", line); }),
+        "other units");
+    // A script's variable that is a list of two now, and a line with more on it than its value.
+    refused(changed("script mission]", "Static.",
+                    [](std::string_view line) { return std::format("{}=2 0 0", line.substr(0, line.find('='))); }),
+            "another size");
+    refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
+}
+
+namespace
+{
+    /// <summary>The tools' battle: the mission <c>--mission-save-check</c> names, or the busy battle.</summary>
+    MCPlay PlayAsked()
+    {
+        const int32_t segment = Number("mission-save-check", 0);
+        return segment == 0 ? BusyPlay : AnyMission(segment);
+    }
+
+    /// <summary>A line of a save's text with its numbers left out: the same value of every unit, shot or group.</summary>
+    std::string KindOf(std::string_view text)
+    {
+        std::string kind;
+
+        for (const char c : text)
+        {
+            if (std::isdigit(static_cast<unsigned char>(c)) == 0)
+            {
+                kind += c;
+            }
+            else if (kind.empty() || kind.back() != '#')
+            {
+                kind += '#';
+            }
+        }
+
+        // (An object's part is in hex: letters too.)
+        for (const std::string_view object : {"part:", "[part:"})
+        {
+            if (kind.starts_with(object))
+            {
+                return std::string(object);
+            }
+        }
+
+        return kind;
+    }
+
+    /// <summary>A save's text a line at a time, each with the kind of value it holds (none for a section's head).</summary>
+    struct MCSavedLine
+    {
+        std::string Text;
+        std::string Kind;
+    };
+
+    std::vector<MCSavedLine> LinesOf(const std::string& saved)
+    {
+        std::vector<MCSavedLine> lines;
+        std::istringstream text(saved);
+        std::string section;
+
+        for (std::string line; std::getline(text, line);)
+        {
+            const size_t equals = line.find('=');
+
+            if (line.starts_with('['))
+            {
+                section = KindOf(line);
+                lines.push_back({.Text = std::move(line), .Kind = {}});
+                continue;
+            }
+
+            lines.push_back({.Text = line, .Kind = std::format("{} {}", section, KindOf(line.substr(0, equals)))});
+        }
+
+        return lines;
+    }
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md; Factorio's heavy mode): <c>--mission-save-heavy &lt;turns&gt;</c> plays the busy
+/// battle (or <c>--mission-save-check &lt;segment&gt;</c>'s mission) for that many turns, then again from its start, saved
+/// and loaded after every turn of it: each time the save written again the same, and the battle the unbroken one's.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-save-heavy saves and loads a battle after every turn, and it plays the same")
+{
+    const int32_t turns = Number("mission-save-heavy", 0);
+
+    if (turns == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCPlay play = PlayAsked();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+    play.Turn(0);
+    const MCSavedAt start = SaveNow(0);
+    MCPlayed unbroken{MCTestGame::PartHashes()};
+
+    for (int32_t turn = 1; turn <= turns && InBattle(); turn++)
+    {
+        play.Turn(turn);
+
+        if (InBattle())
+        {
+            unbroken.push_back(MCTestGame::PartHashes());
+        }
+    }
+
+    REQUIRE(LoadsAsSaved(mission, start));
+    int32_t loads = 1;
+
+    for (int32_t turn = 1; turn < static_cast<int32_t>(unbroken.size()); turn++, loads++)
+    {
+        play.Turn(turn);
+        const MCTestGame::MCPartHashes& wanted = unbroken[static_cast<size_t>(turn)];
+        const MCTestGame::MCPartHashes now = MCTestGame::PartHashes();
+        ShowParts(std::format("turn {}, the {}th since a load each", turn, loads), wanted, now);
+        REQUIRE(now == wanted);
+        REQUIRE(LoadsAsSaved(mission, SaveNow(turn)));
+    }
+
+    std::cout << std::format("  {}: {} turns, saved and loaded after every one\n", mission, loads);
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md, "The tests can fail"): <c>--mission-save-drops &lt;part&gt;</c> of
+/// <c>--mission-save-parts &lt;n&gt;</c> saves the busy battle at turn <c>--mission-save-turn</c> (305), and loads it once
+/// for each kind of value the save holds, with that kind left out, as if its routine had forgotten it. A line a kind:
+/// <c>seen</c>, the live game's state parted at the load or in the turns after (<c>--mission-save-after</c>, 60);
+/// <c>same</c>, the load gives that value itself in this battle; <c>UNSEEN</c>, the battle holds another value and no
+/// comparison parted. <c>--mission-save-first &lt;k&gt;</c> starts at the k-th kind, after one that ended the run.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "tool: --mission-save-drops loads a save with each of its values left out, and says which are missed")
+{
+    const int32_t part = Number("mission-save-drops", 0);
+
+    if (part == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const int32_t parts = Number("mission-save-parts", 1);
+    const int32_t savedTurn = Number("mission-save-turn", 305);
+    const int32_t after = Number("mission-save-after", 60);
+    const MCPlay play = PlayAsked();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= savedTurn; turn++)
+    {
+        play.Turn(turn);
+    }
+
+    const MCSavedAt save = SaveNow(savedTurn);
+    MCPlayed unbroken;
+
+    for (int32_t turn = savedTurn + 1; turn <= savedTurn + after; turn++)
+    {
+        play.Turn(turn);
+        REQUIRE(InBattle());
+        unbroken.push_back(MCTestGame::PartHashes());
+    }
+
+    const std::vector<MCSavedLine> lines = LinesOf(save.Saved);
+    std::set<std::string> kinds;
+
+    for (const MCSavedLine& line : lines)
+    {
+        if (!line.Kind.empty())
+        {
+            kinds.insert(line.Kind);
+        }
+    }
+
+    const std::vector<std::string> all(kinds.begin(), kinds.end());
+    std::cout << std::format("  {}: {} kinds of value in the save\n", mission, all.size());
+
+    for (size_t at = static_cast<size_t>(Number("mission-save-first", part - 1)); at < all.size();
+         at += static_cast<size_t>(parts))
+    {
+        std::string without;
+
+        for (const MCSavedLine& line : lines)
+        {
+            if (line.Kind != all[at])
+            {
+                without += line.Text;
+                without += '\n';
+            }
+        }
+
+        // (Flushed: a value whose lack ends the run is the last named.)
+        std::cout << std::format("  {} {}: ", at, all[at]) << std::flush;
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, without);
+        MoveClockTo(save.ClockPhase);
+
+        if (!restored.has_value())
+        {
+            std::cout << std::format("seen, refused ({})\n", restored.error());
+            continue;
+        }
+
+        if (MCTestGame::PartHashes() != save.Then)
+        {
+            std::cout << "seen, at the load\n";
+            continue;
+        }
+
+        if (MCBattleSave::Write() == save.Saved)
+        {
+            std::cout << "same\n";
+            continue;
+        }
+
+        std::optional<size_t> parted;
+
+        for (size_t turn = 0; turn < unbroken.size() && !parted.has_value(); turn++)
+        {
+            play.Turn(savedTurn + 1 + static_cast<int32_t>(turn));
+
+            if (!InBattle() || MCTestGame::PartHashes() != unbroken[turn])
+            {
+                parted = turn + 1;
+            }
+        }
+
+        std::cout << (parted.has_value() ? std::format("seen, {} turns on\n", *parted) : std::string("UNSEEN\n"));
+    }
 }

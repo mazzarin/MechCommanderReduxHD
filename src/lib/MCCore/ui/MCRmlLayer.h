@@ -88,7 +88,10 @@ public:
     /// <summary>The window is <paramref name="width"/> x <paramref name="height"/> pixels: the layer laid out for it.</summary>
     void SetWindow(int32_t width, int32_t height);
 
-    /// <summary>The screen shown on top (the last one shown); none when none shows.</summary>
+    /// <summary>
+    /// The screen shown on top (the last one shown, one of only words after the rest: MCRmlScreen::OnlyWords); none when
+    /// none shows.
+    /// </summary>
     MCOptionalRef<MCRmlScreen> Top() const;
     /// <summary>Whether any screen of the layer shows.</summary>
     bool Showing() const { return Top().has_value(); }

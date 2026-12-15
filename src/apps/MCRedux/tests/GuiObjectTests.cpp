@@ -457,7 +457,7 @@ TEST_CASE("gui: a timer on scenario time waits for the scenario's clock, not the
     ScenarioTime = savedTime;
 }
 
-TEST_CASE("gui: a timer's handler removes its own timer at once, the next timer waiting a frame")
+TEST_CASE("gui: a timer's handler removes its own timer at once, and the next timer runs in the same frame (OB-296)")
 {
     GuiScreen screen;
     auto target = Make<MCEventRecorder>(0, 0, 10, 10, *ScreenWindow());
@@ -480,7 +480,7 @@ TEST_CASE("gui: a timer's handler removes its own timer at once, the next timer 
     CHECK_EQ(timersInHandler, 1);
     REQUIRE_EQ(screen.Gui->TimerManager->NumTimers(), 1);
     CHECK(screen.Gui->TimerManager->GetTimer(0)->Target.lock() == other);
-    CHECK_EQ(other->Count(MCGuiEventType::Timer), 0);
+    CHECK_EQ(other->Count(MCGuiEventType::Timer), 1);
 
     screen.Frame(0);
     CHECK_EQ(target->Count(MCGuiEventType::Timer), 1);

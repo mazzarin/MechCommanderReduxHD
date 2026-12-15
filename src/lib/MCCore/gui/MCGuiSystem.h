@@ -341,6 +341,8 @@ private:
     std::array<uint8_t, 256> _Brightened = {};
     /// <summary>The frame callbacks (their holders keep them).</summary>
     std::vector<std::weak_ptr<MCGuiCallback>> _Callbacks;
+    /// <summary>Port-only: the <see cref="RunFrameCallbacks"/> under way; a callback removed meanwhile leaves its place.</summary>
+    int32_t _CallbacksRunning = 0;
     /// <summary>
     /// The cursor shapes by id. 128 are kept, though <c>cursors.pak</c> has fewer: the ids the game sets index the
     /// table, and an id past the file's shapes finds an empty slot.

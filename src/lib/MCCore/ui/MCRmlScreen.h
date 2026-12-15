@@ -213,6 +213,8 @@ public:
     /// CONTROLS waiting for a key, where every key is the binding, Escape and the arrows too.
     /// </summary>
     virtual bool TakesKeys() const { return false; }
+    /// <summary>Whether it only says something (MCBattlePlate): it takes no events, so it is never on top of one that does.</summary>
+    virtual bool OnlyWords() const { return false; }
     /// <summary>A key pressed or let go while the screen <see cref="TakesKeys"/>; whether it used it (else RmlUi has it).</summary>
     virtual bool OnRawKey(const SDL_KeyboardEvent& /*key*/) { return false; }
     /// <summary>

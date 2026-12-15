@@ -686,6 +686,8 @@ namespace
         for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
         {
             state.Field("Objective.Status", Scenario()->Objectives[i].Status);
+            state.Field("Objective.Type", Scenario()->Objectives[i].Type);
+            state.Fields("Objective.Position", Scenario()->Objectives[i].Position);
             state.Field("Objective.TimeLeft", Scenario()->CheckObjectiveTimer(i));
         }
 

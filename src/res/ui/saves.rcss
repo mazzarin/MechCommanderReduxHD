@@ -59,7 +59,7 @@ body.over-battle #frame { padding-top: var(--s-16); padding-bottom: 34dp /* plac
 #pick .savemap { flex: 1 1 0; margin-top: var(--s-8); position: relative; }
 /* Where a battle's force stood (MCSavesScreen::PlaceForce puts it): a ring round the spot, its word on the map's middle's side. */
 #force { position: absolute; width: 0dp; height: 0dp; }
-#force .ring { position: absolute; left: -5dp /* place */; top: -5dp /* place */; box-sizing: border-box; width: 10dp; height: 10dp; border-radius: 5dp /* place */; border: 2dp var(--c-cream); }
+#force .ring { position: absolute; left: -5dp /* place */; top: -5dp /* place */; box-sizing: border-box; width: 10dp; height: 10dp; border-radius: 5dp /* place */; border: var(--line-2) var(--c-cream); }
 #force .word { position: absolute; left: 7dp /* place */; top: -5dp /* place */; box-sizing: border-box; width: 30dp /* place */; text-align: center; background-color: var(--c-well-glass); color: var(--c-cream); white-space: nowrap; }
 #force.word-left .word { left: -37dp /* place */; }
 

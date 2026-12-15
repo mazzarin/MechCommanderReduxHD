@@ -3069,6 +3069,14 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         REQUIRE(WinToResults());
         std::cout << std::format("  {}: {}, won\n", label,
                                  played ? std::format("played {} s", seconds) : std::string("ended by its script"));
+
+        for (int32_t number = 0; Scenario()->Objectives.IsValid(number); number++)
+        {
+            const MCScenarioObjective& objective = Scenario()->Objectives[number];
+            std::cout << std::format("    objective {} \"{}\": status {}, type {}, {} RP\n", number, objective.Name,
+                                     objective.Status, objective.Type, objective.Points);
+        }
+
         // Won, whatever its script said, so the campaign moves on to the next mission.
         ScenarioResult = WonResult;
         Mission()->CloseResultsScreen();

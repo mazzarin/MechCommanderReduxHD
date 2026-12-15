@@ -554,9 +554,11 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
 {
     CloseRetired();
 
-    // The original's array: a callback removed while they run shifts the later ones down (the next one waits a frame),
-    // and the slots past the end read null.
+    // OB-296 (fixed): in the original's array, a callback removed while they ran moved the later ones down, and the next
+    // one waited a frame: a frame whose last timer went off played no turn of the battle, if no timer of the interface's
+    // was there. One removed leaves its place empty until they have all run.
     const size_t count = _Callbacks.size();
+    _CallbacksRunning++;
     // Port-only (SPEC-menus.md's stages 1 and 2): a change of screen's work for the frame, before its logic; a callback
     // it adds runs from the next frame, as one added by a callback.
     MCScreenChange::Tend();
@@ -578,6 +580,11 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
         {
             MCGuiCallback::Run(_Callbacks[i]);
         }
+    }
+
+    if (--_CallbacksRunning == 0)
+    {
+        std::erase_if(_Callbacks, [](const std::weak_ptr<MCGuiCallback>& callback) { return callback.expired(); });
     }
 }
 
@@ -758,6 +765,12 @@ auto MCGuiSystem::RemoveCallback(const MCGuiCallback& callback) -> int32_t
     if (found == _Callbacks.end())
     {
         return 1;
+    }
+
+    if (_CallbacksRunning > 0)
+    {
+        found->reset();
+        return 0;
     }
 
     _Callbacks.erase(found);

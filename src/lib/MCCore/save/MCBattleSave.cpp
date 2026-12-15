@@ -6,6 +6,7 @@
 #include "engine/MCCraterManager.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
+#include "logistics/MCDeploy.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
@@ -200,6 +201,8 @@ namespace
         a.Value("NumCameraDrones", NumCameraDrones);
         a.Value("LastMoveCalcErr", LastMoveCalcErr);
         a.Value("InCombat", InCombat);
+        // The limit it was dropped under: the tons left of it are paid at the end.
+        a.Value("MaxDeployTonnage", MaxDeployTonnage);
     }
 
     /// <summary>Everything but which objects there are, through either way: the same order for both.</summary>
@@ -443,6 +446,23 @@ namespace
         return object;
     }
 
+    /// <summary>The save's section of the mission as its file has it, which a later release may have changed.</summary>
+    constexpr std::string_view MissionSection = "mission's own";
+    constexpr std::string_view UnitsLine = "Units";
+
+    /// <summary>The units the mission's file lists: each one's type, profile and pilot.</summary>
+    std::string MissionsUnits()
+    {
+        std::string units;
+
+        for (const MCPart& part : Scenario()->Parts)
+        {
+            MCSaveText::PutWord(units, std::format("{}/{}/{}", part.ObjNumber, part.ProfileName, part.Pilot));
+        }
+
+        return units;
+    }
+
     MCOptionalRef<const MCObjectQueue> QueueNamed(std::string_view name)
     {
         if (name == BattleLists)
@@ -459,6 +479,8 @@ auto MCBattleSave::Write() -> std::string
 {
     const MCBattleObjects objects;
     MCSaveWriter writer;
+    writer.Section(MissionSection);
+    writer.Line(UnitsLine, MissionsUnits());
     writer.Section("objects");
 
     for (const MCSavedObject& object : objects.All())
@@ -482,6 +504,17 @@ auto MCBattleSave::Write() -> std::string
 auto MCBattleSave::Read(std::string_view text) -> std::expected<MCSaveKeys, std::string>
 {
     MCSaveReader reader(text);
+
+    // A unit more or fewer, or of another kind, moves every pilot's, sensor's and contact's number after it.
+    if (reader.Section(MissionSection))
+    {
+        if (const std::optional<std::string_view> units = reader.Find(UnitsLine);
+            units.has_value() && *units != MissionsUnits())
+        {
+            return std::unexpected("its mission has other units now");
+        }
+    }
+
     MCSaveKeys keys;
     std::vector<MCSavedObject> objects;
 

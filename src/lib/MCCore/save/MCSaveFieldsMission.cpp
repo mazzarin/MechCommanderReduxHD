@@ -122,8 +122,9 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCScenarioObjective& o) -> void
 {
     a.Class("MCScenarioObjective");
     MC_REBUILT(Name, FromFile);
-    MC_REBUILT(Type, FromFile);
-    MC_REBUILT(Position, FromFile);
+    // A script may change both in the battle (SetObjectiveType, SetObjectivePos).
+    MC_SAVED(Type);
+    MC_SAVED(Position);
     MC_REBUILT(Radius, FromFile);
     MC_REBUILT(Points, FromFile);
     MC_SAVED(Status);

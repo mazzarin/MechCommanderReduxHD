@@ -19,6 +19,8 @@ public:
     /// <summary>The plate's words as they show (tests).</summary>
     std::string Words() const;
 
+    bool OnlyWords() const override { return true; }
+
 protected:
     explicit MCBattlePlate(const char* document);
 
