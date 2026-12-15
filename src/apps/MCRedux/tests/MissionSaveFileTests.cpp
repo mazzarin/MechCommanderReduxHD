@@ -52,6 +52,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <random>
 
 namespace
 {
@@ -331,6 +332,52 @@ TEST_CASE("mission save: a full disk leaves the save that was there whole")
     disk.Room = packed->size();
     CHECK(later.Write(disk, path));
     CHECK(BytesOf(path) == *packed);
+
+    // One longer than the game would read back: the one there stays.
+    MCMissionSaveFile huge = old;
+    std::vector<uint8_t> noise(MCMissionSaveFile::MostBytes);
+    std::minstd_rand rolls;
+    std::ranges::generate(noise, [&rolls] { return static_cast<uint8_t>(rolls() >> 8); });
+    huge.Add("battle", noise);
+    disk.Room.reset();
+    CHECK(!huge.Write(disk, path));
+    CHECK(BytesOf(path) == *packed);
+}
+
+/// <summary>The names the game gives its own saves, which a player's can't have; and a battle's own name, whole letters.</summary>
+TEST_CASE("mission save: a battle's name never cuts a letter, and is never one the game writes over")
+{
+    for (const std::string_view name :
+         {"Quick save", "quick save", "Quick save 2", "Quick save (Expansion)", "Quick save (Ace Hunt) 3"})
+    {
+        MCTest::Scope scope(name);
+        CHECK(MCSaves::IsGamesName(name, false));
+        CHECK(MCSaves::IsGamesName(name, true));
+    }
+
+    for (const std::string_view name : {"Quick saves", "Quick save before the base", "M1 Quick save 12.40", "Quick"})
+    {
+        MCTest::Scope scope(name);
+        CHECK(!MCSaves::IsGamesName(name, true));
+    }
+
+    MCMissionLaunch launch;
+    launch.Number = 3;
+
+    // One byte of "a", then letters of two, so that some of them end past the room there is.
+    for (const std::string_view start : {"", "a"})
+    {
+        launch.Title = start;
+
+        for (size_t letter = 0; letter < MCSaves::MostNameLength; letter++)
+        {
+            launch.Title += "\xc3\xa9";
+        }
+
+        const std::string name = MCSaves::BattleName(launch, 760.0f);
+        CHECK(name.size() <= MCSaves::MostNameLength);
+        CHECK(name.ends_with("\xc3\xa9 12.40"));
+    }
 }
 
 namespace
@@ -476,6 +523,93 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
     CHECK(*another == MCSaves::MCWritten::Saved);
     MCQuickSave::Finish();
     CHECK(!saves.Writes());
+}
+
+/// <summary>
+/// The quick slot beside a save the player gave its name (in 0.8.6 nothing kept them from it): never written over, the
+/// quick save in a file of its own, the same one each time. SAVE GAME takes no such name. QUICK LOAD loads nothing in
+/// place of a quick save that wasn't kept, nor once the mission has ended.
+/// </summary>
+TEST_CASE_ISOLATED("game: a quick save never writes over a save the player named")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    REQUIRE(MCMissionSave::Take().Write(QuickSaveFile()));
+    const std::vector<uint8_t> players = BytesOf(QuickSaveFile());
+    const std::string slot = MCQuickSave::Slot();
+    CHECK(!MCSaves::InQuickSlot(slot).has_value());
+    static_cast<void>(Play(SavedAfter, 15));
+    const uint32_t savedTurn = Turn;
+
+    for (int32_t time = 0; time < 2; time++)
+    {
+        MCQuickSave::Save();
+        CHECK(MCQuickSave::Finish());
+        CHECK_EQ(MCSaves::InQuickSlot(slot).value_or(""), slot + " 2");
+        CHECK(BytesOf(QuickSaveFile()) == players);
+        CHECK(!std::filesystem::exists(PathOf(slot + " 3")));
+    }
+
+    // SAVE GAME on the quick save's row: a name of its own, not the quick save's.
+    {
+        Press(SDL_SCANCODE_ESCAPE);
+        const std::shared_ptr<MCPauseScreen> pause = MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(pause != nullptr);
+        REQUIRE(MCRemadeTest::Press(*pause, "save"));
+        REQUIRE(WaitFor([] { return !MCSaves::Game().Looking(); }));
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        const std::shared_ptr<MCSavesScreen> save = MCRemadeTest::OnTop<MCSavesScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(save != nullptr);
+        const auto row = std::ranges::find(save->Saves(), slot + " 2");
+        REQUIRE(row != save->Saves().end());
+        const auto at = row - save->Saves().begin();
+        CHECK_EQ(save->Rows()[static_cast<size_t>(at)].Mission, std::string(MCSavesMenu::QuickText));
+        save->Pick(static_cast<int>(at));
+        CHECK_EQ(save->Name(), MCSaves::BattleName(Mission()->Launch()->get(), ScenarioTime));
+        Press(SDL_SCANCODE_ESCAPE);
+        Resume();
+    }
+
+    static_cast<void>(Play(SavedAfter + 15, 30));
+    Press(SDL_SCANCODE_F8);
+    ComesInPaused();
+    CHECK_EQ(Turn, savedTurn);
+    Resume();
+
+    // No file left for it: said, and QUICK LOAD just after says the same, loading nothing.
+    REQUIRE(std::filesystem::remove(PathOf(slot + " 2")));
+
+    for (int32_t number = 2; number <= 9; number++)
+    {
+        std::filesystem::create_directory(PathOf(std::format("{} {}", slot, number)));
+    }
+
+    MCQuickSave::Save();
+    MCQuickSave::Load();
+    CHECK(!MCScreenChange::Running());
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    CHECK_EQ(NoticeWords(), std::string(MCSavesMenu::FailedText(MCSaves::MCWritten::Failed)));
+    CHECK(BytesOf(QuickSaveFile()) == players);
+    std::filesystem::remove(PathOf(slot + " 2"));
+
+    // The mission ended: its results come, not the quick save.
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    ScenarioResult = Lost;
+    MCQuickSave::Load();
+    CHECK(!MCScreenChange::Running());
+    CHECK(!GamePaused);
+    REQUIRE(WaitFor([] { return Mission()->State == MCMissionState::Results && Mission()->ResultsUp(); }));
+    MCQuickSave::Load();
+    CHECK(!MCScreenChange::Running());
+    CHECK(Mission()->ResultsUp());
 }
 
 namespace
@@ -717,6 +851,125 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         MCMenuScreens::LeaveCampaign();
         FinishChange();
     }
+}
+
+/// <summary>
+/// A save that turns out bad in a battle leaves the player in the battle: refused at the press (a file of its launch's
+/// gone), or found once its mission is in, with the battle before it taken out: that comes back as it was, paused.
+/// START MISSION goes to the save's mission from there, CANCEL on with the battle.
+/// </summary>
+TEST_CASE_ISOLATED("game: a battle comes back when the save loaded in its place can't be restored")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const MCMissionSaveFile made = MCMissionSave::Take(MCMissionSave::MCMadeBy::QuickSave);
+    static_cast<void>(Play(SavedAfter, 15));
+    const uint32_t turn = Turn;
+    const MCTestGame::MCPartHashes battle = MCTestGame::PartHashes();
+    const auto dialog = []
+    {
+        std::shared_ptr<MCRmlDialog> shown = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(shown != nullptr);
+        return shown;
+    };
+
+    enum class MCBad : uint8_t
+    {
+        FileGone,
+        StartGone,
+        Late,
+    };
+
+    for (const MCBad bad : {MCBad::FileGone, MCBad::StartGone, MCBad::Late, MCBad::Late})
+    {
+        MCTest::Scope scope(std::format("bad in way {}", static_cast<int>(bad)));
+        REQUIRE(made.Write(QuickSaveFile()));
+        Rewrite(
+            [bad](MCMissionSaveFile& file)
+            {
+                if (bad == MCBad::Late)
+                {
+                    SetPart(file, "battle", WithLine(*file.Text("battle"), "Turn", "no number"));
+                    return;
+                }
+
+                const std::string_view part = bad == MCBad::FileGone ? "file bridge.fit" : "file start1.pkk";
+                CHECK_EQ(std::erase_if(file.Parts, [part](const auto& each) { return each.first == part; }), size_t{1});
+            });
+        MCQuickSave::Load();
+        CHECK_EQ(MCScreenChange::Running(), bad == MCBad::Late);
+        FinishChange();
+        CHECK_EQ(MCRemadeTest::Words(*dialog(), "say"), std::string("This battle can't be restored."));
+        CHECK_EQ(MCRemadeTest::Words(*dialog(), "main"), std::string("Start mission"));
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        CHECK(GamePaused);
+        CHECK_EQ(Turn, turn);
+        CHECK(MCTestGame::PartHashes() == battle);
+        dialog()->PressOther();
+
+        if (bad == MCBad::Late)
+        {
+            CHECK(MCPauseScreen::Shows());
+            Resume();
+        }
+
+        CHECK(!GamePaused);
+    }
+
+    // START MISSION, from the battle that came back.
+    MCQuickSave::Load();
+    FinishChange();
+    dialog()->PressMain();
+    FinishChange();
+    CHECK(Scenario() == nullptr);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK_EQ(GlobalLog()->CurrentMission, 0);
+    CHECK(!GamePaused);
+}
+
+/// <summary>
+/// A battle of a mission that an update of its campaign has moved since: its start file, its drop and its name are by
+/// its place now, which the way on from it reads them by.
+/// </summary>
+TEST_CASE_ISOLATED("game: a battle's launch goes to where its mission is in the campaign now")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Then = 4;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCMissionLaunch launch = Mission()->Launch()->get();
+    const auto& [start, bytes] = launch.Files.at(1);
+    REQUIRE_EQ(start, std::string("start1.pkk"));
+    const std::vector<uint8_t> startBytes = bytes;
+    const std::string title = launch.Title;
+    EndAndLeave(Lost);
+
+    // As if it had been the fifth when it was saved.
+    launch.Files[1].first = "start5.pkk";
+    launch.Mission = Then;
+    launch.Drop.Mission = Then;
+    launch.Number = 0;
+    launch.Title = "As it was";
+    REQUIRE(launch.PutBack().has_value());
+    CHECK_EQ(launch.Mission, 0);
+    CHECK_EQ(launch.Number, 1);
+    CHECK_EQ(launch.Title, title);
+    CHECK_EQ(LastLogisticsMissionState, 0);
+    CHECK(MCDeploy::Kept(0));
+    CHECK_EQ(launch.Files[1].first, std::string("start1.pkk"));
+    CHECK(BytesOf(MCFileSystem::ResolveWrite(SavePath + "start1.pkk")) == startBytes);
 }
 
 /// <summary>

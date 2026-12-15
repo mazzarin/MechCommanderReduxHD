@@ -57,7 +57,7 @@ namespace
         return build;
     }
 
-    MCMissionSave::MCHeader HeaderNow(const MCMissionLaunch& launch)
+    MCMissionSave::MCHeader HeaderNow(const MCMissionLaunch& launch, MCMissionSave::MCMadeBy by)
     {
         return {.Format = MCMissionSave::FormatVersion,
                 .Version = Build().Version,
@@ -74,7 +74,8 @@ namespace
                                     std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())),
                 .Force = MCMissionSave::ForcePlace(),
                 .Data = launch.Data,
-                .Settings = MCPlayedSettings::All()};
+                .Settings = MCPlayedSettings::All(),
+                .Quick = by == MCMissionSave::MCMadeBy::QuickSave};
     }
 
     /// <summary>The header as a FIT, what a campaign's save says of itself in the same blocks (MCSaves::ReadSettings).</summary>
@@ -100,6 +101,11 @@ namespace
         {
             file.WriteIdString("Package", *header.Package);
             file.WriteIdString("PackageTitle", header.PackageTitle);
+        }
+
+        if (header.Quick)
+        {
+            file.WriteIdLong("Quick", 1);
         }
 
         file.WriteIdFloat("Time", header.Time);
@@ -177,9 +183,9 @@ namespace
     std::expected<void, MCMissionSave::MCRefused> Ready(const MCMissionSave::MCChecked& save, bool briefing)
     {
         Mission()->LeaveMission();
+        MCMissionLaunch launch = save.Launch;
 
-        if (const std::expected<void, std::string> back =
-                briefing ? save.Launch.PutBackCampaign() : save.Launch.PutBack();
+        if (const std::expected<void, std::string> back = briefing ? launch.PutBackCampaign() : launch.PutBack();
             !back.has_value())
         {
             return Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::Campaign, back.error());
@@ -187,7 +193,6 @@ namespace
 
         if (!briefing)
         {
-            MCMissionLaunch launch = save.Launch;
             launch.Data = MCScenarioDataHash(launch.Scenario);
             MCPlayedSettings::Put(save.Header.Settings);
             Mission()->ReadySaved(std::move(launch));
@@ -223,7 +228,41 @@ namespace
         ToItsBriefing,
     };
 
-    void Start(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way);
+    /// <summary>
+    /// The battle a load took out, coming back as that load failed: what to say over it then, and the save that
+    /// wouldn't load, for its START MISSION.
+    /// </summary>
+    struct MCGoingBack
+    {
+        MCMissionSave::MCRefused Refused;
+        std::shared_ptr<const MCMissionSave::MCChecked> Save;
+    };
+
+    void Start(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way,
+               const std::shared_ptr<const MCGoingBack>& back = nullptr);
+
+    /// <summary>The battle up as a save of it would have it, to come back to; none where there is none to save.</summary>
+    std::shared_ptr<const MCMissionSave::MCChecked> Outgoing()
+    {
+        if (!MCMissionSave::CanSave())
+        {
+            return nullptr;
+        }
+
+        std::expected<MCMissionSave::MCChecked, MCMissionSave::MCRefused> battle =
+            MCMissionSave::Check(MCMissionSave::Take());
+        return battle.has_value() ? std::make_shared<const MCMissionSave::MCChecked>(std::move(*battle)) : nullptr;
+    }
+
+    /// <summary>
+    /// Whether the mission up is past its battle: its end decided, or its results up. Nothing is loaded in its place
+    /// then, as its end goes on over whatever comes up (its results, the campaign's save).
+    /// </summary>
+    bool Ending()
+    {
+        return Scenario() != nullptr && (Mission()->State == MCMissionState::Results || ScenarioResult != 0 ||
+                                         Mission()->EndScenarioRequested != 0);
+    }
 
     /// <summary>What the reports call a save's file: a battle's, or a campaign's made between missions (no header).</summary>
     std::string_view KindOf(const MCMissionSave::MCChecked& save)
@@ -297,9 +336,21 @@ namespace
         MCMainMenuModel::ToMainMenu();
     }
 
-    /// <summary><paramref name="save"/>'s way, in a change of screen: its campaign's data, then itself.</summary>
-    void Start(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way)
+    /// <summary>
+    /// <paramref name="save"/>'s way, in a change of screen: its campaign's data, then itself. The battle up comes back
+    /// if it fails on the way (<paramref name="back"/>: it's that one's way).
+    /// </summary>
+    void Start(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way,
+               const std::shared_ptr<const MCGoingBack>& back)
     {
+        if (Ending())
+        {
+            return;
+        }
+
+        // The battle up stands still as the screen goes dark: it would play on, to its end even.
+        const bool pauses = Scenario() != nullptr && !std::exchange(GamePaused, true);
+        const auto outgoing = std::make_shared<std::shared_ptr<const MCMissionSave::MCChecked>>();
         const auto refused = std::make_shared<std::optional<MCMissionSave::MCRefused>>();
         // Whether the mission or campaign up has been taken out for it.
         const auto left = std::make_shared<bool>(false);
@@ -353,19 +404,59 @@ namespace
             MCPauseScreen::OpenOverMission();
         };
 
+        // What's said once a screen is up again: refused on the way, the battle before it comes back first.
+        const auto tell = [save, refused, outgoing, back]
+        {
+            if (refused->has_value() && *outgoing != nullptr)
+            {
+                Start(*outgoing, MCWay::IntoTheBattle,
+                      std::make_shared<const MCGoingBack>(MCGoingBack{.Refused = **refused, .Save = save}));
+            }
+            else if (back != nullptr)
+            {
+                // Back in the battle; or not even there, and it's the first that's told.
+                Tell(back->Refused, refused->has_value() ? nullptr : back->Save, KindOf(*back->Save));
+            }
+            else if (refused->has_value())
+            {
+                Tell(**refused, nullptr, KindOf(*save));
+            }
+        };
+
         MCScreenChange::Start(
             {.Name = std::string(SavedChange),
-             .Dark = {MCFanCampaign::ChangePiece(
-                 save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
-                 [refused](const std::string& why)
-                 {
-                     *refused = Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why).error();
-                 })},
-             .Then = [save, briefing, refused, left, enter]
+             .Dark = {{.Part = "change.battle kept",
+                       .Run =
+                           [outgoing, back]
+                       {
+                           if (back == nullptr)
+                           {
+                               *outgoing = Outgoing();
+                           }
+                       }},
+                      MCFanCampaign::ChangePiece(save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
+                                                 [refused](const std::string& why)
+                                                 {
+                                                     *refused = Refuse(MCMissionSave::MCRefusal::Unreadable,
+                                                                       MCLoadRefusal::NeedsPackage, why)
+                                                                    .error();
+                                                 })},
+             .Then = [save, briefing, refused, left, enter, pauses, tell]
              {
                  if (refused->has_value())
                  {
-                     Tell(**refused, *left ? nullptr : save, KindOf(*save));
+                     if (*left)
+                     {
+                         tell();
+                         return;
+                     }
+
+                     if (pauses)
+                     {
+                         GamePaused = false;
+                     }
+
+                     Tell(**refused, save, KindOf(*save));
                      return;
                  }
 
@@ -373,15 +464,7 @@ namespace
                  {
                      const auto keys = std::make_shared<std::expected<MCSaveKeys, std::string>>(std::unexpected(""));
                      MCMission::IntoTheBattle([save, keys] { *keys = Mission()->LoadSaved(*save->Battle); },
-                                              [enter, keys] { enter(*keys); },
-                                              [save, refused]
-                                              {
-                                                  // Over the briefing, once it's up.
-                                                  if (refused->has_value())
-                                                  {
-                                                      Tell(**refused, nullptr, KindOf(*save));
-                                                  }
-                                              });
+                                              [enter, keys] { enter(*keys); }, tell);
                  }
              }});
     }
@@ -434,11 +517,11 @@ auto MCMissionSave::ForcePlace() -> std::optional<MCMapPlace>
     return TacticalInterface()->Battle().Minimap().PlaceOf(*nearest);
 }
 
-auto MCMissionSave::Take() -> MCMissionSaveFile
+auto MCMissionSave::Take(MCMadeBy by) -> MCMissionSaveFile
 {
     MCMissionSaveFile file;
     const MCMissionLaunch& launch = Mission()->Launch()->get();
-    file.Header = Text(HeaderNow(launch), launch);
+    file.Header = Text(HeaderNow(launch, by), launch);
     launch.AddTo(file);
     file.Add(BattlePart, MCBattleSave::Write());
     return file;
@@ -477,7 +560,8 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
                     .Date = text("Date").value_or(""),
                     .Force = {},
                     .Data = {.Mission = Hash(fit, "MissionData"), .Map = Hash(fit, "MapData")},
-                    .Settings = {}};
+                    .Settings = {},
+                    .Quick = fit.Read<int32_t>("Quick").value_or(0) != 0};
 
     if (const MCFitResult<float> x = fit.Read<float>("ForceX"), y = fit.Read<float>("ForceY");
         x.has_value() && y.has_value())
@@ -527,7 +611,9 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
     }
 
     // A battle goes with the settings and the map its header names: with the header damaged, it isn't known whose.
-    const std::optional<std::string_view> battle = file.HeaderWhole() ? file.Text(BattlePart) : std::nullopt;
+    // With a file of its launch's gone, its mission and the way on from it would read another launch's, or none.
+    const std::optional<std::string_view> battle =
+        file.HeaderWhole() && launch->Whole ? file.Text(BattlePart) : std::nullopt;
     return MCChecked{.Header = std::move(*header),
                      .Launch = std::move(*launch),
                      .Battle = battle.transform([](std::string_view text) { return std::string(text); })};

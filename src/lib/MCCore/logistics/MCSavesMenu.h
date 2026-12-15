@@ -235,6 +235,8 @@ private:
     void ShowChoice(const MCChoice& choice);
     /// <summary>A name for a new save: the battle's, or the first free one.</summary>
     std::string UnusedName() const;
+    /// <summary>SAVE GAME's name for the row <paramref name="picked"/>: its own, to write over it; a new one for the game's own.</summary>
+    std::string NameFor(const std::optional<std::string>& picked) const;
     /// <summary>The window, made the first time.</summary>
     MCSavesDialog& TheDialog();
     /// <summary>
@@ -383,6 +385,8 @@ namespace MCSavesMenu
     inline constexpr std::string_view SavedText = "Game saved.";
     /// <summary>Port-only (SPEC-mission-save.md): the quick slot's row.</summary>
     inline constexpr std::string_view QuickText = "Quick save";
+    /// <summary>Port-only (SPEC-mission-save.md): SAVE GAME's answer to a name the game gives its own saves.</summary>
+    inline constexpr std::string_view GamesNameText = "The game keeps that name for its own saves.";
     inline constexpr std::string_view DeleteQuestion = "Delete this save?";
     inline constexpr std::string_view OverwriteQuestion = "Overwrite this saved game?";
     /// <summary>Port-only (SPEC-mission-save.md): LOAD's over a battle, and the single missions' name in LOAD GAME's list.</summary>

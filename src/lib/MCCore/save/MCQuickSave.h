@@ -17,8 +17,8 @@ namespace MCQuickSave
     /// <summary>QUICK LOAD: the slot's battle in place of this one, paused; with nothing in it, the player is told.</summary>
     void Load();
 
-    /// <summary>A save being written waited for, and said.</summary>
-    void Finish();
+    /// <summary>A save being written waited for, and said: false when it wasn't kept.</summary>
+    bool Finish();
 
     /// <summary>Each frame: a save written said on the battlefield ("Saved."), or why it wasn't.</summary>
     void Tend();
@@ -31,4 +31,6 @@ namespace MCQuickSave
 
     inline constexpr std::string_view SavedText = "Saved.";
     inline constexpr std::string_view NothingText = "No quick save.";
+    /// <summary>A mission whose launch wasn't kept (MCMissionLaunch::Begin), or a map's preview.</summary>
+    inline constexpr std::string_view NotThisText = "This mission can't be saved.";
 }

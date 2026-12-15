@@ -45,6 +45,8 @@ namespace MCMissionSave
         MCScenarioDataHashes Data;
         /// <summary>The settings that change play, as it was played.</summary>
         std::vector<MCPlayedSettings::MCValue> Settings;
+        /// <summary>Whether QUICK SAVE made it: its slot's, which the next one writes over.</summary>
+        bool Quick = false;
     };
 
     /// <summary>
@@ -84,8 +86,15 @@ namespace MCMissionSave
     /// </summary>
     bool CanSave();
 
+    /// <summary>Whose save it is: one the player named, or QUICK SAVE's.</summary>
+    enum class MCMadeBy : uint8_t
+    {
+        Player,
+        QuickSave,
+    };
+
     /// <summary>The mission under way, whole, between two turns (<see cref="CanSave"/>); its <c>Pack</c> is any thread's.</summary>
-    MCMissionSaveFile Take();
+    MCMissionSaveFile Take(MCMadeBy by = MCMadeBy::Player);
 
     /// <summary>The header of a save's file; none for a file that isn't a mission save.</summary>
     std::optional<MCHeader> ReadHeader(const MCMissionSaveFile& file);

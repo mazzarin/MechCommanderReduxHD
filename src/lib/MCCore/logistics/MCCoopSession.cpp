@@ -2613,7 +2613,8 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
     after.FirstSpare.assign(seats, 0);
     after.Spares.assign(seats, 0);
     after.GoneVehicles.assign(seats, {});
-    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults> results(seats);
+    after.Results.assign(seats, {});
+    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults>& results = after.Results;
 
     for (size_t seat = 0; seat < seats; seat++)
     {
@@ -2760,9 +2761,25 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         }
     }
 
+    WriteResults(after);
+    SDL_Log("Co-op: campaign %s's mission %d won (result %u): %d points among %zu finishers, %zu things given from the "
+            "deal's turn %u",
+            Campaign.Id.c_str(), after.Mission, after.Result, after.Earned, after.Finishers.size(), after.Dealt.size(),
+            after.DealTurn);
+}
+
+void MCCoopSession::WriteResults(MCCoopAfterMission& after)
+{
+    const std::vector<MCMissionLogisticsBridge::MCCoopSeatResults>& results = after.Results;
+
     // Each seat's file, as single player's results file.
-    for (size_t seat = 0; seat < seats; seat++)
+    for (size_t seat = 0; seat < results.size(); seat++)
     {
+        if (!after.ResultsFiles[seat].empty())
+        {
+            continue;
+        }
+
         const std::string name = MCCoopTempName(std::format("{}{}", ResultsName, seat));
 
         if (const int32_t result =
@@ -2782,11 +2799,15 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
                 seat, after.Mission, results[seat].Points, results[seat].Units.size(), results[seat].Bay.size(),
                 results[seat].Spares.size());
     }
+}
 
-    SDL_Log("Co-op: campaign %s's mission %d won (result %u): %d points among %zu finishers, %zu things given from the "
-            "deal's turn %u",
-            Campaign.Id.c_str(), after.Mission, after.Result, after.Earned, after.Finishers.size(), after.Dealt.size(),
-            after.DealTurn);
+void MCCoopSession::MissionGone()
+{
+    if (const MCOptionalRef<MCCoopSession> current = Current();
+        current.has_value() && current->get().AfterMission.has_value())
+    {
+        current->get().AfterMission->Results.clear();
+    }
 }
 
 std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after,
@@ -3067,6 +3088,7 @@ bool MCCoopSession::SaveWin()
 
     MCCoopSession& session = *current;
     const uint64_t started = SDL_GetTicks();
+    session.WriteResults(*session.AfterMission);
     {
         const MCReadAtResults reading;
         session._TookResults = session.Apply(*session.AfterMission);

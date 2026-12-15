@@ -68,7 +68,7 @@ namespace
     /// OB-201 (fixed): the longest save file read (MCLogisticsCampaign.cpp's MostSaveFile: far over any the game
     /// writes).
     /// </summary>
-    constexpr uint32_t MostSaveFile = 16 << 20;
+    constexpr uint32_t MostSaveFile = MCMissionSaveFile::MostBytes;
     /// <summary>
     /// The room a save needs on the disk: a campaign's save is some tens of kilobytes, so with less than this the disk
     /// is as good as full and the save is refused before it's half written.
@@ -76,6 +76,8 @@ namespace
     constexpr std::uintmax_t RoomForASave = 8 << 20;
     /// <summary>Port-only (SPEC-mission-save.md): a quick slot's name, its campaign's or single mission's after it.</summary>
     constexpr std::string_view QuickSlot = "Quick save";
+    /// <summary>The files a quick slot may be in: its own name, then 2 to this after it (a player's save may have its name).</summary>
+    constexpr int32_t MostQuickFiles = 9;
     constexpr int64_t NanosecondsPerSecond = 1'000'000'000;
     /// <summary>The names Windows keeps for its devices (MSDN's "Naming Files, Paths, and Namespaces"), lower case.</summary>
     constexpr std::array<std::string_view, 4> Devices = {"con", "prn", "aux", "nul"};
@@ -87,6 +89,9 @@ namespace
     /// <summary>The control characters, which no save's name takes: below the space, and DEL.</summary>
     constexpr unsigned char FirstPrintable = 0x20;
     constexpr unsigned char DeleteCharacter = 0x7f;
+    /// <summary>A byte that goes on with a UTF-8 letter begun before it: its top two bits 10.</summary>
+    constexpr unsigned char Utf8KindMask = 0xc0;
+    constexpr unsigned char Utf8Continues = 0x80;
 
     bool IsControl(char letter)
     {
@@ -103,6 +108,19 @@ namespace
     std::string SaveFile(std::string_view name)
     {
         return GamePath(SavePath, name, SaveExtension);
+    }
+
+    /// <summary>The names quick slot <paramref name="slot"/>'s file may have, the slot's own first.</summary>
+    std::vector<std::string> QuickNames(const std::string& slot)
+    {
+        std::vector<std::string> names{slot};
+
+        for (int32_t number = 2; number <= MostQuickFiles; number++)
+        {
+            names.push_back(std::format("{} {}", slot, number));
+        }
+
+        return names;
     }
 
     /// <summary>The operation and mission numbers <paramref name="name"/> has by <paramref name="format"/>, if it has it.</summary>
@@ -413,7 +431,8 @@ namespace
                                             .Title = header.Title,
                                             .Solo = header.SoloFile,
                                             .Time = header.Time,
-                                            .Force = header.Force};
+                                            .Force = header.Force,
+                                            .Quick = header.Quick};
             });
     }
 
@@ -484,7 +503,7 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
 
 bool MCSaves::MCSave::IsQuick() const
 {
-    return InMission.has_value() && Lowered(Name) == Lowered(QuickName(Campaign, InMission->Solo));
+    return InMission.has_value() && InMission->Quick;
 }
 
 bool MCSaves::MadeInMission(std::string_view name, const std::optional<std::string>& package) const
@@ -502,6 +521,42 @@ std::string MCSaves::QuickName(MCCampaign campaign, const std::optional<std::str
 
     return campaign == MCCampaign::Original ? std::string(QuickSlot)
                                             : std::format("{} ({})", QuickSlot, CampaignShortName(campaign));
+}
+
+std::optional<std::string> MCSaves::InQuickSlot(const std::string& slot)
+{
+    const std::vector<std::string> names = QuickNames(slot);
+    const auto found = std::ranges::find_if(names, [](const std::string& name)
+                                            { return FileExists(SaveFile(name)) && HoldsQuickSave(SaveFile(name)); });
+    return found != names.end() ? std::optional(*found) : std::nullopt;
+}
+
+bool MCSaves::HoldsQuickSave(const std::string& gamePath)
+{
+    const std::optional<MCSettings> settings = ReadSettings(gamePath);
+    return settings.has_value() && settings->InMission.has_value() && settings->InMission->Quick;
+}
+
+bool MCSaves::IsGamesName(std::string_view name, bool battle)
+{
+    const std::string lowered = Lowered(name);
+    const std::string quick = Lowered(QuickSlot);
+
+    if (lowered.starts_with(quick))
+    {
+        // Alone, with a campaign's or a single mission's name after it, or with a number.
+        const std::string_view rest = std::string_view(lowered).substr(quick.size());
+
+        if (rest.empty() || rest.starts_with(" (") ||
+            (rest.starts_with(' ') && rest.find_first_not_of("0123456789", 1) == std::string_view::npos))
+        {
+            return true;
+        }
+    }
+
+    const auto numbered = [name](uint32_t format)
+    { return NumbersBy(name, LoadGameString(format, SaveNameLength)).has_value(); };
+    return battle && (std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered));
 }
 
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -1608,6 +1663,57 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view na
     return std::nullopt;
 }
 
+std::optional<MCSaves::MCWritten> MCSaves::BeginWriteQuick(const std::string& slot, MCMissionSaveFile save)
+{
+    if (const std::optional<MCWritten> refused = Refusal(slot); refused.has_value())
+    {
+        return refused;
+    }
+
+    FinishLook();
+    std::erase_if(_Seen,
+                  [](const MCSeen& seen)
+                  {
+                      return seen.Settings.has_value() && seen.Settings->InMission.has_value() &&
+                             seen.Settings->InMission->Quick;
+                  });
+    std::vector<std::filesystem::path> places;
+
+    for (const std::string& name : QuickNames(slot))
+    {
+        places.push_back(MCFileSystem::ResolveWrite(SaveFile(name)));
+    }
+
+    const auto commit = [slot, save = std::move(save), places = std::move(places)]
+    {
+        const auto taken = [](const std::filesystem::path& place)
+        {
+            std::error_code error;
+            return std::filesystem::exists(place, error) || error;
+        };
+
+        // The slot's own file wherever it is, or the first name no save has.
+        auto place = std::ranges::find_if(places, [&taken](const std::filesystem::path& file)
+                                          { return taken(file) && HoldsQuickSave(MCFileSystem::ToUtf8(file)); });
+
+        if (place == places.end())
+        {
+            place = std::ranges::find_if_not(places, taken);
+        }
+
+        if (place == places.end())
+        {
+            SDL_Log("MCSaves: %s has no file to be written to: the player's own saves have its names", slot.c_str());
+            return static_cast<int32_t>(WRITE_ERR);
+        }
+
+        return save.Write(*place) ? 0 : static_cast<int32_t>(WRITE_ERR);
+    };
+
+    StartWrite(slot, commit, MCThen::Nothing);
+    return std::nullopt;
+}
+
 void MCSaves::StartWrite(std::string_view name, std::function<int32_t()> commit, MCThen then)
 {
     // The save then read again whatever its file's size and time say (a disk whose times are coarse may give the old
@@ -1740,7 +1846,15 @@ std::string MCSaves::BattleName(const MCMissionLaunch& launch, float time)
     {
         // At a word's end, or inside a first word longer than the box.
         const size_t space = title.rfind(' ', room);
-        title.resize(space != std::string::npos && space > 0 ? space : room);
+        size_t end = space != std::string::npos && space > 0 ? space : room;
+
+        // Never inside a letter of several bytes: what's left of it is none.
+        while (end > 0 && (static_cast<unsigned char>(title[end]) & Utf8KindMask) == Utf8Continues)
+        {
+            end--;
+        }
+
+        title.resize(end);
     }
 
     return std::format("{}{}{}{}", number, title, title.empty() ? "" : " ", at);

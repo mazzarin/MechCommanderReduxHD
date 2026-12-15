@@ -4328,7 +4328,13 @@ namespace
 
             if (asked == 0)
             {
+                // The guest's seat's results not on the disk either: written again as it's tried again.
+                std::string& results = session.AfterMission->ResultsFiles.back();
+                const std::string path = GamePath(SavePath, std::exchange(results, {}), ".pkk");
+                REQUIRE(MCFileSystem::RemoveFile(path));
                 MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressMain();
+                CHECK(!results.empty());
+                CHECK(FileExists(path));
             }
             else
             {

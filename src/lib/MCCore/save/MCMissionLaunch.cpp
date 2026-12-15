@@ -27,6 +27,12 @@ namespace
     constexpr std::string_view StartFile = "bridge";
     constexpr std::array<std::string_view, 2> UnitFiles = {"mech", "warr"};
 
+    /// <summary>The campaign's start file the mission at <paramref name="mission"/> leaves.</summary>
+    std::string StartName(int32_t mission)
+    {
+        return std::format("start{}{}", mission + 1, StartExtension);
+    }
+
     /// <summary>
     /// Where the launch's file <paramref name="name"/> is: the temp folder's a FIT, the saves' the campaign's start. None
     /// for a name no launch gives a file (a save is a file from outside: it names no other).
@@ -75,9 +81,10 @@ namespace
                                {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
-    /// <summary>The launch's own values, through either way.</summary>
-    void Values(MCSaveArchive& a, MCMissionLaunch& launch)
+    /// <summary>The launch's own values, through either way, and its files' names (<paramref name="files"/>).</summary>
+    void Values(MCSaveArchive& a, MCMissionLaunch& launch, std::vector<std::string>& files)
     {
+        a.Value("Files", files);
         a.Value("Scenario", launch.Scenario);
         a.Value("Mission", launch.Mission);
         a.Value("SoloFile", launch.SoloFile);
@@ -145,22 +152,27 @@ auto MCMissionLaunch::Begin(std::string_view scenario) -> std::optional<MCMissio
     return launch;
 }
 
-auto MCMissionLaunch::TakeFiles() -> void
+auto MCMissionLaunch::TakeFiles() -> bool
 {
     Files.clear();
+    Whole = true;
     Roster = MCMissionLogisticsBridge::StartRoster();
     const auto take = [this](std::string name)
     {
         std::optional<std::vector<uint8_t>> bytes = PathOf(name).and_then(ReadWhole);
 
-        if (bytes.has_value())
+        if (!bytes.has_value())
         {
-            Files.emplace_back(std::move(name), std::move(*bytes));
+            SDL_Log("Mission save: %s can't be saved: its launch's %s can't be read", Scenario.c_str(), name.c_str());
+            Whole = false;
+            return;
         }
+
+        Files.emplace_back(std::move(name), std::move(*bytes));
     };
 
     take(std::format("{}{}", StartFile, FitExtension));
-    take(std::format("start{}{}", Mission + 1, StartExtension));
+    take(StartName(Mission));
 
     // The units' files its start names: the temp folder keeps those of the missions before it too.
     const std::string_view start =
@@ -178,6 +190,8 @@ auto MCMissionLaunch::TakeFiles() -> void
             }
         }
     }
+
+    return Whole;
 }
 
 auto MCMissionLaunch::AddTo(MCMissionSaveFile& file) const -> void
@@ -187,7 +201,9 @@ auto MCMissionLaunch::AddTo(MCMissionSaveFile& file) const -> void
     MCSaveArchive archive(writer, keys);
     archive.Section(LaunchPart);
     MCMissionLaunch values = *this;
-    Values(archive, values);
+    std::vector<std::string> files;
+    std::ranges::copy(Files | std::views::keys, std::back_inserter(files));
+    Values(archive, values, files);
     file.Add(LaunchPart, writer.Text());
     file.Add(CampaignPart, Campaign);
 
@@ -212,9 +228,11 @@ auto MCMissionLaunch::From(const MCMissionSaveFile& file) -> std::expected<MCMis
     const MCSaveKeys keys;
     MCSaveArchive archive(reader, keys);
 
+    std::vector<std::string> files;
+
     if (archive.Section(LaunchPart))
     {
-        Values(archive, launch);
+        Values(archive, launch, files);
     }
 
     if (archive.Error().has_value())
@@ -238,6 +256,7 @@ auto MCMissionLaunch::From(const MCMissionSaveFile& file) -> std::expected<MCMis
         }
     }
 
+    launch.Whole = !files.empty() && std::ranges::is_permutation(files, launch.Files | std::views::keys);
     return launch;
 }
 
@@ -269,11 +288,25 @@ auto MCMissionLaunch::RefusalAhead() const -> int32_t
     return MCSaves::RefusalAhead(SoloFile.value_or(Scenario), SoloFile.has_value(), Campaign);
 }
 
-auto MCMissionLaunch::PutBack() const -> std::expected<void, std::string>
+auto MCMissionLaunch::PutBack() -> std::expected<void, std::string>
 {
     if (std::expected<void, std::string> campaign = PutBackCampaign(); !campaign.has_value())
     {
         return campaign;
+    }
+
+    // The campaign finds its mission by name where an update of its package moved it (MCLogistics' SavedMissionNow): the
+    // way on reads the start by the mission's place, and RETRY the drop.
+    if (const int32_t now = GlobalLog()->CurrentMission; now != Mission)
+    {
+        SDL_Log("Mission save: %s was mission %d and is mission %d now", Scenario.c_str(), Mission, now);
+        std::ranges::replace(Files | std::views::keys, StartName(Mission), StartName(now));
+        Mission = now;
+        Drop.Mission = now;
+        const MCCampaignMenu::MCMissionRead read = MCCampaignMenu::ReadMission();
+        Operation = read.Operation;
+        Number = read.Mission;
+        Title = read.Title;
     }
 
     for (const auto& [name, bytes] : Files)

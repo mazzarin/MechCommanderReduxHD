@@ -126,6 +126,13 @@ auto MCMissionSaveFile::Write(MCUpdateDisk& disk, const std::filesystem::path& p
         return false;
     }
 
+    if (packed->size() > MostBytes)
+    {
+        SDL_Log("Mission save: %s isn't written: its %zu bytes are more than a save is read with",
+                MCFileSystem::ToUtf8(path).c_str(), packed->size());
+        return false;
+    }
+
     return PutBytesDurably(disk, path, TextOf(*packed));
 }
 

@@ -1305,9 +1305,9 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
         GlobalLog()->PrepareScenario(scenarioName, "bridge");
 
-        if (_Launch != nullptr)
+        if (_Launch != nullptr && !_Launch->TakeFiles())
         {
-            _Launch->TakeFiles();
+            _Launch.reset();
         }
     }
 
@@ -1758,7 +1758,13 @@ auto MCMission::KeepWin() -> bool
     // for the save it makes.
     const MCFrameLog::Scope part("menus.win saved");
     const MCReadAtResults reading;
-    ReadCampaignOn(reading.Logistics());
+
+    if (const int32_t result = ReadCampaignOn(reading.Logistics()); result != 0)
+    {
+        SDL_Log("Mission end: the win isn't kept: the campaign can't be read on (%#x)", static_cast<uint32_t>(result));
+        return false;
+    }
+
     return !reading.Logistics().TakeNotSaved().has_value();
 }
 
@@ -2371,6 +2377,7 @@ auto MCMission::UnloadMission() -> void
     MCTelemetry::PlayEnded();
     MCFirstUses::PlayEnded();
     MCMissionEnd::End();
+    MCCoopSession::MissionGone();
     EndScenarioRequested = 0;
     _Launch.reset();
     MCPlayedSettings::Clear();
@@ -2460,7 +2467,7 @@ auto MCMission::Arrive() -> void
     AfterResults();
 }
 
-auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> void
+auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> int32_t
 {
     // A win moves on to the next mission, anything else replays this one.
     const bool replay = WayOn() != MCWayOn::NextMission;
@@ -2471,7 +2478,7 @@ auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> void
     const std::string startName =
         std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
     const MCFrameLog::Scope part("menus.campaign");
-    logistics.LoadCampaign(startName, StartFileExtension, replay, false);
+    return logistics.LoadCampaign(startName, StartFileExtension, replay, false);
 }
 
 auto MCMission::BackToRoom() -> void

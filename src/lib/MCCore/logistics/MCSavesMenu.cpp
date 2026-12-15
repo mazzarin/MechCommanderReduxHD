@@ -167,7 +167,8 @@ namespace
     /// <summary>What a save is, in DELETE's question: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
     std::string WhatText(const MCSaves::MCSave& save)
     {
-        if (!save.Read)
+        // Port-only (SPEC-mission-save.md): a battle's by the player's name for it, as one mission may have many.
+        if (!save.Read || (save.InMission.has_value() && !save.IsQuick()))
         {
             return save.Name + ".";
         }
@@ -1051,7 +1052,7 @@ void MCSavesScreen::Pick(int row)
     // SAVE GAME: the picked save's name in the box, to write over it.
     if (_Saving && picked >= 0)
     {
-        _Name = _Names[static_cast<size_t>(picked)];
+        _Name = NameFor(_Names[static_cast<size_t>(picked)]);
     }
 
     ShowPick();
@@ -1081,6 +1082,12 @@ void MCSavesScreen::PressMain()
     if (name.empty())
     {
         name = UnusedName();
+    }
+
+    if (MCSaves::IsGamesName(name, InBattle()))
+    {
+        Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::GamesNameText), .Answer = "OK"});
+        return;
     }
 
     // Port-only (Redux HD): the disk asked at the press, not just the list: a save listed by a name differing past
@@ -1170,7 +1177,7 @@ void MCSavesScreen::PressDelete()
             // SAVE GAME: NAME follows the new pick, as a picked row's does (the first free name with none left).
             if (_Saving)
             {
-                _Name = PickedSave().value_or(UnusedName());
+                _Name = NameFor(PickedSave());
                 Changed();
             }
         },
@@ -1254,6 +1261,11 @@ std::string MCSavesScreen::UnusedName() const
     const MCOptionalRef<const MCMissionLaunch> launch = InBattle() ? Mission()->Launch() : std::nullopt;
     return launch.has_value() ? MCSaves::BattleName(*launch, ScenarioTime)
                               : MCSaves::FreeName().value_or(std::string());
+}
+
+std::string MCSavesScreen::NameFor(const std::optional<std::string>& picked) const
+{
+    return picked.has_value() && !MCSaves::IsGamesName(*picked, InBattle()) ? *picked : UnusedName();
 }
 
 MCSavesDialog& MCSavesScreen::TheDialog()

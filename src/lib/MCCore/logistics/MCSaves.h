@@ -111,6 +111,8 @@ public:
         float Time = 0.0f;
         /// <summary>The force's place on the mission's map, marked there; none with no unit left.</summary>
         std::optional<MCMapPlace> Force;
+        /// <summary>Whether QUICK SAVE made it, whatever its file is called.</summary>
+        bool Quick = false;
 
         bool operator==(const MCInMission&) const = default;
     };
@@ -184,6 +186,19 @@ public:
     /// mission <paramref name="solo"/>'s.
     /// </summary>
     static std::string QuickName(MCCampaign campaign, const std::optional<std::string>& solo);
+
+    /// <summary>
+    /// Port-only (the same): the save in quick slot <paramref name="slot"/> (<see cref="QuickName"/>), by its file's name:
+    /// the slot's own, or a numbered one where a save the player named has that. None with nothing in it.
+    /// </summary>
+    static std::optional<std::string> InQuickSlot(const std::string& slot);
+
+    /// <summary>
+    /// Port-only (the same): whether <paramref name="name"/> is one the game gives its own saves, which a player's would
+    /// be written over by: a quick slot's, and for a battle's save (<paramref name="battle"/>) those before and after a
+    /// mission.
+    /// </summary>
+    static bool IsGamesName(std::string_view name, bool battle);
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
     enum class MCWritten : uint8_t
@@ -308,6 +323,8 @@ public:
     /// a campaign the game doesn't have, or no mission or points. Such a save is damaged: listed by its name alone.
     /// </summary>
     static std::optional<MCSettings> ReadSettings(const std::string& gamePath);
+    /// <summary>Port-only (SPEC-mission-save.md): whether the file at <paramref name="gamePath"/> is a quick save. From any thread.</summary>
+    static bool HoldsQuickSave(const std::string& gamePath);
 
     /// <summary>
     /// The single mission <paramref name="name"/>'s .sol read, from the data in play or, port-only (SPEC-campaigns.md:
@@ -461,6 +478,12 @@ public:
     /// <see cref="BeginWrite"/> refuses, else packed and written on the write's own thread.
     /// </summary>
     std::optional<MCWritten> BeginWriteMission(std::string_view name, MCMissionSaveFile save, MCThen then);
+
+    /// <summary>
+    /// Port-only (the same): quick save <paramref name="save"/> begun into <paramref name="slot"/>, never over a save that
+    /// isn't a quick one, its end told by <see cref="WriteEnded"/> of <see cref="MCThen::Nothing"/>.
+    /// </summary>
+    std::optional<MCWritten> BeginWriteQuick(const std::string& slot, MCMissionSaveFile save);
 
     /// <summary>
     /// Port-only (Redux HD): the write begun (<see cref="BeginWrite"/>) once it has ended, taken in (the list as its look

@@ -410,9 +410,9 @@ private:
     void Arrive();
     /// <summary>
     /// The campaign read into <paramref name="logistics"/> as the way on has it: at the next mission with what this one
-    /// gave (its save made unless it was: <see cref="WinKept"/>), or at this one again.
+    /// gave (its save made unless it was: <see cref="WinKept"/>), or at this one again. 0, or why it couldn't be read.
     /// </summary>
-    void ReadCampaignOn(MCLogistics& logistics);
+    int32_t ReadCampaignOn(MCLogistics& logistics);
     /// <summary>A match's or co-op mission's way back: its room's (MCRoomEnd::AfterMatch); a launcher's game ends there.</summary>
     void BackToRoom();
     /// <summary>RETRY's drop put back: the mission's load.</summary>

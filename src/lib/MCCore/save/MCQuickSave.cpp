@@ -17,6 +17,8 @@ namespace
     /// <summary>Whether a quick save is being written, and whether another was asked for meanwhile.</summary>
     bool Writing = false;
     bool Again = false;
+    /// <summary>Whether the last one asked for wasn't kept.</summary>
+    bool Failed = false;
 
     MCOptionalRef<const MCMissionLaunch> Launch()
     {
@@ -34,8 +36,18 @@ auto MCQuickSave::Slot() -> std::string
 
 auto MCQuickSave::Save() -> void
 {
-    if (!MCMissionSave::CanSave() || MCScreenChange::Running())
+    if (MCScreenChange::Running())
     {
+        return;
+    }
+
+    if (!MCMissionSave::CanSave())
+    {
+        if (MultiPlayer() == nullptr && !Launch().has_value())
+        {
+            MCBattleNotice::Say(NotThisText);
+        }
+
         return;
     }
 
@@ -46,8 +58,9 @@ auto MCQuickSave::Save() -> void
     }
 
     const std::optional<MCSaves::MCWritten> refused =
-        MCSaves::Game().BeginWriteMission(Slot(), MCMissionSave::Take(), MCSaves::MCThen::Nothing);
+        MCSaves::Game().BeginWriteQuick(Slot(), MCMissionSave::Take(MCMissionSave::MCMadeBy::QuickSave));
     Writing = !refused.has_value();
+    Failed = refused.has_value();
 
     if (refused.has_value())
     {
@@ -70,6 +83,7 @@ auto MCQuickSave::Tend() -> void
     }
 
     Writing = false;
+    Failed = *written != MCSaves::MCWritten::Saved;
 
     // The mission may have ended meanwhile: the save stands, with no battlefield to say so on.
     if (MCBattleNotice::Made() != nullptr)
@@ -83,13 +97,20 @@ auto MCQuickSave::Tend() -> void
     }
 }
 
-auto MCQuickSave::Finish() -> void
+auto MCQuickSave::Finish() -> bool
 {
+    if (!Writing)
+    {
+        return true;
+    }
+
     while (Writing)
     {
         MCSaves::Game().TakeLook();
         Tend();
     }
+
+    return !Failed;
 }
 
 auto MCQuickSave::Load() -> void
@@ -101,16 +122,21 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    // One being written is the one to load.
-    Finish();
+    // One being written is the one to load; not kept (said), the one before it isn't loaded in its place.
+    if (!Finish())
+    {
+        return;
+    }
 
-    if (!MCSaves::Game().WrittenOver(slot).Exists)
+    const std::optional<std::string> name = MCSaves::InQuickSlot(slot);
+
+    if (!name.has_value())
     {
         MCBattleNotice::Say(NothingText);
         return;
     }
 
-    MCMissionSave::Play(slot, MCFanCampaign::InPlayId());
+    MCMissionSave::Play(*name, MCFanCampaign::InPlayId());
 }
 
 auto MCQuickSave::TakeKey(const SDL_KeyboardEvent& key) -> bool

@@ -37,6 +37,8 @@ struct MCMissionLaunch
     std::vector<uint8_t> Campaign;
     /// <summary>The files the launch wrote, by their names in the save folder ("temp\bridge.fit", "start3.pkk").</summary>
     std::vector<std::pair<std::string, std::vector<uint8_t>>> Files;
+    /// <summary>Whether they are all here: false for one read from a save with a file of them damaged.</summary>
+    bool Whole = true;
     /// <summary>The pilots' callsigns in the start file, which the mission's gifts are matched to.</summary>
     std::vector<std::string> Roster;
     /// <summary>The drop, for RETRY.</summary>
@@ -49,8 +51,8 @@ struct MCMissionLaunch
     /// <returns>None when the campaign's save can't be made (logged): the mission plays, and can't be saved.</returns>
     static std::optional<MCMissionLaunch> Begin(std::string_view scenario);
 
-    /// <summary>What the launch wrote, kept.</summary>
-    void TakeFiles();
+    /// <summary>What the launch wrote, kept: false (logged) with one unread, and the mission can't be saved.</summary>
+    bool TakeFiles();
 
     /// <summary>Puts the launch into a mission save's parts.</summary>
     void AddTo(MCMissionSaveFile& file) const;
@@ -60,10 +62,11 @@ struct MCMissionLaunch
 
     /// <summary>
     /// Puts the campaign back as it was at the launch: its data in play, logistics up with its save loaded, the files
-    /// the launch wrote where the mission's load and its way back read them. No mission is up.
+    /// the launch wrote where the mission's load and its way back read them. No mission is up. A mission an update of its
+    /// campaign has moved is at its place now, and this launch with it.
     /// </summary>
     /// <returns>Why it couldn't be, worded for the log.</returns>
-    std::expected<void, std::string> PutBack() const;
+    std::expected<void, std::string> PutBack();
 
     /// <summary>The campaign alone loaded, at the mission's briefing (START MISSION's), as <see cref="PutBack"/> does.</summary>
     std::expected<void, std::string> PutBackCampaign() const;

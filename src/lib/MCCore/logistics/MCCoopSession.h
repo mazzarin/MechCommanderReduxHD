@@ -13,6 +13,7 @@
 #include "lib/MCOptionalRef.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "mission/MCMissionResults.h"
 #include "network/MCCoopSeatMessages.h"
 
@@ -182,6 +183,11 @@ struct MCCoopAfterMission
     std::vector<int32_t> FirstSpare;
     std::vector<size_t> Spares;
     std::vector<std::vector<uint32_t>> GoneVehicles;
+    /// <summary>
+    /// By seat: what its file is written from, until the mission goes (<see cref="MCCoopSession::MissionGone"/>): one the
+    /// disk didn't take is written again when the save is tried again.
+    /// </summary>
+    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults> Results;
     /// <summary>
     /// Whether it was the campaign's last: a win finishes the campaign (MCCoopCampaign::Won), which stays at it, as no
     /// mission follows.
@@ -395,6 +401,9 @@ public:
     /// tries the same results again.
     /// </summary>
     static bool SaveWin();
+
+    /// <summary>The mission is about to go: what it alone holds (<see cref="MCCoopAfterMission::Results"/>) let go of.</summary>
+    static void MissionGone();
     /// <summary>Whether this game hosts the co-op mission won, its save the one every game takes.</summary>
     static bool HoldsWin();
     /// <summary>
@@ -805,6 +814,8 @@ private:
     /// cref="GatherResults"/>).
     /// </summary>
     void Gather(MCCoopAfterMission& after);
+    /// <summary>The same: each seat's file that isn't there yet written from its results.</summary>
+    void WriteResults(MCCoopAfterMission& after);
     /// <summary>
     /// The results gathered (<see cref="AfterMission"/>) applied with GlobalLog(), saved and sent: whether they were. To
     /// every seat, a player's there or away, or to none: one whose results weren't written or don't read leaves the

@@ -8,6 +8,9 @@ class MCUpdateDisk;
 
 struct MCMissionSaveFile
 {
+    /// <summary>The longest save file the game reads (OB-201): one that came out longer isn't written.</summary>
+    static constexpr uint32_t MostBytes = 16 << 20;
+
     /// <summary>The header, a FIT's text: what LOAD GAME lists the save by.</summary>
     std::string Header;
     /// <summary>The parts by name, in the file's order.</summary>
