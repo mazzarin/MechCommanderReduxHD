@@ -905,6 +905,24 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     refused(changed("contacts]", "_Pool=", with("60000000")), "too many");
     refused(changed("craters]", "_NextSlot=", with("100000")), "doesn't fit");
     refused(changed("team 0]", "_LosContacts=", with("1 65000")), "doesn't fit");
+    refused(changed("team 0]", "Id=", with("7")), "Id");
+    // A unit of no side: it is taken down again with the battle, its ECM with it.
+    const size_t walks = save.Saved.find("\nAppearance.CurrentGesture=");
+    REQUIRE(walks != std::string::npos);
+    const size_t unit = save.Saved.rfind("\n[", walks) + 2;
+    const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
+    refused(changed(mech, "Team=", with("-")), "Team");
+    refused(changed(mech, "Appearance.CurrentFrame=", with("30000 30000 30000 30000")), "CurrentFrame");
+    refused(changed("page]", "Force.0.Lance=", with("-2")), "Lance");
+
+    // Past its side's list, the next sensor to look again is the first: where a sensor gone from it leaves the count.
+    REQUIRE(RestoreInTheDark(mission, changed("team 0]", "NextSensorUpdate=", with("40"))).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        BusyPlay.Turn(turn);
+        REQUIRE(InBattle());
+    }
 }
 
 namespace
