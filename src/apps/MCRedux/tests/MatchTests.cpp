@@ -37,6 +37,11 @@
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCTreeBuilding.h"
+#include "camera/MCCamera.h"
+#include "camera/MCCameraList.h"
+#include "object/MCObjectList.h"
+#include "object/MCTreeBuildingType.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
 #include "object/MCMasterComponent.h"
@@ -79,6 +84,8 @@ namespace
     constexpr std::string_view HostingSignal = "hosting";
     constexpr std::string_view HostEndedSignal = "host-ended";
     constexpr std::string_view GuestUnitsFile = "guest-units";
+    /// <summary>What stands, burns down and is wrecked in the guest's game (Buildings).</summary>
+    constexpr std::string_view GuestBuildingsFile = "guest-buildings";
     constexpr std::string_view GuestPlacesFile = "guest-places";
     /// <summary>What the guest's game saw the map's computer units do (MCComputerWatch).</summary>
     constexpr std::string_view GuestComputerFile = "guest-computer";
@@ -846,9 +853,18 @@ namespace
 
     MCComputerWatch Watch;
 
+    /// <summary>Where this game's player looks for the whole battle, when the test says.</summary>
+    std::optional<MCVector3D> LooksAt;
+
     /// <summary>A frame paced by the clock (MCTwoGames::PacedFrame), the computer units and the third side watched.</summary>
     void PlayFrame()
     {
+        if (LooksAt.has_value() && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr &&
+            Mission()->State != MCMissionState::Results)
+        {
+            ActiveMainCamera()->SetPosition(*LooksAt);
+        }
+
         MCTwoGames::PacedFrame();
 
         if (Watch.Watching && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
@@ -874,6 +890,101 @@ namespace
     bool Over()
     {
         return Mission()->State == MCMissionState::Results;
+    }
+
+    /// <summary>The map's buildings, gates, turrets and trees, by part.</summary>
+    std::map<int32_t, std::shared_ptr<MCGameObject>> Buildings()
+    {
+        std::map<int32_t, std::shared_ptr<MCGameObject>> buildings;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                switch (object->ObjectClass)
+                {
+                    case MCObjectClass::Building:
+                    case MCObjectClass::TreeBuilding:
+                    case MCObjectClass::Gate:
+                    case MCObjectClass::Turret:
+                    case MCObjectClass::Tree:
+                    case MCObjectClass::MiscTerrainObject:
+                        buildings.emplace(object->PartId, std::static_pointer_cast<MCGameObject>(object));
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        return buildings;
+    }
+
+    /// <summary>
+    /// Makes the map's buildings burn and burst as an explosive tank does (1998's type 280), in each game: the default map
+    /// has none of its own.
+    /// </summary>
+    void MakeExplosive()
+    {
+        constexpr uint32_t TankFire = 42;
+        constexpr float TankBurnsEvery = 0.5f;
+        constexpr float TankBurn = 5.0f;
+
+        for (const auto& [part, object] : Buildings())
+        {
+            if (object->ObjectClass == MCObjectClass::TreeBuilding)
+            {
+                auto& type = static_cast<MCTreeBuildingType&>(*object->GetObjectType());
+                type.BlownEffectId = TankFire;
+                type.TimeToBurnDamage = TankBurnsEvery;
+                type.BurnDamagePerTime = TankBurn;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The server sets every other such building alight, as a fire that spreads does: near its own player's view, near the
+    /// guest's and near neither.
+    /// </summary>
+    /// <returns>The parts lit.</returns>
+    std::vector<int32_t> LightBuildings()
+    {
+        constexpr int32_t BurnSeconds = 30;
+        std::vector<int32_t> lit;
+        bool next = true;
+
+        for (const auto& [part, object] : Buildings())
+        {
+            if (object->ObjectClass != MCObjectClass::TreeBuilding || object->IsDestroyed() != 0)
+            {
+                continue;
+            }
+
+            if (next)
+            {
+                static_cast<MCTreeBuilding&>(*object).LightOnFire(BurnSeconds);
+                MultiPlayer()->AddLightOnFireChunk(*object, BurnSeconds);
+                lit.push_back(part);
+            }
+
+            next = !next;
+        }
+
+        return lit;
+    }
+
+    /// <summary>What stands, is hurt and is wrecked here, a line a building.</summary>
+    std::string DescribeBuildings()
+    {
+        std::string said;
+
+        for (const auto& [part, object] : Buildings())
+        {
+            said += std::format("{} class {} status {} damage {}\n", part, std::to_underlying(object->ObjectClass),
+                                static_cast<int32_t>(object->Status), object->GetDamage());
+        }
+
+        return said;
     }
 
     /// <summary>Where a game has a unit of the match.</summary>
@@ -1511,6 +1622,12 @@ namespace
         if (!MCTest::Option(MapOption).has_value())
         {
             REQUIRE_EQ(Side(true).size(), MechsFielded());
+            // Each player looks at another end of the map, for the whole battle.
+            const std::map<int32_t, std::shared_ptr<MCGameObject>> buildings = Buildings();
+            REQUIRE(!buildings.empty());
+            MakeExplosive();
+            LooksAt =
+                (MultiPlayer()->IsServer != 0 ? buildings.begin() : std::prev(buildings.end()))->second->GetPosition();
         }
 
         const std::shared_ptr<MCMover> enemy = Enemy();
@@ -1528,6 +1645,13 @@ namespace
         if (!Over())
         {
             CheckThirdSideDots("in the battle");
+        }
+
+        std::vector<int32_t> lit;
+
+        if (!Over() && LooksAt.has_value() && MultiPlayer()->IsServer != 0)
+        {
+            lit = LightBuildings();
         }
 
         if (!Over())
@@ -1577,6 +1701,16 @@ namespace
             std::cout << std::format("  the match ended in battle at its second {:.0f}, result {}\n",
                                      Scenario()->RunningTime, ScenarioResult);
             return {};
+        }
+
+        if (!lit.empty())
+        {
+            const std::map<int32_t, std::shared_ptr<MCGameObject>> buildings = Buildings();
+            const auto burnt =
+                std::ranges::count_if(lit, [&buildings](int32_t part)
+                                      { return !buildings.contains(part) || buildings.at(part)->IsDestroyed() != 0; });
+            std::cout << std::format("  {} buildings lit, {} burnt down\n", lit.size(), burnt);
+            CHECK_EQ(static_cast<size_t>(burnt), lit.size());
         }
 
         const std::vector<MCUnit> end = Units();
@@ -1742,6 +1876,35 @@ namespace
                                      computer ? "computer unit" : "unit", unit.PartId, apart);
             CHECK(apart < MCTerrain::MetersPerVertex * (computer ? MovingApartTiles : 1.0f));
         }
+    }
+
+    /// <summary>
+    /// That the two games agree on every building, gate, turret and tree, their cameras apart: the same ones stand, are
+    /// hurt as much and are wrecked.
+    /// </summary>
+    void CompareBuildings(const std::filesystem::path& file)
+    {
+        std::ifstream theirs(file);
+        std::istringstream ours(DescribeBuildings());
+        std::string seen;
+        std::string here;
+        int32_t buildings = 0;
+
+        while (std::getline(ours, here))
+        {
+            buildings++;
+            std::getline(theirs, seen);
+
+            if (seen != here)
+            {
+                std::cout << std::format("  a building apart: {} here, {} at the guest's\n", here, seen);
+            }
+
+            CHECK(seen == here);
+        }
+
+        CHECK(!std::getline(theirs, seen));
+        std::cout << std::format("  {} buildings, gates, turrets and trees compared\n", buildings);
     }
 
     /// <summary>
@@ -2402,6 +2565,7 @@ namespace
             if (!Over())
             {
                 CompareUnits(guestUnits, end);
+                CompareBuildings(folder / GuestBuildingsFile);
 
                 if (!Watch.Start.empty())
                 {
@@ -2476,6 +2640,7 @@ namespace
                 units += std::format("{} {} {}\n", unit.PartId, unit.At.X, unit.At.Y);
             }
 
+            Say(folder / GuestBuildingsFile, DescribeBuildings());
             Say(folder / GuestUnitsFile, units);
         }
 
