@@ -15,6 +15,8 @@
 #include "object/MCBuilding.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCPotentialContact.h"
+#include "object/MCObjectList.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
 #include "save/MCSaveArchive.h"
@@ -188,6 +190,26 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
     }
 
     a.Expect("_Free", std::ranges::all_of(contacts._Free, once) && std::ranges::all_of(seen, std::identity()));
+
+    // A unit that still runs has a place on the map: every route is planned round it there (MCMoveMap::PlaceMovers).
+    a.Section("object map");
+
+    for (const std::shared_ptr<MCObjectList>& list : {InnerSphereMechList(), ClanMechList(), RenegadesMechList()})
+    {
+        if (list == nullptr)
+        {
+            continue;
+        }
+
+        for (const std::shared_ptr<MCBaseObject> current : *list)
+        {
+            auto& unit = static_cast<MCGameObject&>(*current);
+            a.Expect("_Positions", unit.ObjectClass == MCObjectClass::Elemental || unit.IsDisabled() != 0 ||
+                                       unit.GetObjPosition() != nullptr);
+        }
+    }
+
+    a.Section("contacts");
 
     // Where a contact says it is in a side's list, or a sensor's, it is.
     const MCSensorSystemManager& sensors = SensorSystemManager();
