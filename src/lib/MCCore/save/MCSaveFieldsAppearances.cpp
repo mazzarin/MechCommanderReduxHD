@@ -29,7 +29,8 @@ namespace
     {
         const int32_t frame = actor.CurrentFrame[MCMechPart::Legs];
 
-        if (actor.MechTree == nullptr || std::cmp_greater_equal(actor.CurrentGesture, actor.MechTree->Gestures.size()))
+        if (actor.MechTree == nullptr || actor.CurrentGesture < 0 ||
+            std::cmp_greater_equal(actor.CurrentGesture, actor.MechTree->Gestures.size()))
         {
             return false;
         }
