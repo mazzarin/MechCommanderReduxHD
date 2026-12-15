@@ -53,10 +53,13 @@ namespace
     /// <summary>A single mission the game ships.</summary>
     constexpr std::string_view ShippedSolo = "ACEHUNT";
 
-    /// <summary>The campaign's saves in the tests' save folder, by name.</summary>
-    std::set<std::string> SavesNow()
+    /// <summary>Saves by name, each with when it was written: one written over is a new one too.</summary>
+    using MCSavesSeen = std::map<std::string, std::filesystem::file_time_type>;
+
+    /// <summary>The campaign's saves in the tests' save folder.</summary>
+    MCSavesSeen SavesNow()
     {
-        std::set<std::string> names;
+        MCSavesSeen saves;
         std::error_code error;
 
         for (const auto& entry :
@@ -64,11 +67,11 @@ namespace
         {
             if (entry.path().extension() == SaveExtension)
             {
-                names.insert(MCFileSystem::ToUtf8(entry.path().stem()));
+                saves.emplace(MCFileSystem::ToUtf8(entry.path().stem()), entry.last_write_time());
             }
         }
 
-        return names;
+        return saves;
     }
 
     /// <summary>The mission the save <paramref name="name"/> opens on, as LOAD GAME reads it (-1 for one it can't).</summary>
@@ -79,16 +82,23 @@ namespace
         return settings.has_value() ? settings->MissionNumber : -1;
     }
 
-    /// <summary>The missions the saves not in <paramref name="before"/> open on, as LOAD GAME reads them (-1 for one it can't).</summary>
-    std::multiset<int32_t> NewSavesMissions(const std::set<std::string>& before)
+    /// <summary>Whether a save was written since <paramref name="before"/>.</summary>
+    bool IsNew(const MCSavesSeen::value_type& save, const MCSavesSeen& before)
+    {
+        const auto earlier = before.find(save.first);
+        return earlier == before.end() || earlier->second != save.second;
+    }
+
+    /// <summary>The missions the saves written since <paramref name="before"/> open on, as LOAD GAME reads them (-1 for one it can't).</summary>
+    std::multiset<int32_t> NewSavesMissions(const MCSavesSeen& before)
     {
         std::multiset<int32_t> missions;
 
-        for (const std::string& name : SavesNow())
+        for (const MCSavesSeen::value_type& save : SavesNow())
         {
-            if (!before.contains(name))
+            if (IsNew(save, before))
             {
-                missions.insert(MissionOf(name));
+                missions.insert(MissionOf(save.first));
             }
         }
 
@@ -226,7 +236,7 @@ TEST_CASE_ISOLATED("mission's end: a win the player quits on, its results up, is
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Won));
     QuitGame();
     // The save as the mission began, and the win's.
@@ -242,7 +252,7 @@ TEST_CASE_ISOLATED("mission's end: a win left by NEXT MISSION is saved once")
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Won));
     Leave();
     REQUIRE(GlobalLog() != nullptr);
@@ -260,7 +270,7 @@ TEST_CASE_ISOLATED("mission's end: a loss the player quits on leaves the campaig
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Lost));
     QuitGame();
     CHECK(NewSavesMissions(before) == std::multiset<int32_t>({0}));
@@ -275,7 +285,7 @@ TEST_CASE_ISOLATED("mission's end: a loss left by REPLAY MISSION goes to its bri
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Lost));
     Leave();
     REQUIRE(GlobalLog() != nullptr);
@@ -296,7 +306,7 @@ TEST_CASE_ISOLATED("mission's end: the campaign's last mission won goes to the e
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
     // The first mission made the last.
@@ -321,7 +331,7 @@ TEST_CASE_ISOLATED("mission's end: a single mission won goes back to SOLO MISSIO
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     StartSolo(ShippedSolo);
     EndMission(Won);
     Leave();
@@ -340,7 +350,7 @@ TEST_CASE_ISOLATED("mission's end: a single mission lost goes to its briefing ag
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     StartSolo(ShippedSolo);
     EndMission(Lost);
     Leave();
@@ -360,7 +370,7 @@ TEST_CASE_ISOLATED("mission's end: a result that changes on the results changes 
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Lost));
     ScenarioResult = Won;
     Leave();
@@ -381,7 +391,7 @@ TEST_CASE_ISOLATED("mission's end: the save made at the results is the campaign 
     }
 
     const MCTestGame::SaveGameCleanup cleanup;
-    const std::set<std::string> before = SavesNow();
+    const MCSavesSeen before = SavesNow();
     REQUIRE(MCTestGame::ReachFirstResults(Won));
     Leave();
     REQUIRE(GlobalLog() != nullptr);
@@ -390,11 +400,11 @@ TEST_CASE_ISOLATED("mission's end: the save made at the results is the campaign 
     CHECK(!opened.empty());
     size_t after = 0;
 
-    for (const std::string& name : SavesNow())
+    for (const MCSavesSeen::value_type& save : SavesNow())
     {
-        if (!before.contains(name) && MissionOf(name) == 1)
+        if (IsNew(save, before) && MissionOf(save.first) == 1)
         {
-            CHECK_EQ(Loaded(name).second, 1);
+            CHECK_EQ(Loaded(save.first).second, 1);
             CHECK_EQ(MCTestGame::BooksOf(*GlobalLog()), opened);
             after++;
         }
@@ -441,7 +451,7 @@ TEST_CASE_ISOLATED(
         REQUIRE(dead.second.contains("stopped dead at " + name));
 
         // Its saves, loaded here as the game started again would.
-        const std::set<std::string> before = SavesNow();
+        const MCSavesSeen before = SavesNow();
         const std::filesystem::path left = MCFileSystem::FromUtf8(Said(folder.Path() / SavesFile));
         std::map<int32_t, int32_t> points;
 
@@ -449,9 +459,11 @@ TEST_CASE_ISOLATED(
         {
             if (entry.path().extension() == SaveExtension)
             {
-                const std::filesystem::path copy = mine / entry.path().filename();
+                // Under a name of its own: a save of the same name may be here from an earlier test.
+                const std::string copied = "StoppedDead" + MCFileSystem::ToUtf8(entry.path().stem());
+                const std::filesystem::path copy = mine / MCFileSystem::FromUtf8(copied + std::string(SaveExtension));
                 std::filesystem::copy_file(entry.path(), copy, std::filesystem::copy_options::overwrite_existing);
-                const auto [has, mission] = Loaded(MCFileSystem::ToUtf8(entry.path().stem()));
+                const auto [has, mission] = Loaded(copied);
                 CHECK(points.emplace(mission, has).second);
                 std::filesystem::remove(copy);
             }
