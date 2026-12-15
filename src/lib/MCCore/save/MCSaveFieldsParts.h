@@ -1,8 +1,8 @@
 #pragma once
 
 // Port-only (Redux HD; the workspace's SPEC-mission-save.md): what the MCSaveFields*.cpp files write their routines with.
-// In each, `a` is the archive and `o` the object. A field renamed keeps its old name in the save: a.Saved("OldName",
-// o.NewName).
+// In each, `a` is the archive and `o` the object. A value is saved under its field's name: one renamed needs a step from
+// the earlier saves' name, as the tests say when they miss it (MissionSaveNames.inc).
 
 #include "lib/MCOptionalRef.h"
 #include "object/MCBaseObject.h"

@@ -1002,7 +1002,27 @@ TEST_CASE_ISOLATED("game: saves of two missions loaded in turn, and one left pau
         GuiSystem().AddTimer(GuiSystem().weak_from_this(), MCBusyBattle::ScriptTimer, TimerMs, MCScriptTimerEvent, 0,
                              false);
         static_cast<void>(Play(0, Before));
+        // The second saved at the end of a minute's pause, which the timer doesn't count either.
+        const bool pauses = which == 1;
+
+        if (pauses)
+        {
+            Press(SDL_SCANCODE_ESCAPE);
+            REQUIRE(MCPauseScreen::Shows());
+
+            for (int32_t frame = 0; frame < PausedFrames; ++frame)
+            {
+                MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+            }
+        }
+
         REQUIRE(MCMissionSave::Take().Write(PathOf(names[which])));
+
+        if (pauses)
+        {
+            Resume();
+        }
+
         phases[which] = ClockPhase();
         listed[which] = Listings();
         turns[which] = Play(Before, After);
