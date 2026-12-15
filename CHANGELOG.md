@@ -12,13 +12,13 @@ only the characters on a keyboard. The release script takes the entry under the 
 
 ## 0.8.6
 
+- Mech movement is fixed and true to the original game.
+- Classic interface refreshed for modern screens - briefing, purchasing, and mech bay as you remember.
 - Co-op campaigns for the original MechCommander and MechCommander Gold.
 - New tech base: All, with both Inner Sphere and Clan 'Mechs and parts, in multiplayer and, as an option, in
   campaigns.
 - Community campaigns built in and cleaned up, most bugs addressed: Darkest Hours, Exodus & Turncoat, X-Ray & DSC Raid,
   Xenocide & Bengal Lancers, Prometheus, LosTech and The Repulse.
-- Classic interface redesigned for modern screens: the briefing, purchasing and mech bay you remember, polished and
-  broken free from 640x480.
 - Range rings: press V to see your weapon ranges.
 - LOAD GAME shows saves by campaign.
 - REMATCH as an available option for some multiplayer.
@@ -26,7 +26,6 @@ only the characters on a keyboard. The release script takes the entry under the 
   of HD maps.
 - Linux/Steam Deck: Redux HD is confirmed to run under Proton!
 - 1998 cheat codes typed before a mission work again.
-- Braking removed as it was causing movement issues: back to 1998.
 - Fix for mech arms being drawn over its torso in some orientations.
 - Faster map check in multiplayer.
 - Multiplayer fixes.
