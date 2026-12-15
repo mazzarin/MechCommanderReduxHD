@@ -3588,15 +3588,13 @@ namespace
         mech->GetPilot()->OrderMoveToPoint(0, 1, MCOrderOrigin::Player, goal, -1, run ? 1 : 0);
     }
 
-    /// <summary>The pixels <paramref name="actor"/>'s parts are drawn on by the elements made from the
-    /// <paramref name="from"/>th on, each from the mech's place.</summary>
-    MCMechParts<std::vector<std::pair<int32_t, int32_t>>> PartPixels(const MCMechActor& actor, size_t from)
+    /// <summary>
+    /// Calls <paramref name="seen"/> with each part of <paramref name="actor"/> and its element among those made from
+    /// <paramref name="from"/> on, but for its sun shadow's.
+    /// </summary>
+    void ForEachPartElement(const MCMechActor& actor, size_t from,
+                            const std::function<void(int32_t, const MCVfxElement&)>& seen)
     {
-        constexpr int32_t Side = 300;
-        constexpr int32_t Middle = Side / 2;
-        constexpr uint8_t Clear = 255;
-        MCMechParts<std::vector<std::pair<int32_t, int32_t>>> pixels;
-
         for (size_t i = from; i < ElementList().MadeCount(); ++i)
         {
             const auto* element = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
@@ -3610,30 +3608,44 @@ namespace
             {
                 const std::shared_ptr<MCShape> shape = actor.PartShape[part].lock();
 
-                if (shape == nullptr || shape->FrameList().data() != element->ShapeTable.data())
+                if (shape != nullptr && shape->FrameList().data() == element->ShapeTable.data())
                 {
-                    continue;
-                }
-
-                const std::shared_ptr<MCWindow> window = MCWindow::Make(Side, Side);
-                std::ranges::fill(window->Bytes(), Clear);
-                VfxShapeDraw(MCPane::Over(window), element->ShapeTable, element->FrameNum, Middle, Middle);
-                const int32_t right = element->X - static_cast<int32_t>(std::floor(actor.ScreenPos.X));
-                const int32_t down = element->Y - static_cast<int32_t>(std::floor(actor.ScreenPos.Y));
-
-                for (int32_t y = 0; y < Side; ++y)
-                {
-                    for (int32_t x = 0; x < Side; ++x)
-                    {
-                        if (window->Bytes()[static_cast<size_t>(y * Side + x)] != Clear)
-                        {
-                            const int32_t across = element->Reverse != 0 ? Middle - x : x - Middle;
-                            pixels[part].emplace_back(across + right, y - Middle + down);
-                        }
-                    }
+                    seen(part, *element);
                 }
             }
         }
+    }
+
+    /// <summary>The pixels <paramref name="actor"/>'s parts are drawn on by the elements made from the
+    /// <paramref name="from"/>th on, each from the mech's place.</summary>
+    MCMechParts<std::vector<std::pair<int32_t, int32_t>>> PartPixels(const MCMechActor& actor, size_t from)
+    {
+        constexpr int32_t Side = 300;
+        constexpr int32_t Middle = Side / 2;
+        constexpr uint8_t Clear = 255;
+        MCMechParts<std::vector<std::pair<int32_t, int32_t>>> pixels;
+
+        ForEachPartElement(actor, from,
+                           [&](int32_t part, const MCVfxElement& element)
+                           {
+                               const std::shared_ptr<MCWindow> window = MCWindow::Make(Side, Side);
+                               std::ranges::fill(window->Bytes(), Clear);
+                               VfxShapeDraw(MCPane::Over(window), element.ShapeTable, element.FrameNum, Middle, Middle);
+                               const int32_t right = element.X - static_cast<int32_t>(std::floor(actor.ScreenPos.X));
+                               const int32_t down = element.Y - static_cast<int32_t>(std::floor(actor.ScreenPos.Y));
+
+                               for (int32_t y = 0; y < Side; ++y)
+                               {
+                                   for (int32_t x = 0; x < Side; ++x)
+                                   {
+                                       if (window->Bytes()[static_cast<size_t>(y * Side + x)] != Clear)
+                                       {
+                                           const int32_t across = element.Reverse != 0 ? Middle - x : x - Middle;
+                                           pixels[part].emplace_back(across + right, y - Middle + down);
+                                       }
+                                   }
+                               }
+                           });
 
         return pixels;
     }
@@ -3676,7 +3688,7 @@ namespace
 
 /// <summary>
 /// OB-299 (fixed): each mech whose mirrored parts run half a stride off in a walk limps with all its parts on one frame
-/// the way its art is mirrored too, and no arm or leg comes away from the body.
+/// the way its art is mirrored too, no arm or leg comes away from the body, and its far arm stays behind it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its parts in step and together")
 {
@@ -3725,6 +3737,13 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
                     CHECK_EQ(actor->CurrentFrame[part], frame);
                 }
 
+                // The far arm behind the body: parts at one depth are drawn in the parts' order.
+                CHECK_EQ(actor->PartOrder[1], MCMechPart::LeftArm);
+                std::vector<float> depths;
+                ForEachPartElement(*actor, drawnFrom,
+                                   [&](int32_t, const MCVfxElement& element) { depths.push_back(element.Depth); });
+                REQUIRE_EQ(depths.size(), static_cast<size_t>(MechPartCount));
+                CHECK_EQ(std::ranges::count(depths, depths.front()), MechPartCount);
                 const auto pixels = PartPixels(*actor, drawnFrom);
 
                 for (const MCMechPart part : {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::LeftArm})

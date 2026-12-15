@@ -2498,6 +2498,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     std::optional<MCInBetween> legsMiddle;
     // OB-299 (fixed): how far each arm is drawn from its own place (a limp's, on a mirrored torso).
     MCMechParts<MCVector2D> shift{};
+    const auto partsRow = static_cast<int16_t>(static_cast<int32_t>(std::floor(static_cast<double>(-placed.Y))));
     const auto [rightArmFacing, leftArmFacing] = ArmRotations(*mech, TorsoFacing(*mech));
 
     for (int32_t i = 0; i < MechPartCount; i++)
@@ -2585,6 +2586,8 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         const MCVector2D at(placed.X + shift[part].X, placed.Y + shift[part].Y);
         auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), at.X, at.Y, drawnFrame[part],
                                                          drawnReverse[part], fadeTable, 1);
+        // OB-299: a moved arm keeps its place in the parts' order, which the group sorts by how high each is drawn.
+        element.Depth = partsRow;
         element.Feet = feet;
         element.SubPixel = SmoothPlace(at);
 
