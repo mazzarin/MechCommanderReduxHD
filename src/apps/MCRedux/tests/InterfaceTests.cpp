@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "BusyBattle.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -16,6 +17,7 @@
 #include "object/MCGroundVehicle.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectType.h"
 #include "platform/MCDisplay.h"
 
 // The tactical interface (iface/): the command parser's subject limits, the mover ranking, and, on a booted mission,
@@ -1042,4 +1044,74 @@ TEST_CASE_ISOLATED("game: edge scrolling follows the window's new size (a window
     CHECK_EQ(area.top, 1);
     CHECK_EQ(area.right, width - 4);
     CHECK_EQ(area.bottom, height - 4);
+}
+
+/// <summary>
+/// OB-298 (fixed): the move arrow points from the selected units in play: mis0103's Raven stands in a lance across the
+/// map before it is found, and a lost unit stays selected for a while.
+/// </summary>
+TEST_CASE_ISOLATED("interface: the move arrow points from the units in play alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t EscortRaven = 3;
+    constexpr int32_t Found = 512;
+    constexpr int32_t Other = 513;
+    constexpr int32_t Raven = 524;
+    constexpr float Aside = 100.0f;
+    constexpr int32_t Turns = 30;
+
+    // The arrow's 32 directions, clockwise from the left.
+    struct MCWay
+    {
+        MCVector2D From;
+        int32_t Arrow;
+    };
+
+    constexpr int32_t Left = 0;
+    constexpr int32_t Up = 8;
+    constexpr int32_t Right = 16;
+    constexpr int32_t Down = 24;
+
+    REQUIRE(MCTestGame::StartMission(EscortRaven));
+
+    for (int32_t turn = 0; turn < Turns; turn++)
+    {
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    }
+
+    MCTacticalInterface& iface = *TacticalInterface();
+    const std::shared_ptr<MCForceUnit> raven = iface.Battle().FindUnit(Raven);
+    REQUIRE(raven != nullptr);
+    REQUIRE(!raven->Active);
+
+    const auto pointsFrom = [&iface](int32_t partId)
+    {
+        const MCVector2D at = GetMoverFromPartId(partId)->GetScreenPos(0);
+
+        for (const auto& [from, arrow] : {MCWay{{-Aside, 0.0f}, Left}, MCWay{{0.0f, -Aside}, Up},
+                                          MCWay{{Aside, 0.0f}, Right}, MCWay{{0.0f, Aside}, Down}})
+        {
+            iface.SetCursorOffset(MCVector2D(at.X + from.X, at.Y + from.Y));
+            CHECK_EQ(iface.CursorOffset, arrow);
+        }
+    };
+
+    iface.ClearMechSelection();
+    iface.SelectMech(Found);
+    iface.SelectMech(Raven);
+    REQUIRE_EQ(iface.SelectedMovers.size(), size_t{2});
+    pointsFrom(Found);
+
+    iface.ClearMechSelection();
+    iface.SelectMech(Found);
+    iface.SelectMech(Other);
+    MCMover& lost = *GetMoverFromPartId(Other);
+    lost.GetObjectType()->HandleDestruction(lost, 0);
+    REQUIRE(lost.IsDisabled() != 0);
+    REQUIRE_EQ(iface.SelectedMovers.size(), size_t{2});
+    pointsFrom(Found);
 }

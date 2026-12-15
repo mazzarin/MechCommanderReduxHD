@@ -359,18 +359,28 @@ auto MCTacticalInterface::SetCursorOffset(MCVector2D screenPos) -> void
         CursorOffset = 6;
     }
 
-    // The centre of the selected movers on screen.
-    const auto count = static_cast<int32_t>(SelectedMovers.size());
+    // OB-298 (fixed): the centre on screen of the selected movers the player has in play. The original counted every one
+    // in the list: a linked lance's mech still to be found, off across the map (mis0103's Raven), or its lost leader, so
+    // the arrow pointed away from a place between them.
+    const auto inPlay = [this](int32_t partId)
+    {
+        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
+        return unit == nullptr || unit->Active;
+    };
+
+    int32_t count = 0;
     float sumX = 0.0f;
     float sumY = 0.0f;
 
-    for (int32_t partId : SelectedMovers)
+    for (const int32_t partId : SelectedMovers)
     {
-        if (auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
-            object != nullptr)
+        const auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
+
+        if (object != nullptr && object->IsDisabled() == 0 && inPlay(partId))
         {
             sumX += object->GetScreenPos(0).X;
             sumY += object->GetScreenPos(0).Y;
+            count++;
         }
     }
 

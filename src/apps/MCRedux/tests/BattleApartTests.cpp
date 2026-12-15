@@ -83,18 +83,6 @@ namespace
         CHECK(GuiSystem().TimerManager->GetTimer(GuiSystem(), ScriptTimer) != nullptr);
     }
 
-    /// <summary>Turns every HD look on (not what changes play, nor the interface).</summary>
-    void UseHdLooks()
-    {
-        for (const MCHdSettings::MCSetting& setting : MCHdSettings::All())
-        {
-            if (!setting.Gameplay && !setting.Player)
-            {
-                setting.Value.get() = setting.Personal;
-            }
-        }
-    }
-
     std::ofstream LogOf(std::string_view option)
     {
         const std::optional<std::string_view> name = MCTest::Option(option);
@@ -114,7 +102,7 @@ namespace
 
         if (showing.Hd)
         {
-            MCTestGame::BootOptions.Started = UseHdLooks;
+            MCTestGame::BootOptions.Started = [] { SetHd(MCHdKind::Looks, true); };
         }
 
         REQUIRE(MCTestGame::StartMission(StageSegment));

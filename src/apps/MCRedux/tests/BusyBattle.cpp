@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "BusyBattle.h"
+#include "main/MCHdSettings.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
@@ -102,6 +103,17 @@ namespace
         MCWeaponShotInfo shot;
         shot.Init(nullptr, -1, damage, 0, 0.0f);
         object.HandleWeaponHit(shot, 0);
+    }
+}
+
+auto MCBusyBattle::SetHd(MCHdKind kind, bool on) -> void
+{
+    for (const MCHdSettings::MCSetting& setting : MCHdSettings::All())
+    {
+        if (!setting.Player && setting.Gameplay == (kind == MCHdKind::Play))
+        {
+            setting.Value.get() = on ? setting.Personal : setting.Original;
+        }
     }
 }
 

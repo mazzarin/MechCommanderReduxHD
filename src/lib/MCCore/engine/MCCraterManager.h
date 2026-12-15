@@ -64,6 +64,12 @@ public:
     /// </summary>
     void Render();
 
+    /// <summary>
+    /// Port-only: a ring of <paramref name="slots"/> slots from here on, with the newest of what is on the ground that it
+    /// has room for (a save made with another <see cref="GHdFootprints"/>). One already that long is left as it is.
+    /// </summary>
+    void KeepNewest(size_t slots);
+
     /// <summary>The slots.</summary>
     std::span<const MCCraterData> Craters() const { return _Craters; }
 

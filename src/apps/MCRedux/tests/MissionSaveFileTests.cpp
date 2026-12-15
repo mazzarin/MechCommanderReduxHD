@@ -525,6 +525,48 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
     CHECK(!saves.Writes());
 }
 
+/// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>
+TEST_CASE_ISOLATED("game: a quick load's way out shows no pause box")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    Press(SDL_SCANCODE_F6);
+    REQUIRE(WaitFor([] { return NoticeWords().empty(); }));
+
+    // Where 1998's box went: the middle of the view's top. (The objectives' marks blink beside it.)
+    const auto boxPlace = []
+    {
+        const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+        const auto across = static_cast<size_t>(ScreenWindow()->Width());
+        std::vector<uint8_t> place;
+
+        for (size_t y = 0; y < screen.size() / across / 4; y++)
+        {
+            const auto row = screen.begin() + static_cast<ptrdiff_t>(y * across);
+            place.insert(place.end(), row + static_cast<ptrdiff_t>(across / 3),
+                         row + static_cast<ptrdiff_t>(across * 2 / 3));
+        }
+
+        return place;
+    };
+
+    const std::vector<uint8_t> battle = boxPlace();
+    Press(SDL_SCANCODE_F8);
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    REQUIRE(MCScreenChange::Running());
+    REQUIRE(GamePaused);
+    CHECK(!MCPauseScreen::Shows());
+    CHECK(boxPlace() == battle);
+    ComesInPaused();
+}
+
 /// <summary>
 /// The quick slot beside a save the player gave its name (in 0.8.6 nothing kept them from it): never written over, the
 /// quick save in a file of its own, the same one each time. SAVE GAME takes no such name. QUICK LOAD loads nothing in

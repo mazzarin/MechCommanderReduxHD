@@ -508,8 +508,16 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterData& o) -> void
 auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterManager& o) -> void
 {
     a.Class("MCCraterManager");
-    MC_SAVED_AS_LONG(_Craters);
+    // The load made the ring as long as this game's HDFootprints has it, which needn't be what it was as saved.
+    const size_t slots = o._Craters.size();
+    MC_SAVED(_Craters);
     MC_SAVED_WITHIN(_NextSlot, 0, MCSaveLimits::LastOf(o._Craters));
+
+    if (a.Reading() && !a.Error())
+    {
+        o.KeepNewest(slots);
+    }
+
     MC_REBUILT(_Shapes, FromFile);
     MC_REBUILT(_ShapeCount, FromFile);
     MC_REBUILT(_FileName, FromFile);

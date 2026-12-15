@@ -9,6 +9,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCMainWindow.h"
+#include "engine/MCCraterManager.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
 #include "iface/MCOrderSink.h"
@@ -741,6 +742,89 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
     };
 
     GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
+}
+
+/// <summary>
+/// A player may change any HD setting between a save and its load: the battle comes back and goes on the same. What is on
+/// the ground is the newest the other setting has room for (HDFootprints keeps three times as much).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved with every HD look on loads with them off, and the other way round")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedAt = 120;
+    constexpr int32_t After = 60;
+    const MCVector3D spot(0.0f, 0.0f, 0.0f);
+    // (The game's start reads the settings it starts with.)
+    MCTestGame::BootOptions.Started = [] { SetHd(MCHdKind::Looks, true); };
+
+    for (const bool on : {true, false})
+    {
+        SetHd(MCHdKind::Looks, on);
+        REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+        const std::string mission = MissionUp();
+
+        for (int32_t turn = 0; turn <= SavedAt; turn++)
+        {
+            BusyPlay.Turn(turn);
+        }
+
+        // The ring gone round once, and half again.
+        const auto slots = static_cast<int32_t>(CraterManager().Craters().size());
+        REQUIRE(slots > 0);
+
+        for (int32_t mark = 0; mark < slots + slots / 2; mark++)
+        {
+            CraterManager().Place(0, spot, mark);
+        }
+
+        const int32_t newest = slots + slots / 2 - 1;
+        const MCSavedAt save = SaveNow(SavedAt);
+        std::vector<MCTestGame::MCPartHashes> unbroken;
+
+        for (int32_t turn = SavedAt + 1; turn <= SavedAt + After; turn++)
+        {
+            BusyPlay.Turn(turn);
+            unbroken.push_back(MCTestGame::PartHashes());
+        }
+
+        SetHd(MCHdKind::Looks, !on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        MoveClockTo(save.ClockPhase);
+        CHECK(MCTestGame::PartHashes() == save.Then);
+
+        const std::span<const MCCraterData> marks = CraterManager().Craters();
+        const auto room = static_cast<int32_t>(marks.size());
+        CHECK(room != slots);
+        const int32_t kept = std::min(room, slots);
+        const int32_t next = CraterManager().NextSlot();
+        CHECK_EQ(next, kept % room);
+
+        for (int32_t back = 0; back < kept; back++)
+        {
+            CHECK_EQ(marks[static_cast<size_t>((next - 1 - back + room) % room)].Rotation, newest - back);
+        }
+
+        CHECK_EQ(std::ranges::count(marks, -1, &MCCraterData::CraterShapeId), room - kept);
+
+        for (int32_t turn = SavedAt + 1; turn <= SavedAt + After; turn++)
+        {
+            BusyPlay.Turn(turn);
+            CHECK(MCTestGame::PartHashes() == unbroken[static_cast<size_t>(turn - SavedAt - 1)]);
+        }
+
+        // What changes play goes by the player's setting from the load on; none keeps the battle from coming back.
+        SetHd(MCHdKind::Play, on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        SetHd(MCHdKind::Play, !on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        SetHd(MCHdKind::Play, false);
+    }
+
+    SetHd(MCHdKind::Looks, false);
 }
 
 /// <summary>A battle saved with the mouse on a building, whose highlight goes with the mouse once loaded, as before.</summary>

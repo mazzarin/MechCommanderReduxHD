@@ -41,6 +41,16 @@ namespace MCBusyBattle
         return object;
     }
 
+    /// <summary>The HD settings that only show, and the ones that change play (BRAKING, MoreUnits, RepairWalkOut).</summary>
+    enum class MCHdKind
+    {
+        Looks,
+        Play,
+    };
+
+    /// <summary>Every HD setting of <paramref name="kind"/> as Redux HD starts with it, or as the original's game.</summary>
+    void SetHd(MCHdKind kind, bool on);
+
     void Attack(MCMover& unit, const std::shared_ptr<MCGameObject>& target);
 
     /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>

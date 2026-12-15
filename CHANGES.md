@@ -447,6 +447,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original, the battle stood still for a frame as the last one ended, and whether it did hung on the interface's timers.
 - A weapon that a 'Mech's file puts in none of its critical spaces, as some fan campaigns' do, fires from the same place
   each time (OB-297). The original read past the 'Mech's body for it, so its shots could leave from anywhere on it.
+- The move, run and jump arrows point from the units you have in play (OB-298). The original also counted a selected
+  lance's 'Mech you had yet to find, as in "Escort Raven 'Mech to safety", or its lost leader, so the arrow could point
+  the wrong way round.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
