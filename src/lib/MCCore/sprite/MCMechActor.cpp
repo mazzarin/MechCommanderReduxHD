@@ -2496,10 +2496,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     // Port-only (HD art): the legs' in-between as drawn (a turn middle, or on the way to the next frame), which their sun
     // shadow casts too.
     std::optional<MCInBetween> legsMiddle;
-    // OB-299 (fixed): how far each arm is drawn from its own place (a limp's, on a mirrored torso).
+    // OB-299 (fixed): how far each part is drawn from its own place (a limp's, beside mirrored ones).
     MCMechParts<MCVector2D> shift{};
     const auto partsRow = static_cast<int16_t>(static_cast<int32_t>(std::floor(static_cast<double>(-placed.Y))));
-    const auto [rightArmFacing, leftArmFacing] = ArmRotations(*mech, TorsoFacing(*mech));
 
     for (int32_t i = 0; i < MechPartCount; i++)
     {
@@ -2562,6 +2561,16 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             continue;
         }
 
+        // OB-301 (fixed): the Centurion's arms have its body drawn in them, over its torso's, which shows round them where
+        // it is mirrored: a second helmet behind its own, and shoulders beside them.
+        if (part == MCMechPart::Torso && drawnReverse[part] != 0 &&
+            (shapes[MCMechPart::RightArm] != nullptr || shapes[MCMechPart::LeftArm] != nullptr) &&
+            MechTree->ArmsHoldBody())
+        {
+            drawnShape[part].reset();
+            continue;
+        }
+
         // Port-only (HD art): the legs as the pack's in-between, a turn middle or the way to the next frame (drawn as
         // they play, the frame before when played backwards).
         if (part == MCMechPart::Legs)
@@ -2575,18 +2584,18 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
         const bool arm = part == MCMechPart::RightArm || part == MCMechPart::LeftArm;
 
-        if (arm && (held(part) ? DrawnStride->Gesture : upperGesture) == MCLimpGesture &&
-            drawnReverse[MCMechPart::Torso] != 0 && drawnReverse[part] == 0)
+        if (part != MCMechPart::Legs && (held(part) ? DrawnStride->Gesture : upperGesture) == MCLimpGesture &&
+            drawnReverse[part] == 0)
         {
             // The tree's part 2 is the left arm's sprites, which the right arm is drawn from, and 3 the right's.
-            shift[part] = part == MCMechPart::RightArm ? MechTree->LimpArmShift(2, rightArmFacing, drawnFrame[part])
-                                                       : MechTree->LimpArmShift(3, leftArmFacing, drawnFrame[part]);
+            const int32_t treePart = part == MCMechPart::Torso ? 1 : part == MCMechPart::RightArm ? 2 : 3;
+            shift[part] = MechTree->LimpShift(treePart, TorsoFacing(*mech), drawnFrame[part]);
         }
 
         const MCVector2D at(placed.X + shift[part].X, placed.Y + shift[part].Y);
         auto& element = ElementList().Make<MCVfxElement>(drawnShape[part]->FrameList(), at.X, at.Y, drawnFrame[part],
                                                          drawnReverse[part], fadeTable, 1);
-        // OB-299: a moved arm keeps its place in the parts' order, which the group sorts by how high each is drawn.
+        // OB-299: a moved part keeps its place in the parts' order, which the group sorts by how high each is drawn.
         element.Depth = partsRow;
         element.Feet = feet;
         element.SubPixel = SmoothPlace(at);

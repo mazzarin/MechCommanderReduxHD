@@ -635,9 +635,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
   its torso and its far arm behind it, as at any other facing (OB-284). The original took a turn carried past half a
   circle as the other side's, so a Mad Cat aiming to one side had its far arm's gun drawn over its near missile pod.
 - A mech limping to the screen's left keeps its legs, body and arms in step and together (OB-299). The original drew its
-  left side by mirroring the right's, half a stride off as in a walk, but a limp's two halves aren't alike: a Nova Cat's
-  or Fire Falcon's arm floated clear of its body, a Shadow Cat's body off its legs, and the Awesome, Bushwacker,
-  Centurion, Hollander II, Hunchback and Thor swayed against their own legs.
+  left side by mirroring some of the right's parts, half a stride off as in a walk, but a limp's two halves aren't alike:
+  a Nova Cat's, Fire Falcon's or Hunchback's arm floated clear of its body, and a Shadow Cat's, Bushwacker's, Awesome's,
+  Hollander II's or Thor's body leaned away from its own legs. The parts that aren't mirrored now go where the mirrored
+  ones have the body.
+- A Centurion facing the screen's left is drawn once (OB-301). Its arms have its body drawn in them, and the original
+  drew its mirrored body behind them too: a second helmet showed beside its own, most of all as it limped.
+- **Redux HD.** A mech limping, starting or stopping as it faces straight up or down the screen no longer loses part of a
+  leg: the HD pictures between those facings, made of two different steps, aren't drawn.
 - A mech lowering its guns as it walks or runs to the screen's left keeps its stride (OB-300). The original set its body
   and arms to the wrong half of the stride: a Centurion's legs jumped, and a Hunchback's, Hollander II's or Thor's body
   and one arm stayed out of step with its legs.

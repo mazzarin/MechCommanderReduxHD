@@ -3686,11 +3686,94 @@ namespace
 
         return Most;
     }
+
+    /// <summary>A frame's palette indices round its hot spot, the middle of a square (<see cref="Clear"/>: nothing drawn).</summary>
+    struct ArtGrid
+    {
+        static constexpr int32_t Side = 300;
+        static constexpr int32_t Middle = Side / 2;
+        static constexpr uint8_t Clear = 255;
+
+        ArtGrid(std::span<const uint8_t> table, int32_t frame) : Window(MCWindow::Make(Side, Side))
+        {
+            std::ranges::fill(Window->Bytes(), Clear);
+            VfxShapeDraw(MCPane::Over(Window), table, frame, Middle, Middle);
+        }
+
+        uint8_t At(int32_t right, int32_t down) const
+        {
+            const int32_t x = Middle + right;
+            const int32_t y = Middle + down;
+            return x >= 0 && x < Side && y >= 0 && y < Side ? Window->Bytes()[static_cast<size_t>(y * Side + x)]
+                                                            : Clear;
+        }
+
+        std::shared_ptr<MCWindow> Window;
+    };
+
+    /// <summary>
+    /// How far, in pixels (the further of across and down), <paramref name="part"/>, as drawn from the mech's place
+    /// (<paramref name="right"/>, <paramref name="down"/>), is from where it looks most like
+    /// <paramref name="other"/>, the other side's art, mirrored there as the other parts are.
+    /// </summary>
+    int32_t PartOff(const ArtGrid& part, int32_t right, int32_t down, const ArtGrid& other)
+    {
+        constexpr int32_t Reach = 6;
+        // Standing, where every part is right, a mirrored one is a pixel right of its own.
+        constexpr int32_t MirrorRight = 1;
+        constexpr float Unlike = 37.0f;
+        constexpr float Overlap = 0.3f;
+        const std::span<const MCVfxRgb> colors = GamePalette().Colors();
+        float best = -1.0f;
+        int32_t off = 0;
+
+        for (int32_t dy = -Reach; dy <= Reach; ++dy)
+        {
+            for (int32_t dx = -Reach; dx <= Reach; ++dx)
+            {
+                float like = 0.0f;
+
+                for (int32_t y = -ArtGrid::Middle; y < ArtGrid::Middle; ++y)
+                {
+                    for (int32_t x = -ArtGrid::Middle; x < ArtGrid::Middle; ++x)
+                    {
+                        const uint8_t own = part.At(x, y);
+
+                        if (own == ArtGrid::Clear)
+                        {
+                            continue;
+                        }
+
+                        const uint8_t theirs = other.At(-(x + right + dx + MirrorRight), y + down + dy);
+
+                        if (theirs != ArtGrid::Clear)
+                        {
+                            const MCVfxRgb& a = colors[own];
+                            const MCVfxRgb& b = colors[theirs];
+                            const auto apart =
+                                static_cast<float>(std::abs(a.R - b.R) + std::abs(a.G - b.G) + std::abs(a.B - b.B));
+                            like += Overlap + std::max(0.0f, 1.0f - apart / Unlike);
+                        }
+                    }
+                }
+
+                if (like > best)
+                {
+                    best = like;
+                    off = std::max(std::abs(dx), std::abs(dy));
+                }
+            }
+        }
+
+        return off;
+    }
 }
 
 /// <summary>
 /// OB-299 (fixed): each mech whose mirrored parts run half a stride off in a walk limps with all its parts on one frame
-/// the way its art is mirrored too, no arm or leg comes away from the body, and its far arm stays behind it.
+/// the way its art is mirrored too, no arm or leg comes away from the body, its far arm stays behind it, and its
+/// shoulders are where the other side's art has them. OB-301 (fixed): the Centurion, whose arms have its body drawn in
+/// them, is drawn with one body.
 /// </summary>
 TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its parts in step and together")
 {
@@ -3701,6 +3784,9 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
 
     // The Hunchback's arm stands that far off its body in the art itself.
     constexpr int32_t MostGap = 2;
+    // How far a mech's parts may be off the other side's on average, in pixels, looked at every few frames.
+    constexpr float MostOff = 2.0f;
+    constexpr int32_t ComparedFrameStep = 4;
     constexpr float FrameSeconds = 1.0f / 15.0f;
     REQUIRE(MCTestGame::StartMission(1));
     const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
@@ -3711,6 +3797,9 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
     for (const HalfStrideMech& kind : HalfStrideMechs)
     {
         const std::shared_ptr<MCMechActor> actor = DrawnAs(mech, kind.Appearance);
+
+        int32_t pixelsOff = 0;
+        int32_t compared = 0;
 
         // Across the screen to its left, where the art is mirrored.
         for (const float facing : {-150.0f, -100.0f, -60.0f, -30.0f})
@@ -3741,21 +3830,52 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
 
                 // The far arm behind the body: parts at one depth are drawn in the parts' order.
                 CHECK_EQ(actor->PartOrder[1], MCMechPart::LeftArm);
-                std::vector<float> depths;
+                const bool bodyInArms = kind.Appearance == CenturionAppearance;
+                MCMechParts<const MCVfxElement*> drawn{};
                 ForEachPartElement(*actor, drawnFrom,
-                                   [&](int32_t, const MCVfxElement& element) { depths.push_back(element.Depth); });
-                REQUIRE_EQ(depths.size(), static_cast<size_t>(MechPartCount));
-                CHECK_EQ(std::ranges::count(depths, depths.front()), MechPartCount);
+                                   [&](int32_t part, const MCVfxElement& element) { drawn[part] = &element; });
+                REQUIRE(drawn[MCMechPart::Legs] != nullptr);
+                REQUIRE(drawn[MCMechPart::RightArm] != nullptr);
+                REQUIRE(drawn[MCMechPart::LeftArm] != nullptr);
+                CHECK_EQ(drawn[MCMechPart::Torso] == nullptr, bodyInArms);
 
-                // Its arms have its body drawn in them: moved, they'd draw it twice.
-                if (kind.Appearance == CenturionAppearance)
+                for (int32_t part = 0; part < MechPartCount; ++part)
                 {
-                    ForEachPartElement(*actor, drawnFrom,
-                                       [&](int32_t, const MCVfxElement& element)
-                                       {
-                                           CHECK_EQ(element.X, static_cast<int32_t>(std::floor(actor->ScreenPos.X)));
-                                           CHECK_EQ(element.Y, static_cast<int32_t>(std::floor(actor->ScreenPos.Y)));
-                                       });
+                    CHECK(drawn[part] == nullptr || drawn[part]->Depth == drawn[MCMechPart::Legs]->Depth);
+                }
+
+                if (bodyInArms)
+                {
+                    CHECK_EQ(drawn[MCMechPart::RightArm]->X, drawn[MCMechPart::LeftArm]->X);
+                    CHECK_EQ(drawn[MCMechPart::RightArm]->Y, drawn[MCMechPart::LeftArm]->Y);
+                }
+                else if (frame % ComparedFrameStep == 0)
+                {
+                    // The parts that aren't mirrored against the other side's, as the mirrored ones have it: a torso of its
+                    // own, else each arm (with a torso of its own, its arms twist as it does).
+                    const bool torsoItself = drawn[MCMechPart::Torso]->Reverse == 0;
+
+                    for (const MCMechPart part : {MCMechPart::Torso, MCMechPart::RightArm, MCMechPart::LeftArm})
+                    {
+                        if ((part == MCMechPart::Torso) != torsoItself)
+                        {
+                            continue;
+                        }
+
+                        CHECK_EQ(drawn[part]->Reverse, 0);
+                        const int32_t otherTreePart = torsoItself ? 1 : part == MCMechPart::RightArm ? 3 : 2;
+                        int32_t reverse = 0;
+                        float frameRate = 0.0f;
+                        const std::shared_ptr<MCShape> other = actor->MechTree->GetGesture(
+                            MCLimpGesture, otherTreePart, -actor->TorsoFacing(*mech), reverse, frameRate, true);
+                        REQUIRE(other != nullptr);
+                        const MCVfxElement& own = *drawn[part];
+                        pixelsOff += PartOff(ArtGrid(own.ShapeTable, own.FrameNum),
+                                             own.X - static_cast<int32_t>(std::floor(actor->ScreenPos.X)),
+                                             own.Y - static_cast<int32_t>(std::floor(actor->ScreenPos.Y)),
+                                             ArtGrid(other->FrameList(), frame));
+                        ++compared;
+                    }
                 }
 
                 const auto pixels = PartPixels(*actor, drawnFrom);
@@ -3763,11 +3883,57 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
                 for (const MCMechPart part : {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::LeftArm})
                 {
                     REQUIRE(!pixels[part].empty());
-                    CHECK(GapOf(pixels, part) <= MostGap);
+                    CHECK(bodyInArms || GapOf(pixels, part) <= MostGap);
                 }
             }
 
             actor->CurrentGesture = MCStopGesture::Stand;
+        }
+
+        if (compared > 0)
+        {
+            MCTest::Scope scope(std::format("{}'s parts {} pixels off over {}", kind.Name, pixelsOff, compared));
+            CHECK(static_cast<float>(pixelsOff) <= MostOff * static_cast<float>(compared));
+        }
+    }
+}
+
+/// <summary>
+/// Port-only (HDTurns): where a gesture's two legs do different things (a limp, a start, a stop), no mech's legs are
+/// drawn as the turn middle toward a mirrored facing, which is made of two different steps and lacks much of a leg; they
+/// are between the other facings, and toward a mirrored one in an even stride.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mech's legs turning past straight ahead keep both legs whole")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float JustLeftOfAhead = -15.0f;
+    constexpr float JustLeftOfBack = -175.0f;
+    constexpr float BetweenOthers = -60.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+
+    for (const HalfStrideMech& kind : HalfStrideMechs)
+    {
+        MCTest::Scope scope(kind.Name);
+        const std::shared_ptr<MCSpriteTree> tree = DrawnAs(mech, kind.Appearance)->MechTree;
+
+        for (const int32_t gesture : {MCLimpGesture, MCStopGesture::StandToWalk, MCStopGesture::WalkToStand,
+                                      MCStopGesture::WalkToRun, MCStopGesture::RunToWalk})
+        {
+            CHECK(!tree->TurnMiddle(gesture, JustLeftOfAhead).has_value());
+            CHECK(!tree->TurnMiddle(gesture, JustLeftOfBack).has_value());
+            CHECK_EQ(tree->TurnMiddle(gesture, BetweenOthers).has_value(), tree->Gestures[gesture].NumFrames != 0);
+        }
+
+        for (const int32_t gesture : {MCStopGesture::Stand, MCStopGesture::Walk})
+        {
+            CHECK(tree->TurnMiddle(gesture, JustLeftOfAhead).has_value());
+            CHECK(tree->TurnMiddle(gesture, JustLeftOfBack).has_value());
         }
     }
 }

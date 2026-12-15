@@ -104,6 +104,20 @@ namespace
         return (gesture > 0xd && gesture < 0x14) || (gesture > 0x14 && gesture < 0x19);
     }
 
+    /// <summary>
+    /// Whether <paramref name="gesture"/> has its two legs do different things (starting, stopping, changing pace, the
+    /// limp and the jump), so its art mirrored is another step: the HD pack's turn middles toward a mirrored facing, made
+    /// of the two, lose much of a leg (up to two thirds). Standing and an even stride's, half a cycle on, are whole.
+    /// </summary>
+    auto LeadsWithOneLeg(int32_t gesture) -> bool
+    {
+        constexpr int32_t StandToBack = 10;
+        constexpr int32_t Jump = 20;
+        return gesture == MCStopGesture::StandToWalk || gesture == MCStopGesture::WalkToStand ||
+               gesture == MCStopGesture::WalkToRun || gesture == MCStopGesture::RunToWalk || gesture == StandToBack ||
+               gesture == MCLimpGesture || gesture == Jump;
+    }
+
     /// <summary>The step between the facings a gesture with every fourth facing only has.</summary>
     constexpr int32_t FourthFacingStep = 4;
 
@@ -670,6 +684,11 @@ auto MCSpriteTree::TurnMiddle(int32_t gesture, float rotation) const -> std::opt
 
         if (negative && shown.Index == 0)
         {
+            if (LeadsWithOneLeg(gesture))
+            {
+                return std::nullopt;
+            }
+
             return MCTurnMiddle{TurnMirroredStep, 1, true, facingOf(1), -degrees};
         }
 
@@ -678,7 +697,7 @@ auto MCSpriteTree::TurnMiddle(int32_t gesture, float rotation) const -> std::opt
 
     // Straight back's range (never mirrored) reaches round to the other side's: its half there (and straight back
     // itself, on neither side) shows straight back.
-    if (shown.Index == back && (negative || away >= HalfTurn))
+    if (shown.Index == back && (negative || away >= HalfTurn) && !LeadsWithOneLeg(gesture))
     {
         return MCTurnMiddle{TurnStep, back, true, facingOf(back), HalfTurn};
     }
@@ -733,7 +752,7 @@ auto MCSpriteTree::ShownRotation(int32_t gesture, int32_t part, float rotation, 
     // Past halfway by holdPast, the held drawing is twice that further off than the nearest. Never held further off than
     // the original could show one, the drawings' width apart (half a facing's with turn middles): where they are further
     // apart, either side of straight back, so is halfway.
-    const float widest = middles && part == 0 ? step * Halfway : step;
+    const float widest = middles && part == 0 && !LeadsWithOneLeg(gesture) ? step * Halfway : step;
     return held.has_value() && off(*held) <= std::min(off(nearest) + 2.0f * holdPast, widest) ? *held : nearest;
 }
 
@@ -777,81 +796,184 @@ auto MCSpriteTree::GetGesture(int32_t gesture, int32_t part, float rotation, int
 namespace
 {
     /// <summary>
-    /// Whether a mech's arms have its body drawn in them, by their boxes standing: such arms (the Centurion's) lie over
-    /// each other, 0.62 of the smaller's area or more at every facing, and arms alone (the Awesome's, Nova Cat's and
-    /// Fire Falcon's) 0.15 at most.
+    /// How far a limping mech's body is from where its other side's art, mirrored, has it, in the art's pixels, on a frame
+    /// of its limp: over to its side, and at its shoulders forward by its twist and down by its lean (the other way at the
+    /// other shoulder).
     /// </summary>
-    auto BodyInArms(const MCFrameBounds& one, const MCFrameBounds& other) -> bool
+    struct LimpLean
     {
-        constexpr float MostOfAnArm = 0.5f;
-        const float across = std::min(one.MinX + one.Width, other.MinX + other.Width) - std::max(one.MinX, other.MinX);
-        const float down = std::min(one.MinY + one.Height, other.MinY + other.Height) - std::max(one.MinY, other.MinY);
-        const float smaller = std::min(one.Width * one.Height, other.Width * other.Height);
-        return across > 0.0f && down > 0.0f && across * down > smaller * MostOfAnArm;
+        float Side = 0.0f;
+        float Twist = 0.0f;
+        float Lean = 0.0f;
+    };
+
+    // Each limp frame's lean, of the nine mechs with some parts mirrored and some not, fitted over every facing. The
+    // first three have a mirrored body and arms of their own: both arms' art was laid over the other's mirrored, and they
+    // land within a pixel of it (the Fire Falcon's, whose two arms are less alike, two). The Centurion's arms have its
+    // body drawn in them, so they move as one. The other five have a body of their own on mirrored legs, which moves with
+    // the arms that aren't mirrored, by its own sway.
+    constexpr std::array<LimpLean, 29> AwesomeLimp = {
+        {{-1.3f, 2.7f, 0.9f}, {-1.2f, 2.8f, 0.8f}, {-1.0f, 2.8f, 0.9f}, {-1.0f, 2.9f, 0.7f}, {-1.0f, 2.9f, 0.7f},
+         {-0.8f, 3.0f, 0.6f}, {-0.8f, 3.0f, 0.6f}, {-0.7f, 3.0f, 0.5f}, {-0.5f, 3.2f, 0.4f}, {-0.5f, 3.2f, 0.2f},
+         {-0.2f, 3.2f, 0.0f}, {0.0f, 3.3f, -0.2f}, {0.1f, 3.6f, -0.3f}, {0.3f, 3.7f, -0.3f}, {0.4f, 3.8f, -0.6f},
+         {0.6f, 3.9f, -0.7f}, {0.7f, 3.9f, -0.9f}, {0.9f, 4.0f, -1.0f}, {1.0f, 4.1f, -1.1f}, {1.1f, 4.0f, -1.1f},
+         {1.1f, 4.1f, -1.1f}, {1.2f, 4.1f, -1.2f}, {1.1f, 4.1f, -1.2f}, {1.2f, 4.1f, -1.2f}, {0.8f, 4.0f, -1.0f},
+         {0.4f, 3.8f, -0.5f}, {0.0f, 3.4f, -0.1f}, {-0.5f, 3.1f, 0.3f}, {-0.9f, 3.0f, 0.6f}}};
+    constexpr std::array<LimpLean, 22> NovaCatLimp = {
+        {{-0.4f, 3.6f, -3.1f}, {-0.4f, 3.8f, -3.0f}, {0.0f, 4.0f, -2.5f}, {0.5f, 4.5f, -1.7f}, {0.9f, 5.1f, -1.0f},
+         {1.3f, 5.8f, 0.0f},   {1.7f, 6.3f, 1.0f},   {2.3f, 7.1f, 2.3f},  {2.9f, 7.7f, 3.1f},  {3.4f, 8.2f, 4.0f},
+         {4.2f, 8.9f, 4.5f},   {4.9f, 9.7f, 4.9f},   {5.2f, 10.6f, 5.1f}, {5.4f, 11.1f, 5.1f}, {5.6f, 11.8f, 5.1f},
+         {5.5f, 12.1f, 5.1f},  {5.9f, 12.6f, 4.9f},  {5.9f, 12.5f, 4.5f}, {5.0f, 11.0f, 3.5f}, {3.8f, 9.0f, 1.4f},
+         {1.8f, 6.5f, -0.8f},  {0.3f, 4.5f, -2.4f}}};
+    constexpr std::array<LimpLean, 16> FireFalconLimp = {{{2.7f, -7.8f, -0.1f},
+                                                          {4.7f, -6.7f, 1.1f},
+                                                          {7.1f, -5.1f, 2.3f},
+                                                          {10.2f, -2.3f, 2.7f},
+                                                          {12.2f, 0.8f, 2.5f},
+                                                          {13.5f, 4.1f, 0.5f},
+                                                          {14.4f, 6.8f, -2.3f},
+                                                          {14.9f, 7.6f, -4.9f},
+                                                          {13.9f, 6.0f, -5.3f},
+                                                          {12.6f, 3.3f, -5.7f},
+                                                          {10.6f, -0.3f, -5.5f},
+                                                          {8.9f, -3.2f, -5.0f},
+                                                          {6.9f, -5.0f, -4.3f},
+                                                          {5.1f, -6.6f, -3.4f},
+                                                          {4.2f, -7.4f, -2.4f},
+                                                          {3.0f, -7.8f, -1.4f}}};
+    constexpr std::array<LimpLean, 25> CenturionLimp = {
+        {{0.3f}, {0.2f}, {0.0f}, {0.1f}, {0.6f}, {0.9f}, {1.5f}, {1.7f}, {2.4f}, {2.4f}, {2.3f}, {2.3f}, {2.4f},
+         {3.0f}, {2.7f}, {2.8f}, {2.7f}, {2.8f}, {2.9f}, {2.4f}, {2.3f}, {1.8f}, {1.3f}, {0.7f}, {0.3f}}};
+    constexpr std::array<LimpLean, 28> ThorLimp = {{{-0.4f}, {-0.6f}, {-0.7f}, {-0.7f}, {-0.6f}, {-0.3f}, {0.0f},
+                                                    {0.2f},  {0.4f},  {0.9f},  {1.4f},  {1.8f},  {2.1f},  {2.4f},
+                                                    {2.6f},  {2.9f},  {3.1f},  {3.0f},  {3.0f},  {3.2f},  {3.5f},
+                                                    {3.6f},  {3.4f},  {2.9f},  {2.1f},  {1.3f},  {0.5f},  {-0.1f}}};
+    constexpr std::array<LimpLean, 43> HunchbackLimp = {
+        {{2.1f},  {2.9f},  {3.5f},  {4.2f},  {4.7f},  {5.3f},  {5.9f},  {6.4f},  {6.8f}, {7.1f}, {7.3f},
+         {7.6f},  {7.8f},  {7.8f},  {8.1f},  {8.6f},  {8.8f},  {8.7f},  {8.4f},  {8.2f}, {8.1f}, {8.0f},
+         {7.8f},  {7.6f},  {7.5f},  {7.1f},  {6.5f},  {5.7f},  {4.7f},  {3.5f},  {2.2f}, {0.9f}, {-0.3f},
+         {-1.3f}, {-1.9f}, {-2.3f}, {-2.3f}, {-2.1f}, {-1.7f}, {-1.2f}, {-0.5f}, {0.3f}, {1.2f}}};
+    constexpr std::array<LimpLean, 30> HollanderLimp = {
+        {{-0.5f}, {-0.6f}, {-0.4f}, {0.0f}, {0.3f}, {0.5f}, {0.8f}, {1.1f}, {1.6f}, {2.1f},
+         {2.5f},  {2.8f},  {3.2f},  {3.5f}, {3.6f}, {3.6f}, {3.7f}, {4.2f}, {4.4f}, {3.8f},
+         {3.2f},  {3.0f},  {3.0f},  {3.2f}, {3.3f}, {3.1f}, {2.3f}, {1.2f}, {0.4f}, {-0.1f}}};
+    constexpr std::array<LimpLean, 20> ShadowCatLimp = {{{-3.6f}, {-3.7f}, {-2.0f}, {0.2f},  {2.5f},  {4.7f},  {6.8f},
+                                                         {8.6f},  {9.6f},  {10.1f}, {11.0f}, {12.2f}, {13.7f}, {14.4f},
+                                                         {14.2f}, {13.4f}, {12.4f}, {10.4f}, {5.9f},  {0.0f}}};
+    constexpr std::array<LimpLean, 22> BushwackerLimp = {
+        {{-0.8f}, {-1.3f}, {-1.0f}, {-0.5f}, {0.4f},  {1.7f},  {3.4f},  {5.3f}, {7.5f}, {9.7f}, {11.8f},
+         {13.4f}, {14.5f}, {15.1f}, {15.1f}, {14.5f}, {13.4f}, {11.7f}, {9.3f}, {6.3f}, {3.2f}, {0.7f}}};
+
+    /// <summary>The limp of the mech whose arms are packet <paramref name="armFile"/> of the arm PAKs (none but the nine).</summary>
+    auto LimpOf(uint32_t armFile) -> std::span<const LimpLean>
+    {
+        switch (armFile)
+        {
+            case 0:
+                return AwesomeLimp;
+
+            case 1:
+                return HunchbackLimp;
+
+            case 5:
+                return ThorLimp;
+
+            case 10:
+                return CenturionLimp;
+
+            case 17:
+                return HollanderLimp;
+
+            case 18:
+                return FireFalconLimp;
+
+            case 19:
+                return ShadowCatLimp;
+
+            case 20:
+                return NovaCatLimp;
+
+            case 23:
+                return BushwackerLimp;
+
+            default:
+                return {};
+        }
     }
+
+    /// <summary>The tree's numbering of the parts above the legs.</summary>
+    constexpr int32_t TorsoPart = 1;
+    constexpr int32_t LeftArmPart = 2;
+    constexpr int32_t RightArmPart = 3;
 }
 
-auto MCSpriteTree::LimpArmShift(int32_t part, float rotation, int32_t frame) -> MCVector2D
+auto MCSpriteTree::LimpShift(int32_t part, float torsoRotation, int32_t frame) const -> MCVector2D
 {
-    // The tree's parts 2 and 3 are the arms.
-    constexpr int32_t BothArms = 2 + 3;
-    const int32_t otherPart = BothArms - part;
-    // The other arm as the mirrored torso's other side has it.
-    const std::optional<MCGesturePacket> own = GesturePacket(MCLimpGesture, part, rotation);
-    const std::optional<MCGesturePacket> other = GesturePacket(MCLimpGesture, otherPart, -rotation);
+    const std::span<const LimpLean> limp = LimpOf(FileNumbers[MCMechPart::RightArm]);
+    const std::optional<MCGesturePacket> torso = GesturePacket(MCLimpGesture, TorsoPart, torsoRotation);
 
-    if (!own.has_value() || !other.has_value())
+    // A mod's limp of another length has no known lean.
+    if (!torso.has_value() || limp.size() != Gestures[MCLimpGesture].NumFrames || frame < 0 ||
+        static_cast<size_t>(frame) >= limp.size())
     {
         return {};
     }
 
-    const auto [entry, made] = LimpArmShifts.try_emplace({own->ListIndex, other->ListIndex});
-    std::vector<MCVector2D>& shifts = entry->second;
+    // The art's facings are a 32nd of a turn apart, and its ground is drawn this much shorter down the screen than across.
+    constexpr int32_t ArtFacings = 32;
+    constexpr float GroundTilt = 0.6f;
+    // The facing the torso's mirrors, if it is on the mirrored side.
+    const auto shown = static_cast<int32_t>(torso->Packet - torso->FirstPacket);
+    const int32_t facing = torso->Mirrored ? (torso->Reverse ? shown : 0) : ArtFacings - shown;
 
-    if (made)
+    if (facing <= 0 || facing >= ArtFacings / 2)
     {
-        constexpr bool zoomedOut = true;
-        const std::optional<MCGesturePacket> ownStand = GesturePacket(MCStopGesture::Stand, part, rotation);
-        const std::optional<MCGesturePacket> otherStand = GesturePacket(MCStopGesture::Stand, otherPart, -rotation);
-        const std::optional<MCGesturePacket> besideStand = GesturePacket(MCStopGesture::Stand, otherPart, rotation);
-        // Only between arms with art of their own: mirrored art's middles are the other side's.
-        const auto load = [&](const std::optional<MCGesturePacket>& where)
-        { return where.has_value() && !where->Reverse ? LoadGesturePacket(*where, zoomedOut) : nullptr; };
-        const std::array<std::shared_ptr<MCShape>, 5> shapes = {load(own), load(ownStand), load(other),
-                                                                load(otherStand), load(besideStand)};
-        const auto boxOf = [](const MCShape& shape, int32_t at)
-        {
-            const std::span<const uint8_t> table = shape.FrameList();
-            return MCShapeFrameBounds(table, MCClampShapeFrame(table, at));
-        };
-
-        if (std::ranges::all_of(shapes, [](const auto& shape) { return shape != nullptr; }) &&
-            !BodyInArms(boxOf(*shapes[1], 0), boxOf(*shapes[4], 0)))
-        {
-            const auto middle = [&](const MCShape& shape, int32_t at)
-            {
-                const MCFrameBounds box = boxOf(shape, at);
-                return MCVector2D(box.MinX + box.Width * Halfway, box.MinY + box.Height * Halfway);
-            };
-
-            // How far an arm has gone since standing.
-            const auto gone = [&](const MCShape& limp, const MCShape& stand, int32_t at)
-            {
-                const MCVector2D now = middle(limp, at);
-                const MCVector2D stood = middle(stand, 0);
-                return MCVector2D(now.X - stood.X, now.Y - stood.Y);
-            };
-
-            for (int32_t at = 0; at < static_cast<int32_t>(Gestures[MCLimpGesture].NumFrames); ++at)
-            {
-                const MCVector2D arm = gone(*shapes[0], *shapes[1], at);
-                const MCVector2D shoulder = gone(*shapes[2], *shapes[3], at);
-                shifts.emplace_back(std::round(-shoulder.X - arm.X), std::round(shoulder.Y - arm.Y));
-            }
-        }
+        return {};
     }
 
-    return frame >= 0 && static_cast<size_t>(frame) < shifts.size() ? shifts[static_cast<size_t>(frame)] : MCVector2D();
+    const float turn = static_cast<float>(facing) / static_cast<float>(ArtFacings) * 2.0f * std::numbers::pi_v<float>;
+    const float across = std::cos(turn);
+    const float along = std::sin(turn);
+    const float shoulder = part == RightArmPart ? 1.0f : part == LeftArmPart ? -1.0f : 0.0f;
+    const LimpLean& lean = limp[static_cast<size_t>(frame)];
+    return {std::round(across * lean.Side - shoulder * along * lean.Twist),
+            std::round(GroundTilt * (along * lean.Side + shoulder * across * lean.Twist) + shoulder * lean.Lean)};
+}
+
+auto MCSpriteTree::ArmsHoldBody() -> bool
+{
+    if (ArmsHoldBodyKnown.has_value())
+    {
+        return *ArmsHoldBodyKnown;
+    }
+
+    // By the arms' boxes standing straight ahead: arms with the body drawn in them (the Centurion's) lie over each other,
+    // 0.62 of the smaller's area or more, and arms alone 0.15 at most.
+    constexpr float MostOfAnArm = 0.5f;
+    constexpr bool zoomedOut = true;
+    std::array<MCFrameBounds, 2> box{};
+
+    for (size_t i = 0; i < box.size(); ++i)
+    {
+        const std::optional<MCGesturePacket> where =
+            GesturePacket(MCStopGesture::Stand, i == 0 ? LeftArmPart : RightArmPart, 0.0f);
+        const std::shared_ptr<MCShape> arm = where.has_value() ? LoadGesturePacket(*where, zoomedOut) : nullptr;
+
+        // Asked again next time: an arm's art can fail to load once.
+        if (arm == nullptr || !arm->HasArt())
+        {
+            return false;
+        }
+
+        box[i] = MCShapeFrameBounds(arm->FrameList(), MCClampShapeFrame(arm->FrameList(), 0));
+    }
+
+    const auto& [one, other] = box;
+    const float across = std::min(one.MinX + one.Width, other.MinX + other.Width) - std::max(one.MinX, other.MinX);
+    const float down = std::min(one.MinY + one.Height, other.MinY + other.Height) - std::max(one.MinY, other.MinY);
+    const float smaller = std::min(one.Width * one.Height, other.Width * other.Height);
+    ArmsHoldBodyKnown = across > 0.0f && down > 0.0f && across * down > smaller * MostOfAnArm;
+    return *ArmsHoldBodyKnown;
 }
 
 auto MCSpriteTree::LoadGesturePacket(const MCGesturePacket& where, bool zoomedOut) -> std::shared_ptr<MCShape>

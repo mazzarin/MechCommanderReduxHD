@@ -257,7 +257,8 @@ public:
     /// <paramref name="rotation"/> degrees, drawn over the facing it shows (whose indices stay): in the second half of a
     /// facing's range (~10.6 degrees of each ~21.2), the facing halfway to the next one (the next mirrored, from
     /// straight ahead on the mirrored side), and in straight back's half on the mirrored side, straight back. None in a
-    /// facing's first half, or for a gesture with every fourth facing only (falls and the like) or without frames.
+    /// facing's first half, for a gesture with every fourth facing only (falls and the like) or without frames, or toward a
+    /// mirrored facing where the two legs do different things (a limp, a start, a stop).
     /// </summary>
     std::optional<MCTurnMiddle> TurnMiddle(int32_t gesture, float rotation) const;
 
@@ -282,14 +283,19 @@ public:
                                         float& frameRate, bool zoomedOut);
 
     /// <summary>
-    /// OB-299 (fixed): how far to draw an arm (part <paramref name="part"/>, the tree's numbering, at
-    /// <paramref name="rotation"/> degrees) from its own place on frame <paramref name="frame"/> of the limp, in the
-    /// art's pixels, when the torso is drawn mirrored and the arm isn't: the arm's art is of a body limping on the same
-    /// leg from the other side, and the mirrored body leans the other way. It goes where the other arm's art, mirrored
-    /// as the torso is, has gone since standing, by the middles of their boxes. None where either arm has no art, or
-    /// where the arms have the body drawn in them (the Centurion's), which a move would draw twice.
+    /// OB-299 (fixed): how far to draw part <paramref name="part"/> (the tree's numbering: the torso or an arm), not
+    /// mirrored, from its own place on frame <paramref name="frame"/> of the limp, in the art's pixels, with the torso at
+    /// <paramref name="torsoRotation"/> degrees. On the side where other parts are mirrored, the part's art is of a body
+    /// swaying, twisting and leaning as it limps on one leg, and the mirrored parts' do so the other way. None on the
+    /// other side, or for a mech but the nine drawn so.
     /// </summary>
-    MCVector2D LimpArmShift(int32_t part, float rotation, int32_t frame);
+    MCVector2D LimpShift(int32_t part, float torsoRotation, int32_t frame) const;
+
+    /// <summary>
+    /// Whether each of the mech's arms has its whole body drawn in it too, in every gesture (the Centurion's), so that
+    /// its torso is never seen but where it is mirrored and they aren't.
+    /// </summary>
+    bool ArmsHoldBody();
 
     /// <summary>The next gesture of row <paramref name="index"/> of the tree's transition table, else the default one.</summary>
     int32_t Transition(int32_t index) const;
@@ -334,11 +340,8 @@ public:
     std::map<int32_t, std::vector<int32_t>> StopEntries;
 
 private:
-    /// <summary>
-    /// <see cref="LimpArmShift"/>'s shifts worked out so far, a limp's frame each: by the arm's packet in the limp and
-    /// the other arm's.
-    /// </summary>
-    std::map<std::pair<size_t, size_t>, std::vector<MCVector2D>> LimpArmShifts;
+    /// <summary><see cref="ArmsHoldBody"/>, once worked out.</summary>
+    std::optional<bool> ArmsHoldBodyKnown;
 
     /// <summary>The shape at <paramref name="where"/>, loading it if needed (none without its part's PAK).</summary>
     std::shared_ptr<MCShape> LoadGesturePacket(const MCGesturePacket& where, bool zoomedOut);
