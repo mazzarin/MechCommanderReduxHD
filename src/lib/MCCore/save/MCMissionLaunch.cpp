@@ -11,6 +11,7 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
+#include "update/MCUpdateDisk.h"
 #include "save/MCMissionSaveFile.h"
 #include "save/MCSaveArchive.h"
 
@@ -67,10 +68,11 @@ namespace
         return std::cmp_equal(file.Read(bytes), bytes.size()) ? std::optional(std::move(bytes)) : std::nullopt;
     }
 
+    /// <summary>Written whole or not at all: a mission's start is what its replay reads.</summary>
     bool WriteWhole(const std::string& path, std::span<const uint8_t> bytes)
     {
-        MCFile file;
-        return file.Create(path) == 0 && std::cmp_equal(file.Write(bytes), bytes.size());
+        return PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(path),
+                               {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
     /// <summary>The launch's own values, through either way.</summary>

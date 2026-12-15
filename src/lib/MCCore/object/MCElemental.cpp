@@ -19,6 +19,7 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
 #include "object/MCArtillery.h"
@@ -641,9 +642,12 @@ auto MCElemental::Update() -> int32_t
         }
 
         // OB-002 (fixed): the original removed a marine once off the player's screen, so where the player looked decided
-        // it. It goes once none of the player's units is near enough to see it. Port-only (Redux HD): a co-op guest's
-        // goes when the host's does (its state's resend).
-        if (ElementalCanJump == 0 && !FollowsHost() && !PlayersNear())
+        // it. It goes once none of the player's units is near enough to see it; a match's still goes off each player's own
+        // screen, as a withdrawing unit does. Port-only (Redux HD): a co-op guest's goes when the host's does (its
+        // state's resend).
+        const bool match = MultiPlayer() != nullptr && !MCCoopIds::InForce();
+
+        if (ElementalCanJump == 0 && !FollowsHost() && (match ? visibleNow == 0 : !PlayersNear()))
         {
             RemoveMarine(0.8f);
             Removed = true;

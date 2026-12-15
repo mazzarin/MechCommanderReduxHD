@@ -317,7 +317,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   A unit's sensor range also follows its speed every turn, not only while the tactical map is up to draw it.
 - A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
   bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
-  the moment they were off your screen. A match keeps the original's rule for withdrawing units.
+  the moment they were off your screen. A match keeps the original's rule for both.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames

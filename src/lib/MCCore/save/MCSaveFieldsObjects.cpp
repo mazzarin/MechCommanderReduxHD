@@ -397,6 +397,54 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCFireFlame& o) -> void
     MC_SAVED(PausedTime);
 }
 
+auto MCSaveFields::KindOf(MCObjectClass objectClass) -> std::optional<MCObjectKeeping>
+{
+    switch (objectClass)
+    {
+        case MCObjectClass::BattleMech:
+        case MCObjectClass::GroundVehicle:
+        case MCObjectClass::Elemental:
+        case MCObjectClass::Mover:
+        case MCObjectClass::Explosion:
+        case MCObjectClass::Fire:
+        case MCObjectClass::Artillery:
+        case MCObjectClass::BigGameObject:
+        case MCObjectClass::Laser:
+        case MCObjectClass::Building:
+        case MCObjectClass::Bullet:
+        case MCObjectClass::Tree:
+        case MCObjectClass::TerrainObject:
+        case MCObjectClass::MiscTerrainObject:
+        case MCObjectClass::ProjectileLaser:
+        case MCObjectClass::TreeBuilding:
+        case MCObjectClass::CameraDrone:
+        case MCObjectClass::TrainCar:
+        case MCObjectClass::Turret:
+        case MCObjectClass::Gate:
+        {
+            return MCObjectKeeping::Own;
+        }
+        case MCObjectClass::BaseObject:
+        case MCObjectClass::GameObject:
+        // (No object is of these three.)
+        case MCObjectClass::Unused1:
+        case MCObjectClass::Unused14:
+        case MCObjectClass::Unused17:
+        {
+            return MCObjectKeeping::Plain;
+        }
+        case MCObjectClass::Smoke:
+        case MCObjectClass::Light:
+        case MCObjectClass::Jet:
+        case MCObjectClass::Debris:
+        {
+            return MCObjectKeeping::StartsAgain;
+        }
+    }
+
+    return std::nullopt;
+}
+
 auto MCSaveFields::Object(MCSaveArchive& a, MCBaseObject& object) -> void
 {
     switch (object.ObjectClass)

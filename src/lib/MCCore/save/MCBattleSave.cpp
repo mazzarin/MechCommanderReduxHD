@@ -46,16 +46,6 @@ namespace
     /// <summary>The objects on no list, held by another: a fire lit and not burning yet.</summary>
     constexpr std::string_view Held = "held";
 
-    /// <summary>
-    /// Whether the save holds objects of a class. Smoke, lights, jets and what is blown off are effects: they start
-    /// again (SPEC-mission-save.md, "What it holds").
-    /// </summary>
-    bool IsSaved(MCObjectClass objectClass)
-    {
-        return objectClass != MCObjectClass::Smoke && objectClass != MCObjectClass::Light &&
-               objectClass != MCObjectClass::Jet && objectClass != MCObjectClass::Debris;
-    }
-
     /// <summary>The fire an object of the map has, if it is one that can.</summary>
     MCOptionalRef<MCFireLink> FireOf(MCBaseObject& object)
     {
@@ -140,7 +130,7 @@ namespace
 
                 for (std::shared_ptr<MCBaseObject> object : *list)
                 {
-                    if (IsSaved(object->ObjectClass))
+                    if (MCSaveFields::KindOf(object->ObjectClass) != MCObjectKeeping::StartsAgain)
                     {
                         AddTo(named, std::move(object));
                     }

@@ -128,6 +128,19 @@ class MCSaveArchive;
 MC_SAVE_CLASSES(MC_SAVE_DECLARED)
 #undef MC_SAVE_DECLARED
 
+enum class MCObjectClass : int32_t;
+
+/// <summary>What the save does with an object, by its class.</summary>
+enum class MCObjectKeeping
+{
+    /// <summary>Saved with its class's own fields.</summary>
+    Own,
+    /// <summary>Saved as a game object: the class has no fields past those.</summary>
+    Plain,
+    /// <summary>An effect, not saved: it starts again (SPEC-mission-save.md, "What it holds").</summary>
+    StartsAgain,
+};
+
 /// <summary>
 /// A routine a class: its base's fields first, then its own. The same routine writes the fields, reads them back and
 /// tells what it names (MCSaveArchive). A friend of the classes that keep theirs private.
@@ -138,8 +151,13 @@ struct MCSaveFields
     MC_SAVE_CLASSES(MC_SAVE_FIELDS)
 #undef MC_SAVE_FIELDS
 
-    /// <summary>An object's fields, as the class it is.</summary>
+    /// <summary>An object's fields, as the class it is: each class with fields of its own has its case here.</summary>
     static void Object(MCSaveArchive& a, MCBaseObject& object);
+    /// <summary>
+    /// What the save does with objects of a class. None for one no battle had when the save was written: a class added
+    /// later fails the tests until it's said here, and has its case in <see cref="Object"/> if it keeps fields.
+    /// </summary>
+    static std::optional<MCObjectKeeping> KindOf(MCObjectClass objectClass);
     /// <summary>The scripts' sections: what each remembers, and their timers.</summary>
     static void Scripts(MCSaveArchive& a);
     static void Script(MCSaveArchive& a, MCAblModule& module);

@@ -85,10 +85,89 @@
 // saved, rebuilt or not needed, with why. The compiler's own list of a class's fields is what the save's is held to: a
 // field added to a class and not named there fails here.
 
+namespace
+{
+    /// <summary>The names a class's saved fields have had in every save so far, with a space between them.</summary>
+    struct SavedNames
+    {
+        std::string_view Class;
+        std::string_view Names;
+    };
+
+    constexpr SavedNames NamesInSaves[] = {
+#include "MissionSaveNames.inc"
+    };
+
+    /// <summary>Memory the size of a T, all zeros: the list of its fields needs no T made.</summary>
+    template <typename T> T& Blank()
+    {
+        alignas(T) static std::array<std::byte, sizeof(T)> bytes{};
+        return reinterpret_cast<T&>(bytes);
+    }
+
+    /// <summary>The names a class's saved fields have now, as a line of MissionSaveNames.inc has them.</summary>
+    template <typename T> std::string NamesNow(std::string_view name)
+    {
+        std::vector<MCFieldNote> notes;
+        MCSaveArchive archive(notes);
+        MCSaveFields::Fields(archive, Blank<T>());
+        std::set<std::string_view> saved;
+
+        for (const MCFieldNote& note : notes)
+        {
+            if (note.Class == name && !note.Field.empty() && note.Mark == MCFieldMark::Saved)
+            {
+                saved.insert(note.Field);
+            }
+        }
+
+        std::string line;
+
+        for (const std::string_view field : saved)
+        {
+            line += (line.empty() ? "" : " ") + std::string(field);
+        }
+
+        return line;
+    }
+}
+
+TEST_CASE("a battle's save: the names its values are saved under are the ones earlier saves have")
+{
+    int32_t wrong = 0;
+    const auto check = [&wrong](std::string_view name, const std::string& now)
+    {
+        const auto* listed = std::ranges::find(NamesInSaves, name, &SavedNames::Class);
+
+        if (listed == std::ranges::end(NamesInSaves) || listed->Names != now)
+        {
+            std::println("{{\"{}\", \"{}\"}},", name, now);
+            wrong++;
+        }
+    };
+#define MC_SAVE_NAMED(kind, name) check(#name, NamesNow<name>(#name));
+    MC_SAVE_CLASSES(MC_SAVE_NAMED)
+#undef MC_SAVE_NAMED
+
+    // A name gone or changed: an earlier save's value under it would be passed over without a word, and the battle play
+    // on with the mission's own. It needs a step from the older saves (SPEC-mission-save.md, "After a new release"),
+    // then the line above in MissionSaveNames.inc. A name that is only new needs the line alone.
+    CHECK_EQ(wrong, 0);
+}
+
 #if defined(__clang__)
 
 namespace
 {
+    /// <summary>Whether an enum has a name for a value, by how the compiler writes the value.</summary>
+    template <MCObjectClass Value> constexpr bool IsNamed()
+    {
+        return !std::string_view(__PRETTY_FUNCTION__).contains("(MCObjectClass)");
+    }
+
+    /// <summary>Past the last class's number, with room for more.</summary>
+    constexpr int32_t ClassNumbers = 128;
+
     /// <summary>A class's own fields and its bases, as __builtin_dump_struct prints them.</summary>
     struct CompilerFields
     {
@@ -145,13 +224,6 @@ namespace
             }
         }
     };
-
-    /// <summary>Memory the size of a T, all zeros: the list of its fields needs no T made.</summary>
-    template <typename T> T& Blank()
-    {
-        alignas(T) static std::array<std::byte, sizeof(T)> bytes{};
-        return reinterpret_cast<T&>(bytes);
-    }
 
     template <typename T> CompilerFields FieldsOf()
     {
@@ -224,6 +296,29 @@ TEST_CASE("a battle's save: every field of every class is named, and said to be 
     }
 
     CHECK(wrong.empty());
+}
+
+TEST_CASE("a battle's save: every class of object is said to be saved, or to start again")
+{
+    std::array<bool, ClassNumbers> named{};
+    [&named]<int32_t... Values>(std::integer_sequence<int32_t, Values...>)
+    {
+        named = {IsNamed<static_cast<MCObjectClass>(Values)>()...};
+    }(std::make_integer_sequence<int32_t, ClassNumbers>{});
+    CHECK(named[std::to_underlying(MCObjectClass::Light)]);
+    CHECK(!named[ClassNumbers - 1]);
+
+    for (int32_t value = 0; value < ClassNumbers; value++)
+    {
+        const bool said = MCSaveFields::KindOf(static_cast<MCObjectClass>(value)).has_value();
+
+        if (said != named[static_cast<size_t>(value)])
+        {
+            std::println("  MCObjectClass {}: MCSaveFields::KindOf says nothing of it", value);
+        }
+
+        CHECK_EQ(said, named[static_cast<size_t>(value)]);
+    }
 }
 
 #endif
