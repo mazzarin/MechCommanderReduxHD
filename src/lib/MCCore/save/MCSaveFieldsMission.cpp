@@ -465,7 +465,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterManager& o) -> void
 {
     a.Class("MCCraterManager");
     MC_SAVED_AS_LONG(_Craters);
-    MC_SAVED_WITHIN(_NextSlot, 0, std::ssize(o._Craters) - 1);
+    MC_SAVED_WITHIN(_NextSlot, 0, MCSaveLimits::LastOf(o._Craters));
     MC_REBUILT(_Shapes, FromFile);
     MC_REBUILT(_ShapeCount, FromFile);
     MC_REBUILT(_FileName, FromFile);
@@ -575,10 +575,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectPosition& o) -> void
 {
     a.Class("MCObjectPosition");
     MC_SAVED_APART(Object, "its key is the record's");
-    MC_SAVED_WITHIN(TileR, 0, GameMap().Height - 1);
-    MC_SAVED_WITHIN(TileC, 0, GameMap().Width - 1);
-    MC_SAVED_WITHIN(CellR, 0, MapCellDim - 1);
-    MC_SAVED_WITHIN(CellC, 0, MapCellDim - 1);
+    MC_SAVED(TileR);
+    MC_SAVED(TileC);
+    MC_SAVED(CellR);
+    MC_SAVED(CellC);
     MC_SAVED(MapCellR);
     MC_SAVED(MapCellC);
 }
@@ -655,6 +655,11 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCObjectMap& o) -> void
                      // An object the mission no longer has (a later release's) leaves its record with it.
                      if (const std::shared_ptr<MCGameObject> object = record->Object.lock())
                      {
+                         // A unit is always on the map. Anything else can be off it (a train before it comes on).
+                         const bool onMap = GameMap().OnMap(record->TileR, record->TileC);
+                         a.Expect(number, onMap ? record->CellR >= 0 && record->CellR < MapCellDim &&
+                                                      record->CellC >= 0 && record->CellC < MapCellDim
+                                                : !IsMoverClass(object->ObjectClass));
                          o._Positions.insert(record);
                          object->SetObjPosition(record);
                          o.Link(std::move(record));

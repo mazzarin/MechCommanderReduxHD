@@ -752,7 +752,8 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             // Plan the leg of the global path at curGlobalStep.
             const int32_t step = MoveOrders.CurGlobalStep;
 
-            if (step == MoveOrders.NumGlobalSteps)
+            // (A save's step can be anywhere on the route: past the route's room there is no leg either.)
+            if (step == MoveOrders.NumGlobalSteps || step >= MCGlobalMap::MaxPathSteps)
             {
                 LastMoveCalcErr = 0;
                 return 0;
@@ -1057,7 +1058,8 @@ auto MCMechWarrior::MovingOverBlownBridge() -> int
 
     if (MoveOrders.PathType == 2)
     {
-        for (int32_t step = MoveOrders.CurGlobalStep; step < MoveOrders.NumGlobalSteps; step++)
+        // Port fix: the original read the leg before the first, the step back a failed first leg leaves.
+        for (int32_t step = std::max<int32_t>(MoveOrders.CurGlobalStep, 0); step < MoveOrders.NumGlobalSteps; step++)
         {
             const MCGlobalMapArea& area = GlobalMoveMap().Areas[MoveOrders.GlobalPath[step].ThruArea];
 

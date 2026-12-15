@@ -6,6 +6,7 @@
 #include "engine/MCCraterManager.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCArtillery.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
@@ -26,6 +27,8 @@ namespace
 {
     /// <summary>A contact's or a sensor's place in a list it isn't in.</summary>
     constexpr int32_t NoSlot = -1;
+    /// <summary>The place of an item's ammunition in its unit's totals, where it has none.</summary>
+    constexpr int16_t NoAmmo = -1;
 
     /// <summary>A path's steps, each on the map.</summary>
     bool OnTheMap(const MCMovePath& path, const MCScenarioMap& map)
@@ -45,8 +48,12 @@ namespace
 
         for (int32_t step = 0; step < orders.NumGlobalSteps; step++)
         {
-            const int32_t area = orders.GlobalPath[static_cast<size_t>(step)].ThruArea;
-            a.Expect("GlobalPath", area >= 0 && area < areas);
+            const MCGlobalPathStep& leg = orders.GlobalPath[static_cast<size_t>(step)];
+            a.Expect("GlobalPath", leg.ThruArea >= 0 && leg.ThruArea < areas && leg.GoalDoor >= 0 &&
+                                       leg.GoalDoor < std::ssize(GlobalMoveMap().Doors));
+            // Where the leg ends, once it is planned: the next starts there.
+            a.Expect("GoalCell", leg.GoalCell[0] >= 0 && leg.GoalCell[0] < GameMap().Height * MapCellDim &&
+                                     leg.GoalCell[1] >= 0 && leg.GoalCell[1] < GameMap().Width * MapCellDim);
         }
 
         for (const auto& path : orders.Path)
@@ -74,6 +81,12 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
     const std::shared_ptr<MCMechWarrior> pilot = unit.Pilot.lock();
     a.Expect("Pilot", pilot != nullptr && !pilot->Team.expired());
     a.Expect("Team", !unit.Team.expired());
+    // (A gate opens for it by its side.)
+    a.Expect("Alignment", unit.Alignment >= MCSaveLimits::NoSide && unit.Alignment <= MCRenegadesAlignment);
+    // (One the map no longer has can be anywhere.)
+    a.Expect("Position",
+             unit.ObjPosition.expired() || (std::isfinite(unit.Position.X) && std::isfinite(unit.Position.Y) &&
+                                            GameMap().OnMap(unit.Position, 0)));
     const size_t items = unit.Inventory.size();
     const auto part = [items](uint8_t item) { return item == MCSaveLimits::NoItem || item < items; };
     a.Expect("Inventory", static_cast<size_t>(unit.NumOther) + unit.NumWeapons + unit.NumAmmos <= items &&
@@ -81,8 +94,24 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
                                                              unit.Ecm, unit.Probe, unit.Jammer, unit.LongestRangeWeapon,
                                                              unit.ShortestRangeWeapon},
                                                   part));
-    a.Expect("AmmoIndex", std::ranges::all_of(unit.Inventory, [&unit](const MCInventoryItem& item)
-                                              { return item.AmmoIndex < std::ssize(unit.AmmoTypeTotal); }));
+    a.Expect("AmmoIndex", std::ranges::all_of(
+                              unit.Inventory, [&unit](const MCInventoryItem& item)
+                              { return item.AmmoIndex >= NoAmmo && item.AmmoIndex < std::ssize(unit.AmmoTypeTotal); }));
+    a.Expect("AntiMissileSystem",
+             std::ranges::all_of(std::views::take(unit.AntiMissileSystem, unit.NumAntiMissileSystems),
+                                 [items](uint8_t item) { return item < items; }));
+    const int32_t firstAmmo = unit.NumOther + unit.NumWeapons;
+
+    for (size_t i = unit.NumOther; i < std::min<size_t>(items, size_t{unit.NumOther} + unit.NumWeapons + unit.NumAmmos);
+         i++)
+    {
+        const MCInventoryItem& item = unit.Inventory[i];
+        // A weapon always has its kind's total. A 'Mech's ammunition has one unless nothing it carries fires it.
+        const bool fired = std::cmp_less(i, firstAmmo) ||
+                           (unit.ObjectClass == MCObjectClass::BattleMech &&
+                            std::ranges::contains(unit.AmmoTypeTotal, int32_t{item.MasterID}, &MCAmmoTally::MasterId));
+        a.Expect("AmmoIndex", !fired || item.AmmoIndex != NoAmmo);
+    }
 
     for (const MCBodyLocation& location : unit.Body)
     {
@@ -189,7 +218,8 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
             a.Expect("FirstObjective",
                      team->FirstObjective >= 0 && static_cast<size_t>(team->FirstObjective) + team->NumObjectives <=
                                                       MCObjectiveList::MaxObjectives);
-            a.Expect("NextSensorUpdate", std::cmp_less_equal(team->NextSensorUpdate, team->_Sensors.size()));
+            // (Past its list it starts over, as after a sensor has gone.)
+            a.Expect("NextSensorUpdate", team->NextSensorUpdate >= 0);
             a.Expect("_Sensors",
                      std::ranges::none_of(team->_Sensors, [](const auto& sensor) { return sensor.expired(); }));
             a.Expect("_LosContacts", std::ranges::all_of(team->_LosContacts, known));
@@ -216,6 +246,9 @@ auto MCSaveFields::Sever() -> void
             team->_Sensors.clear();
             team->_LosContacts.clear();
             team->_SensorContacts.clear();
+            // (A unit's own is told of only while its side has it.)
+            team->_Ecms.clear();
+            team->_Jammers.clear();
         }
     }
 

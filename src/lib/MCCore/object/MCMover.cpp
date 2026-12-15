@@ -832,7 +832,8 @@ auto MCMover::FireAntiMissileSystem(int32_t numMissiles, int32_t& antiMissileSho
     {
         const MCInventoryItem& system = Inventory[AntiMissileSystem[i]];
 
-        if (numMissiles <= 0 || AmmoTypeTotal[system.AmmoIndex].CurAmount <= 0)
+        // Port fix: the original read its ammunition's total at -1 where nothing the unit carries has that ammunition.
+        if (numMissiles <= 0 || system.AmmoIndex < 0 || AmmoTypeTotal[system.AmmoIndex].CurAmount <= 0)
         {
             continue;
         }

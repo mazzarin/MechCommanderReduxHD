@@ -49,6 +49,12 @@ namespace MCSaveLimits
     /// <summary>A part or weapon a unit hasn't: no place in its inventory.</summary>
     inline constexpr uint8_t NoItem = 0xff;
 
+    /// <summary>A list's last place: 0 for an empty one, the place its counters rest at.</summary>
+    int64_t LastOf(const auto& list)
+    {
+        return std::max<int64_t>(std::ssize(list) - 1, 0);
+    }
+
     inline int32_t VerticesInABlock()
     {
         return MCTerrain::VerticesBlockSide * MCTerrain::VerticesBlockSide;

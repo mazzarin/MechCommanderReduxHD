@@ -21,6 +21,24 @@ namespace
         return actor.MechTree != nullptr ? std::ssize(actor.MechTree->Gestures) - 1 : 0;
     }
 
+    /// <summary>
+    /// Whether a 'Mech's legs are at a frame of their gesture, or at none yet. (A gesture played backwards past its
+    /// start goes on from the frame after its last.)
+    /// </summary>
+    bool FitsGesture(const MCMechActor& actor)
+    {
+        const int32_t frame = actor.CurrentFrame[MCMechPart::Legs];
+
+        if (actor.MechTree == nullptr || std::cmp_greater_equal(actor.CurrentGesture, actor.MechTree->Gestures.size()))
+        {
+            return false;
+        }
+
+        return frame >= -1 &&
+               frame <=
+                   static_cast<int32_t>(actor.MechTree->Gestures[static_cast<size_t>(actor.CurrentGesture)].NumFrames);
+    }
+
     /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>
     void Measured(MCSaveArchive& a, MCAppearance& o)
     {
@@ -87,6 +105,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechActor& o) -> void
     MC_SAVED_WITHIN(NextGesture, -1, LastGesture(o));
     MC_SAVED(JumpVelocity);
     MC_SAVED_WITHIN(HeightsGesture, -1, LastGesture(o));
+    // The legs' frame is their gesture's: how fast it walks, and how high it jumps, go by it.
+    MC_EXPECT("CurrentFrame", FitsGesture(o));
     MC_SAVED(InJump);
     MC_SAVED(JumpParameter);
     MC_SAVED(JumpGoal);
@@ -158,7 +178,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGVAppearance& o) -> void
     MC_REBUILT(AppearType, "its type gives it as it is made");
     MC_REBUILT(CurrentShape, "drawn again from what is saved");
     MC_SAVED(CurrentFrame);
-    MC_SAVED(NumParts);
+    MC_SAVED_WITHIN(NumParts, 0, std::ssize(o.CurrentFrame));
     MC_SAVED(TurretOffset);
     MC_SAVED(CurrentTime);
     MC_SAVED(LastFrame);
@@ -234,6 +254,11 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_SAVED(LoopStart);
     MC_SAVED(LoopEnd);
     MC_SAVED(CurrentState);
+    MC_EXPECT("CurrentState", o.CurrentState >= MCActorState::Normal && o.AppearType != nullptr &&
+                                  std::cmp_less(std::to_underlying(o.CurrentState), o.AppearType->States.size()));
+    // (The frames played are counted from the time played, and never past it.)
+    MC_EXPECT("LastFrame", a.Error() || static_cast<float>(o.LastFrame) <=
+                                            o.CurrentTime * o.AppearType->StateData(o.CurrentState).FrameRate);
     MC_SAVED(CurrentSubState);
     MC_EXPECT("CurrentSubState", o.CurrentSubState == NoSubState ||
                                      (o.AppearType != nullptr && o.CurrentSubState < o.AppearType->SubStates.size()));
@@ -247,7 +272,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_NOT_NEEDED(ShapeMaxY, "measured each time it is drawn");
 
     // (A building's is found by its damage, below. With the fields only noted there is no appearance to ask.)
-    if (!a.Noting() && dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
+    if (!a.Noting() && !a.Error() && dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
     {
         Drawn(a, o.CurrentShape,
               [&o]

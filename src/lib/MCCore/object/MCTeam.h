@@ -36,6 +36,9 @@ class MCTeam : public std::enable_shared_from_this<MCTeam>
     friend struct MCSaveFields;
 
 public:
+    /// <summary>The most sensors whose contacts are re-checked a frame.</summary>
+    static constexpr int32_t MostSensorsPerUpdate = 3;
+
     /// <summary>
     /// Team <paramref name="id"/> (0 Inner Sphere, 1 clan, 2 allied) of side <paramref name="alignment"/> (-1 clan,
     /// 1 Inner Sphere and allied), with no roster, sensors or contacts.
@@ -155,8 +158,8 @@ public:
     int32_t FirstObjective = 0;
     /// <summary>How many objectives are the team's (set by Scenario::init).</summary>
     uint32_t NumObjectives = 0;
-    /// <summary>Sensors whose contacts updateSensors re-checks per frame (up to 3).</summary>
-    int32_t SensorsPerUpdate = 3;
+    /// <summary>Sensors whose contacts updateSensors re-checks per frame (up to <see cref="MostSensorsPerUpdate"/>).</summary>
+    int32_t SensorsPerUpdate = MostSensorsPerUpdate;
     /// <summary>The next sensor updateSensors re-checks.</summary>
     int32_t NextSensorUpdate = 0;
     /// <summary>Enemy contacts (incNumEnemyContacts / decNumEnemyContacts).</summary>

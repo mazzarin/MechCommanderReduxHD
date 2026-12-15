@@ -38,8 +38,6 @@ namespace
 {
     /// <summary>The objectives' markers' blink: a toggle every fifth of a second (a double, as 1998 compared).</summary>
     constexpr double MarkerBlinkSeconds = 0.2;
-    /// <summary>The most the map zooms in.</summary>
-    constexpr int32_t MostZoom = 8;
 
     /// <summary>
     /// Whether a scroll position keeps the zoomed view's both edges on the map picture (<paramref name="side"/>

@@ -172,6 +172,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMoveOrders& o) -> void
     MC_SAVED(GlobalPath);
     MC_SAVED_WITHIN(NumGlobalSteps, -1, MCGlobalMap::MaxPathSteps);
     MC_SAVED_WITHIN(CurGlobalStep, -1, MCGlobalMap::MaxPathSteps);
+    MC_EXPECT("CurGlobalStep", o.CurGlobalStep == o.NumGlobalSteps || o.CurGlobalStep < MCGlobalMap::MaxPathSteps - 1);
     MC_SAVED(Path);
     MC_SAVED(TimeOfLastStep);
     MC_SAVED(MoveState);
@@ -189,12 +190,13 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePath& o) -> void
     MC_SAVED(Goal);
     MC_SAVED(Target);
     MC_SAVED(StepList);
-    MC_SAVED_WITHIN(NumSteps, 0, std::ssize(o.StepList));
-    MC_SAVED_WITHIN(NumStepsWhenNotPaused, 0, std::ssize(o.StepList));
-    MC_SAVED_WITHIN(CurStep, 0, std::ssize(o.StepList));
+    // (A path's list is one longer than its steps, so the step past the last is there too.)
+    MC_SAVED_WITHIN(NumSteps, 0, MCSaveLimits::LastOf(o.StepList));
+    MC_SAVED_WITHIN(NumStepsWhenNotPaused, 0, MCSaveLimits::LastOf(o.StepList));
+    MC_SAVED_WITHIN(CurStep, 0, MCSaveLimits::LastOf(o.StepList));
     MC_SAVED(Cost);
     MC_NOT_NEEDED(Marked, "nothing marks a path");
-    MC_SAVED(GlobalStep);
+    MC_SAVED_WITHIN(GlobalStep, -1, MCGlobalMap::MaxPathSteps - 1);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCPathStep& o) -> void
@@ -240,7 +242,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTeam& o) -> void
     MC_SAVED(Roster);
     MC_SAVED(FirstObjective);
     MC_SAVED(NumObjectives);
-    MC_SAVED(SensorsPerUpdate);
+    MC_SAVED_WITHIN(SensorsPerUpdate, 0, MCTeam::MostSensorsPerUpdate);
     MC_SAVED(NextSensorUpdate);
     MC_SAVED(NumEnemyContacts);
     MC_SAVED(_Sensors);

@@ -78,7 +78,7 @@ auto MCTeam::BuildRoster(MCScenario& scenario) -> void
         }
     }
 
-    SensorsPerUpdate = RosterSize() < 3 ? RosterSize() : 3;
+    SensorsPerUpdate = std::min<int32_t>(RosterSize(), MostSensorsPerUpdate);
 }
 
 auto MCTeam::AddSensor(std::shared_ptr<MCSensorSystem> sensor) -> void

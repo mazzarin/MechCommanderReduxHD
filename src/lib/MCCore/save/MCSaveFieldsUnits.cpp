@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "save/MCSaveFields.h"
-#include "network/MCMatchFeatures.h"
 #include "object/MCAIControl.h"
 #include "object/MCBaseObject.h"
 #include "object/MCBattleMech.h"
@@ -15,6 +14,7 @@
 #include "object/MCGroundVehicle.h"
 #include "object/MCGroundVehicleControlData.h"
 #include "object/MCGroundVehicleDynamics.h"
+#include "object/MCGroundVehicleGameSystem.h"
 #include "object/MCJet.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechControlData.h"
@@ -61,7 +61,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGameObject& o) -> void
     MC_SAVED(CollisionsOn);
     MC_SAVED(Selected);
     MC_SAVED_WITHIN(Status, 0, MCSaveLimits::MostStatus);
-    MC_SAVED_WITHIN(Alignment, MCSaveLimits::NoSide, MCRenegadesAlignment);
+    MC_SAVED(Alignment);
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCBigGameObject& o) -> void
@@ -97,7 +97,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(Frame);
     MC_NOT_NEEDED(DebugStatus, "a debugging line");
     MC_REBUILT(IconName, "the mission's own load reads it");
-    MC_SAVED(Chassis);
+    MC_SAVED_WITHIN(Chassis, 0, std::ssize(TileThrottleMultiplier) - 1);
     MC_SAVED(EndoSteel);
     MC_SAVED(TonnageClass);
     MC_SAVED(InternalStructureTonnage);
@@ -130,7 +130,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(MaxWeaponEffectiveness);
     MC_SAVED(WeaponEffectiveness);
     MC_SAVED(OptimalRange);
-    MC_SAVED(NumAntiMissileSystems);
+    MC_SAVED_WITHIN(NumAntiMissileSystems, 0, MCMover::MaxAntiMissileSystems);
     MC_SAVED(AntiMissileSystem);
     MC_SAVED(EngineTonnage);
     MC_SAVED(EngineRating);
@@ -195,7 +195,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBattleMech& o) -> void
 {
     Fields(a, static_cast<MCMover&>(o));
     a.Class("MCBattleMech");
-    MC_SAVED(MechClass);
+    MC_SAVED_WITHIN(MechClass, 0, std::ssize(RankVersusChassisCombatModifier[0]) - 1);
     MC_SAVED(ChassisBR);
     MC_SAVED(LegStatus);
     MC_SAVED(TorsoStatus);
@@ -474,6 +474,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCWeaponShotInfo& o) -> void
     a.Class("MCWeaponShotInfo");
     MC_SAVED(Attacker);
     MC_SAVED(MasterId);
+    // (Below zero: no weapon, but what else did it, ammunition or a fall.)
+    MC_EXPECT("MasterId", o.MasterId < std::ssize(MasterComponentList));
     MC_SAVED(Damage);
     MC_SAVED_WITHIN(HitLocation, -1, MCSaveLimits::MostHitLocation);
     MC_SAVED(EntryAngle);

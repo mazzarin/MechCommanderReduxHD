@@ -125,7 +125,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMinimap& o) -> void
     MC_REBUILT(MetersPerPixel, "its zoom and the map's size");
     MC_REBUILT(MapVertexSide, FromFile);
     MC_REBUILT(MapDiagonal, FromFile);
-    MC_SAVED(Zoom);
+    MC_SAVED_WITHIN(Zoom, 1, MCMinimap::MostZoom);
     MC_SAVED(ScrollX);
     MC_SAVED(ScrollY);
     MC_SAVED(ZoomOffset);
@@ -262,7 +262,8 @@ auto MCSaveFields::View(MCSaveArchive& a) -> void
     {
         Fields(a, *iface);
 
-        if (a.Reading())
+        // (What didn't fit is in none of its pictures: the battle is left again.)
+        if (a.Reading() && !a.Error())
         {
             iface->RemakeStyle();
         }
@@ -275,7 +276,7 @@ auto MCSaveFields::View(MCSaveArchive& a) -> void
         a.Value("TimersFirst", timersFirst);
 
         // A frame whose last timer goes off before the turn plays no turn, as the callbacks after it move up one.
-        if (a.Reading() && !timersFirst)
+        if (a.Reading() && !a.Error() && !timersFirst)
         {
             GuiSystem().RunLast(GuiSystem().TimerManager->RunTimersCallback);
         }
@@ -298,7 +299,7 @@ auto MCSaveFields::View(MCSaveArchive& a) -> void
     bool pending = Scenario()->MusicPending;
     a.Value("Pending", pending);
 
-    if (a.Reading() && !pending)
+    if (a.Reading() && !a.Error() && !pending)
     {
         // Past the start-up's static, as the first turn after it leaves things.
         Scenario()->StartMusic(music);

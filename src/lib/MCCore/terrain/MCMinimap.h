@@ -62,6 +62,9 @@ class MCMinimap
     friend struct MCSaveFields;
 
 public:
+    /// <summary>The most the map zooms in.</summary>
+    static constexpr int32_t MostZoom = 8;
+
     MCMinimap();
     ~MCMinimap();
     MCMinimap(const MCMinimap&) = delete;
