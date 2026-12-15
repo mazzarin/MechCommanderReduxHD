@@ -33,7 +33,9 @@ public:
     MCVector3D PlacedPosition() override;
     /// <summary>Port-only: the place on its vertex its first update sets it at (its pixel offsets).</summary>
     MCVector3D VertexPlace();
-    /// <summary>Advances the appearance (finishing a fall), then draws the tree, hazed by visibility, and its shadow.</summary>
+    /// <summary>Plays its fall, and settles it once it has fallen; whether it falls or burns on.</summary>
+    bool EndTurn() override;
+    /// <summary>Draws the tree, hazed by visibility, and its shadow.</summary>
     void Render() override;
     void RenderAtEdge() override;
     std::shared_ptr<MCAppearance> GetAppearance() override;

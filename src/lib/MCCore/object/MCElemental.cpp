@@ -690,24 +690,15 @@ auto MCElemental::Render() -> void
             }
             else if (ElementalCanJump == 0)
             {
-                // An unseen marine: drawn once revealed. Original behaviour (OB-002): removed when it isn't on the
-                // screen.
+                // An unseen marine: drawn once revealed.
                 if (WindowsVisible == 0)
                 {
                     OnScreen();
                 }
 
-                if (WindowsVisible == Turn)
+                if (WindowsVisible == Turn && IsRevealed() != 0)
                 {
-                    if (IsRevealed() != 0)
-                    {
-                        Appearance->Render(0);
-                    }
-                }
-                else if (!FollowsHost())
-                {
-                    RemoveMarine(0.8f);
-                    Removed = true;
+                    Appearance->Render(0);
                 }
             }
         }

@@ -452,6 +452,40 @@ auto MCVfxAppearance::Update() -> int32_t
     return 1;
 }
 
+auto MCVfxAppearance::SettleFallen() -> void
+{
+    if (CurrentState == MCActorState::BlowingUp1)
+    {
+        SetTypeId(MCActorState::Damaged, 0xff);
+    }
+    else if (CurrentState == MCActorState::Destroyed)
+    {
+        SetTypeId(MCActorState::FallenDamaged, 0xff);
+    }
+
+    Update();
+}
+
+auto MCVfxAppearance::RenderLater(int32_t depthFixup, float seconds) -> void
+{
+    const int32_t frame = CurrentFrame;
+    const float share = FrameShare;
+    const MCActorData& data = AppearType->StateData(CurrentState);
+
+    if (seconds > 0.0f && data.NumFrames > 1 && frame >= 0)
+    {
+        const float frames = share + seconds * data.FrameRate;
+        const float whole = std::floor(frames);
+        CurrentFrame =
+            static_cast<int32_t>((static_cast<uint32_t>(frame) + static_cast<uint32_t>(whole)) % data.NumFrames);
+        FrameShare = frames - whole;
+    }
+
+    Render(depthFixup);
+    CurrentFrame = frame;
+    FrameShare = share;
+}
+
 auto MCVfxAppearance::StateExists(MCActorState state) const -> int32_t
 {
     if (static_cast<int32_t>(state) < static_cast<int32_t>(AppearType->NumStates) && static_cast<int32_t>(state) >= 0)

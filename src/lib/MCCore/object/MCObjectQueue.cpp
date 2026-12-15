@@ -161,6 +161,34 @@ auto MCObjectQueue::Update() -> void
     }
 }
 
+auto MCObjectQueue::EndTurn() -> void
+{
+    // By number, as a turn's end may add a list.
+    for (size_t i = 0; i < _Lists.size(); i++)
+    {
+        if (_Lists[i]->BlockNumber != -1)
+        {
+            continue;
+        }
+
+        for (const std::shared_ptr<MCBaseObject> object : *_Lists[i])
+        {
+            object->EndTurn();
+        }
+    }
+
+    for (auto next = _TurnEnders.begin(); next != _TurnEnders.end();)
+    {
+        const std::shared_ptr<MCBaseObject> object = LockObject(next->second);
+        next = object != nullptr && object->EndTurn() ? std::next(next) : _TurnEnders.erase(next);
+    }
+}
+
+auto MCObjectQueue::EndTurnOf(MCBaseObject& object) -> void
+{
+    _TurnEnders.insert_or_assign({object.PartId, object.IdNumber}, object.weak_from_this());
+}
+
 auto MCObjectQueue::FindObjectFromEvent(MCObjectEvent& event) -> std::shared_ptr<MCBaseObject>
 {
     // Original behaviour: a team's id is 0, 1 or 2, never -1, so the clan's mechs are always looked at first.

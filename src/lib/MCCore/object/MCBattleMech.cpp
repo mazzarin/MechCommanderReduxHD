@@ -1675,6 +1675,16 @@ namespace
     }
 }
 
+auto MCBattleMech::EndTurn() -> bool
+{
+    if (Withdrawing == 0 || Pilot.lock()->Status != 2)
+    {
+        static_cast<MCMechActor&>(*Appearance).EndTurn();
+    }
+
+    return false;
+}
+
 auto MCBattleMech::Render() -> void
 {
     if (GamePaused != 0)

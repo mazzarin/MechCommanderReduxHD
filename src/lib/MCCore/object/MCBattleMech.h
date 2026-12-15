@@ -93,6 +93,8 @@ public:
     int32_t Init(std::shared_ptr<MCObjectType> objType) override;
     using MCMover::Init;
     int32_t Update() override;
+    /// <summary>Ends its actor's turn (MCMechActor::EndTurn).</summary>
+    bool EndTurn() override;
     void Render() override;
     MCVector3D GetPositionFromHS(uint32_t hotSpot) override;
     /// <summary>

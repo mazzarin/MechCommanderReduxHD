@@ -47,9 +47,10 @@ public:
     MCVector3D PlacedPosition() override;
     /// <summary>Port-only: the place on its vertex its first update sets it at (60 pixels down the tile).</summary>
     MCVector3D VertexPlace();
+    /// <summary>Opens a destroyed feature's tile (a bridge's stays shut) once its fire is out.</summary>
+    bool EndTurn() override;
     /// <summary>
-    /// Clears the passability bits of a destroyed feature once its fire is out, draws the damage bar when selected
-    /// or pointed at, and the forest-edge shape over a burnt forest tile.
+    /// Draws the damage bar when selected or pointed at, and the forest-edge shape over a burnt forest tile.
     /// </summary>
     void Render() override;
     void RenderAtEdge() override;

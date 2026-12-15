@@ -289,6 +289,49 @@ auto MCFire::Update() -> int32_t
     return 0;
 }
 
+auto MCFire::EndTurn() -> bool
+{
+    const std::shared_ptr<MCGameObject> burning = LockObject(BurningObject);
+
+    if ((burning != nullptr ? burning->IsRevealed() : IsRevealed()) == 0 && MultiPlayer() == nullptr)
+    {
+        return false;
+    }
+
+    // Each burning flame plays its start (0), loop (1) and end (2) animations in turn.
+    for (MCFireFlame& flame : Flames)
+    {
+        MCVfxAppearance& flameAppearance = *flame.Appearance;
+
+        if (flame.LoopsLeft == 0 || 0.0f < flame.StartDelay || flameAppearance.Update() != 0)
+        {
+            continue;
+        }
+
+        if (flameAppearance.CurrentState == MCActorState::Damaged)
+        {
+            flame.LoopsLeft = 0;
+            continue;
+        }
+
+        if (flameAppearance.CurrentState == MCActorState::Normal)
+        {
+            flameAppearance.SetTypeId(MCActorState::BlowingUp1, 0xff);
+            flameAppearance.Update();
+        }
+
+        flame.LoopsLeft--;
+
+        if (flame.LoopsLeft == 1)
+        {
+            flameAppearance.SetTypeId(MCActorState::Damaged, 0xff);
+            flameAppearance.Update();
+        }
+    }
+
+    return false;
+}
+
 auto MCFire::Render() -> void
 {
     int tagged = 0;
@@ -297,11 +340,9 @@ auto MCFire::Render() -> void
 
     if (revealed != 0 || MultiPlayer() != nullptr)
     {
-        // Each burning flame plays its start (0), loop (1) and end (2) animations in turn.
         for (size_t i = 0; i < Flames.size(); i++)
         {
             MCFireFlame& flame = Flames[i];
-            bool finished = false;
 
             if (flame.LoopsLeft == 0)
             {
@@ -317,35 +358,13 @@ auto MCFire::Render() -> void
                 continue;
             }
 
-            if (flameAppearance.Update() == 0)
-            {
-                if (flameAppearance.CurrentState == MCActorState::Damaged)
-                {
-                    finished = true;
-                    flame.LoopsLeft = 0;
-                }
-                else
-                {
-                    if (flameAppearance.CurrentState == MCActorState::Normal)
-                    {
-                        flameAppearance.SetTypeId(MCActorState::BlowingUp1, 0xff);
-                        flameAppearance.Update();
-                    }
+            // It flickers on in a pause, as the original's: only as drawn.
+            flame.PausedTime = GamePaused != 0 ? flame.PausedTime + FrameLength : 0.0f;
 
-                    flame.LoopsLeft--;
-
-                    if (flame.LoopsLeft == 1)
-                    {
-                        flameAppearance.SetTypeId(MCActorState::Damaged, 0xff);
-                        flameAppearance.Update();
-                    }
-                }
-            }
-
-            if (!JustCreated && !finished && IsRevealed() != 0 && LastVisibleTurn == Turn)
+            if (!JustCreated && IsRevealed() != 0 && LastVisibleTurn == Turn)
             {
                 SomethingOnFire = 1;
-                flameAppearance.Render(-150);
+                flameAppearance.RenderLater(-150, flame.PausedTime);
 
                 // Port-only (HD lighting): the air over the flames shimmers. (HD particles): embers and smoke rise.
                 MCSceneLights::AddHeat(flameAppearance);
@@ -472,6 +491,27 @@ auto MCFireLink::Burn() -> void
     {
         fire->Update();
     }
+}
+
+auto MCFireLink::BurnTurn(MCGameObject& object, bool& burning, float& burnTime, float seconds, float damage) const
+    -> bool
+{
+    if (Get() == nullptr)
+    {
+        burning = false;
+        return false;
+    }
+
+    const double burnSum = static_cast<double>(FrameLength) + burnTime;
+    burnTime = static_cast<float>(burnSum);
+
+    if (seconds < burnSum)
+    {
+        burnTime = 0.0f;
+        object.HitByFire(damage);
+    }
+
+    return true;
 }
 
 auto MCFireLink::BurntOut() -> void

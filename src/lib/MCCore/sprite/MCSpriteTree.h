@@ -222,6 +222,8 @@ public:
     /// at <paramref name="rotation"/> degrees is; nothing when the gesture has no frames.
     /// </summary>
     std::optional<MCGesturePacket> GesturePacket(int32_t gesture, int32_t part, float rotation) const;
+    /// <summary>Whether the mech has the art of the part <paramref name="where"/> is in (its part PAK).</summary>
+    bool HasPartArt(const MCGesturePacket& where) const { return FileNumbers[where.FilePart] != NoFileNumber; }
 
     /// <summary>
     /// Port-only (the first-use rule): every packet <see cref="GesturePacket"/> can give, each once: every gesture with

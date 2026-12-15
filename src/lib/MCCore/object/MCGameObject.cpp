@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCGameObject.h"
 #include "ai/MCMoveSystem.h"
 #include "lib/MCFatal.h"
@@ -424,5 +425,20 @@ auto MCGameObject::RestoreLineOfFire() -> void
     {
         const uint32_t shift = static_cast<uint32_t>(cell * 2 + 15);
         tile.Cells = static_cast<uint32_t>(ObjCellArray[cell]) << shift | (~(1u << shift) & tile.Cells);
+    }
+}
+
+auto MCGameObject::HitByFire(float damage) -> void
+{
+    MCWeaponShotInfo shot;
+    shot.Init(nullptr, -1, damage, 0, 0.0f);
+
+    if (MultiPlayer() == nullptr)
+    {
+        HandleWeaponHit(shot, 0);
+    }
+    else if (MultiPlayer()->IsServer != 0)
+    {
+        HandleWeaponHit(shot, 1);
     }
 }

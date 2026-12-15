@@ -309,6 +309,13 @@ auto MCScenario::Run() -> int32_t
         }
     }
 
+    // OB-294 (fixed): what the original did as it drew, from the turn it first drew (Render).
+    if (1 < Turn)
+    {
+        MCFrameLog::Scope part("logic.turnend");
+        ObjectList()->EndTurn();
+    }
+
     return static_cast<int32_t>(ScenarioResult);
 }
 

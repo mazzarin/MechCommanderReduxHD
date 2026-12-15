@@ -381,6 +381,12 @@ auto MCArtillery::Update() -> int32_t
     return 1;
 }
 
+auto MCArtillery::EndTurn() -> bool
+{
+    SetJustCreated();
+    return false;
+}
+
 auto MCArtillery::Render() -> void
 {
     if (OnScreen() == 0 || ObjType == nullptr)
@@ -390,11 +396,6 @@ auto MCArtillery::Render() -> void
 
     const auto& type = TypeAs<MCArtilleryType>();
     const std::span<uint8_t> shape = type.ShapeData.Bytes();
-
-    if (JustCreated)
-    {
-        SetJustCreated();
-    }
 
     // The home side sees its own strikes count down; everyone sees one in its last four seconds.
     if (GetAlignment() != HomeTeam()->Alignment && !(TimeToImpact < 4.0))

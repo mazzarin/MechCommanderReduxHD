@@ -463,8 +463,21 @@ public:
     /// <summary>Port-only (HDStops): the legs' frame as drawn.</summary>
     int32_t DrawnLegsFrame() const;
 
+    /// <summary>Lifts off and touches down as a jump's legs come to those frames.</summary>
+    void StepJump();
+    /// <summary>
+    /// Port-only (OB-294 fixed): the actor's part of the turn's end (<see cref="MCBaseObject::EndTurn"/>): what the
+    /// original did to a mech as it drew it: a jump lifting off or touching down at the frame its legs have just come to,
+    /// and a stride's mirrored parts kept half a cycle off, which decides when its gestures end.
+    /// </summary>
+    void EndTurn();
     /// <summary>Draws the jump's arc and landing point.</summary>
     void RenderJump();
+    /// <summary>
+    /// The parts in the order they're drawn (legs, then the arm nearer the back first), the left arm turned
+    /// <paramref name="leftArmRotation"/>.
+    /// </summary>
+    std::array<MCMechPart, MechPartCount> PartsBackToFront(float leftArmRotation) const;
 
     /// <summary>
     /// Port-only (HD art): notes how the legs (shape <paramref name="legs"/>, in gesture <paramref name="gesture"/> at
@@ -501,7 +514,8 @@ public:
     MCMechParts<std::weak_ptr<MCShape>> PartShape{};
     /// <summary>Each part's frame (-1: not started).</summary>
     MCMechParts<int32_t> CurrentFrame{{-1, -1, -1, -1}};
-    /// <summary>The order the parts are drawn in (update sets it: legs, then the arm nearer the back first).</summary>
+    /// <summary>The order update steps the parts in: as they are drawn at the mech's own facing
+    /// (<see cref="PartsBackToFront"/>).</summary>
     std::array<MCMechPart, MechPartCount> PartOrder{};
     /// <summary>Each part's frame rate (15 after init).</summary>
     MCMechParts<float> FrameRate{{15.0f, 15.0f, 15.0f, 15.0f}};
@@ -509,13 +523,10 @@ public:
     MCMechParts<float> CurrentTime{};
     /// <summary>Each part's frames played so far.</summary>
     MCMechParts<int32_t> LastFrame{};
-    /// <summary>Each part's mirroring (set by the tree's GetGesture/SetGesture); read by BattleMech::update.</summary>
+    /// <summary>Each part's mirroring at its facing (update sets it); read by BattleMech::update.</summary>
     MCMechParts<int32_t> Reverse{{ActorUnset, ActorUnset, ActorUnset, ActorUnset}};
-    /// <summary>
-    /// Nonzero while the gesture is a walk or run cycle (4, 7, 9 or 11), whose mirrored parts render keeps half a
-    /// cycle off the part they follow.
-    /// </summary>
-    int32_t StrideGesture = ActorUnset;
+    /// <summary>Port-only: each part's mirroring as last drawn.</summary>
+    MCMechParts<int32_t> ShownReverse{{ActorUnset, ActorUnset, ActorUnset, ActorUnset}};
     /// <summary>The gesture playing.</summary>
     int32_t CurrentGesture = 0;
     /// <summary>The gesture to move to (-1: none).</summary>

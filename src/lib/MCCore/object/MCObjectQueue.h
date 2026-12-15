@@ -45,6 +45,16 @@ public:
     void Render();
     /// <summary>Updates every non-empty list.</summary>
     void Update();
+    /// <summary>
+    /// Port-only (OB-294 fixed): ends the turn for every object with a part in it (<see cref="MCBaseObject::EndTurn"/>):
+    /// the lists' in their order, then the map objects asked for (<see cref="EndTurnOf"/>) by part id.
+    /// </summary>
+    void EndTurn();
+    /// <summary>
+    /// Port-only: has the end of this turn, and of each after until it has no more to do, ask map object
+    /// <paramref name="object"/> (a burning building, a falling tree): the blocks hold thousands, most with nothing to do.
+    /// </summary>
+    void EndTurnOf(MCBaseObject& object);
     /// <summary>The object under a mouse event's cursor: the player's mechs first, then every list.</summary>
     std::shared_ptr<MCBaseObject> FindObjectFromEvent(MCObjectEvent& event);
     /// <summary>Sends <paramref name="event"/> to the first object found under its cursor.</summary>
@@ -82,6 +92,8 @@ private:
     };
 
     std::vector<std::shared_ptr<MCObjectList>> _Lists;
+    /// <summary>Port-only: the map objects <see cref="EndTurn"/> asks, by part id, then id number.</summary>
+    std::map<std::pair<int32_t, uint32_t>, std::weak_ptr<MCBaseObject>> _TurnEnders;
     /// <summary>
     /// Port-only (Redux HD): each name's first list in <see cref="_Lists"/>, for <see cref="FindList"/>: a part's
     /// look-up reads its block's two lists, and a map's blocks make hundreds.

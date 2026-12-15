@@ -48,6 +48,13 @@ public:
     /// <paramref name="subState"/> (<see cref="NoSubState"/> for none).
     /// </summary>
     void SetTypeId(MCActorState state, uint8_t subState);
+    /// <summary>Comes to rest at the end of a fall or collapse: in the rubble's state (fallen, or fallen burnt).</summary>
+    void SettleFallen();
+    /// <summary>
+    /// Port-only: renders it as it will be <paramref name="seconds"/> on in its state, playing nothing: what still moves
+    /// in a pause.
+    /// </summary>
+    void RenderLater(int32_t depthFixup, float seconds);
 
     /// <summary>Shows damage level <paramref name="damageLevel"/>: normal, blowing up 1 or 2, or destroyed.</summary>
     virtual void SetDamageLvl(uint32_t damageLevel);

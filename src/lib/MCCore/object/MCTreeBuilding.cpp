@@ -225,17 +225,7 @@ auto MCTreeBuilding::LightOnFire(float timeToBurn) -> void
     if (type.BlownEffectId == 0xffffffff)
     {
         // Nothing to burn: a point of damage instead.
-        MCWeaponShotInfo shot;
-        shot.Init(nullptr, -1, 1.0f, 0, 0.0f);
-
-        if (MultiPlayer() == nullptr)
-        {
-            HandleWeaponHit(shot, 0);
-        }
-        else if (MultiPlayer()->IsServer != 0)
-        {
-            HandleWeaponHit(shot, 1);
-        }
+        HitByFire(1.0f);
 
         return;
     }
@@ -267,12 +257,29 @@ auto MCTreeBuilding::LightOnFire(float timeToBurn) -> void
     {
         FireObject->AddTimeLeftToBurn(timeToBurn);
         Burning = true;
+        ObjectList()->EndTurnOf(*this);
     }
 }
 
 auto MCTreeBuilding::IsRevealed() -> int
 {
     return MCVertexCell::Of(BlockNumber, VertexNumber).AnyCornerVisible() ? 1 : 0;
+}
+
+auto MCTreeBuilding::EndTurn() -> bool
+{
+    const auto& type = TypeAs<MCTreeBuildingType>();
+    const bool burning = FireObject.BurnTurn(*this, Burning, BurnTime, type.TimeToBurnDamage, type.BurnDamagePerTime);
+
+    // When the collapse animation ends, settle on the matching rubble state.
+    if (Collapsing && Appearance != nullptr && Appearance->Update() == 0)
+    {
+        Collapsing = false;
+        Collapsed = true;
+        Appearance->SettleFallen();
+    }
+
+    return burning || Collapsing;
 }
 
 auto MCTreeBuilding::Render() -> void
@@ -284,53 +291,13 @@ auto MCTreeBuilding::Render() -> void
 
     const auto& type = TypeAs<MCTreeBuildingType>();
 
-    // Burning: the type's burn damage every TimeToBurnDamage seconds.
-    if (FireObject == nullptr)
-    {
-        Burning = false;
-    }
-    else
-    {
-        const double burnSum = static_cast<double>(FrameLength) + BurnTime;
-        BurnTime = static_cast<float>(burnSum);
-
-        if (type.TimeToBurnDamage < burnSum)
-        {
-            BurnTime = 0.0f;
-            MCWeaponShotInfo shot;
-            shot.Init(nullptr, -1, type.BurnDamagePerTime, 0, 0.0f);
-
-            if (MultiPlayer() == nullptr)
-            {
-                HandleWeaponHit(shot, 0);
-            }
-            else if (MultiPlayer()->IsServer != 0)
-            {
-                HandleWeaponHit(shot, 1);
-            }
-        }
-    }
-
     if (Appearance != nullptr)
     {
         Appearance->Visible = IsVisible();
 
-        // When the collapse animation ends, settle on the matching rubble state.
-        if (Appearance->Update() == 0 && Collapsing)
+        // Its collapse plays by the turn (EndTurn).
+        if (!Collapsing)
         {
-            const MCActorState state = Appearance->CurrentState;
-            Collapsing = false;
-            Collapsed = true;
-
-            if (state == MCActorState::BlowingUp1)
-            {
-                Appearance->SetTypeId(MCActorState::Damaged, 0xff);
-            }
-            else if (state == MCActorState::Destroyed)
-            {
-                Appearance->SetTypeId(MCActorState::FallenDamaged, 0xff);
-            }
-
             Appearance->Update();
         }
     }
@@ -557,6 +524,7 @@ auto MCTreeBuilding::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultipla
     Collapsing = true;
     CollisionsOn = 0;
     Status = 2;
+    ObjectList()->EndTurnOf(*this);
 
     if (IsCaptured() != 0)
     {

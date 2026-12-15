@@ -311,6 +311,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   shot reaching its target holds at 15 frames a second; at 60 or 120, the target's sprite shifting between its
   animation frames could end the flight, and the hit landed at once, mid-flight (more than a quarter of LRM hits at
   120). At 15 frames a second or fewer nothing changes.
+- The battle plays the same wherever you look (OB-294). The original did part of it while drawing: a building burned
+  down, an explosive tank went up, a felled tree settled, and a 'Mech's jump or stride came to its end, only on your
+  screen. They now happen everywhere, once a turn, as they did in view, and never while the game is paused.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
