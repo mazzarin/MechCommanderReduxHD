@@ -4,16 +4,30 @@
 #include "MCTest.h"
 #include "SavedPlay.h"
 #include "TestGame.h"
+#include "ai/MCMovePathManager.h"
+#include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTimerManager.h"
+#include "iface/MCOrderSink.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "object/MCArtillery.h"
+#include "object/MCBuildingMarines.h"
+#include "object/MCCommander.h"
+#include "object/MCExplosion.h"
 #include "object/MCForces.h"
+#include "object/MCGate.h"
+#include "object/MCMechGameSystem.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectType.h"
 #include "object/MCTeam.h"
+#include "object/MCTreeBuilding.h"
+#include "object/MCTurret.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 #include "save/MCBattleSave.h"
@@ -23,6 +37,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 
@@ -175,20 +190,13 @@ namespace
     }
 
     /// <summary>
-    /// The battle played once without a break, saved after each of <paramref name="savesAt"/> (in order); then each save
+    /// The battle up played from its first turn without a break, saved after each of <paramref name="savesAt"/> (in order); then each save
     /// loaded and the <paramref name="after"/> turns that followed it played again, each turn's state the same, and the
     /// whole battle at their end. A battle that ends on the way is compared as far as it went.
     /// </summary>
-    void GoesOnTheSame(const MCPlay& play, const std::vector<int32_t>& savesAt, int32_t after)
+    void PlayedFrom(const MCPlay& play, const std::string& mission, const std::vector<int32_t>& savesAt, int32_t after)
     {
-        if (!MCTestGame::Available())
-        {
-            return;
-        }
-
         REQUIRE(!savesAt.empty());
-        REQUIRE(MCTestGame::StartMission(play.Segment));
-        const std::string mission = MissionUp();
         std::vector<MCSavedAt> saves;
         MCPlayed unbroken;
         // --battle-turn <turn>: that turn's fields shown where the two differ, to find the first value they part on.
@@ -287,6 +295,16 @@ namespace
         std::cout << std::format(
             "  {}: {} saves loaded, {} turns after each; the slowest {:.1f} ms to write, {} bytes, {} in its file\n",
             mission, saves.size(), after, slowest->WriteMs, slowest->Saved.size(), packed->size());
+    }
+
+    /// <summary>The same for a mission of the campaign, from its start.</summary>
+    void GoesOnTheSame(const MCPlay& play, const std::vector<int32_t>& savesAt, int32_t after)
+    {
+        if (MCTestGame::Available())
+        {
+            REQUIRE(MCTestGame::StartMission(play.Segment));
+            PlayedFrom(play, MissionUp(), savesAt, after);
+        }
     }
 
     const MCPlay BusyPlay{.Orders = Stage, .Looks = InView};
@@ -420,6 +438,237 @@ namespace
 TEST_CASE_ISOLATED("mission save: a busy battle saved at six moments goes on the same from each once loaded")
 {
     GoesOnTheSame(BusyPlay, {55, 80, 203, 305, 405, 455}, 120);
+}
+
+namespace
+{
+    /// <summary>Whether an object of the battle is of that class (and answers <paramref name="which"/>).</summary>
+    bool HasObject(
+        MCObjectClass objectClass,
+        const std::function<bool(MCGameObject&)>& which = [](MCGameObject&) { return true; })
+    {
+        return ObjectList()->FindIf(
+                   [&](MCBaseObject& object)
+                   { return object.ObjectClass == objectClass && which(static_cast<MCGameObject&>(object)); }) !=
+               nullptr;
+    }
+
+    bool HasUnit(const std::function<bool(MCMover&)>& which)
+    {
+        for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part); mover != nullptr && which(*mover))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A kind of state a battle can be saved in, and whether the battle is in it now.</summary>
+    struct MCKindOfState
+    {
+        std::string_view Name;
+        std::function<bool()> Shows;
+    };
+
+    std::vector<MCKindOfState> KindsOfState()
+    {
+        return {
+            {"a unit on its way",
+             []
+             {
+                 return HasUnit(
+                     [](MCMover& mover)
+                     {
+                         const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+                         return pilot != nullptr &&
+                                std::ranges::any_of(pilot->MoveOrders.Path,
+                                                    [](const std::unique_ptr<MCMovePath>& path) {
+                                                        return path != nullptr && path->CurStep > 0 &&
+                                                               path->CurStep < path->NumSteps;
+                                                    });
+                     });
+             }},
+            {"a path waiting to be found", [] { return PathManager().NumPathsInQueue() > 0; }},
+            {"an order waiting its turn",
+             []
+             {
+                 return HasUnit([](MCMover& mover)
+                                { return mover.GetPilot() != nullptr && mover.GetPilot()->GetTacOrderQueueSize() > 0; });
+             }},
+            {"a 'Mech in the air", [] { return HasUnit([](MCMover& mover) { return mover.IsJumping() != 0; }); }},
+            {"a unit withdrawing", [] { return HasUnit([](MCMover& mover) { return mover.IsWithdrawing() != 0; }); }},
+            {"a shot in flight",
+             [] { return HasObject(MCObjectClass::Bullet) || HasObject(MCObjectClass::ProjectileLaser); }},
+            {"a strike on its way", [] { return HasObject(MCObjectClass::Artillery); }},
+            {"a probe looking on", [] { return HasObject(MCObjectClass::CameraDrone); }},
+            {"a mine's explosion",
+             []
+             {
+                 return HasObject(MCObjectClass::Explosion, [](MCGameObject& object)
+                                  { return object.GetObjectType()->ObjTypeNum == MineExplosion; });
+             }},
+            {"a building burning",
+             []
+             {
+                 return HasObject(MCObjectClass::TreeBuilding, [](MCGameObject& object)
+                                  { return static_cast<MCTreeBuilding&>(object).BurnTime > 0.0f; });
+             }},
+            {"a gate closing",
+             [] {
+                 return HasObject(MCObjectClass::Gate,
+                                  [](MCGameObject& object) { return static_cast<MCGate&>(object).IsClosing; });
+             }},
+            {"a turret up",
+             []
+             {
+                 return HasObject(MCObjectClass::Turret, [](MCGameObject& object)
+                                  { return static_cast<MCTurret&>(object).WeaponDeployed != 0; });
+             }},
+            {"a script's timer",
+             [] { return GuiSystem().TimerManager->GetTimer(GuiSystem(), ScriptTimer) != nullptr; }},
+            {"a crew bailed out", [] { return NumMarines > 0; }},
+        };
+    }
+
+    /// <summary>
+    /// The busy battle with what it lacks: a mine under a unit, a gate let shut again, many orders in one turn and a way
+    /// of several, a camera drone.
+    /// </summary>
+    void StageEveryKind(int32_t turn)
+    {
+        constexpr int32_t OpensAt = 90;
+        constexpr int32_t OpensFor = 15;
+        constexpr int32_t MineAt = 100;
+        constexpr int32_t OrdersAt = 110;
+        constexpr int32_t ProbeAt = 130;
+        constexpr int32_t CameraDroneStrike = 3;
+        constexpr float Ahead = 300.0f;
+        Stage(turn);
+
+        if (turn >= OpensAt && turn < OpensAt + OpensFor)
+        {
+            const std::shared_ptr<MCBaseObject> gate =
+                ObjectList()->FindIf([](MCBaseObject& object)
+                                     { return object.ObjectClass == MCObjectClass::Gate && object.PartId != GatePart; });
+            REQUIRE(gate != nullptr);
+            static_cast<MCGate&>(*gate).OpenRequested = true;
+        }
+
+        if (turn == MineAt)
+        {
+            MCVector3D at = GetMoverFromPartId(PlayerPart + 2)->GetPosition();
+            CreateExplosion(MineExplosion, at, MineSplashDamage, MineSplashRange * WorldUnitsPerMeter);
+        }
+
+        if (turn == OrdersAt)
+        {
+            AttackNearest(false, false);
+
+            // One after another, as a player queues them.
+            MCMover& unit = *GetMoverFromPartId(SecondLancePart);
+
+            for (const float ahead : {Ahead, 2.0f * Ahead, 3.0f * Ahead})
+            {
+                MCWayPathPoint point;
+                point.Location = unit.GetPosition() + MCVector3D(ahead, 0.0f, 0.0f);
+                MCTacticalOrder order;
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                order.InitWayPath(std::span(&point, 1));
+                order.Pack();
+                GameOrderSink().Queue(unit, order);
+            }
+        }
+
+        if (turn == ProbeAt)
+        {
+            HomeCommander()->SetNumCameraDrones(1);
+            CallArtillery(0, CameraDroneStrike, GetMoverFromPartId(EnemyPart)->GetPosition(), 1, 0);
+        }
+    }
+}
+
+/// <summary>
+/// Every kind of state a battle can be saved in (SPEC-mission-save.md, "In the suite"): the battle saved the first turn
+/// it is in each, and going on the same from every one of them.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved in every kind of state goes on the same once loaded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Turns = 480;
+    constexpr int32_t After = 45;
+    const MCPlay play{.Orders = StageEveryKind, .Looks = InView};
+    const std::vector<MCKindOfState> kinds = KindsOfState();
+    std::map<int32_t, std::string> found;
+    std::vector<bool> seen(kinds.size());
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+    const std::string start = MCBattleSave::Write();
+    const uint64_t phase = ClockPhase();
+
+    for (int32_t turn = 0; turn < Turns && !std::ranges::all_of(seen, std::identity{}); turn++)
+    {
+        play.Turn(turn);
+        REQUIRE(InBattle());
+
+        for (size_t i = 0; i < kinds.size(); i++)
+        {
+            if (!seen[i] && kinds[i].Shows())
+            {
+                seen[i] = true;
+                found[turn] += std::format("{}{}", found[turn].empty() ? "" : ", ", kinds[i].Name);
+            }
+        }
+    }
+
+    std::vector<int32_t> savesAt;
+
+    for (const auto& [turn, names] : found)
+    {
+        std::cout << std::format("  turn {}: {}\n", turn, names);
+        savesAt.push_back(turn);
+    }
+
+    for (size_t i = 0; i < kinds.size(); i++)
+    {
+        MCTest::Scope scope(kinds[i].Name);
+        CHECK(seen[i]);
+    }
+
+    // The same battle from its start again, saved at each.
+    REQUIRE(RestoreInTheDark(mission, start).has_value());
+    MoveClockTo(phase);
+    PlayedFrom(play, mission, savesAt, After);
+}
+
+/// <summary>
+/// A unit the mission keeps back, brought in by its script (the Create call): saved before, as it comes and as it walks.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in goes on the same once loaded")
+{
+    constexpr int32_t KeepsUnitsBack = 8;
+    constexpr int32_t BroughtInAt = 30;
+    MCPlay play = AnyMission(KeepsUnitsBack);
+    play.Orders = [](int32_t turn)
+    {
+        SendInto(turn);
+
+        if (turn == BroughtInAt)
+        {
+            REQUIRE(!Scenario()->CreatedParts.empty());
+            const int32_t part = Scenario()->CreatedParts.front().PartId;
+            Scenario()->CreateScenarioObject(part);
+            REQUIRE(GetMoverFromPartId(part) != nullptr);
+            CHECK(Scenario()->CreatedParts.front().Created);
+        }
+    };
+    GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
 }
 
 /// <summary>The same battle drawn unevenly, as on a machine that can't keep a rate.</summary>

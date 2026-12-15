@@ -23,6 +23,26 @@ namespace
             a.Value("InView", o.InView);
         }
     }
+
+    /// <summary>
+    /// Whether it was drawn, and its picture then found again: one drawn before counts as in view wherever it is
+    /// (1998's), so a fire out of view is still heard.
+    /// </summary>
+    void Drawn(MCSaveArchive& a, std::weak_ptr<MCShape>& shape, const std::function<std::shared_ptr<MCShape>()>& find)
+    {
+        if (a.Noting())
+        {
+            return;
+        }
+
+        bool drawn = !shape.expired();
+        a.Value("Drawn", drawn);
+
+        if (a.Reading())
+        {
+            shape = drawn ? find() : nullptr;
+        }
+    }
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCAppearance& o) -> void
@@ -194,7 +214,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     Fields(a, static_cast<MCAppearance&>(o));
     a.Class("MCVfxAppearance");
     MC_REBUILT(AppearType, "its type gives it as it is made");
-    MC_REBUILT(CurrentShape, "drawn again from what is saved");
+    MC_SAVED_APART(CurrentShape, "whether it was drawn, and its picture then found again");
     MC_SAVED(CurrentFrame);
     MC_SAVED(CurrentTime);
     MC_SAVED(FramesAdvanced);
@@ -214,6 +234,18 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_NOT_NEEDED(ShapeMinY, "measured each time it is drawn");
     MC_NOT_NEEDED(ShapeMaxX, "measured each time it is drawn");
     MC_NOT_NEEDED(ShapeMaxY, "measured each time it is drawn");
+
+    // (A building's is found by its damage, below.)
+    if (dynamic_cast<MCVfxBuildingAppearance*>(&o) == nullptr)
+    {
+        Drawn(a, o.CurrentShape,
+              [&o]
+              {
+                  float frameRate = 0.0f;
+                  bool reverse = false;
+                  return o.AppearType != nullptr && !o.Owner.expired() ? o.ShapeToDraw(frameRate, reverse) : nullptr;
+              });
+    }
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxBuildingAppearance& o) -> void
@@ -223,8 +255,14 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxBuildingAppearance& o) -> void
     MC_SAVED(DamageLevel);
     MC_SAVED(TileNum);
     MC_REBUILT(BuildType, "its type gives it as it is made");
-    MC_REBUILT(TileShape, "drawn again from what is saved");
+    MC_SAVED_APART(TileShape, "with its own picture");
     MC_SAVED(AnimState);
+    Drawn(a, o.CurrentShape,
+          [&o]
+          {
+              o.TileShape = o.BuildType->GetTileShape(o.TileNum);
+              return o.BuildType->GetShape(o.DamageLevel);
+          });
 }
 
 auto MCSaveFields::Fields(MCSaveArchive& a, MCArmAppearance& o) -> void
