@@ -1285,6 +1285,29 @@ namespace
     }
 } // namespace
 
+auto MCBattleMech::AllStopClaims() -> std::vector<MCStopClaim>
+{
+    std::vector<MCStopClaim> claims;
+
+    for (const auto& [cell, partId] : StopClaims())
+    {
+        const auto [tileR, tileC, cellR, cellC] = cell;
+        claims.push_back({.Cell = {tileR, tileC, cellR, cellC}, .PartId = partId});
+    }
+
+    return claims;
+}
+
+auto MCBattleMech::SetStopClaims(std::span<const MCStopClaim> claims) -> void
+{
+    StopClaims().clear();
+
+    for (const MCStopClaim& claim : claims)
+    {
+        StopClaims().emplace(KeyOf(claim.Cell), claim.PartId);
+    }
+}
+
 auto MCBattleMech::UpdatePathLock(int set) -> void
 {
     MCMover::UpdatePathLock(set);

@@ -27,6 +27,9 @@ class MCMover;
 /// </remarks>
 class MCScenario
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>The longest frame the simulation takes (seconds).</summary>
     static constexpr float MaxFrameLength = 0.25f;

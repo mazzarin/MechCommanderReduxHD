@@ -44,6 +44,9 @@ template <typename T> T ArrayArgumentAt(std::span<const T> elements, size_t inde
 /// <summary>The slots of the script's global values (getglobalvalue / setglobalvalue).</summary>
 inline constexpr int32_t AblGlobalValueCount = 50;
 
+/// <summary>Port-only (Redux HD): the script's global values themselves, for a save (MCSaveFields::Scripts).</summary>
+std::span<float> AblGlobalValues();
+
 // ---- Helpers (MCAblRoutines.cpp) ----------------------------------------------------------------------------------
 
 /// <summary>Whether <paramref name="object"/> is a mover (mech, vehicle, elemental or mover).</summary>

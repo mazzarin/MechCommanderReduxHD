@@ -20,6 +20,9 @@ struct MCQueuedTacOrder
 /// </remarks>
 class MCTacOrderQueue
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Orders a pilot can have queued: a game rule the player sees (more are refused).</summary>
     static constexpr int32_t MaxOrders = 0x10;

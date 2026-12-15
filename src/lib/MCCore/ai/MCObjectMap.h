@@ -25,6 +25,9 @@ struct MCObjectPosition
 /// count per tile was ever read, so the port keeps a list per row in any order.</remarks>
 class MCObjectMap
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>An empty object map the size of <paramref name="map"/>.</summary>
     explicit MCObjectMap(const MCScenarioMap& map);

@@ -24,6 +24,9 @@ class MCTerrainTiles;
 /// </remarks>
 class MCTerrain
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>A terrain with nothing loaded (<see cref="Load"/> reads it).</summary>
     MCTerrain();

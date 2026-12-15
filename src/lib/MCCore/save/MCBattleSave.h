@@ -1,0 +1,20 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-save.md, "The file" part 3 and "Loading" steps 2 to 5): a battle
+// under way put into text and brought back.
+
+/// <summary>
+/// Taken and put back between turns (the end of <see cref="MCScenario::Run"/>), in single player: every value the
+/// battle goes on by, by name (<see cref="MCSaveFields"/>).
+/// </summary>
+namespace MCBattleSave
+{
+    /// <summary>The battle under way.</summary>
+    std::string Write();
+
+    /// <summary>
+    /// Puts a battle back over its mission just loaded, as it was: no event raised, no dice rolled, no sound played.
+    /// </summary>
+    /// <returns>What couldn't be read, the battle then not one to go on with.</returns>
+    std::expected<void, std::string> Read(std::string_view text);
+}

@@ -26,6 +26,9 @@ struct MCCraterData
 /// </remarks>
 class MCCraterManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// A ring of <paramref name="numCraters"/> free slots, drawn with <paramref name="shapes"/> (a PAK's packets: the

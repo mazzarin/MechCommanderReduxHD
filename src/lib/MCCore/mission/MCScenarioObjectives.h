@@ -46,6 +46,9 @@ struct MCScenarioObjective
 /// </summary>
 class MCObjectiveList
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// Kept limit: the slots there are. A scenario has at most 8 of its own, so the tonnage bonus always finds one

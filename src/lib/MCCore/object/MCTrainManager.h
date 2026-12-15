@@ -13,6 +13,9 @@ class MCTrain;
 /// </remarks>
 class MCTrainManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCTrainManager();
     ~MCTrainManager();

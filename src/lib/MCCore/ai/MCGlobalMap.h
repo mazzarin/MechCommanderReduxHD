@@ -127,6 +127,9 @@ struct MCGlobalPathStep
 /// <remarks>Original source: <c>ai\move.cpp</c>.</remarks>
 class MCGlobalMap
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     /// <summary>Only <see cref="Read"/> makes a map from a file.</summary>
     struct Key
     {

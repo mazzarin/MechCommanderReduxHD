@@ -73,6 +73,11 @@ namespace
     constexpr size_t MissionScriptMessageReport = 1000;
 }
 
+auto AblGlobalValues() -> std::span<float>
+{
+    return GlobalMissionValues;
+}
+
 auto ExecHbSetTimer(MCAblRuntime& abl) -> MCAblTypeId
 {
     abl.GetCodeToken();

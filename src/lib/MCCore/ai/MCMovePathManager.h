@@ -20,6 +20,9 @@ struct MCPathQueueRec
 /// paths"); the port's queue grows (a pilot has one request at a time).</remarks>
 class MCMovePathManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Requests served per <see cref="Update"/>.</summary>
     static constexpr int32_t RequestsPerUpdate = 5;

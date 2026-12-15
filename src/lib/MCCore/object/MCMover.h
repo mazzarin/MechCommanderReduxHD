@@ -166,6 +166,18 @@ public:
     static bool RangeLocksFiledByRoster();
     /// <summary>Port-only (Redux HD): empties the range locks' filing for a new mission's roster.</summary>
     static void ForgetRangeLocks();
+
+    /// <summary>Port-only (Redux HD): the range locks' filing as a save keeps it (MCSaveFields::Reservations).</summary>
+    struct MCFiledRangeLocks
+    {
+        bool ByRoster = true;
+        bool Whole = true;
+        /// <summary>The part ids that took each cell, in their order, by the cell's number in the filing.</summary>
+        std::map<uint64_t, std::vector<int32_t>> Holders;
+    };
+
+    static MCFiledRangeLocks FiledRangeLocks();
+    static void SetFiledRangeLocks(const MCFiledRangeLocks& filed);
     /// <summary>
     /// Port-only (Redux HD), as the part id changes to <paramref name="newPartId"/>: the range locks held go under it in
     /// the filing, and a mover the roster still holds at its old slot stands in two (RangeLocksFiledByRoster).

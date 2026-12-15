@@ -7,6 +7,9 @@
 /// <remarks>Original source: <c>sprite\puactor.cpp</c>, <c>sprite\puactor.h</c>.</remarks>
 class MCPUAppearance : public MCAppearance
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCPUAppearance() = default;
     /// <summary>Drops the appearance's use of its type.</summary>

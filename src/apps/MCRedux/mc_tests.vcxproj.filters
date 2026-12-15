@@ -47,6 +47,9 @@
     <ClCompile Include="tests\BriefingTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\BusyBattle.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CameraTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -311,6 +314,9 @@
     <ClCompile Include="tests\MenuUiTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionSaveFieldTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -482,6 +488,9 @@
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\BusyBattle.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">

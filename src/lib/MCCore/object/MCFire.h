@@ -112,6 +112,9 @@ public:
 /// </remarks>
 class MCFireLink
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCFireLink() = default;
     /// <summary>Deletes a fire it owns; a listed fire no longer points back at the object.</summary>

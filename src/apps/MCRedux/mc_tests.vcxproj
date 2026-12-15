@@ -621,6 +621,7 @@
     <ClCompile Include="tests\BattleState.cpp" />
     <ClCompile Include="tests\BlockStoreTests.cpp" />
     <ClCompile Include="tests\BriefingTests.cpp" />
+    <ClCompile Include="tests\BusyBattle.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
     <ClCompile Include="tests\CampaignMenuTests.cpp" />
     <ClCompile Include="tests\ClassicRoomTests.cpp" />
@@ -713,6 +714,7 @@
     <ClCompile Include="tests\MemoryLedgerTests.cpp" />
     <ClCompile Include="tests\MemoryRoomTests.cpp" />
     <ClCompile Include="tests\MenuUiTests.cpp" />
+    <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />
@@ -778,6 +780,7 @@
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h" />
+    <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />

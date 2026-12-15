@@ -75,6 +75,9 @@ struct MCMoveAhead
 /// <c>MCBattleMechNetwork.cpp</c>.</remarks>
 class MCBattleMech : public MCMover
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Jump jet effects a jumping mech shows, one per jet (the .jmp file's offsets).</summary>
     static constexpr int32_t NumJumpJetEffects = 2;
@@ -384,6 +387,17 @@ public:
     /// its path has ended with the mech still braking, until it stands (<see cref="UpdatePathLock"/>). The server's.
     /// </summary>
     std::optional<MCPathRangeLock> ClaimedCell;
+
+    /// <summary>Port-only (Redux HD): a cell claimed to come to rest in, and the mech's part id.</summary>
+    struct MCStopClaim
+    {
+        MCPathRangeLock Cell;
+        int32_t PartId = 0;
+    };
+
+    /// <summary>Port-only (Redux HD): every claim, for a save (MCSaveFields::Reservations), by cell.</summary>
+    static std::vector<MCStopClaim> AllStopClaims();
+    static void SetStopClaims(std::span<const MCStopClaim> claims);
     /// <summary>
     /// Port-only (MechBraking): the step the stop at the move's end ends at (<see cref="StopStep"/> when short of
     /// the path's last), which <see cref="ClaimedCell"/> is.

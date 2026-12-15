@@ -99,6 +99,9 @@ constexpr bool IsMoverClass(MCObjectClass objectClass)
 /// </remarks>
 class MCBaseObject : public std::enable_shared_from_this<MCBaseObject>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCBaseObject() = default;
     virtual ~MCBaseObject() = default;

@@ -32,6 +32,9 @@ struct MCSystemTracker
 /// (<see cref="MCForces"/>).</remarks>
 class MCTeam : public std::enable_shared_from_this<MCTeam>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// Team <paramref name="id"/> (0 Inner Sphere, 1 clan, 2 allied) of side <paramref name="alignment"/> (-1 clan,

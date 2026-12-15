@@ -12,6 +12,9 @@ class MCTeam;
 /// <remarks>Original source: <c>object\contact.cpp</c>.</remarks>
 class MCSensorSystem : public std::enable_shared_from_this<MCSensorSystem>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// Sensor <paramref name="id"/>, with no owner, team or range; staggers its first scan by the sensors alive before
@@ -123,6 +126,9 @@ private:
 /// <remarks>Original source: <c>object\contact.cpp</c>. Part of the <see cref="MCContactSystem"/>.</remarks>
 class MCSensorSystemManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Sensors made up front (the original's whole pool; more are made as needed).</summary>
     static constexpr int32_t InitialSensors = 0x41;

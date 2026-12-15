@@ -9,6 +9,9 @@
 /// <remarks>Original source: <c>object\objque.cpp</c>, <c>object\objque.h</c> (a list of <c>ObjectQueueNode</c>s).</remarks>
 class MCObjectQueue
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>The name of the first list.</summary>
     static constexpr std::string_view DefaultListName = "DEFAULT";

@@ -1,0 +1,525 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-save.md): what a battle's save goes through. One routine a class
+// (MCSaveFields) names every field the class holds and says what becomes of it; the same routine writes the save, reads
+// it back, and tells the tests what it names, which the compiler's own list of the class's fields is checked against.
+
+// What a saved value may point at, whole: an object is told from the rest by its class.
+#include "ai/MCMovePathManager.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
+#include "object/MCPotentialContact.h"
+#include "object/MCSensorSystem.h"
+#include "object/MCTeam.h"
+#include "object/MCTrain.h"
+#include "save/MCSaveFields.h"
+#include "save/MCSaveText.h"
+
+/// <summary>What a save does with a field.</summary>
+enum class MCFieldMark : uint8_t
+{
+    /// <summary>Written and read back.</summary>
+    Saved,
+    /// <summary>Made again at a load from what was saved, or by the mission's own load.</summary>
+    Rebuilt,
+    /// <summary>Nothing after a load depends on it.</summary>
+    NotNeeded,
+};
+
+/// <summary>A field as MCSaveFields names it.</summary>
+struct MCFieldNote
+{
+    std::string_view Class;
+    std::string_view Field;
+    MCFieldMark Mark = MCFieldMark::Saved;
+    /// <summary>Why it isn't saved.</summary>
+    std::string_view Why;
+};
+
+/// <summary>
+/// The names a save gives what its values point at: an object its part ("part:2a4") or, made in the battle, its place
+/// among those ("made:12"); a pilot, team, group, sensor or train its number.
+/// </summary>
+class MCSaveKeys
+{
+public:
+    /// <summary>The key of nothing.</summary>
+    static constexpr std::string_view None = "-";
+
+    void Add(const std::shared_ptr<MCBaseObject>& object, std::string key);
+    /// <summary>An object's key; None for one the save doesn't hold (an effect) or already taken out.</summary>
+    std::string_view Of(const std::shared_ptr<const MCBaseObject>& object) const;
+    std::shared_ptr<MCBaseObject> Object(std::string_view key) const;
+
+private:
+    std::unordered_map<const MCBaseObject*, std::string> _Keys;
+    std::unordered_map<std::string, std::shared_ptr<MCBaseObject>> _Objects;
+};
+
+/// <summary>A type with a routine of its own in MCSaveFields.</summary>
+template <typename T>
+concept MCHasSaveFields = requires(MCSaveArchive& archive, T& value) { MCSaveFields::Fields(archive, value); };
+
+class MCSaveArchive
+{
+public:
+    MCSaveArchive(MCSaveWriter& writer, const MCSaveKeys& keys) : _Writer(&writer), _Keys(&keys) {}
+    MCSaveArchive(MCSaveReader& reader, const MCSaveKeys& keys) : _Reader(&reader), _Keys(&keys) {}
+    /// <summary>Notes the fields it is told of and touches none.</summary>
+    explicit MCSaveArchive(std::vector<MCFieldNote>& notes) : _Notes(&notes) {}
+
+    bool Writing() const { return _Writer != nullptr; }
+    bool Reading() const { return _Reader != nullptr; }
+    bool Noting() const { return _Notes != nullptr; }
+
+    /// <summary>Begins a section, or goes to it.</summary>
+    /// <returns>Whether there is one: always, when writing.</returns>
+    bool Section(std::string_view name);
+
+    /// <summary>The class the fields that follow are of.</summary>
+    void Class(std::string_view name) { _Class = name; }
+
+    template <typename T> void Saved(std::string_view name, T& value)
+    {
+        if (Noting())
+        {
+            _Notes->push_back({.Class = _Class, .Field = name, .Mark = MCFieldMark::Saved, .Why = {}});
+            return;
+        }
+
+        Value(name, value);
+    }
+
+    void Unsaved(std::string_view name, MCFieldMark mark, std::string_view why) const
+    {
+        if (Noting())
+        {
+            _Notes->push_back({.Class = _Class, .Field = name, .Mark = mark, .Why = why});
+        }
+    }
+
+    /// <summary>Writes a value or reads it back; a value the save doesn't have stays as it is.</summary>
+    template <typename T> void Value(std::string_view name, T& value);
+
+    /// <summary>Goes through <paramref name="fields"/> with <paramref name="name"/> before each's own name.</summary>
+    template <typename F> void Within(std::string_view name, F&& fields)
+    {
+        const Nest nest(*this, name);
+        std::forward<F>(fields)();
+    }
+
+    /// <summary>The section's line of that name, when reading.</summary>
+    std::optional<std::string_view> Line(std::string_view name) { return FindLine(name); }
+    void SetLine(std::string_view name, std::string_view value) { WriteLine(name, value); }
+    /// <summary>The line couldn't be read: the first such is the save's error.</summary>
+    void Fail(std::string_view name, std::string_view value);
+
+    /// <summary>What stopped a value being read, the first of them.</summary>
+    const std::optional<std::string>& Error() const { return _Error; }
+
+    const MCSaveKeys& Keys() const { return *_Keys; }
+
+private:
+    /// <summary>The name before a value's own, while a record inside another is gone through.</summary>
+    class Nest
+    {
+    public:
+        Nest(MCSaveArchive& archive, std::string_view name)
+            : _Archive(archive), _Length(archive._Prefix.size()), _Class(archive._Class)
+        {
+            _Archive._Prefix += name;
+            _Archive._Prefix += '.';
+        }
+
+        ~Nest()
+        {
+            _Archive._Prefix.resize(_Length);
+            _Archive._Class = _Class;
+        }
+
+        Nest(const Nest&) = delete;
+        Nest& operator=(const Nest&) = delete;
+
+    private:
+        MCSaveArchive& _Archive;
+        size_t _Length;
+        std::string_view _Class;
+    };
+
+    template <typename T> void Put(std::string& text, const T& value) const;
+    template <typename T> bool Take(std::string_view& text, T& value) const;
+
+    void WriteLine(std::string_view name, std::string_view value);
+    std::optional<std::string_view> FindLine(std::string_view name);
+
+    void PutPointer(std::string& text, const std::shared_ptr<const MCBaseObject>& object) const;
+    std::shared_ptr<MCBaseObject> TakeObject(std::string_view& text) const;
+
+    // What isn't an object, by its number.
+    static std::string KeyOf(const MCMechWarrior& pilot);
+    static std::string KeyOf(const MCTeam& team);
+    static std::string KeyOf(const MCMoverGroup& group);
+    static std::string KeyOf(const MCSensorSystem& sensor);
+    static std::string KeyOf(const MCPathQueueRec& request);
+    static std::string KeyOf(const MCTrain& train);
+    static std::string KeyOf(const MCPotentialContact& contact);
+    static void Find(std::string_view key, std::shared_ptr<MCMechWarrior>& pilot);
+    static void Find(std::string_view key, std::shared_ptr<MCTeam>& team);
+    static void Find(std::string_view key, std::shared_ptr<MCMoverGroup>& group);
+    static void Find(std::string_view key, std::shared_ptr<MCSensorSystem>& sensor);
+    static void Find(std::string_view key, std::shared_ptr<MCPathQueueRec>& request);
+    static void Find(std::string_view key, std::shared_ptr<MCTrain>& train);
+    static void Find(std::string_view key, std::shared_ptr<MCPotentialContact>& contact);
+
+    MCSaveWriter* _Writer = nullptr;
+    MCSaveReader* _Reader = nullptr;
+    std::vector<MCFieldNote>* _Notes = nullptr;
+    const MCSaveKeys* _Keys = nullptr;
+    std::string_view _Class;
+    std::string _Prefix;
+    std::string _Section;
+    std::optional<std::string> _Error;
+};
+
+namespace MCSaveTypes
+{
+    template <typename T> inline constexpr bool IsWeak = false;
+    template <typename T> inline constexpr bool IsWeak<std::weak_ptr<T>> = true;
+    template <typename T> inline constexpr bool IsShared = false;
+    template <typename T> inline constexpr bool IsShared<std::shared_ptr<T>> = true;
+    template <typename T> inline constexpr bool IsUnique = false;
+    template <typename T> inline constexpr bool IsUnique<std::unique_ptr<T>> = true;
+    template <typename T> inline constexpr bool IsOptional = false;
+    template <typename T> inline constexpr bool IsOptional<std::optional<T>> = true;
+
+    /// <summary>Several values of one type: an array of either kind or a vector.</summary>
+    template <typename T>
+    concept Several = !std::is_same_v<T, std::string> && requires(T& values) {
+        std::begin(values);
+        std::end(values);
+    };
+
+    /// <summary>Several, as many as the save says.</summary>
+    template <typename T>
+    concept Resized = Several<T> && requires(T& values) { values.resize(size_t{}); };
+
+    template <typename T> consteval bool OnOneLine()
+    {
+        if constexpr (Several<T>)
+        {
+            return OnOneLine<std::remove_cvref_t<decltype(*std::begin(std::declval<T&>()))>>();
+        }
+        else if constexpr (IsOptional<T>)
+        {
+            return OnOneLine<typename T::value_type>();
+        }
+        else if constexpr (IsUnique<T>)
+        {
+            return false;
+        }
+        else
+        {
+            return !MCHasSaveFields<T>;
+        }
+    }
+}
+
+template <typename T> void MCSaveArchive::Put(std::string& text, const T& value) const
+{
+    if constexpr (std::is_same_v<T, bool>)
+    {
+        MCSaveText::Put(text, static_cast<int64_t>(value ? 1 : 0));
+    }
+    else if constexpr (std::is_enum_v<T>)
+    {
+        const std::string_view name = MCEnumNames::NameOf(value);
+
+        if (name.empty())
+        {
+            MCSaveText::Put(text, static_cast<int64_t>(std::to_underlying(value)));
+        }
+        else
+        {
+            MCSaveText::PutWord(text, name);
+        }
+    }
+    else if constexpr (std::is_integral_v<T>)
+    {
+        MCSaveText::Put(text, static_cast<std::conditional_t<std::is_signed_v<T>, int64_t, uint64_t>>(value));
+    }
+    else if constexpr (MCSaveTypes::IsWeak<T>)
+    {
+        Put(text, value.lock());
+    }
+    else if constexpr (MCSaveTypes::IsShared<T>)
+    {
+        if constexpr (std::derived_from<typename T::element_type, MCBaseObject>)
+        {
+            PutPointer(text, value);
+        }
+        else
+        {
+            MCSaveText::PutWord(text, value != nullptr ? KeyOf(*value) : std::string(MCSaveKeys::None));
+        }
+    }
+    else if constexpr (MCSaveTypes::IsOptional<T>)
+    {
+        MCSaveText::Put(text, static_cast<int64_t>(value.has_value() ? 1 : 0));
+
+        if (value.has_value())
+        {
+            Put(text, *value);
+        }
+    }
+    else if constexpr (MCSaveTypes::Several<T>)
+    {
+        if constexpr (MCSaveTypes::Resized<T>)
+        {
+            MCSaveText::Put(text, static_cast<uint64_t>(value.size()));
+        }
+
+        for (const auto& one : value)
+        {
+            // vector<bool>'s elements aren't bools.
+            if constexpr (std::is_same_v<T, std::vector<bool>>)
+            {
+                Put(text, static_cast<bool>(one));
+            }
+            else
+            {
+                Put(text, one);
+            }
+        }
+    }
+    else
+    {
+        MCSaveText::Put(text, value);
+    }
+}
+
+template <typename T> bool MCSaveArchive::Take(std::string_view& text, T& value) const
+{
+    if constexpr (std::is_same_v<T, bool>)
+    {
+        int64_t read = 0;
+
+        if (!MCSaveText::Take(text, read))
+        {
+            return false;
+        }
+
+        value = read != 0;
+        return true;
+    }
+    else if constexpr (std::is_enum_v<T>)
+    {
+        std::string_view rest = text;
+
+        if (const std::optional<T> named = MCEnumNames::ValueOf<T>(MCSaveText::Word(rest)))
+        {
+            value = *named;
+            text = rest;
+            return true;
+        }
+
+        std::underlying_type_t<T> number{};
+
+        if (!Take(text, number))
+        {
+            return false;
+        }
+
+        value = static_cast<T>(number);
+        return true;
+    }
+    else if constexpr (std::is_integral_v<T>)
+    {
+        std::conditional_t<std::is_signed_v<T>, int64_t, uint64_t> read = 0;
+
+        if (!MCSaveText::Take(text, read) || !std::in_range<T>(read))
+        {
+            return false;
+        }
+
+        value = static_cast<T>(read);
+        return true;
+    }
+    else if constexpr (MCSaveTypes::IsWeak<T>)
+    {
+        std::shared_ptr<typename T::element_type> read;
+
+        if (!Take(text, read))
+        {
+            return false;
+        }
+
+        value = read;
+        return true;
+    }
+    else if constexpr (MCSaveTypes::IsShared<T>)
+    {
+        if (text.empty())
+        {
+            return false;
+        }
+
+        value.reset();
+
+        if constexpr (std::derived_from<typename T::element_type, MCBaseObject>)
+        {
+            value = std::dynamic_pointer_cast<typename T::element_type>(TakeObject(text));
+        }
+        else if (const std::string_view key = MCSaveText::Word(text); key != MCSaveKeys::None)
+        {
+            Find(key, value);
+        }
+
+        return true;
+    }
+    else if constexpr (MCSaveTypes::IsOptional<T>)
+    {
+        bool has = false;
+
+        if (!Take(text, has))
+        {
+            return false;
+        }
+
+        if (!has)
+        {
+            value.reset();
+            return true;
+        }
+
+        typename T::value_type read{};
+
+        if (!Take(text, read))
+        {
+            return false;
+        }
+
+        value = std::move(read);
+        return true;
+    }
+    else if constexpr (MCSaveTypes::Several<T>)
+    {
+        if constexpr (MCSaveTypes::Resized<T>)
+        {
+            uint64_t count = 0;
+
+            // No more than the line has room for: a word and its space.
+            if (!MCSaveText::Take(text, count) || count > (text.size() + 1) / 2)
+            {
+                return false;
+            }
+
+            value.resize(static_cast<size_t>(count));
+        }
+
+        if constexpr (std::is_same_v<T, std::vector<bool>>)
+        {
+            for (size_t i = 0; i < value.size(); i++)
+            {
+                bool read = false;
+
+                if (!Take(text, read))
+                {
+                    return false;
+                }
+
+                value[i] = read;
+            }
+
+            return true;
+        }
+        else
+        {
+            return std::ranges::all_of(value, [&](auto& one) { return Take(text, one); });
+        }
+    }
+    else
+    {
+        return MCSaveText::Take(text, value);
+    }
+}
+
+template <typename T> void MCSaveArchive::Value(std::string_view name, T& value)
+{
+    if constexpr (MCSaveTypes::OnOneLine<T>())
+    {
+        if (Writing())
+        {
+            std::string text;
+            Put(text, value);
+            WriteLine(name, text);
+        }
+        else if (const std::optional<std::string_view> line = FindLine(name))
+        {
+            std::string_view text = *line;
+
+            if (!Take(text, value))
+            {
+                Fail(name, *line);
+            }
+        }
+    }
+    else if constexpr (MCSaveTypes::IsOptional<T> || MCSaveTypes::IsUnique<T>)
+    {
+        bool has = static_cast<bool>(value);
+        Value(name, has);
+
+        if (!has)
+        {
+            value.reset();
+        }
+        else if (!value)
+        {
+            if constexpr (MCSaveTypes::IsOptional<T>)
+            {
+                value.emplace();
+            }
+            else
+            {
+                value = std::make_unique<typename T::element_type>();
+            }
+        }
+
+        if (value)
+        {
+            const Nest nest(*this, name);
+            MCSaveFields::Fields(*this, *value);
+        }
+    }
+    else if constexpr (MCSaveTypes::Several<T>)
+    {
+        if constexpr (MCSaveTypes::Resized<T>)
+        {
+            // The most records one list may say it has: a damaged count takes no more memory than this.
+            constexpr size_t Most = 1 << 20;
+            size_t count = value.size();
+            Value(name, count);
+
+            if (count > Most)
+            {
+                Fail(name, "too many");
+                return;
+            }
+
+            value.resize(count);
+        }
+
+        const Nest nest(*this, name);
+        size_t index = 0;
+
+        for (auto& one : value)
+        {
+            Value(std::to_string(index++), one);
+        }
+    }
+    else
+    {
+        const Nest nest(*this, name);
+        MCSaveFields::Fields(*this, value);
+    }
+}

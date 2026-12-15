@@ -26,6 +26,9 @@
 /// </remarks>
 class MCBrainSchedule
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// A schedule; with <paramref name="spread"/> (a MoreUnits match's), a frame runs its <see cref="Share"/> of the

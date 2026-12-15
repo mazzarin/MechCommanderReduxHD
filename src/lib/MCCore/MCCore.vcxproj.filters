@@ -52,6 +52,9 @@
     <Filter Include="platform">
       <UniqueIdentifier>{133a6373-da10-59d4-ae75-a3ce233ca577}</UniqueIdentifier>
     </Filter>
+    <Filter Include="save">
+      <UniqueIdentifier>{deec9141-7fdd-5657-a17e-819814bb3da0}</UniqueIdentifier>
+    </Filter>
     <Filter Include="sound">
       <UniqueIdentifier>{6b88abfb-6b73-5680-8d22-167a6f69e308}</UniqueIdentifier>
     </Filter>
@@ -1443,6 +1446,33 @@
     </ClCompile>
     <ClCompile Include="platform\MCVulkanShaders.cpp">
       <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCBattleSave.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveArchive.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsAppearances.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsMission.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsObjects.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsPilots.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsUnits.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveScripts.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveText.cpp">
+      <Filter>save</Filter>
     </ClCompile>
     <ClCompile Include="sound\MCHdAudio.cpp">
       <Filter>sound</Filter>
@@ -3107,6 +3137,21 @@
     </ClInclude>
     <ClInclude Include="platform\MCWin32Defs.h">
       <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCBattleSave.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveArchive.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveFields.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveFieldsParts.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveText.h">
+      <Filter>save</Filter>
     </ClInclude>
     <ClInclude Include="sound\MCHdAudio.h">
       <Filter>sound</Filter>
