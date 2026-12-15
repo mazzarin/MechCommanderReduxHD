@@ -1424,8 +1424,7 @@ auto MCBattleMech::FireWeapon(std::shared_ptr<MCGameObject> target, float target
 
             if (fx != nullptr)
             {
-                LaunchWeaponFX(*this, std::move(fx), nullptr, landing, shot, MuzzleOf(item),
-                               0);
+                LaunchWeaponFX(*this, std::move(fx), nullptr, landing, shot, MuzzleOf(item), 0);
             }
             else
             {
@@ -1527,8 +1526,7 @@ auto MCBattleMech::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameO
 
             if (fx != nullptr)
             {
-                LaunchWeaponFX(*this, std::move(fx), nullptr, targetPoint, shot,
-                               MuzzleOf(item), 0);
+                LaunchWeaponFX(*this, std::move(fx), nullptr, targetPoint, shot, MuzzleOf(item), 0);
             }
             else if (targetPoint.has_value())
             {
