@@ -32,7 +32,9 @@ public:
     /// The range now: a mover's for its speed state, eased over six turns when that changes; times the team
     /// multiplier.
     /// </summary>
-    float GetSkilledRange();
+    float GetSkilledRange() const;
+    /// <summary>Begins a mover's change of range once its speed asks for another, and ends one whose turns are up.</summary>
+    void UpdateRange();
     /// <summary>Leaves the old team's sensors and joins <paramref name="newTeam"/>'s (fatal for a team with no
     /// id).</summary>
     void SetTeam(std::shared_ptr<MCTeam> newTeam);
@@ -136,6 +138,11 @@ public:
     std::shared_ptr<MCSensorSystem> NewSensor();
     /// <summary>Returns <paramref name="sensor"/> to the free ones.</summary>
     void FreeSensor(MCSensorSystem& sensor);
+    /// <summary>
+    /// Port-only (OB-294 fixed): the sensors' part of the turn's end: each range follows its unit's speed, which the
+    /// original saw to as it drew the sensor's ring on the tactical map.
+    /// </summary>
+    void EndTurn() const;
     /// <summary>Sensor <paramref name="id"/>.</summary>
     MCSensorSystem& Sensor(int32_t id) const { return *_Sensors[id]; }
     /// <summary>Sensors made.</summary>

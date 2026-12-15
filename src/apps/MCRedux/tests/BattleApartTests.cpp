@@ -12,6 +12,7 @@
 #include "platform/MCUtf8Path.h"
 #include "main/MCHdSettings.h"
 #include "main/MCMissionGlobals.h"
+#include "iface/MCTacticalInterface.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
 #include "object/MCGate.h"
@@ -48,6 +49,8 @@ namespace
         int32_t Draws = 1;
         /// <summary>Whether the camera looks at the map's far corner, not at the battle.</summary>
         bool Away = false;
+        /// <summary>Whether the HUD shows the tactical map, not the mission's objectives.</summary>
+        bool Map = true;
         int WindowWidth = 0;
         int WindowHeight = 0;
         bool Sound = false;
@@ -394,6 +397,11 @@ namespace
             view->CreateChild<MCSecondDraw>([](MCSecondDraw& made) { made.Init(0, 0, 0, 0, {}); });
         }
 
+        if (!showing.Map)
+        {
+            TacticalInterface()->ShowPage(MCTacmapPage::Mission);
+        }
+
         std::ofstream log = LogOf("battle-log");
         std::ofstream listing = LogOf("battle-listing");
         int32_t listedTurn = -1;
@@ -461,7 +469,7 @@ namespace
 
     /// <summary>The battle's recorded run, part by part.</summary>
     constexpr MCTestGame::MCPartHashes RecordedBattle{0x18e5519e, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xa2683975,
-                                                      0x6d5ec138, 0x214ff110, 0x7dea731f, 0xc6c4fc52, 0x13e8cfcf};
+                                                      0x6d5ec138, 0x214ff110, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)
@@ -499,6 +507,12 @@ TEST_CASE_ISOLATED("battle apart: drawn twice a frame")
 TEST_CASE_ISOLATED("battle apart: the camera looks elsewhere")
 {
     BattleIsTheSame({.Away = true});
+}
+
+/// <summary>With another page of the HUD up, the tactical map isn't drawn, nor the sensors' rings on it.</summary>
+TEST_CASE_ISOLATED("battle apart: the tactical map put away")
+{
+    BattleIsTheSame({.Map = false});
 }
 
 TEST_CASE_ISOLATED("battle apart: in a large window")

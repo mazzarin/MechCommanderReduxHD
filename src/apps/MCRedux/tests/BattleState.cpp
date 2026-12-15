@@ -729,6 +729,7 @@ namespace
                     state.Link("Sensor.Owner", sensor->Owner);
                     state.Field("Sensor.Range", sensor->Range);
                     state.Field("Sensor.CurrentRange", sensor->CurrentRange);
+                    state.Field("Sensor.RangeChangeTurn", sensor->RangeChangeTurn);
                     state.Field("Sensor.NextScanTime", sensor->NextScanTime);
                     state.Field("Sensor.TotalContacts", sensor->TotalContacts);
                 }
