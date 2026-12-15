@@ -313,7 +313,13 @@ namespace
                 {
                     say.Main = StartMissionWord;
                     say.Other = CancelWord;
-                    say.OnMain = [save] { Start(save, MCWay::ToItsBriefing); };
+                    // The battle let go first: one that can't be left either goes on from its own words (Start's pause).
+                    say.OnMain = [save, goOn]
+                    {
+                        goOn();
+                        Start(save, MCWay::ToItsBriefing);
+                    };
+
                     say.OnOther = goOn;
                 }
                 break;
@@ -441,11 +447,12 @@ namespace
                                                                        MCLoadRefusal::NeedsPackage, why)
                                                                     .error();
                                                  })},
-             .Then = [save, briefing, refused, left, enter, pauses, tell]
+             .Then = [save, briefing, refused, left, enter, pauses, back, tell]
              {
                  if (refused->has_value())
                  {
-                     if (*left)
+                     // (On the way back with the battle gone, the load that failed first is what's told.)
+                     if (*left || back != nullptr)
                      {
                          tell();
                          return;
