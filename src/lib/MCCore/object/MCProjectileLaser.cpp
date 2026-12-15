@@ -250,6 +250,10 @@ auto MCProjectileLaser::Update() -> int32_t
     TailPosition.Z = backZ * laserType.ProjectileLength + HeadPosition.Z;
 
     // With a smoke trail, arrival is instead the tail coming within closeDistance (plus a step) of the target.
+    // OB-298 (fixed): or its front reaching it. The front goes back and forth over the target by up to a step, the tail
+    // the shot's length behind: the Rail Gun's is 45 long and its closeDistance 25, so it arrived only when a step and
+    // what the front overshot by made up the 20 between. At its speed of 800 that is every time at 30 frames a second,
+    // not always by 72 and never past 80: it hung at the target for good and never hit.
     if (Smoke != nullptr)
     {
         const MCVector3D tail = TailPosition;
@@ -266,7 +270,8 @@ auto MCProjectileLaser::Update() -> int32_t
         float sx = smokeTo.X - tail.X;
         float sy = smokeTo.Y - tail.Y;
         float sz = smokeTo.Z - tail.Z;
-        const double reach = static_cast<double>(smokeStep) + laserType.CloseDistance;
+        const double reach = std::max(static_cast<double>(smokeStep) + laserType.CloseDistance,
+                                      static_cast<double>(laserType.ProjectileLength));
         const float sySq = sy * sy;
         const float sxSq = sx * sx;
         const double groundSq = static_cast<double>(sx) * sx + sySq;

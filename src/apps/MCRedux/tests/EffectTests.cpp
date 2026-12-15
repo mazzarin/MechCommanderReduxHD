@@ -1,13 +1,17 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "TestGame.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCWeatherPlay.h"
+#include "object/MCBattleMech.h"
 #include "object/MCBullet.h"
 #include "object/MCEffectSystem.h"
 #include "object/MCExplosionType.h"
 #include "object/MCFire.h"
 #include "object/MCFireType.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCProjectileLaser.h"
 #include "object/MCTree.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainManager.h"
@@ -411,4 +415,70 @@ TEST_CASE("shots: at 15 frames a second, or at a point, a shot arrives as the or
     CHECK_EQ(followed, ClosestSq);
     const double away = Closest + slack + 1.0;
     CHECK(MCBullet::Approach(followed, away * away, LrmVelocity, FastFrameLength, true));
+}
+
+/// <summary>
+/// OB-298 (fixed): a Rail Gun's shot lands at any frame rate. Its tail follows its front by more than the shot's arrival
+/// reached once a frame's step grew short, so past some 70 frames a second it hung at its target for good.
+/// </summary>
+TEST_CASE_ISOLATED("shots: a Rail Gun's shot lands at its target at any frame rate")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t RailGun = 888;
+    constexpr int32_t Ppc = 467;
+    constexpr float Distance = 250.0f;
+    // At 800 and 500 a second, a third and half a second's flight.
+    constexpr float MostSeconds = 1.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto mechAt = [](int32_t part)
+    { return std::dynamic_pointer_cast<MCBattleMech>(ObjectList()->FindObjectFromPart(part)); };
+    const std::shared_ptr<MCBattleMech> shooter = mechAt(0x200);
+    const std::shared_ptr<MCBattleMech> target = mechAt(0x201);
+    REQUIRE(shooter != nullptr);
+    REQUIRE(target != nullptr);
+    MCVector3D place = shooter->GetPosition();
+    place.X += Distance;
+    target->SetPosition(place);
+
+    for (const int32_t type : {RailGun, Ppc})
+    {
+        // At the mech, and at the ground by it.
+        for (const bool followed : {true, false})
+        {
+            for (const float rate : {15.0f, 30.0f, 60.0f, 72.0f, 90.0f, 120.0f, 144.0f, 240.0f})
+            {
+                MCTest::Scope scope(std::format("type {}, {} at {} frames a second", type,
+                                                followed ? "at a mech" : "at a point", rate));
+                auto shot = CreateObjectAs<MCProjectileLaser>(type);
+                REQUIRE(shot != nullptr);
+                MCWeaponShotInfo info;
+                info.Init(shooter, -1, 0.0f, 1, 0.0f);
+                shot->Connect(shooter, place, info, 0);
+
+                if (followed)
+                {
+                    shot->Target = target;
+                    shot->TargetHotSpot = 0;
+                }
+
+                WeaponList()->Add(shot);
+                const std::weak_ptr<MCProjectileLaser> flying = shot;
+                // Held by the game alone from here.
+                shot.reset();
+                float flown = 0.0f;
+
+                while (!flying.expired() && flown < MostSeconds)
+                {
+                    MCTestGame::RunFrame(1.0f / rate);
+                    flown += 1.0f / rate;
+                }
+
+                CHECK(flying.expired());
+            }
+        }
+    }
 }

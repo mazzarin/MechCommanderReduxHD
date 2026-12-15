@@ -336,6 +336,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   moves too (OB-272).
 - A pilot who ejects just before a killing hit survives it, badly hurt (OB-288). The original rolled for the escape, and
   the ejection's own wound then killed every pilot who had made it.
+- A Rail Gun's shot lands at any frame rate (OB-298). The original waited for the shot's tail to come near enough to the
+  target, which the Rail Gun's long shot manages at 15 or 30 frames a second, but from about 70 its blue ball hung at
+  the target for the rest of the battle, its flash kept following the mech that fired, and the hit never did its damage.
 
 ### Logistics and Menus
 
