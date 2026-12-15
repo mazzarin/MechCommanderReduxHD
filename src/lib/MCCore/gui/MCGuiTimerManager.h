@@ -9,6 +9,8 @@ class MCGuiObject;
 /// timer has left (checktimer).
 /// </summary>
 inline constexpr int32_t MCScriptTimerEvent = 0x1406;
+/// <summary>The event the objectives' timers send as they end (the mission's scripts see it expire).</summary>
+inline constexpr int32_t MCObjectiveTimerEvent = 0x1405;
 
 /// <summary>A running GUI timer: sends a timer event (or a given event, once) to an object every interval.</summary>
 /// <remarks>Original source: <c>gui\asystem.cpp</c> (<c>aTimer</c>).</remarks>

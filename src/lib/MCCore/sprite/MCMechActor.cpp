@@ -1663,19 +1663,16 @@ auto MCMechActor::RecalcBounds(MCOptionalRef<MCCamera> view) -> int
 
 auto MCMechActor::PartsShowInView(MCBattleMech& mech, MCVector2D place, const MCCamera& view) -> bool
 {
-    MCMechParts<std::shared_ptr<MCShape>> shapes;
+    if (MechTree == nullptr)
+    {
+        return false;
+    }
+
+    // As it stands now: the parts it was last drawn with can be another gesture's, or none after a load.
     MCMechParts<int32_t> reverse = ShownReverse;
-
-    for (int32_t part = 0; part < MechPartCount; part++)
-    {
-        shapes[part] = PartShape[part].lock();
-    }
-
-    if (MechTree != nullptr && std::ranges::none_of(shapes, [](const auto& shape) { return shape != nullptr; }))
-    {
-        MCMechParts<float> rate = FrameRate;
-        shapes = PartShapes(mech, CurrentGesture, UpperGesture(), reverse, rate);
-    }
+    MCMechParts<float> rate = FrameRate;
+    const MCMechParts<std::shared_ptr<MCShape>> shapes =
+        PartShapes(mech, CurrentGesture, UpperGesture(), reverse, rate);
 
     for (int32_t part = 0; part < MechPartCount; part++)
     {

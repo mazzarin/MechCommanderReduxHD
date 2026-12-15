@@ -30,6 +30,12 @@ namespace
         return at;
     }
 
+    /// <summary>Whether a unit can fight and stands on the map (a mission keeps some off its edge until it sends them).</summary>
+    bool InPlay(const std::shared_ptr<MCMover>& mover)
+    {
+        return mover != nullptr && mover->IsDisabled() == 0 && mover->GetObjPosition() != nullptr;
+    }
+
     /// <summary>Puts a lance's units <paramref name="spacing"/> apart from (x, y).</summary>
     void PlaceLance(int32_t firstPart, float x, float y, float spacing)
     {
@@ -132,7 +138,7 @@ auto MCBusyBattle::AttackNearest(bool jumps, bool falls) -> MCJumps
 
     for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
     {
-        if (mover != nullptr && mover->IsDisabled() == 0)
+        if (InPlay(mover))
         {
             targets.push_back(mover);
         }
@@ -140,7 +146,7 @@ auto MCBusyBattle::AttackNearest(bool jumps, bool falls) -> MCJumps
 
     for (const std::shared_ptr<MCMover>& mover : home->GetRoster())
     {
-        if (mover == nullptr || mover->IsDisabled() != 0 || targets.empty())
+        if (!InPlay(mover) || targets.empty())
         {
             continue;
         }
@@ -206,7 +212,7 @@ auto MCBusyBattle::SendInto(int32_t turn) -> void
     {
         for (const std::shared_ptr<MCMover>& mover : team.GetRoster())
         {
-            if (mover != nullptr && mover->IsDisabled() == 0)
+            if (InPlay(mover))
             {
                 return mover;
             }

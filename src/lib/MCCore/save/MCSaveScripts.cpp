@@ -10,13 +10,17 @@
 #include "save/MCSaveFieldsParts.h"
 
 // What the mission's scripts remember: each module's lasting variables and the eternals by the names the scripts give
-// them (a function's own as "function.name"), arrays whole; the script timers as the time they have left.
+// them (a function's own as "function.name"), arrays whole; and the timers the scripts and the objectives run.
 
 namespace
 {
-    /// <summary>The script timers: the numbers a script may set (settimer).</summary>
-    constexpr int16_t FirstScriptTimer = 7;
-    constexpr int16_t LastScriptTimer = 14;
+    /// <summary>A timer of the battle's: its number, its event, how long it runs and when it began.</summary>
+    using MCSavedTimer = std::array<int32_t, 4>;
+
+    bool IsBattles(int32_t event)
+    {
+        return event == MCScriptTimerEvent || event == MCObjectiveTimerEvent;
+    }
 
     /// <summary>The scalar an array holds in the end, whatever its dimensions.</summary>
     MCAblTypeId ScalarOf(const MCAblRuntime& abl, MCAblTypeId type)
@@ -195,40 +199,51 @@ auto MCSaveFields::Scripts(MCSaveArchive& a) -> void
 
 auto MCSaveFields::Timers(MCSaveArchive& a) -> void
 {
-    // What is left of each, as the wall clock they count is another at a load.
+    // In the manager's order, as two due in one turn go off in it. A script's counts the wall clock, which is another at
+    // a load: it began so long before now. An objective's counts the mission's time, saved as it is.
     MCGuiTimerManager& timers = *GuiSystem().TimerManager;
     const uint32_t now = MCPort::Milliseconds();
+    const auto clock = [now](int32_t event) { return event == MCScriptTimerEvent ? now : 0; };
+    std::vector<MCSavedTimer> running;
 
-    for (int16_t id = FirstScriptTimer; id <= LastScriptTimer; id++)
+    for (int32_t i = 0; i < timers.NumTimers(); i++)
     {
-        const std::string name = std::to_string(id);
-        const std::shared_ptr<MCGuiTimer> timer = timers.GetTimer(GuiSystem(), id);
-        std::optional<std::array<int32_t, 2>> left;
+        const MCGuiTimer& timer = *timers.GetTimer(i);
 
-        if (a.Writing() && timer != nullptr && timer->EventType == MCScriptTimerEvent)
+        if (IsBattles(timer.EventType))
         {
-            left = {static_cast<int32_t>(timer->LastTime + timer->Interval - now),
-                    static_cast<int32_t>(timer->Interval)};
+            running.push_back({timer.Id, timer.EventType, static_cast<int32_t>(timer.Interval),
+                               static_cast<int32_t>(timer.LastTime - clock(timer.EventType))});
+        }
+    }
+
+    std::vector<MCSavedTimer> saved = running;
+    a.Value("Timers", saved);
+
+    if (!a.Reading())
+    {
+        return;
+    }
+
+    for (const auto& [id, event, interval, began] : running)
+    {
+        timers.RemoveTimer(GuiSystem(), static_cast<int16_t>(id));
+    }
+
+    for (const auto& [id, event, interval, began] : saved)
+    {
+        if (!IsBattles(event) || !std::in_range<int16_t>(id))
+        {
+            a.Fail("Timers", std::format("timer {} of event {}", id, event));
+            return;
         }
 
-        a.Value(name, left);
+        const auto number = static_cast<int16_t>(id);
+        GuiSystem().AddTimer(GuiSystem().weak_from_this(), number, interval, event, 0, event == MCObjectiveTimerEvent);
 
-        if (!a.Reading())
+        if (const std::shared_ptr<MCGuiTimer> set = timers.GetTimer(GuiSystem(), number))
         {
-            continue;
-        }
-
-        timers.RemoveTimer(GuiSystem(), id);
-
-        if (left.has_value())
-        {
-            const auto interval = static_cast<uint32_t>((*left)[1]);
-            GuiSystem().AddTimer(GuiSystem().weak_from_this(), id, interval, MCScriptTimerEvent, 0, false);
-
-            if (const std::shared_ptr<MCGuiTimer> set = timers.GetTimer(GuiSystem(), id))
-            {
-                set->LastTime = now + static_cast<uint32_t>((*left)[0]) - interval;
-            }
+            set->LastTime = static_cast<uint32_t>(began) + clock(event);
         }
     }
 }
