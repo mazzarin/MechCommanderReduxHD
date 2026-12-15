@@ -65,6 +65,7 @@
 #include "object/MCObjectType.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "save/MCMissionLaunch.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCMemoryLedger.h"
 #include "platform/MCMemoryRoom.h"
@@ -2395,6 +2396,29 @@ namespace
             static_cast<double>(MCMemoryLedger::Of(MCMemoryLedger::MCHolder::GpuHdPictures).Payload) / ToolBytesPerMb);
     }
 
+    /// <summary>Frame <paramref name="frame"/>'s orders in a walked mission, at <paramref name="rate"/> a second.</summary>
+    void OrderAt(int32_t rate, int32_t frame)
+    {
+        if (frame % (ProgressSeconds * rate) == 0)
+        {
+            SendAtNearest();
+        }
+    }
+
+    void PlayFrame(int32_t rate, int32_t frame)
+    {
+        OrderAt(rate, frame);
+        MCTestGame::RunFrame(1.0f / static_cast<float>(rate));
+    }
+
+    /// <summary>The mission up as its kept saves are named: its campaign's package and its scenario.</summary>
+    std::string KeptName()
+    {
+        const std::string& scenario = Mission()->Launch()->get().Scenario;
+        const std::optional<std::string> package = MCFanCampaign::InPlayId();
+        return package.has_value() ? std::format("{} {}", *package, scenario) : scenario;
+    }
+
     /// <summary>
     /// The scenario playing played for <paramref name="seconds"/> of game time, the player's units sent at the nearest
     /// enemy every ten seconds, a line each time; it may end itself first (its script's win or loss).
@@ -2411,13 +2435,7 @@ namespace
             std::chrono::duration<double>(1.0 / static_cast<double>(hz)));
         auto next = std::chrono::steady_clock::now();
 
-        const auto orders = [hz](int32_t frame)
-        {
-            if (frame % (ProgressSeconds * hz) == 0)
-            {
-                SendAtNearest();
-            }
-        };
+        const auto orders = [hz](int32_t frame) { OrderAt(hz, frame); };
 
         // With --campaign-saves <seconds> (SPEC-mission-save.md, "Every mission"), saves on the way, each then loaded and
         // played that long again, the last to the end.
@@ -2425,13 +2443,15 @@ namespace
 
         if (MCTest::Option("campaign-saves").has_value())
         {
-            saves.emplace(
-                [orders, hz](int32_t frame)
-                {
-                    orders(frame);
-                    MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
-                },
-                seconds * hz, NumberOption("campaign-saves", 0) * hz);
+            saves.emplace([hz](int32_t frame) { PlayFrame(hz, frame); }, seconds * hz,
+                          NumberOption("campaign-saves", 0) * hz);
+
+            // With --campaign-saves-keep <folder>, each save kept there, for --mission-saves-load.
+            if (const std::optional<std::string_view> folder = MCTest::Option("campaign-saves-keep");
+                folder.has_value())
+            {
+                saves->KeepIn(MCFileSystem::FromUtf8(*folder), KeptName(), hz);
+            }
 
             // (Compared by the scenario's name, which the label holds: "mission 19 (mis0402)".)
             if (const std::optional<std::string_view> why = MCTest::Option("campaign-saves-why");
@@ -2956,7 +2976,7 @@ namespace
 /// of 1/n s each and given 1/n s of the clock, as a display of that rate shows them (a player's at 240); without, the
 /// tool's frames of 1/15 s, each as soon as the last (a mech's next frames a frame's time after it asks for them). With
 /// <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, the run's frame log and HD trace.
-/// With <c>--campaign-saves &lt;n&gt;</c> (SPEC-mission-save.md), each mission is saved at its start, the first contact,
+/// With <c>--campaign-saves &lt;n&gt;</c> (SPEC-mission-save.md; <c>--campaign-saves-keep &lt;folder&gt;</c> keeps them), each mission is saved at its start, the first contact,
 /// each objective and halfway, and each save loaded as a player loads it and played n seconds again, the same, the last
 /// to the end, from where the walk goes on (<c>--campaign-saves-why &lt;scenario&gt;</c>: that mission's every frame
 /// kept as text, so a save of it that parts says which lines do); and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
@@ -3177,6 +3197,53 @@ namespace
                                  "{:.2f} s\n",
                                  name, shown.count(), listed.count());
     }
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md, "Every release's saves, kept"): <c>--mission-saves-load &lt;folder&gt;</c> loads
+/// every save kept there (a walk's <c>--campaign-saves-keep</c>), another machine's or an earlier release's: each value
+/// read back from the battle is the file's, and the battle goes on as it did there. With <c>--mission-saves-rules
+/// changed</c>, for a release whose battle has changed since, one that goes on another way is said, not failed;
+/// <c>--mission-saves-only &lt;text&gt;</c> takes those whose name holds it.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-saves-load loads the saves kept in a folder, and each goes on as it did")
+{
+    const std::optional<std::string_view> folder = MCTest::Option("mission-saves-load");
+
+    if (!folder.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const bool rulesChanged = MCTest::Option("mission-saves-rules") == "changed";
+    const std::string_view only = MCTest::Option("mission-saves-only").value_or("");
+    std::vector<std::filesystem::path> saves;
+
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::directory_iterator(MCFileSystem::FromUtf8(*folder)))
+    {
+        if (entry.path().extension() == ".sav" && MCFileSystem::ToUtf8(entry.path().stem()).contains(only))
+        {
+            saves.push_back(entry.path());
+        }
+    }
+
+    std::ranges::sort(saves);
+    REQUIRE(!saves.empty());
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::FinishChanges());
+    int32_t same = 0;
+
+    for (const std::filesystem::path& path : saves)
+    {
+        const MCSavedPlay::MCKeptLoad load = MCSavedPlay::LoadKept(path, PlayFrame);
+        CHECK(load.Loaded);
+        CHECK(load.ValuesSame);
+        CHECK(load.PlayedSame || rulesChanged);
+        same += load.Loaded && load.ValuesSame && load.PlayedSame ? 1 : 0;
+    }
+
+    std::cout << std::format("  {} of {} saves load and go on the same\n", same, saves.size());
 }
 
 /// <summary>

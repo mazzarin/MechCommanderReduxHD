@@ -47,6 +47,37 @@ namespace MCSavedPlay
     void Resume();
 
     /// <summary>
+    /// What is kept beside a save for another machine or a later build to load it by (<c>&lt;name&gt;.txt</c>): how it was
+    /// played, and the battle's state at the save and after each frame that followed.
+    /// </summary>
+    struct MCKept
+    {
+        /// <summary>The frames a second it was played at, and the frame it was saved after.</summary>
+        int32_t Rate = 0;
+        int32_t Frame = 0;
+        uint64_t ClockPhase = 0;
+        std::string Cause;
+        std::vector<MCTestGame::MCPartHashes> States;
+    };
+
+    void WriteKept(const std::filesystem::path& path, const MCKept& kept);
+    std::optional<MCKept> ReadKept(const std::filesystem::path& path);
+
+    /// <summary>
+    /// The kept save at <paramref name="path"/> loaded in this game: whether each value read back from the battle is the
+    /// file's, and whether the battle goes on as it did, <paramref name="frame"/> giving a frame's orders by its rate and
+    /// number and running it. Says what it found, a line; and which of the two failed.
+    /// </summary>
+    struct MCKeptLoad
+    {
+        bool Loaded = false;
+        bool ValuesSame = false;
+        bool PlayedSame = false;
+    };
+
+    MCKeptLoad LoadKept(const std::filesystem::path& path, const std::function<void(int32_t, int32_t)>& frame);
+
+    /// <summary>
     /// One play of a mission with saves taken as it goes: at its start, at the first contact, as each objective changes
     /// and halfway. Each is then loaded as a player loads it and the same frames played again: each frame's state is the
     /// one it had the first time.
@@ -66,6 +97,12 @@ namespace MCSavedPlay
         /// </summary>
         void KeepListings() { _KeepsListings = true; }
 
+        /// <summary>
+        /// Each save and its <see cref="MCKept"/> copied to <paramref name="folder"/>, as "<paramref name="name"/> 0" and
+        /// on; the play's rate <paramref name="rate"/>.
+        /// </summary>
+        void KeepIn(std::filesystem::path folder, std::string name, int32_t rate);
+
         /// <summary>Frame <paramref name="frame"/> has run: its state kept, and a save taken where there's cause.</summary>
         void Played(int32_t frame);
 
@@ -83,6 +120,7 @@ namespace MCSavedPlay
         };
 
         void Save(int32_t frame, std::string cause);
+        void Keep(const MCMoment& moment, size_t at) const;
         /// <summary>Why the battle is saved now; empty for no cause.</summary>
         std::string CauseNow(int32_t frame);
 
@@ -93,6 +131,9 @@ namespace MCSavedPlay
         std::vector<int32_t> _Objectives;
         std::vector<MCTestGame::MCPartHashes> _States;
         bool _KeepsListings = false;
+        std::filesystem::path _KeepFolder;
+        std::string _KeepName;
+        int32_t _Rate = 0;
         std::vector<MCListings> _Listings;
         std::vector<MCMoment> _Moments;
     };
