@@ -41,6 +41,7 @@ namespace
                 auto context = std::make_shared<MCGameContext>(nullptr);
                 context->SetClock(std::make_unique<MCSystemClock>());
                 context->SetRandom(std::make_unique<MCCrtRandom>());
+                context->SetShowRandom(std::make_unique<MCOwnRandom>());
                 context->SetFiles(std::make_unique<MCDiskFileSource>());
                 context->SetAudio(std::make_unique<MCSdlAudioDevice>());
                 // The system's sockets, or an internet game's links while one is on.
@@ -160,6 +161,7 @@ void MCGameContext::Clear()
     _Net.reset();
     _Audio.reset();
     _Files.reset();
+    _ShowRandom.reset();
     _Random.reset();
     _Clock.reset();
 }
@@ -172,6 +174,11 @@ MCClock& MCGameContext::Clock() const
 MCRandom& MCGameContext::Random() const
 {
     return Find<&MCGameContext::_Random>();
+}
+
+MCRandom& MCGameContext::ShowRandom() const
+{
+    return Find<&MCGameContext::_ShowRandom>();
 }
 
 MCFileSource& MCGameContext::Files() const

@@ -83,7 +83,7 @@ namespace
     }
 
     /// <summary>Mission 1's recorded run (the original's play).</summary>
-    constexpr uint32_t MissionOneState = 0x9ff2e0b4u;
+    constexpr uint32_t MissionOneState = 0x8a07fb34u;
 
     /// <summary>Mission 1's battle staged (MCTestGame::OrderMissionOneAttack) runs two minutes for the weather's play.</summary>
     constexpr int32_t BattleFrames = 15 * 120;
@@ -115,7 +115,7 @@ namespace
     }
 
     /// <summary>The staged battle without any weather's play (the original's play: its hash in the plain run's test).</summary>
-    constexpr uint32_t BattleState = 0x596bbd27u;
+    constexpr uint32_t BattleState = 0x55be389du;
 
     /// <summary>
     /// Port-only (Redux HD): what 1998's interface shows of the battle: each card's unit, lance, point and whether it is
@@ -205,7 +205,7 @@ TEST_CASE_ISOLATED("game: mission 2's game state matches the recorded run")
 {
     if (MCTestGame::Available())
     {
-        MissionState(2, 0x9f462502u);
+        MissionState(2, 0x68978986u);
     }
 }
 
@@ -214,7 +214,7 @@ TEST_CASE_ISOLATED("game: mission 5's game state matches the recorded run")
 {
     if (MCTestGame::Available())
     {
-        MissionState(5, 0xf028994au);
+        MissionState(5, 0xa3740002u);
     }
 }
 

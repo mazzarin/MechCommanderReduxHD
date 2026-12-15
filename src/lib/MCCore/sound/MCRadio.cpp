@@ -264,7 +264,7 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
 
     if (info.Styles > 1)
     {
-        const int32_t roll = RandomNumber(100);
+        const int32_t roll = MCShowDice::Number(100);
         const int32_t styles = info.Styles;
         int32_t total = 0;
         int32_t style = 0;
@@ -344,7 +344,7 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
     if (info.PilotIdentifiesSelf)
     {
         int32_t idPacket = 0;
-        const int32_t roll = RandomNumber(100);
+        const int32_t roll = MCShowDice::Number(100);
 
         if (roll < 45)
         {

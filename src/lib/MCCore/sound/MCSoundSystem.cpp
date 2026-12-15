@@ -842,7 +842,7 @@ void MCSoundSystem::UpdateMusicChoice()
 
     auto playCombat = [this]()
     {
-        if (PlayDigitalMusic(static_cast<uint8_t>(RandomNumber(6) + 14), true) == 0)
+        if (PlayDigitalMusic(static_cast<uint8_t>(MCShowDice::Number(6) + 14), true) == 0)
         {
             SetMusicState(MCMusicState::Combat);
         }
@@ -850,7 +850,7 @@ void MCSoundSystem::UpdateMusicChoice()
 
     auto playContact = [this]()
     {
-        if (PlayDigitalMusic(static_cast<uint8_t>(RandomNumber(3) + 5), false) == 0)
+        if (PlayDigitalMusic(static_cast<uint8_t>(MCShowDice::Number(3) + 5), false) == 0)
         {
             SetMusicState(MCMusicState::Contact);
             InContact = 0;

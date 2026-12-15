@@ -342,7 +342,7 @@ auto MCBattleMech::HitInventoryItem(int32_t itemIndex, int setupOnly) -> int
                 if (Smoke[i] == nullptr)
                 {
                     Smoke[i] = CreateObjectAs<MCSmoke>(0x1c2);
-                    SmokeHotSpot[i] = RandomNumber(static_cast<int32_t>(TypeAs<MCBattleMechType>().NumWeapons));
+                    SmokeHotSpot[i] = MCShowDice::Number(static_cast<int32_t>(TypeAs<MCBattleMechType>().NumWeapons));
                     SmokeTime[i] = 15.0f;
                     break;
                 }

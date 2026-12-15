@@ -28,18 +28,18 @@ namespace
     /// <summary>A random offset of up to twice <paramref name="range"/>, centred on zero.</summary>
     float RandomSpread(float range)
     {
-        return static_cast<float>(RandomNumber(static_cast<int32_t>(range + range))) - range;
+        return static_cast<float>(MCShowDice::Number(static_cast<int32_t>(range + range))) - range;
     }
 
     /// <summary>A random value of up to half <paramref name="speed"/>, positive or (on a coin flip) negative.</summary>
     float RandomBounce(float speed)
     {
-        if (RollDice(50) != 0)
+        if (MCShowDice::Roll(50))
         {
-            return static_cast<float>(RandomNumber(static_cast<int32_t>(speed * 0.5)));
+            return static_cast<float>(MCShowDice::Number(static_cast<int32_t>(speed * 0.5)));
         }
 
-        return static_cast<float>(-RandomNumber(static_cast<int32_t>(speed * 0.5)));
+        return static_cast<float>(-MCShowDice::Number(static_cast<int32_t>(speed * 0.5)));
     }
 
     /// <summary>

@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "lib/MCDice.h"
+#include "main/MCGameContext.h"
+#include "platform/MCServices.h"
 
 namespace
 {
@@ -24,4 +26,19 @@ bool RollDice(int32_t percent)
 int32_t SignedRandomNumber(int32_t range)
 {
     return RandomNumber(range * 2) - range;
+}
+
+int32_t MCShowDice::Next()
+{
+    return MCGameContext::Current().ShowRandom().Next();
+}
+
+int32_t MCShowDice::Number(int32_t range)
+{
+    return ScaleRand(Next(), range);
+}
+
+bool MCShowDice::Roll(int32_t percent)
+{
+    return Number(100) < percent;
 }

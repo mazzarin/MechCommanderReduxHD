@@ -345,8 +345,8 @@ namespace
     }
 
     /// <summary>The battle's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedBattle{0xc9d6f101, 0x258b7a8f, 0x967c7d5b, 0xd4f7038c, 0x11d88190,
-                                                      0xe8798b2b, 0x214ff110, 0xe7623c22, 0xec26daff, 0x32bc42b6};
+    constexpr MCTestGame::MCPartHashes RecordedBattle{0x7283fa7a, 0xad9a4144, 0x5d10d100, 0x97c61511, 0x14527cf2,
+                                                      0xc479decb, 0x214ff110, 0x26fe0c1b, 0x3ed0725f, 0xbab60c67};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)

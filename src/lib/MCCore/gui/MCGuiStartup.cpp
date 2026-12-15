@@ -1030,6 +1030,7 @@ auto RunGame(std::string_view commandLine, std::chrono::milliseconds internetLea
     // The original noted the stack top and warned when the page file was under 48,000,000 bytes (GlobalMemoryStatus,
     // string 0x355), and refused a second instance; none of that applies.
     MCPort::SeedRand(static_cast<uint32_t>(std::time(nullptr)));
+    MCGameContext::Current().ShowRandom().Seed(static_cast<uint32_t>(std::time(nullptr)));
     SavePath = R"(c:\Program Files\Honor Bound\)";
     DirectXPath = R"(\honorb\directx\)";
     TerrainPath = "data\\terrain\\";
