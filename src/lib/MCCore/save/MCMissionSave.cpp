@@ -213,6 +213,9 @@ namespace
 
         if (restored.has_value())
         {
+            MCSaves::NoteLoaded({.Campaign = static_cast<MCSaves::MCCampaign>(save.Launch.Planet),
+                                 .Package = save.Launch.Package,
+                                 .Solos = save.Launch.SoloFile.has_value()});
             return {};
         }
 

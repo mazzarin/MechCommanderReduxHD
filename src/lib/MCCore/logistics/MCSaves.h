@@ -400,6 +400,28 @@ public:
                                                              const std::optional<std::string>& package) const;
 
     /// <summary>
+    /// Port-only: what LOAD GAME lists a save under: a campaign of <see cref="Package"/>'s (none: the release's), or the
+    /// single missions, every package's together.
+    /// </summary>
+    struct MCListedUnder
+    {
+        MCCampaign Campaign = MCCampaign::Original;
+        std::optional<std::string> Package;
+        bool Solos = false;
+    };
+
+    /// <summary>
+    /// Port-only: a save of <paramref name="loaded"/>'s has just been loaded, remembered in the settings (a load writes no
+    /// save, so the saves don't tell).
+    /// </summary>
+    static void NoteLoaded(const MCListedUnder& loaded);
+    /// <summary>
+    /// Port-only: what the save loaded last is listed under, when it was loaded after the newest save was written; none
+    /// when it wasn't (that save's campaign was played since), or none was loaded.
+    /// </summary>
+    std::optional<MCListedUnder> LoadedSinceSaved() const;
+
+    /// <summary>
     /// The newest save that can be read, of <paramref name="campaign"/> or any, of the data in play or of
     /// <paramref name="package"/>'s; none without one.
     /// </summary>

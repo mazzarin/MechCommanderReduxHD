@@ -530,7 +530,8 @@ void MCSavesScreen::SetUp(MCMode mode, const MCOn& on)
         return;
     }
 
-    // LOAD GAME: the campaign asked for, else the newest save's (CAMPAIGNS opens on it too), else the first.
+    // LOAD GAME: the campaign asked for, else the one played last (a save loaded since the newest was written tells it,
+    // else the newest save), else the first.
     const auto chosen = [this](MCSaves::MCCampaign slot, const std::optional<std::string>& of)
     {
         return std::ranges::find_if(_Choices, [&](const MCChoice& choice)
@@ -541,6 +542,14 @@ void MCSavesScreen::SetUp(MCMode mode, const MCOn& on)
     auto found = on.Campaign.has_value() ? chosen(*on.Campaign, on.Package)
                  : on.Solo.has_value()   ? solos
                                          : _Choices.end();
+
+    if (found == _Choices.end())
+    {
+        if (const std::optional<MCSaves::MCListedUnder> loaded = MCSaves::Game().LoadedSinceSaved(); loaded.has_value())
+        {
+            found = loaded->Solos ? solos : chosen(loaded->Campaign, loaded->Package);
+        }
+    }
 
     if (found == _Choices.end())
     {

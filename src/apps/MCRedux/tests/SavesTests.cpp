@@ -18,6 +18,7 @@
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCRegistrySettings.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCUnitLimits.h"
@@ -29,6 +30,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
+#include "platform/MCRegistry.h"
 #include "platform/MCUiDraws.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlFlow.h"
@@ -1101,6 +1103,93 @@ TEST_CASE_ISOLATED("game: LOAD GAME's campaigns with saves at its left: Q, E, Le
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();
     CHECK(!screen.Shown());
+}
+
+/// <summary>
+/// LOAD GAME opens on the campaign played last: one whose save was loaded, though another's was written after that save
+/// (a load writes none; you, 15 Dec: "it always defaults to the last campaign option in the list"); then one with a save
+/// written since; and, with the loaded one's saves gone, the newest save's.
+/// </summary>
+TEST_CASE_ISOLATED("game: LOAD GAME opens on the campaign loaded last, though another's save is newer")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    const auto [before, named] = SaveFirstMission();
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    const auto playExpansionTo = [](std::string_view save)
+    {
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Expansion);
+        RunWhileChanging();
+        REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(save)), 0);
+        MCMenuScreens::LeaveCampaign();
+        RunWhileChanging();
+    };
+
+    const auto opensOn = [](MCSaves::MCCampaign campaign)
+    {
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+        RunWhileChanging();
+        MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+        REQUIRE(screen.Shown());
+        CHECK(screen.Campaign() == campaign);
+        CHECK_EQ(screen.Picked(), 0);
+    };
+
+    const auto loadIt = []
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        RunWhileChanging();
+        REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+        MCMenuScreens::LeaveCampaign();
+        RunWhileChanging();
+    };
+
+    const auto back = []
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        RunWhileChanging();
+    };
+
+    playExpansionTo("Cermak, first");
+    opensOn(MCSaves::MCCampaign::Expansion);
+    MCScreenInput::RealKey(SDL_SCANCODE_Q);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCSavesMenu::Screen()->get().Campaign() == MCSaves::MCCampaign::Original);
+    loadIt();
+    opensOn(MCSaves::MCCampaign::Original);
+    back();
+
+    playExpansionTo("Cermak, second");
+    opensOn(MCSaves::MCCampaign::Expansion);
+    MCScreenInput::RealKey(SDL_SCANCODE_Q);
+    MCTestGame::RunFrame(FlowFrame);
+    loadIt();
+
+    for (const std::string& gone : {before, named})
+    {
+        REQUIRE(MCSaves::Game().Delete(gone, std::nullopt));
+    }
+
+    opensOn(MCSaves::MCCampaign::Expansion);
+    back();
+
+    // A setting that can't be read tells nothing.
+    for (const std::string_view damaged : {"", "soon original", "1797380000000000000", "1797380000000000000 elsewhere"})
+    {
+        const MCTest::Scope scope(damaged);
+        MCRegistry::Write(GameRegistryKey, "Loaded Last", damaged);
+        CHECK(!MCSaves::Game().LoadedSinceSaved().has_value());
+    }
 }
 
 /// <summary>

@@ -809,6 +809,11 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         ComesInPaused();
         CHECK_EQ(Turn, savedTurn);
         CHECK(MCSavesMenu::Screen() == std::nullopt || !MCSavesMenu::Screen()->get().Shown());
+        // LOAD GAME opens on its campaign next.
+        const std::optional<MCSaves::MCListedUnder> loaded = MCSaves::Game().LoadedSinceSaved();
+        REQUIRE(loaded.has_value());
+        CHECK(!loaded->Solos);
+        CHECK(loaded->Campaign == MCSaves::MCCampaign::Original);
         Resume();
         static_cast<void>(Play(SavedAfter, 15));
     }

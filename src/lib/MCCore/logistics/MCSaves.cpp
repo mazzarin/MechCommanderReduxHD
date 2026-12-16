@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "logistics/MCSaves.h"
+#include "ai/MCMoveGeometry.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCRegistrySettings.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -13,12 +15,25 @@
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCRegistry.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
 #include "sound/MCSoundSystem.h"
 
+#include <charconv>
+
 namespace
 {
+    /// <summary>
+    /// Port-only: the setting that keeps the save loaded last (MCSaves::NoteLoaded): when, what it is listed under and, for
+    /// a package's campaign, its package: "1797380000000000000 original dh42".
+    /// </summary>
+    constexpr std::string_view LoadedSetting = "Loaded Last";
+    constexpr char LoadedMark = ' ';
+    /// <summary>What it is listed under: a campaign, by MCSaves::MCCampaign, or the single missions.</summary>
+    constexpr std::array<std::string_view, 2> LoadedCampaigns = {"original", "expansion"};
+    static_assert(LoadedCampaigns.size() == static_cast<size_t>(MCSaves::MCCampaign::Expansion) + 1);
+    constexpr std::string_view LoadedSolos = "solo";
     /// <summary>A save's load result before its job has run (LoadCampaign's are 0 or its errors).</summary>
     constexpr int32_t NotLoaded = -1;
     /// <summary>A save's load result when the save was refused by its check, before its load began.</summary>
@@ -1959,6 +1974,61 @@ void MCSaves::SetClock(std::function<SDL_Time()> clock)
     _Clock = std::move(clock);
 }
 
+void MCSaves::NoteLoaded(const MCListedUnder& loaded)
+{
+    std::string text =
+        std::format("{}{}{}", Game().Now(), LoadedMark,
+                    loaded.Solos ? LoadedSolos : LoadedCampaigns.at(static_cast<size_t>(loaded.Campaign)));
+
+    if (!loaded.Solos && loaded.Package.has_value())
+    {
+        text += LoadedMark + *loaded.Package;
+    }
+
+    MCRegistry::Write(GameRegistryKey, LoadedSetting, text);
+}
+
+auto MCSaves::LoadedSinceSaved() const -> std::optional<MCListedUnder>
+{
+    const std::optional<std::string> stored = MCRegistry::Read(GameRegistryKey, LoadedSetting);
+
+    if (!stored.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const std::string_view text = *stored;
+    const size_t whenEnd = std::min(text.find(LoadedMark), text.size());
+    const std::string_view what = text.substr(std::min(whenEnd + 1, text.size()));
+    const size_t underEnd = std::min(what.find(LoadedMark), what.size());
+    const std::string_view under = what.substr(0, underEnd);
+    const auto campaign = std::ranges::find(LoadedCampaigns, under);
+    SDL_Time when = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + whenEnd, when);
+
+    if (error != std::errc{} || end != text.data() + whenEnd ||
+        (campaign == LoadedCampaigns.end() && under != LoadedSolos))
+    {
+        SDL_Log("MCSaves: the save loaded last can't be told from \"%s\"", stored->c_str());
+        return std::nullopt;
+    }
+
+    if (const auto newest = std::ranges::find_if(_Saves, &MCSave::Read);
+        newest != _Saves.end() && newest->Saved >= when)
+    {
+        return std::nullopt;
+    }
+
+    if (campaign == LoadedCampaigns.end())
+    {
+        return MCListedUnder{.Solos = true};
+    }
+
+    return MCListedUnder{.Campaign = static_cast<MCCampaign>(campaign - LoadedCampaigns.begin()),
+                         .Package = underEnd < what.size() ? std::optional(std::string(what.substr(underEnd + 1)))
+                                                           : std::nullopt};
+}
+
 SDL_Time MCSaves::Now() const
 {
     if (_Clock)
@@ -2099,6 +2169,8 @@ bool MCSaves::ShowSavedGame(int32_t result)
         return false;
     }
 
+    NoteLoaded({.Campaign = CurPlanet == 0 ? MCCampaign::Original : MCCampaign::Expansion,
+                .Package = MCFanCampaign::InPlayId()});
     GlobalLog()->SetUpBriefingScreen();
     SoundSystem()->PlayDigitalMusic(BriefingMusic, true);
     return true;
