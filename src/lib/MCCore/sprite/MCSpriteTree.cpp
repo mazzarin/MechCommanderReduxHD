@@ -936,8 +936,8 @@ auto MCSpriteTree::LimpShift(int32_t part, float torsoRotation, int32_t frame) c
     const float along = std::sin(turn);
     const float shoulder = part == RightArmPart ? 1.0f : part == LeftArmPart ? -1.0f : 0.0f;
     const LimpLean& lean = limp[static_cast<size_t>(frame)];
-    return {std::round(across * lean.Side - shoulder * along * lean.Twist),
-            std::round(GroundTilt * (along * lean.Side + shoulder * across * lean.Twist) + shoulder * lean.Lean)};
+    return {across * lean.Side - shoulder * along * lean.Twist,
+            GroundTilt * (along * lean.Side + shoulder * across * lean.Twist) + shoulder * lean.Lean};
 }
 
 auto MCSpriteTree::ArmsHoldBody() -> bool

@@ -2589,7 +2589,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         {
             // The tree's part 2 is the left arm's sprites, which the right arm is drawn from, and 3 the right's.
             const int32_t treePart = part == MCMechPart::Torso ? 1 : part == MCMechPart::RightArm ? 2 : 3;
-            shift[part] = MechTree->LimpShift(treePart, TorsoFacing(*mech), drawnFrame[part]);
+            const MCVector2D moved = MechTree->LimpShift(treePart, TorsoFacing(*mech), drawnFrame[part]);
+            // To part of a pixel where parts are placed so: whole ones made a slowly swaying arm shudder.
+            shift[part] = SmoothPlaced() ? moved : MCVector2D(std::round(moved.X), std::round(moved.Y));
         }
 
         const MCVector2D at(placed.X + shift[part].X, placed.Y + shift[part].Y);

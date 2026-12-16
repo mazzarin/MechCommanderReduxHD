@@ -284,8 +284,8 @@ public:
 
     /// <summary>
     /// OB-299 (fixed): how far to draw part <paramref name="part"/> (the tree's numbering: the torso or an arm), not
-    /// mirrored, from its own place on frame <paramref name="frame"/> of the limp, in the art's pixels, with the torso at
-    /// <paramref name="torsoRotation"/> degrees. On the side where other parts are mirrored, the part's art is of a body
+    /// mirrored, from its own place on frame <paramref name="frame"/> of the limp, in the art's pixels (not rounded), with
+    /// the torso at <paramref name="torsoRotation"/> degrees. On the side where other parts are mirrored, the part's art is of a body
     /// swaying, twisting and leaning as it limps on one leg, and the mirrored parts' do so the other way. None on the
     /// other side, or for a mech but the nine drawn so.
     /// </summary>
