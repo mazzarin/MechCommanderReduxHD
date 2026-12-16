@@ -458,6 +458,16 @@ namespace
         braking.ChangesPlay = true;
         braking.InMission = MCInMission::BetweenMissions;
         all.push_back(std::move(braking));
+        MCSetting passing = HdSetting({.Id = "pass-slower",
+                                       .Section = MCSection::Game,
+                                       .Group = GameGroup,
+                                       .Name = "Pass slower units",
+                                       .Key = "PassSlower",
+                                       .Choices = OffOn,
+                                       .Look = false});
+        passing.ChangesPlay = true;
+        passing.InMission = MCInMission::BetweenMissions;
+        all.push_back(std::move(passing));
         // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a new campaign's tech base (CAMPAIGNS starts from it).
         MCSetting campaignTech = HdSetting({.Id = "campaign-tech",
                                             .Section = MCSection::Game,

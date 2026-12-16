@@ -275,6 +275,33 @@ TEST_CASE("move map: a path goes around a wall, never cutting a blocked corner")
     CHECK(StepCell(path.StepList[0]) != std::pair(21, 10));
 }
 
+TEST_CASE("move map: a path keeps out of the cells its search closes, and ends where it did")
+{
+    PathWorld world(24);
+    MCMovePath path;
+    REQUIRE_EQ(world.Plan(path, 5, 5, 5, 15), 10);
+
+    for (int32_t row = 4; row <= 6; row++)
+    {
+        world.Search.Closed.push_back({.R = row, .C = 10});
+    }
+
+    const int32_t steps = world.Plan(path, 5, 5, 5, 15);
+    REQUIRE(steps >= 10);
+    CHECK_EQ(CheckWalk(world.Map, path, {5, 5}), std::string());
+    CHECK(StepCell(path.StepList[static_cast<size_t>(steps - 1)]) == std::pair(5, 15));
+
+    for (int32_t i = 0; i < steps; i++)
+    {
+        const auto [row, col] = StepCell(path.StepList[static_cast<size_t>(i)]);
+        CHECK(col != 10 || row < 4 || row > 6);
+    }
+
+    // Off the window, a closed cell is nothing to the search.
+    world.Search.Closed = {{.R = -1, .C = 5}, {.R = 5, .C = 1000}};
+    CHECK_EQ(world.Plan(path, 5, 5, 5, 15), 10);
+}
+
 TEST_CASE("move map: an enclosed goal has no path")
 {
     PathWorld world(24);

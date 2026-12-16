@@ -451,6 +451,7 @@
     <ClCompile Include="object\MCObjectSystem.cpp" />
     <ClCompile Include="object\MCObjectType.cpp" />
     <ClCompile Include="object\MCObjectTypeManager.cpp" />
+    <ClCompile Include="object\MCPassing.cpp" />
     <ClCompile Include="object\MCPilotOrders.cpp" />
     <ClCompile Include="object\MCPlayerControl.cpp" />
     <ClCompile Include="object\MCPotentialContact.cpp" />
@@ -1071,6 +1072,7 @@
     <ClInclude Include="object\MCObjectSystem.h" />
     <ClInclude Include="object\MCObjectType.h" />
     <ClInclude Include="object\MCObjectTypeManager.h" />
+    <ClInclude Include="object\MCPassing.h" />
     <ClInclude Include="object\MCPilotAlarm.h" />
     <ClInclude Include="object\MCPilotOrders.h" />
     <ClInclude Include="object\MCPlayerControl.h" />

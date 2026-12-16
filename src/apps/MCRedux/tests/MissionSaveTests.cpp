@@ -31,6 +31,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectType.h"
+#include "object/MCPassing.h"
 #include "object/MCTeam.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTurret.h"
@@ -742,6 +743,47 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
     };
 
     GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
+}
+
+/// <summary>
+/// Port-only (Redux HD; object/MCPassing.h): the player's whole force on one run, the faster ones going round the slower,
+/// saved on the way.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a group saved as its faster units pass the slower goes on the same once loaded")
+{
+    constexpr int32_t EightUnits = 10;
+    constexpr float RunsFor = 4000.0f;
+    MCPlay play = AnyMission(EightUnits);
+    play.Orders = [](int32_t turn)
+    {
+        GPassSlower = 1;
+
+        if (turn != 1)
+        {
+            return;
+        }
+
+        for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
+        {
+            if (unit == nullptr || unit->IsDisabled() != 0 || unit->GetCommanderId() != HomeCommander()->GetId())
+            {
+                continue;
+            }
+
+            MCVector3D goal = HomeTeam()->GetRoster().front()->GetPosition();
+            goal.Y += RunsFor;
+            const MCWayPathPoint way{goal, true};
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+            order.InitWayPath(std::span(&way, 1));
+            order.MoveParams.WayPath.Mode[0] = 1;
+            order.MoveParams.Wait = 0;
+            order.SelectionIndex = unit->SelectionIndex;
+            unit->HandleTacticalOrder(order, 1, 0);
+        }
+    };
+
+    GoesOnTheSame(play, {20, 90, 180, 300}, 150);
 }
 
 /// <summary>

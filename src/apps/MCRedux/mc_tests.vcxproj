@@ -728,6 +728,7 @@
     <ClCompile Include="tests\ObjectCoreTests.cpp" />
     <ClCompile Include="tests\ObjectQueueTests.cpp" />
     <ClCompile Include="tests\ObjectTypeTests.cpp" />
+    <ClCompile Include="tests\PassingTests.cpp" />
     <ClCompile Include="tests\PathfindingTests.cpp" />
     <ClCompile Include="tests\PortTests.cpp" />
     <ClCompile Include="tests\PrefsScreenTests.cpp" />

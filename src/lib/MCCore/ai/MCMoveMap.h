@@ -30,6 +30,15 @@ struct MCMoveMapNode
 /// </summary>
 struct MCPathSearch
 {
+    /// <summary>A movement cell by its row and column on the map.</summary>
+    struct MCMapCell
+    {
+        int32_t R = 0;
+        int32_t C = 0;
+
+        bool operator==(const MCMapCell&) const = default;
+    };
+
     /// <summary>The object whose path is being calculated: it doesn't block itself, and decides gates and mines.</summary>
     std::shared_ptr<MCGameObject> MovingObject;
     /// <summary>The object a ramming attack aims at (it doesn't block either); null for none.</summary>
@@ -45,6 +54,8 @@ struct MCPathSearch
     bool ClearBridgeTiles = false;
     /// <summary>The kind of path being planned (Mover::calcMovePath's type; the "Bad Move Goal" message shows it).</summary>
     int32_t DebugMovePathType = 0;
+    /// <summary>Port-only (Redux HD, object/MCPassing.h): cells the path keeps out of, as a closed gate's.</summary>
+    std::vector<MCMapCell> Closed;
 };
 
 /// <summary>The short-range cell path finder: an A* over a window of the scenario map's cells.</summary>
@@ -67,6 +78,10 @@ public:
     static constexpr uint32_t MoverFlag = 0x10;
     /// <summary>The cost of an impassable cell; a cell costing this much or more is never entered.</summary>
     static constexpr int32_t BlockedCost = 10000;
+    /// <summary>SetUp's params: standing mechs block.</summary>
+    static constexpr uint32_t StandingBlocks = 0x40;
+    /// <summary>SetUp's params: path locks cost.</summary>
+    static constexpr uint32_t LocksCost = 0x80;
     /// <summary>The cost a closed gate or a standing mover adds.</summary>
     static constexpr int32_t ClosedCost = 20000;
 
@@ -170,6 +185,8 @@ private:
                     int32_t numOffsets);
     /// <summary>Gives each cell of a tile of the window its base and overlay cost.</summary>
     void SetTileCosts(const MCPathSearch& search, const MCMapTile& tile, int32_t row, int32_t col);
+    /// <summary>Port-only (Redux HD): closes the cells the search keeps out of (MCPathSearch::Closed).</summary>
+    void Close(const MCPathSearch& search);
     /// <summary>Adds the cost of the standing mechs (other than the mover) to their cells.</summary>
     void PlaceMovers(const MCPathSearch& search, const MCScenarioMap& map);
     void SetStart(std::optional<MCVector3D> startPos, int32_t startR, int32_t startC);

@@ -39,6 +39,7 @@
 #include "object/MCNetControl.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCPassing.h"
 #include "object/MCObjectType.h"
 #include "object/MCProjectileLaser.h"
 #include "object/MCProjectileLaserType.h"
@@ -2032,6 +2033,9 @@ auto MCBattleMech::CrashAvoidanceSystem() -> int
     {
         return 0;
     }
+
+    // Port-only (Redux HD): round a slower unit that would hold it up, rather than stop behind it.
+    static_cast<void>(MCPassing::TakeWayRound(*this));
 
     // Port-only (MechBraking): the rest of the path other mechs' claims to come to rest in, the move ends here,
     // as the original's ends short of an end another unit holds.

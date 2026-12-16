@@ -40,6 +40,7 @@
 #include "object/MCNetControl.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCPassing.h"
 #include "object/MCSmoke.h"
 #include "object/MCSmokeType.h"
 #include "object/MCEffectSystem.h"
@@ -1032,6 +1033,9 @@ auto MCGroundVehicle::CrashAvoidanceSystem() -> int
     {
         return 0;
     }
+
+    // Port-only (Redux HD): round a slower unit that would hold it up, rather than stop behind it.
+    static_cast<void>(MCPassing::TakeWayRound(*this));
 
     // A look a frame ahead along the frame turned by a quarter pi (its result is unused).
     const float speed = -Dynamics->GetVelocity();

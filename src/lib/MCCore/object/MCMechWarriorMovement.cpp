@@ -69,15 +69,16 @@ namespace
         mover.UpdatePathLock(1);
     }
 
-    /// <summary>The flags calcMovePath adds for the path finder: 0x40, and 0x80 unless the mover is an elemental.</summary>
+    /// <summary>The flags calcMovePath adds for the path finder: standing mechs block, and path locks cost unless the
+    /// mover is an elemental.</summary>
     uint32_t PathFinderParams(const MCMover& mover, uint32_t moveParams)
     {
         if (mover.ObjectClass != MCObjectClass::Elemental)
         {
-            moveParams |= 0x80;
+            moveParams |= MCMoveMap::LocksCost;
         }
 
-        return moveParams | 0x40;
+        return moveParams | MCMoveMap::StandingBlocks;
     }
 
     /// <summary>The distance past its fire range a mover may stand before its attack move goes on: two vertices.</summary>

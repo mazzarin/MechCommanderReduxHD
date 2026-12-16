@@ -347,6 +347,9 @@
     <ClCompile Include="tests\ObjectTypeTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\PassingTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\PathfindingTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

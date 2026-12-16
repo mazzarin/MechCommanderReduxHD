@@ -326,7 +326,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
             auto node = [&](int32_t cell) -> MCMoveMapNode& { return NodeAt(row * 3 + cell / 3, col * 3 + cell % 3); };
             uint32_t locks = (tile.Overlay >> 15) & 0x1ff;
 
-            if (locks != 0 && (params & 0x80) != 0)
+            if (locks != 0 && (params & LocksCost) != 0)
             {
                 for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++, locks >>= 1)
                 {
@@ -389,9 +389,25 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
         MarkEscapeGoalCells(map, goalPos);
     }
 
-    if ((params & 0x40) != 0)
+    if ((params & StandingBlocks) != 0)
     {
         PlaceMovers(search, map);
+    }
+
+    Close(search);
+}
+
+auto MCMoveMap::Close(const MCPathSearch& search) -> void
+{
+    for (const MCPathSearch::MCMapCell& cell : search.Closed)
+    {
+        const int32_t r = cell.R - MinRow;
+        const int32_t c = cell.C - MinCol;
+
+        if (r >= 0 && r < CellHeight && c >= 0 && c < CellWidth)
+        {
+            NodeAt(r, c).Cost = AddCost(NodeAt(r, c).Cost, ClosedCost);
+        }
     }
 }
 
@@ -464,7 +480,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
             // Unlike the other SetUp: a lock costs MoveLevel (not 8 x), and only the known mines count.
             uint32_t locks = (tile.Overlay >> 15) & 0x1ff;
 
-            if (locks != 0 && (params & 0x80) != 0)
+            if (locks != 0 && (params & LocksCost) != 0)
             {
                 for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++, locks >>= 1)
                 {
@@ -492,11 +508,12 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
         return false;
     }
 
-    if ((params & 0x40) != 0)
+    if ((params & StandingBlocks) != 0)
     {
         PlaceMovers(search, map);
     }
 
+    Close(search);
     return true;
 }
 

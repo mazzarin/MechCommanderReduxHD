@@ -26,6 +26,8 @@ look back.
 - **Motion.** Walking mechs and the scrolling view move smoothly instead of a whole pixel at a time, and mechs turn
   smoothly. BRAKING (off by default, never in multiplayer; it changes play) has mechs brake to a halt
   through the stopping art the original drew, instead of stopping dead.
+- **Orders.** PASS SLOWER UNITS (never in multiplayer; it changes play) has your running units go round a slower one of
+  yours in their way, instead of stopping behind it.
 - **Effects.** Flecks, debris, smoke, embers, splashes and wakes. The biggest blasts shake the screen. Mechs leave
   footprints where they step, and more prints and craters stay.
 - **Sound.** The music, effects and voices, cleaner, the voices heard over the battle; rain and thunder.

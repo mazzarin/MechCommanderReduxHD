@@ -318,6 +318,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
   bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
   the moment they were off your screen. A match keeps the original's rule for both.
+- **Redux HD.** Running units go round a slower unit of yours in their way (PASS SLOWER UNITS, single player only). In
+  the original they stop behind it, go on as it steps clear, and stop again a step later, all the way to where you sent
+  them.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
