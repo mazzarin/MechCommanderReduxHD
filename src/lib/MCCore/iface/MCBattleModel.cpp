@@ -167,10 +167,11 @@ auto MCBattleModel::Commands(int32_t partId) const -> bool
     return unit == nullptr || unit->Active;
 }
 
-auto MCBattleModel::CommandsAny(const MCMoverGroup& lance) const -> bool
+auto MCBattleModel::IsHidden(const MCMoverGroup& lance) const -> bool
 {
-    return std::ranges::any_of(lance.GetMovers(), [this](const std::shared_ptr<MCMover>& member)
-                               { return member != nullptr && Commands(member->PartId); });
+    return lance.NumMovers() > 0 &&
+           std::ranges::none_of(lance.GetMovers(), [this](const std::shared_ptr<MCMover>& member)
+                                { return member != nullptr && Commands(member->PartId); });
 }
 
 auto MCBattleModel::OpenFog(int32_t side, float revealMetersPerPixel) -> void

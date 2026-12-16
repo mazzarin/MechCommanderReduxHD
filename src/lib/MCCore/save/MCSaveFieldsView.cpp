@@ -108,6 +108,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCForceUnit& o) -> void
     MC_SAVED(PartId);
     MC_SAVED(Mover);
     MC_SAVED_WITHIN(Lance, 0, NoLance);
+    MC_EXPECT("Lance", o.Lance < static_cast<int32_t>(MCBattleModel::NumLances) || o.Lance == NoLance);
     MC_SAVED(IsPoint);
     MC_SAVED(Active);
 }

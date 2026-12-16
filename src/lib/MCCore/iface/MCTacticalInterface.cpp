@@ -776,7 +776,8 @@ auto MCTacticalInterface::ActivateMech(int32_t partId) -> void
 
     unit->Active = true;
 
-    if (unit->Lance != NoLance && IsSelected(*HomeCommander()->GetGroup(unit->Lance)) && !IsSelected(partId))
+    if (unit->Lance >= 0 && unit->Lance < static_cast<int32_t>(MCBattleModel::NumLances) &&
+        IsSelected(*HomeCommander()->GetGroup(unit->Lance)) && !IsSelected(partId))
     {
         SelectMech(partId);
     }

@@ -175,8 +175,8 @@ public:
     /// to be found or brought in, whose card is hidden (<see cref="MCForceUnit::Active"/>).
     /// </summary>
     bool Commands(int32_t partId) const;
-    /// <summary>Port-only: whether any of <paramref name="lance"/>'s units is (<see cref="Commands"/>).</summary>
-    bool CommandsAny(const MCMoverGroup& lance) const;
+    /// <summary>Port-only: whether <paramref name="lance"/> has units and all are still to be found or brought in.</summary>
+    bool IsHidden(const MCMoverGroup& lance) const;
     /// <summary>
     /// Points <paramref name="unit"/> at its mover, found by its part id, as a card's SetID did where there is no card:
     /// unchanged when none is found, or it isn't a mech, vehicle, elemental or mover.

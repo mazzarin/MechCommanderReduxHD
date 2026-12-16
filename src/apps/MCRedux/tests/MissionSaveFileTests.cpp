@@ -380,6 +380,21 @@ TEST_CASE("mission save: a battle's name never cuts a letter, and is never one t
     }
 }
 
+/// <summary>A launch read from a save names a campaign the game has, as what it's listed under is looked up by it.</summary>
+TEST_CASE("mission save: a launch on a planet with no campaign is refused")
+{
+    for (const int32_t planet : {-1, 0, 1, 2, 256})
+    {
+        const MCTest::Scope scope(std::format("planet {}", planet));
+        MCMissionLaunch launch;
+        launch.Scenario = "mis0101";
+        launch.Planet = planet;
+        MCMissionSaveFile file;
+        launch.AddTo(file);
+        CHECK_EQ(MCMissionLaunch::From(file).has_value(), planet == 0 || planet == 1);
+    }
+}
+
 namespace
 {
     std::string NoticeWords()

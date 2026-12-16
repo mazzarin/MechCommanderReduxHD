@@ -527,7 +527,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(lanceToSelect);
 
-                if (_Battle->CommandsAny(*lance))
+                if (lance->NumMovers() > 0 && !_Battle->IsHidden(*lance))
                 {
                     ClearMechSelection();
                     SelectLance(lance);
@@ -539,7 +539,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(lanceToAdd);
 
-                if (_Battle->CommandsAny(*lance))
+                if (lance->NumMovers() > 0 && !_Battle->IsHidden(*lance))
                 {
                     SelectLance(lance);
                     CommandParser->AddSubject(lance);

@@ -81,6 +81,9 @@ namespace
                                {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
+    /// <summary>The last planet there's a campaign on (CurPlanet, from 0: 1998's campaign, the expansion's).</summary>
+    constexpr int32_t LastPlanet = static_cast<int32_t>(MCSaves::MCCampaign::Expansion);
+
     /// <summary>The launch's own values, through either way, and its files' names (<paramref name="files"/>).</summary>
     void Values(MCSaveArchive& a, MCMissionLaunch& launch, std::vector<std::string>& files)
     {
@@ -93,6 +96,7 @@ namespace
         a.Value("Number", launch.Number);
         a.Value("Title", launch.Title);
         a.Value("Planet", launch.Planet);
+        a.Expect("Planet", launch.Planet >= 0 && launch.Planet <= LastPlanet);
         a.Value("Points", launch.Points);
         a.Value("AllTech", launch.AllTech);
         a.Value("Roster", launch.Roster);

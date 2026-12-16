@@ -195,7 +195,7 @@ auto MCTacticalInterface::SelectLance(std::weak_ptr<MCMoverGroup> lance) -> void
         return;
     }
 
-    if (SelectedLances.size() >= MaxSelectedLances || IsSelected(*group) || !_Battle->CommandsAny(*group))
+    if (SelectedLances.size() >= MaxSelectedLances || IsSelected(*group) || _Battle->IsHidden(*group))
     {
         return;
     }
