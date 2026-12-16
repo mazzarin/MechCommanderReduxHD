@@ -586,3 +586,85 @@ TEST_CASE_ISOLATED("passing: a unit sent to the cell just past a door is there o
     CHECK_EQ(static_cast<int32_t>(orders.PathType), 0);
     CHECK(last);
 }
+
+namespace
+{
+    /// <summary>The nearest cell to <paramref name="at"/> that <paramref name="unit"/> can't stand on, with one beside it
+    /// that it can.</summary>
+    auto BlockedCellNear(MCMover& unit, const MCVector3D& at) -> MCRouteCell
+    {
+        constexpr int32_t MostCells = 45;
+        const auto areaOf = [](int32_t row, int32_t col) -> int32_t
+        { return GlobalMoveMap().CalcArea(row / MapCellDim, col / MapCellDim); };
+        const auto open = [&unit](int32_t row, int32_t col) -> bool
+        {
+            const auto costs = MCMoveMap::TileCosts(GameMap().TileAt(row / MapCellDim, col / MapCellDim), 1,
+                                                    unit.GetOverlayWeightClass(), unit.GetAlignment());
+            return costs[static_cast<size_t>(row % MapCellDim * MapCellDim + col % MapCellDim)] <
+                   MCMoveMap::BlockedCost;
+        };
+
+        const MCRouteCell middle = MCScenarioMap::MapCellAt(at);
+
+        for (int32_t out = 0; out < MostCells; out++)
+        {
+            for (int32_t row = middle[0] - out; row <= middle[0] + out; row++)
+            {
+                for (int32_t col = middle[1] - out; col <= middle[1] + out; col++)
+                {
+                    if (std::max(std::abs(row - middle[0]), std::abs(col - middle[1])) == out &&
+                        areaOf(row, col) >= 0 && !open(row, col) && areaOf(row, col + 1) == areaOf(row, col) &&
+                        open(row, col + 1))
+                    {
+                        return {row, col};
+                    }
+                }
+            }
+        }
+
+        REQUIRE(false);
+        return middle;
+    }
+}
+
+TEST_CASE_ISOLATED("passing: a group sent to a cell it can't stand on stops beside it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const auto lance = StartLance();
+    const MCRouteCell cell = BlockedCellNear(*lance[0], Along(lance[0]->GetPosition(), RunMetres));
+    const MCVector3D goal = MapCellToWorldPos(cell[0], cell[1]);
+
+    for (const std::shared_ptr<MCMover>& unit : lance)
+    {
+        Order(*unit, goal, true, unit->SelectionIndex);
+    }
+
+    const auto onTheWay = [](const std::shared_ptr<MCMover>& unit)
+    { return unit->GetPilot()->MoveOrders.PathType != 0 || MCGroupMoves::WaitsForRoute(*unit->GetPilot()); };
+
+    for (int32_t frame = 0; frame < MostFrames && (frame < SettleFrames || std::ranges::any_of(lance, onTheWay));
+         frame++)
+    {
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+
+        // Its route and its last leg end at the same cell, beside the one it was sent to.
+        for (const std::shared_ptr<MCMover>& unit : lance)
+        {
+            if (const MCMoveOrders& orders = unit->GetPilot()->MoveOrders; !orders.Route.empty())
+            {
+                REQUIRE(orders.Route.back() != cell);
+                REQUIRE(MCScenarioMap::MapCellAt(orders.OriginalGlobalGoal[1]) == orders.Route.back());
+            }
+        }
+    }
+
+    for (const std::shared_ptr<MCMover>& unit : lance)
+    {
+        CHECK(!onTheWay(unit));
+        CHECK(Metres(unit->GetPosition(), goal) < ThereMetres);
+    }
+}
