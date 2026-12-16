@@ -23,15 +23,19 @@ namespace
     constexpr int32_t OtherPart = 0x202;
     constexpr float FramesPerSecond = 60.0f;
     constexpr int32_t SettleFrames = 30;
-    constexpr int32_t MostFrames = 60 * 60;
+    constexpr int32_t MostFrames = 60 * 120;
     constexpr float SpacingMetres = 26.0f;
     constexpr float RunMetres = 600.0f;
+    /// <summary>Far enough that faster 'Mechs pass where a way round leaves an area at another cell of its door.</summary>
+    constexpr float LongRunMetres = 700.0f;
     constexpr float HeadingDegrees = 45.0f;
     /// <summary>Within this of its order's place a unit is there.</summary>
     constexpr float ThereMetres = 40.0f;
     /// <summary>Slower than this it stands; as long as this is a halt.</summary>
     constexpr float StandsMetresPerSecond = 1.0f;
     constexpr float HaltSeconds = 0.2f;
+    /// <summary>MCMoveOrders::PathType: a route of legs through areas' doors.</summary>
+    constexpr int32_t RoutePath = 2;
 
     auto Metres(const MCVector3D& from, const MCVector3D& to) -> float
     {
@@ -59,6 +63,16 @@ namespace
         unit.HandleTacticalOrder(order, 1, 0);
     }
 
+    /// <summary>A leg of a unit's way: which one, its steps and the cell it ends at.</summary>
+    struct MCLeg
+    {
+        int32_t Number = 0;
+        int32_t Steps = 0;
+        std::array<int32_t, 2> End{};
+
+        bool operator==(const MCLeg&) const = default;
+    };
+
     /// <summary>What became of one unit's order.</summary>
     struct MCTrip
     {
@@ -68,16 +82,81 @@ namespace
         bool Started = false;
         int32_t StillFrames = 0;
         int32_t Halts = 0;
+        /// <summary>The leg walked, and how often it was planned again, and out at another cell of its door.</summary>
+        std::optional<MCLeg> Leg;
+        int32_t WaysChanged = 0;
+        int32_t DoorCellsChanged = 0;
     };
 
+    auto CellOf(const MCPathStep& step) -> std::array<int32_t, 2>
+    {
+        return {step.TileR * 3 + step.CellR, step.TileC * 3 + step.CellC};
+    }
+
+    /// <summary>Whether the leg walked goes through a door to another.</summary>
+    auto GoesOnPast(const MCMoveOrders& orders) -> bool
+    {
+        const int32_t leg = orders.Path[0]->GlobalStep;
+        return orders.PathType == RoutePath && leg >= 0 && leg < orders.NumGlobalSteps - 1;
+    }
+
+    /// <summary>
+    /// A route's legs join: the leg walked ends at the cell the route has for it, and the one planned ahead starts beside
+    /// that cell.
+    /// </summary>
+    void CheckLegsJoin(const MCMoveOrders& orders)
+    {
+        const MCMovePath& leg = *orders.Path[0];
+        const MCMovePath& next = *orders.Path[1];
+
+        if (!GoesOnPast(orders) || leg.NumStepsWhenNotPaused < 1)
+        {
+            return;
+        }
+
+        const std::array<int32_t, 2> out = CellOf(leg.StepList[static_cast<size_t>(leg.NumStepsWhenNotPaused - 1)]);
+        const auto& door = orders.GlobalPath[static_cast<size_t>(leg.GlobalStep)].GoalCell;
+        REQUIRE_EQ(out[0], door[0]);
+        REQUIRE_EQ(out[1], door[1]);
+
+        if (next.NumStepsWhenNotPaused > 0)
+        {
+            REQUIRE_EQ(next.GlobalStep, leg.GlobalStep + 1);
+            const std::array<int32_t, 2> in = CellOf(next.StepList[0]);
+            REQUIRE(std::max(std::abs(in[0] - out[0]), std::abs(in[1] - out[1])) <= 1);
+        }
+    }
+
+    /// <summary>Notes the leg <paramref name="trip"/>'s unit walks, and whether it is another way than it was.</summary>
+    void NoteLeg(const MCMoveOrders& orders, MCTrip& trip)
+    {
+        const MCMovePath& path = *orders.Path[0];
+
+        if (path.NumStepsWhenNotPaused < 1)
+        {
+            return;
+        }
+
+        const MCLeg leg{path.GlobalStep, path.NumStepsWhenNotPaused,
+                        CellOf(path.StepList[static_cast<size_t>(path.NumStepsWhenNotPaused - 1)])};
+
+        if (trip.Leg.has_value() && trip.Leg->Number == leg.Number && *trip.Leg != leg)
+        {
+            trip.WaysChanged++;
+            trip.DoorCellsChanged += GoesOnPast(orders) && trip.Leg->End != leg.End ? 1 : 0;
+        }
+
+        trip.Leg = leg;
+    }
+
     /// <summary>The lance in a column, the slow 'Mech in front, all sent the same way until each is there.</summary>
-    auto SendColumn(bool passes, bool runs = true) -> std::array<MCTrip, 3>
+    auto SendColumn(bool passes, bool runs = true, float metres = RunMetres) -> std::array<MCTrip, 3>
     {
         REQUIRE(MCTestGame::StartMission(Segment));
         GPassSlower = passes ? 1 : 0;
         std::array<MCTrip, 3> trips;
         const MCVector3D head = GetMoverFromPartId(SlowPart)->GetPosition();
-        const MCVector3D goal = Along(head, RunMetres);
+        const MCVector3D goal = Along(head, metres);
 
         for (size_t i = 0; i < trips.size(); i++)
         {
@@ -107,6 +186,9 @@ namespace
                 const MCVector3D at = trip.Unit->GetPosition();
                 const bool moves = Metres(at, trip.Last) * FramesPerSecond >= StandsMetresPerSecond;
                 trip.Last = at;
+                const MCMoveOrders& orders = trip.Unit->GetPilot()->MoveOrders;
+                CheckLegsJoin(orders);
+                NoteLeg(orders, trip);
 
                 if (trip.ThereAt.has_value())
                 {
@@ -132,8 +214,9 @@ namespace
         for (const MCTrip& trip : trips)
         {
             REQUIRE(trip.ThereAt.has_value());
-            std::cout << std::format("  {:#x}: there in {:.1f} s, {} halts\n", trip.Unit->PartId, *trip.ThereAt,
-                                     trip.Halts);
+            std::cout << std::format("  {:#x}: there in {:.1f} s, {} halts, {} ways changed, {} out elsewhere\n",
+                                     trip.Unit->PartId, *trip.ThereAt, trip.Halts, trip.WaysChanged,
+                                     trip.DoorCellsChanged);
         }
 
         return trips;
@@ -153,6 +236,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(other.Halts, 0);
     CHECK(*fast.ThereAt < *slow.ThereAt);
     CHECK(*other.ThereAt < *slow.ThereAt);
+    CHECK(fast.WaysChanged + other.WaysChanged > 0);
 }
 
 TEST_CASE_ISOLATED("passing: off, faster 'Mechs stop behind a slower one, as the original's do")
@@ -166,27 +250,26 @@ TEST_CASE_ISOLATED("passing: off, faster 'Mechs stop behind a slower one, as the
     CHECK(fast.Halts + other.Halts > 0);
 }
 
-TEST_CASE_ISOLATED("passing: a walking group keeps its order")
+TEST_CASE_ISOLATED("passing: a way round out at another cell of an area's door leads on to the next leg")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    REQUIRE(MCTestGame::StartMission(Segment));
-    GPassSlower = 1;
-    const std::shared_ptr<MCMover> fast = GetMoverFromPartId(FastPart);
-    const std::shared_ptr<MCMover> slow = GetMoverFromPartId(SlowPart);
-    const MCVector3D head = slow->GetPosition();
-    MCVector3D behind = Along(head, -SpacingMetres);
-    fast->SetPosition(behind);
-    const MCVector3D goal = Along(head, RunMetres);
-    Order(*slow, goal, false);
-    Order(*fast, goal, false);
+    const auto [slow, fast, other] = SendColumn(true, true, LongRunMetres);
+    CHECK(fast.DoorCellsChanged + other.DoorCellsChanged > 0);
+}
 
-    for (int32_t frame = 0; frame < SettleFrames * 20; frame++)
+TEST_CASE_ISOLATED("passing: a walking group keeps its way")
+{
+    if (!MCTestGame::Available())
     {
-        MCTestGame::RunFrame(1.0f / FramesPerSecond);
-        REQUIRE(!MCPassing::TakeWayRound(*fast));
+        return;
+    }
+
+    for (const MCTrip& trip : SendColumn(true, false))
+    {
+        CHECK_EQ(trip.WaysChanged, 0);
     }
 }

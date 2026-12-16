@@ -282,6 +282,13 @@ namespace
         if (toDoor)
         {
             const MCGlobalPathStep& leg = orders.GlobalPath[static_cast<size_t>(path.GlobalStep)];
+
+            // A door shut since the route was planned: the route is the original's to plan again.
+            if (GlobalMoveMap().Doors[static_cast<size_t>(leg.GoalDoor)].Open == 0)
+            {
+                return std::nullopt;
+            }
+
             MCVector3D doorPlace;
             steps = mover.CalcMovePath(search, way, start, leg.ThruArea, leg.GoalDoor, orders.GlobalGoalLocation,
                                        doorPlace, doorCell, params);
