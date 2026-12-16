@@ -430,6 +430,14 @@ auto MCMechWarrior::ClearTacOrderQueue() -> void
     TacOrderQueueExecuting = false;
 }
 
+auto MCMechWarrior::DropPlayerOrders() -> void
+{
+    ClearTacOrderQueue();
+    TacOrderOf(MCOrderState::Player).Reset();
+    NewTacOrderReceivedOf(MCOrderState::Player) = 0;
+    PlayerOrderFromQueue = 0;
+}
+
 auto MCMechWarrior::ExecuteTacOrderQueue() -> void
 {
     if (!QueuedOrders.Empty())

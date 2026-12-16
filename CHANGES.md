@@ -450,6 +450,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The move, run and jump arrows point from the units you have in play (OB-298). The original also counted a selected
   lance's 'Mech you had yet to find, as in "Escort Raven 'Mech to safety", or its lost leader, so the arrow could point
   the wrong way round.
+- A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-299). In the
+  original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
+  found it.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.

@@ -126,8 +126,11 @@ public:
     /// <paramref name="lance"/> when <paramref name="onBar"/>, else kept aside as a reserve icon (<see cref="MCMechBar::AddReserveIcon"/>).
     /// </summary>
     void AddMech(int32_t partId, int32_t lance, bool active, bool onBar);
-    /// <summary>Brings a mover's icon into play and re-places the buttons.</summary>
-    void ActivateMech(int32_t partId) const;
+    /// <summary>
+    /// Brings a mover's icon into play and re-places the buttons. Port-only: picked with its lance when that is picked, as
+    /// the lance's orders go to it from here on.
+    /// </summary>
+    void ActivateMech(int32_t partId);
     /// <summary>Drops a (dead) mover from the selection, its lance's selection and the parser.</summary>
     void RemoveMech(int32_t partId);
     /// <summary>Redraws the mech bar.</summary>
