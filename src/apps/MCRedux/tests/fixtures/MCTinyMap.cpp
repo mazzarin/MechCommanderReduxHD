@@ -17,6 +17,12 @@ namespace
 
         return cells;
     }();
+
+    /// <summary>The bit of its tile's cells word that makes a map cell passable.</summary>
+    constexpr auto PassableBit(int32_t row, int32_t col) -> uint32_t
+    {
+        return 0x4000u << (((row % MapCellDim) * MapCellDim + col % MapCellDim) * 2);
+    }
 }
 
 MCTinyMap::MCTinyMap(int32_t tiles)
@@ -63,9 +69,12 @@ MCTinyMap::~MCTinyMap()
 
 void MCTinyMap::Block(int32_t row, int32_t col)
 {
-    MCMapTile& tile = System().Map->TileAt(row / MapCellDim, col / MapCellDim);
-    const uint32_t shift = static_cast<uint32_t>(((row % MapCellDim) * MapCellDim + col % MapCellDim) * 2);
-    tile.Cells &= ~(0x4000u << shift);
+    System().Map->TileAt(row / MapCellDim, col / MapCellDim).Cells &= ~PassableBit(row, col);
+}
+
+void MCTinyMap::Unblock(int32_t row, int32_t col)
+{
+    System().Map->TileAt(row / MapCellDim, col / MapCellDim).Cells |= PassableBit(row, col);
 }
 
 bool MCTinyMap::Passable(int32_t row, int32_t col) const

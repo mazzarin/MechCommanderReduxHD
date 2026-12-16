@@ -1,7 +1,9 @@
 #pragma once
 
+#include "ai/MCMoveGeometry.h"
 #include "lib/MCVector3D.h"
 
+class MCBusyCells;
 class MCFile;
 class MCGameObject;
 class MCMovePath;
@@ -56,6 +58,15 @@ struct MCPathSearch
     int32_t DebugMovePathType = 0;
     /// <summary>Port-only (Redux HD, object/MCPassing.h): cells the path keeps out of, as a closed gate's.</summary>
     std::vector<MCMapCell> Closed;
+    /// <summary>Port-only (Redux HD, object/MCGroupMoves.h): the cell (row and column on the map) the route goes out of
+    /// the area by; none for 1998's, the middle of the door.</summary>
+    std::optional<std::array<int32_t, 2>> DoorCell;
+    /// <summary>Port-only (Redux HD): the leg goes back out by the door it came in at, to get round something, so it goes
+    /// to <see cref="DoorCell"/> and no other, unless one stands there: it sets out from one.</summary>
+    bool DoorCellOnly = false;
+    /// <summary>Port-only (Redux HD, object/MCGroupMoves.h): cells that cost more, as teammates' routes take them; null
+    /// for none.</summary>
+    std::shared_ptr<const MCBusyCells> Busy;
 };
 
 /// <summary>The short-range cell path finder: an A* over a window of the scenario map's cells.</summary>
@@ -176,6 +187,13 @@ public:
     /// </summary>
     int32_t OverlayLevel = 0;
 
+    /// <summary>
+    /// What each cell of <paramref name="tile"/> costs a unit of a side to walk: <paramref name="moveLevel"/>, and what its
+    /// overlay adds at <paramref name="overlayLevel"/>. From <see cref="BlockedCost"/> up it can't be walked.
+    /// </summary>
+    static std::array<int32_t, MapCellDim * MapCellDim> TileCosts(const MCMapTile& tile, int32_t moveLevel,
+                                                                  int32_t overlayLevel, int32_t alignment);
+
 private:
     /// <summary>Resets the search state of the window's nodes (their parents, flags and estimates).</summary>
     void Clear();
@@ -185,7 +203,8 @@ private:
                     int32_t numOffsets);
     /// <summary>Gives each cell of a tile of the window its base and overlay cost.</summary>
     void SetTileCosts(const MCPathSearch& search, const MCMapTile& tile, int32_t row, int32_t col);
-    /// <summary>Port-only (Redux HD): closes the cells the search keeps out of (MCPathSearch::Closed).</summary>
+    /// <summary>Port-only (Redux HD): closes the cells the search keeps out of (MCPathSearch::Closed), and has those
+    /// teammates' routes take cost more (MCPathSearch::Busy).</summary>
     void Close(const MCPathSearch& search);
     /// <summary>Adds the cost of the standing mechs (other than the mover) to their cells.</summary>
     void PlaceMovers(const MCPathSearch& search, const MCScenarioMap& map);

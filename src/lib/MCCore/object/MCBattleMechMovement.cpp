@@ -39,6 +39,7 @@
 #include "object/MCNetControl.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCPassing.h"
 #include "object/MCObjectType.h"
 #include "object/MCProjectileLaser.h"
@@ -1019,6 +1020,14 @@ auto MCBattleMech::SetNextMovePath(char& newThrottleSetting, int32_t& newGesture
             warrior->MoveOrders.Path[0]->Clear();
         }
 
+        return;
+    }
+
+    // Port-only (Redux HD): the way walked was the last order's, and the new one's is still to be planned
+    // (MCMovePathManager::NoteWholeMapSearch): it isn't there yet.
+    if (MCGroupMoves::WaitsForRoute(*warrior))
+    {
+        warrior->MoveOrders.Path[0]->Clear();
         return;
     }
 
@@ -2034,8 +2043,9 @@ auto MCBattleMech::CrashAvoidanceSystem() -> int
         return 0;
     }
 
-    // Port-only (Redux HD): round a slower unit that would hold it up, rather than stop behind it.
-    static_cast<void>(MCPassing::TakeWayRound(*this));
+    // Port-only (Redux HD): to a spot of its own by the goal, or round a slower unit that would hold it up, rather than
+    // stop behind it.
+    MCPassing::Steer(*this);
 
     // Port-only (MechBraking): the rest of the path other mechs' claims to come to rest in, the move ends here,
     // as the original's ends short of an end another unit holds.

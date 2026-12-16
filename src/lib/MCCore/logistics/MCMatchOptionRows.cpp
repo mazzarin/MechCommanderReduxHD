@@ -27,6 +27,7 @@ namespace
     int SensorsValue = 1;
     int MinesValue = 1;
     int PilotValue = static_cast<int>(MCPilotRank::Elite);
+    int PathfindingValue = 0;
     /// <summary>Each weapon family's row (WeaponFamilies' order): 1 ON, the original's, 0 OFF, banned.</summary>
     std::array<int, WeaponFamilies.size()> WeaponValues = []
     {
@@ -261,6 +262,11 @@ namespace
             .Value = PilotValue,
             .Choices = PilotChoices,
             .Changed = PilotChanged},
+        Row{.Label = MCCapabilityOf(MCMatchOption::Pathfinding).Name,
+            .Description = "FAST UNITS GO ROUND SLOW ONES.",
+            .Value = PathfindingValue,
+            .Choices = OffOn,
+            .Changed = RuleChanged<MCMatchRule::BetterPathfinding, true>},
         Row{.Label = MCCapabilityOf(MCMatchOption::Weapons).Name},
         WeaponRow<0>(),
         WeaponRow<1>(),
@@ -285,12 +291,13 @@ namespace
     };
 
     /// <summary>The WEAPONS heading's row, its families' rows after it: a heading held holds them all.</summary>
-    constexpr int32_t WeaponsRow = 8;
+    constexpr int32_t WeaponsRow = 9;
     constexpr std::array RuleRows = {
         RuleRow{1, MCMatchOption::Weather},          RuleRow{2, MCMatchOption::TimeOfDay},
         RuleRow{3, MCMatchOption::Artillery},        RuleRow{4, MCMatchOption::Probes},
         RuleRow{5, MCMatchOption::Sensors},          RuleRow{6, MCMatchOption::Mines},
-        RuleRow{7, MCMatchOption::MostSkilledPilot}, RuleRow{WeaponsRow, MCMatchOption::Weapons}};
+        RuleRow{7, MCMatchOption::MostSkilledPilot}, RuleRow{8, MCMatchOption::Pathfinding},
+        RuleRow{WeaponsRow, MCMatchOption::Weapons}};
 
     static_assert(RuleRows.size() == MCOptionCapabilities.size(), "Every option of the capability map has its row");
 
@@ -303,8 +310,8 @@ namespace
     static_assert(Edits(Rows[RuleRows[0].Row], WeatherValue) && Edits(Rows[RuleRows[1].Row], TimeValue) &&
                   Edits(Rows[RuleRows[2].Row], ArtilleryValue) && Edits(Rows[RuleRows[3].Row], ProbesValue) &&
                   Edits(Rows[RuleRows[4].Row], SensorsValue) && Edits(Rows[RuleRows[5].Row], MinesValue) &&
-                  Edits(Rows[RuleRows[6].Row], PilotValue) && Rows[WeaponsRow].IsHeading() &&
-                  Edits(Rows[WeaponsRow + 1], WeaponValues[0]));
+                  Edits(Rows[RuleRows[6].Row], PilotValue) && Edits(Rows[RuleRows[7].Row], PathfindingValue) &&
+                  Rows[WeaponsRow].IsHeading() && Edits(Rows[WeaponsRow + 1], WeaponValues[0]));
 }
 
 auto MatchOptionsKey() -> std::vector<uint32_t>
@@ -373,6 +380,7 @@ auto ReadMatchOptions() -> void
     SensorsValue = OnOf(rules, MCMatchRule::NoSensors, false);
     MinesValue = OnOf(rules, MCMatchRule::NoMines, false);
     PilotValue = static_cast<int>(MCMostSkilledPilot(rules));
+    PathfindingValue = OnOf(rules, MCMatchRule::BetterPathfinding, true);
 
     for (size_t family = 0; family < WeaponFamilies.size(); family++)
     {

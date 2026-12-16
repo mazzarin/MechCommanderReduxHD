@@ -118,7 +118,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
         CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
-                                       setting.Key == "PassSlower" || setting.Key == "RepairWalkOut" ||
+                                       setting.Key == "BetterPathfinding" || setting.Key == "RepairWalkOut" ||
                                        setting.Key == "CampaignAllTech");
     }
 
@@ -143,7 +143,7 @@ TEST_CASE_ISOLATED(
 
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MoreUnits")), 1);
-    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("PassSlower")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("BetterPathfinding")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
 
     // PREFS without MoreUnits: the personal build's player may own 200 units, and the setting at its default isn't
@@ -721,7 +721,7 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
                                                           "screen-shake",  "weather",       "smooth-motion"};
     constexpr std::array<std::string_view, 9> cpuKeeps = {"hd-audio",     "footprints",    "smooth-turns",
                                                           "held-strides", "braking",       "reports",
-                                                          "range-rings",  "campaign-tech", "pass-slower"};
+                                                          "range-rings",  "campaign-tech", "better-pathfinding"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.

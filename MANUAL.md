@@ -26,8 +26,9 @@ look back.
 - **Motion.** Walking mechs and the scrolling view move smoothly instead of a whole pixel at a time, and mechs turn
   smoothly. BRAKING (off by default, never in multiplayer; it changes play) has mechs brake to a halt
   through the stopping art the original drew, instead of stopping dead.
-- **Orders.** PASS SLOWER UNITS (never in multiplayer; it changes play) has your running units go round a slower one of
-  yours in their way, instead of stopping behind it.
+- **Orders.** BETTER PATHFINDING (it changes play) has a group you send running take the shortest way there, its faster
+  units going round the slower ones or by another street instead of stopping behind them. In a match it's the host's
+  choice, under MATCH OPTIONS.
 - **Effects.** Flecks, debris, smoke, embers, splashes and wakes. The biggest blasts shake the screen. Mechs leave
   footprints where they step, and more prints and craters stay.
 - **Sound.** The music, effects and voices, cleaner, the voices heard over the battle; rain and thunder.
@@ -140,6 +141,7 @@ mission, points, tech bases and teams set. Guests need no extra options.
 | `-matchprobes <on\|off>`              | Off: commanders get no sensor probes or camera drones. On without it. |
 | `-matchsensors <on\|off>`             | Off: units find their foes by sight alone: no unit's or sensor tower's sensors (a commander's sensor probe still senses). On without it. |
 | `-matchmines <on\|off>`               | Off: no mines: the map's minefields are cleared and mine layers lay none. On without it. |
+| `-matchpathfinding <on\|off>`         | On: every player's running units find their way as a group, the faster ones going round the slower. Off: the original's. The host's PREFS setting (BETTER PATHFINDING) without it. |
 | `-matchpilot <rank>`                  | The most skilled pilot for hire: `elite` (the original's, without it), `veteran`, `regular` or `green`. |
 | `-matchlrms`, `-matchsrms`, `-matchthunderbolts`, `-matchppcs`, `-matchlasers`, `-matchpulselasers`, `-matchflamers`, `-matchautocannons`, `-matchgauss`, `-matchmachineguns`, `-matchlongtoms` `<on\|off>` | Off: no weapon of that family, Inner Sphere's or Clan's (SRMs with Streaks, autocannons with Ultras and LB-Xs, Gauss rifles with the Rail Gun, Long Toms with the Sniper): none sold, a mech comes without them (their tonnage free for others, its price that much less), a vehicle carrying one isn't sold, and every unit dropped loses any it still has. On without it. |
 
@@ -152,8 +154,8 @@ launcher should check the files match.
 The host picks the same options in the game, under the room's **MATCH OPTIONS**, and a host started with them but no
 `-matchmap` opens the room with them chosen. Each is played only if every player's game has it: every build says what
 it has when the session screen opens (and when asked for a mission file), the host passes on what each said, and while
-a player's game lacks an option, the match plays the mission's own (artillery, probes, sensors, mines,
-elite pilots and every weapon on) and every player's MATCH OPTIONS names the players whose games lack it. A game that
+a player's game lacks an option, the match plays the mission's own (artillery, probes, sensors, mines, elite pilots and
+every weapon on, units finding their way as in the original) and every player's MATCH OPTIONS names the players whose games lack it. A game that
 says nothing, as the original's, lacks them all. A player with WEATHER or HD LIGHTING off still sees the original's
 clear day.
 

@@ -903,6 +903,9 @@ auto MCMechWarrior::ClearMoveOrders() -> void
     MoveOrders.WaitForPointTime = -1.0f;
     MoveOrders.TimeOfLastStep = -1.0f;
     SetMoveGlobalPath({});
+    // Port-only (Redux HD): teammates keep off a route only while it's walked (object/MCGroupMoves.h).
+    MoveOrders.Route.clear();
+    MoveOrders.Spot.reset();
     PathManager().Remove(*this);
 }
 

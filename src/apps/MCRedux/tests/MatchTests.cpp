@@ -44,6 +44,7 @@
 #include "object/MCObjectList.h"
 #include "object/MCTreeBuildingType.h"
 #include "object/MCForces.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCGameObject.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechGameSystem.h"
@@ -76,6 +77,9 @@ namespace
     constexpr std::string_view DefaultMap = "ARENA";
     constexpr std::string_view DefaultPort = "29031";
 
+    /// <summary>Port-only (Redux HD): the matches' BETTER PATHFINDING: the host's PREFS setting, on as players have it;
+    /// the guest's stays off.</summary>
+    constexpr bool HostsBetterPathfinding = true;
     constexpr std::string_view HostName = "BOB";
     constexpr std::string_view GuestName = "ANN";
     constexpr std::string_view GameName = "Two games";
@@ -1401,6 +1405,8 @@ namespace
         // Port-only (Redux HD): a map's third side, where it has one.
         CheckThirdSideLoaded();
         CheckPatrolLoaded();
+        // Port-only (Redux HD): BETTER PATHFINDING as the host's game has it, in the guest's too.
+        CHECK_EQ(MCGroupMoves::InForce(), HostsBetterPathfinding);
         CheckThirdSideDots("at the start");
     }
 
@@ -2656,6 +2662,7 @@ namespace
     void RoomToPlanning(const std::filesystem::path& folder, std::string_view port, std::string_view map,
                         MCTestGuest::PeerProcess& ann)
     {
+        GBetterPathfinding = HostsBetterPathfinding ? 1 : 0;
         MCTestGuest::OpenLan();
         MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), HostName, GameName, Players);
         PlayTo("the room", MCTestGuest::InRoom);

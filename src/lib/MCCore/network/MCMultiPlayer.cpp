@@ -31,6 +31,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "object/MCGameObject.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCTrainCar.h"
@@ -960,7 +961,8 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
 
 uint32_t MCWantedRules(std::optional<uint32_t> chosen)
 {
-    return chosen.value_or(0) & ~(MCMatchRule::MechBraking | MCMatchRule::BrakingV2);
+    const uint32_t own = GBetterPathfinding != 0 ? MCMatchRule::BetterPathfinding : 0;
+    return chosen.value_or(own) & ~(MCMatchRule::MechBraking | MCMatchRule::BrakingV2);
 }
 
 uint32_t MCAgreedRules(uint32_t wanted, std::span<const uint32_t> players, const std::map<uint32_t, uint32_t>& said)
@@ -1021,6 +1023,7 @@ namespace
         MCRuleName{MCMatchRule::MechHandover, "MechHandover"},
         MCRuleName{MCMatchRule::Rematch, "Rematch"},
         MCRuleName{MCMatchRule::BrakingV2, "BrakingV2"},
+        MCRuleName{MCMatchRule::BetterPathfinding, "BetterPathfinding"},
     };
 } // namespace
 
@@ -1070,6 +1073,8 @@ std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptio
             return chosen.Weather.has_value() ? std::optional(static_cast<int32_t>(*chosen.Weather)) : std::nullopt;
         case MCMatchOption::TimeOfDay:
             return chosen.TimeOfDay.has_value() ? std::optional(static_cast<int32_t>(*chosen.TimeOfDay)) : std::nullopt;
+        case MCMatchOption::Pathfinding:
+            return std::nullopt;
         default:
             break;
     }
@@ -1540,11 +1545,12 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md): what a start plays is worked out from the room's picks and the
     // kind of game. A co-op mission plays single player's: none of the host's match options (its weather, time of day,
-    // rules and weapon bans stay its own, for its next match or REMATCH), the night's lights as single player has them
-    // where every game plays them (the LIGHTS key's rule in multiplayer).
+    // rules and weapon bans stay its own, for its next match or REMATCH), but the night's lights as single player has
+    // them (the LIGHTS key's rule in multiplayer) and BETTER PATHFINDING as the host's PREFS has it, each where every
+    // game plays it.
     if ((RoomNeeds.Features & MCMatchFeature::Coop) != 0)
     {
-        return {.Rules = AgreedRules(MCMatchRule::NightLights), .Features = features};
+        return {.Rules = AgreedRules(MCMatchRule::NightLights | MCWantedRules(std::nullopt)), .Features = features};
     }
 
     MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));

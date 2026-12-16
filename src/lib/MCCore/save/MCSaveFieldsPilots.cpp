@@ -173,6 +173,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMoveOrders& o) -> void
     MC_SAVED_WITHIN(NumGlobalSteps, -1, MCGlobalMap::MaxPathSteps);
     MC_SAVED_WITHIN(CurGlobalStep, -1, MCGlobalMap::MaxPathSteps);
     MC_EXPECT("CurGlobalStep", o.CurGlobalStep == o.NumGlobalSteps || o.CurGlobalStep < MCGlobalMap::MaxPathSteps);
+    MC_SAVED(Route);
+    MC_SAVED(Spot);
     MC_SAVED(Path);
     MC_SAVED(TimeOfLastStep);
     MC_SAVED(MoveState);

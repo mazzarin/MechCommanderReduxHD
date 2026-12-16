@@ -60,16 +60,37 @@ namespace
         for (int32_t step = 0; step < orders.NumGlobalSteps; step++)
         {
             const MCGlobalPathStep& leg = orders.GlobalPath[static_cast<size_t>(step)];
-            a.Expect("GlobalPath", leg.ThruArea >= 0 && leg.ThruArea < areas && leg.GoalDoor >= 0 &&
-                                       leg.GoalDoor < std::ssize(GlobalMoveMap().Doors));
+            const bool last = step == orders.NumGlobalSteps - 1;
+            const bool known = leg.ThruArea >= 0 && leg.ThruArea < areas && leg.GoalDoor >= 0 &&
+                               leg.GoalDoor < std::ssize(GlobalMoveMap().Doors);
+            a.Expect("GlobalPath", known);
+
+            // Each but the last ends at a door between its area and the next one's.
+            if (known && !last)
+            {
+                const std::array<int16_t, 2>& joins = GlobalMoveMap().Doors[static_cast<size_t>(leg.GoalDoor)].Area;
+                a.Expect("GoalDoor",
+                         leg.GoalDoor < GlobalMoveMap().NumDoors && std::ranges::contains(joins, leg.ThruArea) &&
+                             std::ranges::contains(joins, orders.GlobalPath[static_cast<size_t>(step) + 1].ThruArea));
+            }
+
             // Where the leg ends, once it is planned: the next starts there.
             a.Expect("GoalCell", leg.GoalCell[0] >= 0 && leg.GoalCell[0] < GameMap().Height * MapCellDim &&
                                      leg.GoalCell[1] >= 0 && leg.GoalCell[1] < GameMap().Width * MapCellDim);
         }
 
+        const auto onTheMap = [](const std::array<int32_t, 2>& cell)
+        {
+            return cell[0] >= 0 && cell[0] < GameMap().Height * MapCellDim && cell[1] >= 0 &&
+                   cell[1] < GameMap().Width * MapCellDim;
+        };
+
+        a.Expect("Route", std::ranges::all_of(orders.Route, onTheMap));
+        a.Expect("Spot", !orders.Spot.has_value() || onTheMap(*orders.Spot));
+
         for (const auto& path : orders.Path)
         {
-            a.Expect("Path", path == nullptr || OnTheMap(*path, GameMap()));
+            a.Expect("Path", path != nullptr && OnTheMap(*path, GameMap()));
         }
     }
 }

@@ -309,7 +309,7 @@ namespace
     /// <summary>The chosen rules with <paramref name="rules"/>' bits of <paramref name="mask"/> in their place.</summary>
     uint32_t WithRules(const MCMatchOptions& options, uint32_t mask, uint32_t rules)
     {
-        return (options.Rules.value_or(0) & ~mask) | rules;
+        return (MCWantedRules(options.Rules) & ~mask) | rules;
     }
 }
 
@@ -320,13 +320,18 @@ uint32_t MPMatchOptionRules(std::string_view flag)
         return *ban;
     }
 
+    if (MCIEquals(flag, MatchPathfindingFlag))
+    {
+        return MCMatchRule::BetterPathfinding;
+    }
+
     return MCIEquals(flag, MatchPilotFlag) ? MCMatchRule::PilotRanks : 0;
 }
 
 bool MPIsMatchOptionFlag(std::string_view word)
 {
     return MCIEquals(word, MatchWeatherFlag) || MCIEquals(word, MatchTimeFlag) || MCIEquals(word, MatchBrakingFlag) ||
-           MCIEquals(word, MatchPilotFlag) || BanOf(word).has_value();
+           MCIEquals(word, MatchPilotFlag) || MCIEquals(word, MatchPathfindingFlag) || BanOf(word).has_value();
 }
 
 bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOptions& options)
@@ -365,6 +370,15 @@ bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOpt
         if (MCIEquals(value, OnValue) || MCIEquals(value, OffValue))
         {
             options.Rules = WithRules(options, *ban, MCIEquals(value, OffValue) ? *ban : 0);
+            return true;
+        }
+    }
+    else if (MCIEquals(flag, MatchPathfindingFlag))
+    {
+        if (MCIEquals(value, OnValue) || MCIEquals(value, OffValue))
+        {
+            options.Rules = WithRules(options, MCMatchRule::BetterPathfinding,
+                                      MCIEquals(value, OnValue) ? MCMatchRule::BetterPathfinding : 0);
             return true;
         }
     }

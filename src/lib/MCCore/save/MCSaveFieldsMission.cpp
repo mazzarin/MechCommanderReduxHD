@@ -2,6 +2,7 @@
 #include "abl/MCAblModule.h"
 #include "abl/MCAblRuntime.h"
 #include "ai/MCGlobalMap.h"
+#include "ai/MCMoveGeometry.h"
 #include "ai/MCMovePathManager.h"
 #include "ai/MCObjectMap.h"
 #include "ai/MCScenarioMap.h"
@@ -255,6 +256,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCScenarioMap& o) -> void
                 MCMapTile& tile = o.Map[row * width + col];
                 tile.Cells = TakeBytes(bytes.subspan(col * TileBytes, sizeof(uint32_t)));
                 tile.Overlay = TakeBytes(bytes.subspan(col * TileBytes + sizeof(uint32_t), sizeof(uint32_t)));
+                a.Expect("Overlay", tile.OverlayType() < static_cast<uint32_t>(NumOverlayTypes));
             }
         });
     MC_REBUILT(Height, FromFile);
@@ -285,6 +287,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_REBUILT(NumDoors, FromFile);
     MC_REBUILT(NumDoorInfos, FromFile);
     MC_REBUILT(NumDoorLinks, FromFile);
+    MC_NOT_NEEDED(NoWay, "a second's alone: the next search finds it again");
     MC_SAVED(GoalSectorR);
     MC_SAVED(GoalSectorC);
     MC_NOT_NEEDED(_MinTileR, "the map's making alone uses it");
@@ -770,6 +773,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePathManager& o) -> void
     if (a.Noting())
     {
         MC_SAVED_BELOW(_Queue);
+        MC_NOT_NEEDED(_WholeMapSearched, "an update's alone: each starts with it unset");
         return;
     }
 

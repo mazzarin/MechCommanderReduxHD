@@ -35,6 +35,11 @@ public:
     void CalcPath();
     /// <summary>Serves up to <see cref="RequestsPerUpdate"/> requests.</summary>
     void Update();
+    /// <summary>
+    /// Port-only (Redux HD): the request being served had the whole map searched (ai/MCWalkRoute.h), a frame's worth of
+    /// planning: those that may need that too wait for the next update, the rest are served as ever.
+    /// </summary>
+    void NoteWholeMapSearch() { _WholeMapSearched = true; }
 
     /// <summary>The number of queued requests.</summary>
     int32_t NumPathsInQueue() const { return static_cast<int32_t>(_Queue.size()); }
@@ -45,7 +50,11 @@ public:
 private:
     /// <summary>Removes <paramref name="rec"/> (an element of the queue).</summary>
     void Remove(const MCPathQueueRec& rec);
+    /// <summary>Serves <paramref name="request"/> (one of the queue's).</summary>
+    void Serve(std::list<std::shared_ptr<MCPathQueueRec>>::iterator request);
 
     /// <summary>The requests, highest priority first. A list, so a pilot's pointer to its request stays valid.</summary>
     std::list<std::shared_ptr<MCPathQueueRec>> _Queue;
+    /// <summary>Port-only (Redux HD): <see cref="NoteWholeMapSearch"/> was told of one in this update.</summary>
+    bool _WholeMapSearched = false;
 };

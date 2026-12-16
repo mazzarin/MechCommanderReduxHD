@@ -79,6 +79,7 @@
     <ClCompile Include="ai\MCRefit.cpp" />
     <ClCompile Include="ai\MCScenarioMap.cpp" />
     <ClCompile Include="ai\MCTacticalOrder.cpp" />
+    <ClCompile Include="ai\MCWalkRoute.cpp" />
     <ClCompile Include="appear\MCAppearance.cpp" />
     <ClCompile Include="appear\MCAppearanceType.cpp" />
     <ClCompile Include="appear\MCAppearanceTypeList.cpp" />
@@ -421,6 +422,7 @@
     <ClCompile Include="object\MCGroundVehicleMovement.cpp" />
     <ClCompile Include="object\MCGroundVehicleNetwork.cpp" />
     <ClCompile Include="object\MCGroundVehicleType.cpp" />
+    <ClCompile Include="object\MCGroupMoves.cpp" />
     <ClCompile Include="object\MCJet.cpp" />
     <ClCompile Include="object\MCJetType.cpp" />
     <ClCompile Include="object\MCLaser.cpp" />
@@ -451,6 +453,7 @@
     <ClCompile Include="object\MCObjectSystem.cpp" />
     <ClCompile Include="object\MCObjectType.cpp" />
     <ClCompile Include="object\MCObjectTypeManager.cpp" />
+    <ClCompile Include="object\MCParkingSpots.cpp" />
     <ClCompile Include="object\MCPassing.cpp" />
     <ClCompile Include="object\MCPilotOrders.cpp" />
     <ClCompile Include="object\MCPlayerControl.cpp" />
@@ -724,6 +727,7 @@
     <ClInclude Include="ai\MCRefit.h" />
     <ClInclude Include="ai\MCScenarioMap.h" />
     <ClInclude Include="ai\MCTacticalOrder.h" />
+    <ClInclude Include="ai\MCWalkRoute.h" />
     <ClInclude Include="appear\MCAppearance.h" />
     <ClInclude Include="appear\MCAppearanceType.h" />
     <ClInclude Include="appear\MCAppearanceTypeList.h" />
@@ -1045,6 +1049,7 @@
     <ClInclude Include="object\MCGroundVehicleDynamics.h" />
     <ClInclude Include="object\MCGroundVehicleGameSystem.h" />
     <ClInclude Include="object\MCGroundVehicleType.h" />
+    <ClInclude Include="object\MCGroupMoves.h" />
     <ClInclude Include="object\MCJet.h" />
     <ClInclude Include="object\MCJetType.h" />
     <ClInclude Include="object\MCLaser.h" />
@@ -1072,6 +1077,7 @@
     <ClInclude Include="object\MCObjectSystem.h" />
     <ClInclude Include="object\MCObjectType.h" />
     <ClInclude Include="object\MCObjectTypeManager.h" />
+    <ClInclude Include="object\MCParkingSpots.h" />
     <ClInclude Include="object\MCPassing.h" />
     <ClInclude Include="object\MCPilotAlarm.h" />
     <ClInclude Include="object\MCPilotOrders.h" />

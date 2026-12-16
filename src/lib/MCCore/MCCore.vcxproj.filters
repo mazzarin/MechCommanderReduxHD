@@ -183,6 +183,9 @@
     <ClCompile Include="ai\MCTacticalOrder.cpp">
       <Filter>ai</Filter>
     </ClCompile>
+    <ClCompile Include="ai\MCWalkRoute.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
     <ClCompile Include="appear\MCAppearance.cpp">
       <Filter>appear</Filter>
     </ClCompile>
@@ -1150,6 +1153,9 @@
     <ClCompile Include="object\MCGroundVehicleType.cpp">
       <Filter>object</Filter>
     </ClCompile>
+    <ClCompile Include="object\MCGroupMoves.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
     <ClCompile Include="object\MCJet.cpp">
       <Filter>object</Filter>
     </ClCompile>
@@ -1238,6 +1244,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCObjectTypeManager.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCParkingSpots.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCPassing.cpp">
@@ -1907,6 +1916,9 @@
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCTacticalOrder.h">
+      <Filter>ai</Filter>
+    </ClInclude>
+    <ClInclude Include="ai\MCWalkRoute.h">
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="appear\MCAppearance.h">
@@ -2868,6 +2880,9 @@
     <ClInclude Include="object\MCGroundVehicleType.h">
       <Filter>object</Filter>
     </ClInclude>
+    <ClInclude Include="object\MCGroupMoves.h">
+      <Filter>object</Filter>
+    </ClInclude>
     <ClInclude Include="object\MCJet.h">
       <Filter>object</Filter>
     </ClInclude>
@@ -2947,6 +2962,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCObjectTypeManager.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCParkingSpots.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCPassing.h">

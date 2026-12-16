@@ -53,7 +53,7 @@
 {"MCTacticalOrder", "AttackParams Code Data DelayedTime GroupFlags Id LastTime MoveParams Origin PointLocalMoverId SelectionIndex Stage Target TargetObjectClass Time UnitOrder"},
 {"MCQueuedTacOrder", "Id PackedData Point"},
 {"MCTacOrderQueue", "_Orders"},
-{"MCMoveOrders", "CurGlobalStep CurWayDir CurWayPt GlobalGoalLocation GlobalPath GoalLocation GoalObject GoalObjectPosition GoalType MoveState MoveStateGoal MoveStateGoalChanged NextUpdate NumGlobalSteps Origin OriginalGlobalGoal Path PathType Run ScriptGoal SpeedState SpeedThrottle SpeedType SpeedVelocity Time TimeOfLastStep WaitForPointTime WayPath YieldState YieldTime"},
+{"MCMoveOrders", "CurGlobalStep CurWayDir CurWayPt GlobalGoalLocation GlobalPath GoalLocation GoalObject GoalObjectPosition GoalType MoveState MoveStateGoal MoveStateGoalChanged NextUpdate NumGlobalSteps Origin OriginalGlobalGoal Path PathType Route Run ScriptGoal SpeedState SpeedThrottle SpeedType SpeedVelocity Spot Time TimeOfLastStep WaitForPointTime WayPath YieldState YieldTime"},
 {"MCMovePath", "Cost CurStep GlobalStep Goal NumSteps NumStepsWhenNotPaused StepList Target"},
 {"MCPathStep", "CellC CellR Destination Direction DistanceToGoal TileC TileR"},
 {"MCAttackOrders", "AimLocation Origin Pursue Target TargetPoint TargetTime Time Type"},

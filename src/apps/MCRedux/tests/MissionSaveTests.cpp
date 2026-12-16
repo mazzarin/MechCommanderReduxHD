@@ -31,7 +31,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectType.h"
-#include "object/MCPassing.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCTeam.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTurret.h"
@@ -749,41 +749,79 @@ TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in 
 /// Port-only (Redux HD; object/MCPassing.h): the player's whole force on one run, the faster ones going round the slower,
 /// saved on the way.
 /// </summary>
-TEST_CASE_ISOLATED("mission save: a group saved as its faster units pass the slower goes on the same once loaded")
+namespace
 {
-    constexpr int32_t EightUnits = 10;
-    constexpr float RunsFor = 4000.0f;
-    MCPlay play = AnyMission(EightUnits);
-    play.Orders = [](int32_t turn)
+    /// <summary>A mission's eight units, run across its map together from the first turn, with BETTER PATHFINDING.</summary>
+    MCPlay GroupRun()
     {
-        GPassSlower = 1;
-
-        if (turn != 1)
+        constexpr int32_t EightUnits = 10;
+        constexpr float RunsFor = 4000.0f;
+        MCPlay play = AnyMission(EightUnits);
+        play.Orders = [](int32_t turn)
         {
-            return;
-        }
+            GBetterPathfinding = 1;
 
-        for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
-        {
-            if (unit == nullptr || unit->IsDisabled() != 0 || unit->GetCommanderId() != HomeCommander()->GetId())
+            if (turn != 1)
             {
-                continue;
+                return;
             }
 
-            MCVector3D goal = HomeTeam()->GetRoster().front()->GetPosition();
-            goal.Y += RunsFor;
-            const MCWayPathPoint way{goal, true};
-            MCTacticalOrder order;
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-            order.InitWayPath(std::span(&way, 1));
-            order.MoveParams.WayPath.Mode[0] = 1;
-            order.MoveParams.Wait = 0;
-            order.SelectionIndex = unit->SelectionIndex;
-            unit->HandleTacticalOrder(order, 1, 0);
-        }
-    };
+            for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
+            {
+                if (unit == nullptr || unit->IsDisabled() != 0 || unit->GetCommanderId() != HomeCommander()->GetId())
+                {
+                    continue;
+                }
 
-    GoesOnTheSame(play, {20, 90, 180, 300}, 150);
+                MCVector3D goal = HomeTeam()->GetRoster().front()->GetPosition();
+                goal.Y += RunsFor;
+                const MCWayPathPoint way{goal, true};
+                MCTacticalOrder order;
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                order.InitWayPath(std::span(&way, 1));
+                order.MoveParams.WayPath.Mode[0] = 1;
+                order.MoveParams.Wait = 0;
+                order.SelectionIndex = unit->SelectionIndex;
+                unit->HandleTacticalOrder(order, 1, 0);
+            }
+        };
+
+        return play;
+    }
+
+    /// <summary>A save's text with the first line of a section that begins so changed by <paramref name="change"/>.</summary>
+    std::string Changed(const std::string& saved, std::string_view section, std::string_view name,
+                        const std::function<std::string(std::string_view)>& change)
+    {
+        std::string text = saved;
+        const size_t head = text.find(std::format("[{}", section));
+        REQUIRE(head != std::string::npos);
+        const size_t from = text.find(std::format("\n{}", name), head) + 1;
+        REQUIRE(from != std::string::npos + 1);
+        const size_t end = text.find('\n', from);
+        text.replace(from, end - from, change(std::string_view(text).substr(from, end - from)));
+        return text;
+    }
+
+    /// <summary>For <see cref="Changed"/>: a line with <paramref name="value"/> in place of its own.</summary>
+    auto With(std::string_view value) -> std::function<std::string(std::string_view)>
+    {
+        return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); };
+    }
+
+    /// <summary>That the game refuses a save, and says <paramref name="why"/>.</summary>
+    void Refused(const std::string& mission, const std::string& text, std::string_view why)
+    {
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, text);
+        REQUIRE(!restored.has_value());
+        std::cout << std::format("  refused: {}\n", restored.error());
+        CHECK(restored.error().contains(why));
+    }
+}
+
+TEST_CASE_ISOLATED("mission save: a group saved as its faster units pass the slower goes on the same once loaded")
+{
+    GoesOnTheSame(GroupRun(), {20, 90, 180, 300}, 150);
 }
 
 /// <summary>
@@ -1105,27 +1143,10 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     }
 
     const MCSavedAt save = SaveNow(SavedTurn);
-    // The save with the first line that begins so and all after it in its section changed by <c>change</c>.
     const auto changed = [&save](std::string_view section, std::string_view name,
                                  const std::function<std::string(std::string_view)>& change)
-    {
-        std::string text = save.Saved;
-        const size_t head = text.find(std::format("[{}", section));
-        REQUIRE(head != std::string::npos);
-        const size_t from = text.find(std::format("\n{}", name), head) + 1;
-        REQUIRE(from != std::string::npos + 1);
-        const size_t end = text.find('\n', from);
-        text.replace(from, end - from, change(std::string_view(text).substr(from, end - from)));
-        return text;
-    };
-
-    const auto refused = [&mission](const std::string& text, std::string_view why)
-    {
-        const std::expected<void, std::string> restored = RestoreInTheDark(mission, text);
-        REQUIRE(!restored.has_value());
-        std::cout << std::format("  refused: {}\n", restored.error());
-        CHECK(restored.error().contains(why));
-    };
+    { return Changed(save.Saved, section, name, change); };
+    const auto refused = [&mission](const std::string& text, std::string_view why) { Refused(mission, text, why); };
 
     // Values and whole sections this release has never heard of: the battle goes on as saved.
     const std::string later = changed("battle]", "Turn=", [](std::string_view line)
@@ -1155,12 +1176,10 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     refused(
         changed("mission's own]", "Units=", [](std::string_view line) { return std::format("{} 9/extra/9", line); }),
         "other units");
-    const auto with = [](std::string_view value)
-    { return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); }; };
     // A script's variable that is a list of two now, and a line with more on it than its value.
     const size_t variable = save.Saved.find("\nStatic.", save.Saved.find("[script mission]")) + 1;
     const std::string name = save.Saved.substr(variable, save.Saved.find(':', variable) - variable) + "=";
-    refused(changed("script mission]", name, with("2 0 0")), "another size");
+    refused(changed("script mission]", name, With("2 0 0")), "another size");
     refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
     // One that was a whole number and is a real one now.
     refused(changed("script mission]", "Static.",
@@ -1177,35 +1196,84 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
 
     // Numbers no battle of the game's has, as a save someone made could: counts past any list, and places in lists
     // that aren't there.
-    refused(changed("sensors]", "_Sensors=", with("4000000000")), "too many");
-    refused(changed("contacts]", "_Pool=", with("60000000")), "too many");
-    refused(changed("craters]", "_NextSlot=", with("100000")), "doesn't fit");
-    refused(changed("craters]", "_Craters.0.CraterShapeId=", with("500")), "CraterShapeId");
-    refused(changed("craters]", "_Craters.0.CraterShapeId=", with("-2")), "CraterShapeId");
-    refused(changed("team 0]", "_LosContacts=", with("1 65000")), "doesn't fit");
-    refused(changed("team 0]", "Id=", with("7")), "Id");
+    refused(changed("sensors]", "_Sensors=", With("4000000000")), "too many");
+    refused(changed("contacts]", "_Pool=", With("60000000")), "too many");
+    refused(changed("craters]", "_NextSlot=", With("100000")), "doesn't fit");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("500")), "CraterShapeId");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("-2")), "CraterShapeId");
+    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't fit");
+    refused(changed("team 0]", "Id=", With("7")), "Id");
     // A unit of no side: it is taken down again with the battle, its ECM with it.
     const size_t walks = save.Saved.find("\nAppearance.CurrentGesture=");
     REQUIRE(walks != std::string::npos);
     const size_t unit = save.Saved.rfind("\n[", walks) + 2;
     const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
-    refused(changed(mech, "Team=", with("-")), "Team");
+    refused(changed(mech, "Team=", With("-")), "Team");
     // Another's contact: one thing on the sensors can't be two.
     const std::string_view contact = "\nPotentialContact=";
     const size_t own = save.Saved.find(contact, walks) + contact.size();
     const size_t other = save.Saved.find(contact, own) + contact.size();
     REQUIRE(own < other);
     const std::string others = save.Saved.substr(other, save.Saved.find('\n', other) - other);
-    refused(changed(mech, "PotentialContact=", with(others)), "doesn't fit");
-    refused(changed(mech, "Appearance.CurrentFrame=", with("30000 30000 30000 30000")), "CurrentFrame");
-    refused(changed("page]", "Force.0.Lance=", with("-2")), "Lance");
+    refused(changed(mech, "PotentialContact=", With(others)), "doesn't fit");
+    refused(changed(mech, "Appearance.CurrentFrame=", With("30000 30000 30000 30000")), "CurrentFrame");
+    refused(changed("page]", "Force.0.Lance=", With("-2")), "Lance");
+    // A tile with a kind of road or bridge there is none of.
+    refused(changed("movement map]", "Map.0=",
+                    [](std::string_view line)
+                    {
+                        const size_t value = line.find('=') + 1;
+                        return std::format("{}{}", line.substr(0, value), std::string(line.size() - value, 'f'));
+                    }),
+            "Overlay");
 
     // Past its side's list, the next sensor to look again is the first: where a sensor gone from it leaves the count.
-    REQUIRE(RestoreInTheDark(mission, changed("team 0]", "NextSensorUpdate=", with("40"))).has_value());
+    REQUIRE(RestoreInTheDark(mission, changed("team 0]", "NextSensorUpdate=", With("40"))).has_value());
 
     for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
     {
         BusyPlay.Turn(turn);
+        REQUIRE(InBattle());
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "mission save: a unit's route is refused where its doors don't join, and walked on whatever leg it's on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedTurn = 60;
+    constexpr int32_t After = 120;
+    const MCPlay play = GroupRun();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= SavedTurn; turn++)
+    {
+        play.Turn(turn);
+    }
+
+    const std::string saved = SaveNow(SavedTurn).Saved;
+    const std::string_view route = "\nMoveOrders.Route=";
+    size_t routed = saved.find(route);
+
+    while (routed != std::string::npos && saved[routed + route.size()] == '0')
+    {
+        routed = saved.find(route, routed + 1);
+    }
+
+    REQUIRE(routed != std::string::npos);
+    const size_t head = saved.rfind("\n[", routed) + 2;
+    const std::string pilot = saved.substr(head, saved.find(']', head) + 1 - head);
+    Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor");
+    REQUIRE(RestoreInTheDark(mission, Changed(saved, pilot, "MoveOrders.Path.0.GlobalStep=", With("-1"))).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        play.Turn(turn);
         REQUIRE(InBattle());
     }
 }

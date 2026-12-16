@@ -2,14 +2,17 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCMoveSystem.h"
 #include "ai/MCTacticalOrder.h"
+#include "ai/MCWalkRoute.h"
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectSystem.h"
-#include "object/MCPassing.h"
+#include "object/MCParkingSpots.h"
 #include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): passing a slower unit (object/MCPassing.h; SPEC-unit-ai.md, 3c).
@@ -28,6 +31,15 @@ namespace
     constexpr float RunMetres = 600.0f;
     /// <summary>Far enough that faster 'Mechs pass where a way round leaves an area at another cell of its door.</summary>
     constexpr float LongRunMetres = 700.0f;
+    /// <summary>When each is there in the original's game, where the faster two stop behind the slow one.</summary>
+    constexpr float OriginalSlowSeconds = 24.2f;
+    constexpr float OriginalFastSeconds = 25.1f;
+    constexpr float OriginalOtherSeconds = 26.8f;
+    /// <summary>How much sooner the faster ones are there at least, and no later than this the slow one.</summary>
+    constexpr float SoonerSeconds = 2.0f;
+    constexpr float LaterSeconds = 1.0f;
+    /// <summary>Selected behind as many, a unit stops a step short of where it's sent in 1998's game.</summary>
+    constexpr int32_t LaterSelected = 3;
     constexpr float HeadingDegrees = 45.0f;
     /// <summary>Within this of its order's place a unit is there.</summary>
     constexpr float ThereMetres = 40.0f;
@@ -51,7 +63,7 @@ namespace
         return to;
     }
 
-    void Order(MCMover& unit, const MCVector3D& goal, bool runs)
+    void Order(MCMover& unit, const MCVector3D& goal, bool runs, int32_t selectionIndex)
     {
         MCTacticalOrder order;
         const MCWayPathPoint way{goal, runs};
@@ -59,7 +71,7 @@ namespace
         order.InitWayPath(std::span(&way, 1));
         order.MoveParams.WayPath.Mode[0] = runs ? 1 : 0;
         order.MoveParams.Wait = 0;
-        order.SelectionIndex = unit.SelectionIndex;
+        order.SelectionIndex = selectionIndex;
         unit.HandleTacticalOrder(order, 1, 0);
     }
 
@@ -149,21 +161,68 @@ namespace
         trip.Leg = leg;
     }
 
+    /// <summary>Puts a standing unit elsewhere, its hold on its cell with it.</summary>
+    void Place(MCMover& unit, MCVector3D at)
+    {
+        unit.UpdatePathLock(0);
+        unit.SetPosition(at);
+        GameObjectMap().UpdateObject(unit);
+        unit.UpdatePathLock(1);
+    }
+
+    /// <summary>The first place from <paramref name="metres"/> on along the way where a map's area begins.</summary>
+    auto JustPastDoor(const MCVector3D& from, float metres) -> MCVector3D
+    {
+        constexpr float StepMetres = 1.0f;
+        constexpr float MostMetres = 400.0f;
+        const auto areaOf = [](const MCVector3D& at) -> int32_t
+        {
+            int32_t tileR = 0;
+            int32_t tileC = 0;
+            int32_t cellR = 0;
+            int32_t cellC = 0;
+            MCScenarioMap::WorldToMapPos(at, tileR, tileC, cellR, cellC);
+            return GlobalMoveMap().CalcArea(tileR, tileC);
+        };
+
+        const int32_t area = areaOf(Along(from, metres));
+
+        for (float on = metres; on < metres + MostMetres; on += StepMetres)
+        {
+            if (const MCVector3D at = Along(from, on); areaOf(at) != area && areaOf(at) >= 0)
+            {
+                return at;
+            }
+        }
+
+        REQUIRE(false);
+        return from;
+    }
+
+    /// <summary>How the lance is sent: as it is in most tests unless told.</summary>
+    struct MCSend
+    {
+        bool Passes = true;
+        bool Runs = true;
+        float Metres = RunMetres;
+        /// <summary>To the next area's first cell past that, each as a later unit of the selection.</summary>
+        bool JustPastDoor = false;
+    };
+
     /// <summary>The lance in a column, the slow 'Mech in front, all sent the same way until each is there.</summary>
-    auto SendColumn(bool passes, bool runs = true, float metres = RunMetres) -> std::array<MCTrip, 3>
+    auto SendColumn(const MCSend& send) -> std::array<MCTrip, 3>
     {
         REQUIRE(MCTestGame::StartMission(Segment));
-        GPassSlower = passes ? 1 : 0;
+        GBetterPathfinding = send.Passes ? 1 : 0;
         std::array<MCTrip, 3> trips;
         const MCVector3D head = GetMoverFromPartId(SlowPart)->GetPosition();
-        const MCVector3D goal = Along(head, metres);
+        const MCVector3D goal = send.JustPastDoor ? JustPastDoor(head, send.Metres) : Along(head, send.Metres);
 
         for (size_t i = 0; i < trips.size(); i++)
         {
             trips[i].Unit = GetMoverFromPartId(std::array{SlowPart, FastPart, OtherPart}[i]);
             REQUIRE(trips[i].Unit != nullptr);
-            MCVector3D place = Along(head, -SpacingMetres * static_cast<float>(i));
-            trips[i].Unit->SetPosition(place);
+            Place(*trips[i].Unit, Along(head, -SpacingMetres * static_cast<float>(i)));
         }
 
         for (int32_t frame = 0; frame < SettleFrames; frame++)
@@ -174,7 +233,7 @@ namespace
         for (MCTrip& trip : trips)
         {
             trip.Last = trip.Unit->GetPosition();
-            Order(*trip.Unit, goal, runs);
+            Order(*trip.Unit, goal, send.Runs, send.JustPastDoor ? LaterSelected : trip.Unit->SelectionIndex);
         }
 
         for (int32_t frame = 0; frame < MostFrames; frame++)
@@ -223,20 +282,99 @@ namespace
     }
 }
 
+TEST_CASE("parking spots: the last to get there has the nearest left to where it comes in, the first the furthest in")
+{
+    using MCParkingSpots::MCCell;
+    const MCCell goal = {50, 50};
+    const auto openGround = [](const MCCell&) -> bool { return true; };
+    const MCParkingSpots::MCGround open{openGround, openGround};
+
+    // Alone, and with nobody there: the goal itself.
+    CHECK(MCParkingSpots::Pick(goal, {50, 56}, {}, 0, {}, open) == goal);
+
+    // Two more coming in from the same side: of the goal and the two cells next to it, the far one.
+    const std::array<MCCell, 2> after = {MCCell{50, 60}, MCCell{50, 58}};
+    const std::optional<MCCell> first = MCParkingSpots::Pick(goal, {50, 56}, after, 0, {}, open);
+    REQUIRE(first.has_value());
+    CHECK(std::abs((*first)[0] - 50) + std::abs((*first)[1] - 50) <= 1);
+    CHECK((*first)[1] <= 50);
+
+    // Each in turn, those before it standing on theirs: three spots, the last one's on the side it comes from.
+    const std::optional<MCCell> second =
+        MCParkingSpots::Pick(goal, {50, 56}, std::span(after).first(1), 0, std::array<MCCell, 1>{*first}, open);
+    REQUIRE(second.has_value());
+    const std::optional<MCCell> third = MCParkingSpots::Pick(goal, {50, 56}, {}, 0, std::array{*first, *second}, open);
+    REQUIRE(third.has_value());
+    CHECK(*first != *second);
+    CHECK(*second != *third);
+    CHECK(*first != *third);
+    CHECK((*third)[1] >= (*first)[1]);
+
+    // Looking before one that is there sooner, a unit takes the one nearest to where it comes in, not the furthest in.
+    const MCCell entry = {50, 60};
+    const std::optional<MCCell> later = MCParkingSpots::Pick(goal, entry, {}, 1, {}, open);
+    REQUIRE(later.has_value());
+    const std::optional<MCCell> sooner =
+        MCParkingSpots::Pick(goal, {50, 56}, {}, 0, std::array<MCCell, 1>{*later}, open);
+    REQUIRE(sooner.has_value());
+    const auto from = [&entry](const MCCell& cell) { return std::hypot(cell[0] - entry[0], cell[1] - entry[1]); };
+    CHECK(from(*later) < from(*sooner));
+}
+
+TEST_CASE("parking spots: none on ground no unit stops on, behind a wall or well round those standing there")
+{
+    using MCParkingSpots::MCCell;
+    const MCCell goal = {50, 50};
+    const auto openGround = [](const MCCell&) -> bool { return true; };
+
+    // The goal taken, a wall along column 51: the next spot is on the goal's side of it.
+    const auto west = [](const MCCell& cell) -> bool { return cell[1] != 51; };
+    const std::array<MCCell, 1> taken = {goal};
+    const std::optional<MCCell> walled = MCParkingSpots::Pick(goal, {50, 45}, {}, 0, taken, {west, openGround});
+    REQUIRE(walled.has_value());
+    CHECK((*walled)[1] <= 50);
+
+    // Ground no unit stops on is crossed, not stood on.
+    const auto offRoad = [](const MCCell& cell) -> bool { return cell[0] != 50; };
+    const std::optional<MCCell> beside = MCParkingSpots::Pick(goal, {50, 45}, {}, 0, taken, {openGround, offRoad});
+    REQUIRE(beside.has_value());
+    CHECK((*beside)[0] != 50);
+
+    // A row of units across the way in: a spot on this side of them rather than one round them.
+    std::vector<MCCell> row;
+
+    for (int32_t r = 50 - MCParkingSpots::Reach; r <= 50 + MCParkingSpots::Reach; r++)
+    {
+        row.push_back({r, 50});
+    }
+
+    const std::optional<MCCell> before = MCParkingSpots::Pick(goal, {50, 55}, {}, 0, row, {openGround, openGround});
+    REQUIRE(before.has_value());
+    CHECK((*before)[1] > 50);
+
+    // No room for all of them.
+    const auto goalAlone = [&goal](const MCCell& cell) -> bool { return cell == goal; };
+    const std::array<MCCell, 1> after = {MCCell{50, 60}};
+    CHECK(!MCParkingSpots::Pick(goal, {50, 56}, after, 0, {}, {goalAlone, openGround}).has_value());
+}
+
 TEST_CASE_ISOLATED(
-    "passing: faster 'Mechs sent with a slower one ahead run round it without a stop and are there first")
+    "passing: faster 'Mechs sent with a slower one ahead run round it and are there first, and it no later for them")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    const auto [slow, fast, other] = SendColumn(true);
-    CHECK_EQ(fast.Halts, 0);
-    CHECK_EQ(other.Halts, 0);
+    const auto [slow, fast, other] = SendColumn({});
     CHECK(*fast.ThereAt < *slow.ThereAt);
     CHECK(*other.ThereAt < *slow.ThereAt);
     CHECK(fast.WaysChanged + other.WaysChanged > 0);
+    // Against the original's, the test after this.
+    CHECK(fast.Halts + other.Halts <= 1);
+    CHECK(*fast.ThereAt < OriginalFastSeconds - SoonerSeconds);
+    CHECK(*other.ThereAt < OriginalOtherSeconds - SoonerSeconds);
+    CHECK(*slow.ThereAt < OriginalSlowSeconds + LaterSeconds);
 }
 
 TEST_CASE_ISOLATED("passing: off, faster 'Mechs stop behind a slower one, as the original's do")
@@ -246,8 +384,11 @@ TEST_CASE_ISOLATED("passing: off, faster 'Mechs stop behind a slower one, as the
         return;
     }
 
-    const auto [slow, fast, other] = SendColumn(false);
-    CHECK(fast.Halts + other.Halts > 0);
+    const auto [slow, fast, other] = SendColumn({.Passes = false});
+    CHECK(fast.Halts + other.Halts > 1);
+    CHECK(std::abs(*slow.ThereAt - OriginalSlowSeconds) < LaterSeconds);
+    CHECK(std::abs(*fast.ThereAt - OriginalFastSeconds) < LaterSeconds);
+    CHECK(std::abs(*other.ThereAt - OriginalOtherSeconds) < LaterSeconds);
 }
 
 TEST_CASE_ISOLATED("passing: a way round out at another cell of an area's door leads on to the next leg")
@@ -257,7 +398,7 @@ TEST_CASE_ISOLATED("passing: a way round out at another cell of an area's door l
         return;
     }
 
-    const auto [slow, fast, other] = SendColumn(true, true, LongRunMetres);
+    const auto [slow, fast, other] = SendColumn({.Metres = LongRunMetres});
     CHECK(fast.DoorCellsChanged + other.DoorCellsChanged > 0);
 }
 
@@ -268,8 +409,180 @@ TEST_CASE_ISOLATED("passing: a walking group keeps its way")
         return;
     }
 
-    for (const MCTrip& trip : SendColumn(true, false))
+    for (const MCTrip& trip : SendColumn({.Runs = false}))
     {
         CHECK_EQ(trip.WaysChanged, 0);
     }
+}
+
+TEST_CASE_ISOLATED("passing: later units of a selection sent just past an area's door get there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // (1998's game cuts a later unit's last leg a step short, and one that short to nothing: the order went with it.)
+    const auto [slow, fast, other] = SendColumn({.JustPastDoor = true});
+    CHECK(*fast.ThereAt < *slow.ThereAt);
+}
+
+namespace
+{
+    /// <summary>Mission 1 with BETTER PATHFINDING on, some frames in: its lance.</summary>
+    auto StartLance() -> std::array<std::shared_ptr<MCMover>, 3>
+    {
+        REQUIRE(MCTestGame::StartMission(Segment));
+        GBetterPathfinding = 1;
+
+        for (int32_t frame = 0; frame < SettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        return {GetMoverFromPartId(SlowPart), GetMoverFromPartId(FastPart), GetMoverFromPartId(OtherPart)};
+    }
+}
+
+TEST_CASE_ISOLATED("passing: a group's routes are planned one an update, and others' ways with them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const auto lance = StartLance();
+    const MCVector3D goal = Along(lance[0]->GetPosition(), RunMetres);
+
+    for (const std::shared_ptr<MCMover>& unit : lance)
+    {
+        Order(*unit, goal, true, unit->SelectionIndex);
+    }
+
+    MCTestGame::RunFrame(1.0f / FramesPerSecond);
+
+    // Behind all of them, one of the other side's.
+    constexpr float Last = 0.0f;
+    constexpr uint32_t PlanAgain = 0x101;
+    const auto theirs = std::static_pointer_cast<MCMover>(*ClanMechList()->begin())->GetPilot();
+    PathManager().Request(*theirs, -1, PlanAgain, Last, 0);
+    const auto waiting = [&lance]
+    {
+        return std::ranges::count_if(lance, [](const std::shared_ptr<MCMover>& unit)
+                                     { return unit->GetPilot()->MovePathRequest.lock() != nullptr; });
+    };
+
+    const auto waited = waiting();
+    REQUIRE(waited >= 2);
+    PathManager().Update();
+    CHECK_EQ(waiting(), waited - 1);
+    CHECK(theirs->MovePathRequest.lock() == nullptr);
+}
+
+namespace
+{
+    /// <summary>
+    /// A 'Mech on its way to a place <paramref name="metres"/> off is sent elsewhere with the others, whose routes are
+    /// planned first, as it steps on the last cell of the stretch it walks: it goes there.
+    /// </summary>
+    void GoesOnToNewOrder(float metres)
+    {
+        constexpr int32_t WalkFrames = 60;
+        const auto lance = StartLance();
+        const std::shared_ptr<MCMover>& unit = lance[1];
+        const MCMoveOrders& orders = unit->GetPilot()->MoveOrders;
+        const MCVector3D from = unit->GetPosition();
+        Order(*unit, Along(from, metres), true, unit->SelectionIndex);
+
+        for (int32_t frame = 0; frame < WalkFrames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        const MCVector3D goal = Along(from, RunMetres);
+
+        for (const std::shared_ptr<MCMover>& one : {lance[1], lance[0], lance[2]})
+        {
+            Order(*one, goal, true, one->SelectionIndex);
+        }
+
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        REQUIRE(unit->GetPilot()->MovePathRequest.lock() != nullptr);
+        MCMovePath& path = *orders.Path[0];
+        REQUIRE(path.NumStepsWhenNotPaused > 0);
+        path.CurStep = path.NumStepsWhenNotPaused - 1;
+        Place(*unit, path.StepList[static_cast<size_t>(path.CurStep)].Destination);
+
+        for (int32_t frame = 0; frame < MostFrames && (frame < WalkFrames || orders.PathType != 0); frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        CHECK(Metres(unit->GetPosition(), goal) < ThereMetres);
+    }
+}
+
+TEST_CASE_ISOLATED("passing: a unit at the end of its way goes on to the order it was just given")
+{
+    if (MCTestGame::Available())
+    {
+        constexpr float NearMetres = 150.0f;
+        GoesOnToNewOrder(NearMetres);
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "passing: a unit at the end of a stretch goes on to the order it was just given, not by the old one's next")
+{
+    if (MCTestGame::Available())
+    {
+        GoesOnToNewOrder(LongRunMetres);
+    }
+}
+
+TEST_CASE_ISOLATED("passing: a unit sent to the cell just past a door is there once through it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCMover> unit = StartLance()[1];
+    const MCMoveOrders& orders = unit->GetPilot()->MoveOrders;
+    const auto sendTo = [&unit](const MCVector3D& goal)
+    {
+        Order(*unit, goal, true, unit->SelectionIndex);
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+    };
+
+    const auto areaOf = [](const MCRouteCell& cell) -> int32_t
+    { return GlobalMoveMap().CalcArea(cell[0] / MapCellDim, cell[1] / MapCellDim); };
+
+    // Where its route to a place past a door comes out of it.
+    sendTo(JustPastDoor(unit->GetPosition(), RunMetres));
+    REQUIRE(orders.Route.size() > 1);
+    auto past = std::prev(orders.Route.end());
+
+    while (past != orders.Route.begin() && areaOf(*past) == areaOf(*std::prev(past)))
+    {
+        --past;
+    }
+
+    REQUIRE(past != orders.Route.begin());
+    const MCRouteCell cell = *past;
+    sendTo(MapCellToWorldPos(cell[0], cell[1]));
+    REQUIRE(orders.Route.back() == cell);
+
+    // The leg through the door is the last: none is looked for from that cell to itself.
+    bool last = false;
+
+    for (int32_t frame = 0; frame < MostFrames && orders.PathType != 0; frame++)
+    {
+        last = orders.Path[0]->GlobalStep == orders.NumGlobalSteps - 1;
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+    }
+
+    CHECK_EQ(static_cast<int32_t>(orders.PathType), 0);
+    CHECK(last);
 }

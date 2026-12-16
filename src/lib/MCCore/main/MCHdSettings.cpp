@@ -11,7 +11,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCTelemetry.h"
-#include "object/MCPassing.h"
+#include "object/MCGroupMoves.h"
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCMechActor.h"
@@ -82,9 +82,9 @@ namespace
                   .Personal = 0,
                   .Gameplay = true,
                   .DefaultBelow = PrefsBrakingOff},
-        // PassSlower (gameplay) has the player's running units go round slower ones of their side, outside a match
-        // (object/MCPassing.h).
-        MCSetting{.Key = "PassSlower", .Value = GPassSlower, .Gameplay = true},
+        // BetterPathfinding (gameplay) has the player's running units find their way as a group: the shortest walk, round
+        // slower ones, each to a spot of its own (object/MCGroupMoves.h). A match plays its host's.
+        MCSetting{.Key = "BetterPathfinding", .Value = GBetterPathfinding, .Gameplay = true},
         // MoreUnits (gameplay) lets the player own 100 mechs and vehicles outside a match, not 50
         // (logistics/MCUnitLimits.h).
         MCSetting{.Key = "MoreUnits", .Value = GMoreUnits, .Gameplay = true},

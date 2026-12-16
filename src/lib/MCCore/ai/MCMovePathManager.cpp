@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ai/MCMovePathManager.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMoverGameSystem.h"
 
@@ -36,13 +37,16 @@ auto MCMovePathManager::Request(MCMechWarrior& pilot, int32_t selectionIndex, ui
 
 auto MCMovePathManager::CalcPath() -> void
 {
-    if (_Queue.empty())
+    if (!_Queue.empty())
     {
-        return;
+        Serve(_Queue.begin());
     }
+}
 
-    const std::shared_ptr<MCPathQueueRec> rec = _Queue.front();
-    _Queue.pop_front();
+auto MCMovePathManager::Serve(std::list<std::shared_ptr<MCPathQueueRec>>::iterator request) -> void
+{
+    const std::shared_ptr<MCPathQueueRec> rec = *request;
+    _Queue.erase(request);
     std::shared_ptr<MCMechWarrior> pilot = rec->Pilot.lock();
     pilot->MovePathRequest.reset();
 
@@ -54,8 +58,23 @@ auto MCMovePathManager::CalcPath() -> void
 
 auto MCMovePathManager::Update() -> void
 {
-    for (int32_t i = 0; i < RequestsPerUpdate && !_Queue.empty(); i++)
+    _WholeMapSearched = false;
+
+    for (int32_t i = 0; i < RequestsPerUpdate; i++)
     {
-        CalcPath();
+        const auto next = std::ranges::find_if(_Queue,
+                                               [this](const std::shared_ptr<MCPathQueueRec>& queued)
+                                               {
+                                                   const std::shared_ptr<MCMechWarrior> pilot = queued->Pilot.lock();
+                                                   return !_WholeMapSearched || pilot == nullptr ||
+                                                          !MCGroupMoves::MayPlanRoute(*pilot, queued->MoveParams);
+                                               });
+
+        if (next == _Queue.end())
+        {
+            return;
+        }
+
+        Serve(next);
     }
 }
