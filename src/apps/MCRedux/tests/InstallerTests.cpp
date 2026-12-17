@@ -248,6 +248,8 @@ TEST_CASE("installer: what every installer already out relies on hasn't changed"
     CHECK_EQ(MCUpdateJson::ToBase64(from.RootKeys[0]), std::string("QHVt4NnvfAWrO/wtmHSOV8r9R0u86iK/mwDSeUkmCcU="));
     // The key list in force since release 1: an installer takes none older than the one it was built with.
     CHECK(from.LowestKeyListIssue >= 1);
+    // A few seconds without a connection never reach the player.
+    CHECK(!from.Waits.empty());
     CHECK_EQ(std::string(KeyListName), std::string("keys.json"));
     CHECK_EQ(std::string(SetupName), std::string("windows.json"));
     CHECK_EQ(std::string(SetupType), std::string("application/vnd.mechcommander-redux.windows+json"));
@@ -387,6 +389,69 @@ TEST_CASE("installer: a download that only trickles in passes to the next addres
 
     CHECK(all.Refused() == MCProblem::Unreachable);
     CHECK_EQ(all.Get.Times(SetupUrl), size_t{0});
+}
+
+TEST_CASE("installer: a connection lost for a moment is waited for; what a wait can't mend isn't")
+{
+    const std::string firstKeys = std::format("{}/{}", First, KeyListName);
+    const std::string secondKeys = std::format("{}/{}", Second, KeyListName);
+    const std::vector waits(2, std::chrono::milliseconds(1));
+
+    // Nothing answers until both addresses have failed twice: the third time round it's all back.
+    MCShared shared;
+    shared.From.Waits = waits;
+    const auto all = std::exchange(shared.Get.Files, {});
+    CHECK(shared
+              .Install(
+                  [&](const MCProgress&)
+                  {
+                      if (shared.Get.Times(secondKeys) == 2)
+                      {
+                          shared.Get.Files = all;
+                      }
+
+                      return true;
+                  })
+              .has_value());
+    REQUIRE_EQ(shared.Place.Ran.size(), size_t{1});
+    CHECK(shared.Place.Ran[0] == shared.Setup);
+    CHECK_EQ(shared.Get.Times(firstKeys), size_t{3});
+
+    // Never back: told once every wait is over.
+    MCShared gone;
+    gone.From.Waits = waits;
+    gone.Get.Files.clear();
+    CHECK(gone.Refused() == MCProblem::Unreachable);
+    CHECK_EQ(gone.Get.Times(secondKeys), waits.size() + 1);
+
+    // Stopped in a wait, however long: at once.
+    MCShared stopped;
+    stopped.From.Waits = {std::chrono::hours(1)};
+    stopped.Get.Files.clear();
+    CHECK(stopped.Refused([&, asked = 0](const MCProgress&) mutable
+                          { return stopped.Get.Times(secondKeys) == 0 || ++asked < 3; }) == MCProblem::Stopped);
+    CHECK_EQ(stopped.Get.Times(firstKeys), size_t{1});
+
+    // Another setup than the one named stays another: it isn't downloaded over and over.
+    MCShared other;
+    other.From.Waits = waits;
+    other.Get.Files[SetupUrl].Body[0] ^= 1;
+    other.Get.Files[OtherSetupUrl].Body[0] ^= 1;
+    CHECK(other.Refused() == MCProblem::NotOurs);
+    CHECK_EQ(other.Get.Times(SetupUrl), size_t{1});
+
+    // Nor is a trickle waited for again: each address has had its minute.
+    MCShared slow;
+    slow.From.Waits = waits;
+    slow.From.Slowest = {.Bytes = SetupBytes, .Within = std::chrono::milliseconds(1)};
+
+    for (auto& [url, answer] : slow.Get.Files)
+    {
+        answer.Wait = 2 * slow.From.Slowest.Within;
+    }
+
+    CHECK(slow.Refused() == MCProblem::Unreachable);
+    CHECK_EQ(slow.Get.Times(firstKeys), size_t{1});
 }
 
 TEST_CASE("installer: no secure connection is told apart from no connection")

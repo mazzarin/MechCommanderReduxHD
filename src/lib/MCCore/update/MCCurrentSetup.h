@@ -82,6 +82,11 @@ namespace MCCurrentSetup
         /// <summary>The lowest key list issue taken (MCReleaseHosts::LowestKeyListIssue).</summary>
         uint64_t LowestKeyListIssue = 0;
         MCPace Slowest;
+        /// <summary>
+        /// The waits before each time it goes round the addresses again, when none could be reached or had the file: a
+        /// connection lost for a moment is back by then, and the player never hears of it.
+        /// </summary>
+        std::vector<std::chrono::milliseconds> Waits;
     };
 
     /// <summary>
@@ -185,7 +190,7 @@ namespace MCCurrentSetup
     /// <paramref name="from"/>'s addresses in turn, the key list and <c>windows.json</c>, checked (<see cref="Check"/>),
     /// then the setup from each address it gives, held and checked against its size and hash. An address that doesn't
     /// answer, or answers with something that fails its check, passes to the next; so does one whose setup none of its
-    /// addresses gave.
+    /// addresses gave. With none left it goes round again after each of <paramref name="from"/>'s waits.
     /// </summary>
     /// <returns>The setup checked, or what went wrong (of several, the furthest along: <see cref="MCProblem"/>).</returns>
     std::expected<MCChecked, MCFailure> Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,

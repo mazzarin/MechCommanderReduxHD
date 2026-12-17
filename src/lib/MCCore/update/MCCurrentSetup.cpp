@@ -17,6 +17,8 @@ namespace
     /// <summary>The most either signed file may hold.</summary>
     constexpr uint64_t MostSignedBytes = 1 << 20;
     constexpr int WholeStatus = 200;
+    /// <summary>How often a wait looks whether the player has stopped it.</summary>
+    constexpr std::chrono::milliseconds PauseStep(100);
 
     /// <summary>An answer's body handed on piece by piece, up to a most, and why it was stopped.</summary>
     class MCBodyReply final : public MCHttpSource::MCReply
@@ -223,6 +225,103 @@ namespace
     {
         return problem > MCProblem::NotOurs;
     }
+
+    /// <summary>A round of the addresses that gave no setup: what went wrong, and when the first thing did.</summary>
+    struct MCRoundFailure
+    {
+        MCFailure Failure;
+        std::chrono::steady_clock::time_point Since;
+    };
+
+    /// <summary>Goes round <paramref name="from"/>'s addresses once, until the setup one of them names is held and checked.</summary>
+    std::expected<MCSetup, MCRoundFailure> GoRound(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,
+                                                   const MCTold& told)
+    {
+        MCFailure furthest{.Problem = MCProblem::Unreachable, .Reason = "no address to look at"};
+        std::optional<std::chrono::steady_clock::time_point> since;
+        const auto given = [&]
+        { return std::unexpected(MCRoundFailure{furthest, since.value_or(std::chrono::steady_clock::now())}); };
+        std::vector<MCSetup> tried;
+
+        // Keeps the failure that says the most; true when no other address can get past it.
+        const auto failed = [&](const MCFailure& failure)
+        {
+            since = since.value_or(std::chrono::steady_clock::now());
+            const bool stopped = !told({});
+
+            if (stopped || failure.Problem >= furthest.Problem)
+            {
+                furthest = stopped ? MCFailure{.Problem = MCProblem::Stopped} : failure;
+            }
+
+            return Ends(furthest.Problem);
+        };
+
+        for (const std::string& address : from.Addresses)
+        {
+            const auto setup = Find(get, address, from);
+
+            if (!setup)
+            {
+                if (failed(setup.error()))
+                {
+                    return given();
+                }
+
+                continue;
+            }
+
+            // The same setup at the next address too: its own addresses have all failed already.
+            if (std::ranges::contains(tried, *setup))
+            {
+                continue;
+            }
+
+            tried.push_back(*setup);
+
+            for (const std::string& url : setup->Urls)
+            {
+                // One of a kind a later setup may use and this installer can't fetch is passed over.
+                const auto done = MCHttpSource::Fetchable(url)
+                                      ? Download(get, place, *setup, url, from.Slowest, told)
+                                      : std::unexpected(MCFailure{.Problem = MCProblem::Refused,
+                                                                  .Reason = std::format("{} isn't https", url)});
+
+                if (done)
+                {
+                    return *setup;
+                }
+
+                if (failed(done.error()))
+                {
+                    return given();
+                }
+            }
+        }
+
+        return given();
+    }
+
+    /// <summary>Waits <paramref name="time"/>, asking as it does whether to go on.</summary>
+    /// <returns>False when told to stop.</returns>
+    bool Pause(std::chrono::milliseconds time, const MCTold& told)
+    {
+        const auto until = std::chrono::steady_clock::now() + time;
+
+        while (told({}))
+        {
+            const auto left = until - std::chrono::steady_clock::now();
+
+            if (left <= std::chrono::steady_clock::duration::zero())
+            {
+                return true;
+            }
+
+            std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(left, PauseStep));
+        }
+
+        return false;
+    }
 }
 
 std::expected<MCSetup, std::string> MCCurrentSetup::ReadSetup(std::string_view payload)
@@ -308,7 +407,8 @@ MCFrom MCCurrentSetup::BuiltIn()
 {
     MCFrom from{.Addresses = {std::format("{}/{}", MCReleaseHosts::Downloads, WorkerFolder),
                               std::string(MCReleaseHosts::LatestRelease)},
-                .LowestKeyListIssue = MCReleaseHosts::LowestKeyListIssue};
+                .LowestKeyListIssue = MCReleaseHosts::LowestKeyListIssue,
+                .Waits = {std::chrono::seconds(2), std::chrono::seconds(5), std::chrono::seconds(10)}};
 
     for (const std::string_view text : MCReleaseHosts::RootKeys)
     {
@@ -351,65 +451,30 @@ std::string MCCurrentSetup::Line(const MCFailure& failure)
 std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,
                                                           const MCTold& told)
 {
-    MCFailure furthest{.Problem = MCProblem::Unreachable, .Reason = "no address to look at"};
-    std::vector<MCSetup> tried;
-
-    // Keeps the failure that says the most; true when no other address can get past it.
-    const auto failed = [&](const MCFailure& failure)
+    for (auto wait = from.Waits.begin();; ++wait)
     {
-        const bool stopped = !told({});
+        const auto setup = GoRound(get, place, from, told);
 
-        if (stopped || failure.Problem >= furthest.Problem)
+        if (setup)
         {
-            furthest = stopped ? MCFailure{.Problem = MCProblem::Stopped} : failure;
+            return MCChecked(place, *setup);
         }
 
-        return Ends(furthest.Problem);
-    };
+        const auto& [failure, since] = setup.error();
+        // A connection lost for a moment fails every address at once. What takes its time to fail has had its wait.
+        const bool passes = failure.Problem == MCProblem::Unreachable || failure.Problem == MCProblem::Refused;
+        const bool slow = std::chrono::steady_clock::now() - since >= from.Slowest.Within;
 
-    for (const std::string& address : from.Addresses)
-    {
-        const auto setup = Find(get, address, from);
-
-        if (!setup)
+        if (!passes || slow || wait == from.Waits.end())
         {
-            if (failed(setup.error()))
-            {
-                return std::unexpected(furthest);
-            }
-
-            continue;
+            return std::unexpected(failure);
         }
 
-        // The same setup at the next address too: its own addresses have all failed already.
-        if (std::ranges::contains(tried, *setup))
+        if (!Pause(*wait, told))
         {
-            continue;
-        }
-
-        tried.push_back(*setup);
-
-        for (const std::string& url : setup->Urls)
-        {
-            // One of a kind a later setup may use and this installer can't fetch is passed over.
-            const auto done = MCHttpSource::Fetchable(url)
-                                  ? Download(get, place, *setup, url, from.Slowest, told)
-                                  : std::unexpected(MCFailure{.Problem = MCProblem::Refused,
-                                                              .Reason = std::format("{} isn't https", url)});
-
-            if (done)
-            {
-                return MCChecked(place, *setup);
-            }
-
-            if (failed(done.error()))
-            {
-                return std::unexpected(furthest);
-            }
+            return std::unexpected(MCFailure{.Problem = MCProblem::Stopped});
         }
     }
-
-    return std::unexpected(furthest);
 }
 
 std::wstring_view MCCurrentSetup::Arguments(std::wstring_view commandLine)
