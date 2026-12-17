@@ -81,7 +81,12 @@ namespace
                 [this]
                 {
                     _Result = Work();
-                    _Stage = MCStage::Ended;
+
+                    // A cancelled one stays so.
+                    if (!Move(MCStage::Downloading, MCStage::Ended))
+                    {
+                        Move(MCStage::Starting, MCStage::Ended);
+                    }
                 });
 
             // Without its window (Windows couldn't make one) it works all the same.
@@ -97,6 +102,12 @@ namespace
             }
 
             Join();
+
+            if (_Stage == MCStage::Cancelled)
+            {
+                return std::unexpected(MCFailure{.Problem = MCProblem::Stopped});
+            }
+
             return std::move(_Result);
         }
 
@@ -134,14 +145,16 @@ namespace
                                            return _Stage == MCStage::Downloading;
                                        });
 
-            if (!Move(MCStage::Starting))
-            {
-                return std::unexpected(MCFailure{.Problem = MCProblem::Stopped});
-            }
-
             if (!checked)
             {
+                // Now, not once the window has been answered: a full disk needs the room, and TRY AGAIN mustn't wait.
+                _Place.Clear();
                 return std::unexpected(checked.error());
+            }
+
+            if (!Move(MCStage::Downloading, MCStage::Starting))
+            {
+                return std::unexpected(MCFailure{.Problem = MCProblem::Stopped});
             }
 
             // The setup's window may come to the front, as this one did.
@@ -154,21 +167,26 @@ namespace
                 // It unpacks itself first, and Windows Security looks it over: the window stays until it has one.
                 started->WaitForWindow(MostOpening);
             }
+            else
+            {
+                _Place.Clear();
+            }
 
             return started;
         }
 
-        /// <summary>Goes on from the download to <paramref name="stage"/>, unless it has gone on already.</summary>
-        bool Move(MCStage stage)
-        {
-            MCStage from = MCStage::Downloading;
-            return _Stage.compare_exchange_strong(from, stage);
-        }
+        /// <summary>Goes on from one stage to another, unless it has gone on already.</summary>
+        bool Move(MCStage from, MCStage to) { return _Stage.compare_exchange_strong(from, to); }
 
-        /// <returns>Whether it's cancelled: too late, the setup starts (or has).</returns>
+        /// <returns>
+        /// Whether it's cancelled, or had failed without the window saying so yet: too late, the setup starts (or has).
+        /// </returns>
         bool Cancel()
         {
-            if (!Move(MCStage::Cancelled))
+            const bool failed = _Stage == MCStage::Ended && !_Result;
+
+            if (!Move(MCStage::Downloading, MCStage::Cancelled) &&
+                !(failed && Move(MCStage::Ended, MCStage::Cancelled)))
             {
                 return false;
             }
