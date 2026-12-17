@@ -7,6 +7,7 @@
 #include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
 
 namespace
 {
@@ -250,6 +252,85 @@ namespace
         }
 
         return MCSetupProcess(execute.hProcess);
+    }
+}
+
+namespace
+{
+    /// <summary>How often a setup's window is looked for.</summary>
+    constexpr std::chrono::milliseconds WindowLook{50};
+
+    /// <summary><paramref name="process"/> and every program started by it, or by one of those.</summary>
+    std::vector<DWORD> WithChildren(DWORD process)
+    {
+        std::vector<DWORD> family = {process};
+        const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+
+        if (all == INVALID_HANDLE_VALUE)
+        {
+            return family;
+        }
+
+        std::vector<PROCESSENTRY32W> running;
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+
+        for (BOOL got = Process32FirstW(all, &entry); got; got = Process32NextW(all, &entry))
+        {
+            running.push_back(entry);
+        }
+
+        CloseHandle(all);
+
+        // Grows as it goes: a child's own children are looked for after it.
+        for (size_t i = 0; i < family.size(); ++i)
+        {
+            for (const PROCESSENTRY32W& program : running)
+            {
+                if (program.th32ParentProcessID == family[i] &&
+                    std::ranges::find(family, program.th32ProcessID) == family.end())
+                {
+                    family.push_back(program.th32ProcessID);
+                }
+            }
+        }
+
+        return family;
+    }
+
+    struct MCWindowLook
+    {
+        std::vector<DWORD> Family;
+        bool Found = false;
+    };
+
+    BOOL CALLBACK LookAtWindow(HWND window, LPARAM data)
+    {
+        MCWindowLook& look = *reinterpret_cast<MCWindowLook*>(data);
+        DWORD owner = 0;
+        RECT place{};
+        GetWindowThreadProcessId(window, &owner);
+        // Inno's setups keep an empty window beside the one they show.
+        look.Found = IsWindowVisible(window) && std::ranges::find(look.Family, owner) != look.Family.end() &&
+                     GetWindowRect(window, &place) && !IsRectEmpty(&place);
+        return !look.Found;
+    }
+}
+
+void MCSetupProcess::WaitForWindow(std::chrono::milliseconds most) const
+{
+    const DWORD process = GetProcessId(_Handle.get());
+    const auto until = std::chrono::steady_clock::now() + most;
+
+    while (process != 0 && std::chrono::steady_clock::now() < until)
+    {
+        MCWindowLook look{.Family = WithChildren(process)};
+        EnumWindows(&LookAtWindow, reinterpret_cast<LPARAM>(&look));
+
+        if (look.Found || WaitForSingleObject(_Handle.get(), static_cast<DWORD>(WindowLook.count())) != WAIT_TIMEOUT)
+        {
+            return;
+        }
     }
 }
 
