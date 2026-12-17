@@ -163,11 +163,8 @@ private:
     std::vector<MCOptionSlot> OptionSlots(const MCFoot& foot) const;
     /// <summary>The list scrolled to slot <paramref name="first"/> at its top, as far as it goes.</summary>
     void ScrollOptions(int first);
-    /// <summary>
-    /// MATCH OPTIONS scrolled <paramref name="slots"/> slots down, to the slot nearest, what's short of it or past it kept
-    /// for the next: a notch is always a slot, and the list stays by a finger that moves it.
-    /// </summary>
-    void TurnOptions(float slots);
+    /// <summary>Port-only: whether MATCH OPTIONS has more than it shows.</summary>
+    bool OptionsScroll() const;
     /// <summary>The thumb's height, and how far down its track it goes, for the list's slots.</summary>
     int ThumbHeight() const;
     /// <summary>
@@ -244,6 +241,8 @@ private:
     uint64_t _ChatRepeatAt = 0;
     /// <summary>What's left of a notch of MATCH OPTIONS' wheel.</summary>
     float _OptWheel = 0.0f;
+    /// <summary>Port-only: what's short of a slot, or past it, of the list moved by the pressed wheel or a finger.</summary>
+    float _OptMoved = 0.0f;
     float _ChatWheel = 0.0f;
     std::vector<MCDrawn> _ChatDrawn;
     bool _TeamChat = false;

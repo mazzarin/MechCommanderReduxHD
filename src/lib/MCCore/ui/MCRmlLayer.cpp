@@ -457,7 +457,8 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             MCRmlKit::MouseMoved(_Context);
 
             // Port-only (CLASSIC): a list a screen draws itself, which RmlUi has no box to scroll for.
-            if (_DrawnScroll.Finger(event.type, touch, modifiers))
+            if (_DrawnScroll.Finger(event.type, touch, modifiers,
+                                    static_cast<double>(event.tfinger.timestamp) / SDL_NS_PER_SECOND))
             {
                 return true;
             }
@@ -532,6 +533,12 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
         {
             // SDL's wheel is away from the player (up) positive, RmlUi's down; flipped, SDL's turned round.
             const float flip = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+
+            // Port-only (CLASSIC): with a finger on a list, the menus' mouse is the finger's: the wheel turns the mouse's.
+            if (_DrawnScroll.HasFinger())
+            {
+                _Context.ProcessMouseMove(_Mouse.x, _Mouse.y, modifiers);
+            }
 
             // Port-only (CLASSIC): turned as it scrolls pressed, it only stops that (as RmlUi's own).
             if (!_DrawnScroll.WheelTurned())

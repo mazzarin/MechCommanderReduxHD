@@ -373,6 +373,16 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (CLASSIC): whether the app's picture <paramref name="source"/> is one of its room's two buttons 1998 had
+    /// no picture of (ALL, CAMPAIGN), made from 1998's and beside them: drawn as they are, from their pixels or HD.
+    /// </summary>
+    bool IsRoomButton(std::string_view source)
+    {
+        constexpr std::string_view RoomButtons = "art/room_";
+        return source.starts_with(RoomButtons);
+    }
+
+    /// <summary>
     /// Port-only: a map's picture just read, noted for the map's own HD copy (which the pack's lack of one leaves to
     /// show), which is read from now off the game's thread. The game's thread.
     /// </summary>
@@ -1065,7 +1075,7 @@ namespace
             }
         }
 
-        auto texture = DecodePng(*bytes, path);
+        auto texture = DecodePng(*bytes, path, !IsRoomButton(path));
 
         if (!texture)
         {
@@ -3317,7 +3327,8 @@ namespace
 
 bool MCRmlArt::MCHd::For(std::string_view source) const
 {
-    return Is1998Picture(source) ? Pictures : On;
+    // With no pack the pictures beside it are 1998's: so is it.
+    return IsRoomButton(source) ? Pictures && MCHdArt::Active() : Is1998Picture(source) ? Pictures : On;
 }
 
 MCRmlArt::MCPicturesAhead::MCPicturesAhead(std::vector<std::shared_ptr<MCPart>> parts) : _Parts(std::move(parts))

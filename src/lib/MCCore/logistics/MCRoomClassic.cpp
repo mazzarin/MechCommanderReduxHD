@@ -292,8 +292,11 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Event("c_opt_wheel",
                 [this](const Rml::VariantList& arguments)
                 {
-                    // A slot a notch.
-                    TurnOptions(!arguments.empty() ? arguments[0].Get<float>() : 0.0f);
+                    // A slot a notch; a trackpad's small turns add up to one.
+                    _OptWheel += !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
+                    const float notches = std::trunc(_OptWheel);
+                    _OptWheel -= notches;
+                    ScrollOptions(_OptFirst + static_cast<int>(notches));
                 });
     model.Event("c_opt_page", [this, argument](const Rml::VariantList& arguments)
                 { ScrollOptions(_OptFirst + argument(arguments, 0) * OptionList::VisibleRows); });
@@ -833,16 +836,6 @@ void MCRoomClassic::ScrollOptions(int first)
     Set("c_opt_thumb_top", _OptThumbTop, (OptionList::TrackHeight - height) * _OptFirst / std::max(most, 1));
 }
 
-void MCRoomClassic::TurnOptions(float slots)
-{
-    // Its slots stand whole: a trackpad's small turns, and a finger's small moves, add up to one.
-    constexpr float Half = 0.5f;
-    _OptWheel += slots;
-    const float whole = std::floor(_OptWheel + Half);
-    _OptWheel -= whole;
-    ScrollOptions(_OptFirst + static_cast<int>(whole));
-}
-
 std::optional<MCRmlScreen::MCDrawnList> MCRoomClassic::ListAt(Rml::Vector2i point) const
 {
     for (const Rml::Element* at = _Screen.Layer().Context().GetElementAtPoint(Rml::Vector2f(point)); at != nullptr;
@@ -855,10 +848,16 @@ std::optional<MCRmlScreen::MCDrawnList> MCRoomClassic::ListAt(Rml::Vector2i poin
             continue;
         }
 
-        const bool scrolls =
-            box->List.has_value() &&
-            (box->List->Which == ChatList ? _ChatScroll.Scrolls() : _Options.size() > OptionList::VisibleRows);
-        return scrolls ? box->List : std::nullopt;
+        std::optional<MCRmlScreen::MCDrawnList> list = box->List;
+
+        if (!list.has_value() || !(list->Which == ChatList ? _ChatScroll.Scrolls() : OptionsScroll()))
+        {
+            return std::nullopt;
+        }
+
+        list->Offset = list->Which == ChatList ? _ChatScroll.Offset() : _OptFirst;
+        list->Length = list->Which == ChatList ? _ChatScroll.ContentHeight() : static_cast<int>(_Options.size());
+        return list;
     }
 
     return std::nullopt;
@@ -879,8 +878,23 @@ bool MCRoomClassic::ScrollList(int which, float pixels)
         return _ChatScroll.Move(rows);
     }
 
-    TurnOptions(rows / static_cast<float>(OptionList::RowHeight));
+    if (!OptionsScroll())
+    {
+        return false;
+    }
+
+    // Its slots stand whole: to the one nearest, what's short of it or past it kept for the next move.
+    constexpr float Half = 0.5f;
+    _OptMoved += rows / static_cast<float>(OptionList::RowHeight);
+    const float whole = std::floor(_OptMoved + Half);
+    _OptMoved -= whole;
+    ScrollOptions(_OptFirst + static_cast<int>(whole));
     return true;
+}
+
+bool MCRoomClassic::OptionsScroll() const
+{
+    return _Options.size() > OptionList::VisibleRows;
 }
 
 int MCRoomClassic::ChatBarTop() const

@@ -57,7 +57,7 @@ std::optional<MCRmlDrawnScroll::MCHeldList> MCRmlDrawnScroll::ListAt(Rml::Vector
         return std::nullopt;
     }
 
-    return MCHeldList{.Screen = top->get().shared_from_this(), .Which = list->Which};
+    return MCHeldList{.Screen = top->get().shared_from_this(), .Found = *list};
 }
 
 bool MCRmlDrawnScroll::Scroll(const MCHeldList& list, float pixels) const
@@ -69,7 +69,7 @@ bool MCRmlDrawnScroll::Scroll(const MCHeldList& list, float pixels) const
         return false;
     }
 
-    return top->get().ScrollDrawnList(list.Which, pixels);
+    return top->get().ScrollDrawnList(list.Found.Which, pixels);
 }
 
 bool MCRmlDrawnScroll::ButtonDown(bool wheel, Rml::Vector2i point)
@@ -129,23 +129,26 @@ void MCRmlDrawnScroll::Forget(MCFingerHeld& finger, double now)
     std::erase_if(finger.Places, [now](const MCPlace& place) { return now - place.At > ThrowWindow; });
 }
 
-void MCRmlDrawnScroll::PressAfterAll(int modifiers)
+bool MCRmlDrawnScroll::PressAfterAll(int modifiers)
 {
-    const MCFingerHeld finger = *std::exchange(_Finger, std::nullopt);
+    const std::optional<MCHeldList> there = ListAt(Whole(_Finger->From.position), false);
 
-    // Another screen came up since: the press was never for it.
-    if (!Scroll(finger.List, 0.0f))
+    if (!Scroll(_Finger->List, 0.0f) || !there.has_value() || there->Found != _Finger->List.Found)
     {
-        return;
+        DropFinger();
+        return false;
     }
+
+    const MCFingerHeld finger = *std::exchange(_Finger, std::nullopt);
 
     Rml::Touch now = finger.From;
     now.position = finger.Last;
     _Layer.Context().ProcessTouchStart(Rml::TouchList{finger.From}, modifiers);
     _Layer.Context().ProcessTouchMove(Rml::TouchList{now}, modifiers);
+    return true;
 }
 
-bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifiers)
+bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifiers, double at)
 {
     if (const auto other = std::ranges::find(_Others, touch.identifier); other != _Others.end())
     {
@@ -173,14 +176,13 @@ bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifi
         }
 
         // What's under it shows as under the mouse (a unit's details) while the finger says what it is.
-        const Rml::Vector2i at = Whole(touch.position);
-        _Layer.Context().ProcessMouseMove(at.x, at.y, modifiers);
-        const double now = Now();
+        const Rml::Vector2i point = Whole(touch.position);
+        _Layer.Context().ProcessMouseMove(point.x, point.y, modifiers);
         _Finger = MCFingerHeld{.List = std::move(*list),
                                .From = touch,
                                .Last = touch.position,
-                               .Since = now,
-                               .Places = {MCPlace{.At = now, .Y = touch.position.y}}};
+                               .Since = Now(),
+                               .Places = {MCPlace{.At = at, .Y = touch.position.y}}};
         return true;
     }
 
@@ -207,8 +209,16 @@ bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifi
         const float step = touch.position.y - finger.Last.y;
         const Rml::Vector2f moved = touch.position - finger.From.position;
         finger.Last = touch.position;
-        Forget(finger, Now());
-        finger.Places.push_back({.At = Now(), .Y = touch.position.y});
+        Forget(finger, at);
+
+        // Turned back, only the way it goes now counts, from where it turned.
+        if (step * finger.Step < 0.0f && !finger.Places.empty())
+        {
+            finger.Places.erase(finger.Places.begin(), finger.Places.end() - 1);
+        }
+
+        finger.Step = step != 0.0f ? step : finger.Step;
+        finger.Places.push_back({.At = at, .Y = touch.position.y});
 
         if (finger.Scrolling)
         {
@@ -218,7 +228,7 @@ bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifi
         {
             if (std::abs(moved.y) < std::abs(moved.x))
             {
-                PressAfterAll(modifiers);
+                static_cast<void>(PressAfterAll(modifiers));
                 return true;
             }
 
@@ -231,21 +241,25 @@ bool MCRmlDrawnScroll::Finger(uint32_t type, const Rml::Touch& touch, int modifi
 
     if (type == SDL_EVENT_FINGER_UP && !finger.Scrolling)
     {
-        PressAfterAll(modifiers);
-        _Layer.Context().ProcessTouchEnd(Rml::TouchList{touch}, modifiers);
+        if (PressAfterAll(modifiers))
+        {
+            _Layer.Context().ProcessTouchEnd(Rml::TouchList{touch}, modifiers);
+        }
+
+        std::erase(_Others, touch.identifier);
         return true;
     }
 
     if (type == SDL_EVENT_FINGER_UP)
     {
         // Thrown as fast as it went over its last moments, its last place among them.
-        const double now = Now();
-        Forget(finger, now);
+        Forget(finger, at);
 
-        if (!finger.Places.empty() && now > finger.Places.front().At)
+        if (!finger.Places.empty() && at > finger.Places.front().At)
         {
-            const auto over = static_cast<float>(now - finger.Places.front().At);
+            const auto over = static_cast<float>(at - finger.Places.front().At);
             _Thrown = MCThrown{.List = finger.List, .Speed = (finger.Places.front().Y - touch.position.y) / over};
+            _LastFrame = Now();
         }
     }
 
@@ -260,9 +274,10 @@ void MCRmlDrawnScroll::Update(Rml::Vector2i mouse)
 
     if (_Wheel.has_value())
     {
-        const float away = static_cast<float>(mouse.y - _Wheel->From.y) / _Layer.Unit();
-        const float speed = std::abs(away) < WheelRest ? 0.0f : WheelSpeed * away * std::abs(away);
-        _Wheel->Moved = _Wheel->Moved || speed != 0.0f;
+        const Rml::Vector2f away = Rml::Vector2f(mouse - _Wheel->From) / _Layer.Unit();
+        const float speed = std::abs(away.y) < WheelRest ? 0.0f : WheelSpeed * away.y * std::abs(away.y);
+        // Moved sideways, it's held too (RmlUi's), though a list goes only up and down.
+        _Wheel->Moved = _Wheel->Moved || std::max(std::abs(away.x), std::abs(away.y)) >= WheelRest;
 
         if (!Scroll(_Wheel->List, speed * seconds))
         {
@@ -281,8 +296,14 @@ void MCRmlDrawnScroll::Update(Rml::Vector2i mouse)
         }
     }
 
+    if (_Finger.has_value() && !Scroll(_Finger->List, 0.0f))
+    {
+        // Its list left the screen (F7, another screen over it): it does nothing to the next one, nor to it come back.
+        DropFinger();
+    }
+
     if (_Finger.has_value() && !_Finger->Scrolling && now - _Finger->Since >= PressAfter)
     {
-        PressAfterAll(0);
+        static_cast<void>(PressAfterAll(0));
     }
 }

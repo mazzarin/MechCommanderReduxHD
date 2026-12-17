@@ -232,6 +232,19 @@ void MCClassicStage::CheckScrolls(std::pair<float, float> at, float step, const 
     }
 
     {
+        // Moved sideways it's held, though a list doesn't go sideways: let go, it's over.
+        const MCTest::Scope scope("the wheel pressed and the mouse moved sideways");
+        PixelMove(x, y, Frame);
+        PixelButton(SDL_BUTTON_MIDDLE, true, x, y, Frame);
+        PixelMove(x + std::abs(away), y, Frame);
+        clock.Run(Rest);
+        PixelButton(SDL_BUTTON_MIDDLE, false, x + std::abs(away), y, Frame);
+        PixelMove(x, y + away, Frame);
+        clock.Run(Rest);
+        CHECK_EQ(offset(), start);
+    }
+
+    {
         // Turned, it only stops what it did pressed; the window left for another, the same.
         const MCTest::Scope scope("the wheel clicked, then turned or the window left");
 

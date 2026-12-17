@@ -1148,6 +1148,23 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
             MCClassicStage::CheckScrolls({left, top}, OnChooser(rowX, rowY + 1).second - top,
                                          [&seen] { return seen().Offset; });
             CHECK_EQ(seen().Picked, 0);
+
+            // The list gone on by a key as a tap waits: the row under the finger is another, and the tap picks none.
+            const MCScreenInput::MCTouchScreen touchScreen;
+            MCScreenInput::PixelFinger(SDL_EVENT_FINGER_DOWN, left, top, Frame);
+            MCScreenInput::RealKey(SDL_SCANCODE_END);
+            const int32_t last = seen().Picked;
+            CHECK(last > 0);
+            MCScreenInput::PixelFinger(SDL_EVENT_FINGER_UP, left, top, Frame);
+            CHECK_EQ(seen().Picked, last);
+            // A tap on a list left alone picks its row.
+            MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+            Settle();
+            MCScreenInput::PixelFinger(SDL_EVENT_FINGER_DOWN, left, top, Frame);
+            MCScreenInput::PixelFinger(SDL_EVENT_FINGER_UP, left, top, Frame);
+            CHECK_EQ(seen().Picked, ScrolledFrom);
+            MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+            Settle();
         }
 
         // The slider dragged a little moves the list a little, whatever the window's scale.

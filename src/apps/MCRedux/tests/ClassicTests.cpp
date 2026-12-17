@@ -73,6 +73,7 @@
 #include <charconv>
 #include <fstream>
 #include <regex>
+#include <set>
 
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the CLASSIC screens drawn as release 12 (0.7.3) drew them,
 // driven through release 12's own test steps (its SessionScreenTests' and FrameHashTests'), at any window.
@@ -111,6 +112,8 @@ namespace
     constexpr std::string_view RemadePicture = "art/main_menu.png";
     constexpr std::string_view MapPicture = "map:mis0101";
     constexpr std::string_view Picture1998 = "art:logart/lsrupm00";
+    /// <summary>An RGBA pixel's bytes.</summary>
+    constexpr size_t PixelBytes = 4;
     /// <summary>The window a shot is taken at when --window doesn't say.</summary>
     constexpr int32_t DefaultWidth = 1920;
     constexpr int32_t DefaultHeight = 1080;
@@ -734,6 +737,97 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     Settle();
     Shoot("match07 the exit's question");
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// Port-only (CLASSIC; a player's report, 17 Dec: magenta corners on ALL): no picture of the app's, small or HD, shows
+/// 1998's see-through colour; and the room's own two buttons (ALL, CAMPAIGN), made from 1998's, are drawn as the 1998
+/// ones beside them: in pixels without the pack's HD art, HD with it, and clear at the same corners.
+/// </summary>
+TEST_CASE(
+    "menus: no picture of the app's shows 1998's see-through colour, and CLASSIC's own buttons are drawn as 1998's")
+{
+    constexpr int KeyLeast = 248;
+    constexpr int KeyMostGreen = 8;
+    const std::filesystem::path folder = MCRmlFiles::AppFolder();
+    const MCRmlFiles files(folder);
+    // The pictures the screens' sheets and documents name, and their HD copies (a build's folder may keep older files).
+    static const std::regex picture(R"(art/(\w+\.png))");
+    std::set<std::string> sources;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+    {
+        if (entry.path().extension() != ".rcss" && entry.path().extension() != ".rml")
+        {
+            continue;
+        }
+
+        const auto sheet = files.ReadFile(MCFileSystem::ToUtf8(std::filesystem::relative(entry.path(), folder)));
+
+        if (!sheet.has_value())
+        {
+            FAIL(sheet.error());
+        }
+
+        const std::string text(sheet->data(), sheet->size());
+
+        for (std::sregex_iterator at(text.begin(), text.end(), picture), end; at != end; ++at)
+        {
+            sources.insert(at->str());
+        }
+    }
+
+    std::string keyed;
+
+    for (const std::string& source : sources)
+    {
+        for (const std::string& file : {source, MCRmlArt::HdPath(source)})
+        {
+            if (file != source && !files.Has(file))
+            {
+                continue;
+            }
+
+            const auto loaded = MCRmlArt::Load(file, false, files);
+
+            if (!loaded.has_value())
+            {
+                FAIL(loaded.error());
+            }
+
+            const std::vector<uint8_t>& pixels = loaded->Texture->Pixels;
+
+            for (size_t at = 0; at + PixelBytes <= pixels.size(); at += PixelBytes)
+            {
+                if (pixels[at] >= KeyLeast && pixels[at + 1] <= KeyMostGreen && pixels[at + 2] >= KeyLeast)
+                {
+                    keyed += file + " ";
+                    break;
+                }
+            }
+        }
+    }
+
+    CHECK(sources.contains("art/room_all.png"));
+    CHECK_EQ(keyed, std::string());
+
+    for (const std::string_view button :
+         {"art/room_all.png", "art/room_all_held.png", "art/room_campaign.png", "art/room_campaign_held.png"})
+    {
+        const MCTest::Scope scope{std::string(button)};
+        // Not HD where the 1998 pictures aren't, for the window's size or with no pack.
+        CHECK(!MCRmlArt::MCHd(true, false).For(button));
+        CHECK_EQ(MCRmlArt::MCHd(true).For(button), MCHdArt::Active());
+        const auto small = MCRmlArt::Load(button, false, files);
+        const auto big = MCRmlArt::Load(MCRmlArt::HdPath(button), false, files);
+        REQUIRE(small.has_value());
+        REQUIRE(big.has_value());
+        CHECK(!small->Texture->Smooth);
+        CHECK(big->Texture->Smooth);
+        // The corners clear in both, or in neither.
+        CHECK_EQ(small->Texture->Pixels[3] == 0, big->Texture->Pixels[3] == 0);
+        CHECK_EQ(small->Texture->Pixels[3] == 0, button.contains("_all"));
+    }
 }
 
 /// <summary>
@@ -2549,8 +2643,6 @@ namespace
     constexpr size_t TgaDescriptorAt = 17;
     constexpr uint8_t TgaTopDown = 0x20;
     constexpr int BitsPerByte = 8;
-    /// <summary>An RGBA pixel's bytes.</summary>
-    constexpr size_t PixelBytes = 4;
 
     /// <summary>A 1998 picture of the game's art (<c>logart/lsbbk00</c>): its file's bytes, and where its pixels lie.</summary>
     struct MCArtFile
@@ -3574,6 +3666,43 @@ TEST_CASE_ISOLATED("game: CLASSIC's campaign lists scroll by the wheel, the whee
     const int32_t rested = offset();
     clock.Run(Rest);
     CHECK_EQ(offset(), rested);
+
+    // Turned back before it's let go, it goes on the way it went last.
+    const auto dragged = [&](float y)
+    {
+        clock.Add(Soon);
+        PixelFinger(SDL_EVENT_FINGER_MOTION, storeX, storeY + y, Frame);
+    };
+
+    constexpr float Up = -80.0f;
+    constexpr float Back = 10.0f;
+    PixelFinger(SDL_EVENT_FINGER_DOWN, storeX, storeY, Frame);
+    dragged(Up);
+    dragged(Up + Back);
+    dragged(Up + Back + Back);
+    const int32_t turned = offset();
+    PixelFinger(SDL_EVENT_FINGER_UP, storeX, storeY + Up + Back + Back, Frame);
+    clock.Run(Rest);
+    CHECK(offset() < turned);
+    clock.Run(LongRest);
+
+    // The menus' look switched under a finger that scrolls: it scrolls no more, there or back here.
+    PixelFinger(SDL_EVENT_FINGER_DOWN, storeX, storeY, Frame);
+    dragged(-Back);
+    dragged(Up);
+    RealKey(SDL_SCANCODE_F7);
+    Settle();
+    REQUIRE(!SwitchScreen().Classic().has_value());
+    dragged(0.0f);
+    RealKey(SDL_SCANCODE_F7);
+    Settle();
+    REQUIRE(SwitchScreen().Classic().has_value());
+    const int32_t back = offset();
+    dragged(Up);
+    PixelFinger(SDL_EVENT_FINGER_UP, storeX, storeY + Up, Frame);
+    clock.Run(Rest);
+    CHECK_EQ(offset(), back);
+    CHECK(!ClassicPages().Holds());
     flick();
     PixelFinger(SDL_EVENT_FINGER_DOWN, storeX, storeY, Frame);
     const int32_t caught = offset();
@@ -3581,6 +3710,13 @@ TEST_CASE_ISOLATED("game: CLASSIC's campaign lists scroll by the wheel, the whee
     CHECK_EQ(offset(), caught);
     PixelFinger(SDL_EVENT_FINGER_CANCELED, storeX, storeY, Frame);
     CHECK(!ClassicPages().Holds());
+
+    // With a force that fits its pane, a 'Mech's weapons' column is theirs to its last pixel as well.
+    ShowPage(MCCampaignScreen::MCTab::MechBay);
+    SettleSales();
+    const MCRmlScreen::MCDrawnList few = listAt(MCClassicTokens::MechBay::ListRight, WeaponsY);
+    CHECK_EQ(few.Which, weapons.Which);
+    CHECK(few.OnColumn);
 }
 
 /// <summary>Port-only (CLASSIC; the same report): a match's BRIEFING's chat scrolls each way a player does.</summary>

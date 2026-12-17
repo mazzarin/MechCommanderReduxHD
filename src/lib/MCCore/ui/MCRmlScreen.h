@@ -180,6 +180,11 @@ public:
         int Which = 0;
         /// <summary>The point is on its scroll column, which a press holds.</summary>
         bool OnColumn = false;
+        /// <summary>How far it's scrolled and how much it holds: with either changed, another row may be at the point.</summary>
+        int Offset = 0;
+        int Length = 0;
+
+        bool operator==(const MCDrawnList&) const = default;
     };
 
     /// <summary>

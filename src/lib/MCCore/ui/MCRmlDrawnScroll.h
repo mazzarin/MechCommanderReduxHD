@@ -40,24 +40,27 @@ public:
     bool ButtonUp(bool wheel);
     /// <summary>The wheel turned: it ends the scrolling the pressed wheel does, and does nothing else then; whether it did.</summary>
     bool WheelTurned();
-    /// <summary>What's held let go where it is (the window lost the player's keys and mouse).</summary>
+    /// <summary>What's held let go where it is (the window lost the player's keys and mouse, the lists were replaced).</summary>
     void LetGo();
+    /// <summary>Whether a finger is on a list, the menus' mouse where it is.</summary>
+    bool HasFinger() const { return _Finger.has_value(); }
 
     /// <summary>
     /// A finger down, moved, up or gone (<paramref name="type"/>, SDL's) at <paramref name="touch"/>, with
-    /// <paramref name="modifiers"/> held: whether it was a drawn list's, not RmlUi's to have.
+    /// <paramref name="modifiers"/> held, <paramref name="at"/> seconds on SDL's clock (several of a slow frame's come at
+    /// once): whether it was a drawn list's, not RmlUi's to have.
     /// </summary>
-    bool Finger(uint32_t type, const Rml::Touch& touch, int modifiers);
+    bool Finger(uint32_t type, const Rml::Touch& touch, int modifiers, double at);
 
     /// <summary>The layer's frame: the list moved on, the mouse at the window's pixel <paramref name="mouse"/>.</summary>
     void Update(Rml::Vector2i mouse);
 
 private:
-    /// <summary>A list being scrolled: its screen and which of its.</summary>
+    /// <summary>A list being scrolled: its screen, and the list as it was found.</summary>
     struct MCHeldList
     {
         MCGuiHandle<MCRmlScreen> Screen;
-        int Which = 0;
+        MCRmlScreen::MCDrawnList Found;
     };
 
     /// <summary>The wheel pressed over a list: where, and whether it has scrolled yet.</summary>
@@ -68,7 +71,7 @@ private:
         bool Moved = false;
     };
 
-    /// <summary>A finger's place at a time (RmlUi's clock, in seconds).</summary>
+    /// <summary>A finger's place at a time (SDL's clock, in seconds).</summary>
     struct MCPlace
     {
         double At = 0.0;
@@ -83,8 +86,9 @@ private:
         Rml::Vector2f Last;
         double Since = 0.0;
         bool Scrolling = false;
-        /// <summary>Its last places, which say how fast it left.</summary>
+        /// <summary>Its last places one way, which say how fast it left, and its last step.</summary>
         std::deque<MCPlace> Places;
+        float Step = 0.0f;
     };
 
     /// <summary>A list still moving after the finger that threw it let go.</summary>
@@ -103,8 +107,11 @@ private:
     static void Forget(MCFingerHeld& finger, double now);
     /// <summary>The finger on a list does nothing more until it goes.</summary>
     void DropFinger();
-    /// <summary>The finger's press given to RmlUi after all, where it touched, then moved to where it is.</summary>
-    void PressAfterAll(int modifiers);
+    /// <summary>
+    /// The finger's press given to RmlUi after all, where it touched, then moved to where it is; none with the list
+    /// changed since, whose row there may be another. Whether it was given.
+    /// </summary>
+    bool PressAfterAll(int modifiers);
 
     MCRmlLayer& _Layer;
     std::optional<MCWheelHeld> _Wheel;

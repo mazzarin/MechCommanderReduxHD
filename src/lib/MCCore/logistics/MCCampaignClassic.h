@@ -219,6 +219,7 @@ private:
     /// <summary>Release 12's ShowMenuMessage: the message box up over the page, taking every event until its OK.</summary>
     void ShowMessage(std::string text) override;
     void ShowRefit(std::string missing, std::function<void()> strip) override;
+    void LetGoLists() override;
     /// <summary>The box closed by its OK (the refit question's stripping what it lists), or its CANCEL.</summary>
     void CloseMessage(bool ok);
     void MessageMouse(int kind, int x, int y, int button);
@@ -287,6 +288,8 @@ private:
     void BriefingMouse(int kind, int x, int y, int button);
     /// <summary>BRIEFING's pane's scroll and its place on the stage, its column included (the unit box's is its list's).</summary>
     MCClassicParts::MCScroll& ScrollOf(MCPane pane);
+    /// <summary>The scroll of list <paramref name="which"/> of <see cref="ListAt"/>, on the page shown.</summary>
+    MCClassicParts::MCScroll& ListScroll(int which);
     MCClassicTokens::Campaign::MCZone ZoneOf(MCPane pane) const;
     /// <summary>BRIEFING's pane shown at a point of the stage, the front one first.</summary>
     MCPane PaneAt(int x, int y) const;

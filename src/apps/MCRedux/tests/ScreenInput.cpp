@@ -10,6 +10,9 @@
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/SystemInterface.h>
+
 namespace
 {
     /// <summary>With --shots, <paramref name="save"/> of the display writes <paramref name="name"/>.png there.</summary>
@@ -223,6 +226,9 @@ namespace MCScreenInput
         event.tfinger.windowID = SDL_GetWindowID(&window);
         event.tfinger.x = x / static_cast<float>(width);
         event.tfinger.y = y / static_cast<float>(height);
+        // When it was touched, by the menus' clock (a test's own, when it has one).
+        event.tfinger.timestamp =
+            static_cast<uint64_t>(Rml::GetSystemInterface()->GetElapsedTime() * static_cast<double>(SDL_NS_PER_SECOND));
         MCInput::HandleEvent(event);
         MCTestGame::RunFrame(frame);
     }

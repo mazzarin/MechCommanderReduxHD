@@ -909,6 +909,9 @@ std::optional<MCRmlScreen::MCDrawnList> MCCampaignClassic::ListAt(Rml::Vector2i 
     if (list.has_value())
     {
         list->Which += static_cast<int>(_Page) * ListsAPage;
+        const MCClassicParts::MCScroll& scroll = ListScroll(list->Which);
+        list->Offset = scroll.Offset();
+        list->Length = scroll.ContentHeight();
     }
 
     return list;
@@ -916,10 +919,20 @@ std::optional<MCRmlScreen::MCDrawnList> MCCampaignClassic::ListAt(Rml::Vector2i 
 
 int MCCampaignClassic::ListOffset(int which)
 {
+    return ListScroll(which).Offset();
+}
+
+MCClassicParts::MCScroll& MCCampaignClassic::ListScroll(int which)
+{
     const int list = which % ListsAPage;
-    return _Page == MCTab::MechBay      ? _MechBay.ScrollOf(list).Offset()
-           : _Page == MCTab::Purchasing ? _Purchase.ScrollOf(list).Offset()
-                                        : ScrollOf(static_cast<MCPane>(list)).Offset();
+    return _Page == MCTab::MechBay      ? _MechBay.ScrollOf(list)
+           : _Page == MCTab::Purchasing ? _Purchase.ScrollOf(list)
+                                        : ScrollOf(static_cast<MCPane>(list));
+}
+
+void MCCampaignClassic::LetGoLists()
+{
+    _Screen.Layer().LetGoLists();
 }
 
 bool MCCampaignClassic::ScrollList(int which, float pixels)

@@ -313,7 +313,8 @@ std::optional<MCRmlScreen::MCDrawnList> MCChooserClassic::ListAt(Rml::Vector2i p
         return std::nullopt;
     }
 
-    return MCRmlScreen::MCDrawnList{.OnColumn = x >= PaneWidth - SliderWidth};
+    return MCRmlScreen::MCDrawnList{
+        .OnColumn = x >= PaneWidth - SliderWidth, .Offset = _Scroll.Offset(), .Length = _Scroll.ContentHeight()};
 }
 
 bool MCChooserClassic::ScrollList(float pixels)

@@ -441,6 +441,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** CLASSIC's pictures of a 'Mech or a vehicle show its damage as it is now. PURCHASING kept the first
   picture it drew of one in the inventory, so a 'Mech since repaired still looked damaged there. SELL BATTLEMECH and the
   other boxes like it leave more room between the picture and the name.
+- **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
+  art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
   picture's pixels were blended one by one, opaque and clear ones too. The picture is the same.
 - The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the

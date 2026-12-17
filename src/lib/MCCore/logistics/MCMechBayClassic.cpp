@@ -563,12 +563,6 @@ bool MCMechBayClassic::OnWeaponsColumn(int paneX, int y, int top)
 std::optional<MCRmlScreen::MCDrawnList> MCMechBayClassic::ListAt(int x, int y)
 {
     const int list = PaneAt(x, y);
-
-    if (list == static_cast<int>(MCGrab::None) || !ScrollOf(list).Scrolls())
-    {
-        return std::nullopt;
-    }
-
     const int paneX = PaneX(x);
     const std::vector<MCUnit> units = Units();
     int top = 0;
@@ -583,6 +577,11 @@ std::optional<MCRmlScreen::MCDrawnList> MCMechBayClassic::ListAt(int x, int y)
     {
         return MCRmlScreen::MCDrawnList{.Which = static_cast<int>(MCGrab::List) + static_cast<int>(*at),
                                         .OnColumn = true};
+    }
+
+    if (list == static_cast<int>(MCGrab::None) || !ScrollOf(list).Scrolls())
+    {
+        return std::nullopt;
     }
 
     const bool onColumn = list == static_cast<int>(MCGrab::Inventory) ? _Inventory.OnColumn(x)
@@ -1432,6 +1431,7 @@ void MCMechBayClassic::CatchUp()
     // Port-only (Redux HD; the release 16 review): what was carried goes back as the page lets it go (OnHide's), never
     // lost: a spare picked up has left its row's count until it's put down.
     ReturnCarry();
+    _Host.LetGoLists();
 
     // A knob held stays held on its 'Mech found again (the host's seat is sent, and replaced, as it's dragged).
     if (const std::shared_ptr<MCLogPart> knobbed =

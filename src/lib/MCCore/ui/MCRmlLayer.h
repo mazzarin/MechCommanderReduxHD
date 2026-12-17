@@ -82,6 +82,8 @@ public:
 
     MCKind Kind() const { return _Kind; }
     Rml::Context& Context() const { return _Context; }
+    /// <summary>Port-only (CLASSIC): the lists its screens draw themselves let go, as they were replaced under what held them.</summary>
+    void LetGoLists() { _DrawnScroll.LetGo(); }
     MCRmlKit& Kit() const { return _Kit; }
 
     /// <summary>The layer's unit now, in window pixels (its dp ratio).</summary>
