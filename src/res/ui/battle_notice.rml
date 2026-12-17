@@ -1,0 +1,13 @@
+<rml>
+<head>
+    <title>A word over the battlefield</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="coop_banner.rcss"/>
+</head>
+<!-- Port-only (Redux HD; the workspace's SPEC-mission-save.md): a word to the player in a single-player battle (QUICK
+     SAVE's "Saved."), for a moment, on the co-op pause's plate (iface/MCBattleNotice). Both styles show it, on the
+     battle's own layer; it takes no events. -->
+<body>
+<div class="place"><div id="plate" class="plate"><span id="words"></span></div></div>
+</body>
+</rml>

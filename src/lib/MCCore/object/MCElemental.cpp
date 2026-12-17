@@ -19,6 +19,7 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
 #include "object/MCArtillery.h"
@@ -633,7 +634,6 @@ auto MCElemental::Update() -> int32_t
         Position.Z = MCTerrain::GetTerrainElevation(Position);
 
         const int visibleNow = OnScreen();
-        const int offScreen = visibleNow == 0 ? 1 : 0;
 
         if (Withdrawing != 0 && WithdrawalEnds(visibleNow))
         {
@@ -641,9 +641,13 @@ auto MCElemental::Update() -> int32_t
             Removed = true;
         }
 
-        // Original behaviour (OB-002): a marine off the screen is removed. Port-only (Redux HD): a co-op guest's goes when
-        // the host's does, off the host's screen (its state's resend).
-        if (offScreen && ElementalCanJump == 0 && !FollowsHost())
+        // OB-002 (fixed): the original removed a marine once off the player's screen, so where the player looked decided
+        // it. It goes once none of the player's units is near enough to see it; a match's still goes off each player's own
+        // screen, as a withdrawing unit does. Port-only (Redux HD): a co-op guest's goes when the host's does (its
+        // state's resend).
+        const bool match = MultiPlayer() != nullptr && !MCCoopIds::InForce();
+
+        if (ElementalCanJump == 0 && !FollowsHost() && (match ? visibleNow == 0 : !PlayersNear()))
         {
             RemoveMarine(0.8f);
             Removed = true;
@@ -657,6 +661,18 @@ auto MCElemental::Update() -> int32_t
     }
 
     return 1;
+}
+
+auto MCElemental::PlayersNear() -> bool
+{
+    const std::shared_ptr<MCTeam> players = HomeTeam();
+    return players != nullptr && players->MoverWithin(*this, Scenario()->MaxVisualRange,
+                                                      [](MCMover& unit)
+                                                      {
+                                                          return unit.IsDisabled() == 0 &&
+                                                                 (unit.ObjectClass != MCObjectClass::Elemental ||
+                                                                  static_cast<MCElemental&>(unit).ElementalCanJump);
+                                                      });
 }
 
 auto MCElemental::Render() -> void
@@ -690,24 +706,15 @@ auto MCElemental::Render() -> void
             }
             else if (ElementalCanJump == 0)
             {
-                // An unseen marine: drawn once revealed. Original behaviour (OB-002): removed when it isn't on the
-                // screen.
+                // An unseen marine: drawn once revealed.
                 if (WindowsVisible == 0)
                 {
                     OnScreen();
                 }
 
-                if (WindowsVisible == Turn)
+                if (WindowsVisible == Turn && IsRevealed() != 0)
                 {
-                    if (IsRevealed() != 0)
-                    {
-                        Appearance->Render(0);
-                    }
-                }
-                else if (!FollowsHost())
-                {
-                    RemoveMarine(0.8f);
-                    Removed = true;
+                    Appearance->Render(0);
                 }
             }
         }

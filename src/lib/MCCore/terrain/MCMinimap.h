@@ -58,7 +58,13 @@ struct MCTacmapProjection
 /// </summary>
 class MCMinimap
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
+    /// <summary>The most the map zooms in.</summary>
+    static constexpr int32_t MostZoom = 8;
+
     MCMinimap();
     ~MCMinimap();
     MCMinimap(const MCMinimap&) = delete;
@@ -79,6 +85,8 @@ public:
     /// (<see cref="MCTacmapProjection::WorldToMap"/>).
     /// </summary>
     void WorldToTacMap(MCVector3D& pos, bool scrolled) const;
+    /// <summary>Port-only (SPEC-mission-save.md): where <paramref name="pos"/> is on the map's picture, whatever the zoom.</summary>
+    MCMapPlace PlaceOf(MCVector3D pos) const;
     /// <summary>The inverse of <see cref="WorldToTacMap"/>, standing the point on the ground.</summary>
     void TacMapToWorld(MCVector3D& pos, bool scrolled) const;
 

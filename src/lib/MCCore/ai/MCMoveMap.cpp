@@ -9,6 +9,7 @@
 #include "object/MCGroundVehicle.h"
 #include "object/MCGroundVehicleType.h"
 #include "object/MCGroundVehicleGameSystem.h"
+#include "ai/MCWalkRoute.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectSystem.h"
@@ -262,32 +263,47 @@ auto MCMoveMap::BeginSetUp(int32_t uLr, int32_t uLc, int32_t height, int32_t wid
     SetStart(startPos, startR, startC);
 }
 
-auto MCMoveMap::SetTileCosts(const MCPathSearch& search, const MCMapTile& tile, int32_t row, int32_t col) -> void
+auto MCMoveMap::TileCosts(const MCMapTile& tile, int32_t moveLevel, int32_t overlayLevel, int32_t alignment)
+    -> std::array<int32_t, MapCellDim * MapCellDim>
 {
-    auto node = [&](int32_t cell) -> MCMoveMapNode& { return NodeAt(row * 3 + cell / 3, col * 3 + cell % 3); };
+    std::array<int32_t, MapCellDim * MapCellDim> costs{};
 
     for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++)
     {
-        node(cell).Cost = tile.GetCellPassable(cell / 3, cell % 3) != 0 ? MoveLevel : BlockedCost;
+        costs[static_cast<size_t>(cell)] = tile.GetCellPassable(cell / 3, cell % 3) != 0 ? moveLevel : BlockedCost;
     }
 
     const uint32_t overlay = tile.OverlayType();
 
     if (overlay == 0)
     {
-        return;
+        return costs;
     }
 
-    const int32_t weightOverlay = IsGateOverlay(overlay) ? GateOverlay(overlay, search.MovingObject->GetAlignment())
-                                                         : static_cast<int32_t>(overlay);
+    const int32_t weightOverlay =
+        IsGateOverlay(overlay) ? GateOverlay(overlay, alignment) : static_cast<int32_t>(overlay);
 
     for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++)
     {
         const int32_t weight = weightOverlay == -1
                                    ? ClosedCost
-                                   : OverlayWeightTable[static_cast<size_t>(OverlayLevel * OverlayWeightLevelSize +
+                                   : OverlayWeightTable[static_cast<size_t>(overlayLevel * OverlayWeightLevelSize +
                                                                             OverlayWeightIndex(weightOverlay) + cell)];
-        node(cell).Cost = AddCost(node(cell).Cost, weight);
+        costs[static_cast<size_t>(cell)] = AddCost(costs[static_cast<size_t>(cell)], weight);
+    }
+
+    return costs;
+}
+
+auto MCMoveMap::SetTileCosts(const MCPathSearch& search, const MCMapTile& tile, int32_t row, int32_t col) -> void
+{
+    // Whose gates open matters only on a gate's tile: a search with no unit (the link costs') never asks elsewhere.
+    const int32_t alignment = IsGateOverlay(tile.OverlayType()) ? search.MovingObject->GetAlignment() : 0;
+    const std::array<int32_t, MapCellDim * MapCellDim> costs = TileCosts(tile, MoveLevel, OverlayLevel, alignment);
+
+    for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++)
+    {
+        NodeAt(row * 3 + cell / 3, col * 3 + cell % 3).Cost = costs[static_cast<size_t>(cell)];
     }
 }
 
@@ -326,7 +342,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
             auto node = [&](int32_t cell) -> MCMoveMapNode& { return NodeAt(row * 3 + cell / 3, col * 3 + cell % 3); };
             uint32_t locks = (tile.Overlay >> 15) & 0x1ff;
 
-            if (locks != 0 && (params & 0x80) != 0)
+            if (locks != 0 && (params & LocksCost) != 0)
             {
                 for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++, locks >>= 1)
                 {
@@ -389,9 +405,40 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
         MarkEscapeGoalCells(map, goalPos);
     }
 
-    if ((params & 0x40) != 0)
+    if ((params & StandingBlocks) != 0)
     {
         PlaceMovers(search, map);
+    }
+
+    Close(search);
+}
+
+auto MCMoveMap::Close(const MCPathSearch& search) -> void
+{
+    if (search.Busy != nullptr)
+    {
+        // (The window can reach past the map's edge.)
+        const int32_t rows = std::min(CellHeight, GameMap().Height * MapCellDim - MinRow);
+        const int32_t cols = std::min(CellWidth, GameMap().Width * MapCellDim - MinCol);
+
+        for (int32_t r = std::max(0, -MinRow); r < rows; r++)
+        {
+            for (int32_t c = std::max(0, -MinCol); c < cols; c++)
+            {
+                NodeAt(r, c).Cost += search.Busy->Extra(MinRow + r, MinCol + c, MoveLevel);
+            }
+        }
+    }
+
+    for (const MCPathSearch::MCMapCell& cell : search.Closed)
+    {
+        const int32_t r = cell.R - MinRow;
+        const int32_t c = cell.C - MinCol;
+
+        if (r >= 0 && r < CellHeight && c >= 0 && c < CellWidth)
+        {
+            NodeAt(r, c).Cost = AddCost(NodeAt(r, c).Cost, ClosedCost);
+        }
     }
 }
 
@@ -440,6 +487,12 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
     BeginSetUp(uLr, uLc, height, width, startPos, startR, startC, overlayLevel, moveLevel, jumpCost, numOffsets);
     SetGoal(thruArea, goalDoor);
 
+    // (A save's leg can start past the window.)
+    if (StartR < 0 || StartR >= CellHeight || StartC < 0 || StartC >= CellWidth)
+    {
+        return false;
+    }
+
     if (search.ClearBridgeTiles)
     {
         AdjustBridgeWeights(OverlayLevel, -10000);
@@ -464,7 +517,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
             // Unlike the other SetUp: a lock costs MoveLevel (not 8 x), and only the known mines count.
             uint32_t locks = (tile.Overlay >> 15) & 0x1ff;
 
-            if (locks != 0 && (params & 0x80) != 0)
+            if (locks != 0 && (params & LocksCost) != 0)
             {
                 for (int32_t cell = 0; cell < MapCellDim * MapCellDim; cell++, locks >>= 1)
                 {
@@ -492,11 +545,12 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
         return false;
     }
 
-    if ((params & 0x40) != 0)
+    if ((params & StandingBlocks) != 0)
     {
         PlaceMovers(search, map);
     }
 
+    Close(search);
     return true;
 }
 
@@ -558,7 +612,19 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
     const int32_t targetC = cellC + (tileC * 3 - MinCol);
     int32_t numMarked = 0;
     const int32_t half = length / 2;
-    const int32_t step = MoveLevel / 2;
+    // Port-only (Redux HD): the cell made for, 1998's the middle, else the route's (MCPathSearch::DoorCell), and a cell
+    // off the route's costs what walking back to it would: half of that, as 1998's, and one straight on costs no more.
+    const int32_t step = search.DoorCell.has_value() ? MoveLevel : MoveLevel / 2;
+    const int32_t best =
+        search.DoorCell.has_value()
+            ? std::clamp(alongRows ? (*search.DoorCell)[0] - doorRow : (*search.DoorCell)[1] - doorCol, 0, length - 1)
+            : half;
+    const bool onlyBest = search.DoorCellOnly && _DoorCellFree[static_cast<size_t>(best)];
+    const auto isGoal = [&](int32_t along, int32_t row, int32_t col)
+    {
+        return _DoorCellFree[static_cast<size_t>(along)] && (!onlyBest || along == best) &&
+               !(search.DoorCellOnly && row == StartR && col == StartC);
+    };
 
     if (DoorDirection == 0 || DoorDirection == 2)
     {
@@ -572,10 +638,12 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
             return 1;
         }
 
+        GoalC = firstCol + best;
+
         // Else every free door cell is a goal, costing more the further from the middle.
         for (int32_t i = 0; i < length; i++)
         {
-            if (!_DoorCellFree[static_cast<size_t>(i)])
+            if (!isGoal(i, GoalR, firstCol + i))
             {
                 continue;
             }
@@ -583,7 +651,7 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
             MCMoveMapNode& node = NodeAt(GoalR, i + firstCol);
             node.Flags |= GoalFlag;
             numMarked++;
-            node.Cost = AddCost(node.Cost, std::abs(i - half) * step);
+            node.Cost = AddCost(node.Cost, std::abs(i - best) * step);
         }
     }
     else if (DoorDirection == 1 || DoorDirection == 3)
@@ -596,9 +664,11 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
             return 1;
         }
 
+        GoalR = firstRow + best;
+
         for (int32_t i = 0; i < length; i++)
         {
-            if (!_DoorCellFree[static_cast<size_t>(i)])
+            if (!isGoal(i, firstRow + i, GoalC))
             {
                 continue;
             }
@@ -606,7 +676,7 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
             MCMoveMapNode& node = NodeAt(firstRow + i, GoalC);
             node.Flags |= GoalFlag;
             numMarked++;
-            node.Cost = AddCost(node.Cost, std::abs(i - half) * step);
+            node.Cost = AddCost(node.Cost, std::abs(i - best) * step);
         }
     }
 

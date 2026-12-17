@@ -99,6 +99,9 @@ constexpr bool IsMoverClass(MCObjectClass objectClass)
 /// </remarks>
 class MCBaseObject : public std::enable_shared_from_this<MCBaseObject>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCBaseObject() = default;
     virtual ~MCBaseObject() = default;
@@ -112,13 +115,21 @@ public:
     virtual int32_t Kill() { return 0; }
     /// <summary>Runs one frame of the object; nonzero keeps it in the world.</summary>
     virtual int32_t Update() { return 0; }
+    /// <summary>
+    /// Port-only (OB-294 fixed): the object's part of the end of a turn, once every object has moved: what the original
+    /// did as it drew the object (a fire's damage, a tree coming to rest, a mech's stride), played everywhere as it
+    /// played in view. Drawing changes nothing the battle reads.
+    /// </summary>
+    /// <returns>For a map object (<see cref="MCObjectQueue::EndTurnOf"/>), whether the next turn's end asks it again;
+    /// the other lists' objects are asked every turn.</returns>
+    virtual bool EndTurn() { return false; }
     /// <summary>Draws the object.</summary>
     virtual void Render() {}
 
     /// <summary>
     /// Port-only (OB-192 fixed): draws a map object whose block isn't drawn this frame where it reaches into the view,
-    /// as <see cref="Render"/> draws it and nothing else (Render's burning, falling, sounds and the interface's on-screen
-    /// mark wait for its block).
+    /// as <see cref="Render"/> draws it and nothing else (Render's sounds and the interface's on-screen mark wait for
+    /// its block).
     /// </summary>
     virtual void RenderAtEdge() {}
     virtual std::shared_ptr<MCAppearance> GetAppearance() { return nullptr; }

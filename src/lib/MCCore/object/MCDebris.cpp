@@ -155,8 +155,9 @@ auto MCDebris::Update() -> int32_t
 
     if (JustCreated)
     {
-        // The direction set by the creator becomes a velocity of armFallVelMag plus a random share.
-        const float speed = static_cast<float>(RandomNumber(static_cast<int32_t>(debrisType.ArmFallVelRange))) +
+        // The direction set by the creator becomes a velocity of armFallVelMag plus a random share (the effects' dice:
+        // how far an arm flies is only seen, and a save holds no debris).
+        const float speed = static_cast<float>(MCShowDice::Number(static_cast<int32_t>(debrisType.ArmFallVelRange))) +
                             debrisType.ArmFallVelMag;
         DecelRate = debrisType.ArmFallDecelRate;
         JustCreated = false;
@@ -231,13 +232,13 @@ auto MCDebris::RandomAngle(float& angle) -> void
     const float yaw = debrisType.ArmFallYaw + angle;
     angle = yaw;
 
-    if (RollDice(50) != 0)
+    if (MCShowDice::Roll(50))
     {
-        angle = static_cast<float>(RandomNumber(static_cast<int32_t>(debrisType.ArmFallYawRange))) + yaw;
+        angle = static_cast<float>(MCShowDice::Number(static_cast<int32_t>(debrisType.ArmFallYawRange))) + yaw;
     }
     else
     {
-        angle = yaw - static_cast<float>(RandomNumber(static_cast<int32_t>(debrisType.ArmFallYawRange)));
+        angle = yaw - static_cast<float>(MCShowDice::Number(static_cast<int32_t>(debrisType.ArmFallYawRange)));
     }
 }
 

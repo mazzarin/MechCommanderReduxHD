@@ -137,6 +137,9 @@ struct MCAblRuntimeFailure
 /// </remarks>
 class MCAblRuntime : public std::enable_shared_from_this<MCAblRuntime>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     /// <summary>The key only the runtime can make (Create makes it shared).</summary>
     struct Key
     {

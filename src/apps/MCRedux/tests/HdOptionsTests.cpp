@@ -118,10 +118,11 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
         CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
-                                       setting.Key == "RepairWalkOut" || setting.Key == "CampaignAllTech");
+                                       setting.Key == "BetterPathfinding" || setting.Key == "RepairWalkOut" ||
+                                       setting.Key == "CampaignAllTech");
     }
 
-    CHECK_EQ(keys.size(), size_t{23});
+    CHECK_EQ(keys.size(), size_t{24});
 }
 
 /// <summary>
@@ -142,6 +143,7 @@ TEST_CASE_ISOLATED(
 
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MoreUnits")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("BetterPathfinding")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
 
     // PREFS without MoreUnits: the personal build's player may own 200 units, and the setting at its default isn't
@@ -717,8 +719,9 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 8> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
-                                                          "braking",  "reports",    "range-rings",  "campaign-tech"};
+    constexpr std::array<std::string_view, 9> cpuKeeps = {"hd-audio",     "footprints",    "smooth-turns",
+                                                          "held-strides", "braking",       "reports",
+                                                          "range-rings",  "campaign-tech", "better-pathfinding"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.

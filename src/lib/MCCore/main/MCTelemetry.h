@@ -212,6 +212,15 @@ namespace MCTelemetry
         Components,
         /// <summary>The mission's results (its .pkk), which a load after a mission applies, couldn't be opened.</summary>
         NoResults,
+        /// <summary>A mission save (save/MCMissionSave.h): its fan campaign isn't installed.</summary>
+        NeedsPackage,
+        /// <summary>Its campaign, as it was at the launch, wouldn't load.</summary>
+        Campaign,
+        /// <summary>Its battle isn't one to go on with: a later build's, damaged, its map changed, or it didn't go back.</summary>
+        BattleLater,
+        BattleDamaged,
+        BattleMap,
+        BattleUnread,
     };
 
     /// <summary>A file the campaign's load refused: never its name, nor what it holds.</summary>
@@ -220,7 +229,7 @@ namespace MCTelemetry
         MCLoadRefusal Reason = MCLoadRefusal::Other;
         /// <summary>
         /// The file's kind, its extension: "sav" a campaign save, "sol" a single mission, "pkk" the game's own start
-        /// and results files, "mpk" a match's mission.
+        /// and results files, "mpk" a match's mission; "battle" a mission save's, a .sav too.
         /// </summary>
         std::string Kind;
         /// <summary>The player picked it on the load screen (else the game opened its own).</summary>

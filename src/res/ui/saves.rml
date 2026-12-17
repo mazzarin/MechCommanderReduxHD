@@ -7,8 +7,10 @@
 <!-- Port-only (SPEC-menus.md, stage 5): LOAD GAME and SAVE GAME (logistics/MCSavesMenu), one panel over the painting
      viewing the saves list (logistics/MCSaves): one campaign's saves newest first, the picked one's facts and its
      mission's map beside them. LOAD GAME lists the campaigns with saves at their left (SPEC-menus.md, "LOAD GAME", 7 Dec);
-     SAVE GAME shows the campaign played's, and adds a name and SAVE at the foot. -->
+     SAVE GAME shows the campaign played's, and adds a name and SAVE at the foot. From a battle's pause, the same panel
+     over the battlefield (body.over-battle), the saves of the campaign being played alone. -->
 <body class="stone painting" data-model="saves">
+    <div id="veil"></div>
     <div class="stage16">
         <div id="frame" class="content">
             <div id="load" class="panel glass">
@@ -67,7 +69,7 @@
                             <div class="fact" data-if="pickPoints != ''"><div class="label">RP</div><div class="cream">{{pickPoints}}</div></div>
                             <div class="fact" data-if="pickDate != ''"><div class="label">Date</div><div>{{pickDate}}</div></div>
                             <div class="grey" data-if="pickRemoved != ''">{{pickRemoved}}</div>
-                            <div class="savemap" id="map"></div>
+                            <div class="savemap" id="map"><div id="force" data-if="forceShown"><div class="ring"></div><div class="word fine caps">Force</div></div></div>
                         </div>
                     </div>
                 </div>

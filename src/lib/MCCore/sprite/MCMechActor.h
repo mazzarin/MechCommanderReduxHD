@@ -106,6 +106,54 @@ inline constexpr int32_t ActorUnset = FixUninitializedMechActor ? 0 : -1;
 inline constexpr float ActorUnsetF = FixUninitializedMechActor ? 0.0f : std::bit_cast<float>(0xffffffffu);
 
 /// <summary>
+/// The gesture goals past MCStopState's stand, walk and run (MCMechActor::SetGestureGoal): a move's reverse and limp,
+/// a jump, and the falls forward and backward.
+/// </summary>
+namespace MCGestureGoal
+{
+    inline constexpr int32_t Reverse = 4;
+    inline constexpr int32_t Limp = 5;
+    inline constexpr int32_t Jump = 6;
+    inline constexpr int32_t FallForward = 7;
+    inline constexpr int32_t FallBackward = 8;
+} // namespace MCGestureGoal
+
+/// <summary>
+/// Port-only (MCMechActor::MovesAhead): the state a standing mech last had its first steps whichever way it's sent asked
+/// for in: its legs' and upper parts' gestures, the legs' frame, its move's goal and its torso's turn from its legs in
+/// whole facings. They're asked for again only once it changes, not each frame it stands so (an ask is made once
+/// anyway: the rest only look their keys up).
+/// </summary>
+struct MCOpeningAsked
+{
+    int32_t Legs = 0;
+    int32_t Upper = 0;
+    int32_t Frame = 0;
+    int32_t Goal = 0;
+    int32_t TorsoSteps = 0;
+
+    bool operator==(const MCOpeningAsked&) const = default;
+};
+
+/// <summary>
+/// Port-only (SPEC-first-use.md: a turn's frames by its direction): what MCMechActor::MovesAhead asked for in place of
+/// the asks MCMechActor::ReadAhead makes of any mech, which it then leaves out.
+/// </summary>
+struct MCMovesAsked
+{
+    /// <summary>
+    /// The jump's frames by where they're drawn (to its lift-off where it takes off, the rest where it lands), not the
+    /// whole jump at the facings either side of the one it's drawn at now.
+    /// </summary>
+    bool Jump = false;
+    /// <summary>
+    /// The gesture goal whose first gesture from standing it asks for: its first frames whichever way the mech is sent,
+    /// the rest once its order says where, not the whole gesture as a set where it stands.
+    /// </summary>
+    std::optional<int32_t> FirstSteps;
+};
+
+/// <summary>
 /// A BattleMech's appearance: legs, torso and arms drawn from the part PAKs through its <see cref="MCSpriteTree"/>,
 /// animated by gestures (stand, walk, run, jump, fall...) with transitions between them, plus its shadow, jump
 /// arc and damage marks.
@@ -144,6 +192,20 @@ public:
     /// for once (MCSpriteTree::PacketsAhead).
     /// </summary>
     void ReadAhead() override;
+
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a turn's frames by its direction): ReadAhead's asks for a mech of the player's
+    /// side: where its move turns it next (MCBattleMech::MoveAhead) to its path's next turn, its first steps as it turns
+    /// in place, a jump's and the falls a landing may end in, added to <paramref name="starts"/> (a gesture's first
+    /// frames: MCHdArt::ReadAs::Starts), <paramref name="soon"/> (whole) and <paramref name="later"/> (whole, as sets);
+    /// standing with nowhere to go yet, its first steps whichever way it's sent (and a jump's take-off where it can
+    /// jump) to <paramref name="opening"/> (MCHdArt::ReadAs::Opening: read after the load's own and the sets as a mission
+    /// opens, never waited for), its first steps once while it stands so.
+    /// </summary>
+    /// <returns>What it asked for in place of ReadAhead's own asks.</returns>
+    MCMovesAsked MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& starts,
+                            std::vector<MCHdArt::PacketAhead>& soon, std::vector<MCHdArt::PacketAhead>& later,
+                            std::vector<MCHdArt::PacketAhead>& opening);
 
     /// <summary>
     /// Step <paramref name="step"/> of the transition from the legs' state toward state <paramref name="goal"/>: the
@@ -194,6 +256,13 @@ public:
     /// </summary>
     void ForEachPartDrawn(MCBattleMech& mech, int32_t legs, int32_t upper,
                           const std::function<void(int32_t, int32_t, float)>& part) const;
+
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a turn's frames by its direction): <see cref="ForEachPartDrawn"/>'s parts with the
+    /// legs facing <paramref name="legsFacing"/> and the torso <paramref name="torsoFacing"/>, the arms turned from it.
+    /// </summary>
+    void ForEachPartAt(MCBattleMech& mech, int32_t legs, int32_t upper, float legsFacing, float torsoFacing,
+                       const std::function<void(int32_t, int32_t, float)>& part) const;
 
     /// <summary>
     /// Each part's shape <paramref name="mech"/> is drawn with, as Render takes them: the legs in gesture
@@ -401,8 +470,21 @@ public:
     /// <summary>Port-only (HDStops): the legs' frame as drawn.</summary>
     int32_t DrawnLegsFrame() const;
 
+    /// <summary>Lifts off and touches down as a jump's legs come to those frames.</summary>
+    void StepJump();
+    /// <summary>
+    /// Port-only (OB-294 fixed): the actor's part of the turn's end (<see cref="MCBaseObject::EndTurn"/>): what the
+    /// original did to a mech as it drew it: a jump lifting off or touching down at the frame its legs have just come to,
+    /// and a stride's mirrored parts kept half a cycle off, which decides when its gestures end.
+    /// </summary>
+    void EndTurn();
     /// <summary>Draws the jump's arc and landing point.</summary>
     void RenderJump();
+    /// <summary>
+    /// The parts in the order they're drawn (legs, then the arm nearer the back first), the left arm turned
+    /// <paramref name="leftArmRotation"/>.
+    /// </summary>
+    std::array<MCMechPart, MechPartCount> PartsBackToFront(float leftArmRotation) const;
 
     /// <summary>
     /// Port-only (HD art): notes how the legs (shape <paramref name="legs"/>, in gesture <paramref name="gesture"/> at
@@ -439,7 +521,8 @@ public:
     MCMechParts<std::weak_ptr<MCShape>> PartShape{};
     /// <summary>Each part's frame (-1: not started).</summary>
     MCMechParts<int32_t> CurrentFrame{{-1, -1, -1, -1}};
-    /// <summary>The order the parts are drawn in (update sets it: legs, then the arm nearer the back first).</summary>
+    /// <summary>The order update steps the parts in: as they are drawn at the mech's own facing
+    /// (<see cref="PartsBackToFront"/>).</summary>
     std::array<MCMechPart, MechPartCount> PartOrder{};
     /// <summary>Each part's frame rate (15 after init).</summary>
     MCMechParts<float> FrameRate{{15.0f, 15.0f, 15.0f, 15.0f}};
@@ -447,13 +530,10 @@ public:
     MCMechParts<float> CurrentTime{};
     /// <summary>Each part's frames played so far.</summary>
     MCMechParts<int32_t> LastFrame{};
-    /// <summary>Each part's mirroring (set by the tree's GetGesture/SetGesture); read by BattleMech::update.</summary>
+    /// <summary>Each part's mirroring at its facing (update sets it); read by BattleMech::update.</summary>
     MCMechParts<int32_t> Reverse{{ActorUnset, ActorUnset, ActorUnset, ActorUnset}};
-    /// <summary>
-    /// Nonzero while the gesture is a walk or run cycle (4, 7, 9 or 11), whose mirrored parts render keeps half a
-    /// cycle off the part they follow.
-    /// </summary>
-    int32_t StrideGesture = ActorUnset;
+    /// <summary>Port-only: each part's mirroring as last drawn.</summary>
+    MCMechParts<int32_t> ShownReverse{{ActorUnset, ActorUnset, ActorUnset, ActorUnset}};
     /// <summary>The gesture playing.</summary>
     int32_t CurrentGesture = 0;
     /// <summary>The gesture to move to (-1: none).</summary>
@@ -485,6 +565,8 @@ public:
     float JumpSpeed = 0.0f;
     /// <summary>Set from <see cref="LiftOffFrame"/> to <see cref="TouchDownFrame"/> of the jump.</summary>
     bool Airborne = false;
+    /// <summary>Port-only (MovesAhead): the state its first steps whichever way it's sent were last asked for in.</summary>
+    std::optional<MCOpeningAsked> OpeningAsked;
     /// <summary>The jump's first climbing frame after the crouch.</summary>
     int32_t LiftOffFrame = ActorUnset;
     /// <summary>The jump's first frame going down again after the climb.</summary>

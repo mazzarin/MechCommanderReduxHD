@@ -19,6 +19,7 @@ body.over-battle { background-color: transparent; }
 .pause-actions { width: 152dp; display: flex; flex-direction: column; gap: var(--s-8); }
 .pause-actions > * { flex: 0 0 auto; }
 .pause-actions > .grow { flex: 1 1 0; }
+.pause-actions > .hidden { display: none; }
 /* The quick settings' place (its rows are .set-row.quick, prefs.rcss), a rule at its left between it and the way on. */
 #quick { flex: 1 1 0; border-left: var(--line) var(--c-rule); padding-left: var(--s-16); }
 #quick .set-row { padding: 0; }

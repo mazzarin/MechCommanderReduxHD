@@ -9307,7 +9307,7 @@ namespace
                 made(MadePrint{leg, crater.Position, player.Mech->GetPosition(),
                                static_cast<float>(std::atan2(facing.I.Y, facing.I.X) / MCMoverMath::DegreesToRadians),
                                player.Actor->CurrentGesture, player.Actor->CurrentFrame[0],
-                               player.Actor->Reverse[0] != 0, crater.Rotation});
+                               player.Actor->ShownReverse[0] != 0, crater.Rotation});
                 slot = craters.NextSlot();
                 ++printed;
             }

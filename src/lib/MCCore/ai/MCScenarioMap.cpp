@@ -57,6 +57,16 @@ auto MCScenarioMap::WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC
     cellR = static_cast<int32_t>((static_cast<double>(TileRowToWorld(tileR)) - pos.Y) / MetersPerCell());
 }
 
+auto MCScenarioMap::MapCellAt(MCVector3D pos) -> std::array<int32_t, 2>
+{
+    int32_t tileR = 0;
+    int32_t tileC = 0;
+    int32_t cellR = 0;
+    int32_t cellC = 0;
+    WorldToMapPos(pos, tileR, tileC, cellR, cellC);
+    return {tileR * MapCellDim + cellR, tileC * MapCellDim + cellC};
+}
+
 auto MCScenarioMap::WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC) -> void
 {
     tileC = static_cast<int16_t>(static_cast<int32_t>(TileColumnOf(pos)));

@@ -301,7 +301,8 @@ MCOptionalRef<MCRmlScreen> MCRmlLayer::Top() const
 void MCRmlLayer::Shown(MCRmlScreen& screen)
 {
     Hidden(screen);
-    _ShownOrder.emplace_back(screen.shared_from_this());
+    // Words alone never come between the player and the screen that takes the mouse and the keys.
+    _ShownOrder.emplace(screen.OnlyWords() ? _ShownOrder.begin() : _ShownOrder.end(), screen.shared_from_this());
 }
 
 void MCRmlLayer::Hidden(MCRmlScreen& screen)

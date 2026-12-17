@@ -69,7 +69,6 @@ auto MCGVAppearance::Init(std::shared_ptr<MCAppearanceType> tree, std::weak_ptr<
     BodyRotation = 0.0f;
     ShapeMaxY = 50.0f;
     ShapeMaxX = 50.0f;
-    FrameRate = 15.0f;
     FadeTableIndex = -1;
     return 0;
 }
@@ -294,7 +293,8 @@ auto MCGVAppearance::Render(int32_t depthFixup) -> int32_t
     const MCGVRotations rotations = DrawnRotations(*obj);
     BodyRotation = rotations.Body;
     TurretRotation = rotations.Turret;
-    const std::array<std::shared_ptr<MCShape>, 2> shapes = ShapesToDraw(rotations, FrameRate);
+    float frameRate = 0.0f;
+    const std::array<std::shared_ptr<MCShape>, 2> shapes = ShapesToDraw(rotations, frameRate);
     CurrentShape[0] = shapes[0];
     CurrentShape[1] = shapes[1];
 
@@ -431,7 +431,9 @@ auto MCGVAppearance::Update() -> int32_t
     }
 
     CurrentTime = FrameLength + CurrentTime;
-    const auto wholeFrames = static_cast<int32_t>(std::floor(static_cast<double>(CurrentTime * FrameRate)));
+    // At its state's rate. (The original took the rate its last draw read, the same in every type: 15 a second.)
+    const MCGVActorData& data = AppearType->StateData(CurrentState);
+    const auto wholeFrames = static_cast<int32_t>(std::floor(static_cast<double>(CurrentTime * data.FrameRate)));
 
     if (LastFrame < wholeFrames)
     {
@@ -444,7 +446,7 @@ auto MCGVAppearance::Update() -> int32_t
             // The turret shows the body's frame.
             const auto frame = static_cast<uint32_t>(CurrentFrame[0] + advanced);
             CurrentFrame[0] = static_cast<int32_t>(frame);
-            const uint32_t numFrames = AppearType->StateData(CurrentState).NumFrames;
+            const uint32_t numFrames = data.NumFrames;
 
             if (numFrames <= frame)
             {

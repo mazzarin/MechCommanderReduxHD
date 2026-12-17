@@ -27,7 +27,7 @@ namespace
 
 auto MCCommandParser::AddSubject(int32_t partId) -> bool
 {
-    if (Subjects.size() >= MaxSubjects)
+    if (Subjects.size() >= MaxSubjects || !_Owner.Battle().Commands(partId))
     {
         return false;
     }
@@ -45,7 +45,7 @@ auto MCCommandParser::AddSubject(std::weak_ptr<MCMoverGroup> group) -> bool
     const std::shared_ptr<MCMoverGroup> lance = group.lock();
     SDL_assert(lance != nullptr);
 
-    if (GroupSubjects.size() >= MaxGroupSubjects)
+    if (GroupSubjects.size() >= MaxGroupSubjects || _Owner.Battle().IsHidden(*lance))
     {
         return false;
     }

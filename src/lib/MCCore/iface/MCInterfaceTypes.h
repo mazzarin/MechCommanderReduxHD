@@ -327,10 +327,16 @@ enum class MCKeyCommand : int32_t
     /// minimap or the battlefield, on every player's minimap (mission/MCCoopMission.h).
     /// </summary>
     Mark = 83,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-mission-save.md), F6 and F8: the mission saved in its campaign's quick
+    /// slot, and loaded from it (save/MCQuickSave.h).
+    /// </summary>
+    QuickSave = 84,
+    QuickLoad = 85,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 84;
+inline constexpr size_t NumKeyCommands = 86;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;

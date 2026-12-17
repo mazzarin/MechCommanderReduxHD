@@ -32,6 +32,9 @@ struct MCPathStep
 /// <remarks>Original source: <c>ai\move.cpp</c>. The original held 200 steps; the port's list grows.</remarks>
 class MCMovePath
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Sets the step counts (and makes room for the steps).</summary>
     void SetNumSteps(int32_t numSteps);

@@ -279,12 +279,11 @@ TEST_CASE_ISOLATED("game: a co-op host's pause is refused until every game has l
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): while the host has a co-op
-/// mission paused, its script's timers (settimer, the wall clock's) stand still and go on after with the time they had
-/// left; an ordinary timer runs on, and in single player's pause a script's does too, as 1998's. Red before: the script's
-/// timer ran out in the pause.
+/// While a mission is paused, single player's or a co-op host's (the workspace's SPEC-coop.md, "Pause, ending early and
+/// marks"), its script's timers (settimer, the wall clock's) stand still and go on after with the time they had left; an
+/// ordinary timer runs on. Red before: the script's timer ran out in the pause (OB-295 in single player, as 1998's).
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op host's pause stops the mission script's timers, single player's doesn't")
+TEST_CASE_ISOLATED("game: a pause stops the mission script's timers, in single player and co-op")
 {
     if (!MCTestGame::Available())
     {
@@ -324,31 +323,27 @@ TEST_CASE_ISOLATED("game: a co-op host's pause stops the mission script's timers
         }
     };
 
-    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
-    start(ScriptTimer, MCScriptTimerEvent);
-    start(OtherTimer, OtherEvent);
-    timers.RunTimers();
-    GamePaused = true;
-    play(Pause);
-    CHECK(runs(ScriptTimer));
-    CHECK(!runs(OtherTimer));
-    // What it had left as the pause came.
-    CHECK_EQ(left(ScriptTimer), static_cast<int32_t>(Lasts));
+    for (const uint32_t rules : {MCMatchFeature::Coop, uint32_t{0}})
+    {
+        MCTest::Scope scope(rules != 0 ? "co-op" : "single player");
+        MCSetMatchFeaturesInForce(rules);
+        start(ScriptTimer, MCScriptTimerEvent);
+        start(OtherTimer, OtherEvent);
+        timers.RunTimers();
+        GamePaused = true;
+        play(Pause);
+        CHECK(runs(ScriptTimer));
+        CHECK(!runs(OtherTimer));
+        // What it had left as the pause came.
+        CHECK_EQ(left(ScriptTimer), static_cast<int32_t>(Lasts));
 
-    // Let go, it runs on, then out.
-    GamePaused = false;
-    play(Lasts - FrameLasts);
-    CHECK(runs(ScriptTimer));
-    play(2 * FrameLasts);
-    CHECK(!runs(ScriptTimer));
-
-    // Single player's rules: it runs on under a pause.
-    MCSetMatchFeaturesInForce(0);
-    start(ScriptTimer, MCScriptTimerEvent);
-    GamePaused = true;
-    play(Pause);
-    CHECK(!runs(ScriptTimer));
-    GamePaused = false;
+        // Let go, it runs on, then out.
+        GamePaused = false;
+        play(Lasts - FrameLasts);
+        CHECK(runs(ScriptTimer));
+        play(2 * FrameLasts);
+        CHECK(!runs(ScriptTimer));
+    }
 }
 
 /// <summary>

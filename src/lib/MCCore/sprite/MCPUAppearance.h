@@ -7,6 +7,9 @@
 /// <remarks>Original source: <c>sprite\puactor.cpp</c>, <c>sprite\puactor.h</c>.</remarks>
 class MCPUAppearance : public MCAppearance
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCPUAppearance() = default;
     /// <summary>Drops the appearance's use of its type.</summary>
@@ -61,8 +64,6 @@ public:
     int32_t CurrentFrame = -1;
     /// <summary>Seconds into the animation.</summary>
     float CurrentTime = 0.0f;
-    /// <summary>The frame rate (15 after init).</summary>
-    float FrameRate = 15.0f;
     /// <summary>Frames played so far.</summary>
     int32_t LastFrame = 0;
     /// <summary>The current state.</summary>

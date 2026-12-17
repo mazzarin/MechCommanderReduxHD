@@ -15,6 +15,9 @@ class MCTrain;
 /// <remarks>Original source: <c>object\train.cpp</c>, <c>object\train.h</c>.</remarks>
 class MCTrainCar : public MCBigGameObject
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCTrainCar();
     ~MCTrainCar() override;

@@ -23,9 +23,11 @@ public:
     using MCMover::Init;
     /// <summary>
     /// Moves it (the actor in a jump, the dynamics otherwise), marks what it sees; a dead one blows up after its timer,
-    /// a marine off the screen is removed.
+    /// a marine none of the player's units is near is removed.
     /// </summary>
     int32_t Update() override;
+    /// <summary>Whether a unit of the player's side (not a marine) that can still fight is near enough to see it.</summary>
+    bool PlayersNear();
     /// <summary>
     /// Draws it when seen (a sensor blip when only sensed), and the move path in the terrain-grid debug view.
     /// </summary>

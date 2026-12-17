@@ -1449,7 +1449,8 @@ TEST_CASE_ISOLATED("game: a mech draws both arms at every facing, standing and w
 
         for (int32_t part = 0; part < MechPartCount; ++part)
         {
-            drawn[part] = {numbers.Number(actor->PartShape[part]), actor->CurrentFrame[part], actor->Reverse[part]};
+            drawn[part] = {numbers.Number(actor->PartShape[part]), actor->CurrentFrame[part],
+                           actor->ShownReverse[part]};
         }
 
         const DrawnPart& right = drawn[MCMechPart::RightArm];

@@ -53,25 +53,7 @@ namespace
     /// </summary>
     bool TheQuiet = false;
 
-    /// <summary>
-    /// A unit of the drop kept for a loss's RETRY (MCDeploy::Keep), by what the mission's start file gives back, its
-    /// place in the force's lists aside (a load puts each unit it reads at its list's front): a 'Mech by its name and its
-    /// pilot's (a pilot is in one 'Mech), a vehicle by its name, armour and structure (two alike are the same to the drop).
-    /// </summary>
-    struct MCKeptUnit
-    {
-        bool Mech = false;
-        std::string Key;
-    };
-
-    /// <summary>The drop kept for RETRY: its mission, and each slot's unit.</summary>
-    struct MCKeptDrop
-    {
-        int32_t Mission = -1;
-        std::array<std::optional<MCKeptUnit>, MCDeploy::Slots> Slots{};
-    };
-
-    std::optional<MCKeptDrop> TheKeptDrop;
+    std::optional<MCDeploy::MCKeptDrop> TheKeptDrop;
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's unit's number in its key, so
@@ -913,17 +895,27 @@ auto MCDeploy::Keep(int32_t mission) -> void
         if (std::shared_ptr<MCLogMech> mech;
             deploy.Unit >= 0 && logistics.ForceMechList->GetMechInfo(deploy.Unit, mech) == 0)
         {
-            kept.Slots[slot] = MCKeptUnit{.Mech = true, .Key = MechKey(logistics, *mech)};
+            kept.Units[slot] = MCKeptUnit{.Mech = true, .Key = MechKey(logistics, *mech)};
         }
         else if (std::shared_ptr<MCLogVehicle> vehicle;
                  deploy.Unit < 0 && deploy.Vehicle >= 0 &&
                  logistics.ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle) == 0)
         {
-            kept.Slots[slot] = MCKeptUnit{.Mech = false, .Key = VehicleKey(*vehicle)};
+            kept.Units[slot] = MCKeptUnit{.Mech = false, .Key = VehicleKey(*vehicle)};
         }
     }
 
     TheKeptDrop = kept;
+}
+
+auto MCDeploy::KeptDrop() -> const std::optional<MCKeptDrop>&
+{
+    return TheKeptDrop;
+}
+
+auto MCDeploy::PutKeptDrop(MCKeptDrop drop) -> void
+{
+    TheKeptDrop = std::move(drop);
 }
 
 auto MCDeploy::Kept(int32_t mission) -> bool
@@ -944,7 +936,7 @@ namespace MCDeploy
 
             for (size_t slot = 0; slot < Slots; slot++)
             {
-                const std::optional<MCKeptUnit>& kept = TheKeptDrop->Slots[slot];
+                const std::optional<MCKeptUnit>& kept = TheKeptDrop->Units[slot];
 
                 if (!kept.has_value())
                 {

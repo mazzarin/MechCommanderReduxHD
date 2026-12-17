@@ -28,6 +28,7 @@
 #include "platform/MCFrameLog.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 
 float ActualTime = 0.0f;
@@ -46,8 +47,6 @@ namespace
 {
     /// <summary>The GUI timer id of objective 0's timer (the rest follow it).</summary>
     constexpr int16_t ObjectiveTimerId = 0x49f1;
-    /// <summary>The event the objective timers send (the ABL scripts see it expire).</summary>
-    constexpr int32_t ObjectiveTimerEvent = 0x1405;
     /// <summary>The objective timers' milliseconds in a second of scenario time.</summary>
     constexpr double TimerMillisecondsASecond = 1000.0;
     /// <summary>Betty's two-minute warning.</summary>
@@ -136,18 +135,31 @@ auto MCScenario::Update() -> int32_t
 
     if (musicPending)
     {
-        if (SoundSystem() != nullptr)
-        {
-            SoundSystem()->StopStaticNoise();
-            SoundSystem()->PlayDigitalMusic(ScenarioTuneNum, false);
-        }
-
-        GuiSystem().SetCursorVisible(true);
-        MusicPending = false;
-        MissionStartTime = MCPort::Milliseconds();
+        StartMusic(std::nullopt);
     }
 
     return 0;
+}
+
+auto MCScenario::StartMusic(const std::optional<MCPlayingMusic>& saved) -> void
+{
+    if (SoundSystem() != nullptr)
+    {
+        SoundSystem()->StopStaticNoise();
+
+        if (saved.has_value())
+        {
+            SoundSystem()->PutBackMusic(*saved);
+        }
+        else
+        {
+            SoundSystem()->PlayDigitalMusic(ScenarioTuneNum, false);
+        }
+    }
+
+    GuiSystem().SetCursorVisible(true);
+    MusicPending = false;
+    MissionStartTime = MCPort::Milliseconds();
 }
 
 auto MCScenario::Render(MCGuiObject& window) -> int32_t
@@ -309,11 +321,23 @@ auto MCScenario::Run() -> int32_t
         }
     }
 
+    // OB-294 (fixed): what the original did as it drew, from the turn it first drew (Render). Not once a lost session
+    // has ended the mission in this turn (TakeHeldSessionLoss, ProcessReceiveList): the battle is unloaded by then.
+    if (1 < Turn && _Loaded)
+    {
+        MCFrameLog::Scope part("logic.turnend");
+        ObjectList()->EndTurn();
+        SensorSystemManager().EndTurn();
+    }
+
     return static_cast<int32_t>(ScenarioResult);
 }
 
 auto MCScenario::Unload() -> void
 {
+    // Port-only (Redux HD): its 'Mechs and MechWarriors held for a co-op win's results go with it, however it's left.
+    MCCoopSession::MissionGone();
+
     // Faithful: the id wraps to a short when the timer is removed (0x249f1 -> 0x49f1).
     for (uint32_t id = 0x249f1; id < static_cast<uint32_t>(Objectives.Count()) + 0x249f1u; id++)
     {
@@ -463,7 +487,7 @@ auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time, std::opt
 
     const auto id = static_cast<int16_t>(objectiveNumber + ObjectiveTimerId);
     GuiSystem().RemoveTimer(GuiSystem(), id);
-    GuiSystem().AddTimer(GuiSystem().weak_from_this(), id, static_cast<int32_t>(time), ObjectiveTimerEvent, 0, true);
+    GuiSystem().AddTimer(GuiSystem().weak_from_this(), id, static_cast<int32_t>(time), MCObjectiveTimerEvent, 0, true);
 
     // The timer counts in scenario milliseconds (MCGuiTimerManager::AddTimer).
     if (const std::shared_ptr<MCGuiTimer> timer = GuiSystem().TimerManager->GetTimer(GuiSystem(), id);
@@ -548,7 +572,8 @@ auto MCScenario::CheckAnyoneInCombat() const -> void
             continue;
         }
 
-        std::shared_ptr<MCGameObject> target = warrior->GetLastTarget();
+        // OB-294: a look alone. GetLastTarget gives up a target that died, and this ran with each frame's sound.
+        std::shared_ptr<MCGameObject> target = warrior->PeekLastTarget();
 
         if (target != nullptr && target->GetAlignment() != warrior->Alignment && target->GetAlignment() != 0 &&
             target->IsDisabled() == 0)

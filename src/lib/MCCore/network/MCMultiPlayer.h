@@ -40,6 +40,7 @@ class MCCoopSession;
 struct MCCoopImageHead;
 struct MCCoopOrder;
 struct MCCoopResults;
+struct MCCoopSpoil;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
@@ -182,13 +183,19 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t BrakingV2 = 1u << 28;
     /// <summary>
+    /// Port-only (Redux HD): the players' units on a run find their way as a group (BETTER PATHFINDING; PREFS
+    /// BetterPathfinding, object/MCGroupMoves.h), in the server's game, which moves every unit. A room starts with the
+    /// host's own setting. This word's last bit: another rule takes one of the second (MCMatchFeature).
+    /// </summary>
+    inline constexpr uint32_t BetterPathfinding = 1u << 31;
+    /// <summary>
     /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV3"/>, or
     /// <see cref="DataHashV2"/> to a host without it; no longer <see cref="DataHash"/>, whose hash an earlier build
     /// compares with its own).
     /// </summary>
     inline constexpr uint32_t Supported = WeatherRules | TimeOfDayRules | NoArtillery | NoSensors | NoMines | NoProbes |
                                           PilotRanks | WeaponBans | DataHashV2 | DataHashV3 | RejoinsHost |
-                                          NightLights | MechHandover | Rematch;
+                                          NightLights | MechHandover | Rematch | BetterPathfinding;
     /// <summary>
     /// Port-only (7 Dec): the rules this build's game says it plays by: <see cref="Supported"/>, and braking's
     /// (<see cref="MechBraking"/>, <see cref="BrakingV2"/>), which it never plays, so that an older Redux HD host that
@@ -238,6 +245,7 @@ enum class MCMatchOption : uint8_t
     Sensors,
     Mines,
     MostSkilledPilot,
+    Pathfinding,
     Weapons,
 };
 
@@ -307,6 +315,8 @@ inline constexpr std::array MCOptionCapabilities = {
     MCOptionCapability{.Option = MCMatchOption::Mines, .Name = "MINES", .Rules = MCMatchRule::NoMines},
     MCOptionCapability{
         .Option = MCMatchOption::MostSkilledPilot, .Name = "MOST SKILLED PILOT", .Rules = MCMatchRule::PilotRanks},
+    MCOptionCapability{
+        .Option = MCMatchOption::Pathfinding, .Name = "BETTER PATHFINDING", .Rules = MCMatchRule::BetterPathfinding},
     // One entry for every family's row: a game plays the bans or not (WEAPONS' heading holds them all).
     MCOptionCapability{.Option = MCMatchOption::Weapons, .Name = "WEAPONS", .Rules = MCMatchRule::WeaponBans},
 };
@@ -324,7 +334,8 @@ static_assert(std::ranges::all_of(MCOptionCapabilities, [](const MCOptionCapabil
 /// <summary>
 /// Port: the value of <paramref name="option"/> the host's <paramref name="chosen"/> options need of every game: one it
 /// set away from a room with no choices (a weather or time of day of its own, ARTILLERY and the like off); none when it
-/// chose nothing of it, or what every game plays (the rule off).
+/// chose nothing of it, or what every game plays (the rule off). Never BETTER PATHFINDING, which is no reason to keep
+/// anyone out: the match plays without it while a game in the room lacks it.
 /// </summary>
 std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option);
 
@@ -471,8 +482,8 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
 uint32_t MCFeaturesHad(uint32_t features, uint32_t rules);
 
 /// <summary>
-/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: none). Port-only (7 Dec): never braking
-/// (MCMatchRule::MechBraking, BrakingV2), which no match plays.
+/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: its own PREFS', which BETTER PATHFINDING
+/// alone has). Port-only (7 Dec): never braking (MCMatchRule::MechBraking, BrakingV2), which no match plays.
 /// </summary>
 uint32_t MCWantedRules(std::optional<uint32_t> chosen);
 
@@ -936,6 +947,11 @@ public:
     /// (MCMPMessageType::CoopResults).
     /// </summary>
     void SendCoopResults(const MCCoopResults& results);
+    /// <summary>
+    /// Port-only (Redux HD): what a co-op host's won mission gave each seat, to every guest
+    /// (MCMPMessageType::CoopSpoils).
+    /// </summary>
+    void SendCoopSpoils(std::span<const MCCoopSpoil> spoils);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
@@ -1296,6 +1312,11 @@ public:
     /// (the session screen's start, or a configured match's); the mech bay reads it, never the session screen.
     /// </summary>
     MPMatchState Match;
+    /// <summary>
+    /// Port-only (Redux HD): the match's players by their numbers, as it started (MCRoomEnd::MatchStarts): its results
+    /// name one who has left since (MCMissionEnd::CommanderLines).
+    /// </summary>
+    std::map<int32_t, std::string> NamesAtStart;
     std::string SessionName;
     std::string PlayerName;
     /// <summary>Per player number: checked in (the DPID on a scripted server).</summary>

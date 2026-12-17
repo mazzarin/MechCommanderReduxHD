@@ -40,10 +40,11 @@ public:
     /// <summary>Port-only: the place on its vertex its first update sets it at (its pixel offsets).</summary>
     MCVector3D VertexPlace();
     /// <summary>
-    /// Burns the building, plays its collapse, draws it hazed by how much of it is revealed, plays its looping sound
-    /// and draws the enemy blip.
+    /// Draws it hazed by how much of it is revealed, plays its looping sound and draws the enemy blip.
     /// </summary>
     void Render() override;
+    /// <summary>Burns it and plays its collapse; whether it burns or collapses on.</summary>
+    bool EndTurn() override;
     void RenderAtEdge() override;
     std::shared_ptr<MCAppearance> GetAppearance() override;
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>

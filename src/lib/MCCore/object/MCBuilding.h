@@ -46,10 +46,11 @@ public:
     /// </summary>
     MCVector3D VertexPlace();
     /// <summary>
-    /// Draws the building (hazed by how much of it is revealed), burns it, plays its looping sound and draws the
-    /// enemy blip.
+    /// Draws the building (hazed by how much of it is revealed), plays its looping sound and draws the enemy blip.
     /// </summary>
     void Render() override;
+    /// <summary>Burns it: the type's burn damage every so often; whether it burns on.</summary>
+    bool EndTurn() override;
     void RenderAtEdge() override;
     std::shared_ptr<MCAppearance> GetAppearance() override;
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>

@@ -111,6 +111,23 @@ std::vector<std::string> MCSharedDataFiles();
 std::vector<std::string> MCMissionDataFiles(std::string_view missionFile,
                                             MCDataHashVersion version = MCDataHashVersion::V3);
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mission-save.md, "The file"): a campaign's or single mission's own gameplay
+/// data, as a mission save says what it was made with (XXH3-64).
+/// </summary>
+struct MCScenarioDataHashes
+{
+    /// <summary>The mission file, its script with what it includes, its pilots and its computer units' profiles.</summary>
+    uint64_t Mission = 0;
+    /// <summary>Its map's files, which the battle's cells are of.</summary>
+    uint64_t Map = 0;
+
+    bool operator==(const MCScenarioDataHashes&) const = default;
+};
+
+/// <summary>Scenario <paramref name="scenario"/>'s (data\missions\&lt;name&gt;.fit), as the game finds its files now.</summary>
+MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario);
+
 /// <summary>The hash of every match's gameplay data (XXH3-64), kept while its files are the same.</summary>
 uint64_t MCSharedDataHash();
 

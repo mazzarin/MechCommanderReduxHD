@@ -8,6 +8,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTitleWindow.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -36,6 +37,7 @@
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlDialog.h"
 #include "vfx/MCVfxFunctions.h"
 #include "object/MCObjectTypeManager.h"
 #include "sprite/MCShapeFile.h"
@@ -840,9 +842,11 @@ auto MCCamera::Render() -> void
     // Port-only: the pause menu's own veil and name stand for them while it shows (logistics/MCPauseScreen.h), and the
     // touchpad notice says why the battle waits (iface/MCTouchpadNotice.h). Port-only (Redux HD): a map's preview is
     // paused to be looked at (main/MCPreviewMap.h); a co-op guest's mission paused by its host shows its banner
-    // (mission/MCCoopMission.h).
-    if (GamePaused != 0 && !MCPauseScreen::Shows() && !MCTouchpadNotice::Shows() && !MCPreviewMap::Running() &&
-        !MCCoopMission::PausedByHost())
+    // (mission/MCCoopMission.h); a battle stands still as the screen goes dark for a load, and under a dialog.
+    const bool otherwisePaused = MCPauseScreen::Shows() || MCTouchpadNotice::Shows() || MCPreviewMap::Running() ||
+                                 MCCoopMission::PausedByHost() || MCScreenChange::Running() || MCRmlDialogs::Shown();
+
+    if (GamePaused != 0 && !otherwisePaused)
     {
         DarkenScreen();
 

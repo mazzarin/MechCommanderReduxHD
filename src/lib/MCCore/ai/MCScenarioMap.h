@@ -114,6 +114,8 @@ public:
 
     /// <summary>The tile and cell of a world position (floored).</summary>
     static void WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC, int32_t& cellR, int32_t& cellC);
+    /// <summary>The cell of a world position (floored): its row and column on the map.</summary>
+    static std::array<int32_t, 2> MapCellAt(MCVector3D pos);
     /// <summary>The tile of a world position (floored).</summary>
     static void WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC);
     /// <summary>The tile column of a world position, floored, before it's cut to a whole tile's 16 bits.</summary>

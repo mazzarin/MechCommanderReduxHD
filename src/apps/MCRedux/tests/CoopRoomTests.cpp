@@ -64,6 +64,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCRoomEnd.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
@@ -4023,6 +4024,11 @@ TEST_CASE_ISOLATED("game: a co-op mission plays none of the host's match options
     CHECK(!game.Played.TimeOfDay.has_value());
     CHECK_EQ(game.Played.Rules, std::optional(MCMatchRule::NightLights));
     CHECK_EQ(MCPlayedWeaponBans(), 0u);
+
+    // BETTER PATHFINDING as the host's PREFS has it, whatever its last match played.
+    GBetterPathfinding = 1;
+    CHECK_EQ(game.PlayedOptions().Rules, std::optional(MCMatchRule::NightLights | MCMatchRule::BetterPathfinding));
+    GBetterPathfinding = 0;
 
     // A match's room after it: the host's picks again.
     const MCMatchNeeds coopNeeds = game.RoomNeeds;

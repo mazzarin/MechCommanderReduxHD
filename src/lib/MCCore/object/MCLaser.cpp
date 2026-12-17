@@ -289,18 +289,13 @@ auto MCLaser::Update() -> int32_t
     return 0;
 }
 
-auto MCLaser::Render() -> void
+auto MCLaser::EndTurn() -> bool
 {
-    if (JustCreated)
-    {
-        return;
-    }
+    const std::shared_ptr<MCGameObject> shooter = LockObject(Source);
 
-    std::shared_ptr<MCGameObject> shooter = LockObject(Source);
-
-    if (shooter == nullptr)
+    if (JustCreated || shooter == nullptr)
     {
-        return;
+        return false;
     }
 
     const MCVector3D start = shooter->GetPositionFromHS(static_cast<uint32_t>(SourceHotSpot));
@@ -338,11 +333,23 @@ auto MCLaser::Render() -> void
         CreateHitEffect(*this, type, victim);
     }
 
+    return false;
+}
+
+auto MCLaser::Render() -> void
+{
+    const std::shared_ptr<MCGameObject> shooter = LockObject(Source);
+
     // Port fix: the original goes on to draw from an unset end point when there is no target position.
-    if (!TargetPosition.has_value())
+    if (JustCreated || shooter == nullptr || !TargetPosition.has_value())
     {
         return;
     }
+
+    const MCVector3D start = shooter->GetPositionFromHS(static_cast<uint32_t>(SourceHotSpot));
+    const std::shared_ptr<MCGameObject> victim = LockObject(Target);
+    const auto& type = TypeAs<MCLaserType>();
+    const bool ppc = !type.LaserEffectShape.Empty();
 
     // Port-only (HDStops): from and to the mechs as drawn, at their planted feet's ground (MCDrawnLift).
     MCVector3D drawnStart = start;

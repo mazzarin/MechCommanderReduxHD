@@ -22,6 +22,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCInput.h"
+#include "save/MCQuickSave.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 
@@ -365,6 +366,14 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                 MCCoopMission::Mark(*spot);
             }
         }
+        else if (is(MCKeyCommand::QuickSave) || is(MCKeyCommand::QuickLoad))
+        {
+            // Port-only (Redux HD): once a press, not at a held key's repeats.
+            if ((event.LParam & MCInput::KeyWasDown) == 0)
+            {
+                is(MCKeyCommand::QuickSave) ? MCQuickSave::Save() : MCQuickSave::Load();
+            }
+        }
         else if (is(MCKeyCommand::MissionPage))
         {
             TacMapShown = false;
@@ -518,7 +527,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(lanceToSelect);
 
-                if (lance->NumMovers() > 0)
+                if (lance->NumMovers() > 0 && !_Battle->IsHidden(*lance))
                 {
                     ClearMechSelection();
                     SelectLance(lance);
@@ -530,7 +539,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(lanceToAdd);
 
-                if (lance->NumMovers() > 0)
+                if (lance->NumMovers() > 0 && !_Battle->IsHidden(*lance))
                 {
                     SelectLance(lance);
                     CommandParser->AddSubject(lance);

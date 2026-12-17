@@ -456,6 +456,17 @@ auto MCGate::IsRevealed() -> int
     return MCVertexCell::Of(BlockNumber, VertexNumber).AnyCornerVisible() ? 1 : 0;
 }
 
+auto MCGate::EndTurn() -> bool
+{
+    if (JustCreated || Appearance == nullptr)
+    {
+        return false;
+    }
+
+    Appearance->Update();
+    return false;
+}
+
 auto MCGate::Render() -> void
 {
     if (JustCreated)
@@ -466,7 +477,6 @@ auto MCGate::Render() -> void
     if (Appearance != nullptr)
     {
         Appearance->Visible = IsVisible();
-        Appearance->Update();
     }
 
     if (WindowsVisible != Turn)

@@ -80,6 +80,13 @@ struct MCMoveOrders
     int8_t NumGlobalSteps = 0;
     /// <summary>The global step being walked.</summary>
     int8_t CurGlobalStep = 0;
+    /// <summary>
+    /// Port-only (Redux HD, object/MCGroupMoves.h): the cells of the whole route, each a row and a column on the map, where
+    /// it was found by the walk over them; its faster teammates keep off it.
+    /// </summary>
+    std::vector<std::array<int32_t, 2>> Route;
+    /// <summary>Port-only (Redux HD, MCPassing::TakeSpot): the cell it goes to stand in by the goal, once picked.</summary>
+    std::optional<std::array<int32_t, 2>> Spot;
     /// <summary>The move paths: the one walked, and the next leg.</summary>
     std::array<std::unique_ptr<MCMovePath>, 2> Path;
     /// <summary>When the move was ordered; the move times out MoveTimeOut after it (-1 for none).</summary>

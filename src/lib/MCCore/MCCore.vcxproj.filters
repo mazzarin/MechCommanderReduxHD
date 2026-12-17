@@ -52,6 +52,9 @@
     <Filter Include="platform">
       <UniqueIdentifier>{133a6373-da10-59d4-ae75-a3ce233ca577}</UniqueIdentifier>
     </Filter>
+    <Filter Include="save">
+      <UniqueIdentifier>{deec9141-7fdd-5657-a17e-819814bb3da0}</UniqueIdentifier>
+    </Filter>
     <Filter Include="sound">
       <UniqueIdentifier>{6b88abfb-6b73-5680-8d22-167a6f69e308}</UniqueIdentifier>
     </Filter>
@@ -178,6 +181,9 @@
       <Filter>ai</Filter>
     </ClCompile>
     <ClCompile Include="ai\MCTacticalOrder.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
+    <ClCompile Include="ai\MCWalkRoute.cpp">
       <Filter>ai</Filter>
     </ClCompile>
     <ClCompile Include="appear\MCAppearance.cpp">
@@ -364,6 +370,12 @@
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCBattleModel.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCBattleNotice.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCBattlePlate.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
@@ -669,6 +681,9 @@
     <ClCompile Include="logistics\MCQuestionWindow.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCReadAtResults.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -836,6 +851,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionEnd.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionEnding.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp">
@@ -1135,6 +1153,9 @@
     <ClCompile Include="object\MCGroundVehicleType.cpp">
       <Filter>object</Filter>
     </ClCompile>
+    <ClCompile Include="object\MCGroupMoves.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
     <ClCompile Include="object\MCJet.cpp">
       <Filter>object</Filter>
     </ClCompile>
@@ -1223,6 +1244,12 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCObjectTypeManager.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCParkingSpots.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCPassing.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCPilotOrders.cpp">
@@ -1443,6 +1470,54 @@
     </ClCompile>
     <ClCompile Include="platform\MCVulkanShaders.cpp">
       <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCBattleSave.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCMissionLaunch.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCMissionSave.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCMissionSaveFile.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCPlayedSettings.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCQuickSave.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveArchive.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveCheck.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsAppearances.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsMission.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsObjects.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsPilots.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsUnits.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveFieldsView.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveScripts.cpp">
+      <Filter>save</Filter>
+    </ClCompile>
+    <ClCompile Include="save\MCSaveText.cpp">
+      <Filter>save</Filter>
     </ClCompile>
     <ClCompile Include="sound\MCHdAudio.cpp">
       <Filter>sound</Filter>
@@ -1843,6 +1918,9 @@
     <ClInclude Include="ai\MCTacticalOrder.h">
       <Filter>ai</Filter>
     </ClInclude>
+    <ClInclude Include="ai\MCWalkRoute.h">
+      <Filter>ai</Filter>
+    </ClInclude>
     <ClInclude Include="appear\MCAppearance.h">
       <Filter>appear</Filter>
     </ClInclude>
@@ -2030,6 +2108,12 @@
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleNotice.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattlePlate.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">
@@ -2344,6 +2428,9 @@
     <ClInclude Include="logistics\MCQuestionWindow.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCReadAtResults.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCRegistrySettings.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2503,6 +2590,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionEnd.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
@@ -2790,6 +2880,9 @@
     <ClInclude Include="object\MCGroundVehicleType.h">
       <Filter>object</Filter>
     </ClInclude>
+    <ClInclude Include="object\MCGroupMoves.h">
+      <Filter>object</Filter>
+    </ClInclude>
     <ClInclude Include="object\MCJet.h">
       <Filter>object</Filter>
     </ClInclude>
@@ -2869,6 +2962,12 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCObjectTypeManager.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCParkingSpots.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCPassing.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCPilotAlarm.h">
@@ -3107,6 +3206,36 @@
     </ClInclude>
     <ClInclude Include="platform\MCWin32Defs.h">
       <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCBattleSave.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCMissionLaunch.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCMissionSave.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCMissionSaveFile.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCPlayedSettings.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCQuickSave.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveArchive.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveFields.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveFieldsParts.h">
+      <Filter>save</Filter>
+    </ClInclude>
+    <ClInclude Include="save\MCSaveText.h">
+      <Filter>save</Filter>
     </ClInclude>
     <ClInclude Include="sound\MCHdAudio.h">
       <Filter>sound</Filter>

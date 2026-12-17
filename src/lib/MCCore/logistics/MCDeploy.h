@@ -235,11 +235,33 @@ namespace MCDeploy
     void SetLocked(bool locked);
 
     /// <summary>
+    /// A unit of the drop kept for a loss's RETRY (<see cref="Keep"/>), by what the mission's start file gives back, its
+    /// place in the force's lists aside (a load puts each unit it reads at its list's front): a 'Mech by its name and its
+    /// pilot's (a pilot is in one 'Mech), a vehicle by its name, armour and structure (two alike are the same to the drop).
+    /// </summary>
+    struct MCKeptUnit
+    {
+        bool Mech = false;
+        std::string Key;
+    };
+
+    /// <summary>The drop kept for RETRY: its mission, and each slot's unit.</summary>
+    struct MCKeptDrop
+    {
+        int32_t Mission = -1;
+        std::array<std::optional<MCKeptUnit>, Slots> Units{};
+    };
+
+    /// <summary>
     /// Port-only (SPEC-menus.md's RETRY): the drop going into mission <paramref name="mission"/> kept, each slot's unit
     /// by what the mission's start file (written as it loads: MCLogistics::PrepareScenario; REPLAY MISSION loads it)
     /// gives back: a 'Mech by its name and its pilot's, a vehicle by its name and state.
     /// </summary>
     void Keep(int32_t mission);
+
+    /// <summary>The drop <see cref="Keep"/> kept last; and one put in its place (a mission save's, as it loads).</summary>
+    const std::optional<MCKeptDrop>& KeptDrop();
+    void PutKeptDrop(MCKeptDrop drop);
 
     /// <summary>Whether a drop is kept for mission <paramref name="mission"/> (<see cref="Keep"/>).</summary>
     bool Kept(int32_t mission);

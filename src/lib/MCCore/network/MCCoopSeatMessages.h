@@ -191,6 +191,36 @@ std::vector<uint8_t> MCCoopResultsMessage(const MCCoopResults& results);
 std::optional<MCCoopResults> MCReadCoopResults(std::span<const uint8_t> message);
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a thing a co-op mission gave a seat beside
+/// its own units' results (MCMPMessageType::CoopSpoils).
+/// </summary>
+struct MCCoopSpoil
+{
+    uint8_t Seat = 0;
+    /// <summary>A 'Mech's part id in the mission; 0: components.</summary>
+    int32_t Unit = 0;
+    /// <summary>A component's master id, and how many.</summary>
+    uint8_t MasterId = 0;
+    uint16_t Count = 1;
+
+    bool operator==(const MCCoopSpoil&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the most things a CoopSpoils message carries.</summary>
+inline constexpr size_t MCCoopMostSpoils = 255;
+
+/// <summary>
+/// Port-only (Redux HD): the CoopSpoils message for <paramref name="spoils"/> (the first MCCoopMostSpoils of them).
+/// </summary>
+std::vector<uint8_t> MCCoopSpoilsMessage(std::span<const MCCoopSpoil> spoils);
+
+/// <summary>
+/// Port-only (Redux HD): the things a CoopSpoils message tells; none when malformed (a seat past the most a campaign
+/// has, none of a component).
+/// </summary>
+std::optional<std::vector<MCCoopSpoil>> MCReadCoopSpoils(std::span<const uint8_t> message);
+
+/// <summary>
 /// Port-only (Redux HD): how the host answered a guest's order, in the seat state it sends after it
 /// (MCMPCoopImageMessage::Answer). Sent as its number: never reused or renumbered (MCCoopOp).
 /// </summary>

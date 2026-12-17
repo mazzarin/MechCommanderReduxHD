@@ -434,6 +434,9 @@
     <CopyFileToFolders Include="..\..\res\ui\battle_deck.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_notice.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\coop_banner.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -617,8 +620,11 @@
     <ClCompile Include="tests\AblTests.cpp" />
     <ClCompile Include="tests\AiTests.cpp" />
     <ClCompile Include="tests\AllocatorTests.cpp" />
+    <ClCompile Include="tests\BattleApartTests.cpp" />
+    <ClCompile Include="tests\BattleState.cpp" />
     <ClCompile Include="tests\BlockStoreTests.cpp" />
     <ClCompile Include="tests\BriefingTests.cpp" />
+    <ClCompile Include="tests\BusyBattle.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
     <ClCompile Include="tests\CampaignMenuTests.cpp" />
     <ClCompile Include="tests\ClassicRoomTests.cpp" />
@@ -711,6 +717,10 @@
     <ClCompile Include="tests\MemoryLedgerTests.cpp" />
     <ClCompile Include="tests\MemoryRoomTests.cpp" />
     <ClCompile Include="tests\MenuUiTests.cpp" />
+    <ClCompile Include="tests\MissionEndTests.cpp" />
+    <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
+    <ClCompile Include="tests\MissionSaveFileTests.cpp" />
+    <ClCompile Include="tests\MissionSaveTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />
@@ -718,6 +728,7 @@
     <ClCompile Include="tests\ObjectCoreTests.cpp" />
     <ClCompile Include="tests\ObjectQueueTests.cpp" />
     <ClCompile Include="tests\ObjectTypeTests.cpp" />
+    <ClCompile Include="tests\PassingTests.cpp" />
     <ClCompile Include="tests\PathfindingTests.cpp" />
     <ClCompile Include="tests\PortTests.cpp" />
     <ClCompile Include="tests\PrefsScreenTests.cpp" />
@@ -730,6 +741,7 @@
     <ClCompile Include="tests\RemoveTests.cpp" />
     <ClCompile Include="tests\ResultsMenuTests.cpp" />
     <ClCompile Include="tests\RoomEndTests.cpp" />
+    <ClCompile Include="tests\SavedPlay.cpp" />
     <ClCompile Include="tests\SavesTests.cpp" />
     <ClCompile Include="tests\ScenarioTests.cpp" />
     <ClCompile Include="tests\ScreenChangeTests.cpp" />
@@ -775,11 +787,14 @@
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="tests\BattleState.h" />
+    <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoService.h" />
     <ClInclude Include="tests\fakes\MCFakeMemorySystem.h" />
+    <ClInclude Include="tests\fakes\MCFakeReports.h" />
     <ClInclude Include="tests\fakes\MCFakeSignaling.h" />
     <ClInclude Include="tests\fakes\MCFakeSplitNet.h" />
     <ClInclude Include="tests\fakes\MCLoopbackTransport.h" />
@@ -817,6 +832,7 @@
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
+    <ClInclude Include="tests\SavedPlay.h" />
     <ClInclude Include="tests\ScreenInput.h" />
     <ClInclude Include="tests\TestGame.h" />
   </ItemGroup>

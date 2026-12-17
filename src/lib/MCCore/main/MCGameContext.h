@@ -70,6 +70,9 @@ public:
     /// <summary>The dice.</summary>
     MCRandom& Random() const;
 
+    /// <summary>Port-only: the dice of what is only seen and heard (MCShowDice), apart from the battle's.</summary>
+    MCRandom& ShowRandom() const;
+
     /// <summary>Where the game's files come from.</summary>
     MCFileSource& Files() const;
 
@@ -216,6 +219,12 @@ public:
     template <std::derived_from<MCRandom> T> T& SetRandom(std::unique_ptr<T> random)
     {
         return Install(_Random, std::move(random));
+    }
+
+    /// <summary>Port-only: gives this context its own dice for what is only seen and heard.</summary>
+    template <std::derived_from<MCRandom> T> T& SetShowRandom(std::unique_ptr<T> random)
+    {
+        return Install(_ShowRandom, std::move(random));
     }
 
     /// <summary>Gives this context its own file source.</summary>
@@ -371,6 +380,7 @@ private:
     std::shared_ptr<MCGameContext> _Parent;
     std::unique_ptr<MCClock> _Clock;
     std::unique_ptr<MCRandom> _Random;
+    std::unique_ptr<MCRandom> _ShowRandom;
     std::unique_ptr<MCFileSource> _Files;
     /// <summary>Shared, so the mixers it opens can tell it of their buffers through a weak_ptr.</summary>
     std::shared_ptr<MCAudioDevice> _Audio;

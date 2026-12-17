@@ -35,6 +35,7 @@
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCArtillery.h"
 #include "object/MCArtilleryChunk.h"
 #include "object/MCBrainParameters.h"
@@ -2570,10 +2571,11 @@ TEST_CASE("network: the log names a player's rules, a whole group by its name")
     CHECK_EQ(MCRulesText(MCMatchRule::MechBraking | MCMatchRule::DataHash), std::string("MechBraking DataHash"));
     CHECK_EQ(MCRulesText(MCMatchRule::WeaponBans), std::string("WeaponBans"));
     CHECK_EQ(MCRulesText(MCMatchRule::NoLrms | MCMatchRule::NoPpcs), std::string("NoLrms NoPpcs"));
-    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | (1u << 31)), std::string("MatchWeather 0x80000000"));
+    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | MCMatchRule::BetterPathfinding),
+             std::string("MatchWeather BetterPathfinding"));
     CHECK_EQ(MCRulesText(MCMatchRule::Supported),
              std::string("WeatherRules TimeOfDayRules NoArtillery NoSensors NoMines NoProbes PilotRanks WeaponBans "
-                         "DataHashV2 DataHashV3 RejoinsHost NightLights MechHandover Rematch"));
+                         "DataHashV2 DataHashV3 RejoinsHost NightLights MechHandover Rematch BetterPathfinding"));
     CHECK_EQ(MCRulesText(MCMatchRule::BrakingV2), std::string("BrakingV2"));
 }
 
@@ -2635,6 +2637,13 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
     CHECK_EQ(game.WantedRules(), 0u);
     GMechBraking = 0;
     CHECK_EQ(game.WantedRules(), 0u);
+
+    // BETTER PATHFINDING alone starts at its PREFS setting, until the host chooses.
+    GBetterPathfinding = 1;
+    CHECK_EQ(game.WantedRules(), MCMatchRule::BetterPathfinding);
+    game.MatchOptions.Rules = MCMatchRule::NoMines;
+    CHECK_EQ(game.WantedRules(), MCMatchRule::NoMines);
+    GBetterPathfinding = 0;
 }
 
 /// <summary>
@@ -2771,6 +2780,15 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     CHECK(refusing(noLrms, supported, supported).empty());
     CHECK(refusing(veteran, releaseOne, supported).empty());
     CHECK(refusing(noLrms, releaseOne, releaseOne).empty());
+
+    // BETTER PATHFINDING keeps nobody out: the match plays without it while a game in the room lacks it.
+    const MCMatchOptions pathfinding{.Rules = MCMatchRule::BetterPathfinding};
+    constexpr uint32_t noPathfinding = supported & ~MCMatchRule::BetterPathfinding;
+    CHECK(refusing(pathfinding, supported, noPathfinding).empty());
+    CHECK((MCPlayedOptions(pathfinding, MCMatchRule::BetterPathfinding, noPathfinding).Rules.value_or(0) &
+           MCMatchRule::BetterPathfinding) == 0u);
+    CHECK((MCPlayedOptions(pathfinding, MCMatchRule::BetterPathfinding, supported).Rules.value_or(0) &
+           MCMatchRule::BetterPathfinding) != 0u);
 
     // With release 1's game in the room, the host's night plays at version 1: this build's game, which keeps version
     // 1's play, joins; a game that has no time of day doesn't. A choice the room doesn't play (held for a game in it:
@@ -3253,6 +3271,21 @@ TEST_CASE("network: the command line's match options set the weather and the tim
              MCMatchRule::NoMines);
     CHECK_EQ(MCWantedRules(std::nullopt), 0u);
     CHECK(!MPIsMatchOptionFlag("-matchpilots"));
+
+    // BETTER PATHFINDING: ON sets its rule; another flag keeps the host's own setting of it.
+    MCMatchOptions pathfinding;
+    CHECK(MPIsMatchOptionFlag("-MatchPathfinding"));
+    CHECK_EQ(MPMatchOptionRules(MatchPathfindingFlag), MCMatchRule::BetterPathfinding);
+    CHECK(MPReadMatchOption(MatchPathfindingFlag, "on", pathfinding));
+    CHECK(pathfinding.Rules == MCMatchRule::BetterPathfinding);
+    CHECK(!MPReadMatchOption(MatchPathfindingFlag, "mission", pathfinding));
+    CHECK(MPReadMatchOption(MatchPathfindingFlag, "OFF", pathfinding));
+    CHECK(pathfinding.Rules == 0u);
+    GBetterPathfinding = 1;
+    MCMatchOptions own;
+    CHECK(MPReadMatchOption(MatchMinesFlag, "off", own));
+    CHECK(own.Rules == (MCMatchRule::BetterPathfinding | MCMatchRule::NoMines));
+    GBetterPathfinding = 0;
     CHECK(options.Weather == MCWeatherKind::LightSnow);
     CHECK(options.TimeOfDay == MCTimeOfDay::Dusk);
 

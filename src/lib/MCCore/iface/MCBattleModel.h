@@ -19,6 +19,7 @@ class MCGameObject;
 class MCGuiPort;
 class MCMechWarrior;
 class MCMinimap;
+class MCMoverGroup;
 
 /// <summary>
 /// The battle's salvage list: the salvageable objects, in the order they were added. It refers to them
@@ -26,6 +27,9 @@ class MCMinimap;
 /// </summary>
 class MCSalvageList
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Adds <paramref name="obj"/> unless it is listed.</summary>
     /// <returns>Whether it was added.</returns>
@@ -134,6 +138,9 @@ struct MCBattleChatLine
 
 class MCBattleModel
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     MCBattleModel();
     /// <summary>Closes the minimap and the fog (<see cref="CloseMinimap"/>, <see cref="CloseFog"/>).</summary>
@@ -163,6 +170,13 @@ public:
     static std::shared_ptr<MCForceUnit> MakeUnit(int32_t partId);
     /// <summary>The unit with a card on the bar with part id <paramref name="partId"/>, or null.</summary>
     std::shared_ptr<MCForceUnit> FindUnit(int32_t partId) const;
+    /// <summary>
+    /// Port-only: whether part <paramref name="partId"/> is the player's to pick and order: not a unit of the force still
+    /// to be found or brought in, whose card is hidden (<see cref="MCForceUnit::Active"/>).
+    /// </summary>
+    bool Commands(int32_t partId) const;
+    /// <summary>Port-only: whether <paramref name="lance"/> has units and all are still to be found or brought in.</summary>
+    bool IsHidden(const MCMoverGroup& lance) const;
     /// <summary>
     /// Points <paramref name="unit"/> at its mover, found by its part id, as a card's SetID did where there is no card:
     /// unchanged when none is found, or it isn't a mech, vehicle, elemental or mover.

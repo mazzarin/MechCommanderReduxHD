@@ -944,6 +944,18 @@ namespace
                 return "components";
             case MCLoadRefusal::NoResults:
                 return "noResults";
+            case MCLoadRefusal::NeedsPackage:
+                return "needsPackage";
+            case MCLoadRefusal::Campaign:
+                return "campaign";
+            case MCLoadRefusal::BattleLater:
+                return "battleLater";
+            case MCLoadRefusal::BattleDamaged:
+                return "battleDamaged";
+            case MCLoadRefusal::BattleMap:
+                return "battleMap";
+            case MCLoadRefusal::BattleUnread:
+                return "battleUnread";
         }
 
         return "unknown";

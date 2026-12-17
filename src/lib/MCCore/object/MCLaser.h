@@ -26,9 +26,11 @@ public:
     /// <returns>1 while the beam lasts, 0 when done.</returns>
     int32_t Update() override;
     /// <summary>
-    /// Draws the beam (polygons in the stage colours, or the PPC shape stretched along it); creates the hit or miss
-    /// effect (and a crater on a miss) once.
+    /// Aims the beam at its target, growing out to it over its first stage; creates the hit or miss effect (and a crater
+    /// on a miss) once.
     /// </summary>
+    bool EndTurn() override;
+    /// <summary>Draws the beam: polygons in the stage colours, or the PPC shape stretched along it.</summary>
     void Render() override;
 
     /// <summary>Sets the point the beam ends at.</summary>

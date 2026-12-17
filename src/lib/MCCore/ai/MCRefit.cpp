@@ -7,13 +7,14 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMechWarrior.h"
+#include "save/MCPlayedSettings.h"
 #include "sound/MCSoundSystem.h"
 
 int GRepairWalkOut = 0;
 
 auto MCRepairWalkOutInForce() -> bool
 {
-    return GRepairWalkOut != 0;
+    return MCPlayedSettings::Of(GRepairWalkOut) != 0;
 }
 
 namespace

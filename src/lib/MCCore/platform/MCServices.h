@@ -78,6 +78,21 @@ public:
     uint32_t State() const override;
 };
 
+/// <summary>
+/// Port-only: a generator of its own (the CRT's steps), whose rolls no other shares: the dice of what is only seen and
+/// heard (MCShowDice).
+/// </summary>
+class MCOwnRandom final : public MCRandom
+{
+public:
+    int32_t Next() override;
+    void Seed(uint32_t seed) override { _State = seed; }
+    uint32_t State() const override { return _State; }
+
+private:
+    uint32_t _State = 1;
+};
+
 /// <summary>A file a folder listing found, and which of the folders have it.</summary>
 struct MCFoundFile
 {

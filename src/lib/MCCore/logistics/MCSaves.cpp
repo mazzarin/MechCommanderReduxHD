@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "logistics/MCSaves.h"
+#include "ai/MCMoveGeometry.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCRegistrySettings.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -13,10 +15,25 @@
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCRegistry.h"
+#include "save/MCMissionSave.h"
+#include "save/MCMissionSaveFile.h"
 #include "sound/MCSoundSystem.h"
+
+#include <charconv>
 
 namespace
 {
+    /// <summary>
+    /// Port-only: the setting that keeps the save loaded last (MCSaves::NoteLoaded): when, what it is listed under and, for
+    /// a package's campaign, its package: "1797380000000000000 original dh42".
+    /// </summary>
+    constexpr std::string_view LoadedSetting = "Loaded Last";
+    constexpr char LoadedMark = ' ';
+    /// <summary>What it is listed under: a campaign, by MCSaves::MCCampaign, or the single missions.</summary>
+    constexpr std::array<std::string_view, 2> LoadedCampaigns = {"original", "expansion"};
+    static_assert(LoadedCampaigns.size() == static_cast<size_t>(MCSaves::MCCampaign::Expansion) + 1);
+    constexpr std::string_view LoadedSolos = "solo";
     /// <summary>A save's load result before its job has run (LoadCampaign's are 0 or its errors).</summary>
     constexpr int32_t NotLoaded = -1;
     /// <summary>A save's load result when the save was refused by its check, before its load began.</summary>
@@ -66,12 +83,16 @@ namespace
     /// OB-201 (fixed): the longest save file read (MCLogisticsCampaign.cpp's MostSaveFile: far over any the game
     /// writes).
     /// </summary>
-    constexpr uint32_t MostSaveFile = 16 << 20;
+    constexpr uint32_t MostSaveFile = MCMissionSaveFile::MostBytes;
     /// <summary>
     /// The room a save needs on the disk: a campaign's save is some tens of kilobytes, so with less than this the disk
     /// is as good as full and the save is refused before it's half written.
     /// </summary>
     constexpr std::uintmax_t RoomForASave = 8 << 20;
+    /// <summary>Port-only (SPEC-mission-save.md): a quick slot's name, its campaign's or single mission's after it.</summary>
+    constexpr std::string_view QuickSlot = "Quick save";
+    /// <summary>The files a quick slot may be in: its own name, then 2 to this after it (a player's save may have its name).</summary>
+    constexpr int32_t MostQuickFiles = 9;
     constexpr int64_t NanosecondsPerSecond = 1'000'000'000;
     /// <summary>The names Windows keeps for its devices (MSDN's "Naming Files, Paths, and Namespaces"), lower case.</summary>
     constexpr std::array<std::string_view, 4> Devices = {"con", "prn", "aux", "nul"};
@@ -83,6 +104,9 @@ namespace
     /// <summary>The control characters, which no save's name takes: below the space, and DEL.</summary>
     constexpr unsigned char FirstPrintable = 0x20;
     constexpr unsigned char DeleteCharacter = 0x7f;
+    /// <summary>A byte that goes on with a UTF-8 letter begun before it: its top two bits 10.</summary>
+    constexpr unsigned char Utf8KindMask = 0xc0;
+    constexpr unsigned char Utf8Continues = 0x80;
 
     bool IsControl(char letter)
     {
@@ -99,6 +123,19 @@ namespace
     std::string SaveFile(std::string_view name)
     {
         return GamePath(SavePath, name, SaveExtension);
+    }
+
+    /// <summary>The names quick slot <paramref name="slot"/>'s file may have, the slot's own first.</summary>
+    std::vector<std::string> QuickNames(const std::string& slot)
+    {
+        std::vector<std::string> names{slot};
+
+        for (int32_t number = 2; number <= MostQuickFiles; number++)
+        {
+            names.push_back(std::format("{} {}", slot, number));
+        }
+
+        return names;
     }
 
     /// <summary>The operation and mission numbers <paramref name="name"/> has by <paramref name="format"/>, if it has it.</summary>
@@ -397,6 +434,23 @@ namespace
         return settings.Read<T>(name);
     }
 
+    /// <summary>Port-only (SPEC-mission-save.md): the battle the save of <paramref name="settings"/> was made in, if it was.</summary>
+    std::optional<MCSaves::MCInMission> InMissionOf(MCFitIniFile& settings)
+    {
+        return MCMissionSave::ReadHeader(settings).transform(
+            [](const MCMissionSave::MCHeader& header)
+            {
+                return MCSaves::MCInMission{.Scenario = header.Scenario,
+                                            .Operation = header.Operation,
+                                            .Number = header.Number,
+                                            .Title = header.Title,
+                                            .Solo = header.SoloFile,
+                                            .Time = header.Time,
+                                            .Force = header.Force,
+                                            .Quick = header.Quick};
+            });
+    }
+
     /// <summary>A save's mission number (its General block's) and its points (its ResourcePoints block's).</summary>
     std::pair<MCFitResult<int32_t>, MCFitResult<uint32_t>> MissionAndPoints(MCFitIniFile& settings)
     {
@@ -458,7 +512,66 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
                       .MissionNumber = *mission,
                       .ResourcePoints = *points,
                       .Record = MCFanCampaign::ReadSaveRecord(settings),
-                      .AllTech = ReadIn<int32_t>(settings, "General", MCLogistics::AllTechEntry).value_or(0) != 0};
+                      .AllTech = ReadIn<int32_t>(settings, "General", MCLogistics::AllTechEntry).value_or(0) != 0,
+                      .InMission = InMissionOf(settings)};
+}
+
+bool MCSaves::MCSave::IsQuick() const
+{
+    return InMission.has_value() && InMission->Quick;
+}
+
+bool MCSaves::MadeInMission(std::string_view name, const std::optional<std::string>& package) const
+{
+    const MCOptionalRef<const MCSave> save = Find(name, package);
+    return save.has_value() && save->get().InMission.has_value();
+}
+
+std::string MCSaves::QuickName(MCCampaign campaign, const std::optional<std::string>& solo)
+{
+    if (solo.has_value())
+    {
+        return std::format("{} ({})", QuickSlot, *solo);
+    }
+
+    return campaign == MCCampaign::Original ? std::string(QuickSlot)
+                                            : std::format("{} ({})", QuickSlot, CampaignShortName(campaign));
+}
+
+std::optional<std::string> MCSaves::InQuickSlot(const std::string& slot)
+{
+    const std::vector<std::string> names = QuickNames(slot);
+    const auto found = std::ranges::find_if(names, [](const std::string& name)
+                                            { return FileExists(SaveFile(name)) && HoldsQuickSave(SaveFile(name)); });
+    return found != names.end() ? std::optional(*found) : std::nullopt;
+}
+
+bool MCSaves::HoldsQuickSave(const std::string& gamePath)
+{
+    const std::optional<MCSettings> settings = ReadSettings(gamePath);
+    return settings.has_value() && settings->InMission.has_value() && settings->InMission->Quick;
+}
+
+bool MCSaves::IsGamesName(std::string_view name, bool battle)
+{
+    const std::string lowered = Lowered(name);
+    const std::string quick = Lowered(QuickSlot);
+
+    if (lowered.starts_with(quick))
+    {
+        // Alone, with a campaign's or a single mission's name after it, or with a number.
+        const std::string_view rest = std::string_view(lowered).substr(quick.size());
+
+        if (rest.empty() || rest.starts_with(" (") ||
+            (rest.starts_with(' ') && rest.find_first_not_of("0123456789", 1) == std::string_view::npos))
+        {
+            return true;
+        }
+    }
+
+    const auto numbered = [name](uint32_t format)
+    { return NumbersBy(name, LoadGameString(format, SaveNameLength)).has_value(); };
+    return battle && (std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered));
 }
 
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -835,10 +948,14 @@ void MCSaves::FinishLook()
 
     if (look->Writing.has_value())
     {
-        _Written = WrittenOf(*look->Writing, look->Committed);
+        const MCThen then = look->Looks ? MCThen::Look : MCThen::Nothing;
+        _Written[std::to_underlying(then)] = WrittenOf(*look->Writing, look->Committed);
     }
 
-    TakeIn(std::move(look->Looked));
+    if (look->Looks)
+    {
+        TakeIn(std::move(look->Looked));
+    }
 }
 
 void MCSaves::Refresh()
@@ -925,6 +1042,7 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     save.Campaign = settings.Campaign;
     save.ResourcePoints = settings.ResourcePoints;
     save.AllTech = settings.AllTech;
+    save.InMission = settings.InMission;
     int32_t missionNumber = settings.MissionNumber;
 
     // Port-only (SPEC-campaigns.md): the mission a fan campaign's save names, where its campaign's installed version has
@@ -946,6 +1064,26 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
         }
 
         missionNumber = *now;
+    }
+
+    // Port-only (SPEC-mission-save.md): one made in a battle names its mission itself.
+    if (save.InMission.has_value())
+    {
+        save.When = MCWhen::InMission;
+        save.OpensOperation = save.Operation = save.InMission->Operation;
+        save.OpensMission = save.Mission = save.InMission->Number;
+        save.MissionName = save.InMission->Title;
+        save.OpensScenario = save.Scenario = save.InMission->Scenario;
+
+        if (!data.Removed)
+        {
+            const MCNamed& named = NamedOf(save.Scenario, data);
+            save.OperationName = named.Operation;
+            save.OpensMap = save.Map = named.Map;
+        }
+
+        save.Read = true;
+        return;
     }
 
     // The game's own saves name their mission (the one begun or played); a named save is the briefing's it was made at.
@@ -1063,6 +1201,25 @@ auto MCSaves::NamedOf(const std::string& scenario, const MCLookedCampaign& data)
 auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> MCSave
 {
     return Game().Named(campaign, mission, points, InPlayCampaign());
+}
+
+auto MCSaves::Unsaved(const MCMissionLaunch& launch, float time) -> MCSave
+{
+    MCSave save;
+    Game().ReadSave(save,
+                    MCSettings{.Campaign = static_cast<MCCampaign>(launch.Planet),
+                               .MissionNumber = launch.Mission,
+                               .ResourcePoints = static_cast<uint32_t>(std::max(launch.Points, 0)),
+                               .AllTech = launch.AllTech,
+                               .InMission = MCInMission{.Scenario = launch.Scenario,
+                                                        .Operation = launch.Operation,
+                                                        .Number = launch.Number,
+                                                        .Title = launch.Title,
+                                                        .Solo = launch.SoloFile,
+                                                        .Time = time,
+                                                        .Force = MCMissionSave::ForcePlace()}},
+                    InPlayCampaign());
+    return save;
 }
 
 auto MCSaves::ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission) -> MCSave
@@ -1297,12 +1454,28 @@ std::vector<std::reference_wrapper<const MCSaves::MCSave>> MCSaves::Of(std::opti
     for (const MCSave& save : _Saves)
     {
         // A save that can't be read is every campaign's: it can be deleted wherever it's listed.
-        if (save.Package == package && (!campaign.has_value() || !save.Read || save.Campaign == *campaign))
+        if (save.Package == package && !save.IsSolo() &&
+            (!campaign.has_value() || !save.Read || save.Campaign == *campaign))
         {
             saves.emplace_back(save);
         }
     }
 
+    return saves;
+}
+
+auto MCSaves::OfSolos() const -> std::vector<std::reference_wrapper<const MCSave>>
+{
+    auto solos = _Saves | std::views::filter(&MCSave::IsSolo);
+    return {solos.begin(), solos.end()};
+}
+
+auto MCSaves::OfSolo(std::string_view solo, const std::optional<std::string>& package) const
+    -> std::vector<std::reference_wrapper<const MCSave>>
+{
+    std::vector<std::reference_wrapper<const MCSave>> saves = OfSolos();
+    std::erase_if(saves, [&](const MCSave& save)
+                  { return save.Package != package || Lowered(*save.InMission->Solo) != Lowered(solo); });
     return saves;
 }
 
@@ -1314,12 +1487,13 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Latest(std::optional<MCCampaign> c
 MCOptionalRef<const MCSaves::MCSave> MCSaves::Latest(std::optional<MCCampaign> campaign,
                                                      const std::optional<std::string>& package) const
 {
-    const auto found = std::ranges::find_if(_Saves,
-                                            [&](const MCSave& save)
-                                            {
-                                                return save.Read && !save.Removed && save.Package == package &&
-                                                       (!campaign.has_value() || save.Campaign == *campaign);
-                                            });
+    const auto found =
+        std::ranges::find_if(_Saves,
+                             [&](const MCSave& save)
+                             {
+                                 return save.Read && !save.Removed && save.Package == package &&
+                                        (!campaign.has_value() || (save.Campaign == *campaign && !save.IsSolo()));
+                             });
     return found != _Saves.end() ? MCOptionalRef<const MCSave>(*found) : std::nullopt;
 }
 
@@ -1448,7 +1622,7 @@ MCSaves::MCWritten MCSaves::Write(std::string_view name)
     return WriteEnded().value_or(MCWritten::Failed);
 }
 
-std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
+std::optional<MCSaves::MCWritten> MCSaves::Refusal(std::string_view name) const
 {
     if (!CanName(name))
     {
@@ -1462,10 +1636,19 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
         return MCWritten::DiskFull;
     }
 
-    // A look under way taken in first; the save then read again whatever its file's size and time say (a disk whose
-    // times are coarse may give the old one's).
+    return std::nullopt;
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
+{
+    if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
+    {
+        return refused;
+    }
+
+    // A look under way taken in first.
     FinishLook();
-    _Written.reset();
+    _Written[std::to_underlying(MCThen::Look)].reset();
     std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts = MCMissionLogisticsBridge::PackSaveGame(name);
 
     if (!parts.has_value())
@@ -1474,26 +1657,107 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
         return WrittenOf(name, parts.error());
     }
 
+    StartWrite(
+        name, [parts = std::move(*parts), commit = _Commit]
+        { return commit ? commit(parts) : MCMissionLogisticsBridge::CommitSave(parts); }, MCThen::Look);
+    return std::nullopt;
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view name, MCMissionSaveFile save, MCThen then)
+{
+    if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
+    {
+        return refused;
+    }
+
+    FinishLook();
+    _Written[std::to_underlying(then)].reset();
+    StartWrite(
+        name, [save = std::move(save), path = MCFileSystem::ResolveWrite(SaveFile(name))]
+        { return save.Write(path) ? 0 : WRITE_ERR; }, then);
+    return std::nullopt;
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::BeginWriteQuick(const std::string& slot, MCMissionSaveFile save)
+{
+    if (const std::optional<MCWritten> refused = Refusal(slot); refused.has_value())
+    {
+        return refused;
+    }
+
+    FinishLook();
+    std::erase_if(_Seen,
+                  [](const MCSeen& seen)
+                  {
+                      return seen.Settings.has_value() && seen.Settings->InMission.has_value() &&
+                             seen.Settings->InMission->Quick;
+                  });
+    std::vector<std::filesystem::path> places;
+
+    for (const std::string& name : QuickNames(slot))
+    {
+        places.push_back(MCFileSystem::ResolveWrite(SaveFile(name)));
+    }
+
+    const auto commit = [slot, save = std::move(save), places = std::move(places)]
+    {
+        const auto taken = [](const std::filesystem::path& place)
+        {
+            std::error_code error;
+            return std::filesystem::exists(place, error) || error;
+        };
+
+        // The slot's own file wherever it is, or the first name no save has.
+        auto place = std::ranges::find_if(places, [&taken](const std::filesystem::path& file)
+                                          { return taken(file) && HoldsQuickSave(MCFileSystem::ToUtf8(file)); });
+
+        if (place == places.end())
+        {
+            place = std::ranges::find_if_not(places, taken);
+        }
+
+        if (place == places.end())
+        {
+            SDL_Log("MCSaves: %s has no file to be written to: the player's own saves have its names", slot.c_str());
+            return static_cast<int32_t>(WRITE_ERR);
+        }
+
+        return save.Write(*place) ? 0 : static_cast<int32_t>(WRITE_ERR);
+    };
+
+    StartWrite(slot, commit, MCThen::Nothing);
+    return std::nullopt;
+}
+
+void MCSaves::StartWrite(std::string_view name, std::function<int32_t()> commit, MCThen then)
+{
+    // The save then read again whatever its file's size and time say (a disk whose times are coarse may give the old
+    // one's).
     const std::string written = Lowered(name);
     std::erase_if(_Seen, [&](const MCSeen& seen) { return InPlay(seen.Package) && Lowered(seen.Name) == written; });
     _Look = std::make_unique<MCLookJob>();
     MCLookJob& look = *_Look;
     look.Writing = std::string(name);
+    look.Looks = then == MCThen::Look;
     look.Thread = std::jthread(
-        [&look, parts = std::move(*parts), folder = SavePath, known = _Seen, commit = _Commit,
-         campaigns = CampaignsToLook()] mutable
+        [&look, commit = std::move(commit), folder = SavePath, known = _Seen,
+         campaigns = look.Looks ? CampaignsToLook() : std::vector<MCLookedCampaign>()] mutable
         {
-            look.Committed = commit ? commit(parts) : MCMissionLogisticsBridge::CommitSave(parts);
-            look.Looked = LookIn(folder, known, std::move(campaigns));
+            look.Committed = commit();
+
+            if (look.Looks)
+            {
+                look.Looked = LookIn(folder, known, std::move(campaigns));
+            }
+
             look.Done.store(true, std::memory_order_release);
         });
-    return std::nullopt;
 }
 
-std::optional<MCSaves::MCWritten> MCSaves::WriteEnded()
+std::optional<MCSaves::MCWritten> MCSaves::WriteEnded(MCThen then)
 {
     Update();
-    return std::exchange(_Written, std::nullopt);
+    return std::exchange(_Written[std::to_underlying(then)], std::nullopt);
 }
 
 MCSaves::MCWritten MCSaves::WrittenOf(std::string_view name, int32_t result) const
@@ -1573,6 +1837,42 @@ std::string MCSaves::PointsText(uint32_t points)
     }
 
     return digits;
+}
+
+std::string MCSaves::BattleTimeText(float seconds)
+{
+    constexpr int32_t SecondsPerMinute = 60;
+    const auto whole = static_cast<int32_t>(std::max(seconds, 0.0f));
+    return std::format("{}:{:02}", whole / SecondsPerMinute, whole % SecondsPerMinute);
+}
+
+std::string MCSaves::BattleName(const MCMissionLaunch& launch, float time)
+{
+    std::string at = BattleTimeText(time);
+    std::ranges::replace(at, ':', '.');
+    const std::string number = launch.SoloFile.has_value() ? std::string() : std::format("M{} ", launch.Number);
+    // A mission's name is its briefing's, which no file system was asked about.
+    std::string title;
+    std::ranges::copy_if(launch.Title, std::back_inserter(title),
+                         [](char letter) { return CanName(std::string_view(&letter, 1)) || letter == ' '; });
+    const size_t room = MostNameLength - number.size() - at.size() - 1;
+
+    if (title.size() > room)
+    {
+        // At a word's end, or inside a first word longer than the box.
+        const size_t space = title.rfind(' ', room);
+        size_t end = space != std::string::npos && space > 0 ? space : room;
+
+        // Never inside a letter of several bytes: what's left of it is none.
+        while (end > 0 && (static_cast<unsigned char>(title[end]) & Utf8KindMask) == Utf8Continues)
+        {
+            end--;
+        }
+
+        title.resize(end);
+    }
+
+    return std::format("{}{}{}{}", number, title, title.empty() ? "" : " ", at);
 }
 
 std::string_view MCSaves::MasterFileOf(MCCampaign campaign)
@@ -1674,6 +1974,61 @@ void MCSaves::SetClock(std::function<SDL_Time()> clock)
     _Clock = std::move(clock);
 }
 
+void MCSaves::NoteLoaded(const MCListedUnder& loaded)
+{
+    std::string text =
+        std::format("{}{}{}", Game().Now(), LoadedMark,
+                    loaded.Solos ? LoadedSolos : LoadedCampaigns.at(static_cast<size_t>(loaded.Campaign)));
+
+    if (!loaded.Solos && loaded.Package.has_value())
+    {
+        text += LoadedMark + *loaded.Package;
+    }
+
+    MCRegistry::Write(GameRegistryKey, LoadedSetting, text);
+}
+
+auto MCSaves::LoadedSinceSaved() const -> std::optional<MCListedUnder>
+{
+    const std::optional<std::string> stored = MCRegistry::Read(GameRegistryKey, LoadedSetting);
+
+    if (!stored.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const std::string_view text = *stored;
+    const size_t whenEnd = std::min(text.find(LoadedMark), text.size());
+    const std::string_view what = text.substr(std::min(whenEnd + 1, text.size()));
+    const size_t underEnd = std::min(what.find(LoadedMark), what.size());
+    const std::string_view under = what.substr(0, underEnd);
+    const auto campaign = std::ranges::find(LoadedCampaigns, under);
+    SDL_Time when = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + whenEnd, when);
+
+    if (error != std::errc{} || end != text.data() + whenEnd ||
+        (campaign == LoadedCampaigns.end() && under != LoadedSolos))
+    {
+        SDL_Log("MCSaves: the save loaded last can't be told from \"%s\"", stored->c_str());
+        return std::nullopt;
+    }
+
+    if (const auto newest = std::ranges::find_if(_Saves, &MCSave::Read);
+        newest != _Saves.end() && newest->Saved >= when)
+    {
+        return std::nullopt;
+    }
+
+    if (campaign == LoadedCampaigns.end())
+    {
+        return MCListedUnder{.Solos = true};
+    }
+
+    return MCListedUnder{.Campaign = static_cast<MCCampaign>(campaign - LoadedCampaigns.begin()),
+                         .Package = underEnd < what.size() ? std::optional(std::string(what.substr(underEnd + 1)))
+                                                           : std::nullopt};
+}
+
 SDL_Time MCSaves::Now() const
 {
     if (_Clock)
@@ -1723,10 +2078,7 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
                  const int32_t ahead = MCLogistics::RefusalAhead(name, !campaign, settings, refused);
 
                  // Port-only (SPEC-campaigns.md): the campaign's, in play by now (its data changed to before the load).
-                 if (ahead == MCLogistics::MissionGone && MCFanCampaign::InPlay().has_value())
-                 {
-                     *why = std::format(MissionGoneFormat, MCFanCampaign::InPlay()->Title);
-                 }
+                 *why = RefusalText(ahead);
 
                  if (ahead == 0)
                  {
@@ -1749,6 +2101,65 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
     return load;
 }
 
+std::string MCSaves::RefusalText(int32_t ahead)
+{
+    return ahead == MCLogistics::MissionGone && MCFanCampaign::InPlay().has_value()
+               ? std::format(MissionGoneFormat, MCFanCampaign::InPlay()->Title)
+               : std::string();
+}
+
+int32_t MCSaves::RefusalAhead(std::string_view name, bool solo, std::span<const uint8_t> image)
+{
+    MCPacketFile packets;
+    MCFitIniFile settings;
+
+    if (packets.OpenImage(name, {image.begin(), image.end()}) != 0)
+    {
+        return READ_ERR;
+    }
+
+    packets.SetMostUnpacked(MostSavePacket);
+
+    if (packets.SeekPacket(0) != 0 || OpenPacket(packets, settings, true) != 0)
+    {
+        return READ_ERR;
+    }
+
+    MCTelemetry::MCRefusedLoad refused;
+    return MCLogistics::RefusalAhead(name, solo, settings, refused);
+}
+
+std::expected<std::vector<uint8_t>, int32_t> MCSaves::ReadFile(std::string_view name,
+                                                               const std::optional<std::string>& package)
+{
+    std::optional<MCFanCampaign::MCReader> reader;
+
+    if (!InPlay(package))
+    {
+        reader.emplace(package);
+    }
+
+    MCFile file;
+
+    if (const int32_t opened = OpenIn(file, SaveFile(name), MCOptionalOf(reader.has_value() ? &*reader : nullptr));
+        opened != 0)
+    {
+        return std::unexpected(opened);
+    }
+
+    if (file.FileSize() > MostSaveFile)
+    {
+        SDL_Log("MCSaves: %.*s is past a save's length (%u bytes)", static_cast<int>(name.size()), name.data(),
+                file.FileSize());
+        return std::unexpected(READ_ERR);
+    }
+
+    std::vector<uint8_t> bytes(file.FileSize());
+    const int32_t read = file.Read(bytes);
+    return std::cmp_equal(read, bytes.size()) ? std::expected<std::vector<uint8_t>, int32_t>(std::move(bytes))
+                                              : std::unexpected(READ_ERR);
+}
+
 bool MCSaves::ShowSavedGame(int32_t result)
 {
     SoundSystem()->StopDigitalMusic();
@@ -1758,6 +2169,8 @@ bool MCSaves::ShowSavedGame(int32_t result)
         return false;
     }
 
+    NoteLoaded({.Campaign = CurPlanet == 0 ? MCCampaign::Original : MCCampaign::Expansion,
+                .Package = MCFanCampaign::InPlayId()});
     GlobalLog()->SetUpBriefingScreen();
     SoundSystem()->PlayDigitalMusic(BriefingMusic, true);
     return true;

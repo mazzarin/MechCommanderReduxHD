@@ -35,6 +35,18 @@ namespace
 
 int GHdFootprints = 0;
 
+namespace
+{
+    /// <summary>A free slot: shape -1, and a position the original's 0xFF fill left as NaNs.</summary>
+    MCCraterData FreeSlot()
+    {
+        MCCraterData free;
+        const float unset = std::bit_cast<float>(0xffffffffu);
+        free.Position = MCVector3D(unset, unset, unset);
+        return free;
+    }
+}
+
 MCCraterManager::MCCraterManager(int32_t numCraters, std::vector<std::vector<uint8_t>> shapes, std::string fileName)
     : _Shapes(std::move(shapes)), _ShapeCount(static_cast<int32_t>(_Shapes.size())), _FileName(std::move(fileName))
 {
@@ -48,11 +60,7 @@ MCCraterManager::MCCraterManager(int32_t numCraters, std::vector<std::vector<uin
         }
     }
 
-    // A free slot: shape -1, and a position the original's 0xFF fill left as NaNs.
-    MCCraterData free;
-    const float unset = std::bit_cast<float>(0xffffffffu);
-    free.Position = MCVector3D(unset, unset, unset);
-    _Craters.assign(static_cast<size_t>(std::max(numCraters, 0)), free);
+    _Craters.assign(static_cast<size_t>(std::max(numCraters, 0)), FreeSlot());
 }
 
 auto CraterManager() -> MCCraterManager&
@@ -198,6 +206,26 @@ auto MCCraterManager::Place(int32_t craterType, const MCVector3D& position, int3
     crater.Rotation = rotation;
     crater.MadeAt = ScenarioTime;
     _NextSlot = (_NextSlot + 1) % static_cast<int32_t>(_Craters.size());
+}
+
+auto MCCraterManager::KeepNewest(size_t slots) -> void
+{
+    if (_Craters.size() == slots)
+    {
+        return;
+    }
+
+    // From the next slot on they stand oldest first, the free ones before them.
+    std::ranges::rotate(_Craters, _Craters.begin() + _NextSlot);
+    std::erase_if(_Craters, [](const MCCraterData& crater) { return crater.CraterShapeId == -1; });
+
+    if (_Craters.size() > slots)
+    {
+        _Craters.erase(_Craters.begin(), _Craters.end() - static_cast<ptrdiff_t>(slots));
+    }
+
+    _NextSlot = _Craters.size() < slots ? static_cast<int32_t>(_Craters.size()) : 0;
+    _Craters.resize(slots, FreeSlot());
 }
 
 auto MCCraterManager::Render() -> void

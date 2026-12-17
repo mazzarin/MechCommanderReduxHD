@@ -80,6 +80,12 @@ public:
     int LineOfSight(MCVector3D point) override;
     int LineOfFire(MCGameObject& target) override;
     float RelFacingTo(MCVector3D goal, int32_t bodyPart) override;
+    /// <summary>
+    /// Port-only (MCBattleMech::MoveAhead): <see cref="RelFacingTo"/>'s turn as if the mover stood at
+    /// <paramref name="from"/>, facing as it does: the degrees from its facing to the way from there to
+    /// <paramref name="goal"/>, negative to the left. Changes nothing.
+    /// </summary>
+    [[nodiscard]] float RelFacingFrom(MCVector3D from, MCVector3D goal) const;
     float RelViewFacingTo(MCVector3D goal) override;
     /// <summary>Deselecting keeps the selection a second longer (unless networked); selecting sets it.</summary>
     void SetSelected(int32_t newSelected) override;
@@ -87,8 +93,8 @@ public:
     int IsWithdrawing() override;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
-    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. Single player and
-    /// matches keep 1998's rule, once off this game's screen (<paramref name="visibleNow"/> 0). A co-op host's leaves at
+    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. A match keeps 1998's
+    /// rule, once off this game's screen (<paramref name="visibleNow"/> 0). Single player's and a co-op host's leaves at
     /// its way out (MCMechWarrior::AtWithdrawExit): clear of the fight, or cornered once no player sees it
     /// (<see cref="SeenByPlayers"/>), never in front of one. A guest's never decides, and leaves with the host's
     /// (<see cref="WithdrawAsHost"/>).
@@ -160,6 +166,18 @@ public:
     static bool RangeLocksFiledByRoster();
     /// <summary>Port-only (Redux HD): empties the range locks' filing for a new mission's roster.</summary>
     static void ForgetRangeLocks();
+
+    /// <summary>Port-only (Redux HD): the range locks' filing as a save keeps it (MCSaveFields::Reservations).</summary>
+    struct MCFiledRangeLocks
+    {
+        bool ByRoster = true;
+        bool Whole = true;
+        /// <summary>The part ids that took each cell, in their order, by the cell's number in the filing.</summary>
+        std::map<uint64_t, std::vector<int32_t>> Holders;
+    };
+
+    static MCFiledRangeLocks FiledRangeLocks();
+    static void SetFiledRangeLocks(const MCFiledRangeLocks& filed);
     /// <summary>
     /// Port-only (Redux HD), as the part id changes to <paramref name="newPartId"/>: the range locks held go under it in
     /// the filing, and a mover the roster still holds at its old slot stands in two (RangeLocksFiledByRoster).
@@ -595,8 +613,8 @@ public:
     /// <summary>Set once the death explosion has gone off.</summary>
     bool DeathExplosionDone = false;
     /// <summary>
-    /// Set by the withdraw order: the mover leaves the scenario once off the map or off screen (in co-op, at its way
-    /// out: <see cref="WithdrawalEnds"/>).
+    /// Set by the withdraw order: the mover leaves the scenario once off the map or at its way out
+    /// (<see cref="WithdrawalEnds"/>).
     /// </summary>
     bool Withdrawing = false;
     /// <summary>The last position the mover could stand on.</summary>

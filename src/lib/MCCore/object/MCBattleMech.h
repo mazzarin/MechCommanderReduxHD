@@ -46,12 +46,38 @@ struct MCDrawnFeet
 /// </summary>
 [[nodiscard]] float MCDrawnLift(const MCGameObject& object);
 
+/// <summary>
+/// Port-only (SPEC-first-use.md: a turn's frames by its direction): where a mech's move turns it next, as its art's
+/// read-ahead takes them (MCMechActor::MovesAhead), in MCActorFacing's degrees: what its path and jump say, read as they
+/// stand.
+/// </summary>
+struct MCMoveAhead
+{
+    /// <summary>
+    /// The ways the legs face along the path's next steps, nearest first (none: no move ahead); before a path is
+    /// planned, the way to what the order heads for.
+    /// </summary>
+    std::vector<float> Facings;
+    /// <summary>The seconds at the mech's top speed before each of <see cref="Facings"/>' steps starts.</summary>
+    std::vector<float> Seconds;
+    /// <summary>
+    /// The gesture goal the mech's move plays (MCMechActor::SetGestureGoal's: a walk, run, reverse or limp), along
+    /// <see cref="Facings"/> or after a landing; none (0) with no pilot, which never moves it again.
+    /// </summary>
+    int32_t Goal = 0;
+    /// <summary>The way a jump faces as it lands: one under way, or on the path after <see cref="Facings"/>.</summary>
+    std::optional<float> Landing;
+};
+
 /// <summary>A BattleMech: legs and torso, arms, jump jets, heat, and the mech's movement and combat.</summary>
 /// <remarks>Original source: <c>object\mech.cpp</c>, <c>object\mech.h</c>. Its movement is in
 /// <c>MCBattleMechMovement.cpp</c>, its weapons and damage in <c>MCBattleMechCombat.cpp</c>, its network chunks in
 /// <c>MCBattleMechNetwork.cpp</c>.</remarks>
 class MCBattleMech : public MCMover
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Jump jet effects a jumping mech shows, one per jet (the .jmp file's offsets).</summary>
     static constexpr int32_t NumJumpJetEffects = 2;
@@ -70,6 +96,8 @@ public:
     int32_t Init(std::shared_ptr<MCObjectType> objType) override;
     using MCMover::Init;
     int32_t Update() override;
+    /// <summary>Ends its actor's turn (MCMechActor::EndTurn).</summary>
+    bool EndTurn() override;
     void Render() override;
     MCVector3D GetPositionFromHS(uint32_t hotSpot) override;
     /// <summary>
@@ -225,6 +253,12 @@ public:
     /// Reads the orders as they stand (MCMechWarrior::GetMovePath would move them on).
     /// </summary>
     bool MoveHeldUp() const;
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a turn's frames by its direction): where the mech's move turns it next
+    /// (<see cref="MCMoveAhead"/>): its path's steps within <c>MoveAheadSeconds</c> of its top speed, up to a jump, or
+    /// the jump under way; the orders read as they stand, as <see cref="MoveHeldUp"/> reads them. Changes nothing.
+    /// </summary>
+    [[nodiscard]] MCMoveAhead MoveAhead();
     /// <summary>Turns the torso toward the target (or back to straight) at the dynamics' rate.</summary>
     void UpdateTorso(float newRotatePerSec);
     /// <summary>Applies the frame's requests to the control data.</summary>
@@ -353,6 +387,17 @@ public:
     /// its path has ended with the mech still braking, until it stands (<see cref="UpdatePathLock"/>). The server's.
     /// </summary>
     std::optional<MCPathRangeLock> ClaimedCell;
+
+    /// <summary>Port-only (Redux HD): a cell claimed to come to rest in, and the mech's part id.</summary>
+    struct MCStopClaim
+    {
+        MCPathRangeLock Cell;
+        int32_t PartId = 0;
+    };
+
+    /// <summary>Port-only (Redux HD): every claim, for a save (MCSaveFields::Reservations), by cell.</summary>
+    static std::vector<MCStopClaim> AllStopClaims();
+    static void SetStopClaims(std::span<const MCStopClaim> claims);
     /// <summary>
     /// Port-only (MechBraking): the step the stop at the move's end ends at (<see cref="StopStep"/> when short of
     /// the path's last), which <see cref="ClaimedCell"/> is.
@@ -370,6 +415,9 @@ public:
     bool HeldToWalk = false;
 
 private:
+    /// <summary>The hot spot weapon <paramref name="item"/> fires from: its body location's.</summary>
+    int32_t MuzzleOf(const MCInventoryItem& item) const;
+
     /// <summary>
     /// A hot spot's place in the world: its offset (<paramref name="offsetX"/>, <paramref name="offsetY"/>,
     /// <paramref name="offsetZ"/>, the packet's units) from the mech's position, turned to <paramref name="turned"/>

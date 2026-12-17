@@ -13,6 +13,9 @@ class MCTacticalInterface;
 /// <remarks>Original source: <c>iface\parser.cpp</c> (<c>Parser</c>).</remarks>
 class MCCommandParser
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// The movers it orders (kept: a player's force; the multiplayer order and group messages carry a player's movers

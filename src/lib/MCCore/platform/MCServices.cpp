@@ -113,6 +113,12 @@ uint32_t MCCrtRandom::State() const
     return RandSeed;
 }
 
+int32_t MCOwnRandom::Next()
+{
+    _State = MCCrtRandom::Step(_State);
+    return MCCrtRandom::Value(_State);
+}
+
 namespace MCSocket
 {
     namespace

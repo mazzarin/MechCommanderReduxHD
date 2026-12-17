@@ -105,6 +105,15 @@ enum class MCMusicState : int32_t
     Ambient = 7,
 };
 
+/// <summary>Port-only (the workspace's SPEC-mission-save.md): the music as a save keeps it.</summary>
+struct MCPlayingMusic
+{
+    /// <summary>The track (<see cref="MCSoundSystem::CurrentMusicId"/>); -1 for none.</summary>
+    int32_t Track = -1;
+    /// <summary>What it is, by <see cref="MCMusicState"/>.</summary>
+    std::array<bool, 8> State{};
+};
+
 /// <summary>Whether sound is on (the prefs).</summary>
 extern int32_t UseSound;
 /// <summary>Whether music is on.</summary>
@@ -228,6 +237,10 @@ public:
     /// playing.</summary>
     /// <returns>0, or -0x5445fff2 when it is already playing or a fade is under way.</returns>
     int32_t PlayDigitalMusic(int32_t musicId, bool loop);
+    /// <summary>Port-only: the music playing, for a save.</summary>
+    MCPlayingMusic PlayingMusic() const { return {.Track = CurrentMusicId, .State = _MusicState}; }
+    /// <summary>Port-only: <paramref name="music"/> played from its start, as a loaded battle has it.</summary>
+    void PutBackMusic(const MCPlayingMusic& music);
     /// <summary>
     /// Port-only (Redux HD): <see cref="MusicLevel"/> changed (the settings' Music, CANCEL putting it back): the music
     /// playing takes it at once, never stopped, so at zero it plays on unheard and comes back where it has got to. A

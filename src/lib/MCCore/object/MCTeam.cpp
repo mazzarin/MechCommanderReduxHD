@@ -78,7 +78,7 @@ auto MCTeam::BuildRoster(MCScenario& scenario) -> void
         }
     }
 
-    SensorsPerUpdate = RosterSize() < 3 ? RosterSize() : 3;
+    SensorsPerUpdate = std::min<int32_t>(RosterSize(), MostSensorsPerUpdate);
 }
 
 auto MCTeam::AddSensor(std::shared_ptr<MCSensorSystem> sensor) -> void
@@ -481,13 +481,13 @@ auto MCTeam::GetEcmEffect(MCVector3D position) -> float
     return 1.0f;
 }
 
-auto MCTeam::MoverWithin(MCMover& mover, float range) -> bool
+auto MCTeam::MoverWithin(MCMover& mover, float range, const std::function<bool(MCMover&)>& counts) -> bool
 {
     for (const int32_t partId : Roster)
     {
         const std::shared_ptr<MCMover> other = GetMoverFromPartId(partId);
 
-        if (other != nullptr)
+        if (other != nullptr && (counts == nullptr || counts(*other)))
         {
             MCVector3D otherPosition = other->GetPosition();
 

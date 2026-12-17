@@ -137,6 +137,8 @@ public:
     /// <summary>Reads the first queued order without taking it (0; 2 when empty).</summary>
     int32_t PeekQueuedTacOrder(MCTacticalOrder& tacOrder) const;
     void ClearTacOrderQueue();
+    /// <summary>Port-only: lets go of the player's orders waiting to be taken up, the queued ones with them.</summary>
+    void DropPlayerOrders();
     /// <summary>Makes the next queued order the player order.</summary>
     void ExecuteTacOrderQueue();
     /// <summary>The player order from the queue (when one runs), then the queued orders.</summary>

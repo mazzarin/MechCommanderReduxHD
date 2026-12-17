@@ -3,6 +3,7 @@
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "object/MCForces.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectQueue.h"
@@ -69,15 +70,16 @@ namespace
         mover.UpdatePathLock(1);
     }
 
-    /// <summary>The flags calcMovePath adds for the path finder: 0x40, and 0x80 unless the mover is an elemental.</summary>
+    /// <summary>The flags calcMovePath adds for the path finder: standing mechs block, and path locks cost unless the
+    /// mover is an elemental.</summary>
     uint32_t PathFinderParams(const MCMover& mover, uint32_t moveParams)
     {
         if (mover.ObjectClass != MCObjectClass::Elemental)
         {
-            moveParams |= 0x80;
+            moveParams |= MCMoveMap::LocksCost;
         }
 
-        return moveParams | 0x40;
+        return moveParams | MCMoveMap::StandingBlocks;
     }
 
     /// <summary>The distance past its fire range a mover may stand before its attack move goes on: two vertices.</summary>
@@ -206,7 +208,8 @@ auto MCMechWarrior::GetMoveDistanceLeft() -> float
     {
         distance = path.GetDistanceLeft(GetVehicle()->GetPosition(), -1);
 
-        if (MoveOrders.PathType == 2)
+        // (A save's leg can be none of the route's.)
+        if (MoveOrders.PathType == 2 && path.GlobalStep >= 0)
         {
             distance = distance + static_cast<float>(MoveOrders.GlobalPath[path.GlobalStep].CostToGoal);
         }
@@ -352,7 +355,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         start = mover->GetPosition();
         std::shared_ptr<const MCObjectPosition> position = mover->GetObjPosition();
 
-        if (!CellPassable(position->TileR, position->TileC, position->CellR, position->CellC))
+        if (position == nullptr || !CellPassable(position->TileR, position->TileC, position->CellR, position->CellC))
         {
             start = mover->LastValidPosition;
         }
@@ -501,6 +504,9 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         }
 
         MoveOrders.OriginalGlobalGoal[1] = goal;
+        // Port-only (Redux HD): the route and the spot by the goal go with the plan before.
+        MoveOrders.Route.clear();
+        MoveOrders.Spot.reset();
 
         if (escapeTile != 0)
         {
@@ -630,7 +636,8 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             }
             else
             {
-                if (selectionIndex >= 1)
+                // (Port-only, Redux HD: nor is a group's unit cut short of the goal here, as below.)
+                if (selectionIndex >= 1 && !MCGroupMoves::Plans(*mover))
                 {
                     numSteps -= (selectionIndex / GroupMoveTrailLen[1]) * GroupMoveTrailLen[0];
                 }
@@ -690,6 +697,14 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             if (startAreaOpen)
             {
                 numGlobalSteps = GlobalMoveMap().CalcPath(startArea, goalArea, MoveOrders.GlobalPath);
+
+                // Port-only (Redux HD): a group's unit by the shortest walk (object/MCGroupMoves.h), where there's any: in
+                // one area too, whose parts may join only by way of another.
+                if (numGlobalSteps > 0 || startArea == goalArea)
+                {
+                    const int32_t walked = MCGroupMoves::PlanRoute(*mover, start, goal);
+                    numGlobalSteps = walked > 0 ? walked : numGlobalSteps;
+                }
             }
 
             if (numGlobalSteps == -1)
@@ -752,7 +767,8 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             // Plan the leg of the global path at curGlobalStep.
             const int32_t step = MoveOrders.CurGlobalStep;
 
-            if (step == MoveOrders.NumGlobalSteps)
+            // (A save's step can be anywhere on the route: past the route's room there is no leg either.)
+            if (step == MoveOrders.NumGlobalSteps || step >= MCGlobalMap::MaxPathSteps)
             {
                 LastMoveCalcErr = 0;
                 return 0;
@@ -765,6 +781,25 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             }
 
             const int32_t lastStep = MoveOrders.NumGlobalSteps - 1;
+
+            // Port-only (Redux HD): sent to the cell just past a door, a group's unit is there once through it. 1998's
+            // looks for a way from that cell to itself, finds none, and looks again for as long as the unit stands there.
+            if (step != 0 && step == lastStep && MCGroupMoves::Plans(*mover) &&
+                MCScenarioMap::MapCellAt(start) == MCScenarioMap::MapCellAt(MoveOrders.OriginalGlobalGoal[1]))
+            {
+                MoveOrders.NumGlobalSteps--;
+                MoveOrders.CurGlobalStep--;
+                LastMoveCalcErr = 0;
+
+                // (It stands there already: its order is done, as at any path's end.)
+                if (pathNum == 0)
+                {
+                    ClearMoveOrders();
+                }
+
+                return 0;
+            }
+
             MCGlobalPathStep& curStep = MoveOrders.GlobalPath[step];
 
             if (step < lastStep && GlobalMoveMap().Doors[curStep.GoalDoor].Open == 0)
@@ -788,7 +823,9 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
 
             if (step < lastStep)
             {
-                const MCPathSearch search = BeginPathCalc(*this, *mover);
+                MCPathSearch search = BeginPathCalc(*this, *mover);
+                search.Busy = MCGroupMoves::Busy(*mover);
+                MCGroupMoves::AimAtDoor(search, MoveOrders, step);
                 numSteps = mover->CalcMovePath(search, *MoveOrders.Path[pathNum], start, curStep.ThruArea,
                                                curStep.GoalDoor, MoveOrders.GlobalGoalLocation, goal, curStep.GoalCell,
                                                PathFinderParams(*mover, moveParams));
@@ -797,12 +834,15 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             else
             {
                 goal = MoveOrders.OriginalGlobalGoal[1];
-                const MCPathSearch search = BeginPathCalc(*this, *mover);
+                MCPathSearch search = BeginPathCalc(*this, *mover);
+                search.Busy = MCGroupMoves::Busy(*mover);
                 numSteps = mover->CalcMovePath(search, *MoveOrders.Path[pathNum], 2, start, goal, curStep.GoalCell,
                                                PathFinderParams(*mover, moveParams));
                 EndPathCalc(search, *mover);
 
-                if (numSteps >= 1 && selectionIndex > 0)
+                // Port-only (Redux HD): a group's unit picks a spot by the goal (object/MCPassing.h) in place of 1998's
+                // steps short of it, which drop the order of a later unit sent just past a door.
+                if (numSteps >= 1 && selectionIndex > 0 && !MCGroupMoves::Plans(*mover))
                 {
                     numSteps -= (selectionIndex / GroupMoveTrailLen[1]) * GroupMoveTrailLen[0];
 
@@ -1057,7 +1097,8 @@ auto MCMechWarrior::MovingOverBlownBridge() -> int
 
     if (MoveOrders.PathType == 2)
     {
-        for (int32_t step = MoveOrders.CurGlobalStep; step < MoveOrders.NumGlobalSteps; step++)
+        // Port fix: the original read the leg before the first, the step back a failed first leg leaves.
+        for (int32_t step = std::max<int32_t>(MoveOrders.CurGlobalStep, 0); step < MoveOrders.NumGlobalSteps; step++)
         {
             const MCGlobalMapArea& area = GlobalMoveMap().Areas[MoveOrders.GlobalPath[step].ThruArea];
 

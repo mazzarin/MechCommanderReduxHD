@@ -40,6 +40,8 @@
 #include "object/MCNetControl.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCGroupMoves.h"
+#include "object/MCPassing.h"
 #include "object/MCSmoke.h"
 #include "object/MCSmokeType.h"
 #include "object/MCEffectSystem.h"
@@ -853,6 +855,14 @@ auto MCGroundVehicle::SetNextMovePath(char& newThrottleSetting) -> void
         return;
     }
 
+    // Port-only (Redux HD): the way walked was the last order's, and the new one's is still to be planned
+    // (MCMovePathManager::NoteWholeMapSearch): it isn't there yet.
+    if (MCGroupMoves::WaitsForRoute(*warrior))
+    {
+        warrior->MoveOrders.Path[0]->Clear();
+        return;
+    }
+
     warrior->ClearMoveOrders();
     newThrottleSetting = 0;
 }
@@ -1032,6 +1042,10 @@ auto MCGroundVehicle::CrashAvoidanceSystem() -> int
     {
         return 0;
     }
+
+    // Port-only (Redux HD): to a spot of its own by the goal, or round a slower unit that would hold it up, rather than
+    // stop behind it.
+    MCPassing::Steer(*this);
 
     // A look a frame ahead along the frame turned by a quarter pi (its result is unused).
     const float speed = -Dynamics->GetVelocity();

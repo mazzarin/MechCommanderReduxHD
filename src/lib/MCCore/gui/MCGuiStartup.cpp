@@ -360,7 +360,8 @@ namespace
     /// <paramref name="value"/>: <c>-hdreaders n</c> (1 to 32), <c>-hdsetreads n</c> (the sets' reads at once; 0 as many
     /// as there are readers) or <c>-hdreaderpriority level|below</c> (with the game's thread or a step below it); or,
     /// for the tests and benchmarks, <c>-hdhold on|off</c> (a mission's art held whatever the machine's memory:
-    /// MCHdArt::StartHold). A value it can't take is logged and left out.
+    /// MCHdArt::StartHold) and <c>-hdmovesahead on|off</c> (the player's mechs' moves read ahead by where they go:
+    /// MCHdArt::ReaderSettings::MovesAhead). A value it can't take is logged and left out.
     /// </summary>
     /// <summary>Switch <paramref name="word"/>'s on or off; none (noted in the log) for anything else.</summary>
     std::optional<bool> OnOrOff(std::string_view word, std::string_view value)
@@ -379,7 +380,7 @@ namespace
     {
         MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
 
-        if (MCIEquals(word, "-hdhold"))
+        if (MCIEquals(word, "-hdhold") || MCIEquals(word, "-hdmovesahead"))
         {
             const std::optional<bool> on = OnOrOff(word, value);
 
@@ -388,7 +389,14 @@ namespace
                 return;
             }
 
-            settings.Hold = *on;
+            if (MCIEquals(word, "-hdhold"))
+            {
+                settings.Hold = *on;
+            }
+            else
+            {
+                settings.MovesAhead = *on;
+            }
         }
         else if (MCIEquals(word, "-hdreaderpriority"))
         {
@@ -752,7 +760,8 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             // Port: the match's options, the host's first choices on the session screen's MATCH OPTIONS (and a
             // -matchmap match's): "-matchweather <clear|rain|downpour|lightsnow|snow|blizzard|mission>", "-matchtime
-            // <day|dusk|night|mission>", "-matchartillery", "-matchsensors" and "-matchmines" <on|off>;
+            // <day|dusk|night|mission>", "-matchartillery", "-matchsensors", "-matchmines" and (port-only, Redux HD)
+            // "-matchpathfinding" <on|off>;
             // "-matchbraking <on|off|prefs>" taken but changing nothing (no match brakes since 7 Dec).
             // Port-only (Redux HD): a flag read is given, which a -matchmap map's own starting values leave as it says.
             if (hasArgument && MPReadMatchOption(word, words[++i], GameConfiguration.Options))
@@ -919,7 +928,7 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             i++;
         }
         else if (MCIEquals(word, "-hdreaders") || MCIEquals(word, "-hdsetreads") ||
-                 MCIEquals(word, "-hdreaderpriority") || MCIEquals(word, "-hdhold"))
+                 MCIEquals(word, "-hdreaderpriority") || MCIEquals(word, "-hdhold") || MCIEquals(word, "-hdmovesahead"))
         {
             // Port-only: how HD art's readers read ahead (SetReaderSetting), each default to be measured.
             if (hasArgument)
@@ -1017,11 +1026,40 @@ auto ParseCommandLine(std::string_view commandLine) -> void
     }
 }
 
+auto StopGame(std::chrono::milliseconds internetLeaveWait) -> void
+{
+    // Port-only (Redux HD): a benchmark's run lets go of the mission's units while the game is still there.
+    MCBenchmark::Release();
+
+    // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room (a launcher's LEAVE, or a LEAVE just before
+    // quitting) reaches its guests before the game ends, the window gone first: nothing on the screen waits for it.
+    MCRoomEnd::FinishGoodbye(internetLeaveWait);
+
+    // Port (Redux HD): an internet game's leaving reaches the service before the session goes (its place freed, a
+    // host's game ended or handed on), and the internet screens let go of their requests.
+    if (const std::shared_ptr<MCMultiPlayer> multiPlayer = MultiPlayer();
+        multiPlayer != nullptr && multiPlayer->SessionManager != nullptr)
+    {
+        multiPlayer->SessionManager->EndInternet(internetLeaveWait);
+    }
+
+    ReleaseInternetMenus();
+    // Port-only (SOLO MISSIONS, logistics/MCSoloMissions): its look off the game's thread stopped while what it reads
+    // (the missions' names, the files the game made) is still there, before the statics go; the quit waits for no
+    // package left to read.
+    MCSoloMissions::Game().Stop();
+    // Port-only (SPEC-menus.md, the remade screens): the menus' RmlUi stopped while the display and the GUI are there.
+    MCRmlFlow::Stop();
+    GuiSystem().Stop();
+    MCGameContext::Current().SetGuiSystem(nullptr);
+}
+
 auto RunGame(std::string_view commandLine, std::chrono::milliseconds internetLeaveWait) -> int
 {
     // The original noted the stack top and warned when the page file was under 48,000,000 bytes (GlobalMemoryStatus,
     // string 0x355), and refused a second instance; none of that applies.
     MCPort::SeedRand(static_cast<uint32_t>(std::time(nullptr)));
+    MCGameContext::Current().ShowRandom().Seed(static_cast<uint32_t>(std::time(nullptr)));
     SavePath = R"(c:\Program Files\Honor Bound\)";
     DirectXPath = R"(\honorb\directx\)";
     TerrainPath = "data\\terrain\\";
@@ -1064,29 +1102,6 @@ auto RunGame(std::string_view commandLine, std::chrono::milliseconds internetLea
         exitCode = quit.ExitCode;
     }
 
-    // Port-only (Redux HD): a benchmark's run lets go of the mission's units while the game is still there.
-    MCBenchmark::Release();
-
-    // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room (a launcher's LEAVE, or a LEAVE just before
-    // quitting) reaches its guests before the game ends, the window gone first: nothing on the screen waits for it.
-    MCRoomEnd::FinishGoodbye(internetLeaveWait);
-
-    // Port (Redux HD): an internet game's leaving reaches the service before the session goes (its place freed, a
-    // host's game ended or handed on), and the internet screens let go of their requests.
-    if (const std::shared_ptr<MCMultiPlayer> multiPlayer = MultiPlayer();
-        multiPlayer != nullptr && multiPlayer->SessionManager != nullptr)
-    {
-        multiPlayer->SessionManager->EndInternet(internetLeaveWait);
-    }
-
-    ReleaseInternetMenus();
-    // Port-only (SOLO MISSIONS, logistics/MCSoloMissions): its look off the game's thread stopped while what it reads
-    // (the missions' names, the files the game made) is still there, before the statics go; the quit waits for no
-    // package left to read.
-    MCSoloMissions::Game().Stop();
-    // Port-only (SPEC-menus.md, the remade screens): the menus' RmlUi stopped while the display and the GUI are there.
-    MCRmlFlow::Stop();
-    GuiSystem().Stop();
-    context.SetGuiSystem(nullptr);
+    StopGame(internetLeaveWait);
     return exitCode;
 }

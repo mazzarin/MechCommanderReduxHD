@@ -440,14 +440,15 @@ void MCRmlScreen::MakeLetters() const
     // with a letter its picture lacks (the loading screen's "·", hidden) has it made again as it's next drawn.
     constexpr char FirstPrintable = ' ';
     constexpr char LastPrintable = '~';
-    constexpr std::string_view MenusLetters = "\u00b7\u00d7\u00a9\u2190\u2191\u2192\u2193";
+    // (Kept: the iterator reads the string it is given where it lies.)
+    static const Rml::String MenusLetters = "\u00b7\u00d7\u00a9\u2039\u203a\u2190\u2191\u2192\u2193";
 
     for (char letter = FirstPrintable; letter <= LastPrintable; ++letter)
     {
         letters.insert(static_cast<Rml::Character>(letter));
     }
 
-    for (Rml::StringIteratorU8 letter{Rml::String(MenusLetters)}; letter; ++letter)
+    for (Rml::StringIteratorU8 letter(MenusLetters); letter; ++letter)
     {
         letters.insert(*letter);
     }

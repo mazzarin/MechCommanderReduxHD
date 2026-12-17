@@ -7,6 +7,9 @@
 /// <remarks>Original source: <c>sprite\gvactor.cpp</c>, <c>sprite\gvactor.h</c>.</remarks>
 class MCGVAppearance : public MCAppearance
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCGVAppearance() = default;
     /// <summary>Drops the appearance's use of its type.</summary>
@@ -57,8 +60,6 @@ public:
     float TurretOffset = 0.0f;
     /// <summary>Seconds into the animation.</summary>
     float CurrentTime = 0.0f;
-    /// <summary>The frame rate (15 after init).</summary>
-    float FrameRate = 15.0f;
     /// <summary>Frames played so far.</summary>
     int32_t LastFrame = 0;
     /// <summary>The current state.</summary>

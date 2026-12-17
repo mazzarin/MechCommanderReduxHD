@@ -6,10 +6,16 @@
 
 #include "gui/MCGuiRef.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCOptionalRef.h"
+#include "mission/MCMissionEnding.h"
+#include "mission/MCMissionResults.h"
 
 class MCFitIniFile;
 class MCGuiCallback;
 class MCLogistics;
+class MCSaveKeys;
+class MCScriptsAside;
+struct MCMissionLaunch;
 struct MCLogisticsArt;
 
 /// <summary>
@@ -147,8 +153,56 @@ public:
     /// </summary>
     void LoadScenario(std::string_view scenarioName);
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-mission-save.md): what the mission under way was launched with; none for one that
+    /// can't be saved (a match, co-op, a game segment).
+    /// </summary>
+    MCOptionalRef<const MCMissionLaunch> Launch() const;
+
+    /// <summary>Port-only (the same): the mission up taken out, if there is one, going nowhere: another game is loaded.</summary>
+    void LeaveMission();
+
+    /// <summary>Port-only (the same): logistics, started if a mission took it down.</summary>
+    MCLogistics& BringLogistics();
+
+    /// <summary>
+    /// Port-only (the same): the mission <paramref name="launch"/> launched, its campaign put back
+    /// (MCMissionLaunch::PutBack), is the next to load, as it was launched then; the loading screen goes up. Its load
+    /// follows (<see cref="LoadSaved"/>), then the way into it (<see cref="EnterSaved"/>).
+    /// </summary>
+    void ReadySaved(MCMissionLaunch launch);
+
+    /// <summary>
+    /// Port-only (the same): the mission readied loaded, and <paramref name="battle"/> (MCBattleSave::Write's) put over
+    /// it, behind the loading screen.
+    /// </summary>
+    /// <returns>The units' keys in it, for <see cref="EnterSaved"/>; or what kept it from being read.</returns>
+    std::expected<MCSaveKeys, std::string> LoadSaved(std::string_view battle);
+
+    /// <summary>
+    /// Port-only (the same): the battlefield as <paramref name="battle"/> left it, from its next turn.
+    /// </summary>
+    /// <returns>What kept the battle from being restored: nothing plays then, and the mission is taken out.</returns>
+    std::expected<void, std::string> EnterSaved(std::string_view battle,
+                                                const std::expected<MCSaveKeys, std::string>& keys);
+
+    /// <summary>
+    /// Port-only: change "into the battle", the loading screen in: <paramref name="load"/> behind it, live, then it
+    /// fades out and, dark, <paramref name="enter"/> takes it down for the battlefield; <paramref name="then"/>
+    /// once it has faded in. At once where no change can run.
+    /// </summary>
+    static void IntoTheBattle(std::function<void()> load, std::function<void()> enter, std::function<void()> then = {});
+
     /// <summary>Port-only: <see cref="StartScenario"/>'s last part: the scenario loaded plays (state Scenario) from the next frame.</summary>
     void EnterScenario();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-mission-save.md, "Loading"): takes out the mission up, if there is one,
+    /// loads mission <paramref name="scenarioName"/> as its launch did, and puts <paramref name="battle"/>
+    /// (MCBattleSave::Write's) over it. The mission then goes on from where it was saved.
+    /// </summary>
+    /// <returns>What kept the battle from being restored: nothing plays then, and the mission is taken out.</returns>
+    std::expected<void, std::string> RestoreBattle(const std::string& scenarioName, std::string_view battle);
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 1): the player moves on from the results (their button, a match's REMATCH or
@@ -204,16 +258,35 @@ public:
     void RequestScenario(std::string_view scenarioName);
 
     /// <summary>
-    /// Ends the scenario: writes the results for logistics, frees the scenario and goes back to logistics (or on to
-    /// the next movie / game over).
+    /// Ends the mission at once, whatever it had to show or save (a session lost in its battle): its one way on taken
+    /// (<see cref="WayOn"/>), the scenario freed, and that way gone.
     /// </summary>
     void EndScenario();
+
     /// <summary>
-    /// Port-only: <see cref="EndScenario"/> but for the way back to logistics, which it returns for the caller to do (the
-    /// results screen's close does it in the fade into logistics: FadeOutWhile); none when the game doesn't go back
-    /// there (on to the next movie or the game's end, a game's second segment).
+    /// Port-only (Redux HD): where the mission's end goes, one place: the way on taken, else the one its result gives
+    /// (DONE's, NEXT MISSION's or REPLAY MISSION's; RETRY is the player's own).
     /// </summary>
-    [[nodiscard]] std::function<void()> EndScenarioLeavingWayBack();
+    MCWayOn WayOn() const;
+    /// <summary>
+    /// Port-only (Redux HD): the results asked to close onto <see cref="WayOn"/>, at the end of this frame's work, by the
+    /// room (network/MCRoomEnd), which says where a match's goes on.
+    /// </summary>
+    void AskToGoOn();
+    /// <summary>
+    /// Port-only (Redux HD): whether the battle is over and its results up, or about to be (a co-op guest's wait for its
+    /// host's save).
+    /// </summary>
+    bool AtResults() const;
+    /// <summary>Port-only (Redux HD): whether the results are on their way out, their way on taken.</summary>
+    bool LeavingResults() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether the win's save was made as its results came up (or it had none to make), so the way
+    /// on doesn't make it again (MCLogistics' ReadCampaignShopEnd).
+    /// </summary>
+    bool WinKept() const;
+    /// <summary>Port-only (Redux HD): the game stops at the results: the mission unloaded, nothing after it.</summary>
+    void StopAtResults();
 
     /// <summary>Unhooks and frees the scenario's per-frame callbacks (the results screen is up).</summary>
     void StopScenarioCallbacks();
@@ -229,16 +302,15 @@ public:
     bool ResultsFinished() const;
 
     /// <summary>
-    /// Port-only: the campaign mission whose briefing the way back from the results shows, once the scenario has ended
-    /// (EndScenarioLeavingWayBack): the next on a win, this one again otherwise (BackToLogistics), a lost solo mission's
-    /// campaign's first (its start); none where the way back goes elsewhere (a won solo mission's main screen, a match,
-    /// the campaign's end).
+    /// Port-only: the campaign mission whose briefing the way on from the results shows (<see cref="WayOn"/>): the next on
+    /// a win, this one again otherwise, a lost solo mission's campaign's first (its start); none where it goes elsewhere (a
+    /// won solo mission's main screen, a match, the campaign's end).
     /// </summary>
     std::optional<size_t> BriefedAfterResults() const;
 
     /// <summary>
     /// Port-only (SPEC-memory.md's "Between missions"): whether the mission's held art is kept past its end, once the
-    /// scenario has ended (EndScenarioLeavingWayBack): a mission plays next whose briefing or room takes the hold (the
+    /// scenario has ended (UnloadMission): a mission plays next whose briefing or room takes the hold (the
     /// campaign's, <see cref="BriefedAfterResults"/>; a match's rematch, MCRoomEnd::RematchAfterMatch). Where none
     /// does (a won solo mission's main screen, the campaign's end, a match's games screen, a launcher's game's end) the
     /// hold is let go of.
@@ -307,10 +379,44 @@ private:
     /// <summary>Port-only: lets go of the mission's held art once its scenario has ended, unless <see cref="KeepsHoldPastEnd"/>.</summary>
     void LetGoHoldUnlessKept() const;
     /// <summary>
-    /// The way back to logistics after a campaign's mission (its next briefing, or the same one's again) or a match's
-    /// (the main screen; a launcher's game ends there): <see cref="EndScenarioLeavingWayBack"/>'s last.
+    /// Port-only (Redux HD): the battle over: its end's first steps (<see cref="MCMissionEnding"/>), the result settled
+    /// and what it gives gathered, then <see cref="ShowEnd"/>.
     /// </summary>
-    void BackToLogistics();
+    void EndBattle();
+    /// <summary>What the mission gives, written for its save: a campaign's results file, a co-op host's seats'.</summary>
+    void WriteResults() const;
+    /// <summary>
+    /// The end's next steps: the win saved, the other players told, the results up. A co-op guest's wait for its host's
+    /// save (a frame at a time, HostSaveWait at most).
+    /// </summary>
+    void ShowEnd();
+    /// <summary>What the save's and the telling's steps do, for the log.</summary>
+    std::string SaveWords() const;
+    std::string TellWords() const;
+    /// <summary>The win saved (the campaign at its next mission, every co-op seat's, a solo mission's mark): whether it was.</summary>
+    bool KeepWin();
+    /// <summary>The win's save not made: the player asked to try again.</summary>
+    void TellNotKept();
+    /// <summary>
+    /// The results left for <paramref name="way"/>, the first asked for, in change "out of the mission": they fade out
+    /// live, the mission is unloaded in the dark and the next screen fades in.
+    /// </summary>
+    void GoOn(MCWayOn way);
+    /// <summary><see cref="GoOn"/>'s way gone at once, where no change of screen can run.</summary>
+    void GoOnAtOnce();
+    /// <summary>The scenario's end: its callbacks, interface, sounds and world gone.</summary>
+    void UnloadMission();
+    /// <summary>The way on taken (<see cref="WayOn"/>) come to: its screen up.</summary>
+    void Arrive();
+    /// <summary>
+    /// The campaign read into <paramref name="logistics"/> as the way on has it: at the next mission with what this one
+    /// gave (its save made unless it was: <see cref="WinKept"/>), or at this one again. 0, or why it couldn't be read.
+    /// </summary>
+    int32_t ReadCampaignOn(MCLogistics& logistics);
+    /// <summary>A match's or co-op mission's way back: its room's (MCRoomEnd::AfterMatch); a launcher's game ends there.</summary>
+    void BackToRoom();
+    /// <summary>RETRY's drop put back: the mission's load.</summary>
+    void IntoTheRetry();
     /// <summary>The demo's feature screen (state 20).</summary>
     /// <returns>False when its picture is missing (the frame ends there).</returns>
     bool RunFeatureScreen();
@@ -372,7 +478,7 @@ private:
     std::vector<MCScreenChange::MCPiece> ResultsClosing();
     /// <summary>
     /// Port-only: <see cref="ResultsClosing"/>'s and <see cref="RetryClosing"/>'s first pieces: the scenario ended, the
-    /// way back done (EndScenarioLeavingWayBack's), and what the results lead to (<see cref="AfterResults"/>).
+    /// way on come to (<see cref="Arrive"/>), and what the results lead to (<see cref="AfterResults"/>).
     /// </summary>
     std::vector<MCScreenChange::MCPiece> ResultsWayBack();
     /// <summary>
@@ -382,8 +488,6 @@ private:
     std::vector<MCScreenChange::MCPiece> RetryClosing();
     /// <summary>Port-only: what a fade into the screen shown does (IntoScreenPieces), a piece each.</summary>
     static std::vector<MCScreenChange::MCPiece> NextScreenPieces();
-    /// <summary>Port-only (stage 9): the scenario's end shown: the remade results (MCResultsMenu::Show).</summary>
-    void ShowResults();
     /// <summary>Port-only (stage 9): whichever results are up taken down, the game's cursor back.</summary>
     void TakeDownResults();
 
@@ -392,7 +496,7 @@ private:
     /// in the results screen's destroy).
     /// </summary>
     void AfterResults();
-    /// <summary>Port-only: whether the game ends at the results: a launcher's match (BackToLogistics: KillTheGame).</summary>
+    /// <summary>Port-only: whether the game ends at the results: a launcher's match (BackToRoom: KillTheGame).</summary>
     bool EndsAtResults() const;
     /// <summary>
     /// Port-only: what the way back from the results reads ahead from the press, a piece each: the files the menus look
@@ -401,8 +505,27 @@ private:
     /// </summary>
     std::vector<MCScreenChange::MCPiece> WayBackAhead(bool hold) const;
 
-    /// <summary>Port-only: the way back from the results (EndScenarioLeavingWayBack's), between the change's pieces.</summary>
-    std::function<void()> _WayBack;
+    /// <summary>Port-only: <paramref name="battle"/> put over its mission just loaded.</summary>
+    std::expected<MCSaveKeys, std::string> ReadBattle(std::string_view battle);
+
+    /// <summary>Port-only (Redux HD): the mission's end: its steps run, and its way on.</summary>
+    MCMissionEnding _Ending;
+    /// <summary>Port-only: what the mission was launched with (<see cref="Launch"/>).</summary>
+    std::unique_ptr<MCMissionLaunch> _Launch;
+    /// <summary>Port-only: the mission loading was launched already, in the run that saved it: nothing is written again.</summary>
+    bool _PutBack = false;
+    /// <summary>Port-only: the scripts' own before a saved battle was read, should it be refused.</summary>
+    std::unique_ptr<MCScriptsAside> _ScriptsBefore;
+    /// <summary>Port-only (Redux HD): what the results show, from their gathering to their screen.</summary>
+    MCMissionResults _Results;
+    /// <summary>Port-only (Redux HD): the win's save made, or none to make (<see cref="WinKept"/>).</summary>
+    bool _WinKept = false;
+    /// <summary>Port-only (Redux HD): the question about a win's save not made, up and unanswered (<see cref="TellNotKept"/>).</summary>
+    bool _NotKeptAsked = false;
+    /// <summary>Port-only (Redux HD): the room asks for the way on (<see cref="AskToGoOn"/>).</summary>
+    bool _GoOnAsked = false;
+    /// <summary>Port-only (Redux HD): when the results show at the latest (<see cref="ShowEnd"/>'s wait).</summary>
+    std::chrono::steady_clock::time_point _ShowBy;
     /// <summary>Port-only (RETRY): the drop put back and the loading screen up, the mission's load next (<see cref="Retry"/>).</summary>
     bool _Retrying = false;
 };

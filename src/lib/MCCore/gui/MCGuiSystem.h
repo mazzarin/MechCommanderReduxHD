@@ -113,6 +113,11 @@ public:
     int32_t AddCallback(std::weak_ptr<MCGuiCallback> callback);
     /// <returns>0, or 1 when not found.</returns>
     int32_t RemoveCallback(const MCGuiCallback& callback);
+    /// <summary>Port-only (the workspace's SPEC-mission-save.md): whether <paramref name="first"/> runs in a frame before
+    /// <paramref name="second"/>; one not there runs last.</summary>
+    bool RunsBefore(const MCGuiCallback& first, const MCGuiCallback& second) const;
+    /// <summary>Port-only (the same): has a callback that's there run after every other.</summary>
+    void RunLast(const std::shared_ptr<MCGuiCallback>& callback);
     /// <summary>The frame callbacks, in order.</summary>
     const std::vector<std::weak_ptr<MCGuiCallback>>& Callbacks() const { return _Callbacks; }
 
@@ -336,6 +341,8 @@ private:
     std::array<uint8_t, 256> _Brightened = {};
     /// <summary>The frame callbacks (their holders keep them).</summary>
     std::vector<std::weak_ptr<MCGuiCallback>> _Callbacks;
+    /// <summary>Port-only: the <see cref="RunFrameCallbacks"/> under way; a callback removed meanwhile leaves its place.</summary>
+    int32_t _CallbacksRunning = 0;
     /// <summary>
     /// The cursor shapes by id. 128 are kept, though <c>cursors.pak</c> has fewer: the ids the game sets index the
     /// table, and an id past the file's shapes finds an empty slot.

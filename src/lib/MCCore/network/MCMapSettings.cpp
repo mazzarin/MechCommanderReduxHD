@@ -194,7 +194,7 @@ MCMatchOptions MCMapOptionsOver(const MCMatchOptions& own, const MCMapOptions& m
     }
 
     MCMatchOptions over = own;
-    over.Rules = (own.Rules.value_or(0) & ~set) | (map.Rules & set);
+    over.Rules = (MCWantedRules(own.Rules) & ~set) | (map.Rules & set);
     return over;
 }
 

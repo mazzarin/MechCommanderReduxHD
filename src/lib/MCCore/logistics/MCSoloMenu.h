@@ -7,7 +7,8 @@
 // (MISSION, TONS, RP, WON) in their files' order; the picked one's page beside them (its name, where it's from, TONS, RP,
 // WON and its briefing map; why it can't start, PLAY off). A package not got: its page (MISSIONS, SIZE, its download's
 // sentence and meter) and its download's action (GET, STOP, RESUME, RETRY, RESTART) in PLAY's place. BACK at the foot's
-// left, the main action at its right. PLAY changes the game's data to the mission's package as CAMPAIGNS' CONTINUE does
+// left, LOAD (with a save of the picked mission's
+// battle: SPEC-mission-save.md) and the main action at its right. PLAY changes the game's data to the mission's package as CAMPAIGNS' CONTINUE does
 // (MCMainMenuScreens::Play); a win comes back here, the mission picked and marked WON. The flow's "solo missions" kind
 // (logistics/MCMenuScreens): opened from the main menu's SOLO MISSIONS; BACK and Escape to the main menu; it gives way to
 // the briefing PLAY opens (Escape there to the main menu, as 1998's LOAD MISSION's).
@@ -94,6 +95,11 @@ public:
     void Pick(int row);
     /// <summary>The main action: PLAY the picked mission; a package not got's download's action.</summary>
     void PressMain();
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): LOAD, with a save of the picked mission's battle: LOAD GAME on it.
+    /// </summary>
+    void PressLoad();
+    bool HasSaves() const { return _HasSaves; }
 
     /// <summary>Left and Right on the list: the source before or after.</summary>
     bool OnKey(int key, int modifiers) override;
@@ -128,6 +134,8 @@ private:
     /// <summary>The source shown and the mission picked; none without one.</summary>
     MCOptionalRef<const MCChoice> ChosenChoice() const;
     MCOptionalRef<const MCSoloMissions::MCMission> PickedMission() const;
+    /// <summary>Whether a battle of the picked mission was saved.</summary>
+    bool SavesOfPicked() const;
 
     std::unique_ptr<MCRmlModel> _Model;
     std::vector<MCChoice> _Choices;
@@ -138,6 +146,8 @@ private:
     uint64_t _Revision = 0;
     uint64_t _UpdaterRevision = 0;
     uint64_t _ListRevision = 0;
+    /// <summary>The saves' (MCSaves::Revision), which LOAD goes by.</summary>
+    uint64_t _SavesRevision = 0;
     /// <summary>The picked mission's briefing map, read on the menus' readers, drawn once made.</summary>
     MCRmlPictureSlot _Picture;
 
@@ -168,6 +178,7 @@ private:
     std::string _MainWord;
     bool _MainIsMain = true;
     bool _MainOff = false;
+    bool _HasSaves = false;
 };
 
 namespace MCSoloMenu

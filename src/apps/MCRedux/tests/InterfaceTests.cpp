@@ -1,7 +1,9 @@
 #include "stdafx.h"
+#include "BusyBattle.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "abl/MCAblEffects.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
@@ -14,8 +16,10 @@
 #include "iface/MCTacticalInterface.h"
 #include "object/MCForces.h"
 #include "object/MCGroundVehicle.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectType.h"
 #include "platform/MCDisplay.h"
 
 // The tactical interface (iface/): the command parser's subject limits, the mover ranking, and, on a booted mission,
@@ -1042,4 +1046,181 @@ TEST_CASE_ISOLATED("game: edge scrolling follows the window's new size (a window
     CHECK_EQ(area.top, 1);
     CHECK_EQ(area.right, width - 4);
     CHECK_EQ(area.bottom, height - 4);
+}
+
+/// <summary>
+/// OB-298 (fixed): the move arrow points from the selected units in play: mis0103's Raven stands in a lance across the
+/// map before it is found, and a lost unit stays selected for a while.
+/// </summary>
+TEST_CASE_ISOLATED("interface: the move arrow points from the units in play alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t EscortRaven = 3;
+    constexpr int32_t Found = 512;
+    constexpr int32_t Other = 513;
+    constexpr int32_t Raven = 524;
+    constexpr float Aside = 100.0f;
+    constexpr int32_t Turns = 30;
+
+    // The arrow's 32 directions, clockwise from the left.
+    struct MCWay
+    {
+        MCVector2D From;
+        int32_t Arrow;
+    };
+
+    constexpr int32_t Left = 0;
+    constexpr int32_t Up = 8;
+    constexpr int32_t Right = 16;
+    constexpr int32_t Down = 24;
+
+    REQUIRE(MCTestGame::StartMission(EscortRaven));
+
+    for (int32_t turn = 0; turn < Turns; turn++)
+    {
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    }
+
+    MCTacticalInterface& iface = *TacticalInterface();
+    const std::shared_ptr<MCForceUnit> raven = iface.Battle().FindUnit(Raven);
+    REQUIRE(raven != nullptr);
+    REQUIRE(!raven->Active);
+
+    const auto pointsFrom = [&iface](int32_t partId)
+    {
+        const MCVector2D at = GetMoverFromPartId(partId)->GetScreenPos(0);
+
+        for (const auto& [from, arrow] : {MCWay{{-Aside, 0.0f}, Left}, MCWay{{0.0f, -Aside}, Up},
+                                          MCWay{{Aside, 0.0f}, Right}, MCWay{{0.0f, Aside}, Down}})
+        {
+            iface.SetCursorOffset(MCVector2D(at.X + from.X, at.Y + from.Y));
+            CHECK_EQ(iface.CursorOffset, arrow);
+        }
+    };
+
+    iface.ClearMechSelection();
+    iface.SelectMech(Found);
+    // (Picked with its lance, as it was till OB-299's fix: a battle saved before has it so.)
+    iface.SelectedMovers.push_back(Raven);
+    pointsFrom(Found);
+
+    iface.ClearMechSelection();
+    iface.SelectMech(Found);
+    iface.SelectMech(Other);
+    MCMover& lost = *GetMoverFromPartId(Other);
+    lost.GetObjectType()->HandleDestruction(lost, 0);
+    REQUIRE(lost.IsDisabled() != 0);
+    REQUIRE_EQ(iface.SelectedMovers.size(), size_t{2});
+    pointsFrom(Found);
+}
+
+/// <summary>
+/// OB-299 (fixed): mis0103's Raven, in the second lance and still to be found, takes none of the lance's orders: not
+/// picked with it, and waiting where it is once found, whatever it held from before; from then on it is of the lance.
+/// </summary>
+TEST_CASE_ISOLATED("interface: a 'Mech still to be found takes none of its lance's orders")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t EscortRaven = 3;
+    constexpr int32_t First = 512;
+    constexpr int32_t Second = 513;
+    constexpr int32_t Raven = 524;
+    constexpr int32_t SecondLance = 1;
+    constexpr int16_t SecondLanceKey = 0x3c;
+    constexpr int16_t ForceOrderKey = 0x43;
+    constexpr int32_t Turns = 30;
+    constexpr int32_t TenSeconds = 150;
+    constexpr float Meters = 300.0f;
+
+    const auto run = [](int32_t turns)
+    {
+        for (int32_t turn = 0; turn < turns; turn++)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+    };
+
+    REQUIRE(MCTestGame::StartMission(EscortRaven));
+    run(Turns);
+    MCTacticalInterface& iface = *TacticalInterface();
+    const std::shared_ptr<MCForceUnit> raven = iface.Battle().FindUnit(Raven);
+    REQUIRE(raven != nullptr);
+    REQUIRE(!raven->Active);
+    const std::shared_ptr<MCMover> hidden = GetMoverFromPartId(Raven);
+    const std::shared_ptr<MCMover> walker = GetMoverFromPartId(Second);
+    REQUIRE(hidden->GetPilot() != nullptr);
+
+    // Alone in its lance: the lance's key does what an empty lance's does, nothing.
+    REQUIRE_EQ(raven->Lance, SecondLance);
+    iface.ClearMechSelection();
+    iface.SelectMech(First);
+    SendKey(SecondLanceKey);
+    CHECK(iface.SelectedMovers == std::vector{First});
+
+    const std::array lance{walker, hidden};
+    iface.SetUnit(SecondLance, lance, 0);
+    REQUIRE_EQ(raven->Lance, SecondLance);
+    SendKey(SecondLanceKey);
+    CHECK(iface.SelectedMovers == std::vector{Second});
+
+    // Waypoints clicked for the lance.
+    const MCVector2D at = walker->GetScreenPos(0);
+    SendKey(ForceOrderKey);
+
+    for (const int32_t aside : {60, 90})
+    {
+        const auto x = static_cast<int32_t>(at.X) + aside;
+        const auto y = static_cast<int32_t>(at.Y) + aside;
+        MCScreenInput::SendMouse(7, x, y, false);
+        run(1);
+        MCScreenInput::SendMouse(1, x, y, true);
+        MCScreenInput::SendMouse(4, x, y, false);
+    }
+
+    SendKey(ForceOrderKey, 0, false);
+    CHECK_EQ(walker->GetPilot()->GetTacOrderQueueSize(), 2);
+    CHECK_EQ(hidden->GetPilot()->GetTacOrderQueueSize(), 0);
+
+    // The whole lance sent off, and waypoints it already held.
+    const auto moveTo = [](const MCVector3D& goal)
+    {
+        MCTacticalOrder order;
+        order.Reset();
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        const MCWayPathPoint point{goal, true};
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        return order;
+    };
+
+    const MCVector3D goal = walker->GetPosition();
+    iface.CommandParser->SendTacOrder(moveTo(goal), true);
+    MCTacticalOrder queued = moveTo(goal);
+    queued.Pack();
+    REQUIRE_EQ(hidden->GetPilot()->AddQueuedTacOrder(queued), 0);
+    REQUIRE_EQ(hidden->GetPilot()->AddQueuedTacOrder(queued), 0);
+
+    // Found, as the mission's script brings it in: picked with its lance, and waiting for an order.
+    static_cast<void>(MCAblEffects::Apply({.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {Raven, 1}}));
+    REQUIRE(raven->Active);
+    CHECK(iface.IsSelected(Raven));
+    CHECK_EQ(hidden->GetPilot()->GetTacOrderQueueSize(), 0);
+    const MCVector3D found = hidden->GetPosition();
+    run(TenSeconds);
+    CHECK_EQ(hidden->GetPosition().X, found.X);
+    CHECK_EQ(hidden->GetPosition().Y, found.Y);
+
+    // The lance's next order is its too.
+    iface.CommandParser->SendTacOrder(moveTo(MCVector3D(found.X + Meters, found.Y - Meters, found.Z)), true);
+    run(TenSeconds);
+    const MCVector3D moved = hidden->GetPosition();
+    CHECK(moved.X != found.X || moved.Y != found.Y);
 }

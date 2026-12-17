@@ -332,6 +332,11 @@ TEST_CASE_ISOLATED("game: the way back from a mission's results is made in its f
 
     StartSharpLogistics();
     REQUIRE(MCTestGame::StartCampaignMission());
+    // The briefing the way back shows: the next mission's on a win, this one's again otherwise (asked in the mission: its
+    // way on is settled with its result); its map, which the remade briefing shows (read ahead as the fade begins:
+    // MCLogistics::ReadBriefingMapAhead).
+    const auto current = static_cast<size_t>(Mission()->CurrentScenario);
+    CHECK(Mission()->BriefedAfterResults() == std::optional<size_t>(current));
     constexpr uint32_t Won = 4;
     constexpr int32_t MostFramesToResults = 300;
     ScenarioResult = Won;
@@ -352,20 +357,6 @@ TEST_CASE_ISOLATED("game: the way back from a mission's results is made in its f
         bool Back = false;
     };
 
-    // The briefing the way back shows: the next mission's on a win, this one's again otherwise; its map, which the
-    // remade briefing shows (read ahead as the fade begins: MCLogistics::ReadBriefingMapAhead).
-    const auto briefedFor = [](uint32_t result)
-    {
-        const uint32_t was = ScenarioResult;
-        ScenarioResult = result;
-        const std::optional<size_t> briefed = Mission()->BriefedAfterResults();
-        ScenarioResult = was;
-        return briefed;
-    };
-
-    constexpr uint32_t Lost = 0;
-    const auto current = static_cast<size_t>(Mission()->CurrentScenario);
-    CHECK(briefedFor(Lost) == std::optional<size_t>(current));
     REQUIRE(Mission()->BriefedAfterResults() == std::optional<size_t>(current + 1));
     const std::optional<MCLogistics::MCPicturePixels> map =
         MCLogistics::BriefingMapOf(Mission()->Scenarios[current + 1]);

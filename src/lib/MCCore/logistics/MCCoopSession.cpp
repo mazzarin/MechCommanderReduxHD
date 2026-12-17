@@ -27,6 +27,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "logistics/MCReadAtResults.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionResults.h"
@@ -2385,6 +2386,52 @@ void MCCoopSession::TakeResultsSent(const MCCoopResults& results)
             session.Campaign.Id.c_str(), session.Campaign.Mission, results.Pilots.size());
 }
 
+void MCCoopSession::TakeSpoils(std::vector<MCCoopSpoil> spoils)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        SDL_Log("Co-op: a host's salvage with no co-op campaign of its room here; dropped");
+        return;
+    }
+
+    // From another game: a component this one hasn't is none.
+    const size_t unknown = std::erase_if(spoils, [](const MCCoopSpoil& spoil)
+                                         { return spoil.Unit == 0 && spoil.MasterId >= MasterComponentList.size(); });
+    SDL_Log("Co-op: campaign %s's mission gave its seats %zu kinds of things (%zu unknown here)",
+            current->get().Campaign.Id.c_str(), spoils.size(), unknown);
+    current->get().Given = std::move(spoils);
+}
+
+std::optional<std::vector<MCCoopSpoilsOf>> MCCoopSession::Spoils()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Given.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const MCCoopSession& session = *current;
+    const std::optional<size_t> own = session.OwnSeat();
+    std::vector<MCCoopSpoilsOf> players;
+
+    for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
+    {
+        MCCoopSpoilsOf player{.Name = session.Campaign.Seats[seat].Name};
+        std::ranges::copy_if(*session.Given, std::back_inserter(player.Things),
+                             [seat](const MCCoopSpoil& spoil) { return spoil.Seat == seat; });
+
+        if (!player.Things.empty())
+        {
+            players.insert(seat == own ? players.begin() : players.end(), std::move(player));
+        }
+    }
+
+    return players;
+}
+
 std::vector<MCMissionPilotGroup> MCCoopSession::GiveExperience(uint32_t scenarioResult)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -2531,7 +2578,7 @@ void MCCoopSession::GatherResults()
 
     MCCoopSession& session = *current;
 
-    // Taken as they came up (TakeResults).
+    // Once a mission.
     if (session._TookResults)
     {
         return;
@@ -2566,7 +2613,8 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
     after.FirstSpare.assign(seats, 0);
     after.Spares.assign(seats, 0);
     after.GoneVehicles.assign(seats, {});
-    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults> results(seats);
+    after.Results.assign(seats, {});
+    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults>& results = after.Results;
 
     for (size_t seat = 0; seat < seats; seat++)
     {
@@ -2614,8 +2662,11 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
 
         const size_t seat = unit->get().Seat;
         results[seat].Bay.push_back(mech);
-        after.Dealt.push_back(
-            {.Kind = MCCoopDealt::MCKind::SalvagedMech, .Seat = seat, .What = mech->DebugStatus, .Disabler = disabler});
+        after.Dealt.push_back({.Kind = MCCoopDealt::MCKind::SalvagedMech,
+                               .Seat = seat,
+                               .What = mech->DebugStatus,
+                               .Disabler = disabler,
+                               .Unit = mech->PartId});
     }
 
     // What the mission hands over, as single player's results give it (its held player-side 'Mechs, NotMineYet, the
@@ -2657,7 +2708,8 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
             after.Dealt.push_back({.Kind = MCCoopDealt::MCKind::SalvagedInTurn,
                                    .Seat = *seat,
                                    .What = mech->DebugStatus,
-                                   .Disabler = disabler});
+                                   .Disabler = disabler,
+                                   .Unit = mech->PartId});
         }
     }
 
@@ -2673,7 +2725,8 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         }
 
         results[*seat].Bay.push_back(mech);
-        MCCoopDealt dealt{.Kind = MCCoopDealt::MCKind::HandedOver, .Seat = *seat, .What = mech->DebugStatus};
+        MCCoopDealt dealt{
+            .Kind = MCCoopDealt::MCKind::HandedOver, .Seat = *seat, .What = mech->DebugStatus, .Unit = mech->PartId};
 
         if (pilot != nullptr && held.insert(pilot->Callsign).second)
         {
@@ -2684,9 +2737,49 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         after.Dealt.push_back(std::move(dealt));
     }
 
-    // Each seat's file, as single player's results file.
-    for (size_t seat = 0; seat < seats; seat++)
+    // As every game's results list it: the 'Mechs one by one, a seat's components of a kind together.
+    std::vector<MCCoopSpoil>& given = Given.emplace();
+
+    for (const MCCoopDealt& dealt : after.Dealt)
     {
+        const MCCoopSpoil spoil{
+            .Seat = static_cast<uint8_t>(dealt.Seat), .Unit = dealt.Unit, .MasterId = dealt.MasterId};
+        const auto same = std::ranges::find_if(given,
+                                               [&spoil](const MCCoopSpoil& other)
+                                               {
+                                                   return spoil.Unit == 0 && other.Unit == 0 &&
+                                                          other.Seat == spoil.Seat && other.MasterId == spoil.MasterId;
+                                               });
+
+        if (same != given.end())
+        {
+            same->Count++;
+        }
+        else
+        {
+            given.push_back(spoil);
+        }
+    }
+
+    WriteResults(after);
+    SDL_Log("Co-op: campaign %s's mission %d won (result %u): %d points among %zu finishers, %zu things given from the "
+            "deal's turn %u",
+            Campaign.Id.c_str(), after.Mission, after.Result, after.Earned, after.Finishers.size(), after.Dealt.size(),
+            after.DealTurn);
+}
+
+void MCCoopSession::WriteResults(MCCoopAfterMission& after)
+{
+    const std::vector<MCMissionLogisticsBridge::MCCoopSeatResults>& results = after.Results;
+
+    // Each seat's file, as single player's results file.
+    for (size_t seat = 0; seat < results.size(); seat++)
+    {
+        if (!after.ResultsFiles[seat].empty())
+        {
+            continue;
+        }
+
         const std::string name = MCCoopTempName(std::format("{}{}", ResultsName, seat));
 
         if (const int32_t result =
@@ -2706,11 +2799,15 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
                 seat, after.Mission, results[seat].Points, results[seat].Units.size(), results[seat].Bay.size(),
                 results[seat].Spares.size());
     }
+}
 
-    SDL_Log("Co-op: campaign %s's mission %d won (result %u): %d points among %zu finishers, %zu things given from the "
-            "deal's turn %u",
-            Campaign.Id.c_str(), after.Mission, after.Result, after.Earned, after.Finishers.size(), after.Dealt.size(),
-            after.DealTurn);
+void MCCoopSession::MissionGone()
+{
+    if (const MCOptionalRef<MCCoopSession> current = Current();
+        current.has_value() && current->get().AfterMission.has_value())
+    {
+        current->get().AfterMission->Results.clear();
+    }
 }
 
 std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after,
@@ -2815,6 +2912,7 @@ void MCCoopSession::ApplyResults()
     session.Drops.clear();
     session._Finishers.reset();
     session.Awarded.reset();
+    session.Given.reset();
 
     if (const std::vector<uint8_t> save = std::exchange(session._WinSave, {}); !session.Hosting && !save.empty())
     {
@@ -2832,9 +2930,30 @@ void MCCoopSession::ApplyResults()
         return;
     }
 
-    if (session.Hosting && session.AfterMission.has_value() && !session.AfterMission->Applied)
+    // Not saved as they came up (SaveWin): tried once more; a loss's, nothing to save.
+    if (session.Hosting && session.AfterMission.has_value() && !session.AfterMission->Applied &&
+        session.Apply(*session.AfterMission))
     {
-        static_cast<void>(session.Apply(*session.AfterMission));
+        session.Share();
+    }
+
+    session.DropResultsFiles();
+}
+
+void MCCoopSession::DropResultsFiles()
+{
+    if (!AfterMission.has_value())
+    {
+        return;
+    }
+
+    for (const std::string& name : std::exchange(AfterMission->ResultsFiles, {}))
+    {
+        if (const std::string path = GamePath(SavePath, name, ResultsExtension);
+            !name.empty() && !MCFileSystem::RemoveFile(path))
+        {
+            SDL_Log("Co-op: a seat's results %s can't be deleted", path.c_str());
+        }
     }
 }
 
@@ -2877,16 +2996,6 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     }
 
     LastLogisticsMissionState = lastState;
-
-    // The files are done with whichever way it went: results tried again are gathered anew (TakeResults).
-    for (const std::string& name : after.ResultsFiles)
-    {
-        if (const std::string path = GamePath(SavePath, name, ResultsExtension);
-            !name.empty() && !MCFileSystem::RemoveFile(path))
-        {
-            SDL_Log("Co-op: a seat's results %s can't be deleted", path.c_str());
-        }
-    }
 
     // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a win is every seat's or none's. One seat's results
     // missing would move the campaign on with that seat's losses and gains gone for good: the campaign stays where it was
@@ -2963,96 +3072,58 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     ReadSeatsBack();
     SDL_Log("Co-op: campaign %s took mission %d's results on %zu seats: at mission %d, serial %u, the deal's turn %u",
             Campaign.Id.c_str(), after.Mission, seats, Campaign.Mission, Campaign.Serial, Campaign.DealTurn);
-    Share();
     return true;
 }
 
-namespace
-{
-    /// <summary>While it lives, a logistics up to read companies with, the mission's own place in its campaign kept.</summary>
-    class MCReadAtResults
-    {
-    public:
-        MCReadAtResults()
-            : _Logistics(MCLogistics::MakeToRead())
-            , _Scenarios(Mission()->Scenarios)
-            , _Movies(Mission()->Movies)
-            , _Scenario(Mission()->CurrentScenario)
-            , _Movie(Mission()->CurrentMovie)
-            , _Last(Mission()->LastScenario)
-            , _WaitTime(Mission()->WaitTime)
-            , _Name(MissionName)
-        {
-            SetGlobalLog(_Logistics);
-            // (A save is packed from the mission's own: MCMissionLogisticsBridge::PackSaveGame.)
-            Mission()->Logistics = _Logistics;
-        }
-
-        ~MCReadAtResults()
-        {
-            Mission()->Logistics.reset();
-            SetGlobalLog({});
-            Mission()->Scenarios = std::move(_Scenarios);
-            Mission()->Movies = std::move(_Movies);
-            Mission()->CurrentScenario = _Scenario;
-            Mission()->CurrentMovie = _Movie;
-            Mission()->LastScenario = _Last;
-            Mission()->WaitTime = _WaitTime;
-            MissionName = _Name;
-        }
-
-        MCReadAtResults(const MCReadAtResults&) = delete;
-        MCReadAtResults& operator=(const MCReadAtResults&) = delete;
-
-    private:
-        std::shared_ptr<MCLogistics> _Logistics;
-        decltype(MCMission::Scenarios) _Scenarios;
-        decltype(MCMission::Movies) _Movies;
-        decltype(MCMission::CurrentScenario) _Scenario;
-        decltype(MCMission::CurrentMovie) _Movie;
-        decltype(MCMission::LastScenario) _Last;
-        decltype(MCMission::WaitTime) _WaitTime;
-        std::string _Name;
-    };
-}
-
-void MCCoopSession::TakeResults()
+bool MCCoopSession::SaveWin()
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
-    if (!current.has_value() || !current->get().Hosting || current->get()._TookResults || ScenarioResult < WonFrom ||
-        GlobalLog() != nullptr || Scenario() == nullptr)
+    // A loss, a guest's, no co-op mission: none to make.
+    if (!current.has_value() || !current->get().Hosting || current->get()._TookResults ||
+        !current->get().AfterMission.has_value() || !current->get().AfterMission->Won || GlobalLog() != nullptr)
     {
-        return;
+        return true;
     }
 
     MCCoopSession& session = *current;
     const uint64_t started = SDL_GetTicks();
-    // As the way back has it (MCMission::EndScenario): the time the pilots heal in.
-    TotalScenarioTime = ScenarioTime;
-    GatherResults();
-
-    if (!session.AfterMission.has_value() || session.AfterMission->Applied)
-    {
-        return;
-    }
-
+    session.WriteResults(*session.AfterMission);
     {
         const MCReadAtResults reading;
         session._TookResults = session.Apply(*session.AfterMission);
     }
 
-    SDL_Log("Co-op: campaign %s's results %s as they came up, in %llu ms", session.Campaign.Id.c_str(),
-            session._TookResults ? "saved and sent" : "not saved",
-            static_cast<unsigned long long>(SDL_GetTicks() - started));
+    SDL_Log("Co-op: campaign %s's results %s before they show, in %llu ms", session.Campaign.Id.c_str(),
+            session._TookResults ? "saved" : "not saved", static_cast<unsigned long long>(SDL_GetTicks() - started));
 
-    if (!session._TookResults && std::exchange(session._NotSavedUntold, false))
+    if (!session._TookResults)
     {
-        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(NotSavedText),
-                                              .Main = std::string(MCLogistics::SaveAgainWord),
-                                              .Other = std::string(MCLogistics::GoOnUnsavedWord),
-                                              .OnMain = [] { TakeResults(); }},
-                           MCRmlFlow::MCOn::Mission);
+        // Said at the results (MCMission::TellNotKept), not in the next room's chat; tried again from there, or on the way
+        // back (ApplyResults).
+        session._NotSavedUntold = false;
+        session.AfterMission->Applied = false;
+        return false;
+    }
+
+    session.DropResultsFiles();
+    return true;
+}
+
+bool MCCoopSession::HoldsWin()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    return current.has_value() && current->get().Hosting && current->get().AfterMission.has_value() &&
+           current->get().AfterMission->Won;
+}
+
+void MCCoopSession::TellWin()
+{
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value() && current->get()._TookResults)
+    {
+        // What it gave first: a guest's results come up with the save.
+        MultiPlayer()->SendCoopSpoils(current->get().Given.value_or(std::vector<MCCoopSpoil>()));
+        current->get().Share();
     }
 }
 

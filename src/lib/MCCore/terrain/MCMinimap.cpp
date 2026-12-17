@@ -38,8 +38,6 @@ namespace
 {
     /// <summary>The objectives' markers' blink: a toggle every fifth of a second (a double, as 1998 compared).</summary>
     constexpr double MarkerBlinkSeconds = 0.2;
-    /// <summary>The most the map zooms in.</summary>
-    constexpr int32_t MostZoom = 8;
 
     /// <summary>
     /// Whether a scroll position keeps the zoomed view's both edges on the map picture (<paramref name="side"/>
@@ -412,6 +410,13 @@ auto MCTacmapProjection::MapToWorld(MCVector3D& pos, bool scrolled) const -> voi
 auto MCMinimap::WorldToTacMap(MCVector3D& pos, bool scrolled) const -> void
 {
     Projection().WorldToMap(pos, scrolled);
+}
+
+auto MCMinimap::PlaceOf(MCVector3D pos) const -> MCMapPlace
+{
+    WorldToTacMap(pos, false);
+    const auto side = static_cast<float>(Square.Side);
+    return {.X = std::clamp(pos.X / side, 0.0f, 1.0f), .Y = std::clamp(pos.Y / side, 0.0f, 1.0f)};
 }
 
 auto MCMinimap::TacMapToWorld(MCVector3D& pos, bool scrolled) const -> void
