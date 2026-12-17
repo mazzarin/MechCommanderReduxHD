@@ -452,6 +452,7 @@ std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& g
                                                           const MCTold& told)
 {
     std::optional<std::chrono::steady_clock::time_point> firstFailed;
+    std::optional<MCFailure> furthest;
 
     for (auto wait = from.Waits.begin();; ++wait)
     {
@@ -466,11 +467,16 @@ std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& g
         firstFailed = firstFailed.value_or(since);
         // A connection lost for a moment fails every address at once, and is back as soon.
         const bool passes = failure.Problem < MCProblem::NotOurs;
-        const bool waitedEnough = std::chrono::steady_clock::now() - *firstFailed >= from.MostWaiting;
 
-        if (!passes || waitedEnough || wait == from.Waits.end())
+        if (!furthest || failure.Problem >= furthest->Problem)
         {
-            return std::unexpected(failure);
+            furthest = failure;
+        }
+
+        if (!passes || wait == from.Waits.end() ||
+            std::chrono::steady_clock::now() + *wait - *firstFailed >= from.MostWaiting)
+        {
+            return std::unexpected(*furthest);
         }
 
         if (!Pause(*wait, told))
@@ -502,7 +508,7 @@ bool MCCurrentSetup::Silent(std::wstring_view arguments)
     bool quoted = false;
 
     // Words end at a space outside quotes, so one in a folder's name (/DIR="C:\My /silent games") isn't an option.
-    for (const wchar_t letter : std::wstring(arguments) + L' ')
+    for (const wchar_t letter : arguments)
     {
         if (letter == L'"')
         {
@@ -522,5 +528,6 @@ bool MCCurrentSetup::Silent(std::wstring_view arguments)
         }
     }
 
-    return false;
+    // The last one, its closing quote there or not.
+    return std::ranges::contains(Options, word);
 }

@@ -88,7 +88,7 @@ namespace MCCurrentSetup
         /// </summary>
         std::vector<std::chrono::milliseconds> Waits;
         /// <summary>
-        /// No more waits once it has been this long since something first failed: a network that swallows what's sent
+        /// No round starts once it has been this long since something first failed: a network that swallows what's sent
         /// takes half a minute to fail at each address, and a player kept waiting through four rounds of that would
         /// think it hung.
         /// </summary>
