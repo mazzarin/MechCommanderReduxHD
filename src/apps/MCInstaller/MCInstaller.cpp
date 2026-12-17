@@ -11,7 +11,9 @@
 #include <atomic>
 #include <format>
 #include <memory>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "MCInstaller.h"
 #include "MCSetupPlace.h"
@@ -40,9 +42,35 @@ namespace
     /// <summary>The icon's number in MCInstaller.rc.</summary>
     constexpr int IconResource = 1;
     constexpr WPARAM BarSteps = 1000;
+    /// <summary>The windows' width in dialog units, the heading and most of the failures on one line.</summary>
+    constexpr UINT DialogWidth = 260;
     constexpr double BytesPerMegabyte = 1024.0 * 1024.0;
     /// <summary>ShellExecute's answers above this say it worked.</summary>
     constexpr INT_PTR LargestShellError = 32;
+
+    /// <summary>
+    /// COM on this thread for as long as this lives: the browser is opened through it, and without it a screen reader
+    /// there as one window follows another gets nothing from the second.
+    /// </summary>
+    class MCApartment
+    {
+    public:
+        MCApartment() : _Made(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {}
+
+        ~MCApartment()
+        {
+            if (_Made)
+            {
+                CoUninitialize();
+            }
+        }
+
+        MCApartment(const MCApartment&) = delete;
+        MCApartment& operator=(const MCApartment&) = delete;
+
+    private:
+        bool _Made;
+    };
 
     HINSTANCE Module()
     {
@@ -65,6 +93,7 @@ namespace
         dialog.hInstance = Module();
         dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_CAN_BE_MINIMIZED | TDF_USE_HICON_MAIN;
         dialog.pszWindowTitle = Title;
+        dialog.cxWidth = DialogWidth;
         static const HICON Large = Icon(LIM_LARGE);
         dialog.hMainIcon = Large;
         return dialog;
@@ -275,17 +304,9 @@ namespace
     /// <summary>Opens the release's page in the player's browser.</summary>
     bool OpenDownloadPage()
     {
-        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         const std::wstring page = MCWinHttp::Wide(MCReleaseHosts::DownloadPage);
-        const auto opened =
-            reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-
-        if (SUCCEEDED(com))
-        {
-            CoUninitialize();
-        }
-
-        return opened > LargestShellError;
+        return reinterpret_cast<INT_PTR>(
+                   ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > LargestShellError;
     }
 
     HRESULT CALLBACK FailureNotify(HWND window, UINT message, WPARAM value, LPARAM /*text*/, LONG_PTR /*data*/)
@@ -330,6 +351,8 @@ namespace
 
 uint32_t MCInstaller::Run(const MCFrom& from, const std::wstring& arguments)
 {
+    std::optional<MCApartment> apartment(std::in_place);
+
     for (;;)
     {
         MCSetupPlace place;
@@ -337,6 +360,8 @@ uint32_t MCInstaller::Run(const MCFrom& from, const std::wstring& arguments)
 
         if (setup)
         {
+            // Its thread only waits from here on, which one with COM mustn't: others' calls to it would wait too.
+            apartment.reset();
             return setup->Wait().value_or(FailedCode);
         }
 
