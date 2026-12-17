@@ -34,14 +34,16 @@ public:
     /// </summary>
     bool ButtonDown(bool wheel, Rml::Vector2i point);
     /// <summary>
-    /// A mouse button up: the wheel's ends the scrolling it did while held; let go without a move, it goes on until the next
-    /// press. Whether it was the scrolling's.
+    /// A mouse button up at the window's pixel <paramref name="point"/>: the wheel's ends the scrolling it did while held;
+    /// let go without a move, it goes on until the next press. Whether it was the scrolling's.
     /// </summary>
-    bool ButtonUp(bool wheel);
+    bool ButtonUp(bool wheel, Rml::Vector2i point);
     /// <summary>The wheel turned: it ends the scrolling the pressed wheel does, and does nothing else then; whether it did.</summary>
     bool WheelTurned();
-    /// <summary>What's held let go where it is (the window lost the player's keys and mouse, the lists were replaced).</summary>
+    /// <summary>What's held let go where it is (the window lost the player's keys and mouse).</summary>
     void LetGo();
+    /// <summary>What's held let go if it's a list from <paramref name="first"/> to before <paramref name="end"/>.</summary>
+    void LetGoLists(int first, int end);
     /// <summary>Whether a finger is on a list, the menus' mouse where it is.</summary>
     bool HasFinger() const { return _Finger.has_value(); }
 
@@ -105,6 +107,11 @@ private:
     bool Scroll(const MCHeldList& list, float pixels) const;
     /// <summary>The finger's places too old to say how fast it goes at <paramref name="now"/> dropped.</summary>
     static void Forget(MCFingerHeld& finger, double now);
+    /// <summary>
+    /// How far the mouse at the window's pixel <paramref name="mouse"/> is from where the wheel was pressed, in the layer's
+    /// units; past the wheel's rest, it's noted as moved.
+    /// </summary>
+    Rml::Vector2f WheelAway(Rml::Vector2i mouse);
     /// <summary>The finger on a list does nothing more until it goes.</summary>
     void DropFinger();
     /// <summary>

@@ -48,8 +48,11 @@ public:
     /// comma-separated, and its OK (Return), which runs <paramref name="strip"/>; CANCEL (Escape) leaves them.
     /// </summary>
     virtual void ShowRefit(std::string missing, std::function<void()> strip) = 0;
-    /// <summary>Port-only: the page's lists replaced: one scrolled by the pressed wheel or a finger let go.</summary>
-    virtual void LetGoLists() = 0;
+    /// <summary>
+    /// Port-only: the page's lists from <paramref name="first"/> on replaced, each another's now: one scrolled by the
+    /// pressed wheel or a finger is let go.
+    /// </summary>
+    virtual void LetGoLists(int first) = 0;
     /// <summary>
     /// Port-only: how much wider than 640 the stage is (a window wider than 4:3): the bar's RP and clock move right by it,
     /// the dialogs centred on the stage.

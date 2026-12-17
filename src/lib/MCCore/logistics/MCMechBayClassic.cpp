@@ -1431,7 +1431,8 @@ void MCMechBayClassic::CatchUp()
     // Port-only (Redux HD; the release 16 review): what was carried goes back as the page lets it go (OnHide's), never
     // lost: a spare picked up has left its row's count until it's put down.
     ReturnCarry();
-    _Host.LetGoLists();
+    // A row's weapons may be another 'Mech's now.
+    _Host.LetGoLists(static_cast<int>(MCGrab::List));
 
     // A knob held stays held on its 'Mech found again (the host's seat is sent, and replaced, as it's dragged).
     if (const std::shared_ptr<MCLogPart> knobbed =

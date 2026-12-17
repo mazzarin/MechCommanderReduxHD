@@ -90,8 +90,22 @@ bool MCRmlDrawnScroll::ButtonDown(bool wheel, Rml::Vector2i point)
     return _WheelDown;
 }
 
-bool MCRmlDrawnScroll::ButtonUp(bool wheel)
+Rml::Vector2f MCRmlDrawnScroll::WheelAway(Rml::Vector2i mouse)
 {
+    const Rml::Vector2f away = Rml::Vector2f(mouse - _Wheel->From) / _Layer.Unit();
+    // Moved sideways, it's held too (RmlUi's), though a list goes only up and down.
+    _Wheel->Moved = _Wheel->Moved || std::max(std::abs(away.x), std::abs(away.y)) >= WheelRest;
+    return away;
+}
+
+bool MCRmlDrawnScroll::ButtonUp(bool wheel, Rml::Vector2i point)
+{
+    if (wheel && _Wheel.has_value())
+    {
+        // Moved and let go within a frame, it was held all the same.
+        WheelAway(point);
+    }
+
     if (wheel && _Wheel.has_value() && _Wheel->Moved)
     {
         _Wheel.reset();
@@ -122,6 +136,27 @@ void MCRmlDrawnScroll::LetGo()
     DropFinger();
     _Wheel.reset();
     _Thrown.reset();
+}
+
+void MCRmlDrawnScroll::LetGoLists(int first, int end)
+{
+    const auto among = [first, end](const auto& held)
+    { return held.has_value() && held->List.Found.Which >= first && held->List.Found.Which < end; };
+
+    if (among(_Finger))
+    {
+        DropFinger();
+    }
+
+    if (among(_Wheel))
+    {
+        _Wheel.reset();
+    }
+
+    if (among(_Thrown))
+    {
+        _Thrown.reset();
+    }
 }
 
 void MCRmlDrawnScroll::Forget(MCFingerHeld& finger, double now)
@@ -274,10 +309,8 @@ void MCRmlDrawnScroll::Update(Rml::Vector2i mouse)
 
     if (_Wheel.has_value())
     {
-        const Rml::Vector2f away = Rml::Vector2f(mouse - _Wheel->From) / _Layer.Unit();
-        const float speed = std::abs(away.y) < WheelRest ? 0.0f : WheelSpeed * away.y * std::abs(away.y);
-        // Moved sideways, it's held too (RmlUi's), though a list goes only up and down.
-        _Wheel->Moved = _Wheel->Moved || std::max(std::abs(away.x), std::abs(away.y)) >= WheelRest;
+        const float away = WheelAway(mouse).y;
+        const float speed = std::abs(away) < WheelRest ? 0.0f : WheelSpeed * away * std::abs(away);
 
         if (!Scroll(_Wheel->List, speed * seconds))
         {

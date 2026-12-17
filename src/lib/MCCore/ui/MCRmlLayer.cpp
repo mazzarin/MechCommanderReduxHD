@@ -510,7 +510,7 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             const bool wheel = event.button.button == SDL_BUTTON_MIDDLE;
 
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? _DrawnScroll.ButtonDown(wheel, _Mouse)
-                                                          : _DrawnScroll.ButtonUp(wheel))
+                                                          : _DrawnScroll.ButtonUp(wheel, _Mouse))
             {
                 return true;
             }

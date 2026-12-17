@@ -1305,7 +1305,6 @@ void MCPurchaseClassic::CatchUp()
     _Carry.reset();
     _Deal.reset();
     _Inventory.Unlift();
-    _Host.LetGoLists();
     _Inventory.SetUp(_Inventory.Tab(), false, true);
     ShowStore(_StoreTab, true);
 }

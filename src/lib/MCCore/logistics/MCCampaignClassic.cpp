@@ -930,9 +930,10 @@ MCClassicParts::MCScroll& MCCampaignClassic::ListScroll(int which)
                                         : ScrollOf(static_cast<MCPane>(list));
 }
 
-void MCCampaignClassic::LetGoLists()
+void MCCampaignClassic::LetGoLists(int first)
 {
-    _Screen.Layer().LetGoLists();
+    const int page = static_cast<int>(_Page) * ListsAPage;
+    _Screen.Layer().LetGoLists(page + first, page + ListsAPage);
 }
 
 bool MCCampaignClassic::ScrollList(int which, float pixels)
@@ -958,7 +959,8 @@ bool MCCampaignClassic::ScrollList(int which, float pixels)
         return _Purchase.ScrollOf(list).Move(MCPurchaseClassic::OnTheRight(list) ? paneRows : rows);
     }
 
-    return ScrollOf(static_cast<MCPane>(list)).Move(rows);
+    const auto pane = static_cast<MCPane>(list);
+    return Shows(pane) && ScrollOf(pane).Move(rows);
 }
 
 int MCCampaignClassic::LeftExtra() const
@@ -1457,17 +1459,17 @@ MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
                  _Extra);
 }
 
+bool MCCampaignClassic::Shows(MCPane pane) const
+{
+    return (pane != MCPane::Mission || !_OperationTab) && (pane != MCPane::Chat || ChatOpen()) &&
+           (pane != MCPane::Box || !_BoxUnit.expired());
+}
+
 MCCampaignClassic::MCPane MCCampaignClassic::PaneAt(int x, int y) const
 {
     for (const MCPane pane : {MCPane::Ready, MCPane::Mission, MCPane::Chat, MCPane::Box})
     {
-        if ((pane == MCPane::Mission && _OperationTab) || (pane == MCPane::Chat && !ChatOpen()) ||
-            (pane == MCPane::Box && _BoxUnit.expired()))
-        {
-            continue;
-        }
-
-        if ((pane == MCPane::Box ? Moved(BoxZone, _Extra) : ZoneOf(pane)).Holds(x, y))
+        if (Shows(pane) && (pane == MCPane::Box ? Moved(BoxZone, _Extra) : ZoneOf(pane)).Holds(x, y))
         {
             return pane;
         }

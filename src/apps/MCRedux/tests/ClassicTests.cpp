@@ -2410,6 +2410,29 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
     std::expected<MCCoopCompany, std::string> image = MCCoopCompany::FromImage(carried);
     REQUIRE(image.has_value());
     CHECK_EQ(SparesIn(*image->ComponentInventory), spares);
+    Settle();
+
+    // A list scrolled by a finger as another seat is read (a guest's host's, changed) goes on with it.
+    constexpr int32_t MoreThanShown = 20;
+    MCTestGame::OwnUnits(MoreThanShown);
+    ShowInventory(MCClassicInventory::MCTab::Mechs);
+    settle();
+    const MCTouchScreen touchScreen;
+    const MCScrollClock clock;
+    constexpr float Step = 40.0f;
+    MCCampaignClassic& pages = MCCampaignMenu::Screen()->get().Classic()->get();
+    const std::optional<MCRmlScreen::MCDrawnList> list = pages.ListAt({static_cast<int>(rowX), static_cast<int>(rowY)});
+    REQUIRE(list.has_value());
+    PixelFinger(SDL_EVENT_FINGER_DOWN, rowX, rowY, Frame);
+    PixelFinger(SDL_EVENT_FINGER_MOTION, rowX, rowY - Step, Frame);
+    const int32_t before = pages.ListOffset(list->Which);
+    CHECK(before > list->Offset);
+    REQUIRE(MCCoopCompany::FromImage(carried).has_value());
+    Settle();
+    PixelFinger(SDL_EVENT_FINGER_MOTION, rowX, rowY - Step - Step, Frame);
+    CHECK(pages.ListOffset(list->Which) > before);
+    PixelFinger(SDL_EVENT_FINGER_UP, rowX, rowY - Step - Step, Frame);
+    CHECK(!pages.Holds());
 }
 
 /// <summary>
