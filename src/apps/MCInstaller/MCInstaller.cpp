@@ -228,6 +228,7 @@ namespace
 
 uint32_t MCInstaller::Run(const MCFrom& from, const std::wstring& arguments)
 {
+    const bool silent = Silent(arguments);
     std::optional<MCApartment> apartment(std::in_place);
     std::optional<MCInstallerWindow> window(std::in_place);
 
@@ -249,7 +250,8 @@ uint32_t MCInstaller::Run(const MCFrom& from, const std::wstring& arguments)
             return CancelledCode;
         }
 
-        if (!ShowFailure(*window, setup.error()))
+        // Nobody may be there to press a button: whoever started it has the code.
+        if (silent || !ShowFailure(*window, setup.error()))
         {
             return FailedCode;
         }

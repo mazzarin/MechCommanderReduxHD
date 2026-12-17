@@ -457,13 +457,34 @@ TEST_CASE("installer: a connection lost for a moment is waited for; what a wait 
     CHECK(slow.Refused() == MCProblem::Unreachable);
     CHECK_EQ(slow.Get.Times(firstKeys), size_t{1});
 
-    // The time is from the first failure of all, so a wait that uses it up is the last.
+    // The time is from the first failure of all, and a round that would start past it isn't waited for.
     MCShared used;
-    used.From.Waits = {std::chrono::milliseconds(500), std::chrono::milliseconds(1)};
-    used.From.MostWaiting = used.From.Waits[0];
+    used.From.Waits.assign(2, std::chrono::seconds(1));
+    used.From.MostWaiting = std::chrono::milliseconds(1500);
     used.Get.Files.clear();
     CHECK(used.Refused() == MCProblem::Unreachable);
     CHECK_EQ(used.Get.Times(firstKeys), size_t{2});
+
+    // Of all the rounds' failures the furthest is told, as of one round's.
+    MCShared told;
+    told.From.Waits = waits;
+
+    for (auto& [url, answer] : told.Get.Files)
+    {
+        answer.Insecure = true;
+    }
+
+    CHECK(told.Refused(
+              [&](const MCProgress&)
+              {
+                  if (told.Get.Times(secondKeys) == 1)
+                  {
+                      told.Get.Files.clear();
+                  }
+
+                  return true;
+              }) == MCProblem::Insecure);
+    CHECK_EQ(told.Get.Times(secondKeys), waits.size() + 1);
 }
 
 TEST_CASE("installer: no secure connection is told apart from no connection")
@@ -646,6 +667,22 @@ TEST_CASE("installer: its command line goes to the setup as it is, options it do
     CHECK(arguments(L"\"Setup.exe\"") == L"");
     CHECK(arguments(L"\"Setup.exe") == L"");
     CHECK(arguments(L"") == L"");
+}
+
+TEST_CASE("installer: a silent install is told by its options alone, wherever they are and however they're written")
+{
+    for (const std::wstring_view silent :
+         {L" /VERYSILENT", L" /silent", L" /SUPPRESSMSGBOXES /VerySilent /NORESTART", L" \"/SILENT\"",
+          L" /DIR=\"C:\\My Games\\Redux\" /SILENT", L"\t/SP-\t/SILENT\t/HD=NO", L" \"/SILENT"})
+    {
+        CHECK(Silent(silent));
+    }
+
+    for (const std::wstring_view asked : {L"", L" ", L" /SP- /HD=NO", L" /SILENTLY", L" /NOTSILENT", L" SILENT",
+                                          L" /SILENT=1", L" /DIR=\"C:\\My /SILENT games\"", L" /LOG=/SILENT"})
+    {
+        CHECK(!Silent(asked));
+    }
 }
 
 TEST_CASE("installer: over this platform's transfer: a dead first host, GitHub's redirects, a cut-off and a stop")

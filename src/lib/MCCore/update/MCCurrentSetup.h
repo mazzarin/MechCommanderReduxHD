@@ -88,7 +88,7 @@ namespace MCCurrentSetup
         /// </summary>
         std::vector<std::chrono::milliseconds> Waits;
         /// <summary>
-        /// No more waits once it has been this long since something first failed: a network that swallows what's sent
+        /// No round starts once it has been this long since something first failed: a network that swallows what's sent
         /// takes half a minute to fail at each address, and a player kept waiting through four rounds of that would
         /// think it hung.
         /// </summary>
@@ -209,4 +209,11 @@ namespace MCCurrentSetup
     /// know reaches the setup that does.
     /// </summary>
     std::wstring_view Arguments(std::wstring_view commandLine);
+
+    /// <summary>
+    /// Whether <paramref name="arguments"/> (<see cref="Arguments"/>) ask for a silent install, <c>/SILENT</c> or
+    /// <c>/VERYSILENT</c> in any case, as Inno's setups read them: nobody may be there to answer a failure, so the
+    /// installer ends rather than wait. All it ever reads of them.
+    /// </summary>
+    bool Silent(std::wstring_view arguments);
 }

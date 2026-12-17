@@ -17,7 +17,8 @@ namespace MCInstaller
 
     /// <summary>
     /// Downloads the current setup from <paramref name="from"/> behind its window and runs it with
-    /// <paramref name="arguments"/> (MCCurrentSetup::Arguments), offering another try when it fails.
+    /// <paramref name="arguments"/> (MCCurrentSetup::Arguments), offering another try when it fails (a silent
+    /// install ends instead: MCCurrentSetup::Silent).
     /// </summary>
     /// <returns>The setup's exit code once it ends, or one of the above.</returns>
     uint32_t Run(const MCCurrentSetup::MCFrom& from, const std::wstring& arguments);
