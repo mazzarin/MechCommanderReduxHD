@@ -3,8 +3,15 @@
 
 #include <winres.h>
 
-// The icon's number is MCInstaller.cpp's IconResource; the first, so Explorer shows it too.
+// The icon's number is MCInstallerWindow.cpp's IconResource; the first, so Explorer shows it too.
 1 ICON "..\\..\\res\\MCRedux.ico"
+
+// The window's painting and letters, by MCInstallerWindow.cpp's numbers. The painting is the top of the main menu's
+// (res/ui/art/hd/main_menu.png, 3413x1578 of it from 595 across, at 1280x592); the letters (Saira Semi Condensed) carry
+// their own licence, the SIL Open Font License 1.1.
+2 RCDATA "painting.jpg"
+3 RCDATA "..\\..\\res\\ui\\fonts\\SairaSemiCondensed-Medium.ttf"
+4 RCDATA "..\\..\\res\\ui\\fonts\\SairaSemiCondensed-SemiBold.ttf"
 
 #ifdef MC_INSTALLER_LIBRARY
 #define MC_INSTALLER_TYPE VFT_DLL

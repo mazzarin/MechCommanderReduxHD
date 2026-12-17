@@ -546,16 +546,15 @@ TEST_CASE("installer: each failure is one plain line")
 {
     const auto line = [](MCProblem problem) { return Line({.Problem = problem, .Reason = "error 5"}); };
     CHECK_EQ(line(MCProblem::Unreachable),
-             std::string("The download server can't be reached. Check your internet connection."));
-    CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now."));
-    CHECK_EQ(line(MCProblem::NotOurs), std::string("The download doesn't match the release, so it wasn't run."));
-    CHECK_EQ(
-        line(MCProblem::Insecure),
-        std::string("A secure connection to the download server couldn't be made. Check this PC's date and time."));
-    CHECK_EQ(line(MCProblem::NoRoom), std::string("There isn't enough disk space for the download."));
-    CHECK_EQ(line(MCProblem::NotSaved), std::string("The download couldn't be saved (error 5)."));
-    CHECK_EQ(line(MCProblem::Blocked), std::string("Windows blocked the setup (error 5)."));
-    CHECK_EQ(line(MCProblem::NotStarted), std::string("The setup didn't start (error 5)."));
+             std::string("Can't reach the download server. Check your internet connection, then try again."));
+    CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now. Try again later."));
+    CHECK_EQ(line(MCProblem::NotOurs), std::string("The download was damaged. Try again."));
+    CHECK_EQ(line(MCProblem::Insecure),
+             std::string("Can't connect securely. Check this PC's date and time, then try again."));
+    CHECK_EQ(line(MCProblem::NoRoom), std::string("There isn't enough disk space. Free some up, then try again."));
+    CHECK_EQ(line(MCProblem::NotSaved), std::string("The download couldn't be saved (error 5). Try again."));
+    CHECK_EQ(line(MCProblem::Blocked), std::string("Windows blocked the installer (error 5)."));
+    CHECK_EQ(line(MCProblem::NotStarted), std::string("The installer didn't start (error 5)."));
     CHECK_EQ(line(MCProblem::Stopped), std::string());
 }
 
