@@ -66,13 +66,16 @@ namespace MCRmlArt
     /// <summary>
     /// Port-only (CLASSIC's wide pages, the user's, 13 Dec): the piece drawn across a wide stage's extra width in a band
     /// of a page's picture (MCPainter::PicturePieced), chosen once the page's picture is read, by its pixels:
-    /// <c>wide:&lt;top&gt;|&lt;width&gt;|&lt;height&gt;|&lt;retail hash&gt;|&lt;its HD copy's&gt;|&lt;app piece&gt;|&lt;page&gt;</c>
+    /// <c>wide:&lt;top&gt;|&lt;width&gt;|&lt;height&gt;|&lt;retail hash&gt;|&lt;its HD copy's&gt;|&lt;the earlier one's&gt;|&lt;app piece&gt;|&lt;page&gt;</c>
     /// (<see cref="WideSource"/>).
     /// The pack's piece for the page and band (MCHdArt::PieceHash: a fan campaign's own, in the shared HD) when one has it;
-    /// else the app's piece when the page is retail's and the pack draws it with the HD copy the app's pieces are cut from
-    /// (<see cref="MCRetailPage"/>); else nothing (clear), so that the page's own slices drawn under it show: never 1998's
-    /// grey on a fan campaign's page, nor today's brushed metal beside an older pack's page, or 1998's own in a pack
-    /// without one (a player's screen, 16 Dec: the strips stopped short of their column's end). Drawn with HD art alone.
+    /// else, when the page is retail's, the app's piece cut from the page as it's drawn (<see cref="MCRetailPage"/>): from
+    /// today's HD copy, from releases 4 to 7's pack's (its pieces in <c>art/hd7</c>), or from 1998's pixels where it's
+    /// drawn without HD (the user's, 17 Dec: the slices repeated there "looks awful"); else, when another page is drawn
+    /// without HD, the app's piece of that page's own pixels (<see cref="OwnPiecePath"/>); else, and where the app has no
+    /// such piece, nothing (clear), so that the page's own slices drawn under it show: never 1998's grey on a fan campaign's
+    /// page, nor one pack's metal beside another's (a player's screen, 16 Dec: the strips stopped short of their column's
+    /// end).
     /// </summary>
     inline constexpr std::string_view WideScheme = "wide:";
     /// <summary>What stands between a <c>wide:</c> source's parts.</summary>
@@ -85,6 +88,8 @@ namespace MCRmlArt
         uint64_t Pixels = 0;
         /// <summary>The hash of its HD copy's colours in the pack the pieces are cut from (<see cref="HdCopyHash"/>).</summary>
         uint64_t HdCopy = 0;
+        /// <summary>The hash of its HD copy's colours in releases 4 to 7's pack, which the earlier pieces are cut from.</summary>
+        uint64_t EarlierHdCopy = 0;
 
         bool operator==(const MCRetailPage&) const = default;
     };
@@ -307,6 +312,13 @@ namespace MCRmlArt
 
     /// <summary>The HD copy's path for the app's picture <paramref name="path"/> (<c>art/stone.png</c>: <c>art/hd/stone.png</c>).</summary>
     std::string HdPath(std::string_view path);
+    /// <summary>The path of the piece cut from releases 4 to 7's pack for the app's wide piece <paramref name="path"/>.</summary>
+    std::string EarlierHdPath(std::string_view path);
+    /// <summary>
+    /// The path of the app's wide piece <paramref name="key"/> (<see cref="MCWide::Top"/>) of a fan campaign's own page, its
+    /// pixels hashed to <paramref name="pageHash"/>, drawn without HD (<c>art/own</c>, by MCHdArt::PieceHash).
+    /// </summary>
+    std::string OwnPiecePath(uint64_t pageHash, int32_t key);
 
     /// <summary>The colours of the art picture <paramref name="name"/>'s colour map (as <c>art:</c> names it).</summary>
     std::expected<std::array<SDL_Color, 256>, std::string> Colors(std::string_view name);

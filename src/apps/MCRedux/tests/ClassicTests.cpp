@@ -2759,15 +2759,16 @@ TEST_CASE_ISOLATED("game: CLASSIC's switch to MODERN takes a fan campaign's page
 
 /// <summary>
 /// Port-only (CLASSIC's wide pages, the user's, 13 Dec: a fan campaign's own page showed 1998's grey steel beside its
-/// frames at 16:9). With HD art on, each band of BRIEFING's left column that takes the extra width draws its piece over
-/// its own slices repeated: retail's page the app's piece (its pixels' hash the tokens' retail hash, which every retail
-/// page's is), where the pack's HD copy of the page is the one the piece is cut from (a player's screen, 16 Dec: over an
-/// older pack's copy, or none, the strips stopped short of their column's end, a hard edge between two metals); another
-/// page its own piece from the pack's pictures (the fan campaigns' shared HD), named by its pixels' hash and the band's
-/// top, and with no piece of its own nothing over its own slices, never the app's grey. Read ahead as a screen reads its
-/// pictures, the same. With HD art off, the slices alone, as before.
+/// frames at 16:9). Each band of BRIEFING's left column that takes the extra width draws its piece over its own slices
+/// repeated: retail's page the app's piece (its pixels' hash the tokens' retail hash, which every retail page's is) cut
+/// from the page as it's drawn: today's HD copy, the earlier pack's, or 1998's pixels without one or with HD art off (the
+/// user's, 17 Dec: the slices repeated there "looks awful"); over any other HD copy nothing (a player's screen, 16 Dec: a
+/// hard edge between two metals). Another page draws its own piece from the pack's pictures (the fan campaigns' shared
+/// HD), named by its pixels' hash and the band's top, and with no piece of its own nothing over its own slices, never the
+/// app's grey. Read ahead as a screen reads its pictures, the same.
 /// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces with HD art, never retail's grey steel")
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's wide pages draw the pieces cut from the page as it's drawn, a fan campaign's its own")
 {
     if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
     {
@@ -2780,9 +2781,13 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
     constexpr int HdScale = 4;
     constexpr int PackScale = 2;
     constexpr SDL_Color AppGrey{120, 120, 124, 255};
+    constexpr SDL_Color EarlierGrey{90, 90, 90, 255};
+    constexpr SDL_Color PixelGrey{60, 60, 60, 255};
     constexpr SDL_Color OwnRust{150, 70, 40, 255};
+    constexpr SDL_Color OwnPixelRust{110, 50, 30, 255};
     constexpr SDL_Color CurrentSteel{200, 200, 204, 255};
     constexpr SDL_Color OlderSteel{170, 168, 160, 255};
+    constexpr SDL_Color OtherSteel{140, 144, 150, 255};
     // BC7's rounding (the pack's colours).
     constexpr int Tolerance = 3;
 
@@ -2816,14 +2821,17 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
     MCTestArchive::WriteBytes(
         pieces / (MCHdArt::PictureName(MCHdArt::PieceHash(ownHash, MCPainter::EndKey(header.Top))) + ".hdf"),
         FilledHdf(MCPainter::EndFeather, rows, PackScale, OwnRust));
-    // The app's piece for the header's band, grey.
+    // The app's pieces for the header's band, each set its own grey.
     const std::filesystem::path ui = scratch.Path() / "ui";
-    WriteFilledPng(ui / header.Piece, pieceWidth, rows, AppGrey);
+    WriteFilledPng(ui / header.Piece, pieceWidth, rows, PixelGrey);
+    WriteFilledPng(ui / MCRmlArt::EarlierHdPath(header.Piece), pieceWidth * HdScale, rows * HdScale, EarlierGrey);
     WriteFilledPng(ui / MCRmlArt::HdPath(header.Piece), pieceWidth * HdScale, rows * HdScale, AppGrey);
+    // The app's piece of the campaign's page's pixels.
+    WriteFilledPng(ui / MCRmlArt::OwnPiecePath(ownHash, header.Top), pieceWidth, rows, OwnPixelRust);
     const MCRmlFiles files(ui);
     const MCWidePiecesRestore restore;
 
-    // Packs with an HD copy of retail's page: the one the app's pieces are taken as cut from, and an older pack's.
+    // Packs with an HD copy of retail's page: the ones the app's two sets are taken as cut from, and another.
     const auto packWithPage = [&](std::string_view name, SDL_Color colour)
     {
         const std::filesystem::path made = scratch.Path() / name;
@@ -2835,11 +2843,18 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
 
     const std::filesystem::path currentPack = packWithPage("current", CurrentSteel);
     const std::filesystem::path olderPack = packWithPage("older", OlderSteel);
+    const std::filesystem::path otherPack = packWithPage("other", OtherSteel);
     GHdArt = 1;
-    MCHdArt::SetPackFolder(currentPack);
-    const std::optional<uint64_t> copy = MCRmlArt::HdCopyHash(retail.Pixels(), retail.Width, retail.Height);
-    REQUIRE(copy.has_value());
-    const MCRmlArt::MCRetailPage retailPage{.Pixels = RetailPicture.Pixels, .HdCopy = *copy};
+    const auto copyIn = [&retail](const std::filesystem::path& folder)
+    {
+        MCHdArt::SetPackFolder(folder);
+        const std::optional<uint64_t> copy = MCRmlArt::HdCopyHash(retail.Pixels(), retail.Width, retail.Height);
+        REQUIRE(copy.has_value());
+        return *copy;
+    };
+
+    const MCRmlArt::MCRetailPage retailPage{
+        .Pixels = RetailPicture.Pixels, .HdCopy = copyIn(currentPack), .EarlierHdCopy = copyIn(olderPack)};
 
     // The page painted as BRIEFING paints it: its wide pieces' sources, by their band's top.
     const auto painted = [&]
@@ -2884,10 +2899,17 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
                std::abs(a.b - b.b) <= Tolerance && std::abs(a.a - b.a) <= Tolerance;
     };
 
-    // HD art off: the slices alone.
+    // HD art off: 1998's pixels' piece, drawn as its pictures are.
     GHdArt = 0;
     MCHdArt::SetPackFolder(pack);
-    CHECK(std::ranges::none_of(painted(), [](const MCDrawn& one) { return MCRmlArt::WideOf(one.Source).has_value(); }));
+    REQUIRE(!MCHdArt::Active());
+    {
+        const auto [colour, width, height, shownWidth, shownHeight] =
+            first(MCRmlArt::Load(pieceOf(painted(), header.Top), false, files));
+        CHECK(near(colour, PixelGrey));
+        CHECK_EQ(width, pieceWidth);
+        CHECK_EQ(shownWidth, pieceWidth);
+    }
 
     // Retail's page, as the pack the app's pieces are cut from draws it: the app's piece.
     GHdArt = 1;
@@ -2914,18 +2936,21 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
         CHECK_EQ(shownHeight, rows);
     }
 
-    // At a window where CLASSIC draws 1998's pages, HD ART on: nothing over them.
-    CHECK_EQ(std::get<0>(first(MCRmlArt::Load(headerPiece, MCRmlArt::MCHd(true, false).For(headerPiece), files))).a, 0);
+    // Made at once and read ahead as a screen's: each pack's page the piece cut from it, 1998's pixels' where the pack has
+    // no copy of the page, or at a window where CLASSIC draws 1998's pages with HD ART on; over another copy nothing.
+    const bool pages1998 = MCRmlArt::MCHd(true, false).For(headerPiece);
+    REQUIRE(!pages1998);
 
-    // Made at once and read ahead as a screen's: in that pack the app's piece, in an older one, or one without the page's
-    // copy, nothing over the page's own slices.
-    for (const auto& [folder, fits] :
-         {std::pair{currentPack, true}, std::pair{olderPack, false}, std::pair{pack, false}})
+    for (const auto& [folder, hd, shown] :
+         {std::tuple{currentPack, true, std::optional(AppGrey)},
+          std::tuple{currentPack, pages1998, std::optional(PixelGrey)},
+          std::tuple{olderPack, true, std::optional(EarlierGrey)},
+          std::tuple{otherPack, true, std::optional<SDL_Color>()}, std::tuple{pack, true, std::optional(PixelGrey)}})
     {
         for (const bool ahead : {false, true})
         {
-            const MCTest::Scope scope{
-                std::format("{}, {}", MCFileSystem::ToUtf8(folder.filename()), ahead ? "read ahead" : "made at once")};
+            const MCTest::Scope scope{std::format("{}{}, {}", MCFileSystem::ToUtf8(folder.filename()),
+                                                  hd ? "" : " (1998's pages)", ahead ? "read ahead" : "made at once")};
             MCHdArt::SetPackFolder(folder);
             MCRmlArt::TexturesReleased();
             std::shared_ptr<MCRmlArt::MCPicturesAhead> read;
@@ -2934,13 +2959,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
             {
                 MCRmlArt::SetReadsAtOnce(true);
                 const std::array sources = {headerPiece};
-                read = MCRmlArt::ReadAhead(sources, true, files);
+                read = MCRmlArt::ReadAhead(sources, hd, files);
             }
 
-            const auto [colour, width, height, shownWidth, shownHeight] =
-                first(MCRmlArt::Load(headerPiece, true, files));
-            CHECK_EQ(colour.a != 0, fits);
-            CHECK(!fits || near(colour, AppGrey));
+            const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, hd, files));
+            CHECK_EQ(colour.a != 0, shown.has_value());
+            CHECK(!shown.has_value() || near(colour, *shown));
             CHECK_EQ(shownWidth, pieceWidth);
             CHECK_EQ(shownHeight, rows);
             MCRmlArt::SetReadsAtOnce(false);
@@ -2989,6 +3013,125 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
         MCRmlArt::SetReadsAtOnce(false);
         MCRmlArt::TexturesReleased();
     }
+
+    // Without HD art, the app's piece of its own pixels.
+    for (const bool ahead : {false, true})
+    {
+        const MCTest::Scope scope{std::format("without HD, {}", ahead ? "read ahead" : "made at once")};
+        std::shared_ptr<MCRmlArt::MCPicturesAhead> read;
+
+        if (ahead)
+        {
+            MCRmlArt::SetReadsAtOnce(true);
+            const std::array sources = {headerPiece, panePiece};
+            read = MCRmlArt::ReadAhead(sources, false, files);
+        }
+
+        CHECK(near(std::get<0>(first(MCRmlArt::Load(headerPiece, false, files))), OwnPixelRust));
+        CHECK_EQ(std::get<0>(first(MCRmlArt::Load(panePiece, false, files))).a, 0);
+        MCRmlArt::SetReadsAtOnce(false);
+        MCRmlArt::TexturesReleased();
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC's wide pages, the user's, 17 Dec: "its the same patch repeated which looks awful"): the app has a
+/// piece of 1998's pixels and one of the earlier pack's for every band that takes the extra width, at the size the game
+/// draws it, and none of 1998's has a stretch of its material again further along.
+/// </summary>
+TEST_CASE("CLASSIC's wide pieces of 1998's pixels and of the earlier pack's are all there, and never repeat")
+{
+    constexpr int HdScale = 4;
+    // A slice repeated matches itself whole at its width; the widest was 60, the pieces' stretches are told apart by this.
+    constexpr int WidestShift = 400;
+    constexpr int NarrowestShift = 8;
+    constexpr double MostAlike = 0.5;
+    const std::filesystem::path ui = MCRmlFiles::AppFolder();
+
+    const auto loaded = [&ui](const std::string& path)
+    {
+        const MCTest::Scope scope{std::string(path)};
+        MCSdlHandle<SDL_Surface> file(SDL_LoadPNG(MCFileSystem::ToUtf8(ui / path).c_str()));
+        REQUIRE(file != nullptr);
+        MCSdlHandle<SDL_Surface> rgba(SDL_ConvertSurface(file.get(), SDL_PIXELFORMAT_RGBA32));
+        REQUIRE(rgba != nullptr);
+        return rgba;
+    };
+
+    const auto check = [&](std::string_view piece, int width, int rows)
+    {
+        const MCTest::Scope scope{std::string(piece)};
+        const MCSdlHandle<SDL_Surface> pixels = loaded(std::string(piece));
+        const MCSdlHandle<SDL_Surface> earlier = loaded(MCRmlArt::EarlierHdPath(piece));
+        CHECK_EQ(pixels->w, width);
+        CHECK_EQ(pixels->h, rows);
+        CHECK_EQ(earlier->w, width * HdScale);
+        CHECK_EQ(earlier->h, rows * HdScale);
+
+        const auto at = [&pixels](int x, int y)
+        {
+            uint32_t pixel = 0;
+            std::memcpy(&pixel,
+                        static_cast<const uint8_t*>(pixels->pixels) + static_cast<ptrdiff_t>(y) * pixels->pitch +
+                            static_cast<ptrdiff_t>(x) * static_cast<ptrdiff_t>(PixelBytes),
+                        sizeof(pixel));
+            return pixel;
+        };
+
+        // The material's rows: those of more than one colour across.
+        std::vector<int> textured;
+
+        for (int y = 0; y < pixels->h; ++y)
+        {
+            for (int x = 1; x < pixels->w; ++x)
+            {
+                if (at(x, y) != at(0, y))
+                {
+                    textured.push_back(y);
+                    break;
+                }
+            }
+        }
+
+        REQUIRE(!textured.empty());
+        double most = 0;
+
+        for (int shift = NarrowestShift; shift <= WidestShift; ++shift)
+        {
+            int alike = 0;
+
+            for (int x = 0; x + shift < pixels->w; ++x)
+            {
+                alike += std::ranges::all_of(textured, [&](int y) { return at(x, y) == at(x + shift, y); }) ? 1 : 0;
+            }
+
+            most = std::max(most, static_cast<double>(alike) / (pixels->w - shift));
+        }
+
+        CHECK(most < MostAlike);
+    };
+
+    const auto checkBand = [&](const MCPainter::MCBand& band)
+    { check(band.Piece, MCPainter::PieceWidth(band), band.Bottom - band.Top); };
+
+    for (const std::span<const MCPainter::MCBand> bands :
+         {std::span<const MCPainter::MCBand>(MCClassicTokens::InventoryList::PageBands),
+          std::span<const MCPainter::MCBand>(MCClassicTokens::Campaign::Bands),
+          std::span<const MCPainter::MCBand>(MCClassicTokens::Room::Bands)})
+    {
+        for (const MCPainter::MCBand& band : bands)
+        {
+            if (!band.Piece.empty())
+            {
+                checkBand(band);
+            }
+        }
+    }
+
+    checkBand(MCClassicTokens::Inventory::TickerBand);
+    checkBand(MCClassicTokens::Inventory::LabelBand);
+    check(MCClassicTokens::Inventory::StoneArt, MCClassicTokens::Inventory::StoneWidth,
+          MCClassicTokens::Inventory::InfoHeight);
 }
 
 /// <summary>

@@ -170,15 +170,15 @@ namespace MCClassicTokens
              {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
         /// <summary>
         /// Port-only: retail's PURCHASING and 'MECH BAY pictures (lspbk00, lsrbk00), which <see cref="PageBands"/>' pieces
-        /// are cut from: another page (a fan campaign's, or an older pack's copy of these) draws its own (MCRmlArt's
+        /// are cut from: another page (a fan campaign's, or a copy of these no release's pack has) draws its own (MCRmlArt's
         /// WideScheme).
         /// </summary>
-        inline constexpr MCRmlArt::MCRetailPage PurchaseRetailPicture{.Pixels = 0x13cb58312a048ec9,
-                                                                      .HdCopy = 0x1dbe51340cca5fff};
+        inline constexpr MCRmlArt::MCRetailPage PurchaseRetailPicture{
+            .Pixels = 0x13cb58312a048ec9, .HdCopy = 0x1dbe51340cca5fff, .EarlierHdCopy = 0x81db2545511e30f3};
         inline constexpr std::string_view PurchasePicture = "art:logart/lspbk00";
         inline constexpr std::string_view MechBayPicture = "art:logart/lsrbk00";
-        inline constexpr MCRmlArt::MCRetailPage MechBayRetailPicture{.Pixels = 0x43085cf39b93fea4,
-                                                                     .HdCopy = 0x4748109948175356};
+        inline constexpr MCRmlArt::MCRetailPage MechBayRetailPicture{
+            .Pixels = 0x43085cf39b93fea4, .HdCopy = 0x4748109948175356, .EarlierHdCopy = 0x61dcfae97114789d};
     }
 
     /// <summary>A match's players' lights in the bar's row (MCClassicMatch::Lights).</summary>
@@ -221,6 +221,8 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr int StripKey = -1;
         inline constexpr int RpKey = -2;
+        /// <summary>The key of the metal between the right part's label and RP (Inventory::LabelBand).</summary>
+        inline constexpr int LabelKey = -3;
         /// <summary>The most lights a match shows (six players), the strip's left their end less its feather.</summary>
         inline constexpr int MostLights = 6;
         inline constexpr int StripFeather = 8;
@@ -338,7 +340,7 @@ namespace MCClassicTokens
         /// a pane's black between its edges), repeated across the extra width.
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
-            {{0, 14, 100, 40},
+            {{0, 14, 100, 40, "art/wide_lsbbk00_0.png", 209},
              {14, 88, 150, 40, "art/wide_lsbbk00_14.png", 209},
              {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2},
              {102, 330, 100, 60, "art/wide_lsbbk00_102.png", 193},
@@ -346,10 +348,10 @@ namespace MCClassicTokens
              {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
         /// <summary>
         /// Port-only: retail BRIEFING's picture (lsbbk00), which <see cref="Bands"/>' pieces are cut from: another page (a
-        /// fan campaign's, or an older pack's copy of this one) draws its own (MCRmlArt's WideScheme).
+        /// fan campaign's, or a copy of this one no release's pack has) draws its own (MCRmlArt's WideScheme).
         /// </summary>
-        inline constexpr MCRmlArt::MCRetailPage RetailPicture{.Pixels = 0x54ec2b489c46dba7,
-                                                              .HdCopy = 0xc833c6f153144bd8};
+        inline constexpr MCRmlArt::MCRetailPage RetailPicture{
+            .Pixels = 0x54ec2b489c46dba7, .HdCopy = 0xc833c6f153144bd8, .EarlierHdCopy = 0xd92c429a71689e11};
         inline constexpr std::string_view Picture = "art:logart/lsbbk00";
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
@@ -1036,6 +1038,22 @@ namespace MCClassicTokens
         inline constexpr MCPainter::MCStretch TickerSlice{.SliceLeft = 100, .SliceWidth = 40};
         inline constexpr MCPainter::MCStretch LabelSlice{.SliceLeft = 400, .SliceWidth = 40};
         /// <summary>
+        /// Port-only (the user's, 17 Dec): their pieces where the bar is the page's own, without HD art or with an earlier
+        /// pack's (with today's the bar's one strip, <see cref="BarStrip"/>, lies over it): the bar's edge along the ticker,
+        /// and its metal to RP.
+        /// </summary>
+        inline constexpr MCPainter::MCBand TickerBand{.Bottom = Screen::PaneTop,
+                                                      .SliceLeft = TickerSlice.SliceLeft,
+                                                      .SliceWidth = TickerSlice.SliceWidth,
+                                                      .Piece = "art/wide_lspbk00_0.png",
+                                                      .Through = 209};
+        inline constexpr MCPainter::MCBand LabelBand{.Bottom = Screen::PaneTop,
+                                                     .SliceLeft = LabelSlice.SliceLeft,
+                                                     .SliceWidth = LabelSlice.SliceWidth,
+                                                     .Piece = "art/wide_bar.png",
+                                                     .Through = 490,
+                                                     .Key = BarStrip::LabelKey};
+        /// <summary>
         /// Port-only: INVENTORY INFORMATION's box's slice right of its words (the page's well's), repeated across a wide
         /// stage's extra width.
         /// </summary>
@@ -1044,22 +1062,22 @@ namespace MCClassicTokens
                                                     .SliceWidth = InventoryList::PageBands.back().SliceWidth};
 
         /// <summary>
-        /// Port-only (the user's, 9 Dec): with HD art on, the box's stone across a wide stage's extra width, the menus'
-        /// granite never repeating (tools/upscale/info_stone.py), not its slice repeated: from where its right edge's bevel
-        /// starts, the art's first <see cref="StoneFeather"/> pixels fading in over the box's own stone, the box's edge
-        /// after it. Past the art's width the slice repeats as without HD.
+        /// Port-only (the user's, 9 Dec): the box's stone across a wide stage's extra width, never repeating (the menus'
+        /// granite with HD art, tools/upscale/info_stone.py; without, and with an earlier pack's, the box's own stone grown
+        /// on, wide_1998.py), not its slice repeated: from <see cref="StoneFeather"/> pixels before where its right edge's
+        /// bevel starts, the granite fading in over them, the box's edge after it. Past the art's width the slice repeats.
         /// </summary>
         inline constexpr std::string_view StoneArt = "art/info_stone.png";
         /// <summary>
         /// Port-only (the user's, 13 Dec): retail's boxes (lsciim, lsciip, lsciic, lsciiv, by tab), which the stone is cut
         /// from: a fan campaign's box draws its own (MCRmlArt's WideScheme, keyed by its band's top, 0), else its own
-        /// slices, as an older pack's copy of these does.
+        /// slices.
         /// </summary>
         inline constexpr std::array<MCRmlArt::MCRetailPage, 4> RetailInfoPictures = {
-            {{.Pixels = 0xabe078bbcf81b097, .HdCopy = 0x1cc7a10a0658b21f},
-             {.Pixels = 0xbafbe6b25c5957d6, .HdCopy = 0x43b9c04c5ac2a59b},
-             {.Pixels = 0x2d01bb953717a623, .HdCopy = 0xba0282c2b48a83ea},
-             {.Pixels = 0xe48b823e2c655c1b, .HdCopy = 0x6648b9ec11acd136}}};
+            {{.Pixels = 0xabe078bbcf81b097, .HdCopy = 0x1cc7a10a0658b21f, .EarlierHdCopy = 0x43a004f925f7af28},
+             {.Pixels = 0xbafbe6b25c5957d6, .HdCopy = 0x43b9c04c5ac2a59b, .EarlierHdCopy = 0xf9813b7b4c13cbfa},
+             {.Pixels = 0x2d01bb953717a623, .HdCopy = 0xba0282c2b48a83ea, .EarlierHdCopy = 0xe04ddb1805a97690},
+             {.Pixels = 0xe48b823e2c655c1b, .HdCopy = 0x6648b9ec11acd136, .EarlierHdCopy = 0xd402a41b3ad15fa6}}};
         inline constexpr int StoneWidth = 720;
         inline constexpr int StoneFeather = 8;
         inline constexpr int StoneAt = 204;
@@ -1196,7 +1214,7 @@ namespace MCClassicTokens
         /// black, PLAYER LIST's metal and the list's black.
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
-            {{0, 15, 100, 40},
+            {{0, 15, 100, 40, "art/wide_ses_bk00_0.png", 202},
              {15, 53, 100, 40},
              {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2},
              {64, 332, 100, 60, "art/wide_ses_bk00_64.png", 179},
@@ -1204,10 +1222,10 @@ namespace MCClassicTokens
              {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
         /// <summary>
         /// Port-only: retail's room picture (ses_bk00), which <see cref="Bands"/>' pieces are cut from: another (a fan
-        /// campaign's, or an older pack's copy of this one) draws its own (MCRmlArt's WideScheme).
+        /// campaign's, or a copy of this one no release's pack has) draws its own (MCRmlArt's WideScheme).
         /// </summary>
-        inline constexpr MCRmlArt::MCRetailPage RetailPicture{.Pixels = 0x258a2ae1874eb31a,
-                                                              .HdCopy = 0xe4b434f536e5d542};
+        inline constexpr MCRmlArt::MCRetailPage RetailPicture{
+            .Pixels = 0x258a2ae1874eb31a, .HdCopy = 0xe4b434f536e5d542, .EarlierHdCopy = 0xa6f60dc51e45ae5b};
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
         inline constexpr int32_t LoadMapLeft = 263;

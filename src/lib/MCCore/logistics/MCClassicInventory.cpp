@@ -532,6 +532,8 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
         {{.SliceLeft = TickerSlice.SliceLeft, .SliceWidth = TickerSlice.SliceWidth, .Extra = extra},
          {.SliceLeft = LabelSlice.SliceLeft, .SliceWidth = LabelSlice.SliceWidth, .Extra = _Host.Extra() - extra}}};
     painter.PictureStretched(0, 0, ScreenWidth, ScreenHeight, picture, 0, MCClassicTokens::Screen::PaneTop, bar);
+    painter.WidePiece(0, 0, picture, extra, TickerBand, retail);
+    painter.WidePiece(extra, 0, picture, _Host.Extra() - extra, LabelBand, retail);
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
     MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
                                      ScreenHeight - MCClassicTokens::Screen::PaneTop);
@@ -559,9 +561,9 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
 
     const std::string_view info = InfoArt[static_cast<size_t>(*_InfoArt)];
 
-    if (extra > 0 && extra <= StoneWidth - StoneFeather && MCHdArt::Active())
+    if (extra > 0 && extra <= StoneWidth - StoneFeather)
     {
-        // The box widened as without HD, the stone over the extra width (fading in over the box's), then its edge.
+        // The box widened by its slices, the stone over the extra width, then its edge.
         // Port-only (the user's, 13 Dec): the box's own stone (a fan campaign's box's), the app's on retail's, else none:
         // the box's own slices show.
         const int stoneLeft = InfoLeft + StoneAt - StoneFeather;

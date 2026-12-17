@@ -107,11 +107,12 @@ public:
         int SliceLeft = 0;
         int SliceWidth = 0;
         /// <summary>
-        /// Port-only (the user's, 9 Dec): with HD art on, the app's picture drawn across the extra width in place of the
-        /// slice repeated (tools/upscale/wide_pieces.py), its materials never repeating: from the slice's left on to
+        /// Port-only (the user's, 9 Dec): the app's picture drawn across the extra width in place of the slice repeated, its
+        /// materials never repeating (tools/upscale/wide_pieces.py with HD art; wide_1998.py without, and with an earlier
+        /// pack's, the user's, 17 Dec: "its the same patch repeated which looks awful"): from the slice's left on to
         /// <see cref="Through"/>, where the slice's stretch of the picture ends at an edge of its art, and as much
         /// further as the extra width, its first <see cref="PieceFeather"/> pixels fading in over the slice. None: the
-        /// slice repeated, as without HD. As the menus' files name it (<c>art/wide_lsbbk00_14.png</c>): drawn for retail's
+        /// slice repeated. As the menus' files name it (<c>art/wide_lsbbk00_14.png</c>): drawn for retail's
         /// page alone, through MCRmlArt::WideScheme, which draws a fan campaign's own page's own piece (the user's, 13
         /// Dec), else nothing over the page's own slices.
         /// </summary>
@@ -122,6 +123,8 @@ public:
         /// brushed metal showed, the user's, 9 Dec: "a very obvious seam"). None: the slice's left, fading in.
         /// </summary>
         std::optional<int> PieceLeft{};
+        /// <summary>Its key among the page's wide pieces (MCRmlArt::MCWide::Top) when it isn't its top row.</summary>
+        std::optional<int> Key{};
     };
 
     /// <summary>A band's piece's width past its <see cref="MCBand::Through"/> (past the widest stage's extra width; past
@@ -131,18 +134,21 @@ public:
     /// <summary>
     /// Port-only (the user's, 13 Dec): a band's end piece, the page's own last <see cref="EndFeather"/> columns before
     /// its Through fading in over the piece where the page goes on (a fan campaign's own, by the key
-    /// <see cref="EndKey"/> of its band's top; retail's pieces have none): a seam showed where a header's piece met
-    /// the page's own end of it.
+    /// <see cref="EndKey"/> of its band's; the app's of 1998's pixels and an earlier pack's, <see cref="EndPiece"/>;
+    /// today's pack's need none): a seam showed where a header's piece met the page's own end of it.
     /// </summary>
     static constexpr int EndFeather = 8;
     static constexpr int EndKeyBase = -1000;
-    static constexpr int EndKey(int top) { return EndKeyBase - top; }
+    static constexpr int EndKey(int key) { return EndKeyBase - key; }
+    static constexpr std::string_view EndMark = "_end";
+    /// <summary>The app's end piece of <paramref name="piece"/>: <c>art/wide_lspbk00_88_end.png</c>.</summary>
+    static std::string EndPiece(std::string_view piece);
 
     /// <summary>
     /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
     /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
     /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
-    /// With HD art on, the band's piece over the extra width (<see cref="PicturePieced"/>): the app's when the picture is
+    /// The band's piece over the extra width (<see cref="PicturePieced"/>): the app's when the picture is
     /// <paramref name="retail"/>, retail's page the app's pieces are cut from (MCRmlArt::MCRetailPage).
     /// </summary>
     void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
@@ -151,11 +157,17 @@ public:
     static constexpr MCRmlArt::MCRetailPage NoRetail{};
     /// <summary>
     /// Port-only: <see cref="PictureWidened"/>'s slices with the band's piece over them across the extra width
-    /// (MCRmlArt::WideScheme: the pack's for this page, the app's for retail's as the pack it's cut from draws it, else
-    /// clear: the page's own slices show).
+    /// (MCRmlArt::WideScheme: the pack's for this page, the app's for retail's as it's drawn, else clear: the page's own
+    /// slices show).
     /// </summary>
     void PicturePieced(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
                        MCRmlArt::MCRetailPage retail) const;
+    /// <summary>
+    /// Port-only: the band's piece alone, and its end piece, over a picture at (<paramref name="x"/>,
+    /// <paramref name="y"/>) drawn <paramref name="extra"/> wider at the band's slice.
+    /// </summary>
+    void WidePiece(int x, int y, std::string_view source, int extra, const MCBand& band,
+                   MCRmlArt::MCRetailPage retail) const;
     /// <summary>The 1998 width of <paramref name="band"/>'s piece (from its left to past its Through).</summary>
     static int PieceWidth(const MCBand& band);
     /// <summary>

@@ -57,6 +57,216 @@
   <!-- Port-only (SPEC-menus.md): the remade menus' documents and style sheets, in a ui folder beside the program,
        where SDL's base path finds them (MCCore's ui\MCRmlSystem.h). -->
   <ItemGroup>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\info_stone.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_bar.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_bar_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_102.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_14.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_330.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_330_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_345.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_88.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lsbbk00_88_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_102.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_14.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_381.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_381_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_394.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_88.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_lspbk00_88_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_332.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_332_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_344.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_53.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_53_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_64.png">
+      <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\0adf3be848153c06.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\0ae045e848170004.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\1166ae7d0729ead2.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b6e98259403b66.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b6f882594054e3.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b7ea825941f019.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b82482594252a7.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b83c8259427b6f.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\17b84282594285a1.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\31d7e0d7ee3f172c.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\31e183f6a6b69d61.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\31e27df6a6b8462f.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c38c0fab7f05ab8.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c38d3fab7f07b01.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c397afab7f196c6.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c3984fab7f1a7c4.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c399cfab7f1d08c.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\3c39d2fab7f22c4e.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\46bc63d226207090.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\4a350663ca56a451.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\520870aece93d0c0.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\677362e84d3d2600.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\677459e84d3ec9b5.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\6774e6e84d3fb94c.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\6774ece84d3fc37e.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\677534e84d403dd6.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\67754ee84d406a04.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\68e9addeb2b925be.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\68ea74deb2ba77e3.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\68eddadeb2c03e35.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\68f0f4deb2c58363.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82be22f620fcb249.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82be3cf620fcde77.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82be84f620fd58cf.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82be8af620fd6301.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82bf17f620fe5298.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\82c00ef620fff64d.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\9445ded045c1f753.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\aded825c71fbbec6.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\b251c0edcb2718c9.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\da719926df02a218.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\da727f26df0428ea.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\da74ff26df08686a.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\da75c626df09ba8f.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\bar_metal.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
@@ -74,12 +284,6 @@
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\main_menu.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\bar_metal.png">
-      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\bar_rp.png">
-      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\closed.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
@@ -221,6 +425,39 @@
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\ejected.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_bar.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_bar_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbbk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbbk00_330_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbbk00_88_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lspbk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lspbk00_381_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lspbk00_88_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_ses_bk00_0.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_ses_bk00_332_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_ses_bk00_53_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbbk00_102.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
