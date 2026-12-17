@@ -10,9 +10,13 @@
 #include "main/MCMissionGlobals.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
+#include "object/MCBullet.h"
+#include "object/MCDrawnShot.h"
+#include "object/MCGroundVehicleGameSystem.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
+#include "object/MCProjectileLaser.h"
 #include "sprite/MCMechActor.h"
 
 namespace
@@ -424,10 +428,11 @@ TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it 
 }
 
 /// <summary>
-/// OB-306: the JagerMech's shots leave from its gun ends as drawn. While it aims its arms are held level, and 1998's
-/// files have the guns only where the arms hang, at its knees; no other 'Mech's points move.
+/// OB-306: the JagerMech's shots are drawn leaving its gun ends. While it aims its arms are held level, and 1998's files
+/// have the guns only where the arms hang, at its knees. What the battle goes by stays there, to the bit: a shot that
+/// landed sooner could destroy a 'Mech the original only disables.
 /// </summary>
-TEST_CASE_ISOLATED("game: a JagerMech's raised guns fire from where they are drawn")
+TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their barrels, its shots flying as before")
 {
     if (!MCTestGame::Available())
     {
@@ -457,94 +462,180 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns fire from where they are dra
     constexpr int32_t GunChange = 0x1b;
     actor.CurrentGesture = Standing;
     actor.CurrentFrame = {};
-    actor.CombatModeChanged = 0;
 
-    // Where a hot spot is from the 'Mech, in world units: along the ground, and up.
-    const auto out = [&](uint32_t hotSpot)
-    {
-        const MCVector3D at = mech->GetPositionFromHS(hotSpot);
-        const MCVector3D from = mech->GetPosition();
-        return std::pair(std::hypot(at.X - from.X, at.Y - from.Y), at.Z - from.Z);
-    };
+    const auto same = [](const MCVector3D& a, const MCVector3D& b) { return a.X == b.X && a.Y == b.Y && a.Z == b.Z; };
+    // Where a gun is drawn, from the 'Mech.
+    const auto drawn = [&](uint32_t gun)
+    { return mech->GetPositionFromHS(gun) + mech->DrawnGunShift(gun) - mech->GetPosition(); };
 
-    // The raised barrels' ends as drawn, measured from the art over every facing: ahead, to the side and up.
+    // The raised barrels' ends, measured from the art over every facing: ahead, to its left or right, and up.
     constexpr float DrawnFront = 21.5f;
     constexpr float DrawnSide = 18.7f;
     constexpr float DrawnUp = 49.4f;
     constexpr float Near = 1.5f;
-    const float torsoUp = out(CenterTorso).second;
+    // Whether a gun is drawn at the end of its barrel with the 'Mech's art turned by degrees: at 0 it faces +X and -Y
+    // alike, its left to +X and +Y.
+    const auto atBarrel = [&](uint32_t gun, float degrees)
+    {
+        const float side = gun == LeftGun ? DrawnSide : -DrawnSide;
+        const float x = (DrawnFront + side) / std::numbers::sqrt2_v<float>;
+        const float y = (side - DrawnFront) / std::numbers::sqrt2_v<float>;
+        const float turned = degrees * std::numbers::pi_v<float> / 180.0f;
+        const MCVector3D end(x * std::cos(turned) - y * std::sin(turned), x * std::sin(turned) + y * std::cos(turned),
+                             DrawnUp);
+        return (drawn(gun) - end).Magnitude() <= Near;
+    };
 
     for (const uint32_t gun : {LeftGun, RightGun})
     {
         MCTest::Scope scope(std::format("hot spot {}", gun));
-        actor.InCombatMode = false;
-        const auto [hangingOut, hangingUp] = out(gun);
-        CHECK(hangingUp < DrawnUp / 2.0f);
+        const MCVector3D hanging = mech->GetPositionFromHS(gun);
+        CHECK(same(mech->DrawnGunShift(gun), NullVector3d));
+        CHECK(hanging.Z - mech->GetPosition().Z < DrawnUp / 2.0f);
+        actor.InCombatMode = true;
+        CHECK(same(mech->GetPositionFromHS(gun), hanging));
 
         // Level, standing or walking: the upper body holds the pose whatever the legs do.
-        actor.InCombatMode = true;
-
         for (const int32_t legs : {Standing, Walking})
         {
             actor.CurrentGesture = legs;
-            CHECK(std::fabs(out(gun).first - std::hypot(DrawnFront, DrawnSide)) <= Near);
-            CHECK(std::fabs(out(gun).second - DrawnUp) <= Near);
+            CHECK(atBarrel(gun, 0.0f));
         }
 
         actor.CurrentGesture = Standing;
         actor.InCombatMode = false;
 
-        // It climbs with the arm, from where it hangs, and comes down the same way.
+        // It goes up with the arm from its first frame, where it hangs, and comes down the same way.
         for (const bool raising : {true, false})
         {
             actor.CombatModeRaising = raising;
             actor.CombatModeLowering = !raising;
-            float below = hangingUp - Near;
+            const auto frames = static_cast<int32_t>(actor.GetNumFramesInGesture(GunChange));
+            float last = raising ? 0.0f : 2.0f * DrawnUp;
 
-            for (int32_t frame = 0; frame < static_cast<int32_t>(actor.GetNumFramesInGesture(GunChange)); ++frame)
+            for (int32_t step = 0; step < frames; ++step)
             {
-                actor.CurrentFrame[MCMechPart::Torso] = frame;
-                const float up = out(gun).second;
-                CHECK(up > below);
-                below = up;
+                actor.CurrentFrame[MCMechPart::LeftArm] = raising ? step : frames - 1 - step;
+                actor.CurrentFrame[MCMechPart::RightArm] = actor.CurrentFrame[MCMechPart::LeftArm];
+                const float up = drawn(gun).Z;
+                CHECK(raising ? up > last : up < last);
+                last = up;
+                CHECK(same(mech->GetPositionFromHS(gun), hanging));
             }
 
-            CHECK(std::fabs(below - DrawnUp) <= Near);
-            actor.CurrentFrame = {};
+            CHECK(std::fabs(last - (raising ? DrawnUp : hanging.Z - mech->GetPosition().Z)) <= Near);
         }
 
         actor.CombatModeLowering = false;
-        CHECK_EQ(out(gun).second, hangingUp);
+        actor.CurrentFrame = {};
     }
 
-    CHECK_EQ(out(CenterTorso).second, torsoUp);
-
-    // A quarter turn of the torso carries both guns a quarter round; one of an arm, its own gun only.
+    // Turned, each gun goes the way its arm's drawing points: with the torso, and with its own arm alone.
     actor.InCombatMode = true;
-    const auto quartered = [&](const MCVector3D& was, uint32_t gun)
+
+    for (const float turn : {90.0f, -90.0f, 45.0f, -45.0f})
     {
-        const MCVector3D from = mech->GetPosition();
-        const MCVector3D at = mech->GetPositionFromHS(gun);
-        const float along = (was.X - from.X) * (at.X - from.X) + (was.Y - from.Y) * (at.Y - from.Y);
-        return std::fabs(along) < Near * Near && std::fabs(at.Z - was.Z) < Near;
+        MCTest::Scope scope(std::format("turned {}", turn));
+        mech->TorsoRotation = turn;
+        CHECK(atBarrel(LeftGun, turn));
+        CHECK(atBarrel(RightGun, turn));
+        mech->TorsoRotation = 0.0f;
+        mech->LeftArmRotation = turn;
+        CHECK(atBarrel(LeftGun, turn));
+        CHECK(atBarrel(RightGun, 0.0f));
+        mech->LeftArmRotation = 0.0f;
+        mech->RightArmRotation = turn;
+        CHECK(atBarrel(LeftGun, 0.0f));
+        CHECK(atBarrel(RightGun, turn));
+        mech->RightArmRotation = 0.0f;
+    }
+
+    // The torso's guns stay, and so does a gun whose arm isn't drawn (the left arm's slot is the right's, from the front).
+    CHECK(same(mech->DrawnGunShift(CenterTorso), NullVector3d));
+    actor.RightArmGone = true;
+    CHECK(same(mech->DrawnGunShift(LeftGun), NullVector3d));
+    CHECK(atBarrel(RightGun, 0.0f));
+    actor.RightArmGone = false;
+
+    // A shell and a pulse laser's bolt, drawn off their flight as they leave, fly and land as they do from any 'Mech.
+    const std::optional<MCArmGuns> guns = type->ArmGuns;
+    const MCVector3D target = mech->GetPosition() + MCVector3D(400.0f, -300.0f, 10.0f);
+    std::set<MCObjectClass> flown;
+
+    const auto fly = [&](auto& shot, const MCVector3D& at)
+    {
+        shot.Owner = mech;
+        shot.OwnerHotSpot = static_cast<int32_t>(LeftGun);
+        shot.SetTargetPosition(target);
+        std::vector<MCVector3D> flight;
+        // Well past its landing, at 15 frames a second.
+        constexpr size_t MostFrames = 300;
+
+        while (shot.Update() != 0 && flight.size() < MostFrames)
+        {
+            flight.push_back(at);
+        }
+
+        CHECK(flight.size() < MostFrames);
+        CHECK_EQ(shot.Drawn.AtGun.Z > DrawnUp / 4.0f, type->ArmGuns.has_value());
+        CHECK(shot.Drawn.ShiftAt(target, target).Magnitude() == 0.0);
+        return flight;
     };
 
-    constexpr float QuarterTurn = 90.0f;
-    const MCVector3D left = mech->GetPositionFromHS(LeftGun);
-    const MCVector3D right = mech->GetPositionFromHS(RightGun);
-    mech->TorsoRotation = QuarterTurn;
-    CHECK(quartered(left, LeftGun));
-    CHECK(quartered(right, RightGun));
+    for (const uint32_t effect : WeaponFXTable)
+    {
+        const auto flights = [&]() -> std::optional<std::vector<MCVector3D>>
+        {
+            const std::shared_ptr<MCGameObject> shot = CreateObject(static_cast<int32_t>(effect));
 
-    // Turned by less than one of the art's 32 facings, they go with it.
-    constexpr float SlightTurn = 5.0f;
-    mech->TorsoRotation = SlightTurn;
-    const MCVector3D slight = mech->GetPositionFromHS(LeftGun);
-    CHECK(std::hypot(slight.X - left.X, slight.Y - left.Y) > Near);
-    mech->TorsoRotation = 0.0f;
-    mech->LeftArmRotation = QuarterTurn;
-    CHECK(quartered(left, LeftGun));
-    CHECK_EQ(mech->GetPositionFromHS(RightGun).X, right.X);
+            if (shot != nullptr && shot->ObjectClass == MCObjectClass::Bullet)
+            {
+                auto& bullet = static_cast<MCBullet&>(*shot);
+                flown.insert(shot->ObjectClass);
+                return fly(bullet, bullet.BulletPosition);
+            }
+
+            if (shot != nullptr && shot->ObjectClass == MCObjectClass::ProjectileLaser)
+            {
+                auto& bolt = static_cast<MCProjectileLaser&>(*shot);
+                flown.insert(shot->ObjectClass);
+                return fly(bolt, bolt.HeadPosition);
+            }
+
+            return std::nullopt;
+        };
+
+        type->ArmGuns = guns;
+        const auto fromBarrel = flights();
+        type->ArmGuns.reset();
+        const auto asIn1998 = flights();
+        REQUIRE_EQ(fromBarrel.has_value(), asIn1998.has_value());
+
+        if (fromBarrel.has_value())
+        {
+            MCTest::Scope scope(std::format("effect {}: {} frames, {}", effect, fromBarrel->size(), asIn1998->size()));
+            CHECK(std::ranges::equal(*fromBarrel, *asIn1998, same));
+        }
+    }
+
+    CHECK_EQ(flown.size(), static_cast<size_t>(2));
+    type->ArmGuns = guns;
+}
+
+/// <summary>OB-306: a shot is drawn at its gun as it leaves, and on its flight where it lands.</summary>
+TEST_CASE("mech: a shot drawn off its flight comes onto it by the time it lands")
+{
+    const MCVector3D from(0.0f, 0.0f, 20.0f);
+    const MCVector3D to(100.0f, 0.0f, 20.0f);
+    const MCVector3D shift(8.0f, 4.0f, 24.0f);
+    MCDrawnShot shot;
+    CHECK_EQ(shot.ShiftAt(from, to).Magnitude(), 0.0);
+    shot.Leave(shift, from, to);
+    CHECK_EQ(shot.ShiftAt(from, to).Z, shift.Z);
+    CHECK_EQ(shot.ShiftAt(MCVector3D(50.0f, 0.0f, 20.0f), to).Z, shift.Z / 2.0f);
+    CHECK_EQ(shot.ShiftAt(to, to).Magnitude(), 0.0);
+    // A target that runs off never throws it further out than it left.
+    CHECK_EQ(shot.ShiftAt(from, MCVector3D(400.0f, 0.0f, 20.0f)).Z, shift.Z);
 }
 
 /// <summary>

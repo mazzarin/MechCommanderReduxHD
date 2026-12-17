@@ -351,8 +351,9 @@ auto MCLaser::Render() -> void
     const auto& type = TypeAs<MCLaserType>();
     const bool ppc = !type.LaserEffectShape.Empty();
 
-    // Port-only (HDStops): from and to the mechs as drawn, at their planted feet's ground (MCDrawnLift).
-    MCVector3D drawnStart = start;
+    // Port-only (HDStops): from and to the mechs as drawn, at their planted feet's ground (MCDrawnLift). OB-306 (fixed):
+    // from the gun as drawn.
+    MCVector3D drawnStart = start + MCDrawnGunShift(*shooter, SourceHotSpot);
     drawnStart.Z += MCDrawnLift(*shooter);
     MCVector3D end = *TargetPosition;
     end.Z += victim != nullptr ? MCDrawnLift(*victim) : 0.0f;

@@ -10,6 +10,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCBulletType.h"
 #include "object/MCExplosion.h"
 #include "object/MCMechGameSystem.h"
@@ -40,7 +41,7 @@ auto MCBullet::IsVisible() -> bool
         return false;
     }
 
-    ScreenPos = ProjectToScreen(Position, *camera);
+    ScreenPos = ProjectToScreen(DrawnMuzzle(), *camera);
 
     if (Appearance != nullptr && Appearance->RecalcBounds(*camera) == 0)
     {
@@ -51,9 +52,16 @@ auto MCBullet::IsVisible() -> bool
     return true;
 }
 
+auto MCBullet::DrawnMuzzle() const -> MCVector3D
+{
+    const std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
+    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot) : Position;
+}
+
 auto MCBullet::Update() -> int32_t
 {
     const auto& bulletType = TypeAs<MCBulletType>();
+    const bool leaving = JustCreated;
 
     if (JustCreated)
     {
@@ -108,6 +116,12 @@ auto MCBullet::Update() -> int32_t
 
     // Port fix: the original leaves the destination uninitialised when there is no target position.
     const MCVector3D to = TargetPosition.value_or(MCVector3D(0.0f, 0.0f, 0.0f));
+
+    if (leaving)
+    {
+        Drawn.Leave(DrawnMuzzle() - Position, from, to);
+    }
+
     const double step = static_cast<double>(bulletType.Velocity) * FrameLength;
     const double dxWide = static_cast<double>(to.X) - from.X;
     const auto dx = static_cast<float>(dxWide);
@@ -140,11 +154,12 @@ auto MCBullet::Update() -> int32_t
     BulletPosition.X += velocity.X;
     BulletPosition.Y += velocity.Y;
     BulletPosition.Z += velocity.Z;
+    const MCVector3D drawnAt = BulletPosition + Drawn.ShiftAt(BulletPosition, to);
 
     if (Smoke != nullptr)
     {
         result = 1;
-        Smoke->SetOwnerPosition(BulletPosition);
+        Smoke->SetOwnerPosition(drawnAt);
         Smoke->SetOwnerVelocity(velocity);
         Smoke->Update();
 
@@ -157,7 +172,7 @@ auto MCBullet::Update() -> int32_t
 
     if (Light != nullptr)
     {
-        MCVector3D lightPos = BulletPosition;
+        MCVector3D lightPos = drawnAt;
         Light->SetPosition(lightPos);
         Light->Update();
     }
@@ -279,10 +294,10 @@ auto MCBullet::Render() -> void
         Light->Render();
     }
 
-    // Port-only (HD lighting): the gun's flash, at its hot spot (Position follows it).
+    // Port-only (HD lighting): the gun's flash, at the gun as drawn.
     if (!firstFrame)
     {
-        MCSceneLights::AddMuzzleFlash(Position, MuzzleFlashLeft);
+        MCSceneLights::AddMuzzleFlash(DrawnMuzzle(), MuzzleFlashLeft);
     }
 }
 

@@ -17,9 +17,10 @@ inline constexpr uint32_t MechEjectionBeamType = 0x1e4;
 inline constexpr uint32_t MechLandingExplosionType = 0x290;
 
 /// <summary>The hot spots at a mech's gun ends that go up with its arms (OB-306), and the shoulders they turn about, in
-/// the hot spot files' units.</summary>
+/// the hot spot files' units, as the art of tree <see cref="Tree"/> (its FIT name) draws them.</summary>
 struct MCArmGuns
 {
+    std::string_view Tree;
     uint32_t Left = 0;
     uint32_t Right = 0;
     float ShoulderFront = 0.0f;
@@ -85,8 +86,8 @@ public:
     void PlaceRunHotSpots(uint64_t runPacket);
     /// <summary>
     /// OB-306 (fixed): a 'Mech whose stand packet, of hash <paramref name="standPacket"/>, is the JagerMech's as 1998
-    /// shipped it fires from its arms as they are drawn while it aims (<see cref="ArmGuns"/>). The files have no place
-    /// for guns held up, so its shots left from where the arms hang, at its knees: off both its arms and its body.
+    /// shipped it is drawn firing from its arms while it aims (<see cref="ArmGuns"/>). The files have no place for guns
+    /// held up, so its shots left from where the arms hang, at its knees: off both its arms and its body.
     /// </summary>
     void FindArmGuns(uint64_t standPacket);
     /// <summary>

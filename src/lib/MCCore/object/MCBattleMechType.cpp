@@ -104,7 +104,8 @@ namespace
     /// Its guns: the hot spots its profiles put on its arms, and the shoulder that takes them from the ends of the
     /// hanging arms, as drawn, to those of the raised ones (within a world unit, over every facing and frame between).
     /// </summary>
-    constexpr MCArmGuns JagerMechGuns = {.Left = 2, .Right = 0, .ShoulderFront = -0.225f, .ShoulderUp = 2.45f};
+    constexpr MCArmGuns JagerMechGuns = {
+        .Tree = "jager", .Left = 2, .Right = 0, .ShoulderFront = -0.225f, .ShoulderUp = 2.45f};
 
     /// <summary>The FNV-1a hash of <paramref name="bytes"/>.</summary>
     uint64_t HashOf(std::span<const uint8_t> bytes)

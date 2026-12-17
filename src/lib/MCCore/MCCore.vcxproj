@@ -1029,6 +1029,7 @@
     <ClInclude Include="object\MCControl.h" />
     <ClInclude Include="object\MCDebris.h" />
     <ClInclude Include="object\MCDebrisType.h" />
+    <ClInclude Include="object\MCDrawnShot.h" />
     <ClInclude Include="object\MCDynamics.h" />
     <ClInclude Include="object\MCEffectSystem.h" />
     <ClInclude Include="object\MCElemental.h" />

@@ -483,8 +483,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
   at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of
   a Hollander's arm, 310 billion units up, is put right too.
-- An aiming JagerMech's shots leave from its gun barrels (OB-306). The original raised its arms to aim but fired from
-  where they hang, so its shots came from its knees; hits on a raised arm land on it now too.
+- An aiming JagerMech's shots leave from its gun barrels (OB-306). The original raised its arms to aim but showed its shots
+  coming from where they hang, at its knees. Only what you see moves: every shot still lands when and where it did.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
