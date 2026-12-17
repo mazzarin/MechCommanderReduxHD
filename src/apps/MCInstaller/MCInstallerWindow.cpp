@@ -749,24 +749,46 @@ void MCInstallerWindow::DrawWords(HDC dc, RECT place, HWND part) const
     // The line, in the middle of the foot; smaller where Windows' own words make it too long for that.
     constexpr UINT Format = DT_WORDBREAK | DT_LEFT;
     const HGDIOBJ before = SelectObject(dc, _Letters.Text.get());
-    const auto height = [dc, &text, &place]
+    const auto needs = [dc, &text](LONG width)
     {
-        RECT needed{0, 0, place.right - place.left, 0};
+        RECT needed{0, 0, width, 0};
         DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &needed, Format | DT_CALCRECT | DT_NOPREFIX);
-        return needed.bottom;
+        return needed;
     };
 
+    const LONG width = place.right - place.left;
     HGDIOBJ font = _Letters.Text.get();
-    LONG tall = height();
+    LONG tall = needs(width).bottom;
 
     if (tall > place.bottom - place.top)
     {
         font = _Letters.SmallText.get();
         SelectObject(dc, font);
-        tall = height();
+        tall = needs(width).bottom;
+    }
+
+    // The narrowest that takes no more lines, which makes them about as long: no word is left on one of its own.
+    LONG narrowest = 0;
+    LONG enough = width;
+
+    while (enough - narrowest > 1)
+    {
+        const LONG middle = (narrowest + enough) / 2;
+        const RECT needed = needs(middle);
+
+        // Too narrow too where a word is too long for the width: it goes past it, on a line of its own.
+        if (needed.bottom > tall || needed.right > middle)
+        {
+            narrowest = middle;
+        }
+        else
+        {
+            enough = middle;
+        }
     }
 
     SelectObject(dc, before);
+    place.right = place.left + enough;
     place.top += std::max(0L, (place.bottom - place.top - tall) / 2);
     Write(dc, place, text, font, 0, Frame, Format | DT_END_ELLIPSIS);
 }
