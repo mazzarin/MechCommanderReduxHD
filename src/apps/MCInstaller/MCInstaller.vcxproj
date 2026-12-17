@@ -89,6 +89,9 @@
     <ClCompile Include="MCInstaller.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCInstallerWindow.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCSetupPlace.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -96,6 +99,7 @@
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="MCInstaller.h" />
+    <ClInclude Include="MCInstallerWindow.h" />
     <ClInclude Include="MCSetupPlace.h" />
     <ClInclude Include="stdafx.h" />
   </ItemGroup>
