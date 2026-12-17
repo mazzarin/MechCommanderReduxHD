@@ -2159,10 +2159,22 @@ float PolygonIndex(Input input, float2 window, uint corners)
         const uint k = (j + 1) % corners;
         const float2 a = PolygonCorner(input, j);
         const float2 b = PolygonCorner(input, k);
+        const float va = dot(values, float4(j == 0, j == 1, j == 2, j == 3));
+        const float vb = dot(values, float4(k == 0, k == 1, k == 2, k == 3));
 
-        // A level side's ends are its neighbours' ends too.
+        // A level side on the row gives its two ends. A polygon's are its neighbours' ends too, but a level line's (two
+        // corners: a beam's side, out and back) are its only ones: without them no side is found, and the line shows
+        // index 0 (black).
         if (a.y == b.y)
         {
+            if (at.y == a.y)
+            {
+                const float2 low = a.x < b.x ? float2(a.x, va) : float2(b.x, vb);
+                const float2 high = a.x < b.x ? float2(b.x, vb) : float2(a.x, va);
+                left = low.x < left.x ? low : left;
+                right = high.x > right.x ? high : right;
+            }
+
             continue;
         }
 
@@ -2173,8 +2185,6 @@ float PolygonIndex(Input input, float2 window, uint corners)
             continue;
         }
 
-        const float va = dot(values, float4(j == 0, j == 1, j == 2, j == 3));
-        const float vb = dot(values, float4(k == 0, k == 1, k == 2, k == 3));
         const float2 side = float2(lerp(a.x, b.x, t), lerp(va, vb, t));
         left = side.x < left.x ? side : left;
         right = side.x > right.x ? side : right;

@@ -3999,9 +3999,18 @@ auto MCVulkanRenderer::HdInBetween(std::span<const uint8_t> table, int32_t shape
         return std::nullopt;
     }
 
-    // The bounds of the frame and of the next, together.
     const std::span<const uint8_t> frame = table.subspan(frameAt);
     const std::span<const uint8_t> next = table.subspan(nextAt);
+
+    // None toward an entry past the table's frames: a projectile laser's bolt's tables count one more than they hold,
+    // their last entry where the next facing's table starts. That table's directory, read as bounds, ran the in-between
+    // the pack's tools made hundreds of pixels wide, a black line along its middle (the canyon fight's black lines).
+    if (VfxIsShapeTable(frame) || VfxIsShapeTable(next))
+    {
+        return std::nullopt;
+    }
+
+    // The bounds of the frame and of the next, together.
     const int32_t xMin = std::min(MCRead32(frame, ShapeXMinAt), MCRead32(next, ShapeXMinAt));
     const int32_t yMin = std::min(MCRead32(frame, ShapeYMinAt), MCRead32(next, ShapeYMinAt));
     const int32_t xMax = std::max(MCRead32(frame, ShapeXMaxAt), MCRead32(next, ShapeXMaxAt));

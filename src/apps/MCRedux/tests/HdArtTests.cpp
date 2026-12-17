@@ -7553,6 +7553,146 @@ TEST_CASE_ISOLATED("game: a plain frame part of the way to its next shows the pa
 }
 
 /// <summary>
+/// A shape table whose count runs one past its frames (a projectile laser's bolt's: its last entry lies at its last
+/// frame's end, where the next facing's table starts) has no in-between toward that last entry: drawn part of the way to
+/// it, its frame shows alone, though the pack holds an in-between over the bounds the next table's directory reads as
+/// (the bolt's ran 618 pixels wide, a black line along its middle for a frame, in the canyon fight).
+/// </summary>
+TEST_CASE_ISOLATED("game: a frame shows no in-between toward an entry past its table's frames")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto renderer = std::dynamic_pointer_cast<MCVulkanRenderer>(MCRenderer::Hardware());
+
+    if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        return;
+    }
+
+    std::array<SDL_Color, 256> colors{};
+    MCInput::Display()->GetShownColors(colors);
+    const uint8_t opaque = FullColorIndex(colors);
+
+    // A frame of 4 x 4 opaque pixels; the table's second entry at its end, where the next table (two such frames) starts.
+    constexpr int32_t Side = 4;
+    constexpr uint8_t FourPixels = 9;
+    constexpr uint8_t RowEnd = 0;
+    std::vector<uint8_t> rows;
+
+    for (int32_t row = 0; row < Side; ++row)
+    {
+        rows.insert(rows.end(), {FourPixels, opaque, opaque, opaque, opaque, RowEnd});
+    }
+
+    const std::array frames = {TableFrame{0, 0, Side, Side, rows}, TableFrame{0, 0, Side, Side, rows}};
+    std::vector<uint8_t> table = FramesTable(frames);
+    const auto read = [&table](size_t at)
+    {
+        int32_t value = 0;
+        std::memcpy(&value, table.data() + at, sizeof(value));
+        return value;
+    };
+
+    constexpr size_t SecondEntryAt = 16;
+    const auto past = static_cast<size_t>(read(SecondEntryAt));
+    table.resize(past);
+    const std::vector<uint8_t> next = FramesTable(frames);
+    table.insert(table.end(), next.begin(), next.end());
+    MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
+    std::ranges::copy(table, block.Bytes().begin());
+    const auto shape = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
+    REQUIRE(VfxShapeCount(shape->FrameList()) == 2);
+
+    // The bounds the second entry's header reads as (the next table's directory) and the first frame's, together: the
+    // size of the in-between the pack holds, as its tools made it.
+    constexpr size_t XMinAt = 8;
+    constexpr size_t YMinAt = 12;
+    constexpr size_t XMaxAt = 16;
+    constexpr size_t YMaxAt = 20;
+    const int32_t width = std::max(Side - 1, read(past + XMaxAt)) - std::min(0, read(past + XMinAt)) + 1;
+    const int32_t height = std::max(Side - 1, read(past + YMaxAt)) - std::min(0, read(past + YMinAt)) + 1;
+    REQUIRE(width > Side);
+
+    // The frame red; the in-between toward the entry past the frames blue (the bolt's: black along its middle).
+    constexpr int32_t Scale = 2;
+    const SDL_Color Red{200, 0, 0, 255};
+    const SDL_Color Blue{0, 0, 200, 255};
+    const auto none = [](int32_t) { return std::optional<uint8_t>(); };
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_hd_in_between_past";
+    std::filesystem::remove_all(scratch);
+    const std::filesystem::path pack = scratch / "pack";
+    const MCHdArt::ObjectShapeKey key{"shapes", TestEffectAppearance, 0};
+    const std::filesystem::path folder = pack / MCHdArt::FolderOf(key);
+    std::filesystem::create_directories(folder);
+    WriteBlendedFrame(folder / "0", Side, Side, Scale, [&](int32_t) { return Red; }, none);
+    WriteBlendedFrame(folder / "0_1", width, height, Scale, [&](int32_t) { return Blue; }, none);
+    WritePaletteRgb(pack, colors);
+
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    MCPane& pane = ScreenPort()->Frame();
+    const int32_t x = (pane.X1 - pane.X0) / 2 - width / 2;
+    const int32_t y = (pane.Y1 - pane.Y0) / 2;
+    const int32_t shownWidth = display->Width();
+    std::optional<MCHdArtOn> hdArt(std::in_place, pack);
+    MCHdArt::Attach(shape, key);
+
+    // Frame 0 drawn with its hot spot at (x, y), part of the way to the entry past the frames.
+    MCTestGame::RunFrame(FrameSeconds);
+    const auto before = display->ReadFrame();
+    REQUIRE(before.has_value());
+    {
+        const MCRenderer::InBetweenScope scope(MCInBetween{0, 1, 1});
+        AGShapeDraw(pane, shape->FrameList(), 0, x, y);
+    }
+
+    const auto after = display->ReadFrame();
+    REQUIRE(after.has_value());
+    hdArt.reset();
+    std::filesystem::remove_all(scratch);
+
+    const auto at = [&](const std::vector<SDL_Color>& frame, int32_t column, int32_t row)
+    { return frame[static_cast<size_t>(y + row + pane.Y0) * shownWidth + x + column + pane.X0]; };
+    const auto near = [](int32_t actual, int32_t expected) { return std::abs(actual - expected) <= 2; };
+    const auto same = [&](SDL_Color actual, SDL_Color expected)
+    { return near(actual.r, expected.r) && near(actual.g, expected.g) && near(actual.b, expected.b); };
+    int32_t framePixels = 0;
+    int32_t frameRed = 0;
+    int32_t pastPixels = 0;
+    int32_t pastKept = 0;
+
+    // The frame's columns show it, red; the rest of the in-between's bounds what was there.
+    for (int32_t row = 0; row < Side; ++row)
+    {
+        for (int32_t column = 0; column < width; ++column)
+        {
+            const SDL_Color pixel = at(*after, column, row);
+
+            if (column < Side)
+            {
+                ++framePixels;
+                frameRed += same(pixel, Red) ? 1 : 0;
+            }
+            else
+            {
+                ++pastPixels;
+                pastKept += same(pixel, at(*before, column, row)) ? 1 : 0;
+            }
+        }
+    }
+
+    std::cout << std::format("  {} x {} in-between: the frame's {} of {} pixels red, {} of {} past it as they were\n",
+                             width, height, frameRed, framePixels, pastKept, pastPixels);
+    CHECK_EQ(frameRed, framePixels);
+    CHECK_EQ(pastKept, pastPixels);
+}
+
+/// <summary>
 /// An effect's HD frame drawn through a table (XlatAlpha: the haze, a fade) is drawn from the pack, its pixels taking the
 /// table's change of colour: through a fade that darkens, its light and its opaque colour show darker than drawn
 /// without one.
@@ -17232,6 +17372,93 @@ TEST_CASE_ISOLATED("game: HD art draws concave quads and quads of no area smooth
     std::cout << std::format("  the concave quad's inside: {} of {} shown pixels its colour\n", colored, deep);
     CHECK(deep > 0);
     CHECK_EQ(colored, deep);
+    std::filesystem::remove_all(pack.parent_path());
+}
+
+/// <summary>
+/// With HD art on, a quad of no area whose sides go out and back with one of them level (a laser's side with no bulge,
+/// as MCProjectileLaser::Render's corners round) shows its colour along the level side, flat and Gouraud: a level line
+/// takes its colour index from its ends, where it once found no side and showed index 0, a black line on the ground.
+/// </summary>
+TEST_CASE_ISOLATED("game: HD art draws a beam's level side in its colour")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCVulkanRenderer> renderer = StartScaledUp(MCGpuDrawing::On);
+
+    if (renderer == nullptr)
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = EmptyPack("mc_tests_hd_level_side");
+    MCPane& pane = ScreenPort()->Frame();
+    const int32_t x = (pane.X1 - pane.X0) / 2;
+    const int32_t y = (pane.Y1 - pane.Y0) / 2;
+    constexpr uint8_t Color = 0x30;
+    constexpr int32_t Fixed = 1 << 16;
+    constexpr int32_t Length = 40;
+    // Head, bulge side, tail and bulge centre, the side on the centre: level from the head, on down to the tail, and back.
+    const std::array<std::array<int32_t, 2>, 4> beam = {{{0, 0}, {Length, 0}, {Length + 15, 20}, {Length, 0}}};
+    std::array<MCScreenVertex, 4> vertices{};
+
+    for (size_t i = 0; i < vertices.size(); ++i)
+    {
+        vertices[i] = MCScreenVertex{x + beam[i][0], y + beam[i][1], Color * Fixed, 0, 0, 0};
+    }
+
+    std::array<SDL_Color, 256> colors{};
+    MCInput::Display()->GetShownColors(colors);
+    REQUIRE(!SameColor(colors[Color], colors[0]));
+
+    for (const bool gouraud : {false, true})
+    {
+        MCTest::Scope scope(gouraud ? "Gouraud" : "flat");
+        GamePaused = true;
+        std::optional<MCHdArtOn> on(std::in_place, pack);
+        MCTestGame::RunFrame(FrameSeconds);
+
+        if (gouraud)
+        {
+            VfxGouraudPolygon(pane, vertices);
+        }
+        else
+        {
+            VfxFlatPolygon(pane, vertices);
+        }
+
+        const Shown seen = ReadShown(pack.parent_path());
+        on.reset();
+        GamePaused = false;
+
+        const int32_t width = MCInput::Display()->Width();
+        REQUIRE(width > 0);
+        const float scale = static_cast<float>(seen.Width) / static_cast<float>(width);
+        // The drawn row through the level side's pixels' centres, from a window pixel in from either end.
+        constexpr float Centre = 0.5f;
+        const auto row = static_cast<int32_t>((static_cast<float>(pane.Y0 + y) + Centre) * scale);
+        const auto from = static_cast<int32_t>(std::ceil((static_cast<float>(pane.X0 + x + 1) + Centre) * scale));
+        const auto to = static_cast<int32_t>((static_cast<float>(pane.X0 + x + Length - 1) + Centre) * scale);
+        int32_t along = 0;
+        int32_t colored = 0;
+
+        for (int32_t column = from; column <= to; ++column)
+        {
+            const size_t offset = (static_cast<size_t>(row) * seen.Width + column) * BytesPerPixel;
+            const SDL_Color pixel{seen.Pixels[offset], seen.Pixels[offset + 1], seen.Pixels[offset + 2], 255};
+            ++along;
+            colored += SameColor(pixel, colors[Color]) ? 1 : 0;
+        }
+
+        std::cout << std::format("  {}: the level side: {} of {} shown pixels its colour\n",
+                                 gouraud ? "Gouraud" : "flat", colored, along);
+        CHECK(along > 0);
+        CHECK_EQ(colored, along);
+    }
+
     std::filesystem::remove_all(pack.parent_path());
 }
 
