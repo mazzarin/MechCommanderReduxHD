@@ -35,6 +35,7 @@ namespace
     constexpr const char* MapId = "map";
     constexpr const char* MainId = "main";
     constexpr const char* BackId = "back";
+    constexpr const char* LoadId = "load-save";
     constexpr const char* ChoicesAttribute = "data-choices";
     constexpr std::string_view ChoicesSeparator = "|";
     /// <summary>The page's map: whole, at its top left, as LOAD GAME's.</summary>
@@ -183,6 +184,7 @@ void MCSoloScreen::MakeModels(Rml::Context& context)
     model.Value("mainWord", _MainWord);
     model.Value("mainIsMain", _MainIsMain);
     model.Value("mainOff", _MainOff);
+    model.Value("hasSaves", _HasSaves);
     model.List("rows", _Rows, std::pair{"mission", &MCRow::Mission}, std::pair{"tons", &MCRow::Tons},
                std::pair{"points", &MCRow::Points}, std::pair{"won", &MCRow::Won}, std::pair{"off", &MCRow::Off});
     model.Event("pick",
@@ -206,6 +208,7 @@ void MCSoloScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                 }
             });
     OnClick(MainId, [this] { PressMain(); });
+    OnClick(LoadId, [this] { PressLoad(); });
     OnChange(StepperId, [this](int choice) { ShowSource(choice); });
 }
 
@@ -540,6 +543,8 @@ void MCSoloScreen::ShowPick()
     }
 
     _MainIsMain = stage != MCPackageStage::Downloading;
+    _SavesRevision = MCSaves::Game().Revision();
+    _HasSaves = _MissionPage && stage == MCPackageStage::Got && SavesOfPicked();
     Keys.clear();
 
     if (!_MainWord.empty() && !_MainOff)
@@ -586,6 +591,21 @@ void MCSoloScreen::Pick(int row)
     _Picked = picked;
     ShowPick();
     Changed();
+}
+
+bool MCSoloScreen::SavesOfPicked() const
+{
+    const MCOptionalRef<const MCSoloMissions::MCMission> picked = PickedMission();
+    return picked.has_value() &&
+           !MCSaves::Game().OfSolo(picked->get().Solo.Name, ChosenChoice()->get().Package).empty();
+}
+
+void MCSoloScreen::PressLoad()
+{
+    if (_HasSaves)
+    {
+        MCSavesMenu::OpenLoadSolo(PickedMission()->get().Solo.Name, ChosenChoice()->get().Package);
+    }
 }
 
 void MCSoloScreen::PressMain()
@@ -639,6 +659,7 @@ void MCSoloScreen::OnFrame()
     _Picture.Frame(*this);
     MCSoloMissions& missions = MCSoloMissions::Game();
     missions.Update();
+    MCSaves::Game().Update();
 
     // A package came or went, or its stage changed: its missions looked at again, shown once in; port-only (the Astra
     // review's a7-11): a download's bytes alone move the package's page, no look.
@@ -654,6 +675,11 @@ void MCSoloScreen::OnFrame()
     else if (MCUpdater::Revision() != _UpdaterRevision)
     {
         ShowProgress();
+    }
+    else if (MCSaves::Game().Revision() != _SavesRevision)
+    {
+        ShowPick();
+        Changed();
     }
 }
 
@@ -725,10 +751,15 @@ MCScreenFlow::MCScreenKind MCSoloMenu::Kind()
             return MCSoloMissions::Game().Listed();
         };
 
-        return MCSavesMenu::FillAfter(
-            made(), "solo.fill", fill,
-            MCScreenChange::MCPiece{.Part = "solo.look", .Run = [] { MCSoloMissions::Game().Look(PackageOrder()); }},
-            MCScreenChange::MCPiece{.Part = "solo.looked", .Until = listed});
+        return MCSavesMenu::FillAfter(made(), "solo.fill", fill,
+                                      MCScreenChange::MCPiece{.Part = "solo.look",
+                                                              .Run =
+                                                                  []
+                                                              {
+                                                                  MCSoloMissions::Game().Look(PackageOrder());
+                                                                  MCSaves::Game().Look();
+                                                              }},
+                                      MCScreenChange::MCPiece{.Part = "solo.looked", .Until = listed});
     };
 
     // It gives way to the briefing its PLAY opens (Escape there goes to the main menu, as 1998's LOAD MISSION's).

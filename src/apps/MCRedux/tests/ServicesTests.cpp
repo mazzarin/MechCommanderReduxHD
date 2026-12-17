@@ -670,5 +670,5 @@ TEST_CASE_ISOLATED("game: mission 1 inside a test context matches the recorded r
 
     std::cout << std::format("  mission 1 in a test context: state 0x{:08x}, {} rolls\n", frames, dice.Taken());
     CHECK(dice.Taken() > 0);
-    CHECK_EQ(frames, 0x9ff2e0b4u);
+    CHECK_EQ(frames, 0x8a07fb34u);
 }

@@ -12,6 +12,9 @@ class MCTeam;
 /// <remarks>Original source: <c>object\contact.cpp</c>.</remarks>
 class MCSensorSystem : public std::enable_shared_from_this<MCSensorSystem>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// Sensor <paramref name="id"/>, with no owner, team or range; staggers its first scan by the sensors alive before
@@ -32,7 +35,9 @@ public:
     /// The range now: a mover's for its speed state, eased over six turns when that changes; times the team
     /// multiplier.
     /// </summary>
-    float GetSkilledRange();
+    float GetSkilledRange() const;
+    /// <summary>Begins a mover's change of range once its speed asks for another, and ends one whose turns are up.</summary>
+    void UpdateRange();
     /// <summary>Leaves the old team's sensors and joins <paramref name="newTeam"/>'s (fatal for a team with no
     /// id).</summary>
     void SetTeam(std::shared_ptr<MCTeam> newTeam);
@@ -123,6 +128,9 @@ private:
 /// <remarks>Original source: <c>object\contact.cpp</c>. Part of the <see cref="MCContactSystem"/>.</remarks>
 class MCSensorSystemManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>Sensors made up front (the original's whole pool; more are made as needed).</summary>
     static constexpr int32_t InitialSensors = 0x41;
@@ -136,6 +144,11 @@ public:
     std::shared_ptr<MCSensorSystem> NewSensor();
     /// <summary>Returns <paramref name="sensor"/> to the free ones.</summary>
     void FreeSensor(MCSensorSystem& sensor);
+    /// <summary>
+    /// Port-only (OB-294 fixed): the sensors' part of the turn's end: each range follows its unit's speed, which the
+    /// original saw to as it drew the sensor's ring on the tactical map.
+    /// </summary>
+    void EndTurn() const;
     /// <summary>Sensor <paramref name="id"/>.</summary>
     MCSensorSystem& Sensor(int32_t id) const { return *_Sensors[id]; }
     /// <summary>Sensors made.</summary>

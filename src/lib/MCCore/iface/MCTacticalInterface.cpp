@@ -203,6 +203,15 @@ auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
     }
 }
 
+auto MCTacticalInterface::RemakeStyle() -> void
+{
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        DropClassic();
+        MakeClassic();
+    }
+}
+
 auto MCTacticalInterface::MakeModern() -> void
 {
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
@@ -756,7 +765,7 @@ auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bo
     }
 }
 
-auto MCTacticalInterface::ActivateMech(int32_t partId) const -> void
+auto MCTacticalInterface::ActivateMech(int32_t partId) -> void
 {
     const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
@@ -766,6 +775,13 @@ auto MCTacticalInterface::ActivateMech(int32_t partId) const -> void
     }
 
     unit->Active = true;
+
+    if (unit->Lance >= 0 && unit->Lance < static_cast<int32_t>(MCBattleModel::NumLances) &&
+        IsSelected(*HomeCommander()->GetGroup(unit->Lance)) && !IsSelected(partId))
+    {
+        SelectMech(partId);
+    }
+
     const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
     const std::shared_ptr<MCFriendlyMechIcon> icon = bar != nullptr ? bar->GetButtonFromID(partId) : nullptr;
 

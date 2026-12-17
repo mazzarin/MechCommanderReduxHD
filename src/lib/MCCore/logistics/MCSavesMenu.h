@@ -88,27 +88,62 @@ public:
     };
 
     /// <summary>
+    /// Port-only (SPEC-mission-save.md): where it shows: the menus, or over a battle, from its pause: the saves of the
+    /// campaign (or single mission) being played, SAVE the battle's, LOAD leaving it.
+    /// </summary>
+    enum class MCPlace : uint8_t
+    {
+        Menus,
+        Battle,
+    };
+
+    /// <summary>
     /// Port-only (SPEC-menus.md, "LOAD GAME"): a campaign LOAD GAME lists at its left, one with saves: its slot, its
-    /// package (none: the release's own) and its name as CAMPAIGNS gives it ("MechCommander", "X-Ray").
+    /// package (none: the release's own) and its name as CAMPAIGNS gives it ("MechCommander", "X-Ray"); or, after them,
+    /// the single missions, whose battles' saves are no campaign's.
     /// </summary>
     struct MCChoice
     {
         MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
         std::optional<std::string> Package;
         std::string Name;
+        bool Solos = false;
     };
 
-    MCSavesScreen();
+    explicit MCSavesScreen(MCPlace place = MCPlace::Menus);
     ~MCSavesScreen() override;
 
     /// <summary>
-    /// The screen set for <paramref name="mode"/>, the saves read again and the list on <paramref name="campaign"/> of
-    /// <paramref name="package"/>'s data (port-only, SPEC-campaigns.md: a fan campaign's; none, the release's own):
-    /// LOAD GAME with that campaign chosen (without one, or one with no saves, the newest save's) and its newest save
-    /// picked, SAVE GAME with none picked and the first free name typed.
+    /// What the screen opens on: campaign <see cref="Campaign"/> of <see cref="Package"/>'s data (port-only,
+    /// SPEC-campaigns.md: a fan campaign's; none, the release's own), or port-only (SPEC-mission-save.md) single mission
+    /// <see cref="Solo"/> of it, by its file's name.
     /// </summary>
-    void SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campaign,
-               std::optional<std::string> package = std::nullopt);
+    struct MCOn
+    {
+        std::optional<MCSaves::MCCampaign> Campaign;
+        std::optional<std::string> Package;
+        std::optional<std::string> Solo;
+    };
+
+    /// <summary>
+    /// The screen set for <paramref name="mode"/>, the saves read again: LOAD GAME on <paramref name="on"/>'s saves
+    /// (naming nothing, or what has no saves, the newest save's) with the newest of them picked, SAVE GAME on its
+    /// campaign's with none picked and the first free name typed.
+    /// </summary>
+    void SetUp(MCMode mode, const MCOn& on);
+
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): the screen over the battle under way set for <paramref name="mode"/>: SAVE GAME
+    /// with the battle's name typed (MCSaves::BattleName), LOAD GAME with the newest save picked. The saves are looked
+    /// at again off the game's thread, the list as it was until then.
+    /// </summary>
+    void SetUpInBattle(MCMode mode);
+    /// <summary>The window made, read and laid out, hidden, so its first words wait for nothing.</summary>
+    void ReadDialogAhead();
+    /// <summary>As a mission's load starts, both documents read on the menus' readers.</summary>
+    static void ReadFilesAhead();
+    /// <summary>The window closed unanswered, as what the screen is over goes.</summary>
+    void CloseOver();
 
     MCMode Mode() const { return _Mode; }
 
@@ -143,6 +178,8 @@ public:
 
     /// <summary>The map drawn beside the list (its source): the picked save's once it's made, none while it's read.</summary>
     const std::string& MapShown() const { return _Map.Drawn(); }
+    /// <summary>The force's place marked on it; none while it isn't (no battle's save, or its map not drawn yet).</summary>
+    std::optional<MCMapPlace> ForceShown() const { return _ForceShown ? _Force : std::nullopt; }
 
     /// <summary>The screen's window (made on first use).</summary>
     MCGuiHandle<MCSavesDialog> Dialog() const { return _Dialog; }
@@ -176,6 +213,8 @@ private:
     void Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
+    /// <summary>The force's mark put at its place on the map as drawn, or off.</summary>
+    void PlaceForce();
     /// <summary>The count, the buttons and the keys set as the list and mode say.</summary>
     void SetControls();
     void Changed();
@@ -183,6 +222,23 @@ private:
     void Say(MCSavesDialog::MCSay say);
     void Load(const std::string& name, const std::optional<std::string>& package);
     void Save(const std::string& name);
+    bool InBattle() const { return _Place == MCPlace::Battle; }
+    /// <summary>LOAD over a battle: asked first, then the save's battle, or its campaign's briefing.</summary>
+    void LeaveAndLoad(const std::string& name, const std::optional<std::string>& package);
+    /// <summary>The saves of what the screen shows: the campaign's, every single mission's, or the one's being played.</summary>
+    std::vector<std::reference_wrapper<const MCSaves::MCSave>> SavesShown() const;
+    /// <summary>The save SAVE makes now, unwritten; none with nothing to save.</summary>
+    std::optional<MCSaves::MCSave> ThisSave() const;
+    /// <summary>Whether the screen shows <paramref name="choice"/>'s saves.</summary>
+    bool Shows(const MCChoice& choice) const;
+    /// <summary>The screen on <paramref name="choice"/>'s saves.</summary>
+    void ShowChoice(const MCChoice& choice);
+    /// <summary>A name for a new save: the battle's, or the first free one.</summary>
+    std::string UnusedName() const;
+    /// <summary>SAVE GAME's name for the row <paramref name="picked"/>: its own, to write over it; a new one for the game's own.</summary>
+    std::string NameFor(const std::optional<std::string>& picked) const;
+    /// <summary>The window, made the first time.</summary>
+    MCSavesDialog& TheDialog();
     /// <summary>
     /// Port-only (SPEC-menus.md, "LOAD GAME"): every campaign CAMPAIGNS lists, by its names (MCMainMenuModel::Campaigns),
     /// and LOAD GAME's campaigns with saves among them, in that order (a removed package's after them).
@@ -209,9 +265,13 @@ private:
     static void BackToCampaign();
 
     std::unique_ptr<MCRmlModel> _Model;
+    MCPlace _Place;
     MCMode _Mode = MCMode::Load;
     std::optional<MCSaves::MCCampaign> _Campaign;
     std::optional<std::string> _Package;
+    /// <summary>Port-only (SPEC-mission-save.md): single missions' saves shown; those of one alone, over its battle.</summary>
+    bool _Solos = false;
+    std::optional<std::string> _SoloMission;
     /// <summary>The saves the rows show, by name and package, in the rows' order.</summary>
     std::vector<std::string> _Names;
     std::vector<std::optional<std::string>> _Packages;
@@ -232,6 +292,13 @@ private:
     /// dropped when the screen hides.
     /// </summary>
     MCRmlPictureSlot _Map{"map", "contain left top"};
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): a battle's save's force on that map (none: not marked), marked once the map is
+    /// drawn, and the side of the map it was last placed on.
+    /// </summary>
+    std::optional<MCMapPlace> _Force;
+    bool _ForceShown = false;
+    float _ForceSide = 0.0f;
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>
     /// Port-only (Redux HD): the save SAVE writes, while its disk's work runs off the game's thread
@@ -291,6 +358,11 @@ namespace MCSavesMenu
     /// without one, as the main menu's LOAD GAME opens.
     /// </summary>
     void OpenLoad(std::optional<MCSaves::MCCampaign> campaign, std::optional<std::string> package = std::nullopt);
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): LOAD GAME opened on the single missions' saves, the newest of mission
+    /// <paramref name="solo"/> of <paramref name="package"/>'s picked (SOLO MISSIONS' LOAD).
+    /// </summary>
+    void OpenLoadSolo(std::string_view solo, const std::optional<std::string>& package);
 
     /// <summary>
     /// The words: "This save couldn't be loaded.", the save's, the name's, the disk's and the delete's refusals, the saved
@@ -303,13 +375,23 @@ namespace MCSavesMenu
         return why.empty() ? std::string(RefusedText) : why;
     }
 
+    /// <summary>Why a save wasn't written, in its window and on the battlefield (QUICK SAVE's).</summary>
+    std::string_view FailedText(MCSaves::MCWritten written);
+
     inline constexpr std::string_view DiskFullText = "Couldn't save: the disk is full.";
     inline constexpr std::string_view SaveFailedText = "Couldn't save the game.";
     inline constexpr std::string_view NameRefusedText = "That name can't be used.";
     inline constexpr std::string_view DeleteFailedText = "Couldn't delete the save.";
     inline constexpr std::string_view SavedText = "Game saved.";
+    /// <summary>Port-only (SPEC-mission-save.md): the quick slot's row.</summary>
+    inline constexpr std::string_view QuickText = "Quick save";
+    /// <summary>Port-only (SPEC-mission-save.md): SAVE GAME's answer to a name the game gives its own saves.</summary>
+    inline constexpr std::string_view GamesNameText = "The game keeps that name for its own saves.";
     inline constexpr std::string_view DeleteQuestion = "Delete this save?";
     inline constexpr std::string_view OverwriteQuestion = "Overwrite this saved game?";
+    /// <summary>Port-only (SPEC-mission-save.md): LOAD's over a battle, and the single missions' name in LOAD GAME's list.</summary>
+    inline constexpr std::string_view LeaveQuestion = "Leave this mission?";
+    inline constexpr std::string_view SolosText = "Solo missions";
     /// <summary>"Game saved." closes itself after this long, as 1998's did.</summary>
     inline constexpr double SavedSeconds = 3.0;
 }

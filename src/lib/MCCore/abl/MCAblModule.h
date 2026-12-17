@@ -66,6 +66,9 @@ enum class MCAblStaticResult : int32_t
 /// </remarks>
 class MCAblModule : public std::enable_shared_from_this<MCAblModule>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     /// <summary>The key only the module and the runtime can make (instances are made shared).</summary>
     struct Key
     {

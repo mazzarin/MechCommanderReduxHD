@@ -79,6 +79,7 @@
     <ClCompile Include="ai\MCRefit.cpp" />
     <ClCompile Include="ai\MCScenarioMap.cpp" />
     <ClCompile Include="ai\MCTacticalOrder.cpp" />
+    <ClCompile Include="ai\MCWalkRoute.cpp" />
     <ClCompile Include="appear\MCAppearance.cpp" />
     <ClCompile Include="appear\MCAppearanceType.cpp" />
     <ClCompile Include="appear\MCAppearanceTypeList.cpp" />
@@ -141,6 +142,8 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp" />
     <ClCompile Include="iface\MCBattleDeck.cpp" />
     <ClCompile Include="iface\MCBattleModel.cpp" />
+    <ClCompile Include="iface\MCBattleNotice.cpp" />
+    <ClCompile Include="iface\MCBattlePlate.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
     <ClCompile Include="iface\MCCoopBanner.cpp" />
@@ -246,6 +249,7 @@
     <ClCompile Include="logistics\MCPurProfile.cpp" />
     <ClCompile Include="logistics\MCPurVehicleList.cpp" />
     <ClCompile Include="logistics\MCQuestionWindow.cpp" />
+    <ClCompile Include="logistics\MCReadAtResults.cpp" />
     <ClCompile Include="logistics\MCRegistrySettings.cpp" />
     <ClCompile Include="logistics\MCReportsNotice.cpp" />
     <ClCompile Include="logistics\MCRoomClassic.cpp" />
@@ -303,6 +307,7 @@
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
+    <ClCompile Include="mission\MCMissionEnding.cpp" />
     <ClCompile Include="mission\MCMissionResults.cpp" />
     <ClCompile Include="mission\MCNightLights.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
@@ -417,6 +422,7 @@
     <ClCompile Include="object\MCGroundVehicleMovement.cpp" />
     <ClCompile Include="object\MCGroundVehicleNetwork.cpp" />
     <ClCompile Include="object\MCGroundVehicleType.cpp" />
+    <ClCompile Include="object\MCGroupMoves.cpp" />
     <ClCompile Include="object\MCJet.cpp" />
     <ClCompile Include="object\MCJetType.cpp" />
     <ClCompile Include="object\MCLaser.cpp" />
@@ -447,6 +453,8 @@
     <ClCompile Include="object\MCObjectSystem.cpp" />
     <ClCompile Include="object\MCObjectType.cpp" />
     <ClCompile Include="object\MCObjectTypeManager.cpp" />
+    <ClCompile Include="object\MCParkingSpots.cpp" />
+    <ClCompile Include="object\MCPassing.cpp" />
     <ClCompile Include="object\MCPilotOrders.cpp" />
     <ClCompile Include="object\MCPlayerControl.cpp" />
     <ClCompile Include="object\MCPotentialContact.cpp" />
@@ -535,6 +543,22 @@
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
+    <ClCompile Include="save\MCBattleSave.cpp" />
+    <ClCompile Include="save\MCMissionLaunch.cpp" />
+    <ClCompile Include="save\MCMissionSave.cpp" />
+    <ClCompile Include="save\MCMissionSaveFile.cpp" />
+    <ClCompile Include="save\MCPlayedSettings.cpp" />
+    <ClCompile Include="save\MCQuickSave.cpp" />
+    <ClCompile Include="save\MCSaveArchive.cpp" />
+    <ClCompile Include="save\MCSaveCheck.cpp" />
+    <ClCompile Include="save\MCSaveFieldsAppearances.cpp" />
+    <ClCompile Include="save\MCSaveFieldsMission.cpp" />
+    <ClCompile Include="save\MCSaveFieldsObjects.cpp" />
+    <ClCompile Include="save\MCSaveFieldsPilots.cpp" />
+    <ClCompile Include="save\MCSaveFieldsUnits.cpp" />
+    <ClCompile Include="save\MCSaveFieldsView.cpp" />
+    <ClCompile Include="save\MCSaveScripts.cpp" />
+    <ClCompile Include="save\MCSaveText.cpp" />
     <ClCompile Include="sound\MCHdAudio.cpp" />
     <ClCompile Include="sound\MCMusicAhead.cpp" />
     <ClCompile Include="sound\MCRadio.cpp" />
@@ -704,6 +728,7 @@
     <ClInclude Include="ai\MCRefit.h" />
     <ClInclude Include="ai\MCScenarioMap.h" />
     <ClInclude Include="ai\MCTacticalOrder.h" />
+    <ClInclude Include="ai\MCWalkRoute.h" />
     <ClInclude Include="appear\MCAppearance.h" />
     <ClInclude Include="appear\MCAppearanceType.h" />
     <ClInclude Include="appear\MCAppearanceTypeList.h" />
@@ -767,6 +792,8 @@
     <ClInclude Include="gui\MCUpdateDisplay.h" />
     <ClInclude Include="iface\MCBattleDeck.h" />
     <ClInclude Include="iface\MCBattleModel.h" />
+    <ClInclude Include="iface\MCBattleNotice.h" />
+    <ClInclude Include="iface\MCBattlePlate.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
     <ClInclude Include="iface\MCCoopBanner.h" />
@@ -871,6 +898,7 @@
     <ClInclude Include="logistics\MCPurProfile.h" />
     <ClInclude Include="logistics\MCPurVehicleList.h" />
     <ClInclude Include="logistics\MCQuestionWindow.h" />
+    <ClInclude Include="logistics\MCReadAtResults.h" />
     <ClInclude Include="logistics\MCRegistrySettings.h" />
     <ClInclude Include="logistics\MCReportsNotice.h" />
     <ClInclude Include="logistics\MCRoomClassic.h" />
@@ -926,6 +954,7 @@
     <ClInclude Include="mission\MCDifficultySettings.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
+    <ClInclude Include="mission\MCMissionEnding.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
     <ClInclude Include="mission\MCNightLights.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
@@ -1021,6 +1050,7 @@
     <ClInclude Include="object\MCGroundVehicleDynamics.h" />
     <ClInclude Include="object\MCGroundVehicleGameSystem.h" />
     <ClInclude Include="object\MCGroundVehicleType.h" />
+    <ClInclude Include="object\MCGroupMoves.h" />
     <ClInclude Include="object\MCJet.h" />
     <ClInclude Include="object\MCJetType.h" />
     <ClInclude Include="object\MCLaser.h" />
@@ -1048,6 +1078,8 @@
     <ClInclude Include="object\MCObjectSystem.h" />
     <ClInclude Include="object\MCObjectType.h" />
     <ClInclude Include="object\MCObjectTypeManager.h" />
+    <ClInclude Include="object\MCParkingSpots.h" />
+    <ClInclude Include="object\MCPassing.h" />
     <ClInclude Include="object\MCPilotAlarm.h" />
     <ClInclude Include="object\MCPilotOrders.h" />
     <ClInclude Include="object\MCPlayerControl.h" />
@@ -1127,6 +1159,16 @@
     <ClInclude Include="platform\MCVulkanShaders.h" />
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
+    <ClInclude Include="save\MCBattleSave.h" />
+    <ClInclude Include="save\MCMissionLaunch.h" />
+    <ClInclude Include="save\MCMissionSave.h" />
+    <ClInclude Include="save\MCMissionSaveFile.h" />
+    <ClInclude Include="save\MCPlayedSettings.h" />
+    <ClInclude Include="save\MCQuickSave.h" />
+    <ClInclude Include="save\MCSaveArchive.h" />
+    <ClInclude Include="save\MCSaveFields.h" />
+    <ClInclude Include="save\MCSaveFieldsParts.h" />
+    <ClInclude Include="save\MCSaveText.h" />
     <ClInclude Include="sound\MCHdAudio.h" />
     <ClInclude Include="sound\MCMusicAhead.h" />
     <ClInclude Include="sound\MCRadio.h" />

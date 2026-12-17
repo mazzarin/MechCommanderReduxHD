@@ -36,6 +36,9 @@ enum class MCCameraClass : int32_t
 /// <c>weak_ptr</c>.</remarks>
 class MCCamera : public std::enable_shared_from_this<MCCamera>
 {
+    // Port-only: the save's routines (save/MCSaveFields.h) go through every field.
+    friend struct MCSaveFields;
+
 public:
     /// <summary>The defaults: scale 100, a 400x400 view, 30 degrees, haze 4/-2, no class.</summary>
     MCCamera();

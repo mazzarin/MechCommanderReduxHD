@@ -508,14 +508,19 @@ namespace MCHdArt
     /// <summary>
     /// Port-only (SPEC-first-use.md): what reads ahead are for: a load's, which it waits for
     /// (<see cref="WaitForLoadReads"/>); what the camera's surroundings draw soon (a unit's packets now and next), read
-    /// after the frames drawn next; or a set's, read when nothing else is. Those but a load's within the cache's room for
-    /// the sets.
+    /// after the frames drawn next and the few gestures to come start on (Starts: a transition's next gesture's, a mech's
+    /// first steps as its move turns it, MCMechActor::MovesAhead); or a set's, read when nothing else is; or the first
+    /// steps a unit standing may take whichever way it's sent (Opening): under <see cref="MCOpeningViewAsks"/>, read
+    /// after the sets, the load not waiting for them; else a set's. Those but a load's within the cache's room for the
+    /// sets.
     /// </summary>
     enum class ReadAs : uint8_t
     {
         Load,
         Soon,
         Set,
+        Starts,
+        Opening,
     };
 
     /// <summary>
@@ -534,9 +539,9 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): has the readers read <paramref name="packets"/> whole,
-    /// ahead of their first draws, as <paramref name="as"/> (Soon or Set; Soon is the load's under
-    /// <see cref="MCOpeningViewAsks"/>): a unit's or object's in or near the view. A packet's archive entries neighbour
-    /// each other, so it is one read or a few. Nothing when HD art doesn't draw numbered folders, and none of a frame
+    /// ahead of their first draws, as <paramref name="as"/> (Soon and Starts are the load's under
+    /// <see cref="MCOpeningViewAsks"/>, Opening read after them and the sets): a unit's or object's in or near the view.
+    /// A packet's archive entries neighbour each other, so it is one read or a few. Nothing when HD art doesn't draw numbered folders, and none of a frame
     /// kept, read, looked at or asked for already.
     /// </summary>
     void ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as);
@@ -652,9 +657,11 @@ namespace MCHdArt
     public:
         /// <summary>
         /// Whether <paramref name="packet"/> (a number naming it to the asker) is to be asked for now: not asked for since
-        /// the readers last forgot, or its folder lost frames since it was; it is noted as asked.
+        /// the readers last forgot, or its folder lost frames since it was, or (the moves' read-ahead on,
+        /// <see cref="MovesAheadOn"/>) as <paramref name="as"/>, more urgent than any ask of it before (a first step's
+        /// asked again as a gesture's start: the readers move its frames still waiting up); it is noted as asked.
         /// </summary>
-        bool Ask(uint64_t packet);
+        bool Ask(uint64_t packet, ReadAs as = ReadAs::Set);
 
         /// <summary>
         /// Notes <paramref name="folder"/> (a folder of the pack's, as <see cref="ReadPacketAhead"/> takes it) as that of
@@ -666,7 +673,8 @@ namespace MCHdArt
     private:
         /// <summary>
         /// A packet asked for: the readers' generation it was asked in (AheadGeneration), its folder (State::Folders'
-        /// index, once noted) and the frames that folder had lost then, and the frame it was last asked for in.
+        /// index, once noted) and the frames that folder had lost then, the frame it was last asked for in, and the most
+        /// urgent it was asked as.
         /// </summary>
         struct MCAsked
         {
@@ -674,6 +682,7 @@ namespace MCHdArt
             std::optional<uint32_t> Folder;
             uint64_t Lost = 0;
             uint64_t Frame = 0;
+            ReadAs As = ReadAs::Set;
         };
 
         std::unordered_map<uint64_t, MCAsked> _Asked;
@@ -978,9 +987,11 @@ namespace MCHdArt
     /// <summary>
     /// Port-only (SPEC-memory.md's "Under the loading bar": the opening view): while one lives (the end of a mission's
     /// load), what play's first frames draw is asked for as the load's own reads, which the load waits for
-    /// (<see cref="WaitForLoadReads"/>): a unit's packets drawn now (<see cref="ReadAs::Soon"/>) and an object's
-    /// (<see cref="ReadPacketAhead"/>). A unit's sets to come stay sets. The game's thread's; the folders asked are noted
-    /// for <see cref="KeepOpeningView"/>.
+    /// (<see cref="WaitForLoadReads"/>): a unit's packets drawn now (<see cref="ReadAs::Soon"/>), the frames its gestures
+    /// to come start on (<see cref="ReadAs::Starts"/>) and an object's (<see cref="ReadPacketAhead"/>). A unit's first
+    /// steps whichever way it's sent (<see cref="ReadAs::Opening"/>) are read after the load's, which doesn't wait for
+    /// them; its sets to come stay sets. The game's thread's; the folders asked as the load's are noted for
+    /// <see cref="KeepOpeningView"/>.
     /// </summary>
     class MCOpeningViewAsks
     {
@@ -1286,9 +1297,10 @@ namespace MCHdArt
     /// <c>-hdreaderpriority level|below</c>); the defaults are to be measured on the M4 Pro and the A10. Port-only: for
     /// the tests and benchmarks, whether a mission's art is held (<see cref="StartHold"/>) whatever the machine's
     /// memory (<c>-hdhold on|off</c>; none: the memory decides); whether the frames a mech's gestures to come start
-    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); and whether those a
+    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); whether those a
     /// transition's next gesture and the gun up start on are, at the facings a turn comes to (MCMechActor::ReadAhead);
-    /// each off only to measure it. No player sets them.
+    /// and whether a mech's frames are read where its move and aim turn it next, its first steps, a jump and the falls a
+    /// landing may end in (MCMechActor::MovesAhead); each off only to measure it. No player sets them.
     /// </summary>
     struct ReaderSettings
     {
@@ -1298,6 +1310,7 @@ namespace MCHdArt
         std::optional<bool> Hold;
         bool FirstFramesSoon = true;
         bool NextStartsAhead = true;
+        bool MovesAhead = true;
 
         bool operator==(const ReaderSettings&) const = default;
     };
@@ -1313,6 +1326,12 @@ namespace MCHdArt
 
     /// <summary>Port-only: how the readers read now.</summary>
     ReaderSettings GetReaderSettings();
+
+    /// <summary>
+    /// Port-only: whether the readers' settings read a mech's frames ahead where its move and aim turn it next
+    /// (ReaderSettings::MovesAhead), without the readers' lock: each mech's read-ahead asks each frame.
+    /// </summary>
+    bool MovesAheadOn();
 
     /// <summary>
     /// Port-only: stops the readers (and the maps' own pictures' reads) for good and waits for them to end, each once

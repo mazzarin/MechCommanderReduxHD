@@ -7,6 +7,8 @@
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
+#include "save/MCMissionSave.h"
+#include "save/MCQuickSave.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlSystem.h"
@@ -29,6 +31,10 @@ namespace
     constexpr const char* ResumeId = "resume";
     constexpr const char* AllId = "all";
     constexpr const char* LeaveId = "leave";
+    constexpr const char* SaveId = "save";
+    constexpr const char* LoadId = "load";
+    constexpr const char* HiddenClass = "hidden";
+    constexpr const char* OffClass = "off";
 
     /// <summary>The window's name and its way out: single player's, then multiplayer's (the battle goes on).</summary>
     constexpr std::string_view PausedName = "Paused";
@@ -73,6 +79,27 @@ namespace
         return {};
     }
 
+    /// <summary>
+    /// <paramref name="screen"/>'s document read, styled and laid out now, under the loading bar; whether it could be: one
+    /// that can't is made again as it's opened, which stops the game (logged as <paramref name="what"/>).
+    /// </summary>
+    bool MadeReady(MCRmlScreen& screen, const char* what)
+    {
+        for (const MCScreenChange::MCPiece& piece : screen.Prepare())
+        {
+            piece.Run();
+        }
+
+        if (!screen.Error().empty())
+        {
+            SDL_Log("Menus: %s can't be read ahead: %s", what, screen.Error().c_str());
+            screen.Close();
+            return false;
+        }
+
+        return true;
+    }
+
     void SetWords(Rml::ElementDocument& document, const char* id, std::string_view words)
     {
         if (Rml::Element* element = document.GetElementById(id); element != nullptr)
@@ -94,6 +121,7 @@ void MCPauseScreen::ReadFilesAhead()
     {
         menus->get().Files().ReadAhead(PauseDocument);
         MCPrefsScreen::ReadFilesAhead();
+        MCSavesScreen::ReadFilesAhead();
     }
 }
 
@@ -121,22 +149,15 @@ void MCPauseScreen::ReadAhead()
         return;
     }
 
-    // Under the loading bar: read, styled and laid out at once, its pictures made on the menus' readers meanwhile.
-    for (const MCScreenChange::MCPiece& piece : pause->Prepare())
+    // Under the loading bar: its pictures made on the menus' readers meanwhile.
+    if (!MadeReady(*pause, "the pause"))
     {
-        piece.Run();
-    }
-
-    // One that can't be read is made again as the pause opens, which stops the game (OpenOverMission).
-    if (!pause->Error().empty())
-    {
-        SDL_Log("Menus: the pause can't be read ahead: %s", pause->Error().c_str());
-        pause->Close();
         ThePause.reset();
         return;
     }
 
     pause->ReadPreferencesAhead();
+    pause->ReadSavesAhead();
 }
 
 void MCPauseScreen::ReadPreferencesAhead()
@@ -150,17 +171,111 @@ void MCPauseScreen::ReadPreferencesAhead()
         return;
     }
 
-    for (const MCScreenChange::MCPiece& piece : prefs->Prepare())
+    if (!MadeReady(*prefs, "Preferences over the battlefield"))
     {
-        piece.Run();
+        _Prefs.reset();
+    }
+}
+
+void MCPauseScreen::ReadSavesAhead()
+{
+    if (_Multiplayer)
+    {
+        return;
     }
 
-    // One that can't be read is made again at ALL PREFERENCES, which stops the game (AllPreferences).
-    if (!prefs->Error().empty())
+    _Saves = MakeSaves();
+    const std::shared_ptr<MCSavesScreen> saves = _Saves.Lock();
+
+    if (saves == nullptr)
     {
-        SDL_Log("Menus: Preferences over the battlefield can't be read ahead: %s", prefs->Error().c_str());
-        prefs->Close();
-        _Prefs.reset();
+        SDL_Log("Menus: the saves over the battlefield couldn't be made ahead");
+        return;
+    }
+
+    if (!MadeReady(*saves, "the saves over the battlefield"))
+    {
+        _Saves.reset();
+        return;
+    }
+
+    saves->ReadDialogAhead();
+}
+
+MCGuiHandle<MCSavesScreen> MCPauseScreen::MakeSaves()
+{
+    const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
+    return Layer().CreateChild<MCSavesScreen>(
+        [self](MCSavesScreen& made)
+        {
+            made.Back = [self]
+            {
+                if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
+                {
+                    pause->SavesClosed();
+                }
+            };
+        },
+        MCSavesScreen::MCPlace::Battle);
+}
+
+void MCPauseScreen::OpenSaves(MCSavesScreen::MCMode mode)
+{
+    std::shared_ptr<MCSavesScreen> saves = _Saves.Lock();
+
+    if (saves != nullptr && saves->Shown())
+    {
+        return;
+    }
+
+    // Read under the mission's loading bar, or made now where there's none (a mission no load started: the tests').
+    if (saves == nullptr)
+    {
+        _Saves = MakeSaves();
+        saves = _Saves.Lock();
+    }
+
+    if (saves == nullptr)
+    {
+        MCRmlFlow::Broken("the saves over the battlefield can't be made");
+    }
+
+    saves->SetUpInBattle(mode);
+
+    if (const std::expected<void, std::string> opened = saves->Open(); !opened)
+    {
+        MCRmlFlow::Broken(std::format("the saves over the battlefield can't open: {}", opened.error()));
+    }
+
+    Hide();
+}
+
+void MCPauseScreen::SavesClosed()
+{
+    if (const std::shared_ptr<MCSavesScreen> saves = _Saves.Lock(); saves != nullptr)
+    {
+        saves->Hide();
+    }
+
+    Show();
+}
+
+void MCPauseScreen::SetSaves()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    for (const char* id : {SaveId, LoadId})
+    {
+        if (Rml::Element* button = document->get().GetElementById(id); button != nullptr)
+        {
+            button->SetClass(HiddenClass, _Multiplayer);
+            button->SetClass(OffClass, id == SaveId && !MCMissionSave::CanSave());
+        }
     }
 }
 
@@ -334,6 +449,15 @@ void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
 
     OnClick(ResumeId, [this] { Resume(); });
     OnClick(AllId, [this] { AllPreferences(); });
+    OnClick(SaveId,
+            [this]
+            {
+                if (MCMissionSave::CanSave())
+                {
+                    OpenSaves(MCSavesScreen::MCMode::Save);
+                }
+            });
+    OnClick(LoadId, [this] { OpenSaves(MCSavesScreen::MCMode::Load); });
     OnClick(LeaveId,
             [this]
             {
@@ -364,6 +488,7 @@ void MCPauseScreen::OnShow()
 {
     // Kept between opens: each show (and its return from Preferences) on the settings as they are now.
     ShowWords();
+    SetSaves();
     Refresh();
 }
 
@@ -375,6 +500,11 @@ void MCPauseScreen::Resume()
     Unpause();
     _Open = false;
     Hide();
+}
+
+bool MCPauseScreen::OnRawKey(const SDL_KeyboardEvent& key)
+{
+    return MCQuickSave::TakeKey(key);
 }
 
 void MCPauseScreen::Keep()
@@ -409,6 +539,12 @@ void MCPauseScreen::CloseOver()
     {
         prefs->Leave();
         prefs->Hide();
+    }
+
+    if (const std::shared_ptr<MCSavesScreen> saves = _Saves.Lock(); saves != nullptr)
+    {
+        saves->CloseOver();
+        saves->Hide();
     }
 
     if (const std::shared_ptr<MCQuestionWindow> question = _Question.Lock(); question != nullptr)
@@ -494,7 +630,7 @@ void MCPauseScreen::LeaveMission()
 
 void MCPauseScreen::OnDestroy()
 {
-    // The mission's end takes it down too: the battle isn't left paused; Preferences kept for it goes with it.
+    // The mission's end takes it down too: the battle isn't left paused; Preferences and the saves' screen kept for it go with it.
     CloseOver();
 
     if (const std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock(); prefs != nullptr)
@@ -503,6 +639,13 @@ void MCPauseScreen::OnDestroy()
     }
 
     _Prefs.reset();
+
+    if (const std::shared_ptr<MCSavesScreen> saves = _Saves.Lock(); saves != nullptr)
+    {
+        saves->Close();
+    }
+
+    _Saves.reset();
     Keep();
     Unpause();
     _Open = false;

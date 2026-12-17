@@ -1,10 +1,10 @@
 #include "stdafx.h"
 #include "gui/MCGuiTimerManager.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
-#include "mission/MCCoopMission.h"
 
 #include <utility>
 
@@ -199,22 +199,64 @@ auto MCGuiTimerManager::UnlockTimers() -> void
     }
 }
 
-auto MCGuiTimerManager::RunTimers() -> void
+auto MCGuiTimerManager::HoldScripts() -> void
+{
+    _LastRun = MCPort::Milliseconds();
+    _ScriptsHeld = true;
+}
+
+auto MCGuiTimerManager::ScriptClock() const -> uint32_t
+{
+    return GamePaused || _ScriptsHeld ? _LastRun : MCPort::Milliseconds();
+}
+
+auto MCGuiTimerManager::LetScriptsGo() -> void
+{
+    if (std::exchange(_ScriptsHeld, false))
+    {
+        PutScriptsOff();
+    }
+}
+
+auto MCGuiTimerManager::PutScriptsOff() -> void
 {
     const uint32_t now = MCPort::Milliseconds();
     const uint32_t sinceLast = now - std::exchange(_LastRun, now);
-    const bool scriptsWait = MCCoopMission::Paused();
-    int32_t count = NumTimers();
 
-    // The index runs on past a timer removed by its own handler, so the timer after it waits for the next frame.
-    for (int32_t i = 0; i < NumTimers(); i++)
+    for (const std::shared_ptr<MCGuiTimer>& timer : _Timers)
     {
-        const std::shared_ptr<MCGuiTimer> timer = GetTimer(i);
-
-        // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
-        if (scriptsWait && timer->EventType == MCScriptTimerEvent)
+        if (timer->EventType == MCScriptTimerEvent)
         {
             timer->LastTime += sinceLast;
+        }
+    }
+}
+
+auto MCGuiTimerManager::RunTimers() -> void
+{
+    const bool scriptsWait = GamePaused || _ScriptsHeld;
+
+    // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
+    if (scriptsWait)
+    {
+        PutScriptsOff();
+    }
+
+    const uint32_t now = MCPort::Milliseconds();
+    _LastRun = now;
+
+    // OB-296 (fixed): the original ran on by index past a timer that had gone, so the one after it waited a frame: a
+    // script's, if one of the interface's went just before it; and it counted the timers wrong after a one-shot's end,
+    // so another due in the same frame went off twice. (One set meanwhile isn't due yet.)
+    for (const std::shared_ptr<MCGuiTimer>& timer : std::vector(_Timers))
+    {
+        if (!std::ranges::contains(_Timers, timer))
+        {
+            continue;
+        }
+
+        if (scriptsWait && timer->EventType == MCScriptTimerEvent)
+        {
             continue;
         }
 
@@ -239,6 +281,7 @@ auto MCGuiTimerManager::RunTimers() -> void
         const bool oneShot = timer->EventType != 0;
         event.Data = oneShot ? timer->EventData : timer->Id;
         event.Type = oneShot ? timer->EventType : MCGuiEventType::Timer;
+        const int32_t count = NumTimers();
         LockTimersExcept(timer);
 
         // Destroying an object removes its timers, so the target is there.
@@ -249,18 +292,15 @@ auto MCGuiTimerManager::RunTimers() -> void
 
         UnlockTimers();
         const int32_t numTimers = NumTimers();
+        const auto at = std::ranges::find(_Timers, timer);
 
         if (oneShot)
         {
             // A one-shot event: sent, then the timer goes, unless the handler changed the timers.
-            if (count == numTimers)
+            if (count == numTimers && at != _Timers.end())
             {
                 MCMouseThreadLock lock;
-                RemoveTimer(i);
-            }
-            else
-            {
-                count = numTimers;
+                RemoveTimer(static_cast<int32_t>(at - _Timers.begin()));
             }
 
             continue;
@@ -269,13 +309,9 @@ auto MCGuiTimerManager::RunTimers() -> void
         // The time is set unless exactly one timer went (taken to be this one). Faithful: when the handler removed a
         // timer other than this one, this one's time is set too. The original also wrote the time into this timer
         // when the handler had removed it along with others; that write into the freed timer is skipped.
-        const bool alive = std::ranges::find(_Timers, timer) != _Timers.end();
-
-        if (count - 1 != numTimers && alive)
+        if (count - 1 != numTimers && at != _Timers.end())
         {
             timer->LastTime = now;
         }
-
-        count = numTimers;
     }
 }

@@ -1,0 +1,1544 @@
+#include "stdafx.h"
+#include "BattleState.h"
+#include "BusyBattle.h"
+#include "MCTest.h"
+#include "SavedPlay.h"
+#include "TestGame.h"
+#include "ai/MCMovePathManager.h"
+#include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
+#include "camera/MCCameraList.h"
+#include "camera/MCMainWindow.h"
+#include "engine/MCCraterManager.h"
+#include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTimerManager.h"
+#include "iface/MCOrderSink.h"
+#include "iface/MCTacticalInterface.h"
+#include "main/MCGameContext.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCMission.h"
+#include "mission/MCScenario.h"
+#include "object/MCArtillery.h"
+#include "object/MCBullet.h"
+#include "object/MCBuildingMarines.h"
+#include "object/MCCommander.h"
+#include "object/MCBattleMech.h"
+#include "object/MCDebris.h"
+#include "object/MCExplosion.h"
+#include "object/MCForces.h"
+#include "object/MCGate.h"
+#include "object/MCMechGameSystem.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
+#include "object/MCObjectType.h"
+#include "object/MCGroupMoves.h"
+#include "object/MCTeam.h"
+#include "object/MCTreeBuilding.h"
+#include "object/MCTurret.h"
+#include "platform/MCFileSystem.h"
+#include "platform/MCUtf8Path.h"
+#include "save/MCBattleSave.h"
+#include "save/MCMissionSaveFile.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <random>
+#include <set>
+
+// Port-only (the workspace's SPEC-mission-save.md, "Tests"): a battle saved and loaded goes on as if it had never been
+// saved. The states compared are read from the live game by BattleState, never by the save's own code.
+
+namespace
+{
+    using namespace MCBusyBattle;
+    using MCSavedPlay::ClockPhase;
+    using MCSavedPlay::Listings;
+    using MCSavedPlay::MCListings;
+    using MCSavedPlay::MoveClockTo;
+    using MCSavedPlay::ShowDifferences;
+
+    /// <summary>Each turn's state after a save, a hash a part.</summary>
+    using MCPlayed = std::vector<MCTestGame::MCPartHashes>;
+
+    void ShowParts(std::string_view when, const MCTestGame::MCPartHashes& wanted, const MCTestGame::MCPartHashes& got)
+    {
+        for (size_t part = 0; part < wanted.size(); part++)
+        {
+            if (wanted[part] != got[part])
+            {
+                std::cout << std::format("  {}: {} differ\n", when, MCTestGame::StatePartNames[part]);
+            }
+        }
+    }
+
+    constexpr int32_t TurnsASecond = 15;
+
+    /// <summary>The battle a check plays, the same each time.</summary>
+    struct MCPlay
+    {
+        int32_t Segment = StageSegment;
+        /// <summary>A turn's orders, from the turn and the battle alone.</summary>
+        std::function<void(int32_t)> Orders;
+        /// <summary>Where the camera looks.</summary>
+        std::function<MCVector3D(int32_t)> Looks;
+        /// <summary>A turn's length in seconds.</summary>
+        std::function<float(int32_t)> Seconds = [](int32_t) { return TurnSeconds; };
+
+        void Turn(int32_t turn) const
+        {
+            Orders(turn);
+            MCVector3D looksAt = Looks(turn);
+            ActiveMainCamera()->SetPosition(looksAt);
+            MCTestGame::RunFrame(Seconds(turn));
+        }
+    };
+
+    /// <summary>A save, what the live game held then, and the whole battle <c>After</c> turns later.</summary>
+    struct MCSavedAt
+    {
+        int32_t Turn = 0;
+        /// <summary>How long the game's thread took over it.</summary>
+        double WriteMs = 0.0;
+        std::string Saved;
+        uint64_t ClockPhase = 0;
+        MCTestGame::MCPartHashes Then{};
+        MCListings Listed;
+        std::string Later;
+    };
+
+    bool InBattle()
+    {
+        return Scenario() != nullptr && Mission()->State == MCMissionState::Scenario;
+    }
+
+    /// <summary>The mission's name in its campaign's list.</summary>
+    std::string MissionUp()
+    {
+        return Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)];
+    }
+
+    /// <summary>
+    /// The battle put back over the one up, its picture dark first: a load's fade on the tests' clock is 256 frames on
+    /// the screen, most of its three seconds.
+    /// </summary>
+    std::expected<void, std::string> RestoreInTheDark(const std::string& mission, std::string_view battle)
+    {
+        std::ranges::fill(GuiSystem().CurrentPalette, MCVfxRgb{});
+        return Mission()->RestoreBattle(mission, battle);
+    }
+
+    /// <summary>
+    /// The save loaded over the mission loaded afresh: the battle it holds is the one that was saved, both as the save
+    /// writes it and as the live game holds it. Whether it is.
+    /// </summary>
+    bool LoadsAsSaved(const std::string& mission, const MCSavedAt& save)
+    {
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, save.Saved);
+        // A load waits here and there, which moves the clock.
+        MoveClockTo(save.ClockPhase);
+
+        if (!restored.has_value())
+        {
+            std::cout << std::format("  saved at turn {}: {}\n", save.Turn, restored.error());
+        }
+
+        REQUIRE(restored.has_value());
+        const std::string again = MCBattleSave::Write();
+        const bool same = save.Saved == again && MCTestGame::PartHashes() == save.Then;
+
+        if (!same)
+        {
+            std::cout << std::format("  saved at turn {}:\n", save.Turn);
+            ShowDifferences("the save", save.Saved, again);
+            ShowDifferences(save.Listed, Listings());
+        }
+
+        CHECK(same);
+        return same;
+    }
+
+    /// <summary>
+    /// The battle as a save writes it, without what only its picture goes by: where on a unit its smoke comes out (the
+    /// effects' own dice pick that, and start again at a load), and the box its pictures so far fill.
+    /// </summary>
+    std::string WholeBattle()
+    {
+        constexpr std::array<std::string_view, 2> PicturesOwn = {"SmokeHotSpot=", "Appearance.Shape"};
+        std::istringstream lines(MCBattleSave::Write());
+        std::string whole;
+
+        for (std::string line; std::getline(lines, line);)
+        {
+            if (std::ranges::none_of(PicturesOwn, [&line](std::string_view own) { return line.starts_with(own); }))
+            {
+                whole += line;
+                whole += '\n';
+            }
+        }
+
+        return whole;
+    }
+
+    MCSavedAt SaveNow(int32_t turn)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        MCBattleSave::MCWritten written = MCBattleSave::Written();
+        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
+        CHECK(MCSavedPlay::Fits(written, std::format("turn {}", turn)));
+        return {.Turn = turn,
+                .WriteMs = took.count(),
+                .Saved = std::move(written.Text),
+                .ClockPhase = ClockPhase(),
+                .Then = MCTestGame::PartHashes(),
+                .Listed = Listings(),
+                .Later = {}};
+    }
+
+    /// <summary>
+    /// The battle up played from its first turn without a break, saved after each of <paramref name="savesAt"/> (in order); then each save
+    /// loaded and the <paramref name="after"/> turns that followed it played again, each turn's state the same, and the
+    /// whole battle at their end. A battle that ends on the way is compared as far as it went.
+    /// </summary>
+    void PlayedFrom(const MCPlay& play, const std::string& mission, const std::vector<int32_t>& savesAt, int32_t after)
+    {
+        REQUIRE(!savesAt.empty());
+        std::vector<MCSavedAt> saves;
+        MCPlayed unbroken;
+        // --battle-turn <turn>: that turn's fields shown where the two differ, to find the first value they part on.
+        int32_t listedTurn = -1;
+        MCListings listedThen;
+
+        if (const std::optional<std::string_view> turn = MCTest::Option("battle-turn"); turn.has_value())
+        {
+            std::from_chars(turn->data(), turn->data() + turn->size(), listedTurn);
+        }
+
+        for (int32_t turn = 0; turn <= savesAt.back() + after && InBattle(); turn++)
+        {
+            play.Turn(turn);
+
+            if (!InBattle())
+            {
+                std::cout << std::format("  the battle ended at turn {}\n", turn);
+                break;
+            }
+
+            unbroken.push_back(MCTestGame::PartHashes());
+
+            if (std::ranges::contains(savesAt, turn))
+            {
+                saves.push_back(SaveNow(turn));
+            }
+
+            for (MCSavedAt& save : saves)
+            {
+                if (turn == save.Turn + after)
+                {
+                    save.Later = WholeBattle();
+                }
+            }
+
+            if (turn == listedTurn)
+            {
+                listedThen = Listings();
+            }
+        }
+
+        if (saves.empty())
+        {
+            std::cout << std::format("  {}: over before its first save\n", mission);
+            return;
+        }
+
+        for (const MCSavedAt& save : saves)
+        {
+            if (!LoadsAsSaved(mission, save))
+            {
+                continue;
+            }
+
+            const int32_t last = std::min(save.Turn + after, static_cast<int32_t>(unbroken.size()) - 1);
+            bool same = true;
+
+            for (int32_t turn = save.Turn + 1; turn <= last && same; turn++)
+            {
+                play.Turn(turn);
+                const MCTestGame::MCPartHashes now = MCTestGame::PartHashes();
+                const MCTestGame::MCPartHashes& wanted = unbroken[static_cast<size_t>(turn)];
+                same = now == wanted;
+
+                if (turn == listedTurn)
+                {
+                    ShowDifferences(listedThen, Listings());
+                }
+
+                if (!same)
+                {
+                    ShowParts(std::format("saved at turn {}, turn {}", save.Turn, turn), wanted, now);
+                }
+            }
+
+            CHECK(same);
+
+            if (same && !save.Later.empty())
+            {
+                const std::string later = WholeBattle();
+                ShowDifferences(std::format("saved at turn {}, {} turns on", save.Turn, after), save.Later, later);
+                CHECK(later == save.Later);
+
+                // --mission-save-text <folder>: both saves there where they differ, to read.
+                if (const std::optional<std::string_view> folder = MCTest::Option("mission-save-text");
+                    folder.has_value() && later != save.Later)
+                {
+                    const std::filesystem::path to = MCFileSystem::FromUtf8(*folder);
+                    std::ofstream(to / std::format("{}-unbroken.txt", save.Turn)) << save.Later;
+                    std::ofstream(to / std::format("{}-loaded.txt", save.Turn)) << later;
+                }
+            }
+        }
+
+        // What a save costs: the game's thread stops for its text, and the file is made of it off the thread.
+        const auto slowest = std::ranges::max_element(saves, {}, &MCSavedAt::WriteMs);
+        MCMissionSaveFile file{.Header = mission, .Parts = {}, .Damaged = {}};
+        file.Add("battle", slowest->Saved);
+        const std::expected<std::vector<uint8_t>, std::string> packed = file.Pack();
+        REQUIRE(packed.has_value());
+        // The list reads no save longer (MCLogisticsCampaign's MostSaveFile), and a part is a packet.
+        constexpr size_t MostSave = size_t{16} << 20;
+        CHECK(packed->size() < MostSave);
+        CHECK(slowest->Saved.size() < MostSave);
+        std::cout << std::format(
+            "  {}: {} saves loaded, {} turns after each; the slowest {:.1f} ms to write, {} bytes, {} in its file\n",
+            mission, saves.size(), after, slowest->WriteMs, slowest->Saved.size(), packed->size());
+    }
+
+    /// <summary>The same for a mission of the campaign, from its start.</summary>
+    void GoesOnTheSame(const MCPlay& play, const std::vector<int32_t>& savesAt, int32_t after)
+    {
+        if (MCTestGame::Available())
+        {
+            REQUIRE(MCTestGame::StartMission(play.Segment));
+            PlayedFrom(play, MissionUp(), savesAt, after);
+        }
+    }
+
+    const MCPlay BusyPlay{.Orders = Stage, .Looks = InView};
+
+    /// <summary>A mission's battle under orders made from the battle itself, the camera on the first unit still up.</summary>
+    MCPlay AnyMission(int32_t segment)
+    {
+        const auto looks = [](int32_t) -> MCVector3D
+        {
+            for (const std::shared_ptr<MCMover>& mover : HomeTeam()->GetRoster())
+            {
+                if (mover != nullptr && mover->IsDisabled() == 0)
+                {
+                    return mover->GetPosition();
+                }
+            }
+
+            return ActiveMainCamera()->GetPosition();
+        };
+
+        return {.Segment = segment, .Orders = SendInto, .Looks = looks};
+    }
+
+    /// <summary>
+    /// A battle played in frames of other lengths than a turn's: each of its turns' orders given in the frame that
+    /// reaches that turn's time, so the fight is the same one however fast it's drawn. A frame's length and orders come
+    /// from its number alone, so one replayed after a load is the one played before.
+    /// </summary>
+    struct MCPace
+    {
+        /// <summary>Each frame's length in seconds, and how many turns have come due by its start.</summary>
+        std::vector<float> Seconds;
+        std::vector<int32_t> Due;
+
+        /// <summary><paramref name="turns"/> turns in frames of <paramref name="length"/>'s milliseconds each.</summary>
+        MCPace(int32_t turns, const std::function<double(int32_t)>& length)
+        {
+            constexpr double TurnMs = 1000.0 / TurnsASecond;
+            // A frame that ends on a turn's time to within this reaches it, whatever the sum's rounding.
+            constexpr double Near = 1e-6;
+
+            for (double at = 0.0; Due.empty() || Due.back() <= turns;)
+            {
+                const double ms = length(static_cast<int32_t>(Seconds.size()));
+                Seconds.push_back(static_cast<float>(ms / 1000.0));
+                Due.push_back(static_cast<int32_t>(std::floor(at / TurnMs + Near)) + 1);
+                at += ms;
+            }
+        }
+
+        /// <summary>The frame that gives turn <paramref name="turn"/>'s orders.</summary>
+        int32_t FrameOf(int32_t turn) const
+        {
+            return static_cast<int32_t>(std::ranges::upper_bound(Due, turn) - Due.begin());
+        }
+
+        MCPlay Of(const MCPlay& play) const
+        {
+            const auto orders = [this, play](int32_t frame)
+            {
+                const auto at = static_cast<size_t>(frame);
+
+                for (int32_t turn = frame == 0 ? 0 : Due[at - 1]; turn < Due[at]; turn++)
+                {
+                    play.Orders(turn);
+                }
+            };
+
+            return {.Segment = play.Segment,
+                    .Orders = orders,
+                    .Looks = [this, play](int32_t frame) { return play.Looks(Due[static_cast<size_t>(frame)] - 1); },
+                    .Seconds = [this](int32_t frame) { return Seconds[static_cast<size_t>(frame)]; }};
+        }
+    };
+
+    /// <summary>A frame's milliseconds at <paramref name="rate"/> a second.</summary>
+    std::function<double(int32_t)> Steady(int32_t rate)
+    {
+        return [ms = 1000.0 / rate](int32_t) { return ms; };
+    }
+
+    /// <summary>
+    /// A frame's milliseconds on a machine that can't keep one rate: 60 to 240 a second, now and then a frame of a tenth
+    /// of a second or more.
+    /// </summary>
+    double Uneven(int32_t frame)
+    {
+        constexpr int32_t SlowEvery = 37;
+        std::mt19937 dice(static_cast<uint32_t>(frame));
+        return frame % SlowEvery == SlowEvery - 1 ? std::uniform_real_distribution(60.0, 220.0)(dice)
+                                                  : std::uniform_real_distribution(1000.0 / 240.0, 1000.0 / 60.0)(dice);
+    }
+
+    /// <summary>
+    /// <paramref name="play"/> in frames of <paramref name="length"/>'s milliseconds, saved after the frames that reach
+    /// <paramref name="savesAt"/>'s turns and played <paramref name="after"/> turns on from each.
+    /// </summary>
+    void GoesOnTheSameAt(const std::function<double(int32_t)>& length, const MCPlay& play,
+                         const std::vector<int32_t>& savesAt, int32_t after)
+    {
+        // (The last save's frames on can outrun its turns by one slow frame's.)
+        const MCPace pace(savesAt.back() + 2 * after + 1, length);
+        std::vector<int32_t> frames;
+
+        for (const int32_t turn : savesAt)
+        {
+            frames.push_back(pace.FrameOf(turn));
+        }
+
+        GoesOnTheSame(pace.Of(play), frames, pace.FrameOf(savesAt.front() + after) - frames.front());
+    }
+
+    int32_t Number(std::string_view option, int32_t otherwise)
+    {
+        int32_t number = otherwise;
+
+        if (const std::optional<std::string_view> text = MCTest::Option(option); text.has_value())
+        {
+            std::from_chars(text->data(), text->data() + text->size(), number);
+        }
+
+        return number;
+    }
+
+    /// <summary>The frames a second the limits are tried at: a fast screen's, a mech's step caught part way.</summary>
+    constexpr int32_t DrawnASecond = 120;
+
+    /// <summary>
+    /// The battle written after every frame at <paramref name="rate"/> a second: no limit a load holds a save's values
+    /// to (MCSaveArchive::Expect) is broken by the battle itself.
+    /// </summary>
+    void EveryFrameLoads(const MCPlay& anyPlay, int32_t turns, int32_t rate)
+    {
+        REQUIRE(MCTestGame::StartMission(anyPlay.Segment));
+        const MCPace pace(turns, Steady(rate));
+        const MCPlay play = pace.Of(anyPlay);
+        int32_t refused = 0;
+        int32_t frame = 0;
+
+        for (; std::cmp_less(frame, pace.Seconds.size()) && InBattle(); frame++)
+        {
+            play.Turn(frame);
+
+            if (InBattle() && !MCSavedPlay::Fits(MCBattleSave::Written(), std::format("frame {}", frame)))
+            {
+                refused++;
+            }
+        }
+
+        std::cout << std::format("  {} frames, {} would be refused\n", frame, refused);
+        CHECK_EQ(refused, 0);
+    }
+}
+
+/// <summary>
+/// However fast it's drawn, a battle is never saved at a moment a load would refuse: a mech's legs at the frame its next
+/// gesture starts from were, as it stopped (a good save of mission 16 refused, 15 Dec).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a busy battle drawn fast can be loaded from any of its frames")
+{
+    if (MCTestGame::Available())
+    {
+        constexpr int32_t Turns = 320;
+        EveryFrameLoads(BusyPlay, Turns, DrawnASecond);
+    }
+}
+
+/// <summary>
+/// Saved with a mech in the air, fires burning and a strike on its way (55), units walking and withdrawing (80), a gate
+/// blown open and a turret rising (203), a jump from the second lance (305), the player's unit leaving (405) and crews
+/// bailed out (455).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a busy battle saved at six moments goes on the same from each once loaded")
+{
+    GoesOnTheSame(BusyPlay, {55, 80, 203, 305, 405, 455}, 120);
+}
+
+namespace
+{
+    /// <summary>Whether an object of the battle is of that class (and answers <paramref name="which"/>).</summary>
+    bool HasObject(
+        MCObjectClass objectClass, const std::function<bool(MCGameObject&)>& which = [](MCGameObject&) { return true; })
+    {
+        return ObjectList()->FindIf(
+                   [&](MCBaseObject& object)
+                   { return object.ObjectClass == objectClass && which(static_cast<MCGameObject&>(object)); }) !=
+               nullptr;
+    }
+
+    bool HasUnit(const std::function<bool(MCMover&)>& which)
+    {
+        for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part); mover != nullptr && which(*mover))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A kind of state a battle can be saved in, and whether the battle is in it now.</summary>
+    struct MCKindOfState
+    {
+        std::string_view Name;
+        std::function<bool()> Shows;
+    };
+
+    std::vector<MCKindOfState> KindsOfState()
+    {
+        return {
+            {"a unit on its way",
+             []
+             {
+                 return HasUnit(
+                     [](MCMover& mover)
+                     {
+                         const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+                         return pilot != nullptr &&
+                                std::ranges::any_of(
+                                    pilot->MoveOrders.Path, [](const std::unique_ptr<MCMovePath>& path)
+                                    { return path != nullptr && path->CurStep > 0 && path->CurStep < path->NumSteps; });
+                     });
+             }},
+            {"a path waiting to be found", [] { return PathManager().NumPathsInQueue() > 0; }},
+            {"an order waiting its turn",
+             []
+             {
+                 return HasUnit(
+                     [](MCMover& mover)
+                     { return mover.GetPilot() != nullptr && mover.GetPilot()->GetTacOrderQueueSize() > 0; });
+             }},
+            {"a 'Mech in the air", [] { return HasUnit([](MCMover& mover) { return mover.IsJumping() != 0; }); }},
+            {"a unit withdrawing", [] { return HasUnit([](MCMover& mover) { return mover.IsWithdrawing() != 0; }); }},
+            {"a shot in flight",
+             [] { return HasObject(MCObjectClass::Bullet) || HasObject(MCObjectClass::ProjectileLaser); }},
+            {"a strike on its way", [] { return HasObject(MCObjectClass::Artillery); }},
+            {"a probe looking on", [] { return HasObject(MCObjectClass::CameraDrone); }},
+            {"a mine's explosion",
+             []
+             {
+                 return HasObject(MCObjectClass::Explosion, [](MCGameObject& object)
+                                  { return object.GetObjectType()->ObjTypeNum == MineExplosion; });
+             }},
+            {"a building burning",
+             []
+             {
+                 return HasObject(MCObjectClass::TreeBuilding, [](MCGameObject& object)
+                                  { return static_cast<MCTreeBuilding&>(object).BurnTime > 0.0f; });
+             }},
+            {"a gate closing",
+             []
+             {
+                 return HasObject(MCObjectClass::Gate,
+                                  [](MCGameObject& object) { return static_cast<MCGate&>(object).IsClosing; });
+             }},
+            {"a turret up",
+             []
+             {
+                 return HasObject(MCObjectClass::Turret, [](MCGameObject& object)
+                                  { return static_cast<MCTurret&>(object).WeaponDeployed != 0; });
+             }},
+            {"a script's timer",
+             [] { return GuiSystem().TimerManager->GetTimer(GuiSystem(), ScriptTimer) != nullptr; }},
+            {"a crew bailed out", [] { return NumMarines > 0; }},
+            {"an arm torn off, not yet flying",
+             []
+             {
+                 return HasObject(MCObjectClass::Debris,
+                                  [](MCGameObject& debris) { return static_cast<MCDebris&>(debris).JustCreated; });
+             }},
+        };
+    }
+
+    /// <summary>
+    /// The busy battle with what it lacks: a mine under a unit, a gate let shut again, many orders in one turn and a way
+    /// of several, a camera drone, an arm torn off.
+    /// </summary>
+    void StageEveryKind(int32_t turn)
+    {
+        constexpr int32_t OpensAt = 90;
+        constexpr int32_t OpensFor = 15;
+        constexpr int32_t MineAt = 100;
+        constexpr int32_t OrdersAt = 110;
+        constexpr int32_t ProbeAt = 130;
+        constexpr int32_t ArmAt = 140;
+        constexpr int32_t CameraDroneStrike = 3;
+        constexpr float Ahead = 300.0f;
+        Stage(turn);
+
+        if (turn >= OpensAt && turn < OpensAt + OpensFor)
+        {
+            const std::shared_ptr<MCBaseObject> gate = ObjectList()->FindIf(
+                [](MCBaseObject& object)
+                { return object.ObjectClass == MCObjectClass::Gate && object.PartId != GatePart; });
+            REQUIRE(gate != nullptr);
+            static_cast<MCGate&>(*gate).OpenRequested = true;
+        }
+
+        if (turn == MineAt)
+        {
+            MCVector3D at = GetMoverFromPartId(PlayerPart + 2)->GetPosition();
+            CreateExplosion(MineExplosion, at, MineSplashDamage, MineSplashRange * WorldUnitsPerMeter);
+        }
+
+        if (turn == OrdersAt)
+        {
+            AttackNearest(false, false);
+
+            // One after another, as a player queues them.
+            MCMover& unit = *GetMoverFromPartId(SecondLancePart);
+
+            for (const float ahead : {Ahead, 2.0f * Ahead, 3.0f * Ahead})
+            {
+                MCWayPathPoint point;
+                point.Location = unit.GetPosition() + MCVector3D(ahead, 0.0f, 0.0f);
+                MCTacticalOrder order;
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                order.InitWayPath(std::span(&point, 1));
+                order.Pack();
+                GameOrderSink().Queue(unit, order);
+            }
+        }
+
+        if (turn == ProbeAt)
+        {
+            HomeCommander()->SetNumCameraDrones(1);
+            CallArtillery(0, CameraDroneStrike, GetMoverFromPartId(EnemyPart)->GetPosition(), 1, 0);
+        }
+
+        if (turn == ArmAt)
+        {
+            MCMover& unit = *GetMoverFromPartId(SecondLancePart);
+            REQUIRE(unit.ObjectClass == MCObjectClass::BattleMech);
+            static_cast<MCBattleMech&>(unit).DestroyBodyLocation(MechLeftArm);
+        }
+    }
+}
+
+/// <summary>
+/// Every kind of state a battle can be saved in (SPEC-mission-save.md, "In the suite"): the battle saved the first turn
+/// it is in each, and going on the same from every one of them.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved in every kind of state goes on the same once loaded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Turns = 480;
+    constexpr int32_t After = 45;
+    const MCPlay play{.Orders = StageEveryKind, .Looks = InView};
+    const std::vector<MCKindOfState> kinds = KindsOfState();
+    std::map<int32_t, std::string> found;
+    std::vector<bool> seen(kinds.size());
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+    const std::string start = MCBattleSave::Write();
+    const uint64_t phase = ClockPhase();
+
+    for (int32_t turn = 0; turn < Turns && !std::ranges::all_of(seen, std::identity{}); turn++)
+    {
+        play.Turn(turn);
+        REQUIRE(InBattle());
+
+        for (size_t i = 0; i < kinds.size(); i++)
+        {
+            if (!seen[i] && kinds[i].Shows())
+            {
+                seen[i] = true;
+                found[turn] += std::format("{}{}", found[turn].empty() ? "" : ", ", kinds[i].Name);
+            }
+        }
+    }
+
+    std::vector<int32_t> savesAt;
+
+    for (const auto& [turn, names] : found)
+    {
+        std::cout << std::format("  turn {}: {}\n", turn, names);
+        savesAt.push_back(turn);
+    }
+
+    for (size_t i = 0; i < kinds.size(); i++)
+    {
+        MCTest::Scope scope(kinds[i].Name);
+        CHECK(seen[i]);
+    }
+
+    // The same battle from its start again, saved at each.
+    REQUIRE(RestoreInTheDark(mission, start).has_value());
+    MoveClockTo(phase);
+    PlayedFrom(play, mission, savesAt, After);
+}
+
+/// <summary>
+/// A unit the mission keeps back, brought in by its script (the Create call): saved before, as it comes and as it walks.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved as its script brings a unit in goes on the same once loaded")
+{
+    constexpr int32_t KeepsUnitsBack = 8;
+    constexpr int32_t BroughtInAt = 30;
+    MCPlay play = AnyMission(KeepsUnitsBack);
+    play.Orders = [](int32_t turn)
+    {
+        SendInto(turn);
+
+        if (turn == BroughtInAt)
+        {
+            REQUIRE(!Scenario()->CreatedParts.empty());
+            const int32_t part = Scenario()->CreatedParts.front().PartId;
+            Scenario()->CreateScenarioObject(part);
+            REQUIRE(GetMoverFromPartId(part) != nullptr);
+            CHECK(Scenario()->CreatedParts.front().Created);
+        }
+    };
+
+    GoesOnTheSame(play, {BroughtInAt - 1, BroughtInAt, BroughtInAt + 30}, 60);
+}
+
+/// <summary>
+/// Port-only (Redux HD; object/MCPassing.h): the player's whole force on one run, the faster ones going round the slower,
+/// saved on the way.
+/// </summary>
+namespace
+{
+    /// <summary>A mission's eight units, run across its map together from the first turn, with BETTER PATHFINDING.</summary>
+    MCPlay GroupRun()
+    {
+        constexpr int32_t EightUnits = 10;
+        constexpr float RunsFor = 4000.0f;
+        MCPlay play = AnyMission(EightUnits);
+        play.Orders = [](int32_t turn)
+        {
+            GBetterPathfinding = 1;
+
+            if (turn != 1)
+            {
+                return;
+            }
+
+            for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
+            {
+                if (unit == nullptr || unit->IsDisabled() != 0 || unit->GetCommanderId() != HomeCommander()->GetId())
+                {
+                    continue;
+                }
+
+                MCVector3D goal = HomeTeam()->GetRoster().front()->GetPosition();
+                goal.Y += RunsFor;
+                const MCWayPathPoint way{goal, true};
+                MCTacticalOrder order;
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                order.InitWayPath(std::span(&way, 1));
+                order.MoveParams.WayPath.Mode[0] = 1;
+                order.MoveParams.Wait = 0;
+                order.SelectionIndex = unit->SelectionIndex;
+                unit->HandleTacticalOrder(order, 1, 0);
+            }
+        };
+
+        return play;
+    }
+
+    /// <summary>A save's text with the first line of a section that begins so changed by <paramref name="change"/>.</summary>
+    std::string Changed(const std::string& saved, std::string_view section, std::string_view name,
+                        const std::function<std::string(std::string_view)>& change)
+    {
+        std::string text = saved;
+        const size_t head = text.find(std::format("[{}", section));
+        REQUIRE(head != std::string::npos);
+        const size_t from = text.find(std::format("\n{}", name), head) + 1;
+        REQUIRE(from != std::string::npos + 1);
+        const size_t end = text.find('\n', from);
+        text.replace(from, end - from, change(std::string_view(text).substr(from, end - from)));
+        return text;
+    }
+
+    /// <summary>For <see cref="Changed"/>: a line with <paramref name="value"/> in place of its own.</summary>
+    auto With(std::string_view value) -> std::function<std::string(std::string_view)>
+    {
+        return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); };
+    }
+
+    /// <summary>That the game refuses a save, and says <paramref name="why"/>.</summary>
+    void Refused(const std::string& mission, const std::string& text, std::string_view why)
+    {
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, text);
+        REQUIRE(!restored.has_value());
+        std::cout << std::format("  refused: {}\n", restored.error());
+        CHECK(restored.error().contains(why));
+    }
+}
+
+TEST_CASE_ISOLATED("mission save: a group saved as its faster units pass the slower goes on the same once loaded")
+{
+    GoesOnTheSame(GroupRun(), {20, 90, 180, 300}, 150);
+}
+
+/// <summary>
+/// A player may change any HD setting between a save and its load: the battle comes back and goes on the same. What is on
+/// the ground is the newest the other setting has room for (HDFootprints keeps three times as much).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved with every HD look on loads with them off, and the other way round")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedAt = 120;
+    constexpr int32_t After = 60;
+    const MCVector3D spot(0.0f, 0.0f, 0.0f);
+    // (The game's start reads the settings it starts with.)
+    MCTestGame::BootOptions.Started = [] { SetHd(MCHdKind::Looks, true); };
+
+    for (const bool on : {true, false})
+    {
+        SetHd(MCHdKind::Looks, on);
+        REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+        const std::string mission = MissionUp();
+
+        for (int32_t turn = 0; turn <= SavedAt; turn++)
+        {
+            BusyPlay.Turn(turn);
+        }
+
+        // The ring gone round once, and half again.
+        const auto slots = static_cast<int32_t>(CraterManager().Craters().size());
+        REQUIRE(slots > 0);
+
+        for (int32_t mark = 0; mark < slots + slots / 2; mark++)
+        {
+            CraterManager().Place(0, spot, mark);
+        }
+
+        const int32_t newest = slots + slots / 2 - 1;
+        const MCSavedAt save = SaveNow(SavedAt);
+        std::vector<MCTestGame::MCPartHashes> unbroken;
+
+        for (int32_t turn = SavedAt + 1; turn <= SavedAt + After; turn++)
+        {
+            BusyPlay.Turn(turn);
+            unbroken.push_back(MCTestGame::PartHashes());
+        }
+
+        SetHd(MCHdKind::Looks, !on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        MoveClockTo(save.ClockPhase);
+        CHECK(MCTestGame::PartHashes() == save.Then);
+
+        const std::span<const MCCraterData> marks = CraterManager().Craters();
+        const auto room = static_cast<int32_t>(marks.size());
+        CHECK(room != slots);
+        const int32_t kept = std::min(room, slots);
+        const int32_t next = CraterManager().NextSlot();
+        CHECK_EQ(next, kept % room);
+
+        for (int32_t back = 0; back < kept; back++)
+        {
+            CHECK_EQ(marks[static_cast<size_t>((next - 1 - back + room) % room)].Rotation, newest - back);
+        }
+
+        CHECK_EQ(std::ranges::count(marks, -1, &MCCraterData::CraterShapeId), room - kept);
+
+        for (int32_t turn = SavedAt + 1; turn <= SavedAt + After; turn++)
+        {
+            BusyPlay.Turn(turn);
+            CHECK(MCTestGame::PartHashes() == unbroken[static_cast<size_t>(turn - SavedAt - 1)]);
+        }
+
+        // What changes play goes by the player's setting from the load on; none keeps the battle from coming back.
+        SetHd(MCHdKind::Play, on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        SetHd(MCHdKind::Play, !on);
+        REQUIRE(RestoreInTheDark(mission, save.Saved).has_value());
+        SetHd(MCHdKind::Play, false);
+    }
+
+    SetHd(MCHdKind::Looks, false);
+}
+
+/// <summary>A battle saved with the mouse on a building, whose highlight goes with the mouse once loaded, as before.</summary>
+TEST_CASE_ISOLATED("mission save: a building under the mouse as a battle is saved is let go of once loaded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SettleFrames = 10;
+    constexpr int32_t ScanStep = 6;
+    constexpr float MetersBeside = 80.0f;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    const std::string mission = MissionUp();
+    int32_t part = -1;
+
+    // The mouse moved over the battlefield until <paramref name="there"/>; whether it came.
+    const auto scan = [](const std::function<bool(const MCTacticalInterface&)>& there)
+    {
+        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+        REQUIRE(pane != nullptr);
+
+        for (int32_t y = pane->GlobalY(); y < pane->GlobalY() + pane->Height(); y += ScanStep)
+        {
+            for (int32_t x = pane->GlobalX(); x < pane->GlobalX() + pane->Width(); x += ScanStep)
+            {
+                MCGuiEvent event;
+                event.Clear();
+                event.Type = MCGuiEventType::MouseMove;
+                event.X = x;
+                event.Y = y;
+                event.Target = pane;
+                TacticalInterface()->UpdateMouseState(event);
+
+                if (there(*TacticalInterface()))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    };
+
+    const auto onBuilding = [&part](const MCTacticalInterface& iface)
+    {
+        const auto object = std::static_pointer_cast<MCGameObject>(LockObject(iface.MouseObject));
+        part = object != nullptr && object->IsBuilding() != 0 && object->Selected != 0 ? object->PartId : -1;
+        return part != -1;
+    };
+
+    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+    {
+        for (const std::shared_ptr<MCBaseObject> object : *list)
+        {
+            if (part == -1 && object->ObjectClass == MCObjectClass::Building)
+            {
+                // (The mouse finds only what the player's side sees: one of its units is put beside it.)
+                MCVector3D at = static_cast<MCGameObject&>(*object).GetPosition();
+                ActiveMainCamera()->SetPosition(at);
+                at.X += MetersBeside * WorldUnitsPerMeter;
+                GetMoverFromPartId(PlayerPart)->SetPosition(at);
+
+                for (int32_t frame = 0; frame < SettleFrames; frame++)
+                {
+                    MCTestGame::RunFrame(TurnSeconds);
+                }
+
+                scan(onBuilding);
+            }
+        }
+    }
+
+    REQUIRE(part != -1);
+    const std::string saved = MCBattleSave::Write();
+    REQUIRE(RestoreInTheDark(mission, saved).has_value());
+    const auto building = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+    REQUIRE(building != nullptr);
+    CHECK_EQ(building->Selected, 1);
+    REQUIRE(scan([](const MCTacticalInterface& iface) { return LockObject(iface.MouseObject) == nullptr; }));
+    CHECK_EQ(building->Selected, 0);
+}
+
+/// <summary>
+/// OB-297 (fixed): a weapon in none of a 'Mech's critical spaces (LosTech lists some) fires from hot spot 0, not from
+/// whatever number lay past its body's locations: a loaded battle's shots left from another place than the unbroken's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's weapon in none of its critical spaces fires from its hot spot 0")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint8_t NoLocation = 0xff;
+    constexpr float MetersApart = 80.0f;
+    constexpr int32_t MostTries = 60;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    MCMover& shooter = *GetMoverFromPartId(PlayerPart);
+    const std::shared_ptr<MCMover> target = GetMoverFromPartId(EnemyPart);
+    REQUIRE(shooter.ObjectClass == MCObjectClass::BattleMech);
+    // What the original would find there: another hot spot's number, past the body's locations in their own memory.
+    constexpr uint8_t Leftover = 4;
+    const size_t locations = shooter.Body.size();
+    shooter.Body.resize(size_t{NoLocation} + 1);
+    shooter.Body.back().HotSpotNumber = Leftover;
+    shooter.Body.resize(locations);
+    const auto shots = [&shooter]
+    {
+        std::vector<std::shared_ptr<MCBullet>> flying;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                if (const auto bullet = std::dynamic_pointer_cast<MCBullet>(object);
+                    bullet != nullptr && bullet->Owner.lock().get() == &shooter)
+                {
+                    flying.push_back(bullet);
+                }
+            }
+        }
+
+        return flying;
+    };
+
+    for (int32_t tries = 0; tries < MostTries && shots().empty(); tries++)
+    {
+        MCVector3D beside = shooter.GetPosition();
+        beside.X += (tries % 2 == 0 ? MetersApart : -MetersApart) * WorldUnitsPerMeter;
+        target->SetPosition(beside);
+
+        for (int32_t weapon = shooter.NumOther; weapon < shooter.NumOther + shooter.NumWeapons; weapon++)
+        {
+            MCInventoryItem& item = shooter.Inventory[static_cast<size_t>(weapon)];
+            item.BodyLocation = NoLocation;
+            item.ReadyTime = 0.0f;
+            shooter.FireWeapon(target, 0.0f, weapon, 0, -1, std::nullopt);
+        }
+    }
+
+    const std::vector<std::shared_ptr<MCBullet>> flying = shots();
+    REQUIRE(!flying.empty());
+
+    for (const std::shared_ptr<MCBullet>& shot : flying)
+    {
+        CHECK_EQ(shot->OwnerHotSpot, 0);
+    }
+}
+
+/// <summary>The same battle drawn unevenly, as on a machine that can't keep a rate.</summary>
+TEST_CASE_ISOLATED("mission save: a busy battle in frames of every length goes on the same once loaded")
+{
+    GoesOnTheSameAt(Uneven, BusyPlay, {55, 305}, 45);
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md, "Every mission"): <c>--mission-save-check &lt;segment&gt;</c> plays that
+/// mission of the campaign, saves it at <c>--mission-save-count</c> turns (10) picked by <c>--mission-save-seed</c> (1)
+/// of the first <c>--mission-save-turns</c> (3000: 200 seconds), and loads each and plays <c>--mission-save-after</c>
+/// (150) more: every turn the same as the unbroken battle.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-save-check saves a mission at random turns and each goes on the same once loaded")
+{
+    const int32_t segment = Number("mission-save-check", 0);
+
+    if (segment == 0)
+    {
+        return;
+    }
+
+    std::mt19937 dice(static_cast<uint32_t>(Number("mission-save-seed", 1)));
+    std::uniform_int_distribution<int32_t> turns(1, Number("mission-save-turns", 3000));
+    std::set<int32_t> picked;
+
+    while (std::cmp_less(picked.size(), Number("mission-save-count", 10)))
+    {
+        picked.insert(turns(dice));
+    }
+
+    const std::vector<int32_t> savesAt(picked.begin(), picked.end());
+    const int32_t after = Number("mission-save-after", 150);
+    // --mission-save-rate <n>: in frames of n a second (the turns above stay fifteenths); 0, uneven ones.
+    const int32_t rate = Number("mission-save-rate", TurnsASecond);
+
+    if (rate == TurnsASecond)
+    {
+        GoesOnTheSame(AnyMission(segment), savesAt, after);
+        return;
+    }
+
+    GoesOnTheSameAt(rate == 0 ? std::function<double(int32_t)>(Uneven) : Steady(rate), AnyMission(segment), savesAt,
+                    after);
+}
+
+/// <summary>
+/// Tool (Port-only): <c>--mission-save-fits &lt;segment&gt;</c> plays that mission of the campaign for
+/// <c>--mission-save-turns</c> (1500) in frames of <c>--mission-save-rate</c> a second (120), the battle written after
+/// every one: no limit a load holds a save's values to is broken by the battle itself, however fast it's drawn.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-save-fits writes a mission's battle every frame, and each would load")
+{
+    const int32_t segment = Number("mission-save-fits", 0);
+
+    if (segment == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MostTurns = 1500;
+    EveryFrameLoads(AnyMission(segment), Number("mission-save-turns", MostTurns),
+                    Number("mission-save-rate", DrawnASecond));
+}
+
+/// <summary>
+/// A save of another release (SPEC-mission-save.md, "After a new release"): what this one doesn't know is skipped, what
+/// the save lacks stays as the mission starts it, and the battle plays on; a script's variable of another size, or a
+/// mission with other units, isn't restored.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and is refused where the mission changed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedTurn = 120;
+    constexpr int32_t After = 60;
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= SavedTurn; turn++)
+    {
+        BusyPlay.Turn(turn);
+    }
+
+    const MCSavedAt save = SaveNow(SavedTurn);
+    const auto changed = [&save](std::string_view section, std::string_view name,
+                                 const std::function<std::string(std::string_view)>& change)
+    { return Changed(save.Saved, section, name, change); };
+    const auto refused = [&mission](const std::string& text, std::string_view why) { Refused(mission, text, why); };
+
+    // Values and whole sections this release has never heard of: the battle goes on as saved.
+    const std::string later = changed("battle]", "Turn=", [](std::string_view line)
+                                      { return std::format("{}\nMorale=12 high\nWeather.Wind=0x3f800000", line); }) +
+                              "[weather fronts]\nFront.0=rain 4\n";
+    REQUIRE(RestoreInTheDark(mission, later).has_value());
+    MoveClockTo(save.ClockPhase);
+    CHECK(MCTestGame::PartHashes() == save.Then);
+
+    // Without a section it would have had: as the mission starts it, and it plays on.
+    const std::string older = [&save]
+    {
+        std::string text = save.Saved;
+        const size_t from = text.find("[craters]");
+        REQUIRE(from != std::string::npos);
+        text.erase(from, text.find("\n[", from) + 1 - from);
+        return text;
+    }();
+    REQUIRE(RestoreInTheDark(mission, older).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        BusyPlay.Turn(turn);
+        REQUIRE(InBattle());
+    }
+
+    refused(
+        changed("mission's own]", "Units=", [](std::string_view line) { return std::format("{} 9/extra/9", line); }),
+        "other units");
+    // A script's variable that is a list of two now, and a line with more on it than its value.
+    const size_t variable = save.Saved.find("\nStatic.", save.Saved.find("[script mission]")) + 1;
+    const std::string name = save.Saved.substr(variable, save.Saved.find(':', variable) - variable) + "=";
+    refused(changed("script mission]", name, With("2 0 0")), "another size");
+    refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
+    // One that was a whole number and is a real one now.
+    refused(changed("script mission]", "Static.",
+                    [](std::string_view line)
+                    {
+                        REQUIRE(line.contains(":type=integer"));
+                        return std::format("{}=real", line.substr(0, line.find('=')));
+                    }),
+            "another type");
+    // As many numbers, in lists of another shape: the script finds each by its row and column.
+    refused(changed("script mission]", "Static.", [](std::string_view line)
+                    { return std::format("{}=integer[3][2]", line.substr(0, line.find('='))); }),
+            "another type");
+
+    // Numbers no battle of the game's has, as a save someone made could: counts past any list, and places in lists
+    // that aren't there.
+    refused(changed("sensors]", "_Sensors=", With("4000000000")), "too many");
+    refused(changed("contacts]", "_Pool=", With("60000000")), "too many");
+    refused(changed("craters]", "_NextSlot=", With("100000")), "doesn't fit");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("500")), "CraterShapeId");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("-2")), "CraterShapeId");
+    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't fit");
+    refused(changed("team 0]", "Id=", With("7")), "Id");
+    // A unit of no side: it is taken down again with the battle, its ECM with it.
+    const size_t walks = save.Saved.find("\nAppearance.CurrentGesture=");
+    REQUIRE(walks != std::string::npos);
+    const size_t unit = save.Saved.rfind("\n[", walks) + 2;
+    const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
+    refused(changed(mech, "Team=", With("-")), "Team");
+    // Another's contact: one thing on the sensors can't be two.
+    const std::string_view contact = "\nPotentialContact=";
+    const size_t own = save.Saved.find(contact, walks) + contact.size();
+    const size_t other = save.Saved.find(contact, own) + contact.size();
+    REQUIRE(own < other);
+    const std::string others = save.Saved.substr(other, save.Saved.find('\n', other) - other);
+    refused(changed(mech, "PotentialContact=", With(others)), "doesn't fit");
+    refused(changed(mech, "Appearance.CurrentFrame=", With("30000 30000 30000 30000")), "CurrentFrame");
+    refused(changed("page]", "Force.0.Lance=", With("-2")), "Lance");
+    // A tile with a kind of road or bridge there is none of.
+    refused(changed("movement map]", "Map.0=",
+                    [](std::string_view line)
+                    {
+                        const size_t value = line.find('=') + 1;
+                        return std::format("{}{}", line.substr(0, value), std::string(line.size() - value, 'f'));
+                    }),
+            "Overlay");
+
+    // Past its side's list, the next sensor to look again is the first: where a sensor gone from it leaves the count.
+    REQUIRE(RestoreInTheDark(mission, changed("team 0]", "NextSensorUpdate=", With("40"))).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        BusyPlay.Turn(turn);
+        REQUIRE(InBattle());
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "mission save: a unit's route is refused where its doors don't join, and walked on whatever leg it's on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SavedTurn = 60;
+    constexpr int32_t After = 120;
+    const MCPlay play = GroupRun();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= SavedTurn; turn++)
+    {
+        play.Turn(turn);
+    }
+
+    const std::string saved = SaveNow(SavedTurn).Saved;
+    const std::string_view route = "\nMoveOrders.Route=";
+    size_t routed = saved.find(route);
+
+    while (routed != std::string::npos && saved[routed + route.size()] == '0')
+    {
+        routed = saved.find(route, routed + 1);
+    }
+
+    REQUIRE(routed != std::string::npos);
+    const size_t head = saved.rfind("\n[", routed) + 2;
+    const std::string pilot = saved.substr(head, saved.find(']', head) + 1 - head);
+    Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor");
+    REQUIRE(RestoreInTheDark(mission, Changed(saved, pilot, "MoveOrders.Path.0.GlobalStep=", With("-1"))).has_value());
+
+    for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
+    {
+        play.Turn(turn);
+        REQUIRE(InBattle());
+    }
+}
+
+namespace
+{
+    /// <summary>The tools' battle: the mission <c>--mission-save-check</c> names, or the busy battle.</summary>
+    MCPlay PlayAsked()
+    {
+        const int32_t segment = Number("mission-save-check", 0);
+        return segment == 0 ? BusyPlay : AnyMission(segment);
+    }
+
+    /// <summary>A line of a save's text with its numbers left out: the same value of every unit, shot or group.</summary>
+    std::string KindOf(std::string_view text)
+    {
+        std::string kind;
+
+        for (const char c : text)
+        {
+            if (std::isdigit(static_cast<unsigned char>(c)) == 0)
+            {
+                kind += c;
+            }
+            else if (kind.empty() || kind.back() != '#')
+            {
+                kind += '#';
+            }
+        }
+
+        // (An object's part is in hex: letters too.)
+        for (const std::string_view object : {"part:", "[part:"})
+        {
+            if (kind.starts_with(object))
+            {
+                return std::string(object);
+            }
+        }
+
+        return kind;
+    }
+
+    /// <summary>A save's text a line at a time, each with the kind of value it holds (none for a section's head).</summary>
+    struct MCSavedLine
+    {
+        std::string Text;
+        std::string Kind;
+    };
+
+    std::vector<MCSavedLine> LinesOf(const std::string& saved)
+    {
+        std::vector<MCSavedLine> lines;
+        std::istringstream text(saved);
+        std::string section;
+
+        for (std::string line; std::getline(text, line);)
+        {
+            const size_t equals = line.find('=');
+
+            if (line.starts_with('['))
+            {
+                section = KindOf(line);
+                lines.push_back({.Text = std::move(line), .Kind = {}});
+                continue;
+            }
+
+            lines.push_back({.Text = line, .Kind = std::format("{} {}", section, KindOf(line.substr(0, equals)))});
+        }
+
+        return lines;
+    }
+
+    /// <summary>A save's line with every whole number in its value <paramref name="number"/> instead.</summary>
+    std::string WithNumbers(const std::string& line, std::string_view number)
+    {
+        const size_t value = line.find('=') + 1;
+        std::string changed = line.substr(0, value);
+
+        for (std::string_view rest = std::string_view(line).substr(value); !rest.empty();)
+        {
+            const std::string_view word = rest.substr(0, rest.find(' '));
+            const std::string_view digits = word.starts_with('-') ? word.substr(1) : word;
+            const bool whole =
+                !digits.empty() && std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; });
+            changed += whole ? number : word;
+            rest.remove_prefix(std::min(rest.size(), word.size() + 1));
+            changed += rest.empty() ? "" : " ";
+        }
+
+        return changed;
+    }
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md; Factorio's heavy mode): <c>--mission-save-heavy &lt;turns&gt;</c> plays the busy
+/// battle (or <c>--mission-save-check &lt;segment&gt;</c>'s mission) for that many turns, then again from its start, saved
+/// and loaded after every turn of it: each time the save written again the same, and the battle the unbroken one's.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-save-heavy saves and loads a battle after every turn, and it plays the same")
+{
+    const int32_t turns = Number("mission-save-heavy", 0);
+
+    if (turns == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCPlay play = PlayAsked();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+    play.Turn(0);
+    const MCSavedAt start = SaveNow(0);
+    MCPlayed unbroken{MCTestGame::PartHashes()};
+
+    for (int32_t turn = 1; turn <= turns && InBattle(); turn++)
+    {
+        play.Turn(turn);
+
+        if (InBattle())
+        {
+            unbroken.push_back(MCTestGame::PartHashes());
+        }
+    }
+
+    REQUIRE(LoadsAsSaved(mission, start));
+    int32_t loads = 1;
+
+    for (int32_t turn = 1; turn < static_cast<int32_t>(unbroken.size()); turn++, loads++)
+    {
+        play.Turn(turn);
+        const MCTestGame::MCPartHashes& wanted = unbroken[static_cast<size_t>(turn)];
+        const MCTestGame::MCPartHashes now = MCTestGame::PartHashes();
+        ShowParts(std::format("turn {}, the {}th since a load each", turn, loads), wanted, now);
+        REQUIRE(now == wanted);
+        REQUIRE(LoadsAsSaved(mission, SaveNow(turn)));
+    }
+
+    std::cout << std::format("  {}: {} turns, saved and loaded after every one\n", mission, loads);
+}
+
+/// <summary>
+/// Tool (Port-only; SPEC-mission-save.md, "The tests can fail"): <c>--mission-save-drops &lt;part&gt;</c> of
+/// <c>--mission-save-parts &lt;n&gt;</c> saves the busy battle at turn <c>--mission-save-turn</c> (305), and loads it once
+/// for each kind of value the save holds, with that kind left out, as if its routine had forgotten it. A line a kind:
+/// <c>seen</c>, the live game's state parted at the load or in the turns after (<c>--mission-save-after</c>, 60);
+/// <c>same</c>, the load gives that value itself in this battle; <c>seen as it's saved again</c>, the battle holds
+/// another value and saving it again alone shows it: nothing the live comparison reads, nor these turns, goes by it.
+/// <c>--mission-save-first &lt;k&gt;</c> starts at the k-th kind, after one that ended the run.
+/// With <c>--mission-save-wild &lt;number&gt;</c>, each kind's whole numbers are that one instead, as a save someone made
+/// could have them: refused, or played on, never the end of the run.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "tool: --mission-save-drops loads a save with each of its values left out, and says which are missed")
+{
+    const int32_t part = Number("mission-save-drops", 0);
+
+    if (part == 0 || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::optional<std::string_view> wild = MCTest::Option("mission-save-wild");
+    const int32_t parts = Number("mission-save-parts", 1);
+    const int32_t savedTurn = Number("mission-save-turn", 305);
+    const int32_t after = Number("mission-save-after", 60);
+    const MCPlay play = PlayAsked();
+    REQUIRE(MCTestGame::StartMission(play.Segment));
+    const std::string mission = MissionUp();
+
+    for (int32_t turn = 0; turn <= savedTurn; turn++)
+    {
+        play.Turn(turn);
+    }
+
+    const MCSavedAt save = SaveNow(savedTurn);
+    MCPlayed unbroken;
+
+    for (int32_t turn = savedTurn + 1; turn <= savedTurn + after; turn++)
+    {
+        play.Turn(turn);
+        REQUIRE(InBattle());
+        unbroken.push_back(MCTestGame::PartHashes());
+    }
+
+    const std::vector<MCSavedLine> lines = LinesOf(save.Saved);
+    std::set<std::string> kinds;
+
+    for (const MCSavedLine& line : lines)
+    {
+        if (!line.Kind.empty())
+        {
+            kinds.insert(line.Kind);
+        }
+    }
+
+    const std::vector<std::string> all(kinds.begin(), kinds.end());
+    std::cout << std::format("  {}: {} kinds of value in the save\n", mission, all.size());
+
+    for (size_t at = static_cast<size_t>(Number("mission-save-first", part - 1)); at < all.size();
+         at += static_cast<size_t>(parts))
+    {
+        std::string without;
+
+        for (const MCSavedLine& line : lines)
+        {
+            if (line.Kind != all[at])
+            {
+                without += line.Text;
+                without += '\n';
+            }
+            else if (wild.has_value())
+            {
+                without += WithNumbers(line.Text, *wild);
+                without += '\n';
+            }
+        }
+
+        // (Flushed: a value whose lack ends the run is the last named.)
+        std::cout << std::format("  {} {}: ", at, all[at]) << std::flush;
+        const std::expected<void, std::string> restored = RestoreInTheDark(mission, without);
+        MoveClockTo(save.ClockPhase);
+
+        if (!restored.has_value())
+        {
+            std::cout << std::format("seen, refused ({})\n", restored.error());
+            continue;
+        }
+
+        // Put in wrong, what matters is that it plays on.
+        if (wild.has_value())
+        {
+            for (int32_t turn = 1; turn <= after && InBattle(); turn++)
+            {
+                play.Turn(savedTurn + turn);
+            }
+
+            std::cout << "played on\n";
+            continue;
+        }
+
+        if (MCTestGame::PartHashes() != save.Then)
+        {
+            std::cout << "seen, at the load\n";
+            continue;
+        }
+
+        if (MCBattleSave::Write() == save.Saved)
+        {
+            std::cout << "same\n";
+            continue;
+        }
+
+        std::optional<size_t> parted;
+
+        for (size_t turn = 0; turn < unbroken.size() && !parted.has_value(); turn++)
+        {
+            play.Turn(savedTurn + 1 + static_cast<int32_t>(turn));
+
+            if (!InBattle() || MCTestGame::PartHashes() != unbroken[turn])
+            {
+                parted = turn + 1;
+            }
+        }
+
+        std::cout << (parted.has_value() ? std::format("seen, {} turns on\n", *parted)
+                                         : std::string("seen as it's saved again\n"));
+    }
+}

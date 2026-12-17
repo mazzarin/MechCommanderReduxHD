@@ -1142,6 +1142,17 @@ auto MCTurret::IsRevealed() -> int
     return CountVisibleCorners(visibleBits, row, col, 1) != 0 ? 1 : 0;
 }
 
+auto MCTurret::EndTurn() -> bool
+{
+    if (JustCreated != 0 || Appearance == nullptr)
+    {
+        return false;
+    }
+
+    Appearance->Update();
+    return false;
+}
+
 auto MCTurret::Render() -> void
 {
     if (JustCreated != 0)
@@ -1152,7 +1163,6 @@ auto MCTurret::Render() -> void
     if (Appearance != nullptr)
     {
         Appearance->Visible = IsVisible();
-        Appearance->Update();
     }
 
     if (GetContactType(HomeTeam()->Id) == 2)

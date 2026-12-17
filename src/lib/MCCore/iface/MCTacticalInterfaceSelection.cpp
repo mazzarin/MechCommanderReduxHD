@@ -76,7 +76,9 @@ auto MCTacticalInterface::IsSelected(const MCMoverGroup& group) const -> bool
 
 auto MCTacticalInterface::SelectMech(int32_t partId) -> void
 {
-    if (SelectedMovers.size() >= MaxSelectedMovers)
+    // OB-304 (fixed): not a unit still to be found. The original picked it with its lance, so it took the lance's
+    // waypoints, drawn from where it hid, and counted as one picked (mis0103's Raven, in the second lance).
+    if (SelectedMovers.size() >= MaxSelectedMovers || !_Battle->Commands(partId))
     {
         return;
     }
@@ -193,7 +195,7 @@ auto MCTacticalInterface::SelectLance(std::weak_ptr<MCMoverGroup> lance) -> void
         return;
     }
 
-    if (SelectedLances.size() >= MaxSelectedLances || IsSelected(*group))
+    if (SelectedLances.size() >= MaxSelectedLances || IsSelected(*group) || _Battle->IsHidden(*group))
     {
         return;
     }
@@ -359,18 +361,22 @@ auto MCTacticalInterface::SetCursorOffset(MCVector2D screenPos) -> void
         CursorOffset = 6;
     }
 
-    // The centre of the selected movers on screen.
-    const auto count = static_cast<int32_t>(SelectedMovers.size());
+    // OB-303 (fixed): the centre on screen of the selected movers the player has in play. The original counted every one
+    // in the list: a linked lance's mech still to be found, off across the map (mis0103's Raven), or its lost leader, so
+    // the arrow pointed away from a place between them.
+    int32_t count = 0;
     float sumX = 0.0f;
     float sumY = 0.0f;
 
-    for (int32_t partId : SelectedMovers)
+    for (const int32_t partId : SelectedMovers)
     {
-        if (auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
-            object != nullptr)
+        const auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
+
+        if (object != nullptr && object->IsDisabled() == 0 && _Battle->Commands(partId))
         {
             sumX += object->GetScreenPos(0).X;
             sumY += object->GetScreenPos(0).Y;
+            count++;
         }
     }
 

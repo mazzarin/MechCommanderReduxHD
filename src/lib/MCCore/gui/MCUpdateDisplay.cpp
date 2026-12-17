@@ -210,51 +210,30 @@ namespace
                     MouseScreenY);
     }
 
-    /// <summary>
-    /// Port-only (SPEC-menus.md's stage 9): whether <see cref="DrawStatic"/> draws its rows, or only rolls their dice.
-    /// </summary>
-    enum class MCStatic : uint8_t
-    {
-        Drawn,
-        /// <summary>Under the loading screen as designed, where 1998's static is gone (see UpdateDisplay).</summary>
-        DiceOnly,
-    };
-
-    /// <summary>
-    /// Turns rows of the screen to static, each with 1-in-<paramref name="noiseChance"/> odds; with
-    /// <see cref="MCStatic::DiceOnly"/>, rolls the same dice and draws nothing.
-    /// </summary>
-    void DrawStatic(int32_t noiseChance, MCStatic shown)
+    /// <summary>Turns rows of the screen to static, each with 1-in-<paramref name="noiseChance"/> odds.</summary>
+    void DrawStatic(int32_t noiseChance)
     {
         // Port: the original wrote the noise into the screen's memory; the row goes to the renderer.
         const int32_t pairs = GuiSystem().Width() >> 1;
-        const bool drawn = shown == MCStatic::Drawn;
-        std::vector<uint8_t> line(drawn ? static_cast<size_t>(pairs) * 2 : 0);
+        std::vector<uint8_t> line(static_cast<size_t>(pairs) * 2);
 
         for (int32_t row = 0; row < GuiSystem().Height(); row++)
         {
-            if (RollDice(noiseChance) == 0)
+            if (!MCShowDice::Roll(noiseChance))
             {
                 continue;
             }
 
             for (int32_t i = 0; i < pairs; i++)
             {
-                const int32_t noise = MCPort::Rand();
-
-                if (drawn)
-                {
-                    line[static_cast<size_t>(i) * 2] = static_cast<uint8_t>(noise & 0x1f);
-                    line[static_cast<size_t>(i) * 2 + 1] = static_cast<uint8_t>((noise >> 5) & 0x1f);
-                }
+                const int32_t noise = MCShowDice::Next();
+                line[static_cast<size_t>(i) * 2] = static_cast<uint8_t>(noise & 0x1f);
+                line[static_cast<size_t>(i) * 2 + 1] = static_cast<uint8_t>((noise >> 5) & 0x1f);
             }
 
-            if (drawn)
-            {
-                MCWindow& screen = ScreenBuffer();
-                // Port-only: as noise, which a sharp screen with HD art on shows at its own pixels.
-                MCRenderer::For(screen).Noise(screen, 0, row, line);
-            }
+            MCWindow& screen = ScreenBuffer();
+            // Port-only: as noise, which a sharp screen with HD art on shows at its own pixels.
+            MCRenderer::For(screen).Noise(screen, 0, row, line);
         }
     }
 
@@ -524,12 +503,11 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
 
     // Port-only (SPEC-menus.md's stage 9): every load shows the loading screen as designed (MCLoadingMenu), and
     // 1998's loading picture is gone: the load's static (and the frames' under it outside the load's own) isn't drawn,
-    // and its connect shape and bar aren't loaded or drawn. Its dice are still rolled as it rolled them, so the play
-    // after the load rolls the same (a staged battle, a test's fight, a campaign's state log). The static over the
-    // battlefield as the mission starts up (MCScenario::StartingUp's) is the battle's, drawn as ever.
-    if (staticNoise && noiseChance != 0)
+    // and its connect shape and bar aren't loaded or drawn. The static over the battlefield as the mission starts up
+    // (MCScenario::StartingUp's) is the battle's, drawn as ever.
+    if (staticNoise && noiseChance != 0 && !showProgress && !loadingScreen && !DrawNothing)
     {
-        DrawStatic(noiseChance, showProgress || loadingScreen || DrawNothing ? MCStatic::DiceOnly : MCStatic::Drawn);
+        DrawStatic(noiseChance);
     }
 
     if (showProgress)

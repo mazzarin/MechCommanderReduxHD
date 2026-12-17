@@ -3,6 +3,18 @@
 #include <cmath>
 #include <cstdint>
 
+/// <summary>
+/// Port-only (SPEC-mission-save.md): a place on a map's picture, as shares of its sides from its top left: the same on
+/// the tactical map's picture and on the briefing map's, each the whole of the other at its own size.
+/// </summary>
+struct MCMapPlace
+{
+    float X = 0.0f;
+    float Y = 0.0f;
+
+    bool operator==(const MCMapPlace&) const = default;
+};
+
 /// <summary>The tactical map's fixed layout and the event types it handles (shared by its source files).</summary>
 namespace MCTacmapLayout
 {

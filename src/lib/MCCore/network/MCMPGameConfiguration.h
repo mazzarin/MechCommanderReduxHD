@@ -108,6 +108,7 @@ inline constexpr std::string_view MatchSensorsFlag = "-matchsensors";
 inline constexpr std::string_view MatchProbesFlag = "-matchprobes";
 inline constexpr std::string_view MatchMinesFlag = "-matchmines";
 inline constexpr std::string_view MatchPilotFlag = "-matchpilot";
+inline constexpr std::string_view MatchPathfindingFlag = "-matchpathfinding";
 inline constexpr std::string_view MatchLrmsFlag = "-matchlrms";
 inline constexpr std::string_view MatchSrmsFlag = "-matchsrms";
 inline constexpr std::string_view MatchThunderboltsFlag = "-matchthunderbolts";
@@ -127,7 +128,8 @@ bool MPIsMatchOptionFlag(std::string_view word);
 /// Reads a match option of the command line into <paramref name="options"/>: <paramref name="flag"/> -matchweather
 /// (clear, rain, downpour, lightsnow, snow or blizzard), -matchtime (day, dusk or night), either <c>mission</c> for the
 /// mission's own, -matchbraking (on, off or prefs: taken, but no match brakes since 7 Dec), -matchpilot (elite, as
-/// the original, veteran, regular or green: the most skilled pilot for hire), or an on/off ban flag (-matchartillery,
+/// the original, veteran, regular or green: the most skilled pilot for hire), -matchpathfinding (on or off; without it,
+/// the host's PREFS BetterPathfinding), or an on/off ban flag (-matchartillery,
 /// -matchprobes, -matchsensors, -matchmines, and each weapon family's: -matchlrms, -matchsrms, -matchthunderbolts,
 /// -matchppcs, -matchlasers, -matchpulselasers, -matchflamers, -matchautocannons, -matchgauss, -matchmachineguns, -matchlongtoms: on,
 /// as the original, or off), in any case.

@@ -723,6 +723,11 @@ namespace
     /// </summary>
     void AddMapFiles(MCDataFiles& files, std::string_view map)
     {
+        if (map.empty())
+        {
+            return;
+        }
+
         const std::string prefix = Key(map) + '.';
         const std::vector<std::string> paths = FolderFiles(
             TerrainPath, [&prefix](std::string_view name)
@@ -735,55 +740,19 @@ namespace
     }
 
     /// <summary>
-    /// Mission file <paramref name="missionFile"/>'s gameplay files, by what it names as the game reads it
-    /// (MCLogistics::LoadCampaign, MCScenario::Load): itself, its purchase list, its scenario, the scenario's script,
-    /// brain parameter file (port-only, Redux HD: version 3's) and map, added to be read. A file that can't be read names
-    /// nothing more.
+    /// The gameplay files of scenario <paramref name="scenarioName"/> (data\missions\&lt;name&gt;.fit), added to be read
+    /// but for its map's: itself, its script, brain parameter file, pilots and computer units' profiles.
     /// </summary>
-    MCDataFiles MissionFiles(std::string_view missionFile)
+    /// <returns>Its map's name; empty for one that names none or doesn't open.</returns>
+    std::string AddScenarioFiles(MCDataFiles& files, const std::string& scenarioName)
     {
-        MCDataFiles files;
-        files.Add(missionFile);
-        MCPacketFile packets;
-        MCFitIniFile mission;
-
-        if (packets.Open(missionFile) != 0 || packets.SeekPacket(0) != 0 ||
-            mission.Open(packets, static_cast<uint32_t>(packets.GetPacketSize())) != 0)
-        {
-            return files;
-        }
-
-        if (mission.SeekBlock("General") == 0)
-        {
-            files.Add(GamePath(MissionPath, MPPurchaseFileName(mission), FitExtension));
-
-            // The shop's lists, by the team's tech base (MCLogistics' multiplayer setup): the file above gives only the
-            // pilots' prices.
-            for (const std::string_view shop : ShopFiles)
-            {
-                files.Add(GamePath(MissionPath, shop, FitExtension));
-            }
-        }
-
-        if (mission.SeekBlock("Multiplayer") != 0)
-        {
-            return files;
-        }
-
-        const MCFitResult<std::string> scenarioName = mission.Read<std::string>("MissionName");
-
-        if (!scenarioName.has_value())
-        {
-            return files;
-        }
-
-        const std::string scenarioPath = GamePath(MissionPath, *scenarioName, FitExtension);
+        const std::string scenarioPath = GamePath(MissionPath, scenarioName, FitExtension);
         files.Add(scenarioPath);
         MCFitIniFile scenario;
 
         if (scenario.Open(scenarioPath) != 0)
         {
-            return files;
+            return {};
         }
 
         if (scenario.SeekBlock("Script") == 0)
@@ -852,14 +821,54 @@ namespace
             }
         }
 
-        if (scenario.SeekBlock("TerrainSystem") == 0)
+        return scenario.SeekBlock("TerrainSystem") == 0 ? scenario.Read<std::string>("TerrainFileName").value_or("")
+                                                        : std::string();
+    }
+
+    /// <summary>
+    /// Mission file <paramref name="missionFile"/>'s gameplay files, by what it names as the game reads it
+    /// (MCLogistics::LoadCampaign, MCScenario::Load): itself, its purchase list, its scenario, the scenario's script,
+    /// brain parameter file (port-only, Redux HD: version 3's) and map, added to be read. A file that can't be read names
+    /// nothing more.
+    /// </summary>
+    MCDataFiles MissionFiles(std::string_view missionFile)
+    {
+        MCDataFiles files;
+        files.Add(missionFile);
+        MCPacketFile packets;
+        MCFitIniFile mission;
+
+        if (packets.Open(missionFile) != 0 || packets.SeekPacket(0) != 0 ||
+            mission.Open(packets, static_cast<uint32_t>(packets.GetPacketSize())) != 0)
         {
-            if (const MCFitResult<std::string> map = scenario.Read<std::string>("TerrainFileName"))
+            return files;
+        }
+
+        if (mission.SeekBlock("General") == 0)
+        {
+            files.Add(GamePath(MissionPath, MPPurchaseFileName(mission), FitExtension));
+
+            // The shop's lists, by the team's tech base (MCLogistics' multiplayer setup): the file above gives only the
+            // pilots' prices.
+            for (const std::string_view shop : ShopFiles)
             {
-                AddMapFiles(files, *map);
+                files.Add(GamePath(MissionPath, shop, FitExtension));
             }
         }
 
+        if (mission.SeekBlock("Multiplayer") != 0)
+        {
+            return files;
+        }
+
+        const MCFitResult<std::string> scenarioName = mission.Read<std::string>("MissionName");
+
+        if (!scenarioName.has_value())
+        {
+            return files;
+        }
+
+        AddMapFiles(files, AddScenarioFiles(files, *scenarioName));
         return files;
     }
 
@@ -1223,6 +1232,22 @@ std::vector<std::string> MCMissionDataFiles(std::string_view missionFile, MCData
     MCDataFiles files = MissionFiles(missionFile);
     files.Read(std::nullopt);
     return files.Paths(version);
+}
+
+MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario)
+{
+    const auto hash = [](MCDataFiles files)
+    {
+        files.Read(std::nullopt);
+        std::vector<uint8_t> read;
+        files.AppendTo(read, MCDataHashVersion::V3);
+        return XXH3_64bits(read.data(), read.size());
+    };
+
+    MCDataFiles mission;
+    MCDataFiles map;
+    AddMapFiles(map, AddScenarioFiles(mission, scenario));
+    return {.Mission = hash(std::move(mission)), .Map = hash(std::move(map))};
 }
 
 uint64_t MCSharedDataHash()

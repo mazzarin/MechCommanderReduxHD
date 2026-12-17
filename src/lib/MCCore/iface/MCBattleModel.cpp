@@ -9,6 +9,8 @@
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCRenderer.h"
 #include "terrain/MCMinimap.h"
@@ -157,6 +159,19 @@ auto MCBattleModel::FindUnit(int32_t partId) const -> std::shared_ptr<MCForceUni
     const auto found = std::ranges::find_if(Force, [partId](const std::shared_ptr<MCForceUnit>& unit)
                                             { return unit->PartId == partId; });
     return found != Force.end() ? *found : nullptr;
+}
+
+auto MCBattleModel::Commands(int32_t partId) const -> bool
+{
+    const std::shared_ptr<MCForceUnit> unit = FindUnit(partId);
+    return unit == nullptr || unit->Active;
+}
+
+auto MCBattleModel::IsHidden(const MCMoverGroup& lance) const -> bool
+{
+    return lance.NumMovers() > 0 &&
+           std::ranges::none_of(lance.GetMovers(), [this](const std::shared_ptr<MCMover>& member)
+                                { return member != nullptr && Commands(member->PartId); });
 }
 
 auto MCBattleModel::OpenFog(int32_t side, float revealMetersPerPixel) -> void

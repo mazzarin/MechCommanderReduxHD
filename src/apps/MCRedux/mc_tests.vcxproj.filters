@@ -35,10 +35,19 @@
     <ClCompile Include="tests\AllocatorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\BattleApartTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\BattleState.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\BlockStoreTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\BriefingTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\BusyBattle.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\CameraTests.cpp">
@@ -305,6 +314,18 @@
     <ClCompile Include="tests\MenuUiTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionEndTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSaveFieldTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSaveFileTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSaveTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -324,6 +345,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\ObjectTypeTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\PassingTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\PathfindingTests.cpp">
@@ -360,6 +384,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\RoomEndTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\SavedPlay.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\SavesTests.cpp">
@@ -475,6 +502,12 @@
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="tests\BattleState.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\BusyBattle.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>
@@ -488,6 +521,9 @@
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeMemorySystem.h">
+      <Filter>tests\fakes</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\fakes\MCFakeReports.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeSignaling.h">
@@ -599,6 +635,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\SavedPlay.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ScreenInput.h">

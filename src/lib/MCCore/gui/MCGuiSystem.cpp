@@ -37,6 +37,7 @@
 #include "platform/MCSharpPictures.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
+#include "save/MCQuickSave.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSmacker.h"
 #include "sprite/MCHdArt.h"
@@ -433,21 +434,10 @@ auto MCGuiSystem::Stop() -> void
 
     if (Mission() != nullptr)
     {
-        // Port fix: a results screen still up ends its scenario as it closes, which ends a launcher's game still in
-        // its match (KillTheGame). The original's KillTheGame left the process there; the port's throw would find no
-        // catch past RunGame's run (std::terminate). The game is ending already: the rest of the stop goes on.
-        // Port-only: with no fade into the logistics it goes back to (CanFade).
+        // Port-only (Redux HD): a game stopped at a mission's results goes nowhere after them: its win is saved already
+        // (MCMission::ShowEnd). With no fade (CanFade).
         _Stopping = true;
-
-        try
-        {
-            Mission()->CloseResultsScreen();
-        }
-        catch (const MCGameQuit& quit)
-        {
-            SDL_Log("GuiSystem: the results screen's close ended the game (code %d) as it stopped", quit.ExitCode);
-        }
-
+        Mission()->StopAtResults();
         _Stopping = false;
     }
 
@@ -564,9 +554,11 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
 {
     CloseRetired();
 
-    // The original's array: a callback removed while they run shifts the later ones down (the next one waits a frame),
-    // and the slots past the end read null.
+    // OB-296 (fixed): in the original's array, a callback removed while they ran moved the later ones down, and the next
+    // one waited a frame: a frame whose last timer went off played no turn of the battle, if no timer of the interface's
+    // was there. One removed leaves its place empty until they have all run.
     const size_t count = _Callbacks.size();
+    _CallbacksRunning++;
     // Port-only (SPEC-menus.md's stages 1 and 2): a change of screen's work for the frame, before its logic; a callback
     // it adds runs from the next frame, as one added by a callback.
     MCScreenChange::Tend();
@@ -574,6 +566,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, changed by the
     // last frame's planning actions, sent to the guests (its lists read again) before the screens keep their lists up.
     MCPlanningActions::Tend();
+    // Port-only (Redux HD; the workspace's SPEC-mission-save.md): a quick save written, said on the battlefield.
+    MCQuickSave::Tend();
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a
@@ -586,6 +580,11 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
         {
             MCGuiCallback::Run(_Callbacks[i]);
         }
+    }
+
+    if (--_CallbacksRunning == 0)
+    {
+        std::erase_if(_Callbacks, [](const std::weak_ptr<MCGuiCallback>& callback) { return callback.expired(); });
     }
 }
 
@@ -768,8 +767,33 @@ auto MCGuiSystem::RemoveCallback(const MCGuiCallback& callback) -> int32_t
         return 1;
     }
 
+    if (_CallbacksRunning > 0)
+    {
+        found->reset();
+        return 0;
+    }
+
     _Callbacks.erase(found);
     return 0;
+}
+
+auto MCGuiSystem::RunsBefore(const MCGuiCallback& first, const MCGuiCallback& second) const -> bool
+{
+    const auto place = [this](const MCGuiCallback& callback)
+    {
+        return std::ranges::find_if(_Callbacks, [&](const std::weak_ptr<MCGuiCallback>& listed)
+                                    { return listed.lock().get() == &callback; });
+    };
+
+    return place(first) < place(second);
+}
+
+auto MCGuiSystem::RunLast(const std::shared_ptr<MCGuiCallback>& callback) -> void
+{
+    if (RemoveCallback(*callback) == 0)
+    {
+        AddCallback(callback);
+    }
 }
 
 auto MCGuiSystem::SetModalObject(MCGuiObject& obj) -> void

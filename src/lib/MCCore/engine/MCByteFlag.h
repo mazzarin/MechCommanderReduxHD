@@ -38,6 +38,11 @@ public:
     /// (both kept), the part on the grid.
     /// </summary>
     void SetRun(int32_t r, int32_t first, int32_t last);
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): row <paramref name="r"/> as a save kept it, its bytes whole, on the GPU's copy
+    /// too.
+    /// </summary>
+    void SetRow(size_t r, std::span<const uint8_t> bytes);
 
     /// <summary>Whether the flag at (<paramref name="r"/>, <paramref name="c"/>) is set (false outside the grid).</summary>
     bool GetFlag(uint32_t r, uint32_t c) const;

@@ -1,0 +1,172 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-save.md, "The file"): the text a battle is saved as. Sections by
+// name, a line for each value, every value by name; numbers in full, reals as their 32 bits in hex, enums by name.
+
+#include "lib/MCFrameOfRef.h"
+#include "lib/MCVector2D.h"
+#include "lib/MCVector3D.h"
+
+/// <summary>The battle as text while it is written.</summary>
+class MCSaveWriter
+{
+public:
+    /// <summary>Begins a section; the lines after it are its.</summary>
+    void Section(std::string_view name);
+    /// <summary>Adds a line to the section.</summary>
+    void Line(std::string_view name, std::string_view value);
+    const std::string& Text() const { return _Text; }
+    std::string Take() { return std::move(_Text); }
+
+private:
+    std::string _Text;
+};
+
+/// <summary>A saved battle's text as it is read: its sections in order, each with its lines.</summary>
+class MCSaveReader
+{
+public:
+    /// <param name="text">The text, which must outlive the reader.</param>
+    explicit MCSaveReader(std::string_view text);
+
+    /// <summary>How many characters the save has.</summary>
+    size_t Length() const { return _Length; }
+
+    /// <summary>Goes to a section; its lines are the ones Find looks in.</summary>
+    /// <returns>Whether the save has it.</returns>
+    bool Section(std::string_view name);
+    /// <summary>A section's lines, in order; none for a section the save doesn't have.</summary>
+    std::vector<std::pair<std::string_view, std::string_view>> Lines(std::string_view name);
+    /// <summary>A line's value in the section, or nothing when the save doesn't have it.</summary>
+    std::optional<std::string_view> Find(std::string_view name);
+    /// <summary>The lines nothing has read so far, as "section: name": what this build no longer knows.</summary>
+    std::vector<std::string> Unread() const;
+
+private:
+    struct MCLine
+    {
+        std::string_view Name;
+        std::string_view Value;
+        bool Read = false;
+    };
+
+    struct MCSection
+    {
+        std::string_view Name;
+        size_t First = 0;
+        size_t End = 0;
+    };
+
+    size_t _Length = 0;
+    std::vector<MCLine> _Lines;
+    std::vector<MCSection> _Sections;
+    std::unordered_map<std::string_view, size_t> _ByName;
+    size_t _First = 0;
+    size_t _End = 0;
+    /// <summary>Where the next line is looked for first: a save is read in the order it was written.</summary>
+    size_t _Next = 0;
+};
+
+/// <summary>
+/// The values' text. Each Put adds a value's words, a space between two; each Take reads one back off the front of
+/// <paramref name="text"/>, false when it isn't there or isn't one.
+/// </summary>
+namespace MCSaveText
+{
+    /// <summary>The next word, its space taken with it.</summary>
+    std::string_view Word(std::string_view& text);
+
+    void PutWord(std::string& text, std::string_view word);
+
+    void Put(std::string& text, int64_t value);
+    bool Take(std::string_view& text, int64_t& value);
+    void Put(std::string& text, uint64_t value);
+    bool Take(std::string_view& text, uint64_t& value);
+    void Put(std::string& text, float value);
+    bool Take(std::string_view& text, float& value);
+    void Put(std::string& text, const MCVector2D& value);
+    bool Take(std::string_view& text, MCVector2D& value);
+    void Put(std::string& text, const MCVector3D& value);
+    bool Take(std::string_view& text, MCVector3D& value);
+    void Put(std::string& text, const MCFrameOfRef& value);
+    bool Take(std::string_view& text, MCFrameOfRef& value);
+
+    /// <summary>A name or a sentence as one word: spaces, line ends and percent signs as %xx, nothing as %.</summary>
+    void Put(std::string& text, const std::string& value);
+    bool Take(std::string_view& text, std::string& value);
+
+    /// <summary>Bytes as one word of hex.</summary>
+    std::string Hex(std::span<const uint8_t> bytes);
+    bool TakeHex(std::string_view& text, std::span<uint8_t> bytes);
+}
+
+/// <summary>
+/// An enum's values by the names the code gives them, as the compiler spells them (clang's __PRETTY_FUNCTION__, Visual
+/// C++'s __FUNCSIG__): a save keeps its meaning when a later build numbers them anew.
+/// </summary>
+namespace MCEnumNames
+{
+    /// <summary>The numbers looked at: -1 and on.</summary>
+    inline constexpr int FirstValue = -1;
+    inline constexpr size_t ValueCount = 130;
+
+    template <typename T, T Value> consteval std::string_view Spelled()
+    {
+#if defined(_MSC_VER) && !defined(__clang__)
+        constexpr std::string_view Whole = __FUNCSIG__;
+        constexpr std::string_view After = ">(void)";
+#else
+        constexpr std::string_view Whole = __PRETTY_FUNCTION__;
+        constexpr std::string_view After = "]";
+#endif
+        const std::string_view upToEnd = Whole.substr(0, Whole.rfind(After));
+        size_t start = upToEnd.size();
+
+        while (start > 0 && ((upToEnd[start - 1] >= '0' && upToEnd[start - 1] <= '9') ||
+                             (upToEnd[start - 1] >= 'A' && upToEnd[start - 1] <= 'Z') ||
+                             (upToEnd[start - 1] >= 'a' && upToEnd[start - 1] <= 'z') || upToEnd[start - 1] == '_'))
+        {
+            start--;
+        }
+
+        const std::string_view name = upToEnd.substr(start);
+
+        // A number without a name is spelled as a cast, "(MCMoveState)5" or "(enum MCMoveState)0x5".
+        if (name.empty() || (name.front() >= '0' && name.front() <= '9') || start == 0 || upToEnd[start - 1] != ':')
+        {
+            return {};
+        }
+
+        return name;
+    }
+
+    template <typename T> consteval auto Names()
+    {
+        return []<size_t... Index>(std::index_sequence<Index...>)
+        {
+            return std::array<std::string_view, sizeof...(Index)>{
+                Spelled<T, static_cast<T>(static_cast<int>(Index) + FirstValue)>()...};
+        }(std::make_index_sequence<ValueCount>{});
+    }
+
+    template <typename T> std::string_view NameOf(T value)
+    {
+        static constexpr auto Table = Names<T>();
+        const int64_t index = static_cast<int64_t>(std::to_underlying(value)) - FirstValue;
+        return index >= 0 && index < static_cast<int64_t>(ValueCount) ? Table[static_cast<size_t>(index)]
+                                                                      : std::string_view{};
+    }
+
+    template <typename T> std::optional<T> ValueOf(std::string_view name)
+    {
+        static constexpr auto Table = Names<T>();
+        const auto found = std::ranges::find(Table, name);
+
+        if (name.empty() || found == Table.end())
+        {
+            return std::nullopt;
+        }
+
+        return static_cast<T>(static_cast<int>(found - Table.begin()) + FirstValue);
+    }
+}

@@ -430,6 +430,14 @@ auto MCMechWarrior::ClearTacOrderQueue() -> void
     TacOrderQueueExecuting = false;
 }
 
+auto MCMechWarrior::DropPlayerOrders() -> void
+{
+    ClearTacOrderQueue();
+    TacOrderOf(MCOrderState::Player).Reset();
+    NewTacOrderReceivedOf(MCOrderState::Player) = 0;
+    PlayerOrderFromQueue = 0;
+}
+
 auto MCMechWarrior::ExecuteTacOrderQueue() -> void
 {
     if (!QueuedOrders.Empty())
@@ -895,6 +903,9 @@ auto MCMechWarrior::ClearMoveOrders() -> void
     MoveOrders.WaitForPointTime = -1.0f;
     MoveOrders.TimeOfLastStep = -1.0f;
     SetMoveGlobalPath({});
+    // Port-only (Redux HD): teammates keep off a route only while it's walked (object/MCGroupMoves.h).
+    MoveOrders.Route.clear();
+    MoveOrders.Spot.reset();
     PathManager().Remove(*this);
 }
 

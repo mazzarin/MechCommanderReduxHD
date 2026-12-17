@@ -311,6 +311,19 @@ adds are in the [README](README.md#what-redux-hd-adds).
   shot reaching its target holds at 15 frames a second; at 60 or 120, the target's sprite shifting between its
   animation frames could end the flight, and the hit landed at once, mid-flight (more than a quarter of LRM hits at
   120). At 15 frames a second or fewer nothing changes.
+- The battle plays the same wherever you look (OB-294). The original did part of it while drawing: a building burned
+  down, an explosive tank went up, a felled tree settled, and a 'Mech's jump or stride came to its end, only on your
+  screen. They now happen everywhere, once a turn, as they did in view, and never while the game is paused.
+  A unit's sensor range also follows its speed every turn, not only while the tactical map is up to draw it.
+- A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
+  bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
+  the moment they were off your screen. A match keeps the original's rule for both.
+- **Redux HD.** A group sent running finds its way as a group (BETTER PATHFINDING). Each of your units takes the shortest
+  walk there. The faster ones take another street where one is nearly as short, go round a slower one in their way, and
+  leave the last to arrive the nearest place to stop. In the original they all take the same route through the middle of
+  each area's edge, stop behind the slowest, go on as it steps clear, and stop again a step later, all the way there. A
+  match's host sets it in MATCH OPTIONS, and a co-op mission plays the host's setting; either plays the original's while a
+  player's game lacks it.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
@@ -424,6 +437,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
   player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
+- **Redux HD.** A won mission is saved as its results come up, so quitting the game on them keeps the win. It was saved
+  on the way to the next briefing, and LOAD GAME was a mission back.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 - The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).
   With two of one weapon, one damaged, listed after a weapon of the same range, the original took off the sound one and
@@ -452,6 +467,22 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 ### Mission Scripts
 
+- A mission's countdowns stop while the game is paused, and go on with the time they had left (OB-295). The original's
+  ran on, so a long pause in one of the 11 campaign missions that have them could lose you the time to act.
+- A countdown that ends never holds the battle for a frame, and two that end together each go off once (OB-296). In the
+  original, the battle stood still for a frame as the last one ended, and whether it did hung on the interface's timers.
+- A weapon that a 'Mech's file puts in none of its critical spaces, as some fan campaigns' do, fires from the same place
+  each time (OB-297). The original read past the 'Mech's body for it, so its shots could leave from anywhere on it.
+- The move, run and jump arrows point from the units you have in play (OB-303). The original also counted a selected
+  lance's 'Mech you had yet to find, as in "Escort Raven 'Mech to safety", or its lost leader, so the arrow could point
+  the wrong way round.
+- A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
+  original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
+  found it.
+- A running Thor's or Uller's shots leave from its guns, and shots at its legs reach them (OB-305). The original's files
+  have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
+  at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of
+  a Hollander's arm, 310 billion units up, is put right too.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
@@ -546,6 +577,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose parts are gone asks again before it takes a weapon off.
 - **Redux HD.** A co-op mission's win is saved and sent to every player as the results come up, so a guest who leaves
   them before the host has it in their copy of the campaign.
+- **Redux HD.** A co-op mission's results list the salvage under the name of each player who got it, the same on every
+  player's screen. They had no salvage list.
+- **Redux HD.** A player who left a match stays on its results, with their kills, under their own name.
 - **Redux HD.** A co-op player's vehicles, and 'Mechs that are alike, stay in order when the campaign is loaded. The
   vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
 - **Redux HD.** A co-op mission goes on when the only other player leaves it. The host plays on and commands their units

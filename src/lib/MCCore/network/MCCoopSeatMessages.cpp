@@ -413,6 +413,52 @@ std::optional<MCCoopResults> MCReadCoopResults(std::span<const uint8_t> message)
     return at == message.size() ? std::optional(std::move(results)) : std::nullopt;
 }
 
+std::vector<uint8_t> MCCoopSpoilsMessage(std::span<const MCCoopSpoil> spoils)
+{
+    const std::span<const MCCoopSpoil> told = spoils.first(std::min(spoils.size(), MCCoopMostSpoils));
+    MCMPCoopSpoilsMessage head;
+    head.Header = GuaranteedHeader(MCMPMessageType::CoopSpoils);
+    head.Count = static_cast<uint16_t>(told.size());
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+
+    for (const MCCoopSpoil& spoil : told)
+    {
+        AppendLinkupMessage(
+            bytes, MCMPCoopSpoilEntry{
+                       .Unit = spoil.Unit, .Count = spoil.Count, .Seat = spoil.Seat, .MasterId = spoil.MasterId});
+    }
+
+    return bytes;
+}
+
+std::optional<std::vector<MCCoopSpoil>> MCReadCoopSpoils(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopSpoilsMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopSpoilsMessage>(message);
+    std::vector<MCCoopSpoil> spoils;
+    size_t at = sizeof(MCMPCoopSpoilsMessage);
+
+    for (uint16_t i = 0; i < head.Count; i++)
+    {
+        const std::optional<MCMPCoopSpoilEntry> entry = ReadNextLinkup<MCMPCoopSpoilEntry>(message, at);
+
+        if (!entry.has_value() || entry->Seat >= MCCoopMostSeats || entry->Count == 0)
+        {
+            return std::nullopt;
+        }
+
+        spoils.push_back(
+            {.Seat = entry->Seat, .Unit = entry->Unit, .MasterId = entry->MasterId, .Count = entry->Count});
+    }
+
+    return head.Count <= MCCoopMostSpoils && at == message.size() ? std::optional(std::move(spoils)) : std::nullopt;
+}
+
 std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
                                                       std::span<const uint8_t> image)
 {

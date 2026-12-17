@@ -32,7 +32,13 @@ struct MCSystemTracker
 /// (<see cref="MCForces"/>).</remarks>
 class MCTeam : public std::enable_shared_from_this<MCTeam>
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
+    /// <summary>The most sensors whose contacts are re-checked a frame.</summary>
+    static constexpr int32_t MostSensorsPerUpdate = 3;
+
     /// <summary>
     /// Team <paramref name="id"/> (0 Inner Sphere, 1 clan, 2 allied) of side <paramref name="alignment"/> (-1 clan,
     /// 1 Inner Sphere and allied), with no roster, sensors or contacts.
@@ -121,8 +127,9 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether any of the team's movers is within <paramref name="range"/> of
     /// <paramref name="mover"/>, as <see cref="CalcEscapeVector"/> counts them: one whose pulls cancel out still counts.
+    /// Of those <paramref name="counts"/> takes, when given.
     /// </summary>
-    bool MoverWithin(MCMover& mover, float range);
+    bool MoverWithin(MCMover& mover, float range, const std::function<bool(MCMover&)>& counts = nullptr);
     /// <summary>
     /// Adds the roster to <paramref name="counts"/>: [status 0..5] by status, [6] pilot ejected, [7] asleep, [8]
     /// gone.
@@ -151,8 +158,8 @@ public:
     int32_t FirstObjective = 0;
     /// <summary>How many objectives are the team's (set by Scenario::init).</summary>
     uint32_t NumObjectives = 0;
-    /// <summary>Sensors whose contacts updateSensors re-checks per frame (up to 3).</summary>
-    int32_t SensorsPerUpdate = 3;
+    /// <summary>Sensors whose contacts updateSensors re-checks per frame (up to <see cref="MostSensorsPerUpdate"/>).</summary>
+    int32_t SensorsPerUpdate = MostSensorsPerUpdate;
     /// <summary>The next sensor updateSensors re-checks.</summary>
     int32_t NextSensorUpdate = 0;
     /// <summary>Enemy contacts (incNumEnemyContacts / decNumEnemyContacts).</summary>

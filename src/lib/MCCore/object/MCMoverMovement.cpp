@@ -211,6 +211,31 @@ auto MCMover::ForgetRangeLocks() -> void
     TheRangeLockFiling() = RangeLockFiling{};
 }
 
+auto MCMover::FiledRangeLocks() -> MCFiledRangeLocks
+{
+    const RangeLockFiling& filing = TheRangeLockFiling();
+    MCFiledRangeLocks filed{.ByRoster = filing.ByRoster, .Whole = filing.Whole, .Holders = {}};
+
+    for (const auto& [cell, holders] : filing.Holders)
+    {
+        // A cell's list is kept when it empties.
+        if (!holders.empty())
+        {
+            filed.Holders.emplace(cell, holders);
+        }
+    }
+
+    return filed;
+}
+
+auto MCMover::SetFiledRangeLocks(const MCFiledRangeLocks& filed) -> void
+{
+    RangeLockFiling& filing = TheRangeLockFiling();
+    filing.ByRoster = filed.ByRoster;
+    filing.Whole = filed.Whole;
+    filing.Holders = {filed.Holders.begin(), filed.Holders.end()};
+}
+
 auto MCMover::RefileRangeLocks(int32_t newPartId) -> void
 {
     if (newPartId == PartId)

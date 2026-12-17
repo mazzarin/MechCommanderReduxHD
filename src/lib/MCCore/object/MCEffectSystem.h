@@ -16,6 +16,9 @@ enum class MCFitError : int32_t;
 /// </remarks>
 class MCEffectSystem
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>
     /// A system whose fire ring holds <paramref name="maxFiresBurning"/> fires, each flame burning at most

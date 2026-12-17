@@ -32,6 +32,8 @@ public:
 
     /// <summary>Makes the movement cell at <paramref name="row"/>, <paramref name="col"/> (map cells) impassable.</summary>
     void Block(int32_t row, int32_t col);
+    /// <summary>Makes a cell passable again.</summary>
+    void Unblock(int32_t row, int32_t col);
 
     /// <summary>Whether the movement cell is passable, as the map says.</summary>
     bool Passable(int32_t row, int32_t col) const;

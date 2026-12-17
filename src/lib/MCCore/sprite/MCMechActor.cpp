@@ -70,6 +70,61 @@ namespace
     /// <summary>The number of gestures in a state's row of the transition table.</summary>
     constexpr int32_t TransitionRow = 10;
 
+    /// <summary>A turn, in degrees.</summary>
+    constexpr float TurnDegrees = 360.0f;
+
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the finest step between a part's stored facings, in degrees: the torso's and
+    /// arms' 32 round (the legs' 16, mirrored), so a turn's facings this far apart pass every drawing on its way.
+    /// </summary>
+    constexpr float TurnStepDegrees = 11.25f;
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): how soon a moving mech turns at its path's next corner for the facings it
+    /// turns through to be asked for, in seconds at its top speed: enough for the readers to have them in, and no
+    /// sooner, so that a force's corners don't hold up its first steps.
+    /// </summary>
+    constexpr float CornerAheadSeconds = 1.0f;
+    /// <summary>Port-only (MCMechActor::MovesAhead): half a turn, in degrees.</summary>
+    constexpr float HalfTurnDegrees = 180.0f;
+    /// <summary>Port-only (MCMechActor::MovesAhead): the steps of TurnStepDegrees in a whole turn.</summary>
+    constexpr auto TurnSteps = static_cast<int32_t>(TurnDegrees / TurnStepDegrees);
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the frames of a standing mech's move's first gesture read whichever way it
+    /// may be sent: those it draws as it sets off, before the asks its order makes have the rest in (its turn and first
+    /// steps take a game step each).
+    /// </summary>
+    constexpr int32_t OpeningStepFrames = 3;
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the frames of a jump drawn at each facing it turns through in the air, from
+    /// its lift-off: a mech turns its legs a facing or more a game step.
+    /// </summary>
+    constexpr int32_t JumpTurnFrames = 3;
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the frames from its lift-off a jump draws first where it lands (and either
+    /// side), as its turn in the air brings it there: read with those it turns through, ahead of the landing's rest (in
+    /// the walk tool's jumps, the landing's frames drawn late were up to four past the lift-off).
+    /// </summary>
+    constexpr int32_t LandingFirstFrames = 2 * JumpTurnFrames;
+
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the facings a turn from <paramref name="from"/> to <paramref name="to"/>
+    /// passes, the shorter way round, <see cref="TurnStepDegrees"/> or less apart, <paramref name="to"/> last.
+    /// </summary>
+    auto TurnWay(float from, float to) -> std::vector<float>
+    {
+        const float turn = std::remainder(to - from, TurnDegrees);
+        const int32_t steps = std::max(1, static_cast<int32_t>(std::ceil(std::fabs(turn) / TurnStepDegrees)));
+        std::vector<float> way;
+
+        for (int32_t step = 1; step <= steps; ++step)
+        {
+            way.push_back(
+                std::remainder(from + turn * static_cast<float>(step) / static_cast<float>(steps), TurnDegrees));
+        }
+
+        return way;
+    }
+
     /// <summary>Half a turn: MCX.EXE's constant for pi (a little short of it).</summary>
     constexpr double TurnAngle = 3.1415926535820002;
 
@@ -113,7 +168,7 @@ namespace
     }
 
     /// <summary>
-    /// Render's stride rule (FollowStride): whether stride gesture <paramref name="data"/>'s mirrored parts run half a
+    /// The stride rule (FollowStride): whether stride gesture <paramref name="data"/>'s mirrored parts run half a
     /// cycle off the parts they follow (not when both its arms and its body are symmetrical).
     /// </summary>
     auto StrideHalfOff(const MCGestureData& data) -> bool
@@ -122,7 +177,7 @@ namespace
     }
 
     /// <summary>
-    /// Render's stride rule (FollowStride): the frame a mirrored part of a stride gesture of <paramref name="numFrames"/>
+    /// The stride rule (FollowStride): the frame a mirrored part of a stride gesture of <paramref name="numFrames"/>
     /// frames is on, half a cycle off the part it follows, on <paramref name="frame"/>, played
     /// <paramref name="backwards"/> or not.
     /// </summary>
@@ -139,9 +194,11 @@ namespace
     }
 
     /// <summary>
-    /// Render's stride rule, for part <paramref name="part"/> of <paramref name="frames"/> in stride gesture
+    /// The stride rule, for part <paramref name="part"/> of <paramref name="frames"/> in stride gesture
     /// <paramref name="gesture"/> (played <paramref name="backwards"/>): a mirrored part runs half a cycle off the part it
-    /// follows, so the stride alternates; an unmirrored one keeps in step with it.
+    /// follows, so the stride alternates; an unmirrored one keeps in step with it. The part followed is one whose art
+    /// has every facing of its own, so it's never mirrored and never moved by this: the rule gives the same in whatever
+    /// order the parts are stepped, and again on frames it has stepped.
     /// </summary>
     auto FollowStride(const MCSpriteTree& tree, MCMechParts<int32_t>& frames, MCMechPart part, int32_t gesture,
                       bool mirrored, bool backwards) -> void
@@ -1620,19 +1677,16 @@ auto MCMechActor::RecalcBounds(MCOptionalRef<MCCamera> view) -> int
 
 auto MCMechActor::PartsShowInView(MCBattleMech& mech, MCVector2D place, const MCCamera& view) -> bool
 {
-    MCMechParts<std::shared_ptr<MCShape>> shapes;
-    MCMechParts<int32_t> reverse = Reverse;
-
-    for (int32_t part = 0; part < MechPartCount; part++)
+    if (MechTree == nullptr)
     {
-        shapes[part] = PartShape[part].lock();
+        return false;
     }
 
-    if (MechTree != nullptr && std::ranges::none_of(shapes, [](const auto& shape) { return shape != nullptr; }))
-    {
-        MCMechParts<float> rate = FrameRate;
-        shapes = PartShapes(mech, CurrentGesture, UpperGesture(), reverse, rate);
-    }
+    // As it stands now: the parts it was last drawn with can be another gesture's, or none after a load.
+    MCMechParts<int32_t> reverse = ShownReverse;
+    MCMechParts<float> rate = FrameRate;
+    const MCMechParts<std::shared_ptr<MCShape>> shapes =
+        PartShapes(mech, CurrentGesture, UpperGesture(), reverse, rate);
 
     for (int32_t part = 0; part < MechPartCount; part++)
     {
@@ -1795,6 +1849,71 @@ auto MCMechActor::FrameHeight(int32_t frame) const -> float
     return heights[std::min(static_cast<size_t>(std::max(frame, 0)), heights.size() - 1)];
 }
 
+auto MCMechActor::StepJump() -> void
+{
+    if (LiftOffFrame <= CurrentFrame[MCMechPart::Legs])
+    {
+        JumpVelocity = JumpSpeed;
+        Airborne = true;
+    }
+
+    if (TouchDownFrame <= CurrentFrame[MCMechPart::Legs] && Airborne)
+    {
+        JumpVelocity = 0.0f;
+        Airborne = false;
+    }
+}
+
+auto MCMechActor::EndTurn() -> void
+{
+    if (CurrentGesture == GestureJump && !FrameHeights().empty())
+    {
+        StepJump();
+    }
+
+    // Walking and running: a mirrored part runs half a cycle off the part it follows, so the stride alternates; an
+    // unmirrored one keeps in step with it. By the mech's own facing: which drawing shows may follow late (HDTurns).
+    const auto mech = std::static_pointer_cast<MCBattleMech>(Owner.lock());
+    const bool strides = MCStrideGesture(CurrentGesture) && UpperGesture() == CurrentGesture;
+    const auto facing = static_cast<float>(MCActorFacing(*mech));
+    const float torso = facing + mech->TorsoRotation;
+    const auto [rightArm, leftArm] = ArmRotations(*mech, torso);
+    const auto endPart = [&](MCMechPart part, int32_t treePart, float rotation)
+    {
+        const std::optional<MCGesturePacket> shown = MechTree->GesturePacket(UpperGesture(), treePart, rotation);
+
+        // A part with no art isn't drawn, and keeps its frame.
+        if (!shown.has_value() || !MechTree->HasPartArt(*shown))
+        {
+            return;
+        }
+
+        if (strides)
+        {
+            FollowStride(*MechTree, CurrentFrame, part, CurrentGesture, shown->Reverse, PlayBackwards);
+        }
+
+        CurrentFrame[part] = std::max(CurrentFrame[part], 0);
+    };
+
+    endPart(MCMechPart::Legs, 0, facing);
+
+    if (!Wrecked)
+    {
+        endPart(MCMechPart::Torso, 1, torso);
+    }
+
+    if (!RightArmGone)
+    {
+        endPart(MCMechPart::RightArm, ArmSwapped(CurrentGesture, UpperGesture(), 3, rightArm) ? 3 : 2, rightArm);
+    }
+
+    if (!LeftArmGone)
+    {
+        endPart(MCMechPart::LeftArm, ArmSwapped(CurrentGesture, UpperGesture(), 2, leftArm) ? 2 : 3, leftArm);
+    }
+}
+
 auto MCMechActor::RenderJump() -> void
 {
     if (FrameHeights().empty())
@@ -1813,18 +1932,6 @@ auto MCMechActor::RenderJump() -> void
 
     const int32_t frameNum = CurrentFrame[MCMechPart::Legs];
     const float height = FrameHeight(frameNum) * 30.0f;
-
-    if (LiftOffFrame <= frameNum)
-    {
-        JumpVelocity = JumpSpeed;
-        Airborne = true;
-    }
-
-    if (TouchDownFrame <= frameNum && Airborne)
-    {
-        JumpVelocity = 0.0f;
-        Airborne = false;
-    }
 
     // Project the mech raised along its up axis by the jump height.
     const MCVector3D offset(frame.K.X * height, frame.K.Y * height, frame.K.Z * height);
@@ -2148,6 +2255,17 @@ auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pa
     return {torso + mech.LeftArmRotation, torso + mech.RightArmRotation};
 }
 
+auto MCMechActor::PartsBackToFront(float leftArmRotation) const -> std::array<MCMechPart, MechPartCount>
+{
+    // Legs first, then the arm on the far side, the torso and the near arm.
+    if (CurrentGesture == GestureFall || MCLeftArmDrawnFar(leftArmRotation))
+    {
+        return {MCMechPart::Legs, MCMechPart::LeftArm, MCMechPart::Torso, MCMechPart::RightArm};
+    }
+
+    return {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::Torso, MCMechPart::LeftArm};
+}
+
 auto MCMechActor::ArmSwapped(int32_t legsGesture, int32_t upper, int32_t otherPart, float rotation) const -> bool
 {
     const std::optional<MCGesturePacket> packet = MechTree->GesturePacket(upper, otherPart, rotation);
@@ -2157,6 +2275,12 @@ auto MCMechActor::ArmSwapped(int32_t legsGesture, int32_t upper, int32_t otherPa
 auto MCMechActor::ForEachPartDrawn(MCBattleMech& mech, int32_t legs, int32_t upper,
                                    const std::function<void(int32_t, int32_t, float)>& part) const -> void
 {
+    ForEachPartAt(mech, legs, upper, LegsFacing(mech), TorsoFacing(mech), part);
+}
+
+auto MCMechActor::ForEachPartAt(MCBattleMech& mech, int32_t legs, int32_t upper, float legsFacing, float torsoFacing,
+                                const std::function<void(int32_t, int32_t, float)>& part) const -> void
+{
     const auto isGesture = [&](int32_t gesture)
     { return gesture >= 0 && static_cast<size_t>(gesture) < MechTree->Gestures.size(); };
 
@@ -2165,13 +2289,12 @@ auto MCMechActor::ForEachPartDrawn(MCBattleMech& mech, int32_t legs, int32_t upp
         return;
     }
 
-    const float torso = TorsoFacing(mech);
-    const auto [rotation2, rotation3] = ArmRotations(mech, torso);
-    part(legs, 0, LegsFacing(mech));
+    const auto [rotation2, rotation3] = ArmRotations(mech, torsoFacing);
+    part(legs, 0, legsFacing);
 
     if (!Wrecked)
     {
-        part(upper, 1, torso);
+        part(upper, 1, torsoFacing);
     }
 
     if (!RightArmGone)
@@ -2220,13 +2343,23 @@ auto MCMechActor::ReadAhead() -> void
     std::vector<MCHdArt::PacketAhead> later;
 
     // Each part's packets with the legs in gesture legs and the upper parts in upper, and with turns the facings either
-    // side.
+    // side, to be read as as (the tree asks each once, unless asked again more urgently).
     const auto add = [&](int32_t legs, int32_t upper, bool turns, std::vector<MCHdArt::PacketAhead>& packets,
-                         std::optional<MCGestureStart> start = std::nullopt)
+                         MCHdArt::ReadAs as, std::optional<MCGestureStart> start = std::nullopt)
     {
         ForEachPartDrawn(*mech, legs, upper, [&](int32_t gesture, int32_t part, float rotation)
-                         { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start); });
+                         { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start, as); });
     };
+
+    // Port-only (SPEC-first-use.md: a turn's frames by its direction): where its move turns it next, its first steps'
+    // first of all, then whole after what's drawn now. Asked before the rest, as an ask is made once and these may be
+    // wanted sooner than a set; not asked at all while off.
+    const bool movesAhead = MCHdArt::MovesAheadOn();
+    std::vector<MCHdArt::PacketAhead> moveStarts;
+    std::vector<MCHdArt::PacketAhead> moveSoon;
+    std::vector<MCHdArt::PacketAhead> moveOpening;
+    const MCMovesAsked moves =
+        movesAhead ? MovesAhead(*mech, moveStarts, moveSoon, later, moveOpening) : MCMovesAsked{};
 
     // Port-only (SPEC-first-use.md): a gesture to come as a set, whole at the part's facing, and the frames it starts on
     // sooner at the facings either side too (its last with fromEnd: one played backwards): one starts drawing the
@@ -2235,23 +2368,25 @@ auto MCMechActor::ReadAhead() -> void
     std::vector<MCHdArt::PacketAhead> heads;
     const auto addLater = [&](int32_t legs, int32_t upper, bool fromEnd = false)
     {
-        add(legs, upper, false, later);
-        add(legs, upper, true, heads, MCGestureStart{NextFirstFrames, fromEnd});
+        add(legs, upper, false, later, MCHdArt::ReadAs::Set);
+        add(legs, upper, true, heads, MCHdArt::ReadAs::Soon, MCGestureStart{NextFirstFrames, fromEnd});
     };
 
     // Port-only (SPEC-first-use.md: what comes next where a turn takes it): the frames the next gesture starts on, at
     // the part's facing and those a turn comes to. A mech sent off turns as it plays its transition (its legs a facing in
     // about 30 ms, the torso and arms faster as they turn to its aim too), and the next gesture starts at the facing it
     // has turned to by then, at the frame the hand-over gives it (a walk after the stand to walk part way through):
-    // asked only where it's drawn now, that one's first frames are read the frame they're drawn.
+    // asked only where it's drawn now, that one's first frames are read the frame they're drawn. Read as Starts with the
+    // moves' read-ahead (moveStarts), else as Soon (below).
     std::vector<MCHdArt::PacketAhead> starts;
+    const MCHdArt::ReadAs startsAs = movesAhead ? MCHdArt::ReadAs::Starts : MCHdArt::ReadAs::Soon;
 
     // A start, and with a stride gesture (a walk or run) its mirrored parts' too, which run half a cycle off the parts
-    // they follow (Render's stride rule, FollowStride): at a mirrored facing a walk's legs start half way round. A
+    // they follow (the stride rule, FollowStride): at a mirrored facing a walk's legs start half way round. A
     // stride is a cycle, so a start near its last frame goes on from its first.
     const auto addStart = [&](int32_t legs, int32_t upper, const MCGestureStart& start)
     {
-        add(legs, upper, true, starts, start);
+        add(legs, upper, true, starts, startsAs, start);
 
         if (legs < 0 || static_cast<size_t>(legs) >= MechTree->Gestures.size() || !MCStrideGesture(legs))
         {
@@ -2272,7 +2407,7 @@ auto MCMechActor::ReadAhead() -> void
         {
             if (from + count > frames)
             {
-                add(legs, upper, true, starts, MCGestureStart{count});
+                add(legs, upper, true, starts, startsAs, MCGestureStart{count});
             }
         };
 
@@ -2285,7 +2420,7 @@ auto MCMechActor::ReadAhead() -> void
         }
 
         const int32_t half = HalfStrideOn(data.NumFrames, first, start.FromEnd);
-        add(legs, upper, true, starts, MCGestureStart{count, false, half});
+        add(legs, upper, true, starts, startsAs, MCGestureStart{count, false, half});
         onFromFirst(half);
     };
 
@@ -2298,15 +2433,19 @@ auto MCMechActor::ReadAhead() -> void
         const bool combat = InCombatMode || CombatModeRaising || CombatModeLowering;
         const int32_t drawnUpper = combat ? UpperGesture() : DrawnStride->Gesture;
         addStart(DrawnStride->Gesture, drawnUpper, MCGestureStart{NextFirstFrames, false, DrawnLegsFrame()});
-        add(DrawnStride->Gesture, drawnUpper, true, soon);
+        add(DrawnStride->Gesture, drawnUpper, true, soon, MCHdArt::ReadAs::Soon);
     }
 
-    // Soon: the gestures drawn now, at their facing and those a turn comes to, and the one a transition plays next.
-    add(CurrentGesture, UpperGesture(), true, soon);
-
-    if (InTransition)
+    // Soon: the gestures drawn now, at their facing and those a turn comes to, and the one a transition plays next (a
+    // jump's by where they're drawn when MovesAhead asked for them).
+    if (!(moves.Jump && CurrentGesture == GestureJump))
     {
-        add(NextGesture, UpperGestureOver(NextGesture), false, soon);
+        add(CurrentGesture, UpperGesture(), true, soon, MCHdArt::ReadAs::Soon);
+    }
+
+    if (InTransition && !(moves.Jump && NextGesture == GestureJump))
+    {
+        add(NextGesture, UpperGestureOver(NextGesture), false, soon, MCHdArt::ReadAs::Soon);
         addStart(NextGesture, UpperGestureOver(NextGesture), NextGestureStart());
     }
 
@@ -2316,7 +2455,7 @@ auto MCMechActor::ReadAhead() -> void
     {
         for (const int32_t goal : {MCStopState::Stand, MCStopState::Walk, MCStopState::Run})
         {
-            if (goal != CurrentStateGesture)
+            if (goal != CurrentStateGesture && goal != moves.FirstSteps)
             {
                 const int32_t first = MCStopTransition(*MechTree, goal, CurrentStateGesture, 0, MCMechBrakingInForce());
                 addLater(first, UpperGestureOver(first));
@@ -2337,7 +2476,7 @@ auto MCMechActor::ReadAhead() -> void
     }
     else if (CombatModeRaising)
     {
-        add(CurrentGesture, GestureCombat, true, starts, MCGestureStart{NextFirstFrames});
+        add(CurrentGesture, GestureCombat, true, starts, startsAs, MCGestureStart{NextFirstFrames});
     }
 
     // The readers' settings only when there are some, as they're read under the readers' lock.
@@ -2350,15 +2489,297 @@ auto MCMechActor::ReadAhead() -> void
             soon.insert(soon.end(), heads.begin(), heads.end());
         }
 
-        // First, ahead of the whole packets: a few frames each, and the hand-over may draw them the next frame.
+        // A few frames each, and the hand-over may draw them the next frame: ahead of every mech's whole packets as
+        // starts, or first in this one's.
         if (settings.NextStartsAhead)
         {
-            soon.insert(soon.begin(), starts.begin(), starts.end());
+            std::vector<MCHdArt::PacketAhead>& first = movesAhead ? moveStarts : soon;
+            first.insert(first.begin(), starts.begin(), starts.end());
         }
     }
 
+    soon.insert(soon.end(), moveSoon.begin(), moveSoon.end());
+    MCHdArt::ReadPacketsAhead(moveStarts, MCHdArt::ReadAs::Starts);
     MCHdArt::ReadPacketsAhead(soon, MCHdArt::ReadAs::Soon);
     MCHdArt::ReadPacketsAhead(later, MCHdArt::ReadAs::Set);
+    MCHdArt::ReadPacketsAhead(moveOpening, MCHdArt::ReadAs::Opening);
+}
+
+auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& starts,
+                             std::vector<MCHdArt::PacketAhead>& soon, std::vector<MCHdArt::PacketAhead>& later,
+                             std::vector<MCHdArt::PacketAhead>& opening) -> MCMovesAsked
+{
+    MCMovesAsked asked;
+
+    // The player's side's mechs: those the player moves and jumps.
+    if (HomeTeam() == nullptr || mech.GetAlignment() != HomeTeam()->Alignment)
+    {
+        return asked;
+    }
+
+    const MCMoveAhead ahead = mech.MoveAhead();
+
+    // With no pilot it never moves again.
+    if (ahead.Goal == 0)
+    {
+        return asked;
+    }
+
+    const float legsNow = LegsFacing(mech);
+    // The torso keeps its turn from the legs as they turn.
+    const float torsoTurn = TorsoFacing(mech) - legsNow;
+
+    // Each part's packet of the legs in gesture legs facing legsFacing and the upper parts in upper turned with them,
+    // with turns the facings either side too.
+    // Each list is read as its kind (ReadAhead), which the tree asks each packet once as, unless asked again more
+    // urgently (a first step's as its move starts).
+    const auto at = [&](int32_t legs, int32_t upper, float legsFacing, bool turns,
+                        std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start = std::nullopt)
+    {
+        const MCHdArt::ReadAs as = &packets == &starts    ? MCHdArt::ReadAs::Starts
+                                   : &packets == &soon    ? MCHdArt::ReadAs::Soon
+                                   : &packets == &opening ? MCHdArt::ReadAs::Opening
+                                                          : MCHdArt::ReadAs::Set;
+        ForEachPartAt(mech, legs, upper, legsFacing, legsFacing + torsoTurn,
+                      [&](int32_t gesture, int32_t part, float rotation)
+                      { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start, as); });
+    };
+
+    const MCGestureStart firstFrames{NextFirstFrames};
+
+    // The gestures the transition from state to goal plays, in turn.
+    const auto transition = [&](int32_t goal, int32_t state)
+    {
+        std::vector<int32_t> gestures;
+
+        for (int32_t step = 0; step < TransitionRow; ++step)
+        {
+            const int32_t gesture = MCStopTransition(*MechTree, goal, state, step, MCMechBrakingInForce());
+
+            if (gesture < 0)
+            {
+                break;
+            }
+
+            gestures.push_back(gesture);
+        }
+
+        return gestures;
+    };
+
+    // The legs' way to the path's next turn: each facing it passes, along the path's facings up to and with the first
+    // that turns it (a turn in place to the path, or the next corner), and the seconds before it turns there. Walking,
+    // a mech turns 720 degrees a second: a corner's facings are drawn a few frames each.
+    std::vector<float> way;
+    float turnsIn = 0.0f;
+    float facing = legsNow;
+
+    for (size_t step = 0; step < ahead.Facings.size(); ++step)
+    {
+        const float next = ahead.Facings[step];
+        const std::vector<float> turn = TurnWay(facing, next);
+        way.insert(way.end(), turn.begin(), turn.end());
+        facing = next;
+
+        if (turn.size() > 1 || std::fabs(std::remainder(next - legsNow, TurnDegrees)) >= TurnStepDegrees)
+        {
+            turnsIn = ahead.Seconds[step];
+            break;
+        }
+    }
+
+    // Standing with nowhere to go yet (as a mission opens): what it asks for it may never be sent to do.
+    const bool nowhereYet =
+        !InTransition && CurrentStateGesture == MCStopState::Stand && way.empty() && !ahead.Landing.has_value();
+
+    if (!InTransition && CurrentStateGesture == MCStopState::Stand && !way.empty())
+    {
+        // A move to come from standing: it turns in place first, a facing or two a step, the stand drawn from the frame
+        // it's on at each facing it passes; where the turn ends, the move's first gesture from its start, at the facings
+        // either side its first frames, and what follows it whole.
+        const MCGestureStart standing{NextFirstFrames, false, std::max(CurrentFrame[MCMechPart::Legs], 0)};
+
+        for (const float on : way)
+        {
+            at(CurrentGesture, UpperGesture(), on, false, starts, standing);
+        }
+
+        const std::vector<int32_t> first = transition(ahead.Goal, MCStopState::Stand);
+        asked.FirstSteps = ahead.Goal;
+
+        if (!first.empty())
+        {
+            at(first.front(), UpperGestureOver(first.front()), way.back(), false, starts);
+            at(first.front(), UpperGestureOver(first.front()), way.back(), true, starts, firstFrames);
+        }
+
+        for (size_t gesture = 1; gesture < first.size(); ++gesture)
+        {
+            at(first[gesture], UpperGestureOver(first[gesture]), way.back(), false, soon);
+        }
+    }
+    else if (nowhereYet)
+    {
+        // Standing with nowhere to go yet (as a mission opens): its first steps whichever way it's sent, at every facing
+        // its parts are drawn at: the stand from the frame it's on, and the first frames of its move's first gesture,
+        // forward (a walk or a run, as its orders say) or back (a reverse, as it backs off from a target), from the frame
+        // the hand-over starts each on. Its order's own asks have the rest in as it turns.
+        const MCGestureStart standing{NextFirstFrames, false, std::max(CurrentFrame[MCMechPart::Legs], 0)};
+        asked.FirstSteps = ahead.Goal;
+
+        if (const MCOpeningAsked state{CurrentGesture, UpperGesture(), standing.First, ahead.Goal,
+                                       static_cast<int32_t>(std::lround(torsoTurn / TurnStepDegrees))};
+            OpeningAsked != state)
+        {
+            OpeningAsked = state;
+            std::vector<std::pair<int32_t, MCGestureStart>> setOffs;
+
+            for (const int32_t goal : {ahead.Goal, MCGestureGoal::Reverse})
+            {
+                if (const std::vector<int32_t> first = transition(goal, MCStopState::Stand); !first.empty())
+                {
+                    MCGestureStart start =
+                        HandOverDirection(*MechTree, first.front(), first.size() > 1 ? first[1] : -1);
+                    start.Count = OpeningStepFrames;
+                    setOffs.emplace_back(first.front(), start);
+                }
+            }
+
+            for (int32_t step = 1; step <= TurnSteps; ++step)
+            {
+                const float on = -HalfTurnDegrees + static_cast<float>(step) * TurnStepDegrees;
+                at(CurrentGesture, UpperGesture(), on, false, opening, standing);
+
+                for (const auto& [gesture, start] : setOffs)
+                {
+                    at(gesture, UpperGestureOver(gesture), on, false, opening, start);
+                }
+            }
+        }
+    }
+    else if (!way.empty() && turnsIn <= CornerAheadSeconds)
+    {
+        // Moving to a corner near now (or turning as a transition plays): at each facing on its way, whole, the gesture
+        // it walks there, the one a transition plays next once it's played.
+        const int32_t gesture = InTransition ? NextGesture : CurrentGesture;
+
+        for (const float on : way)
+        {
+            at(gesture, UpperGestureOver(gesture), on, false, soon);
+        }
+    }
+
+    // A jump: it doesn't turn on the ground, but turns in the air toward where it lands.
+    // A jump's frames by where they're drawn: those to its lift-off (as SetJumpParameters finds it) where it takes off;
+    // from there, a few as it turns at each facing on its way; and the rest where it lands and at the facings either
+    // side, which it may sway about.
+    const bool jumps = static_cast<size_t>(GestureJump) < MechTree->Gestures.size() &&
+                       (ahead.Landing.has_value() || mech.CanJump() != 0);
+    const auto jumpFrames =
+        jumps ? static_cast<int32_t>(MechTree->Gestures[static_cast<size_t>(GestureJump)].NumFrames) : 0;
+    const std::span<const float> heights = jumps ? GestureHeights(mech, GestureJump) : std::span<const float>{};
+    const int32_t liftOff =
+        heights.empty()
+            ? 0
+            : MCFindJumpFrames(heights.first(std::min(heights.size(), static_cast<size_t>(std::max(jumpFrames, 0)))))
+                  .LiftOff;
+    // To its lift-off and a turn's worth past it, where it takes off.
+    const MCGestureStart toLiftOff{liftOff + JumpTurnFrames};
+
+    if (ahead.Landing.has_value() && jumps)
+    {
+        asked.Jump = true;
+        // In the air, from the facing it takes off at, in the order they're drawn: a few frames from its lift-off at each
+        // facing it turns through, and its first in the air where it lands (and either side), first; then the landing's
+        // rest.
+        const auto air = [&](float from)
+        {
+            const std::vector<float> turn = TurnWay(from, *ahead.Landing);
+
+            for (size_t on = 0; on + 1 < turn.size(); ++on)
+            {
+                at(GestureJump, UpperGestureOver(GestureJump), turn[on], false, starts,
+                   MCGestureStart{JumpTurnFrames, false, liftOff});
+            }
+
+            at(GestureJump, UpperGestureOver(GestureJump), *ahead.Landing, true, starts,
+               MCGestureStart{LandingFirstFrames, false, liftOff});
+            at(GestureJump, UpperGestureOver(GestureJump), *ahead.Landing, true, soon,
+               MCGestureStart{std::max(jumpFrames - liftOff, 0), false, liftOff});
+        };
+
+        // Where it takes off: the jump to its lift-off and a turn's worth past it, first.
+        const auto takingOff = [&](float takeOff)
+        { at(GestureJump, UpperGestureOver(GestureJump), takeOff, false, starts, toLiftOff); };
+
+        // On the path: the gestures into it where it takes off (where its path's last step before the jump faces),
+        // their first frames first, then the jump.
+        if (!InJump && !JumpSetup)
+        {
+            const float takeOff = ahead.Facings.empty() ? legsNow : ahead.Facings.back();
+            const int32_t state = ahead.Facings.empty() ? CurrentStateGesture : ahead.Goal;
+
+            for (const int32_t gesture : transition(MCGestureGoal::Jump, state))
+            {
+                if (gesture == GestureJump)
+                {
+                    takingOff(takeOff);
+                    continue;
+                }
+
+                at(gesture, UpperGestureOver(gesture), takeOff, false, starts, firstFrames);
+                at(gesture, UpperGestureOver(gesture), takeOff, false, soon);
+            }
+
+            air(takeOff);
+        }
+
+        // Under way (set up from its order, it may not have played a frame of it yet): until it's in the air, the jump
+        // where it stands; then the jump in the air, and where it lands what follows the landing: the stand, its move's
+        // first gestures from there, and the falls its piloting check may end it in (MCBattleMech's PilotingCheck: the
+        // pilot's jumping roll, harder with a leg or the gyro hurt), their first frames at the landing's facing and those
+        // either side, the falls whole as sets.
+        else
+        {
+            if (!Airborne)
+            {
+                takingOff(legsNow);
+            }
+
+            air(legsNow);
+
+            at(GestureStand, UpperGestureOver(GestureStand), *ahead.Landing, true, starts, firstFrames);
+
+            if (const std::vector<int32_t> first = transition(ahead.Goal, MCStopState::Stand); !first.empty())
+            {
+                at(first.front(), UpperGestureOver(first.front()), *ahead.Landing, true, starts, firstFrames);
+            }
+
+            for (const int32_t goal : {MCGestureGoal::FallForward, MCGestureGoal::FallBackward})
+            {
+                for (const int32_t gesture : transition(goal, MCStopState::Stand))
+                {
+                    at(gesture, UpperGestureOver(gesture), *ahead.Landing, true, starts, firstFrames);
+                    at(gesture, UpperGestureOver(gesture), *ahead.Landing, false, later);
+                }
+            }
+        }
+    }
+
+    // Any mech that can jump, standing, walking or running: the first frames of the first gesture into a jump from
+    // there (the jump's to its lift-off), at its facing and those either side (a jump ordered takes off where the mech
+    // faces). Standing with nowhere to go yet, with its first steps: a jump is one way it may be sent.
+    else if (jumps && !InTransition && CurrentStateGesture >= MCStopState::Stand &&
+             CurrentStateGesture <= MCStopState::Run)
+    {
+        if (const std::vector<int32_t> into = transition(MCGestureGoal::Jump, CurrentStateGesture); !into.empty())
+        {
+            at(into.front(), UpperGestureOver(into.front()), legsNow, true, nowhereYet ? opening : soon,
+               into.front() == GestureJump ? toLiftOff : firstFrames);
+        }
+    }
+
+    return asked;
 }
 
 auto MCMechActor::TransitionGesture(int32_t goal, int32_t step) const -> int32_t
@@ -2435,8 +2856,12 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     const bool combatAnim = InCombatMode || CombatModeRaising || CombatModeLowering;
     const int32_t upperGesture = UpperGesture();
 
+    MCMechParts<int32_t> shownFrame = CurrentFrame;
+    MCMechParts<float> shownRate = FrameRate;
     const MCMechParts<std::shared_ptr<MCShape>> shapes =
-        PartShapes(*mech, CurrentGesture, upperGesture, Reverse, FrameRate);
+        PartShapes(*mech, CurrentGesture, upperGesture, ShownReverse, shownRate);
+    const std::array<MCMechPart, MechPartCount> order =
+        PartsBackToFront(ArmRotations(*mech, TorsoFacing(*mech)).second);
 
     for (int32_t part = 0; part < MechPartCount; part++)
     {
@@ -2447,7 +2872,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     // in drawnShape, drawnFrame and drawnReverse.
     MCMechParts<std::shared_ptr<MCShape>> drawnShape = shapes;
     MCMechParts<int32_t> drawnFrame{};
-    MCMechParts<int32_t> drawnReverse = Reverse;
+    MCMechParts<int32_t> drawnReverse = ShownReverse;
     MCMechParts<int32_t> heldFrame{};
     const auto held = [&](MCMechPart part)
     { return DrawnStride.has_value() && (part == MCMechPart::Legs || !combatAnim); };
@@ -2502,7 +2927,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
     for (int32_t i = 0; i < MechPartCount; i++)
     {
-        const MCMechPart part = PartOrder[i];
+        const MCMechPart part = order[i];
 
         if (shapes[part] == nullptr)
         {
@@ -2516,21 +2941,14 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             fadeTable = GamePalette().GetFadeTable(FadeTableIndex);
         }
 
-        // Walking and running: a mirrored part runs half a cycle off the part it follows, so the stride
-        // alternates; an unmirrored one keeps in step with it.
-        StrideGesture = MCStrideGesture(CurrentGesture) ? 1 : 0;
-
-        if (StrideGesture != 0 && !combatAnim)
+        // Its stride's steps by the drawing shown (port-only, HDTurns: maybe not yet its facing's, EndTurn).
+        if (MCStrideGesture(CurrentGesture) && !combatAnim)
         {
-            FollowStride(*MechTree, CurrentFrame, part, CurrentGesture, Reverse[part] != 0, PlayBackwards);
+            FollowStride(*MechTree, shownFrame, part, CurrentGesture, ShownReverse[part] != 0, PlayBackwards);
         }
 
-        if (CurrentFrame[part] < 0)
-        {
-            CurrentFrame[part] = 0;
-        }
-
-        drawnFrame[part] = CurrentFrame[part];
+        shownFrame[part] = std::max(shownFrame[part], 0);
+        drawnFrame[part] = shownFrame[part];
 
         // Port-only (HDStops): the stride drawn on keeps its parts' steps by the same rule.
         if (held(part))
@@ -2545,7 +2963,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
             // Its stride plays again, in step with it: hand back to it.
             if (part == MCMechPart::Legs && CurrentGesture == DrawnStride->Gesture &&
-                drawnFrame[part] == CurrentFrame[part])
+                drawnFrame[part] == shownFrame[part])
             {
                 DrawnStride.reset();
             }
@@ -2553,7 +2971,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         else
         {
             drawnShape[part] = shapes[part];
-            drawnReverse[part] = Reverse[part];
+            drawnReverse[part] = ShownReverse[part];
         }
 
         if (drawnShape[part] == nullptr)
@@ -2575,7 +2993,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         // they play, the frame before when played backwards).
         if (part == MCMechPart::Legs)
         {
-            const bool asPlayed = drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
+            const bool asPlayed = drawnShape[part] == shapes[part] && drawnFrame[part] == shownFrame[part];
             const MCLegsDrawn legs =
                 LegsInBetween(DrawnGesture(), drawnFrame[part], LegsFacing(*mech), *drawnShape[part], asPlayed);
             drawnFrame[part] = legs.Frame;
@@ -2624,7 +3042,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
         for (int32_t i = 0; i < MechPartCount; i++)
         {
-            const MCMechPart part = PartOrder[i];
+            const MCMechPart part = order[i];
 
             if (shapes[part] == nullptr || drawnShape[part] == nullptr)
             {
@@ -2656,7 +3074,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
     for (int32_t i = 0; i < MechPartCount; i++)
     {
-        const MCMechPart part = PartOrder[i];
+        const MCMechPart part = order[i];
 
         if (shapes[part] != nullptr && drawnShape[part] != nullptr)
         {
@@ -2859,7 +3277,6 @@ auto MCMechActor::Update() -> int32_t
         const MCGestureStart direction = HandOverDirection(*tree, CurrentGesture, NextGesture);
         int32_t startFrame = direction.First;
         PlayBackwards = direction.FromEnd;
-        StrideGesture = 0;
         HeightsGesture = -1;
         uint32_t gesture = static_cast<uint32_t>(CurrentGesture);
 
@@ -2910,7 +3327,6 @@ auto MCMechActor::Update() -> int32_t
             case 4:
             case 7:
             {
-                StrideGesture = 1;
                 BodyTurnLocked = false;
                 UpperBodyLocked = false;
                 startFrame = SpecialStart(*tree, prevGesture, CurrentGesture, madeCut).value_or(startFrame);
@@ -2925,7 +3341,6 @@ auto MCMechActor::Update() -> int32_t
             }
             case 11:
             {
-                StrideGesture = 0;
                 BodyTurnLocked = false;
                 UpperBodyLocked = false;
                 break;
@@ -3133,12 +3548,10 @@ auto MCMechActor::Update() -> int32_t
         FrameRate[MCMechPart::Legs] = -FrameRate[MCMechPart::Legs];
     }
 
-    // Each part's mirroring and rate at its facing (port-only, HDTurns: as drawn).
-    const float facing = *TurnedFacing;
-    const float torso = UpperRotation.value_or(facing + mech->TorsoRotation);
+    // Each part's mirroring and rate at its facing.
+    const float torso = ownFacing + mech->TorsoRotation;
     const auto [rotation2, rotation3] = ArmRotations(*mech, torso);
-    tree->SetGesture(CurrentGesture, 0, LegsRotation.value_or(facing), Reverse[MCMechPart::Legs],
-                     FrameRate[MCMechPart::Legs]);
+    tree->SetGesture(CurrentGesture, 0, ownFacing, Reverse[MCMechPart::Legs], FrameRate[MCMechPart::Legs]);
     const int32_t upperGesture = InCombatMode                                ? GestureCombat
                                  : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange
                                                                              : CurrentGesture;
@@ -3158,17 +3571,7 @@ auto MCMechActor::Update() -> int32_t
 
     if (gesture == GestureJump)
     {
-        if (LiftOffFrame <= CurrentFrame[MCMechPart::Legs])
-        {
-            JumpVelocity = JumpSpeed;
-            Airborne = true;
-        }
-
-        if (TouchDownFrame <= CurrentFrame[MCMechPart::Legs] && Airborne)
-        {
-            JumpVelocity = 0.0f;
-            Airborne = false;
-        }
+        StepJump();
     }
 
     LyingStill = false;
@@ -3447,23 +3850,7 @@ auto MCMechActor::Update() -> int32_t
         }
     }
 
-    // Legs first, then the arm on the far side, the torso and the near arm.
-    PartOrder[0] = MCMechPart::Legs;
-    PartOrder[1] = MCMechPart::RightArm;
-    PartOrder[2] = MCMechPart::Torso;
-    PartOrder[3] = MCMechPart::LeftArm;
-
-    if (MCLeftArmDrawnFar(rotation3))
-    {
-        PartOrder[1] = MCMechPart::LeftArm;
-        PartOrder[3] = MCMechPart::RightArm;
-    }
-
-    if (CurrentGesture == GestureFall)
-    {
-        PartOrder[1] = MCMechPart::LeftArm;
-        PartOrder[3] = MCMechPart::RightArm;
-    }
+    PartOrder = PartsBackToFront(rotation3);
 
     if (Visible && mech->IsCaptured() != 0 && !Highlighted && !Highlighting)
     {

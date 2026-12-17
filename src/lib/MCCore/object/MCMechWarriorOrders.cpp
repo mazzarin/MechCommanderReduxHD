@@ -6,6 +6,7 @@
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCGroupMoves.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMoverGroup.h"
@@ -407,6 +408,15 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
         }
 
         MoveOrders.Path[1]->NumSteps = 0;
+
+        // Port-only (Redux HD): a group's unit may walk its way to the end before its new route is planned
+        // (MCMovePathManager::NoteWholeMapSearch): not on by the old order's next leg.
+        if (const auto mover = std::static_pointer_cast<MCMover>(GetVehicle());
+            mover != nullptr && MCGroupMoves::Plans(*mover))
+        {
+            MoveOrders.Path[1]->Clear();
+        }
+
         const int32_t run = MoveOrders.Run;
         const MCMoveState moveState = MoveOrders.MoveState;
         const MCMoveState moveStateGoal = MoveOrders.MoveStateGoal;

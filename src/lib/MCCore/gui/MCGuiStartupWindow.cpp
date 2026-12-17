@@ -38,12 +38,12 @@ auto MCGuiStartupWindow::DoStatic() -> void
 
     for (int32_t row = 0; row < Height(); row++)
     {
-        if (!RollDice(0x1e))
+        if (!MCShowDice::Roll(0x1e))
         {
             // Now and then a whole row is copied from a random one.
-            if (RollDice(0x32) != 0)
+            if (MCShowDice::Roll(0x32) != 0)
             {
-                const int32_t sourceRow = RandomNumber(Height());
+                const int32_t sourceRow = MCShowDice::Number(Height());
                 std::memmove(pixels.data() + Width() * row, pixels.data() + sourceRow * Width(),
                              static_cast<size_t>(Width()));
             }
@@ -52,7 +52,7 @@ auto MCGuiStartupWindow::DoStatic() -> void
         {
             for (int32_t column = 0; column < Width(); column++)
             {
-                AGPixelWrite(StaticPane(), column, row, static_cast<uint32_t>(MCPort::Rand()) & 0x1f);
+                AGPixelWrite(StaticPane(), column, row, static_cast<uint32_t>(MCShowDice::Next()) & 0x1f);
             }
         }
     }
@@ -93,14 +93,14 @@ auto MCGuiStartupWindow::Step() -> void
     // Once the sequence is over, the screen shows noise.
     if (StartupState > 0xaa)
     {
-        if (RollDice(10) != 0)
+        if (MCShowDice::Roll(10) != 0)
         {
             DoStatic();
             AGShapeDraw(StaticPane(), StaticImages[2], 0, 0x140, 0xf0);
             return;
         }
 
-        if (!RollDice(0x1e))
+        if (!MCShowDice::Roll(0x1e))
         {
             return;
         }
@@ -452,6 +452,6 @@ auto MCGuiStartupWindow::Setup() -> int32_t
     }
 
     FrameCount = 0;
-    RandomStart = RandomNumber(static_cast<int32_t>(UplinkPoints.size()));
+    RandomStart = MCShowDice::Number(static_cast<int32_t>(UplinkPoints.size()));
     return 0;
 }

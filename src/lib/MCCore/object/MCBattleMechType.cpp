@@ -10,6 +10,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCFnvHash.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
@@ -62,6 +63,50 @@
 
 namespace
 {
+    /// <summary>The hot spot packets of the walk and the run (MCMechActor::GetHotSpotIndex of gestures 4 and 7).</summary>
+    constexpr size_t WalkHotSpotPacket = 2;
+    constexpr size_t RunHotSpotPacket = 5;
+
+    /// <summary>
+    /// The furthest a hot spot can stand from its 'Mech, in the files' units (200 world units, three times a 'Mech's
+    /// height): a falling one's swing the furthest, to about 90 world units.
+    /// </summary>
+    constexpr float HotSpotReach = 10.0f;
+
+    /// <summary>
+    /// A run whose packet has hot spots in the wrong place (OB-305): the packet's hash as 1998 shipped it, so another
+    /// file (a mod's) is left as it is, the centre torso's hot spot, which every packet has right, and the misplaced.
+    /// </summary>
+    struct MisplacedRun
+    {
+        uint64_t Packet = 0;
+        size_t CenterTorso = 0;
+        std::span<const size_t> HotSpots;
+    };
+
+    /// <summary>The Thor's: its guns, left torso and legs, and one of its smoke.</summary>
+    constexpr std::array<size_t, 6> ThorMisplaced = {0, 1, 5, 7, 8, 9};
+
+    /// <summary>The Uller's: both its guns on either arm, its right torso and legs, and one of its smoke.</summary>
+    constexpr std::array<size_t, 8> UllerMisplaced = {0, 1, 2, 3, 4, 7, 8, 10};
+
+    constexpr std::array<MisplacedRun, 2> MisplacedRuns = {{
+        {.Packet = 0x810dd5ea40bf85eeull, .CenterTorso = 4, .HotSpots = ThorMisplaced},
+        {.Packet = 0xd308d99d43774296ull, .CenterTorso = 5, .HotSpots = UllerMisplaced},
+    }};
+
+    /// <summary>The FNV-1a hash of <paramref name="bytes"/>.</summary>
+    uint64_t HashOf(std::span<const uint8_t> bytes)
+    {
+        uint64_t hash = MCFnvHash::Basis;
+
+        for (const uint8_t byte : bytes)
+        {
+            MCFnvHash::Mix(hash, byte);
+        }
+
+        return hash;
+    }
 
     /// <summary>
     /// Damage from bumping into <paramref name="other"/>: tonnage / 10 + 1/2 (an enemy) or tonnage / 100 + 1/2 (a
@@ -710,6 +755,12 @@ auto MCBattleMechType::LoadHotSpots(MCFitIniFile& mechFile) -> int32_t
     }
 
     LayOutHotSpotPackets(packets);
+    ReplaceWildHotSpots();
+
+    if (packets.size() > RunHotSpotPacket)
+    {
+        PlaceRunHotSpots(HashOf(packets[RunHotSpotPacket]));
+    }
 
     // The jump jets' offsets: (x, y, z) per frame of the jump gesture, for each jet. Whole frames only: two retail
     // files (bw.jmp, ml.jmp) end in a few stray bytes.
@@ -845,6 +896,71 @@ auto MCBattleMechType::LayOutHotSpotPackets(const std::vector<std::vector<uint8_
         if (tailBytes != 0)
         {
             std::memcpy(&packet[3 + shipped], tail.data(), tailBytes);
+        }
+    }
+}
+
+auto MCBattleMechType::ReplaceWildHotSpots() -> void
+{
+    for (size_t packet = 0; packet < HotSpotPackets.size(); ++packet)
+    {
+        const size_t frames = NumFramesPerHotSpot[packet];
+        const std::span<float> offsets =
+            std::span(HotSpotPackets[packet]).subspan(3, HotSpotPacketShippedFloats[packet]);
+
+        for (size_t at = 0; at < offsets.size(); ++at)
+        {
+            // (Written so that a number that is none is replaced too.)
+            if (std::fabs(offsets[at]) <= HotSpotReach)
+            {
+                continue;
+            }
+
+            // The frame before's, put right already, or 0 in a hot spot's first frame.
+            offsets[at] = frames > 0 && at / 3 % frames != 0 ? offsets[at - 3] : 0.0f;
+        }
+    }
+}
+
+auto MCBattleMechType::PlaceRunHotSpots(uint64_t runPacket) -> void
+{
+    const auto run = std::ranges::find(MisplacedRuns, runPacket, &MisplacedRun::Packet);
+
+    if (run == MisplacedRuns.end())
+    {
+        return;
+    }
+
+    const size_t walkFrames = NumFramesPerHotSpot[WalkHotSpotPacket];
+    const size_t runFrames = NumFramesPerHotSpot[RunHotSpotPacket];
+    const size_t hotSpots = std::ranges::max(run->HotSpots) + 1;
+
+    // The run's packet is known by its hash, its .inf file's frames and the walk's packet aren't.
+    if (walkFrames == 0 || HotSpotPacketShippedFloats[WalkHotSpotPacket] < hotSpots * walkFrames * 3 ||
+        HotSpotPacketShippedFloats[RunHotSpotPacket] < hotSpots * runFrames * 3)
+    {
+        return;
+    }
+
+    const std::span<const float> walking = GestureHotSpots(WalkHotSpotPacket);
+    const std::span<float> running = std::span(HotSpotPackets[RunHotSpotPacket]).subspan(3);
+
+    for (const size_t hotSpot : run->HotSpots)
+    {
+        for (size_t frame = 0; frame < runFrames; ++frame)
+        {
+            // The walk's frame as far through its stride.
+            const size_t walkFrame = frame * walkFrames / runFrames;
+            const size_t walkPoint = (hotSpot * walkFrames + walkFrame) * 3;
+            const size_t walkBody = (run->CenterTorso * walkFrames + walkFrame) * 3;
+            const size_t runPoint = (hotSpot * runFrames + frame) * 3;
+            const size_t runBody = (run->CenterTorso * runFrames + frame) * 3;
+
+            for (size_t axis = 0; axis < 3; ++axis)
+            {
+                running[runPoint + axis] =
+                    running[runBody + axis] + walking[walkPoint + axis] - walking[walkBody + axis];
+            }
         }
     }
 }

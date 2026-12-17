@@ -255,6 +255,7 @@ auto MCGlobalMap::Read(MCFile& mapFile, std::shared_ptr<MCPriorityQueue> openLis
     }
 
     map->PathCostTable = ReadRaw<uint8_t>(mapFile, map->NumAreas * map->NumAreas);
+    map->PathCostsInFile = map->PathCostTable;
 
     if (std::expected<void, std::string> checked = map->CheckIndexes(); !checked)
     {
@@ -1450,6 +1451,44 @@ auto MCGlobalMap::Connects(MCVector3D start, MCVector3D goal) -> bool
 
     std::array<MCGlobalPathStep, MaxPathSteps> path{};
     return startArea == goalArea || CalcPath(startArea, goalArea, path) > 0;
+}
+
+auto MCGlobalMap::DoorBetween(int32_t fromArea, int32_t toArea, const std::array<int32_t, 2>& from,
+                              const std::array<int32_t, 2>& to) -> int32_t
+{
+    if (fromArea < 0 || toArea < 0)
+    {
+        return -1;
+    }
+
+    for (const MCDoorInfo& info : AreaDoors(fromArea))
+    {
+        const MCGlobalMapDoor& door = Doors[static_cast<size_t>(info.DoorIndex)];
+        const int32_t side = info.DoorSide;
+
+        if (door.Open == 0 || door.Area[static_cast<size_t>(1 - side)] != toArea)
+        {
+            continue;
+        }
+
+        // A door's cells go down the map where it leads across it, along it where it leads down; its first area's are
+        // at its place, the second's one further on.
+        const bool leadsAcross = door.Direction[0] == 1;
+        const std::array<int32_t, 2> place = {door.Row * MapCellDim + door.CellR, door.Col * MapCellDim + door.CellC};
+        const size_t along = leadsAcross ? 0 : 1;
+        const auto isSide = [&](const std::array<int32_t, 2>& cell, int32_t of) -> bool
+        {
+            return cell[1 - along] == place[1 - along] + of && cell[along] >= place[along] &&
+                   cell[along] < place[along] + door.Length;
+        };
+
+        if (isSide(from, side) && isSide(to, 1 - side))
+        {
+            return info.DoorIndex;
+        }
+    }
+
+    return -1;
 }
 
 auto MCGlobalMap::GetPathCost(int32_t startArea, int32_t goalArea) const -> int32_t

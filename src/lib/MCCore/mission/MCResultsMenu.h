@@ -48,6 +48,8 @@ public:
     /// <summary>What the mission salvaged for the campaign: a 'Mech, or a part from what was salvaged.</summary>
     struct MCSalvageRow
     {
+        /// <summary>Over a co-op player's first: whose this and the rows under it are (empty for the rest).</summary>
+        std::string Head;
         /// <summary>Its picture as a decorator (none: no picture).</summary>
         std::string Picture;
         std::string Name;
@@ -136,10 +138,10 @@ public:
     ~MCResultsScreen() override;
 
     /// <summary>
-    /// The results worked out and shown as the scenario ends (MCMissionEnd: the battle's callbacks stopped, the numbers
-    /// gathered once, Betty's line, a match's session handed on or left), the count started.
+    /// The mission's <paramref name="results"/>, gathered as its battle ended (MCMission::EndBattle), filled in, the count
+    /// started.
     /// </summary>
-    void SetUp();
+    void SetUp(MCMissionResults results);
 
     /// <summary>Escape (and Enter or Space while it counts): the rest of the count shown at once, silently.</summary>
     void Skip();
@@ -209,6 +211,9 @@ private:
     /// <summary>Single player's rows, and a match's.</summary>
     void FillSinglePlayer();
     void FillMatch();
+    /// <summary>The salvage: a campaign's own, or co-op's under the name of each player who got any.</summary>
+    void FillSalvage();
+    void FillCoopSalvage();
     /// <summary>A match's side's pages: <paramref name="cards"/>, shown whole, twelve a page (<see cref="MCPilotPage"/>).</summary>
     void AddPages(const std::string& side, std::vector<MCPilotCard> cards);
     /// <summary>What the count has reached shown; whether anything changed.</summary>
@@ -225,7 +230,7 @@ private:
     /// campaign's (MCMissionEnd::CampaignResults: the objectives, the RP earned, the salvage and the pilots, counted up).
     /// </summary>
     bool _MatchBoxes = false;
-    /// <summary>A co-op mission's: a campaign's boxes, but no salvage list, and a match's ways on.</summary>
+    /// <summary>A co-op mission's: a campaign's boxes, the salvage under each player's name, and a match's ways on.</summary>
     bool _Coop = false;
     /// <summary>
     /// Whether the pilots' boxes have a switch over their pages: a match's sides, or (Port-only, the 0.8.6 trial's
@@ -256,6 +261,8 @@ private:
     std::vector<MCSalvageRow> _Salvage;
     /// <summary>The salvage shown (with the debriefing, the count's last step), and the words for none.</summary>
     bool _SalvageShown = false;
+    /// <summary>What was salvaged is known: a co-op guest's once its host has said (MCCoopSession::Spoils).</summary>
+    bool _SalvageKnown = true;
     bool _NoSalvage = false;
     std::string _NoSalvageText;
     std::vector<MCPilotPage> _Pages;
@@ -315,7 +322,7 @@ namespace MCResultsMenu
     /// The results shown at the scenario's end (<see cref="MCResultsScreen::SetUp"/>). Port-only (stage 9): where they
     /// can't be read, the game stops (MCRmlFlow::Broken): there is no other screen to end the mission on.
     /// </summary>
-    void Show();
+    void Show(MCMissionResults results);
 
     /// <summary>Whether the remade results are up, and whether their count is done.</summary>
     bool Up();

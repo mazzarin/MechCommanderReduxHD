@@ -229,29 +229,36 @@ auto MCMiscTerrainObject::GetScreenPos() const -> MCVector2D
     return screenPos;
 }
 
-auto MCMiscTerrainObject::Render() -> void
+auto MCMiscTerrainObject::EndTurn() -> bool
 {
-    // Once the fire is out, a destroyed object's tile is opened up (a destroyed bridge stays impassable).
-    if (FireObject == nullptr && Destroyed)
+    if (FireObject != nullptr || !Destroyed)
     {
-        int32_t tileR;
-        int32_t tileC;
-        MCMapTile& tile = TileAt(*this, tileR, tileC);
-
-        if (Kind == MCMiscTerrainKind::Bridge)
-        {
-            SetAllCells(tile, 0);
-        }
-        else if (Kind == MCMiscTerrainKind::Forest)
-        {
-            ClearForestCells(tile);
-        }
-        else if (IsWall(Kind))
-        {
-            SetAllCells(tile, 1);
-        }
+        return Destroyed;
     }
 
+    // Once the fire is out, a destroyed object's tile is opened up (a destroyed bridge stays impassable).
+    int32_t tileR;
+    int32_t tileC;
+    MCMapTile& tile = TileAt(*this, tileR, tileC);
+
+    if (Kind == MCMiscTerrainKind::Bridge)
+    {
+        SetAllCells(tile, 0);
+    }
+    else if (Kind == MCMiscTerrainKind::Forest)
+    {
+        ClearForestCells(tile);
+    }
+    else if (IsWall(Kind))
+    {
+        SetAllCells(tile, 1);
+    }
+
+    return false;
+}
+
+auto MCMiscTerrainObject::Render() -> void
+{
     MCVector2D screenPos;
 
     if (MCCamera::VertexProject(BlockNumber, VertexNumber, screenPos) == 0 || IsRevealed() == 0)
@@ -354,6 +361,7 @@ auto MCMiscTerrainObject::SetDamage(float newDamage) -> void
         MCTerrain::ForceRedraw = true;
         OverlayDestroyed = true;
         Destroyed = true;
+        ObjectList()->EndTurnOf(*this);
         Status = 2;
         MCMapTile& tile = TileAt(*this, tileR, tileC);
 
@@ -402,6 +410,7 @@ auto MCMiscTerrainObject::SetDamage(float newDamage) -> void
         MCTerrain::ForceRedraw = true;
         OverlayDestroyed = true;
         Destroyed = true;
+        ObjectList()->EndTurnOf(*this);
         Status = 2;
         MCMapTile& tile = TileAt(*this, tileR, tileC);
         tile.Overlay = (tile.Overlay & 0xffffffbf) | 0x3f;
@@ -421,6 +430,7 @@ auto MCMiscTerrainObject::SetDamage(float newDamage) -> void
         MCTerrain::ForceRedraw = true;
         OverlayDestroyed = true;
         Destroyed = true;
+        ObjectList()->EndTurnOf(*this);
         Status = 2;
         MCMapTile& tile = TileAt(*this, tileR, tileC);
         tile.Overlay = (tile.Overlay & 0xffffffbd) | 0x3d;

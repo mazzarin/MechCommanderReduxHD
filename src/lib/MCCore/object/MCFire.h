@@ -24,6 +24,8 @@ struct MCFireFlame
     int32_t LoopsLeft = 0;
     /// <summary>Seconds of burning left (starts at the mission's MaxFireBurnTime).</summary>
     float TimeLeftToBurn = 0;
+    /// <summary>Port-only: the seconds it has flickered on in the pause it is drawn in.</summary>
+    float PausedTime = 0;
 };
 
 /// <summary>
@@ -53,9 +55,11 @@ public:
     /// </summary>
     /// <returns>1 while burning, 0 when the fire is done.</returns>
     int32_t Update() override;
+    /// <summary>Steps the loops of the flames of a fire the player's side sees (in a match, of every fire).</summary>
+    bool EndTurn() override;
     /// <summary>
-    /// Draws the visible flames, stepping their loops; a fire the player can't see but has a contact on is drawn as
-    /// a sensor blip (sized by its tonnage) instead.
+    /// Draws the visible flames; a fire the player can't see but has a contact on is drawn as a sensor blip (sized by its
+    /// tonnage) instead.
     /// </summary>
     void Render() override;
     /// <summary>Checks the static objects of the terrain blocks around the fire for collisions (OB-151).</summary>
@@ -108,6 +112,9 @@ public:
 /// </remarks>
 class MCFireLink
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     MCFireLink() = default;
     /// <summary>Deletes a fire it owns; a listed fire no longer points back at the object.</summary>
@@ -127,6 +134,13 @@ public:
     void Burn();
     /// <summary>The fire ended: forgets it.</summary>
     void BurntOut();
+    /// <summary>
+    /// Plays a turn of the fire's work on the object it burns on (<paramref name="burning"/>, its flag;
+    /// <paramref name="burnTime"/>, the seconds since its last): <paramref name="damage"/> every
+    /// <paramref name="seconds"/>.
+    /// </summary>
+    /// <returns>Whether it burns on.</returns>
+    bool BurnTurn(MCGameObject& object, bool& burning, float& burnTime, float seconds, float damage) const;
 
 private:
     /// <summary>The fire while the object owns it.</summary>

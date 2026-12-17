@@ -21,6 +21,9 @@ class MCObjectEvent;
 /// </remarks>
 class MCObjectList
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     using Objects = std::list<std::shared_ptr<MCBaseObject>>;
 
 public:

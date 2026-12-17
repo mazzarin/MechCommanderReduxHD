@@ -289,8 +289,11 @@ auto MCMissionEnd::Gather() -> MCMissionResults
 
         results.PilotGroups = std::move(groups);
         results.ResourcePointsEarned = MCCoopSession::OwnEarnings().value_or(0);
+        return results;
     }
 
+    // Named now, while the session is there: a player who quit the battle leaves it next (LeaveBattle).
+    results.CommanderLines = CommanderLines(results);
     return results;
 }
 
@@ -322,15 +325,15 @@ auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vecto
             continue;
         }
 
-        // Port-only (SPEC-rematch.md): a guest whose host moved the room on while it was still in battle left the
-        // battle's session before its results: its players named as the match started.
-        const std::string name = player != nullptr ? player->Name
-                                 : score.Score < 0 || game->SessionManager->CurrentSession() != nullptr
-                                     ? std::string()
-                                     : std::string(MCRematch::NameNumbered(score.CommanderId));
+        // Port-only (Redux HD): a player who has left since, named as the match started, as is everyone to a guest whose
+        // host moved the room on while it was still in battle (SPEC-rematch.md).
+        const auto started = score.Score < 0 ? game->NamesAtStart.end() : game->NamesAtStart.find(score.CommanderId);
+        const std::string name = player != nullptr                     ? player->Name
+                                 : started != game->NamesAtStart.end() ? started->second
+                                                                       : std::string();
 
-        // Port-only (Redux HD): placed among the commanders listed, so a player gone before the results (no name left
-        // to show) leaves no gap ("2. Falcon" alone).
+        // Port-only (Redux HD): placed among the commanders listed, so one with no name leaves no gap ("2. Falcon"
+        // alone).
         if (!name.empty())
         {
             lines.push_back({.Place = static_cast<int32_t>(lines.size()) + 1,

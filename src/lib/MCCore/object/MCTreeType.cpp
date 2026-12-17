@@ -5,6 +5,8 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCGamePaths.h"
 #include "object/MCMoverMath.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCTree.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCVfxAppearance.h"
@@ -101,6 +103,7 @@ auto MCTreeType::HandleCollision(MCGameObject& collidee, MCGameObject& collider)
     }
 
     tree.Falling = true;
+    ObjectList()->EndTurnOf(tree);
     const MCVector3D colliderPos = collider.GetPosition();
     const auto facing = tree.RelFacingTo(colliderPos, -1);
     MCFrameOfRef frame = tree.GetFrame();

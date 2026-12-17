@@ -35,6 +35,8 @@ public:
     MCVector3D PlacedPosition() override;
     /// <summary>Port-only: the place on its vertex its first update sets it at (its pixel offsets).</summary>
     MCVector3D VertexPlace();
+    /// <summary>Plays its opening or closing on.</summary>
+    bool EndTurn() override;
     void Render() override;
     std::shared_ptr<MCAppearance> GetAppearance() override;
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>

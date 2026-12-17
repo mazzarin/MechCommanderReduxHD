@@ -257,6 +257,7 @@ auto MCObjectBlockManager::LoadMiscTerrainObjects(std::span<const uint8_t> recor
                 object->Destroyed = true;
                 object->Damage = static_cast<float>(static_cast<int32_t>(level + 1));
                 object->OverlayDestroyed = true;
+                ObjectList()->EndTurnOf(*object);
             }
         }
 

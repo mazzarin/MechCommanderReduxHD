@@ -1,10 +1,12 @@
 #include "stdafx.h"
+#include "BusyBattle.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "MCTestArchive.h"
 #include "RemadeScreens.h"
+#include "SavedPlay.h"
 #include "lib/MCPacketFile.h"
 #include "ai/MCTacticalOrder.h"
 #include "ScreenInput.h"
@@ -57,13 +59,16 @@
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCTeam.h"
 #include "object/MCObjectType.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "save/MCMissionLaunch.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCMemoryLedger.h"
+#include "platform/MCMemoryRoom.h"
 #include "sound/MCSoundSystem.h"
 #include "gui/MCGuiGlobals.h"
 #include "sprite/MCHdArt.h"
@@ -77,6 +82,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <fstream>
 #include <thread>
 
 // The menus, the briefing screen and the mission/logistics bridge (P3-log-3): the registry version, the starting
@@ -540,15 +546,10 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     constexpr uint32_t Lost = 0;
     constexpr uint32_t Won = 4;
 
-    // The campaign's win: its next mission held from the results' close, its own let go of.
-    PlayToResultsAndBack(Won, false);
-    const std::vector<std::string>& missions = Mission()->Scenarios;
-    REQUIRE(missions.size() > 1);
-    CHECK(MCHdArt::HoldsFor(missions[1]));
-    CHECK(!MCHdArt::HoldsFor(missions[0]));
+    REQUIRE(MCTestGame::StartCampaignMission());
 
     // What the way back keeps, by where it goes: a loss replays the mission; a quick-start win goes to SOLO
-    // MISSIONS; a match keeps it for its rematch alone.
+    // MISSIONS; a match keeps it for its rematch alone. (Asked in the mission: once it has ended, its way on is taken.)
     const auto keeps = [](uint32_t result, bool solo)
     {
         const uint32_t wasResult = ScenarioResult;
@@ -568,6 +569,13 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     CHECK(!MCRoomEnd::RematchAfterMatch());
     CHECK(!keeps(Won, false));
     MCGameContext::Current().SetMultiPlayer(nullptr);
+
+    // The campaign's win: its next mission held from the results' close, its own let go of.
+    EndToResultsAndBack(Won, false);
+    const std::vector<std::string>& missions = Mission()->Scenarios;
+    REQUIRE(missions.size() > 1);
+    CHECK(MCHdArt::HoldsFor(missions[1]));
+    CHECK(!MCHdArt::HoldsFor(missions[0]));
 
     // A quick-start mission won: SOLO MISSIONS (stage 2's landing; a screen of its own over the main menu since 6 Dec),
     // and nothing held.
@@ -2170,6 +2178,8 @@ namespace
     constexpr uint32_t WonResult = 4;
     /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
     constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
+    /// <summary>A gigabyte's bytes as a shift (--campaign-memory, --campaign-card).</summary>
+    constexpr int BytesPerGbShift = 30;
     /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
     constexpr int32_t MostFramesToLoad = 3000;
     /// <summary>The most frames the next briefing takes to come up after a won mission's results close.</summary>
@@ -2239,60 +2249,17 @@ namespace
         }
     }
 
-    /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>
-    std::shared_ptr<MCTeam> EnemyTeam()
-    {
-        return HomeTeam() == InnerSphereTeam() ? ClanTeam() : InnerSphereTeam();
-    }
-
     /// <summary>
-    /// Each of the player's units in play ordered to attack the enemy's unit in play nearest it and pursue it, as a
-    /// player sends a lance into a fight.
+    /// The player's units sent at the enemy's nearest (MCBusyBattle::AttackNearest). With <c>--campaign-jumps yes</c>,
+    /// each 'Mech that can jump jumps toward it instead; with <c>--campaign-jump-falls yes</c> too, its pilot has no
+    /// jumping skill, so a landing's piloting roll fails, as a poor jumper's does: a check's falls after a jump.
     /// </summary>
-    void OrderAttackNearest()
+    void SendAtNearest()
     {
-        const std::shared_ptr<MCTeam> home = HomeTeam();
-        const std::shared_ptr<MCTeam> enemy = EnemyTeam();
-
-        if (home == nullptr || enemy == nullptr)
-        {
-            return;
-        }
-
-        std::vector<std::shared_ptr<MCMover>> targets;
-
-        for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
-        {
-            if (mover != nullptr && mover->IsDisabled() == 0)
-            {
-                targets.push_back(mover);
-            }
-        }
-
-        for (const std::shared_ptr<MCMover>& mover : home->GetRoster())
-        {
-            if (mover == nullptr || mover->IsDisabled() != 0 || targets.empty())
-            {
-                continue;
-            }
-
-            const MCVector3D from = mover->GetPosition();
-            const auto distance = [&from](const std::shared_ptr<MCMover>& target)
-            {
-                const MCVector3D at = target->GetPosition();
-                return (at.X - from.X) * (at.X - from.X) + (at.Y - from.Y) * (at.Y - from.Y);
-            };
-
-            const auto nearest = std::ranges::min_element(targets, {}, distance);
-            MCTacticalOrder order;
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-            order.Target = *nearest;
-            order.AttackParams.Type = 1;
-            order.AttackParams.Method = 0;
-            order.AttackParams.Range = -1;
-            order.AttackParams.Pursue = -1;
-            mover->HandleTacticalOrder(order, 1, 0);
-        }
+        const bool jumps = MCTest::Option("campaign-jumps") == std::optional<std::string_view>("yes");
+        const bool falls = MCTest::Option("campaign-jump-falls") == std::optional<std::string_view>("yes");
+        const auto [jumped, canJump] = MCBusyBattle::AttackNearest(jumps, falls);
+        std::cout << std::format("  jumps: {} ordered, of {} 'Mechs that can jump\n", jumped, canJump);
     }
 
     /// <summary>A stock as the store shows it: a count, "sold out" at none, "unlimited" below none.</summary>
@@ -2393,8 +2360,10 @@ namespace
     void PrintScenario(std::string_view label)
     {
         const MCObjectiveList& objectives = Scenario()->Objectives;
-        std::cout << std::format("  {}: {} objectives, the player's {} units and the enemy's {} in play\n", label,
-                                 objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
+        std::cout << std::format(
+            "  {}: {} objectives, the player's {} units and the enemy's {} in play, {} kept back for its script\n",
+            label, objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(MCBusyBattle::EnemyTeam()),
+            Scenario()->CreatedParts.size());
 
         for (int32_t at = 0; at < objectives.Count(); ++at)
         {
@@ -2427,6 +2396,29 @@ namespace
             static_cast<double>(MCMemoryLedger::Of(MCMemoryLedger::MCHolder::GpuHdPictures).Payload) / ToolBytesPerMb);
     }
 
+    /// <summary>Frame <paramref name="frame"/>'s orders in a walked mission, at <paramref name="rate"/> a second.</summary>
+    void OrderAt(int32_t rate, int32_t frame)
+    {
+        if (frame % (ProgressSeconds * rate) == 0)
+        {
+            SendAtNearest();
+        }
+    }
+
+    void PlayFrame(int32_t rate, int32_t frame)
+    {
+        OrderAt(rate, frame);
+        MCTestGame::RunFrame(1.0f / static_cast<float>(rate));
+    }
+
+    /// <summary>The mission up as its kept saves are named: its campaign's package and its scenario.</summary>
+    std::string KeptName()
+    {
+        const std::string& scenario = Mission()->Launch()->get().Scenario;
+        const std::optional<std::string> package = MCFanCampaign::InPlayId();
+        return package.has_value() ? std::format("{} {}", *package, scenario) : scenario;
+    }
+
     /// <summary>
     /// The scenario playing played for <paramref name="seconds"/> of game time, the player's units sent at the nearest
     /// enemy every ten seconds, a line each time; it may end itself first (its script's win or loss).
@@ -2443,6 +2435,35 @@ namespace
             std::chrono::duration<double>(1.0 / static_cast<double>(hz)));
         auto next = std::chrono::steady_clock::now();
 
+        const auto orders = [hz](int32_t frame) { OrderAt(hz, frame); };
+
+        // With --campaign-saves <seconds> (SPEC-mission-save.md, "Every mission"), saves on the way, each then loaded and
+        // played that long again, the last to the end.
+        std::optional<MCSavedPlay::MCMoments> saves;
+
+        if (MCTest::Option("campaign-saves").has_value())
+        {
+            saves.emplace([hz](int32_t frame) { PlayFrame(hz, frame); }, seconds * hz,
+                          NumberOption("campaign-saves", 0) * hz);
+
+            // With --campaign-saves-keep <folder>, each save kept there, for --mission-saves-load.
+            if (const std::optional<std::string_view> folder = MCTest::Option("campaign-saves-keep");
+                folder.has_value())
+            {
+                saves->KeepIn(MCFileSystem::FromUtf8(*folder), KeptName(), hz);
+            }
+
+            // (Compared by the scenario's name, which the label holds: "mission 19 (mis0402)".)
+            if (const std::optional<std::string_view> why = MCTest::Option("campaign-saves-why");
+                why.has_value() && label.contains(*why))
+            {
+                saves->KeepListings();
+            }
+        }
+
+        // With --campaign-fits <n>, the battle written after every nth frame: would each load?
+        const int32_t fitsEvery = NumberOption("campaign-fits", 0);
+
         for (int32_t frame = 0; frame < seconds * hz; ++frame)
         {
             if (Scenario() == nullptr || Mission()->State != MCMissionState::Scenario)
@@ -2452,18 +2473,26 @@ namespace
                 return false;
             }
 
-            if (frame % (ProgressSeconds * hz) == 0)
-            {
-                OrderAttackNearest();
-            }
+            orders(frame);
 
-            if (hzOption.has_value())
+            if (hzOption.has_value() && fitsEvery == 0)
             {
                 std::this_thread::sleep_until(next);
                 next = std::max(next + period, std::chrono::steady_clock::now());
             }
 
             MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
+
+            if (saves.has_value())
+            {
+                saves->Played(frame);
+            }
+
+            if (fitsEvery > 0 && frame % fitsEvery == 0 && Scenario() != nullptr &&
+                Mission()->State == MCMissionState::Scenario)
+            {
+                CHECK(MCSavedPlay::Fits(MCBattleSave::Written(), std::format("{}, frame {}", label, frame)));
+            }
 
             if (frame + 1 == hz)
             {
@@ -2473,11 +2502,18 @@ namespace
             if ((frame + 1) % (ProgressSeconds * hz) == 0 && Scenario() != nullptr)
             {
                 std::cout << std::format("  {}: {} s, the player's {} units and the enemy's {} in play\n", label,
-                                         (frame + 1) / hz, UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
+                                         (frame + 1) / hz, UnitsInPlay(HomeTeam()),
+                                         UnitsInPlay(MCBusyBattle::EnemyTeam()));
             }
         }
 
         PrintGpuFill(label, "at play's end");
+
+        if (saves.has_value())
+        {
+            CHECK(saves->Replay(label));
+        }
+
         return true;
     }
 
@@ -2512,23 +2548,54 @@ namespace
     /// <summary>
     /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
     /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
-    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), to measure them.
+    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), and with
+    /// <c>--campaign-moves-ahead off</c>, the player's mechs' aren't read by where their moves take them
+    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them (with no pack too). With
+    /// <c>--campaign-memory &lt;GB&gt;</c>, the game plans as a machine with that much memory
+    /// (MCMemoryRoom::SetMachineBytes: a memory tier's, as <c>-hdmemory</c>), and with <c>--campaign-card &lt;GB&gt;</c>
+    /// as one drawing on a card of its own with that much (MCMemoryRoom::SetCardBytes, as <c>-hdcard</c>); both only
+    /// with a pack.
     /// </summary>
     void BootWithHdOption()
     {
         const std::optional<std::string_view> pack = MCTest::Option("campaign-hd");
+        const bool movesAhead = MCTest::Option("campaign-moves-ahead") != std::optional<std::string_view>("off");
 
+        // Without a pack, the setting alone: what it changes with no HD art (nothing, as it reads only that).
         if (!pack.has_value())
         {
+            MCTestGame::BootOptions.Started = [movesAhead]
+            {
+                MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+                settings.MovesAhead = movesAhead;
+                MCHdArt::SetReaderSettings(settings);
+            };
+
             return;
         }
 
-        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack)]
+        const int32_t memoryGb = NumberOption("campaign-memory", 0);
+        const int32_t cardGb = NumberOption("campaign-card", 0);
+        REQUIRE(memoryGb >= 0);
+        REQUIRE(cardGb >= 0);
+
+        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack), memoryGb, cardGb, movesAhead]
         {
+            if (memoryGb > 0)
+            {
+                MCMemoryRoom::SetMachineBytes(static_cast<uint64_t>(memoryGb) << BytesPerGbShift);
+            }
+
+            if (cardGb > 0)
+            {
+                MCMemoryRoom::SetCardBytes(static_cast<uint64_t>(cardGb) << BytesPerGbShift);
+            }
+
             GHdArt = 1;
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
             settings.NextStartsAhead = MCTest::Option("campaign-next-starts") != std::optional<std::string_view>("off");
+            settings.MovesAhead = movesAhead;
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };
@@ -2918,6 +2985,12 @@ namespace
 /// of 1/n s each and given 1/n s of the clock, as a display of that rate shows them (a player's at 240); without, the
 /// tool's frames of 1/15 s, each as soon as the last (a mech's next frames a frame's time after it asks for them). With
 /// <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, the run's frame log and HD trace.
+/// With <c>--campaign-saves &lt;n&gt;</c> (SPEC-mission-save.md; <c>--campaign-saves-keep &lt;folder&gt;</c> keeps them), each mission is saved at its start, the first contact,
+/// each objective and halfway, and each save loaded as a player loads it and played n seconds again, the same, the last
+/// to the end, from where the walk goes on (<c>--campaign-saves-why &lt;scenario&gt;</c>: that mission's every frame
+/// kept as text, so a save of it that parts says which lines do); and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
+/// briefing is written there, so a walk with saves and one without can be compared. With <c>--campaign-fits
+/// &lt;n&gt;</c>, the battle is written after every nth frame of play, and each would load (the frames as fast as they go).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2969,12 +3042,17 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     }
 
     std::vector<std::string> bay;
+    // The mission played last, and how often in a row: one its script ends lost is at its briefing again.
+    int32_t last = -1;
+    int32_t plays = 0;
 
     for (;;)
     {
         REQUIRE(GlobalLog() != nullptr);
         REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
         const int32_t index = GlobalLog()->CurrentMission;
+        plays = index == last ? plays + 1 : 1;
+        last = index;
         const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
         const std::string label = std::format("mission {} ({})", index, mission);
 
@@ -2988,12 +3066,23 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
 
         PrintStore(label);
         PrintRoster(label, bay);
+
+        // With --campaign-books <folder>, the campaign as each briefing has it, to compare two walks by.
+        if (const std::optional<std::string_view> books = MCTest::Option("campaign-books"); books.has_value())
+        {
+            std::ofstream(MCFileSystem::FromUtf8(*books) / std::format("{:02}.txt", index))
+                << MCSavedPlay::CampaignText();
+        }
+
         size_t deployed = MCRemadeTest::CrewAndDeploy(label);
 
-        if (deployed == 0)
+        // (Darkest Hours' mission 36 ends lost at once with two units, all the walk's battles had left it.)
+        REQUIRE(plays <= 2);
+
+        if (deployed == 0 || plays > 1)
         {
-            std::cout << std::format("  {}: no units left to deploy, the campaign's starting force given back\n",
-                                     label);
+            std::cout << std::format("  {}: {}, the campaign's starting force given back\n", label,
+                                     deployed == 0 ? "no units left to deploy" : "lost with what was left");
             JumpWithStartingForce(index);
             deployed = MCRemadeTest::CrewAndDeploy(label);
         }
@@ -3020,6 +3109,14 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         REQUIRE(WinToResults());
         std::cout << std::format("  {}: {}, won\n", label,
                                  played ? std::format("played {} s", seconds) : std::string("ended by its script"));
+
+        for (int32_t number = 0; Scenario()->Objectives.IsValid(number); number++)
+        {
+            const MCScenarioObjective& objective = Scenario()->Objectives[number];
+            std::cout << std::format("    objective {} \"{}\": status {}, type {}, {} RP\n", number, objective.Name,
+                                     objective.Status, objective.Type, objective.Points);
+        }
+
         // Won, whatever its script said, so the campaign moves on to the next mission.
         ScenarioResult = WonResult;
         Mission()->CloseResultsScreen();
@@ -3121,6 +3218,53 @@ namespace
 }
 
 /// <summary>
+/// Tool (Port-only; SPEC-mission-save.md, "Every release's saves, kept"): <c>--mission-saves-load &lt;folder&gt;</c> loads
+/// every save kept there (a walk's <c>--campaign-saves-keep</c>), another machine's or an earlier release's: each value
+/// read back from the battle is the file's, and the battle goes on as it did there. With <c>--mission-saves-rules
+/// changed</c>, for a release whose battle has changed since, one that goes on another way is said, not failed;
+/// <c>--mission-saves-only &lt;text&gt;</c> takes those whose name holds it.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mission-saves-load loads the saves kept in a folder, and each goes on as it did")
+{
+    const std::optional<std::string_view> folder = MCTest::Option("mission-saves-load");
+
+    if (!folder.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const bool rulesChanged = MCTest::Option("mission-saves-rules") == "changed";
+    const std::string_view only = MCTest::Option("mission-saves-only").value_or("");
+    std::vector<std::filesystem::path> saves;
+
+    for (const std::filesystem::directory_entry& entry :
+         std::filesystem::directory_iterator(MCFileSystem::FromUtf8(*folder)))
+    {
+        if (entry.path().extension() == ".sav" && MCFileSystem::ToUtf8(entry.path().stem()).contains(only))
+        {
+            saves.push_back(entry.path());
+        }
+    }
+
+    std::ranges::sort(saves);
+    REQUIRE(!saves.empty());
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::FinishChanges());
+    int32_t same = 0;
+
+    for (const std::filesystem::path& path : saves)
+    {
+        const MCSavedPlay::MCKeptLoad load = MCSavedPlay::LoadKept(path, PlayFrame);
+        CHECK(load.Loaded);
+        CHECK(load.ValuesSame);
+        CHECK(load.PlayedSame || rulesChanged);
+        same += load.Loaded && load.ValuesSame && load.PlayedSame ? 1 : 0;
+    }
+
+    std::cout << std::format("  {} of {} saves load and go on the same\n", same, saves.size());
+}
+
+/// <summary>
 /// Tool (Redux HD's fan campaigns' solo missions, tools/fan-maps/solo_test.py): <c>--solo-walk &lt;name&gt;</c> plays the
 /// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its source on the stepper
 /// (<c>--solo-package &lt;id&gt;</c>'s, a fan campaign's package installed in the game folder; else MechCommander Gold or
@@ -3128,7 +3272,8 @@ namespace
 /// changed in place to its package's, as a player's PLAY does), its briefing's READY AREA units into the drop (spare
 /// 'Mechs crewed in the 'MECH BAY first when none is ready; a force with none at all gets one of Gold's 'Mechs and
 /// MechWarriors, and the line says so), BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the
-/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON. With <c>--campaign-hd
+/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON (one its own script ends as
+/// lost goes on as a loss, and the line says so). With <c>--campaign-hd
 /// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails. As the campaign walk: with
 /// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
 /// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
@@ -3222,8 +3367,20 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     LaunchToPlay(label);
     PrintScenario(label);
     const bool played = PlayFor(seconds, label);
+    const bool lost = !played && ScenarioResult < WonResult;
     ReportFirstUses(label, mission);
     REQUIRE(WinToResults());
+
+    // Lost by its own script (a stand-in force can't hold some): what its results say stands, so it goes on as a loss.
+    if (lost)
+    {
+        Mission()->CloseResultsScreen();
+        Settle();
+        CHECK(!MCTestGuest::OnSolo());
+        std::cout << std::format("  {}: ended by its script, lost\n", label);
+        return;
+    }
+
     std::cout << std::format("  {}: {}, won\n", label,
                              played ? std::format("played {} s", seconds) : std::string("ended by its script"));
     ScenarioResult = WonResult;
@@ -3252,6 +3409,38 @@ namespace
         const std::string name = MCFormatPrintf(LoadGameString(format, FormatLength).c_str(), 1, mission);
         return MCFileSystem::ResolveWrite(GamePath(SavePath, name, ".sav"));
     }
+
+    /// <summary>A folder where each save goes, so the disk doesn't take it; gone with the test, however it ends.</summary>
+    struct MCSavesBlocked
+    {
+        MCSavesBlocked() = default;
+        MCSavesBlocked(const MCSavesBlocked&) = delete;
+        MCSavesBlocked& operator=(const MCSavesBlocked&) = delete;
+        ~MCSavesBlocked() { Clear(); }
+
+        void Block(const std::filesystem::path& save)
+        {
+            std::filesystem::remove_all(save);
+            REQUIRE(std::filesystem::create_directories(save / "in the way"));
+            Saves.push_back(save);
+        }
+
+        void Clear()
+        {
+            for (const std::filesystem::path& save : Saves)
+            {
+                // (A save made since is left to the tests' own clean-up.)
+                std::error_code ignored;
+
+                if (std::filesystem::is_directory(save, ignored))
+                {
+                    std::filesystem::remove_all(save, ignored);
+                }
+            }
+        }
+
+        std::vector<std::filesystem::path> Saves;
+    };
 }
 
 /// <summary>
@@ -3274,9 +3463,8 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     NewCampaign();
     Settle();
     const std::filesystem::path before = GamesSave(BeforeFormat, 1);
-    // (A failed run's may be left in the tests' folder.)
-    std::filesystem::remove_all(before);
-    REQUIRE(std::filesystem::create_directories(before / "in the way"));
+    MCSavesBlocked beforeBlocked;
+    beforeBlocked.Block(before);
     REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
     REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
     Settle();
@@ -3289,7 +3477,7 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     Settle();
     REQUIRE(MCRmlDialogs::Shown());
     CHECK(Mission()->State == MCMissionState::Logistics);
-    std::filesystem::remove_all(before);
+    beforeBlocked.Clear();
     MCRmlDialogs::Dialog()->PressMain();
     CHECK(std::filesystem::is_regular_file(before));
 
@@ -3300,14 +3488,13 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
 
     REQUIRE(Mission()->State == MCMissionState::Scenario);
 
-    // Won, the save after it in the way: told at the next briefing, and made there.
-    std::vector<std::filesystem::path> after;
+    // Won, the save after it in the way: told on the results, and again when tried again there. Left unanswered (a room
+    // takes a mission out so), the question goes with the results, and the next briefing asks again and makes the save.
+    MCSavesBlocked after;
 
     for (const int32_t mission : {1, 2})
     {
-        after.push_back(GamesSave(AfterFormat, mission));
-        std::filesystem::remove_all(after.back());
-        REQUIRE(std::filesystem::create_directories(after.back() / "in the way"));
+        after.Block(GamesSave(AfterFormat, mission));
     }
 
     while (Scenario()->StartingUp)
@@ -3316,8 +3503,19 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     }
 
     REQUIRE(WinToResults());
-    ScenarioResult = WonResult;
+    const auto asked = []
+    {
+        return MCRmlDialogs::Shown() && MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->Said().Text ==
+                                            std::string(MCLogistics::CampaignNotSavedText);
+    };
+
+    REQUIRE(asked());
+    MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressMain();
+    MCTestGame::RunFrame(ToolFrameSeconds);
+    CHECK(asked());
+    CHECK(!Mission()->WinKept());
     Mission()->CloseResultsScreen();
+    CHECK(!MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->Shown());
 
     for (int32_t frame = 0; frame < MostFramesToBriefing && !MCRmlDialogs::Shown(); frame++)
     {
@@ -3328,15 +3526,11 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
     CHECK_EQ(GlobalLog()->CurrentMission, 1);
 
-    for (const std::filesystem::path& blocked : after)
-    {
-        std::filesystem::remove_all(blocked);
-    }
-
+    after.Clear();
     MCRmlDialogs::Dialog()->PressMain();
     Settle();
     CHECK(!MCRmlDialogs::Shown());
-    CHECK_EQ(std::ranges::count_if(after, [](const std::filesystem::path& made)
+    CHECK_EQ(std::ranges::count_if(after.Saves, [](const std::filesystem::path& made)
                                    { return std::filesystem::is_regular_file(made); }),
              1);
 }

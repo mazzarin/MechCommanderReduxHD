@@ -251,6 +251,7 @@ auto MCBuilding::LightOnFire(float timeToBurn) -> void
     {
         FireObject->AddTimeLeftToBurn(timeToBurn);
         Burning = true;
+        ObjectList()->EndTurnOf(*this);
     }
 }
 
@@ -271,6 +272,12 @@ auto MCBuilding::IsRevealed() -> int
     return MCVertexCell::Of(BlockNumber, VertexNumber).AnyCornerVisible() ? 1 : 0;
 }
 
+auto MCBuilding::EndTurn() -> bool
+{
+    const auto& type = TypeAs<MCBuildingType>();
+    return FireObject.BurnTurn(*this, Burning, BurnTime, type.TimeToBurnDamage, type.BurnDamagePerTime);
+}
+
 auto MCBuilding::Render() -> void
 {
     if (JustCreated)
@@ -285,34 +292,6 @@ auto MCBuilding::Render() -> void
         Appearance->Visible = visible;
         Appearance->TileNum = TileNum;
         Appearance->Update();
-    }
-
-    // Burning: the type's burn damage every TimeToBurnDamage seconds.
-    if (FireObject == nullptr)
-    {
-        Burning = false;
-    }
-    else
-    {
-        const double burnSum = static_cast<double>(FrameLength) + BurnTime;
-        BurnTime = static_cast<float>(burnSum);
-        const auto& type = TypeAs<MCBuildingType>();
-
-        if (type.TimeToBurnDamage < burnSum)
-        {
-            BurnTime = 0.0f;
-            MCWeaponShotInfo shot;
-            shot.Init(nullptr, -1, type.BurnDamagePerTime, 0, 0.0f);
-
-            if (MultiPlayer() == nullptr)
-            {
-                HandleWeaponHit(shot, 0);
-            }
-            else if (MultiPlayer()->IsServer != 0)
-            {
-                HandleWeaponHit(shot, 1);
-            }
-        }
     }
 
     if (GetContactType(HomeTeam()->Id) == 2)
@@ -551,6 +530,7 @@ auto MCBuilding::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChu
                         fire->SetTonnage(40.0f);
                         FireObject.Burn();
                         Burning = true;
+                        ObjectList()->EndTurnOf(*this);
                     }
                     else
                     {

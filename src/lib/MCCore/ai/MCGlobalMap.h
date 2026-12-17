@@ -127,6 +127,9 @@ struct MCGlobalPathStep
 /// <remarks>Original source: <c>ai\move.cpp</c>.</remarks>
 class MCGlobalMap
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
     /// <summary>Only <see cref="Read"/> makes a map from a file.</summary>
     struct Key
     {
@@ -205,6 +208,12 @@ public:
     bool Connects(MCVector3D start, MCVector3D goal);
     /// <summary>The number of steps between two areas, from the path cost table.</summary>
     int32_t GetPathCost(int32_t startArea, int32_t goalArea) const;
+    /// <summary>
+    /// Port-only (Redux HD): the open door that movement cell <paramref name="from"/> of one area (row and column on the
+    /// map) and the cell beside it, <paramref name="to"/>, of another are the two sides of; -1 for none.
+    /// </summary>
+    int32_t DoorBetween(int32_t fromArea, int32_t toArea, const std::array<int32_t, 2>& from,
+                        const std::array<int32_t, 2>& to);
     void CloseDoor(int32_t door);
     /// <summary>Closes an area and its doors and clears its path cost entries.</summary>
     void CloseArea(int32_t area);
@@ -235,6 +244,20 @@ public:
     std::vector<MCDoorLink> DoorLinks;
     /// <summary>NumAreas x NumAreas steps between areas (0 = no path, 0xff = 255 or more).</summary>
     std::vector<uint8_t> PathCostTable;
+    /// <summary>Port-only: the same as the map's file has it: a battle changes it as routes are found and areas close.</summary>
+    std::vector<uint8_t> PathCostsInFile;
+    /// <summary>Port-only (Redux HD): a goal the last whole-map walk (ai/MCWalkRoute.h) found no way to, and for whom.</summary>
+    struct MCNoWay
+    {
+        std::array<int32_t, 2> Goal{};
+        int32_t Alignment = 0;
+        int32_t OverlayLevel = 0;
+        /// <summary>The mission's time, and the search's number.</summary>
+        float At = 0.0f;
+        uint32_t Search = 0;
+    };
+
+    std::optional<MCNoWay> NoWay;
     int32_t GoalSectorR = 0;
     int32_t GoalSectorC = 0;
 

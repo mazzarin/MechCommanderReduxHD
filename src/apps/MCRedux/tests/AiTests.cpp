@@ -4,6 +4,7 @@
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCTacticalOrder.h"
+#include "ai/MCWalkRoute.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "object/MCBigGameObject.h"
@@ -275,6 +276,33 @@ TEST_CASE("move map: a path goes around a wall, never cutting a blocked corner")
     CHECK(StepCell(path.StepList[0]) != std::pair(21, 10));
 }
 
+TEST_CASE("move map: a path keeps out of the cells its search closes, and ends where it did")
+{
+    PathWorld world(24);
+    MCMovePath path;
+    REQUIRE_EQ(world.Plan(path, 5, 5, 5, 15), 10);
+
+    for (int32_t row = 4; row <= 6; row++)
+    {
+        world.Search.Closed.push_back({.R = row, .C = 10});
+    }
+
+    const int32_t steps = world.Plan(path, 5, 5, 5, 15);
+    REQUIRE(steps >= 10);
+    CHECK_EQ(CheckWalk(world.Map, path, {5, 5}), std::string());
+    CHECK(StepCell(path.StepList[static_cast<size_t>(steps - 1)]) == std::pair(5, 15));
+
+    for (int32_t i = 0; i < steps; i++)
+    {
+        const auto [row, col] = StepCell(path.StepList[static_cast<size_t>(i)]);
+        CHECK(col != 10 || row < 4 || row > 6);
+    }
+
+    // Off the window, a closed cell is nothing to the search.
+    world.Search.Closed = {{.R = -1, .C = 5}, {.R = 5, .C = 1000}};
+    CHECK_EQ(world.Plan(path, 5, 5, 5, 15), 10);
+}
+
 TEST_CASE("move map: an enclosed goal has no path")
 {
     PathWorld world(24);
@@ -475,6 +503,252 @@ TEST_CASE("global map: the door path crosses the areas between, and closed doors
 
     CHECK_EQ(map.CalcPath(0, 8, path), 0);
     CHECK_EQ(map.CalcPath(1, 8, path), 4);
+}
+
+namespace
+{
+    /// <summary>What a walk of <paramref name="cells"/> costs, a side step 10 and one across 14; -1 when it isn't one.</summary>
+    int32_t WalkCost(const MCTinyMap& map, std::span<const MCRouteCell> cells)
+    {
+        int32_t cost = 0;
+
+        for (size_t i = 1; i < cells.size(); i++)
+        {
+            const int32_t rows = std::abs(cells[i][0] - cells[i - 1][0]);
+            const int32_t cols = std::abs(cells[i][1] - cells[i - 1][1]);
+
+            if (std::max(rows, cols) != 1 || !map.Passable(cells[i][0], cells[i][1]) ||
+                !map.Passable(cells[i][0], cells[i - 1][1]) || !map.Passable(cells[i - 1][0], cells[i][1]))
+            {
+                return -1;
+            }
+
+            cost += rows + cols == 2 ? 14 : 10;
+        }
+
+        return cost;
+    }
+
+    /// <summary>A walk over SectorWorld's map from one cell to another.</summary>
+    struct SectorWalk
+    {
+        explicit SectorWalk(SectorWorld& world, MCRouteCell from, MCRouteCell to,
+                            std::shared_ptr<const MCBusyCells> busy = nullptr)
+        {
+            const MCRouteAsk ask{.Start = world.World.Map.CellCentre(from[0], from[1]),
+                                 .Goal = world.World.Map.CellCentre(to[0], to[1]),
+                                 .Busy = std::move(busy)};
+            Steps = MCFindWalkRoute(*world.Map, GameMap(), ask, Path, Cells);
+        }
+
+        bool Through(int32_t row, int32_t col) const { return std::ranges::contains(Cells, MCRouteCell{row, col}); }
+
+        int32_t Steps = 0;
+        std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> Path{};
+        std::vector<MCRouteCell> Cells;
+    };
+}
+
+TEST_CASE("walk route: the shortest walk, an area and its door out a step, none when every way is shut")
+{
+    SectorWorld world;
+    MCGlobalMap& map = *world.Map;
+
+    // Corner to corner of an open map: across but for a step straight over each of the doors it goes through.
+    const SectorWalk across(world, {5, 5}, {80, 80});
+    REQUIRE_EQ(across.Steps, 5);
+    REQUIRE(across.Cells.size() > 1);
+    CHECK((across.Cells.front() == MCRouteCell{5, 5}));
+    CHECK(std::max(std::abs(across.Cells.back()[0] - 80), std::abs(across.Cells.back()[1] - 80)) <= 1);
+    const int32_t cost = WalkCost(world.World.Map, across.Cells);
+    CHECK(cost >= 74 * 14);
+    CHECK(cost <= 75 * 14 + 4 * 20);
+
+    for (size_t i = 0; i + 1 < 5; i++)
+    {
+        MCTest::Scope scope(std::format("step {}", i));
+        const MCGlobalMapDoor& door = map.Doors[static_cast<size_t>(across.Path[i].GoalDoor)];
+        CHECK_EQ(std::min(door.Area[0], door.Area[1]), std::min(across.Path[i].ThruArea, across.Path[i + 1].ThruArea));
+        CHECK_EQ(std::max(door.Area[0], door.Area[1]), std::max(across.Path[i].ThruArea, across.Path[i + 1].ThruArea));
+        CHECK(across.Path[i].CostToGoal > across.Path[i + 1].CostToGoal);
+    }
+
+    CHECK_EQ(across.Path[4].ThruArea, 8);
+    CHECK_EQ(across.Path[4].GoalDoor, map.NumDoors + 1);
+
+    // A wall with one gap far down: through the gap. (The areas are those the map had open.)
+    for (int32_t row = 0; row < 90; row++)
+    {
+        if (row != 70)
+        {
+            world.World.Map.Block(row, 45);
+        }
+    }
+
+    const SectorWalk round(world, {10, 40}, {10, 50});
+    REQUIRE(round.Steps > 0);
+    CHECK(round.Through(70, 45));
+    CHECK(WalkCost(world.World.Map, round.Cells) > 0);
+    world.World.Map.Block(70, 45);
+    const SectorWalk shut(world, {10, 40}, {10, 50});
+    CHECK_EQ(shut.Steps, 0);
+    CHECK(shut.Cells.empty());
+
+    // Found to have no way there, the rest of a group takes it so for a second; then looks again.
+    const auto stepsAt = [&world, &map](MCRouteCell from, float now)
+    {
+        const MCRouteAsk ask{.Start = world.World.Map.CellCentre(from[0], from[1]),
+                             .Goal = world.World.Map.CellCentre(10, 50),
+                             .Now = now};
+        std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> path{};
+        std::vector<MCRouteCell> cells;
+        return MCFindWalkRoute(map, GameMap(), ask, path, cells);
+    };
+
+    CHECK_EQ(stepsAt({10, 40}, 5.0f), 0);
+    world.World.Map.Unblock(70, 45);
+    CHECK_EQ(stepsAt({12, 40}, 5.5f), 0);
+    // From past the wall it's another's goal to find.
+    CHECK(stepsAt({12, 60}, 5.5f) > 0);
+    CHECK(stepsAt({12, 40}, 5.6f) > 0);
+    world.World.Map.Block(70, 45);
+    CHECK_EQ(stepsAt({10, 40}, 8.0f), 0);
+    world.World.Map.Unblock(70, 45);
+    CHECK(stepsAt({10, 40}, 9.5f) > 0);
+
+    // No way out of an area whose doors are closed.
+    for (int32_t i = 0; i < map.NumDoors; i++)
+    {
+        if (map.Doors[static_cast<size_t>(i)].Area[0] == 0)
+        {
+            map.CloseDoor(i);
+        }
+    }
+
+    CHECK_EQ(SectorWalk(world, {5, 5}, {5, 40}).Steps, 0);
+    CHECK_EQ(SectorWalk(world, {5, 5}, {20, 20}).Steps, 1);
+}
+
+TEST_CASE("walk route: it ends in the goal's own cell, or beside one that can't be walked to")
+{
+    SectorWorld world;
+    const MCRouteCell goal = {10, 50};
+
+    // Open to the east alone: from the west, past the corners of it, all the way round.
+    for (const MCRouteCell& cell : {MCRouteCell{10, 49}, MCRouteCell{9, 50}, MCRouteCell{11, 50}})
+    {
+        world.World.Map.Block(cell[0], cell[1]);
+    }
+
+    const SectorWalk in(world, {10, 40}, goal);
+    REQUIRE(in.Steps > 0);
+    CHECK(in.Cells.back() == goal);
+    CHECK(in.Through(10, 51));
+    CHECK(WalkCost(world.World.Map, in.Cells) > 0);
+
+    // Shut on that side too, and then no ground itself: beside it.
+    world.World.Map.Block(10, 51);
+    const auto isBeside = [&goal](const SectorWalk& walk)
+    {
+        REQUIRE(walk.Steps > 0);
+        CHECK(walk.Cells.back() != goal);
+        CHECK(std::max(std::abs(walk.Cells.back()[0] - goal[0]), std::abs(walk.Cells.back()[1] - goal[1])) == 1);
+    };
+
+    isBeside(SectorWalk(world, {10, 40}, goal));
+    world.World.Map.Block(goal[0], goal[1]);
+    isBeside(SectorWalk(world, {10, 40}, goal));
+}
+
+TEST_CASE("walk route: a teammate's route is kept off where another is nearly as short")
+{
+    SectorWorld world;
+
+    // A wall with a gap in the way and another some cells off.
+    for (int32_t row = 0; row < 90; row++)
+    {
+        if (row != 10 && row != 14)
+        {
+            world.World.Map.Block(row, 45);
+        }
+    }
+
+    const auto busyWith = [](const SectorWalk& walk)
+    {
+        auto busy = std::make_shared<MCBusyCells>(90, 90);
+        busy->Add(walk.Cells);
+        return busy;
+    };
+
+    const SectorWalk first(world, {10, 5}, {10, 85});
+    REQUIRE(first.Through(10, 45));
+    const SectorWalk second(world, {10, 5}, {10, 85}, busyWith(first));
+    CHECK(second.Through(14, 45));
+
+    // The same again costs no more for a cell the route is beside twice, and a second route through it does.
+    auto busy = busyWith(first);
+    CHECK_EQ(busy->Extra(10, 45, 10), 1);
+    CHECK_EQ(busy->Extra(12, 45, 100), 15);
+    CHECK_EQ(busy->Extra(13, 45, 100), 0);
+    busy->Add(first.Cells);
+    busy->Add(first.Cells);
+    CHECK_EQ(busy->Extra(10, 45, 100), 30);
+}
+
+TEST_CASE("walk route: a teammate's route is followed where the next gap is much further")
+{
+    SectorWorld world;
+
+    for (int32_t row = 0; row < 90; row++)
+    {
+        if (row != 10 && row != 60)
+        {
+            world.World.Map.Block(row, 45);
+        }
+    }
+
+    const SectorWalk first(world, {10, 5}, {10, 85});
+    auto busy = std::make_shared<MCBusyCells>(90, 90);
+    busy->Add(first.Cells);
+    CHECK(SectorWalk(world, {10, 5}, {10, 85}, busy).Through(10, 45));
+}
+
+TEST_CASE("move map: a leg out by a door makes for its route's cell of it, the door's middle without one")
+{
+    SectorWorld world;
+    MCMoveMap& finder = world.SectorFinder;
+    std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> route{};
+    REQUIRE_EQ(world.Map->CalcPath(0, 1, route), 2);
+    world.World.Map.System().GlobalMap = std::move(world.Map);
+    const int32_t door = route[0].GoalDoor;
+
+    const auto endsIn = [&](std::optional<std::array<int32_t, 2>> cell, MCRouteCell from = {3, 5})
+    {
+        world.World.Search.DoorCell = cell;
+        MCMovePath path;
+        std::array<int32_t, 2> goalCell{};
+        MCVector3D goal;
+        REQUIRE(finder.SetUp(world.World.Search, GameMap(), 0, 0, 10, 10, world.World.Map.CellCentre(from[0], from[1]),
+                             from[0], from[1], 0, door, world.World.Map.CellCentre(3, 80), 0, MoveLevel, 0, 8, 0));
+        REQUIRE(finder.CalcPath(world.World.Search, GameMap(), path, goal, goalCell) > 0);
+        return goalCell[0];
+    };
+
+    const int32_t middle = endsIn(std::nullopt);
+    CHECK(middle <= 15);
+    CHECK_EQ(endsIn(std::array<int32_t, 2>{3, 29}), 3);
+    CHECK_EQ(endsIn(std::array<int32_t, 2>{22, 29}), 22);
+
+    // Back out by the door it came in at, from one of its cells: there at once, unless the leg is to go round something.
+    const MCRouteCell cameIn = {8, 29};
+    CHECK_EQ(endsIn(std::array<int32_t, 2>{22, 29}, cameIn), 8);
+    world.World.Search.DoorCellOnly = true;
+    CHECK_EQ(endsIn(std::array<int32_t, 2>{22, 29}, cameIn), 22);
+    world.World.Search.DoorCellOnly = false;
+
+    // With that cell closed, the one beside it.
+    world.World.Search.Closed = {{.R = 22, .C = 29}};
+    CHECK_EQ(std::abs(endsIn(std::array<int32_t, 2>{22, 29}) - 22), 1);
 }
 
 TEST_CASE("object map: objects are counted on their tile, follow their moves and leave the map")

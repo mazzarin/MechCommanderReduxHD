@@ -457,23 +457,28 @@ namespace
     /// </summary>
     /// <summary>
     /// Port-only (SPEC-first-use.md): the kinds of reads, in the order the readers take them: what a load waits for, then
-    /// the frames drawn next (a first draw's followers and its neighbours'), then what the camera's surroundings draw
-    /// soon (a unit's packets now and next: MCHdArt::ReadAs::Soon), then the sets read ahead (a screen's pictures, the
-    /// objects near the view), which go as far as MCHdArt::ReaderSettings::SetReads lets them; then, when nothing else
-    /// waits, the hold's (MCHdArt::StartHold), HoldReadsAtOnce at a time. Port-only: beside the hold, the mission's fill on
-    /// the GPU (MCHdArt::FillGpu), GpuReadsAtOnce at a time, whose frames go into the upload slots.
+    /// the frames drawn next (a first draw's followers and its neighbours'), then the few a gesture to come starts on
+    /// (MCHdArt::ReadAs::Starts), then what the camera's surroundings draw soon (a unit's packets now and next:
+    /// MCHdArt::ReadAs::Soon), then the sets read ahead (a screen's pictures, the objects near the view), which go as far
+    /// as MCHdArt::ReaderSettings::SetReads lets them; then the first steps the player's units may take whichever way
+    /// they're sent, asked with the opening view (MCHdArt::ReadAs::Opening): they may never be drawn, so they take the
+    /// readers the rest leave, and the load doesn't wait for them; then, when nothing else waits, the hold's
+    /// (MCHdArt::StartHold), HoldReadsAtOnce at a time. Port-only: beside the hold, the mission's fill on the GPU
+    /// (MCHdArt::FillGpu), GpuReadsAtOnce at a time, whose frames go into the upload slots.
     /// </summary>
     enum class AheadKind : uint8_t
     {
         Load,
         Next,
+        Starts,
         Soon,
         Set,
+        FirstSteps,
         Hold,
         Gpu,
     };
 
-    constexpr size_t AheadKinds = 6;
+    constexpr size_t AheadKinds = 8;
 
     /// <summary>
     /// Port-only (MCHdArt::FillGpu): how many of the fill's reads may be in flight at once in play (a reader waits for free
@@ -872,6 +877,11 @@ namespace
         size_t Borrowed = 0;
         /// <summary>How the readers read (MCHdArt::SetReaderSettings), and the game's thread's priority as they started.</summary>
         MCHdArt::ReaderSettings Settings;
+        /// <summary>
+        /// Port-only: Settings' MovesAhead, read without the lock (MCHdArt::MovesAheadOn: each mech's read-ahead each
+        /// frame).
+        /// </summary>
+        std::atomic<bool> MovesAhead{true};
         MCThreadPriority GamePriority;
         /// <summary>
         /// Port-only (MCHdArt::OpenArchivesAhead): the archives to open, ahead of everything else (a read needs its
@@ -3656,7 +3666,8 @@ namespace
     /// <summary>The name the trace gives reads of <paramref name="kind"/>.</summary>
     std::string_view TraceKind(AheadKind kind)
     {
-        constexpr std::array<std::string_view, AheadKinds> names{"load", "next", "soon", "set", "hold", "gpu"};
+        constexpr std::array<std::string_view, AheadKinds> names{"load", "next",  "start", "soon",
+                                                                 "set",  "steps", "hold",  "gpu"};
         return names[std::to_underlying(kind)];
     }
 
@@ -3945,9 +3956,10 @@ namespace
 
     /// <summary>
     /// The kind of read a reader takes next (SPEC-first-use.md: what a load waits for, the frames drawn next with the
-    /// follows still to make reads of, what the camera's surroundings draw soon, then the sets, as many at once as
-    /// SetReadsAllowed; port-only, then the hold's, when nothing else waits, HoldReadsAtOnce at a time); none while there
-    /// is none it may take.
+    /// follows still to make reads of, the frames gestures to come start on, the player's units' first steps whichever
+    /// way they're sent, what the camera's surroundings draw soon, then the sets, as many at once as SetReadsAllowed;
+    /// port-only, then the hold's, when nothing else waits, HoldReadsAtOnce at a time); none while there is none it may
+    /// take.
     /// </summary>
     std::optional<AheadKind> NextKind(const ReadAhead& ahead)
     {
@@ -3968,6 +3980,11 @@ namespace
             return AheadKind::Next;
         }
 
+        if (waiting(AheadKind::Starts))
+        {
+            return AheadKind::Starts;
+        }
+
         if (waiting(AheadKind::Soon))
         {
             return AheadKind::Soon;
@@ -3976,6 +3993,13 @@ namespace
         if (waiting(AheadKind::Set) && ahead.InFlight[std::to_underlying(AheadKind::Set)] < SetReadsAllowed(ahead))
         {
             return AheadKind::Set;
+        }
+
+        // Port-only (SPEC-first-use.md): a unit's first steps whichever way it's sent may never be drawn: the readers the
+        // rest leave (the sets' cap among them), before the hold and the fill, which take what's left when nothing waits.
+        if (waiting(AheadKind::FirstSteps))
+        {
+            return AheadKind::FirstSteps;
         }
 
         // Port-only (MCHdArt::FillGpu): the mission's fill on the GPU, beside the hold (from its memory once held): under
@@ -5209,6 +5233,44 @@ namespace
                ahead.PicturesAsked.contains(key) || ahead.Reading.contains(key) || ahead.Staged.contains(key);
     }
 
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: an urgent ask moves a frame up): the number of frame <paramref name="key"/>'s read,
+    /// entry <paramref name="entry"/> of <paramref name="from"/>'s archive, when it waits as a kind less urgent than
+    /// <paramref name="kind"/> (a first step's or a set's, asked for again as a gesture's start) and is still to read,
+    /// found by its offset in the archive's index; none when it isn't waiting (read, being read, looked at) or waits as
+    /// urgently or more. Call with ReadAhead::Lock held.
+    /// </summary>
+    std::optional<uint64_t> WaitingLessUrgent(const ReadAhead& ahead, const FrameKey& key, const Follow& from,
+                                              const AheadEntry& entry, AheadKind kind)
+    {
+        if (!ahead.PicturesAsked.contains(key))
+        {
+            return std::nullopt;
+        }
+
+        const auto index = ahead.ByOffset.find(from.Archive);
+
+        if (index == ahead.ByOffset.end())
+        {
+            return std::nullopt;
+        }
+
+        const auto [first, last] = index->second.equal_range(from.Archive->File->EntryAt(entry.Index).Offset);
+
+        for (auto at = first; at != last; ++at)
+        {
+            const WaitingRead& waiting = ahead.Waiting.at(at->second);
+
+            if (KeyOf(waiting.Read) == key && std::to_underlying(waiting.Kind) > std::to_underlying(kind) &&
+                StillToRead(ahead, waiting.Read))
+            {
+                return at->second;
+            }
+        }
+
+        return std::nullopt;
+    }
+
     void ExpandAsks(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, AskBatch&& batch);
 
     /// <summary>
@@ -5442,7 +5504,9 @@ namespace
     /// with theirs, those not kept, read, looked at or asked for already, in order, while they take at most the batch's
     /// room (an entry's unpacked bytes are about its frame's). Looks in the archives without ReadAhead::Lock
     /// (<paramref name="lock"/>; an archive's directory never changes once read), then takes it AskChunk frames at a
-    /// time. Those left out for want of room are asked for again once there's room (ReadAhead::LeftOutFolders).
+    /// time. Those left out for want of room are asked for again once there's room (ReadAhead::LeftOutFolders). Port-only:
+    /// with the moves' read-ahead on, a frame asked for already and still waiting as a less urgent kind
+    /// (WaitingLessUrgent) is asked as the batch's, its wait as the other's dropped.
     /// </summary>
     void ExpandAsks(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, AskBatch&& batch)
     {
@@ -5494,6 +5558,8 @@ namespace
         size_t asked = 0;
         bool full = false;
         size_t fullAt = 0;
+        // Port-only: the fill's, the least urgent, move nothing; with the moves' read-ahead off, nothing moves.
+        const bool movesUp = ahead.MovesAhead && batch.Kind != AheadKind::Gpu;
 
         for (size_t start = 0;;)
         {
@@ -5515,7 +5581,15 @@ namespace
                 const std::shared_ptr<const Follow>& from = batch.Follows[next.From];
                 const FrameKey key{from->Key.Folder, next.Entry.Name};
 
-                if (!named.insert(key).second || AheadHas(ahead, key))
+                if (!named.insert(key).second)
+                {
+                    continue;
+                }
+
+                const std::optional<uint64_t> lessUrgent =
+                    movesUp ? WaitingLessUrgent(ahead, key, *from, next.Entry, batch.Kind) : std::nullopt;
+
+                if (!lessUrgent.has_value() && AheadHas(ahead, key))
                 {
                     continue;
                 }
@@ -5528,6 +5602,12 @@ namespace
                 }
 
                 asked += next.Bytes;
+
+                // Port-only: asked for already as less urgent and waiting still: that wait dropped, asked as the batch's.
+                if (lessUrgent.has_value())
+                {
+                    TakeWaiting(ahead, *lessUrgent);
+                }
 
                 // Port-only (MCHdArt::FillGpu): the fill's, the lowest of all, leave the frame to be asked for sooner.
                 if (batch.Kind != AheadKind::Gpu)
@@ -7946,6 +8026,10 @@ namespace
                 return AheadKind::Soon;
             case MCHdArt::ReadAs::Set:
                 return AheadKind::Set;
+            case MCHdArt::ReadAs::Starts:
+                return AheadKind::Starts;
+            case MCHdArt::ReadAs::Opening:
+                return AheadKind::FirstSteps;
         }
 
         return AheadKind::Set;
@@ -8057,8 +8141,12 @@ void MCHdArt::ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as)
     }
 
     State& state = TheState();
-    // Port-only (the opening view, MCOpeningViewAsks): what's drawn now is the load's, its folders noted.
-    const ReadAs asked = state.OpeningView && as == ReadAs::Soon ? ReadAs::Load : as;
+    // Port-only (the opening view, MCOpeningViewAsks): what's drawn now and what starts next are the load's, their
+    // folders noted; a unit's first steps are read after them, the load not waiting for them, and in play are a set's.
+    const bool drawnSoon = as == ReadAs::Soon || as == ReadAs::Starts;
+    const ReadAs asked = state.OpeningView && drawnSoon                ? ReadAs::Load
+                         : !state.OpeningView && as == ReadAs::Opening ? ReadAs::Set
+                                                                       : as;
 
     if (state.OpeningView && asked == ReadAs::Load)
     {
@@ -9114,7 +9202,7 @@ uint64_t MCHdArt::AheadGeneration()
     return TheState().Forgets;
 }
 
-bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
+bool MCHdArt::MCAskedPackets::Ask(uint64_t packet, ReadAs as)
 {
     const State& state = TheState();
     const auto [found, added] = _Asked.try_emplace(packet);
@@ -9122,7 +9210,16 @@ bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
 
     if (added || asked.Generation != state.Forgets)
     {
-        asked = MCAsked{.Generation = state.Forgets, .Frame = state.Frame};
+        asked = MCAsked{.Generation = state.Forgets, .Frame = state.Frame, .As = as};
+        return true;
+    }
+
+    // Port-only (SPEC-first-use.md: an urgent ask moves a frame up): with the moves' read-ahead on, asked more urgently
+    // than before (a first step's packet as its move starts), so its frames still waiting move up (ExpandAsks).
+    if (MovesAheadOn() && std::to_underlying(KindOf(as)) < std::to_underlying(KindOf(asked.As)))
+    {
+        asked.As = as;
+        asked.Frame = state.Frame;
         return true;
     }
 
@@ -9209,6 +9306,7 @@ void MCHdArt::SetReaderSettings(const ReaderSettings& settings)
         std::scoped_lock lock(ahead.Lock);
         ahead.Settings = settings;
         ahead.Settings.Readers = std::clamp<size_t>(settings.Readers, 1, MCHdArt::MostReaders);
+        ahead.MovesAhead = settings.MovesAhead;
         stopping = TakeReaders(ahead);
     }
 
@@ -9280,6 +9378,11 @@ void MCHdArt::WaitForHeldRun()
                            return ahead.RunsHolding > 0 && ahead.Asks.empty() && ahead.Opens.empty() &&
                                   ahead.Working == ahead.RunsHolding;
                        });
+}
+
+bool MCHdArt::MovesAheadOn()
+{
+    return TheState().Ahead.MovesAhead;
 }
 
 MCHdArt::ReaderSettings MCHdArt::GetReaderSettings()

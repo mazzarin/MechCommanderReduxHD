@@ -841,6 +841,14 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
     return PlaceHotSpot(offsetX, offsetY, offsetZ, turned);
 }
 
+auto MCBattleMech::MuzzleOf(const MCInventoryItem& item) const -> int32_t
+{
+    // OB-297 (fixed): a weapon in none of the 'Mech's critical spaces (a fan campaign's 'Mech lists some) has no body
+    // location. The original read past the locations for its hot spot, so whatever lay there in memory picked where the
+    // shot left from and how long it flew; it leaves from hot spot 0, as one out of the type's range does.
+    return item.BodyLocation < NumBodyLocations() ? BodyAt(item.BodyLocation).HotSpotNumber : 0;
+}
+
 auto MCBattleMech::PlaceHotSpot(float offsetX, float offsetY, float offsetZ, double turned) const -> MCVector3D
 {
     double s;
@@ -1673,6 +1681,16 @@ namespace
         screen.Y = ((sx * Eye()->SinAngle + Eye()->HalfHeight) - sy * Eye()->SinAngle) - dz;
         return screen;
     }
+}
+
+auto MCBattleMech::EndTurn() -> bool
+{
+    if (Withdrawing == 0 || Pilot.lock()->Status != 2)
+    {
+        static_cast<MCMechActor&>(*Appearance).EndTurn();
+    }
+
+    return false;
 }
 
 auto MCBattleMech::Render() -> void

@@ -182,7 +182,6 @@ auto MCElementalActor::Render(int32_t depthFixup) -> int32_t
 {
     const std::shared_ptr<MCGameObject> obj = Owner.lock();
     ScreenPos = obj->GetScreenPos(Eye()->CameraId - 1);
-    FrameRate = AppearType->GestureFrameRate(CurrentGesture);
     const std::shared_ptr<MCShape> shape =
         AppearType->GetGesture(CurrentGesture, static_cast<float>(MCActorFacing(*obj)));
     CurrentShape = shape;
@@ -207,15 +206,12 @@ auto MCElementalActor::Render(int32_t depthFixup) -> int32_t
         fadeTable = GamePalette().GetFadeTable(FadeTableIndex);
     }
 
-    if (CurrentFrame < 0)
-    {
-        CurrentFrame = 0;
-    }
-
+    // Not started yet (-1), its first: Update starts it.
+    const int32_t frame = std::max(CurrentFrame, 0);
     ElementList().Add(
-        ElementList().Make<MCVfxElement>(shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame, 0, fadeTable, 1));
+        ElementList().Make<MCVfxElement>(shape->FrameList(), ScreenPos.X, ScreenPos.Y, frame, 0, fadeTable, 1));
     // Port-only (sun shadows): its own shadow at dusk.
-    const MCSceneLights::MCSunShadowPart part{shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame};
+    const MCSceneLights::MCSunShadowPart part{shape->FrameList(), ScreenPos.X, ScreenPos.Y, frame};
     MCSceneLights::AddRecastShadows(std::span(&part, 1), depth, true);
     // Port-only (HD weather): it takes the rain.
     MCWeather::AddUnit(std::span(&part, 1), obj->Position, ScreenPos.X, ScreenPos.Y, depth);

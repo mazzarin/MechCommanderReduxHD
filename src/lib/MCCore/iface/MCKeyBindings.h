@@ -3,6 +3,8 @@
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCOptionalRef.h"
 
+#include <SDL3/SDL_events.h>
+
 class MCFitIniFile;
 class MCGuiFont;
 
@@ -73,6 +75,10 @@ namespace MCKeyBindings
     /// original's alt binding does.
     /// </summary>
     uint32_t FromKeyEvent(int16_t scanCode, bool shift, bool ctrl, bool alt);
+    /// <summary>The same of a key event as SDL sends it (the remade screens').</summary>
+    uint32_t FromKeyEvent(const SDL_KeyboardEvent& key);
+    /// <summary>The scan code of a key event as SDL sends it, as a binding holds it (0x1xx for the extended keys).</summary>
+    int16_t ScanCodeOf(const SDL_KeyboardEvent& key);
 
     /// <summary>Whether <paramref name="scanCode"/> is shift, ctrl or alt (left or right).</summary>
     bool IsModifierKey(int16_t scanCode);

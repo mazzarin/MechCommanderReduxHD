@@ -43,6 +43,8 @@ public:
     /// its offset within the tile (turned into the isometric grid's 60-degree axes), as every map object's.
     /// </summary>
     MCVector3D VertexPlace();
+    /// <summary>Plays its weapon's rising or folding on.</summary>
+    bool EndTurn() override;
     void Render() override;
     std::shared_ptr<MCAppearance> GetAppearance() override { return Appearance; }
     /// <summary>Wakes the turret, or puts it to sleep, on events 0x1c..0x1f.</summary>

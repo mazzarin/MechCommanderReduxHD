@@ -81,6 +81,9 @@ struct MCPotentialContact
 /// <remarks>Original source: <c>object\contact.cpp</c>. Part of the <see cref="MCContactSystem"/>.</remarks>
 class MCPotentialContactManager
 {
+    // Port-only (Redux HD): the save goes through its fields (save/MCSaveFields.h).
+    friend struct MCSaveFields;
+
 public:
     /// <summary>A pool of <paramref name="initialContacts"/> free contacts (it grows past them).</summary>
     explicit MCPotentialContactManager(int32_t initialContacts);

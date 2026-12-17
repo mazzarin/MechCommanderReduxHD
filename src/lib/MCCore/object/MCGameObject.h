@@ -79,6 +79,8 @@ public:
 
     /// <summary>Applies a shot; <paramref name="addMultiplayChunk"/> also sends it to the other machines.</summary>
     virtual int32_t HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChunk) { return 0; }
+    /// <summary>A hit of <paramref name="damage"/> from fire, by no one (the server's job in multiplayer).</summary>
+    void HitByFire(float damage);
     /// <summary>Sets the movement control inputs.</summary>
     virtual int32_t SetControl(uint32_t controlType, uint32_t controlData, int32_t controlParam) { return 0; }
     /// <summary>Puts out the fire burning on the object.</summary>

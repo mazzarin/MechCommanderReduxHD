@@ -36,6 +36,8 @@ auto MCMoveOrders::Reset() -> void
     PathType = 0;
     NumGlobalSteps = 0;
     CurGlobalStep = 0;
+    Route.clear();
+    Spot.reset();
     TimeOfLastStep = -1.0f;
     MoveState = MCMoveState::Forward;
     MoveStateGoal = MCMoveState::Forward;

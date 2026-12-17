@@ -164,6 +164,25 @@ namespace
         return contactType;
     }
 
+    /// <summary>
+    /// The script's setActive on <paramref name="object"/>, its card shown. OB-304 (fixed): one brought in starts with
+    /// none of the orders its lance was given before: the original's set off for them as it was found.
+    /// </summary>
+    void SetActiveNow(MCBaseObject& object, int active)
+    {
+        object.SetAwake(active);
+
+        if (active != 0 && IsMoverClass(object.ObjectClass))
+        {
+            if (const std::shared_ptr<MCMechWarrior> pilot = static_cast<MCMover&>(object).GetPilot(); pilot != nullptr)
+            {
+                pilot->DropPlayerOrders();
+            }
+        }
+
+        TacticalInterface()->ActivateMech(object.PartId);
+    }
+
     int32_t SetActive(int32_t partId, int32_t given)
     {
         const int active = given == 1 ? 1 : 0;
@@ -175,8 +194,7 @@ namespace
 
             if (object && object->GetAwake() != active)
             {
-                object->SetAwake(active);
-                TacticalInterface()->ActivateMech(object->PartId);
+                SetActiveNow(*object, active);
                 numChanged = 1;
             }
 
@@ -188,8 +206,7 @@ namespace
 
         while (object && static_cast<MCGameObject&>(*object).GetAwake() != active)
         {
-            object->SetAwake(active);
-            TacticalInterface()->ActivateMech(object->PartId);
+            SetActiveNow(*object, active);
             numChanged++;
             object = MCObjectQueue::FindObjectInGroup(object, partId);
         }

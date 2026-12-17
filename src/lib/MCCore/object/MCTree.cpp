@@ -134,24 +134,34 @@ auto MCTree::HandleEvent(MCObjectEvent& event) -> int32_t
 
 auto MCTree::LightOnFire(float timeToBurn) -> void
 {
-    // A fire does 25 points to the tree (the server's job in multiplayer), and burns on.
-    MCWeaponShotInfo shot;
-    shot.Init(nullptr, -1, 25.0f, 0, 0.0f);
-
-    if (MultiPlayer() == nullptr)
-    {
-        HandleWeaponHit(shot, 0);
-    }
-    else if (MultiPlayer()->IsServer != 0)
-    {
-        HandleWeaponHit(shot, 1);
-    }
+    // A fire does 25 points to the tree, and burns on.
+    HitByFire(25.0f);
 
     if (FireObject != nullptr)
     {
         FireObject->AddTimeLeftToBurn(timeToBurn);
         FireStarted = true;
+        ObjectList()->EndTurnOf(*this);
     }
+}
+
+auto MCTree::EndTurn() -> bool
+{
+    if (FireObject == nullptr)
+    {
+        FireStarted = false;
+    }
+
+    // A falling tree comes to rest: fallen, or fallen burnt.
+    if (Falling && Appearance != nullptr && Appearance->Update() == 0)
+    {
+        Falling = false;
+        CollisionsOn = 0;
+        Fallen = true;
+        Appearance->SettleFallen();
+    }
+
+    return FireStarted || Falling;
 }
 
 auto MCTree::Render() -> void
@@ -161,31 +171,13 @@ auto MCTree::Render() -> void
         return;
     }
 
-    if (FireObject == nullptr)
-    {
-        FireStarted = false;
-    }
-
     if (Appearance != nullptr)
     {
         Appearance->Visible = IsVisible();
 
-        // A falling tree comes to rest: fallen, or fallen burnt.
-        if (Appearance->Update() == 0 && Falling)
+        // Its fall plays by the turn (EndTurn).
+        if (!Falling)
         {
-            Falling = false;
-            CollisionsOn = 0;
-            Fallen = true;
-
-            if (Appearance->CurrentState == MCActorState::BlowingUp1)
-            {
-                Appearance->SetTypeId(MCActorState::Damaged, 0xff);
-            }
-            else if (Appearance->CurrentState == MCActorState::Destroyed)
-            {
-                Appearance->SetTypeId(MCActorState::FallenDamaged, 0xff);
-            }
-
             Appearance->Update();
         }
     }
@@ -278,6 +270,7 @@ auto MCTree::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChunk) 
         }
 
         FireStarted = true;
+        ObjectList()->EndTurnOf(*this);
         return 0;
     }
 

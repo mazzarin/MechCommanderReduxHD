@@ -57,6 +57,8 @@ public:
     /// <summary>Counts down, animates, plays the incoming sound, sets off the explosions and runs the probe.</summary>
     /// <returns>0 when the strike is over.</returns>
     int32_t Update() override;
+    /// <summary>Starts a strike called this turn: its clock and its probe's sensor.</summary>
+    bool EndTurn() override;
     /// <summary>Draws the countdown sprite and the time left.</summary>
     void Render() override;
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>

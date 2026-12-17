@@ -1,0 +1,38 @@
+#pragma once
+
+#include <SDL3/SDL_events.h>
+
+// Port-only (Redux HD; the workspace's SPEC-mission-save.md, "Quick save and quick load"): QUICK SAVE and QUICK LOAD, the
+// campaign's one quick slot (a single mission has its own): the mission saved in it without a stop, its disk's work off
+// the game's thread, and loaded from it at once, asking nothing. From the battle or its pause menu; never in co-op or a
+// match, which can't be saved.
+namespace MCQuickSave
+{
+    /// <summary>The quick slot of the campaign (or single mission) being played; empty where nothing can be saved.</summary>
+    std::string Slot();
+
+    /// <summary>QUICK SAVE: the mission saved as it is now; pressed again while a save is written, once more after it.</summary>
+    void Save();
+
+    /// <summary>
+    /// QUICK LOAD: the slot's battle in place of this one, playing on as it shows; with nothing in it, the player is told.
+    /// </summary>
+    void Load();
+
+    /// <summary>A save being written waited for, and said: false when it wasn't kept.</summary>
+    bool Finish();
+
+    /// <summary>Each frame: a save written said on the battlefield ("Saved."), or why it wasn't.</summary>
+    void Tend();
+
+    /// <summary>
+    /// QUICK SAVE's or QUICK LOAD's key <paramref name="key"/> (as a menu over the battle gets it), done; false for any
+    /// other.
+    /// </summary>
+    bool TakeKey(const SDL_KeyboardEvent& key);
+
+    inline constexpr std::string_view SavedText = "Saved.";
+    inline constexpr std::string_view NothingText = "No quick save.";
+    /// <summary>A mission whose launch wasn't kept (MCMissionLaunch::Begin), or a map's preview.</summary>
+    inline constexpr std::string_view NotThisText = "This mission can't be saved.";
+}

@@ -61,6 +61,18 @@ public:
     /// shorter than its declared hot spots reads on into the blocks the type data heap put before it.
     /// </summary>
     void LayOutHotSpotPackets(const std::vector<std::vector<uint8_t>>& packets);
+    /// <summary>
+    /// OB-305 (fixed): a hot spot's frame further off than a 'Mech could reach takes the frame before's. One of the
+    /// Hollander's is 310 billion units up in 1998's file, so a shot from that arm then never came down.
+    /// </summary>
+    void ReplaceWildHotSpots();
+    /// <summary>
+    /// OB-305 (fixed): a run whose packet, of hash <paramref name="runPacket"/>, is one 1998 shipped with hot spots in the
+    /// wrong place has them where they stand on the body as the 'Mech walks, moving with the run's own body. The Thor's
+    /// guns and legs were 120 units up, twice its height: its shots left from the air over it as it ran, and those at
+    /// its legs went over it. The Uller's guns were all on its left, its legs 40 units to the left of it.
+    /// </summary>
+    void PlaceRunHotSpots(uint64_t runPacket);
     /// <summary>The hot spot offsets of <paramref name="gesture"/>: frames × hot spots × (x, y, z).</summary>
     std::span<const float> GestureHotSpots(uint32_t gesture) const
     {

@@ -45,8 +45,8 @@ struct MCMapOptionKey
 
 /// <summary>
 /// Every row a map can start at a value of its own, in MATCH OPTIONS' order: ARTILLERY, PROBES, SENSORS, MINES, the
-/// most skilled pilot and each weapon family's. The weather and time of day are its mission's own ([Environment]). A
-/// map's Braking, from before 7 Dec, isn't read: no match brakes.
+/// most skilled pilot and each weapon family's. The weather and time of day are its mission's own ([Environment]), and
+/// BETTER PATHFINDING is the host's alone. A map's Braking, from before 7 Dec, isn't read: no match brakes.
 /// </summary>
 inline constexpr std::array MCMapOptionKeys = {
     MCMapOptionKey{.Key = "Artillery", .Flag = MatchArtilleryFlag, .Values = MCOnOffWords, .Label = "ARTILLERY"},

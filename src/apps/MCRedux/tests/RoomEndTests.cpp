@@ -698,9 +698,9 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0xfa31d54c043791dfull;
+    constexpr uint64_t FirstDigest = 0x0d5a0439299ca985ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x243471a27b84b21dull;
+    constexpr uint64_t AgainDigest = 0xed5373c54e9af8e5ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -724,14 +724,19 @@ TEST_CASE_ISOLATED("game: a host's REMATCH from its match's results hosts the ro
     constexpr uint32_t BothSidesLost = 3;
     const std::string address = std::format("127.0.0.1:{}", Port);
     const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::ReachFirstResults(BothSidesLost));
+    // A match from before its end: its way on is settled with its result.
+    auto host = std::make_shared<MCMultiPlayer>();
+    REQUIRE(MCTestGame::ReachFirstResults(BothSidesLost,
+                                          [&host]
+                                          {
+                                              MCGameContext::Current().SetMultiPlayer(host);
+                                              REQUIRE_EQ(host->Start(), 0);
+                                              host->InMission = true;
+                                          }));
     REQUIRE(GlobalLog() == nullptr);
 
     // The match's room, as the LAN games host it (here once the results are up, with no screens to host from), and ANN
     // in it; the match under way since the room's start.
-    auto host = std::make_shared<MCMultiPlayer>();
-    MCGameContext::Current().SetMultiPlayer(host);
-    REQUIRE_EQ(host->Start(), 0);
     MCSessionManager& manager = *host->SessionManager;
     manager.ConnectTcp(address);
     REQUIRE_EQ(host->CreateSession("COMMANDER'S GAME", "COMMANDER", 4), 0);
