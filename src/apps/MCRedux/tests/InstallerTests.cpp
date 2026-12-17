@@ -542,17 +542,17 @@ TEST_CASE(
     CHECK_EQ(before.Get.Asked.size(), size_t{1});
 }
 
-TEST_CASE("installer: each failure is one plain line")
+TEST_CASE("installer: each failure says what to do, on a line of its own")
 {
     const auto line = [](MCProblem problem) { return Line({.Problem = problem, .Reason = "error 5"}); };
     CHECK_EQ(line(MCProblem::Unreachable),
-             std::string("Can't reach the download server. Check your internet connection, then try again."));
-    CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now. Try again later."));
-    CHECK_EQ(line(MCProblem::NotOurs), std::string("The download was damaged. Try again."));
+             std::string("Can't reach the download server.\nCheck your internet connection,\nthen try again."));
+    CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now.\nTry again later."));
+    CHECK_EQ(line(MCProblem::NotOurs), std::string("The download was damaged.\nTry again."));
     CHECK_EQ(line(MCProblem::Insecure),
-             std::string("Can't connect securely. Check this PC's date and time, then try again."));
-    CHECK_EQ(line(MCProblem::NoRoom), std::string("There isn't enough disk space. Free some up, then try again."));
-    CHECK_EQ(line(MCProblem::NotSaved), std::string("The download couldn't be saved (error 5). Try again."));
+             std::string("Can't connect securely.\nCheck this PC's date and time,\nthen try again."));
+    CHECK_EQ(line(MCProblem::NoRoom), std::string("There isn't enough disk space.\nFree some up, then try again."));
+    CHECK_EQ(line(MCProblem::NotSaved), std::string("The download couldn't be saved (error 5).\nTry again."));
     CHECK_EQ(line(MCProblem::Blocked), std::string("Windows blocked the installer (error 5)."));
     CHECK_EQ(line(MCProblem::NotStarted), std::string("The installer didn't start (error 5)."));
     CHECK_EQ(line(MCProblem::Stopped), std::string());

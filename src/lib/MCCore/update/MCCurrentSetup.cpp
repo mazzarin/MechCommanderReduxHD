@@ -326,17 +326,17 @@ std::string MCCurrentSetup::Line(const MCFailure& failure)
     switch (failure.Problem)
     {
         case MCProblem::Unreachable:
-            return "Can't reach the download server. Check your internet connection, then try again.";
+            return "Can't reach the download server.\nCheck your internet connection,\nthen try again.";
         case MCProblem::Insecure:
-            return "Can't connect securely. Check this PC's date and time, then try again.";
+            return "Can't connect securely.\nCheck this PC's date and time,\nthen try again.";
         case MCProblem::Refused:
-            return "The download isn't available right now. Try again later.";
+            return "The download isn't available right now.\nTry again later.";
         case MCProblem::NotOurs:
-            return "The download was damaged. Try again.";
+            return "The download was damaged.\nTry again.";
         case MCProblem::NoRoom:
-            return "There isn't enough disk space. Free some up, then try again.";
+            return "There isn't enough disk space.\nFree some up, then try again.";
         case MCProblem::NotSaved:
-            return std::format("The download couldn't be saved ({}). Try again.", failure.Reason);
+            return std::format("The download couldn't be saved ({}).\nTry again.", failure.Reason);
         case MCProblem::Blocked:
             return std::format("Windows blocked the installer ({}).", failure.Reason);
         case MCProblem::NotStarted:
