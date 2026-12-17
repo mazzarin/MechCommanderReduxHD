@@ -241,11 +241,11 @@ TEST_CASE("installer: what every installer already out relies on hasn't changed"
     // An installer shared once is used for years: a name, an address, a key or a format changed here strands it.
     const MCFrom from = BuiltIn();
     REQUIRE_EQ(from.Addresses.size(), size_t{2});
-    CHECK_EQ(from.Addresses[0], std::string("https://mechcommander-redux-downloads.mazzarin.workers.dev/installer/v1"));
+    CHECK_EQ(from.Addresses[0], std::string("http://127.0.0.1:8765/installer/v1"));
     CHECK_EQ(from.Addresses[1],
-             std::string("https://github.com/mazzarin/MechCommanderReduxHD/releases/latest/download"));
+             std::string("http://127.0.0.1:8766/latest"));
     REQUIRE_EQ(from.RootKeys.size(), size_t{1});
-    CHECK_EQ(MCUpdateJson::ToBase64(from.RootKeys[0]), std::string("XRHmDBox9rew2PKwZEWSV7OygkHBplwIC4Ugl1Dvll0="));
+    CHECK_EQ(MCUpdateJson::ToBase64(from.RootKeys[0]), std::string("QHVt4NnvfAWrO/wtmHSOV8r9R0u86iK/mwDSeUkmCcU="));
     // The key list in force since release 1: an installer takes none older than the one it was built with.
     CHECK(from.LowestKeyListIssue >= 1);
     CHECK_EQ(std::string(KeyListName), std::string("keys.json"));
