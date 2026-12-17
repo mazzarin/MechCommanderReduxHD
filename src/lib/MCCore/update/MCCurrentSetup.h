@@ -87,6 +87,12 @@ namespace MCCurrentSetup
         /// connection lost for a moment is back by then, and the player never hears of it.
         /// </summary>
         std::vector<std::chrono::milliseconds> Waits;
+        /// <summary>
+        /// No more waits once it has been this long since something first failed: a network that swallows what's sent
+        /// takes half a minute to fail at each address, and a player kept waiting through four rounds of that would
+        /// think it hung.
+        /// </summary>
+        std::chrono::milliseconds MostWaiting = std::chrono::seconds(20);
     };
 
     /// <summary>
@@ -190,7 +196,8 @@ namespace MCCurrentSetup
     /// <paramref name="from"/>'s addresses in turn, the key list and <c>windows.json</c>, checked (<see cref="Check"/>),
     /// then the setup from each address it gives, held and checked against its size and hash. An address that doesn't
     /// answer, or answers with something that fails its check, passes to the next; so does one whose setup none of its
-    /// addresses gave. With none left it goes round again after each of <paramref name="from"/>'s waits.
+    /// addresses gave. With none left it goes round again after each of <paramref name="from"/>'s waits,
+    /// unless what went wrong is what came, the player's stop or this computer's.
     /// </summary>
     /// <returns>The setup checked, or what went wrong (of several, the furthest along: <see cref="MCProblem"/>).</returns>
     std::expected<MCChecked, MCFailure> Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,

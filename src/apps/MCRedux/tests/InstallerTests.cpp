@@ -9,6 +9,8 @@
 #include "update/MCUpdateJson.h"
 
 #include <iostream>
+#include <numeric>
+#include <thread>
 
 // The shared installer (SPEC-install-and-updates.md's The shared installer): what every one already out relies on, and
 // that nothing it hasn't checked ever runs.
@@ -248,8 +250,9 @@ TEST_CASE("installer: what every installer already out relies on hasn't changed"
     CHECK_EQ(MCUpdateJson::ToBase64(from.RootKeys[0]), std::string("QHVt4NnvfAWrO/wtmHSOV8r9R0u86iK/mwDSeUkmCcU="));
     // The key list in force since release 1: an installer takes none older than the one it was built with.
     CHECK(from.LowestKeyListIssue >= 1);
-    // A few seconds without a connection never reach the player.
+    // A few seconds without a connection never reach the player, and the waits for it are all used.
     CHECK(!from.Waits.empty());
+    CHECK(std::accumulate(from.Waits.begin(), from.Waits.end(), std::chrono::milliseconds(0)) < from.MostWaiting);
     CHECK_EQ(std::string(KeyListName), std::string("keys.json"));
     CHECK_EQ(std::string(SetupName), std::string("windows.json"));
     CHECK_EQ(std::string(SetupType), std::string("application/vnd.mechcommander-redux.windows+json"));
@@ -440,18 +443,27 @@ TEST_CASE("installer: a connection lost for a moment is waited for; what a wait 
     CHECK(other.Refused() == MCProblem::NotOurs);
     CHECK_EQ(other.Get.Times(SetupUrl), size_t{1});
 
-    // Nor is a trickle waited for again: each address has had its minute.
+    // Nor is a network that takes its time to fail gone round again: the second address alone has had the wait.
     MCShared slow;
     slow.From.Waits = waits;
     slow.From.Slowest = {.Bytes = SetupBytes, .Within = std::chrono::milliseconds(1)};
+    slow.From.MostWaiting = std::chrono::milliseconds(1);
 
     for (auto& [url, answer] : slow.Get.Files)
     {
-        answer.Wait = 2 * slow.From.Slowest.Within;
+        answer.Wait = 2 * slow.From.MostWaiting;
     }
 
     CHECK(slow.Refused() == MCProblem::Unreachable);
     CHECK_EQ(slow.Get.Times(firstKeys), size_t{1});
+
+    // The time is from the first failure of all, so a wait that uses it up is the last.
+    MCShared used;
+    used.From.Waits = {std::chrono::milliseconds(500), std::chrono::milliseconds(1)};
+    used.From.MostWaiting = used.From.Waits[0];
+    used.Get.Files.clear();
+    CHECK(used.Refused() == MCProblem::Unreachable);
+    CHECK_EQ(used.Get.Times(firstKeys), size_t{2});
 }
 
 TEST_CASE("installer: no secure connection is told apart from no connection")
@@ -841,6 +853,31 @@ TEST_CASE("installer: on Windows what an earlier run cut off left goes a day lat
     {
         std::filesystem::remove_all(folder);
     }
+}
+
+TEST_CASE("installer: on Windows a download a scanner has to itself for a moment is waited for, then held")
+{
+    const MCScratchFolder scratch(TestGroup, "scanned");
+    const std::filesystem::path file = scratch.Path() / "setup.exe";
+    MCContentFixture::Write(file, "a setup");
+    std::unique_ptr<FILE, int (*)(FILE*)> scanner(_wfsopen(file.c_str(), L"rb", _SH_DENYRW), &std::fclose);
+    REQUIRE(scanner != nullptr);
+    std::thread leaving(
+        [&]
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            scanner.reset();
+        });
+    const auto held = MCSetupPlace::OpenHeld(file);
+    leaving.join();
+    CHECK(held.has_value());
+    CHECK(!std::ofstream(file, std::ios::binary | std::ios::app).is_open());
+    CHECK_EQ(FileText(file), std::string("a setup"));
+
+    // What waiting can't mend isn't waited for.
+    const auto asked = std::chrono::steady_clock::now();
+    CHECK(!MCSetupPlace::OpenHeld(scratch.Path() / "gone.exe").has_value());
+    CHECK(std::chrono::steady_clock::now() - asked < std::chrono::seconds(2));
 }
 
 TEST_CASE("installer: on Windows a download that fails its check is deleted, and what no program is doesn't start")

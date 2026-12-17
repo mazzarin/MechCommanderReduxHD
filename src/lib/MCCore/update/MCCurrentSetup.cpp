@@ -451,6 +451,8 @@ std::string MCCurrentSetup::Line(const MCFailure& failure)
 std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,
                                                           const MCTold& told)
 {
+    std::optional<std::chrono::steady_clock::time_point> firstFailed;
+
     for (auto wait = from.Waits.begin();; ++wait)
     {
         const auto setup = GoRound(get, place, from, told);
@@ -461,11 +463,12 @@ std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& g
         }
 
         const auto& [failure, since] = setup.error();
-        // A connection lost for a moment fails every address at once. What takes its time to fail has had its wait.
-        const bool passes = failure.Problem == MCProblem::Unreachable || failure.Problem == MCProblem::Refused;
-        const bool slow = std::chrono::steady_clock::now() - since >= from.Slowest.Within;
+        firstFailed = firstFailed.value_or(since);
+        // A connection lost for a moment fails every address at once, and is back as soon.
+        const bool passes = failure.Problem < MCProblem::NotOurs;
+        const bool waitedEnough = std::chrono::steady_clock::now() - *firstFailed >= from.MostWaiting;
 
-        if (!passes || slow || wait == from.Waits.end())
+        if (!passes || waitedEnough || wait == from.Waits.end())
         {
             return std::unexpected(failure);
         }

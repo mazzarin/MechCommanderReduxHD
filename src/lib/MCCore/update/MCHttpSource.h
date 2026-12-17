@@ -10,15 +10,15 @@
 /// fetched by name under one address and a cut-off download resumed with a byte range, and the mirrors release.json
 /// names (its Mirrors): each file under lists/, zips/ and patches/ starts from a host picked at random, ours among
 /// them, and one that fails there goes on from the next, by range. The key list and release.json come from ours, and
-/// from the fallback (GitHub's latest release) where ours doesn't answer, never from a mirror. The rules are here; the transfer is the platform's
-/// (<c>MCGet</c>: NSURLSession on the Mac, WinHTTP on Windows), so both follow them alike (update/MCHttpTransfer.h).
-/// Only https, but for http to this machine (the tests' server): what arrives is checked against the signed files
-/// whatever carries it, and https keeps what a player fetches private. A failure that may pass (a lost connection, a
-/// timeout, the host's 5xx, 408 or 429) goes to the next host at once, and once every host has failed it is tried
-/// again, waiting longer each time (a wait drawn at random from the last part of its longest, so players cut off at
-/// once don't all come back at once) and resuming where the bytes stopped, through an outage of a couple of minutes
-/// (<see cref="MCRetries"/>); any other (a missing file, one not as the list has it) leaves that host out for the file,
-/// and fails it once every host is out.
+/// from the fallback (GitHub's latest release) where ours doesn't answer, never from a mirror. The rules are here; the
+/// transfer is the platform's (<c>MCGet</c>: NSURLSession on the Mac, WinHTTP on Windows), so both follow them alike
+/// (update/MCHttpTransfer.h). Only https, but for http to this machine (the tests' server): what arrives is checked
+/// against the signed files whatever carries it, and https keeps what a player fetches private. A failure that may pass
+/// (a lost connection, a timeout, the host's 5xx, 408 or 429) goes to the next host at once, and once every host has
+/// failed it is tried again, waiting longer each time (a wait drawn at random from the last part of its longest, so
+/// players cut off at once don't all come back at once) and resuming where the bytes stopped, through an outage of a
+/// couple of minutes (<see cref="MCRetries"/>); any other (a missing file, one not as the list has it) leaves that host
+/// out for the file, and fails it once every host is out.
 /// </summary>
 namespace MCHttpSource
 {
