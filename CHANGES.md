@@ -462,6 +462,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
   original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
   found it.
+- A running Thor's or Uller's shots leave from its guns, and shots at its legs reach them (OB-305). The original's files
+  have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
+  at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of
+  a Hollander's arm, 310 billion units up, is put right too.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.

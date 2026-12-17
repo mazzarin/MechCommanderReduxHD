@@ -1,9 +1,13 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "TestGame.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fakes/MCScriptedRandom.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCPacketFile.h"
 #include "main/MCGameContext.h"
+#include "main/MCGamePaths.h"
+#include "main/MCMissionGlobals.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
@@ -53,6 +57,70 @@ namespace
     {
         dice.Returns({RawRoll(angle + 180, 360), RawRoll(roll, 100)});
         return mech.CalcHitLocation(std::nullopt, -1, attackSource, 0);
+    }
+
+    /// <summary>
+    /// The hot spots of every 'Mech type of the game's object types, read as the type's load reads them. One type (the
+    /// Puma's) has no such files in the game.
+    /// </summary>
+    std::vector<std::shared_ptr<MCBattleMechType>> EveryMechsHotSpots()
+    {
+        std::vector<std::shared_ptr<MCBattleMechType>> mechs;
+        MCPacketFile types;
+        REQUIRE_EQ(types.Open(GamePath(ObjectPath, "object2", ".pak")), 0);
+
+        for (int32_t number = 0; number < types.GetNumPackets(); ++number)
+        {
+            MCFitIniFile fit;
+
+            if (types.SeekPacket(number) != 0 || types.GetPacketSize() == 0 ||
+                fit.Open(types, static_cast<uint32_t>(types.GetPacketSize())) != 0 || fit.SeekBlock("HotSpots") != 0)
+            {
+                continue;
+            }
+
+            auto mech = std::make_shared<MCBattleMechType>();
+            mech->Name = fit.Read<std::string>("HotSpotFileName").value_or("");
+
+            if (mech->LoadHotSpots(fit) == 0)
+            {
+                mechs.push_back(std::move(mech));
+            }
+        }
+
+        return mechs;
+    }
+
+    /// <summary>World units per unit of a hot spot file (MCBattleMech::PlaceHotSpot's).</summary>
+    constexpr float HotSpotScale = 20.0f;
+
+    /// <summary>Where a hot spot stands on its 'Mech, in world units: to its front, to its left and up.</summary>
+    struct HotSpotPlace
+    {
+        float Front = 0.0f;
+        float Side = 0.0f;
+        float Up = 0.0f;
+    };
+
+    /// <summary>The mean place of <paramref name="hotSpot"/> over the frames of packet <paramref name="packet"/>.</summary>
+    HotSpotPlace MeanHotSpot(const MCBattleMechType& type, uint32_t packet, uint32_t hotSpot)
+    {
+        const uint32_t frames = type.NumFramesPerHotSpot[packet];
+        const std::span<const float> offsets = type.GestureHotSpots(packet).subspan(
+            static_cast<size_t>(frames) * hotSpot * 3, static_cast<size_t>(frames) * 3);
+        HotSpotPlace mean;
+
+        for (uint32_t frame = 0; frame < frames; ++frame)
+        {
+            const std::span<const float> at = offsets.subspan(static_cast<size_t>(frame) * 3, 3);
+            const float scale = HotSpotScale / static_cast<float>(frames);
+            // A 'Mech faces +X and -Y alike in its file (PlaceHotSpot turns it by its facing).
+            mean.Front += (at[0] - at[1]) / std::numbers::sqrt2_v<float> * scale;
+            mean.Side += (at[0] + at[1]) / std::numbers::sqrt2_v<float> * scale;
+            mean.Up += at[2] * scale;
+        }
+
+        return mean;
     }
 }
 
@@ -302,4 +370,86 @@ TEST_CASE("mech type: a short hot spot packet reads on into the blocks the type 
 
     // No outline: a gesture's jump heights are null.
     CHECK(type->GestureOutline(0).empty());
+}
+
+/// <summary>
+/// OB-305: as a 'Mech runs, its hot spots (where its shots leave from and land) stay on the side and about the height
+/// they have as it walks. 1998's files have the Thor's guns and legs 120 units over it, twice its height.
+/// </summary>
+TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it walks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // The hot spot packets of the walk and the run (MCMechActor::GetHotSpotIndex of gestures 4 and 7).
+    constexpr uint32_t WalkPacket = 2;
+    constexpr uint32_t RunPacket = 5;
+    // No 'Mech's point crosses over as it runs. The Centurion lifts its gun arm, the furthest one goes up.
+    constexpr float MostSideways = 6.0f;
+    constexpr float MostUp = 25.0f;
+    const std::vector<std::shared_ptr<MCBattleMechType>> mechs = EveryMechsHotSpots();
+    CHECK(mechs.size() > 20);
+
+    for (const std::shared_ptr<MCBattleMechType>& mech : mechs)
+    {
+        for (uint32_t hotSpot = 0; hotSpot < mech->NumWeapons + mech->NumOthers; ++hotSpot)
+        {
+            const auto inFile = [&](uint32_t packet)
+            {
+                return (hotSpot + 1) * mech->NumFramesPerHotSpot[packet] * 3 <=
+                       mech->HotSpotPacketShippedFloats[packet];
+            };
+
+            if (!inFile(WalkPacket) || !inFile(RunPacket))
+            {
+                continue;
+            }
+
+            const HotSpotPlace walking = MeanHotSpot(*mech, WalkPacket, hotSpot);
+            const HotSpotPlace running = MeanHotSpot(*mech, RunPacket, hotSpot);
+            MCTest::Scope scope(std::format("{} hot spot {}: front {:.0f}, side {:.0f}, up {:.0f} walking, {:.0f}, "
+                                            "{:.0f}, {:.0f} running",
+                                            mech->Name, hotSpot, walking.Front, walking.Side, walking.Up, running.Front,
+                                            running.Side, running.Up));
+            CHECK(std::fabs(running.Side - walking.Side) <= MostSideways);
+            CHECK(std::fabs(running.Up - walking.Up) <= MostUp);
+        }
+    }
+}
+
+/// <summary>
+/// OB-305: no hot spot of any 'Mech's file stands further off than a 'Mech could reach. One frame of the Hollander's in
+/// 1998's is 310 billion units up.
+/// </summary>
+TEST_CASE_ISOLATED("game: no 'Mech's hot spot stands out of its reach at any gesture")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // About three times a 'Mech's height: a falling one's points swing the furthest.
+    constexpr float Reach = 200.0f;
+
+    for (const std::shared_ptr<MCBattleMechType>& mech : EveryMechsHotSpots())
+    {
+        for (uint32_t packet = 0; packet < mech->NumHotSpotPackets; ++packet)
+        {
+            const std::span<const float> offsets =
+                mech->GestureHotSpots(packet).first(mech->HotSpotPacketShippedFloats[packet]);
+
+            for (size_t at = 0; at < offsets.size(); ++at)
+            {
+                if (!(std::fabs(offsets[at] * HotSpotScale) <= Reach))
+                {
+                    MCTest::Scope scope(std::format("{} packet {} value {}: {}", mech->Name, packet, at, offsets[at]));
+                    CHECK(false);
+                }
+            }
+        }
+    }
 }
