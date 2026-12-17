@@ -45,7 +45,7 @@ public:
     void ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel);
 
     /// <summary>
-    /// Shows what went wrong until the player presses TRY AGAIN, closes the window, or has GitHub's page opened by
+    /// Shows what went wrong until the player presses TRY AGAIN, closes the window, or has the browser opened by
     /// <paramref name="openPage"/> (which answers whether it did: if not, the window stays).
     /// </summary>
     /// <returns>Whether to try again.</returns>
@@ -73,12 +73,14 @@ private:
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM first, LPARAM second);
     static LRESULT CALLBACK ButtonProcedure(HWND button, UINT message, WPARAM first, LPARAM second, UINT_PTR id,
                                             DWORD_PTR data);
-    static LRESULT CALLBACK BarProcedure(HWND bar, UINT message, WPARAM first, LPARAM second, UINT_PTR id,
-                                         DWORD_PTR data);
+    /// <summary>The words' and the bar's: Windows' own text and progress bar, painted by <see cref="Draw"/>.</summary>
+    static LRESULT CALLBACK PaintedProcedure(HWND part, UINT message, WPARAM first, LPARAM second, UINT_PTR id,
+                                             DWORD_PTR data);
 
     LRESULT Handle(UINT message, WPARAM first, LPARAM second);
     void MakeParts();
     HWND Part(int id) const { return GetDlgItem(_Window, id); }
+    void MakeWords(const wchar_t* text, int id);
     HWND MakePart(const wchar_t* kind, const wchar_t* text, DWORD style, int id);
 
     /// <summary>Takes on the window's scale: its letters, its ground and its parts' places.</summary>
@@ -94,10 +96,12 @@ private:
     /// <summary>A button as wide as its word, its focus ring's room round it included.</summary>
     int ButtonWidth(int id) const;
 
-    void Draw(const DRAWITEMSTRUCT& item);
-    void DrawButton(HDC dc, RECT place, const DRAWITEMSTRUCT& item) const;
-    void DrawCorner(HDC dc, const RECT& place, const DRAWITEMSTRUCT& item) const;
-    void DrawWords(HDC dc, RECT place, const DRAWITEMSTRUCT& item) const;
+    /// <summary>Paints a part; <paramref name="state"/> is a button's (ODS_SELECTED and the rest).</summary>
+    void Draw(HWND part, HDC target, const RECT& place, UINT state) const;
+    void DrawWords(HDC dc, RECT place, HWND part) const;
+    void DrawBar(HDC dc, const RECT& place, HWND part) const;
+    void DrawButton(HDC dc, RECT place, HWND part, UINT state) const;
+    void DrawCorner(HDC dc, const RECT& place, HWND part) const;
 
     void Update();
     /// <summary>Shows the download's parts or the failure's, and hides the other's.</summary>

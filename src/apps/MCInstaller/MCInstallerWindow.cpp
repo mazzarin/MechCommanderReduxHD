@@ -47,13 +47,13 @@ namespace
     constexpr int BarPart = 102;
     constexpr int LinePart = 103;
     constexpr int CancelPart = IDCANCEL;
-    constexpr int GitHubPart = 104;
+    constexpr int BrowserPart = 104;
     constexpr int AgainPart = 105;
     constexpr int MinimizePart = 106;
     constexpr int ClosePart = 107;
 
     constexpr std::array<int, 4> ProgressParts = {HeadingPart, AmountPart, BarPart, CancelPart};
-    constexpr std::array<int, 3> FailureParts = {LinePart, GitHubPart, AgainPart};
+    constexpr std::array<int, 3> FailureParts = {LinePart, BrowserPart, AgainPart};
 
     /// <summary>The window, in units: pixels at Windows' 100% scale.</summary>
     constexpr int Width = 640;
@@ -77,6 +77,8 @@ namespace
     /// <summary>The keys' ring and the space inside it, drawn round a button.</summary>
     constexpr int Ring = 2;
     constexpr int RingRoom = Ring * 2;
+    /// <summary>The pixels of the frame Windows keeps, at the window's foot: without any it draws no shadow.</summary>
+    constexpr int ShadowEdge = 1;
     constexpr int CornerWidth = 40;
     constexpr int CornerHeight = 32;
 
@@ -263,9 +265,28 @@ namespace
                          (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     }
 
+    /// <summary>How wide text is, without the space after its last letter.</summary>
+    int WidthOf(HDC dc, const std::wstring& text, HGDIOBJ font, int spacing)
+    {
+        const HGDIOBJ before = SelectObject(dc, font);
+        SetTextCharacterExtra(dc, spacing);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+        SetTextCharacterExtra(dc, 0);
+        SelectObject(dc, before);
+        return size.cx - spacing;
+    }
+
     /// <summary>Draws text with a font, then puts the DC back as it was.</summary>
     void Write(HDC dc, RECT place, const std::wstring& text, HGDIOBJ font, int spacing, COLORREF color, UINT format)
     {
+        if ((format & DT_CENTER) != 0)
+        {
+            // DrawText's own middle leaves the spacing out, so the word would sit to the right.
+            format &= ~static_cast<UINT>(DT_CENTER);
+            place.left += (place.right - place.left - WidthOf(dc, text, font, spacing)) / 2;
+        }
+
         const HGDIOBJ before = SelectObject(dc, font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, color);
@@ -305,7 +326,7 @@ MCInstallerWindow::MCInstallerWindow()
         return;
     }
 
-    const MARGINS shadow{.cxLeftWidth = 0, .cxRightWidth = 0, .cyTopHeight = 0, .cyBottomHeight = 1};
+    const MARGINS shadow{.cxLeftWidth = 0, .cxRightWidth = 0, .cyTopHeight = 0, .cyBottomHeight = ShadowEdge};
     DwmExtendFrameIntoClientArea(_Window, &shadow);
     MakeParts();
     Rescale(DpiOf(_Window));
@@ -465,7 +486,7 @@ void MCInstallerWindow::Choose(int id)
             _Over = true;
             break;
         }
-        case GitHubPart:
+        case BrowserPart:
             // The window stays for a browser that didn't open: there's still the other button.
             _Over = _Over || (_OpenPage && _OpenPage());
             break;
@@ -520,20 +541,27 @@ HWND MCInstallerWindow::MakePart(const wchar_t* kind, const wchar_t* text, DWORD
                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), Module(), nullptr);
 }
 
+void MCInstallerWindow::MakeWords(const wchar_t* text, int id)
+{
+    // Windows' own text, not an owner-drawn one, which a screen reader would be told is a picture.
+    SetWindowSubclass(MakePart(WC_STATICW, text, SS_LEFT | SS_NOPREFIX, id), &MCInstallerWindow::PaintedProcedure, 0,
+                      reinterpret_cast<DWORD_PTR>(this));
+}
+
 void MCInstallerWindow::MakeParts()
 {
     // In the order Tab goes through them.
-    MakePart(WC_STATICW, Finding, SS_OWNERDRAW, HeadingPart);
-    MakePart(WC_STATICW, L"", SS_OWNERDRAW, AmountPart);
+    MakeWords(Finding, HeadingPart);
+    MakeWords(L"", AmountPart);
     const HWND bar = MakePart(PROGRESS_CLASSW, L"", PBS_SMOOTH, BarPart);
-    // Windows' look moves and shines by itself: without it, it's drawn only when asked (BarProcedure).
+    // Windows' look moves and shines by itself: without it, it's drawn only when asked (PaintedProcedure).
     SetWindowTheme(bar, L"", L"");
     SendMessageW(bar, PBM_SETRANGE32, 0, static_cast<LPARAM>(BarSteps));
-    SetWindowSubclass(bar, &MCInstallerWindow::BarProcedure, 0, 0);
-    MakePart(WC_STATICW, L"", SS_OWNERDRAW, LinePart);
+    SetWindowSubclass(bar, &MCInstallerWindow::PaintedProcedure, 0, reinterpret_cast<DWORD_PTR>(this));
+    MakeWords(L"", LinePart);
 
     for (const auto& [id, word, style] :
-         {std::tuple{CancelPart, L"CANCEL", WS_TABSTOP}, std::tuple{GitHubPart, L"GET IT FROM GITHUB", WS_TABSTOP},
+         {std::tuple{CancelPart, L"CANCEL", WS_TABSTOP}, std::tuple{BrowserPart, L"DOWNLOAD IN BROWSER", WS_TABSTOP},
           std::tuple{AgainPart, L"TRY AGAIN", WS_TABSTOP}, std::tuple{MinimizePart, L"Minimize", WS_VISIBLE},
           std::tuple{ClosePart, L"Close", WS_VISIBLE}})
     {
@@ -619,15 +647,10 @@ void MCInstallerWindow::Place(int id, RECT place) const
 
 int MCInstallerWindow::ButtonWidth(int id) const
 {
-    const std::wstring word = TextOf(Part(id));
     const HDC dc = GetDC(_Window);
-    const HGDIOBJ before = SelectObject(dc, _Letters.Label.get());
-    SIZE size{};
-    GetTextExtentPoint32W(dc, word.c_str(), static_cast<int>(word.size()), &size);
-    SelectObject(dc, before);
+    const int word = WidthOf(dc, TextOf(Part(id)), _Letters.Label.get(), Spacing(LabelSize));
     ReleaseDC(_Window, dc);
-    const int spacing = Spacing(LabelSize) * static_cast<int>(word.size());
-    return size.cx + spacing + (Scale(ButtonPadding) + Scale(RingRoom)) * 2;
+    return word + (Scale(ButtonPadding) + Scale(RingRoom)) * 2;
 }
 
 void MCInstallerWindow::PlaceParts()
@@ -647,41 +670,46 @@ void MCInstallerWindow::PlaceParts()
     const int choiceTop = Scale(FootTop) + (Scale(Height) - Scale(FootTop) - tall) / 2;
     const int againLeft = right + ring - ButtonWidth(AgainPart);
     Place(AgainPart, {againLeft, choiceTop - ring, right + ring, choiceTop + tall + ring});
-    const int gitHubRight = againLeft + ring * 2 - Scale(Gap);
-    const int gitHubLeft = gitHubRight - ButtonWidth(GitHubPart);
-    Place(GitHubPart, {gitHubLeft, choiceTop - ring, gitHubRight, choiceTop + tall + ring});
-    Place(LinePart, {Scale(Margin), Scale(FootTop), gitHubLeft + ring - Scale(Margin), Scale(Height)});
+    const int browserRight = againLeft + ring * 2 - Scale(Gap);
+    const int browserLeft = browserRight - ButtonWidth(BrowserPart);
+    Place(BrowserPart, {browserLeft, choiceTop - ring, browserRight, choiceTop + tall + ring});
+    // Clear of the window's last row, which Windows draws its shadow's edge through under anything but the ground.
+    Place(LinePart,
+          {Scale(Margin), Scale(FootTop) + ShadowEdge, browserLeft + ring - Scale(Margin), Scale(Height) - ShadowEdge});
 
     Place(MinimizePart, Scaled(Width - CornerWidth * 2, 0, CornerWidth, CornerHeight));
     Place(ClosePart, Scaled(Width - CornerWidth, 0, CornerWidth, CornerHeight));
 }
 
-void MCInstallerWindow::Draw(const DRAWITEMSTRUCT& item)
+void MCInstallerWindow::Draw(HWND part, HDC target, const RECT& place, UINT state) const
 {
     // Drawn whole, then shown: the amount changes ten times a second.
     HDC dc = nullptr;
-    const HPAINTBUFFER buffer = BeginBufferedPaint(item.hDC, &item.rcItem, BPBF_COMPATIBLEBITMAP, nullptr, &dc);
+    const HPAINTBUFFER buffer = BeginBufferedPaint(target, &place, BPBF_COMPATIBLEBITMAP, nullptr, &dc);
 
     if (buffer == nullptr)
     {
-        dc = item.hDC;
+        dc = target;
     }
 
-    Fill(dc, item.rcItem, Well);
+    Fill(dc, place, Well);
 
-    switch (item.CtlID)
+    switch (GetDlgCtrlID(part))
     {
         case HeadingPart:
         case AmountPart:
         case LinePart:
-            DrawWords(dc, item.rcItem, item);
+            DrawWords(dc, place, part);
+            break;
+        case BarPart:
+            DrawBar(dc, place, part);
             break;
         case MinimizePart:
         case ClosePart:
-            DrawCorner(dc, item.rcItem, item);
+            DrawCorner(dc, place, part);
             break;
         default:
-            DrawButton(dc, item.rcItem, item);
+            DrawButton(dc, place, part, state);
             break;
     }
 
@@ -691,18 +719,28 @@ void MCInstallerWindow::Draw(const DRAWITEMSTRUCT& item)
     }
 }
 
-void MCInstallerWindow::DrawWords(HDC dc, RECT place, const DRAWITEMSTRUCT& item) const
+void MCInstallerWindow::DrawBar(HDC dc, const RECT& place, HWND part) const
 {
-    const std::wstring text = TextOf(item.hwndItem);
+    RECT done = place;
+    done.right =
+        MulDiv(place.right, static_cast<int>(SendMessageW(part, PBM_GETPOS, 0, 0)), static_cast<int>(BarSteps));
+    Fill(dc, place, Edge);
+    Fill(dc, done, Cyan);
+}
 
-    if (item.CtlID == HeadingPart)
+void MCInstallerWindow::DrawWords(HDC dc, RECT place, HWND part) const
+{
+    const std::wstring text = TextOf(part);
+    const int id = GetDlgCtrlID(part);
+
+    if (id == HeadingPart)
     {
         Write(dc, place, text, _Letters.Heading.get(), Spacing(HeadingSize), White,
               DT_SINGLELINE | DT_LEFT | DT_VCENTER);
         return;
     }
 
-    if (item.CtlID == AmountPart)
+    if (id == AmountPart)
     {
         Write(dc, place, text, _Letters.Label.get(), 0, Cream, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
         return;
@@ -733,12 +771,12 @@ void MCInstallerWindow::DrawWords(HDC dc, RECT place, const DRAWITEMSTRUCT& item
     Write(dc, place, text, font, 0, Frame, Format | DT_END_ELLIPSIS);
 }
 
-void MCInstallerWindow::DrawButton(HDC dc, RECT place, const DRAWITEMSTRUCT& item) const
+void MCInstallerWindow::DrawButton(HDC dc, RECT place, HWND part, UINT state) const
 {
-    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-    const bool hovered = item.hwndItem == _Hovered;
+    const bool pressed = (state & ODS_SELECTED) != 0;
+    const bool hovered = part == _Hovered;
 
-    if ((item.itemState & ODS_FOCUS) != 0 && (item.itemState & ODS_NOFOCUSRECT) == 0)
+    if ((state & ODS_FOCUS) != 0 && (state & ODS_NOFOCUSRECT) == 0)
     {
         Fill(dc, place, Cyan);
         Fill(dc, Inside(place, Scale(Ring)), Well);
@@ -746,7 +784,7 @@ void MCInstallerWindow::DrawButton(HDC dc, RECT place, const DRAWITEMSTRUCT& ite
 
     place = Inside(place, Scale(RingRoom));
 
-    if (item.CtlID == AgainPart)
+    if (GetDlgCtrlID(part) == AgainPart)
     {
         Fill(dc, place, pressed ? CommandPressed : hovered ? CommandHover : Command);
     }
@@ -756,22 +794,22 @@ void MCInstallerWindow::DrawButton(HDC dc, RECT place, const DRAWITEMSTRUCT& ite
         Fill(dc, Inside(place, std::max(1, Scale(Rule))), pressed ? Edge : hovered ? HoverColor : Well);
     }
 
-    Write(dc, place, TextOf(item.hwndItem), _Letters.Label.get(), Spacing(LabelSize), White,
+    Write(dc, place, TextOf(part), _Letters.Label.get(), Spacing(LabelSize), White,
           DT_SINGLELINE | DT_CENTER | DT_VCENTER);
 }
 
-void MCInstallerWindow::DrawCorner(HDC dc, const RECT& place, const DRAWITEMSTRUCT& item) const
+void MCInstallerWindow::DrawCorner(HDC dc, const RECT& place, HWND part) const
 {
-    const bool close = item.CtlID == ClosePart;
+    const bool close = GetDlgCtrlID(part) == ClosePart;
 
-    if (item.hwndItem == _Hovered)
+    if (part == _Hovered)
     {
         Fill(dc, place, close ? CloseHover : RuleColor);
     }
     else if (_Ground)
     {
         POINT corner{};
-        MapWindowPoints(item.hwndItem, _Window, &corner, 1);
+        MapWindowPoints(part, _Window, &corner, 1);
         const HDC ground = CreateCompatibleDC(dc);
         const HGDIOBJ before = SelectObject(ground, _Ground.get());
         BitBlt(dc, 0, 0, place.right, place.bottom, ground, corner.x, corner.y, SRCCOPY);
@@ -783,32 +821,37 @@ void MCInstallerWindow::DrawCorner(HDC dc, const RECT& place, const DRAWITEMSTRU
           DT_SINGLELINE | DT_CENTER | DT_VCENTER);
 }
 
-LRESULT CALLBACK MCInstallerWindow::BarProcedure(HWND bar, UINT message, WPARAM first, LPARAM second, UINT_PTR /*id*/,
-                                                 DWORD_PTR /*data*/)
+LRESULT CALLBACK MCInstallerWindow::PaintedProcedure(HWND part, UINT message, WPARAM first, LPARAM second,
+                                                     UINT_PTR /*id*/, DWORD_PTR data)
 {
-    if (message == WM_ERASEBKGND)
+    switch (message)
     {
-        return TRUE;
+        case WM_ERASEBKGND:
+            return TRUE;
+        case WM_NCCALCSIZE:
+        case WM_NCPAINT:
+            // No edge: the bar's own has one.
+            return 0;
+        case WM_SETTEXT:
+        {
+            // Past the text's own answer, which may draw it Windows' way at once.
+            const LRESULT set = DefWindowProcW(part, message, first, second);
+            InvalidateRect(part, nullptr, FALSE);
+            return set;
+        }
+        case WM_PAINT:
+        {
+            PAINTSTRUCT paint{};
+            const HDC dc = BeginPaint(part, &paint);
+            RECT place{};
+            GetClientRect(part, &place);
+            reinterpret_cast<const MCInstallerWindow*>(data)->Draw(part, dc, place, 0);
+            EndPaint(part, &paint);
+            return 0;
+        }
+        default:
+            return DefSubclassProc(part, message, first, second);
     }
-
-    if (message == WM_PAINT)
-    {
-        PAINTSTRUCT paint{};
-        const HDC dc = BeginPaint(bar, &paint);
-        RECT whole{};
-        GetClientRect(bar, &whole);
-        RECT done = whole;
-        done.right =
-            MulDiv(whole.right, static_cast<int>(SendMessageW(bar, PBM_GETPOS, 0, 0)), static_cast<int>(BarSteps));
-        RECT left = whole;
-        left.left = done.right;
-        Fill(dc, done, Cyan);
-        Fill(dc, left, Edge);
-        EndPaint(bar, &paint);
-        return 0;
-    }
-
-    return DefSubclassProc(bar, message, first, second);
 }
 
 LRESULT CALLBACK MCInstallerWindow::ButtonProcedure(HWND button, UINT message, WPARAM first, LPARAM second,
@@ -890,7 +933,8 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
         }
         case WM_DRAWITEM:
         {
-            Draw(*reinterpret_cast<const DRAWITEMSTRUCT*>(second));
+            const DRAWITEMSTRUCT& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(second);
+            Draw(item.hwndItem, item.hDC, item.rcItem, item.itemState);
             return TRUE;
         }
         case WM_DPICHANGED:
@@ -924,7 +968,7 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
         {
             // Enter presses the button the keys are on, and TRY AGAIN (or CANCEL) with none.
             const int focused = GetDlgCtrlID(GetFocus());
-            const bool button = focused == CancelPart || focused == GitHubPart || focused == AgainPart;
+            const bool button = focused == CancelPart || focused == BrowserPart || focused == AgainPart;
             return MAKELRESULT(button ? focused : _Failed ? AgainPart : CancelPart, DC_HASDEFID);
         }
         case WM_SETFOCUS:
