@@ -3,7 +3,9 @@
 
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <initguid.h>
 #include <objbase.h>
+#include <oleacc.h>
 #include <uxtheme.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -54,6 +56,7 @@ namespace
 
     constexpr std::array<int, 4> ProgressParts = {HeadingPart, AmountPart, BarPart, CancelPart};
     constexpr std::array<int, 3> FailureParts = {LinePart, BrowserPart, AgainPart};
+    constexpr std::array<int, 2> CornerParts = {MinimizePart, ClosePart};
 
     /// <summary>The window, in units: pixels at Windows' 100% scale.</summary>
     constexpr int Width = 640;
@@ -265,6 +268,40 @@ namespace
                          (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     }
 
+    /// <summary>
+    /// What a screen reader says of a part after its name, or no longer anything: Windows keeps it apart from the part,
+    /// so it's taken back before the part goes.
+    /// </summary>
+    void Describe(HWND part, const std::wstring& text)
+    {
+        ComPtr<IAccPropServices> services;
+
+        // Without it the part has its name alone.
+        if (part == nullptr ||
+            FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&services))))
+        {
+            return;
+        }
+
+        if (text.empty())
+        {
+            services->ClearHwndProps(part, OBJID_CLIENT, CHILDID_SELF, &PROPID_ACC_DESCRIPTION, 1);
+        }
+        else
+        {
+            services->SetHwndPropStr(part, OBJID_CLIENT, CHILDID_SELF, PROPID_ACC_DESCRIPTION, text.c_str());
+        }
+    }
+
+    /// <summary>The part of a screen a window may take: all but the taskbar.</summary>
+    RECT WorkArea(HMONITOR monitor)
+    {
+        MONITORINFO screen{};
+        screen.cbSize = sizeof(screen);
+        GetMonitorInfoW(monitor, &screen);
+        return screen.rcWork;
+    }
+
     /// <summary>How wide text is, without the space after its last letter.</summary>
     int WidthOf(HDC dc, const std::wstring& text, HGDIOBJ font, int spacing)
     {
@@ -328,13 +365,16 @@ MCInstallerWindow::MCInstallerWindow()
 
     const MARGINS shadow{.cxLeftWidth = 0, .cxRightWidth = 0, .cyTopHeight = 0, .cyBottomHeight = ShadowEdge};
     DwmExtendFrameIntoClientArea(_Window, &shadow);
-    MakeParts();
-    Rescale(DpiOf(_Window));
 
-    MONITORINFO screen{};
-    screen.cbSize = sizeof(screen);
-    GetMonitorInfoW(MonitorFromWindow(_Window, MONITOR_DEFAULTTOPRIMARY), &screen);
-    const RECT& area = screen.rcWork;
+    if (!MakeParts())
+    {
+        DestroyWindow(_Window);
+        _Window = nullptr;
+        return;
+    }
+
+    const RECT area = WorkArea(MonitorFromWindow(_Window, MONITOR_DEFAULTTOPRIMARY));
+    Rescale(DpiOf(_Window), area);
     SetWindowPos(_Window, nullptr, (area.left + area.right - Scale(Width)) / 2,
                  (area.top + area.bottom - Scale(Height)) / 2, Scale(Width), Scale(Height),
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -346,6 +386,7 @@ MCInstallerWindow::~MCInstallerWindow()
 {
     if (_Window != nullptr)
     {
+        Describe(Part(AgainPart), {});
         DestroyWindow(_Window);
     }
 
@@ -379,9 +420,18 @@ void MCInstallerWindow::ShowProgress(const std::function<MCInstallerStep()>& ste
     Say(Part(AmountPart), {});
     SendMessageW(Part(BarPart), PBM_SETPOS, 0, 0);
     Switch(false);
-    SetTimer(_Window, StepTimer, StepMilliseconds, nullptr);
-    Run();
-    KillTimer(_Window, StepTimer);
+
+    if (SetTimer(_Window, StepTimer, StepMilliseconds, nullptr) != 0)
+    {
+        Run();
+        KillTimer(_Window, StepTimer);
+    }
+    else
+    {
+        // Nothing would tell it the download has ended: that goes on without it, as where it can't be made.
+        Show(_Window, false);
+    }
+
     _Step = nullptr;
     _Cancel = nullptr;
 }
@@ -390,9 +440,9 @@ bool MCInstallerWindow::ShowFailure(const std::wstring& line, const std::functio
 {
     _OpenPage = openPage;
     Say(Part(LinePart), line);
+    // The keys go to the button, so a screen reader says the line with it.
+    Describe(Part(AgainPart), line);
     Switch(true);
-    // A screen reader says the line, though the keys go to the button.
-    NotifyWinEvent(EVENT_SYSTEM_ALERT, Part(LinePart), OBJID_CLIENT, CHILDID_SELF);
 
     if (GetForegroundWindow() != _Window)
     {
@@ -415,6 +465,7 @@ void MCInstallerWindow::Switch(bool failed)
     _Again = false;
     _Focused = Part(failed ? AgainPart : CancelPart);
     _Hovered = nullptr;
+    _Switched = GetTickCount64();
     const auto show = [this, failed](bool failure)
     {
         for (const int id : failure ? std::span<const int>(FailureParts) : std::span<const int>(ProgressParts))
@@ -463,7 +514,11 @@ void MCInstallerWindow::Run()
             break;
         }
 
-        if (!IsDialogMessageW(_Window, &message))
+        // Enter held down presses once: the next button to have the keys would be pressed too.
+        const bool held =
+            message.message == WM_KEYDOWN && message.wParam == VK_RETURN && (HIWORD(message.lParam) & KF_REPEAT) != 0;
+
+        if (!held && !IsDialogMessageW(_Window, &message))
         {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -506,6 +561,12 @@ void MCInstallerWindow::Choose(int id)
         }
         default:
             break;
+    }
+
+    if (_Over)
+    {
+        // Run waits for a message, which one sent by another program (Task Manager's End task) isn't.
+        PostMessageW(_Window, WM_NULL, 0, 0);
     }
 }
 
@@ -550,7 +611,7 @@ void MCInstallerWindow::MakeWords(const wchar_t* text, int id)
                       reinterpret_cast<DWORD_PTR>(this));
 }
 
-void MCInstallerWindow::MakeParts()
+bool MCInstallerWindow::MakeParts()
 {
     // In the order Tab goes through them.
     MakeWords(Finding, HeadingPart);
@@ -562,19 +623,27 @@ void MCInstallerWindow::MakeParts()
     SetWindowSubclass(bar, &MCInstallerWindow::PaintedProcedure, 0, reinterpret_cast<DWORD_PTR>(this));
     MakeWords(L"", LinePart);
 
+    // Two groups, as the arrows go round one: the choices, and the corner's, which never have the keys.
     for (const auto& [id, word, style] :
-         {std::tuple{CancelPart, L"CANCEL", WS_TABSTOP}, std::tuple{BrowserPart, L"DOWNLOAD IN BROWSER", WS_TABSTOP},
-          std::tuple{AgainPart, L"TRY AGAIN", WS_TABSTOP}, std::tuple{MinimizePart, L"Minimize", WS_VISIBLE},
-          std::tuple{ClosePart, L"Close", WS_VISIBLE}})
+         {std::tuple{CancelPart, L"CANCEL", WS_TABSTOP | WS_GROUP},
+          std::tuple{BrowserPart, L"DOWNLOAD IN BROWSER", WS_TABSTOP}, std::tuple{AgainPart, L"TRY AGAIN", WS_TABSTOP},
+          std::tuple{MinimizePart, L"Minimize", WS_VISIBLE | WS_GROUP}, std::tuple{ClosePart, L"Close", WS_VISIBLE}})
     {
         SetWindowSubclass(MakePart(WC_BUTTONW, word, BS_OWNERDRAW | static_cast<DWORD>(style), id),
                           &MCInstallerWindow::ButtonProcedure, 0, reinterpret_cast<DWORD_PTR>(this));
     }
+
+    const auto made = [this](int id) { return Part(id) != nullptr; };
+    return std::ranges::all_of(ProgressParts, made) && std::ranges::all_of(FailureParts, made) &&
+           std::ranges::all_of(CornerParts, made);
 }
 
-void MCInstallerWindow::Rescale(UINT dpi)
+void MCInstallerWindow::Rescale(UINT dpi, const RECT& area)
 {
-    _Dpi = dpi;
+    // Smaller than Windows' scale asks where the window would be larger than the screen, its buttons out of reach.
+    const LONG most = std::min((area.right - area.left) * USER_DEFAULT_SCREEN_DPI / Width,
+                               (area.bottom - area.top) * USER_DEFAULT_SCREEN_DPI / Height);
+    _Dpi = std::min(dpi, static_cast<UINT>(std::max<LONG>(most, USER_DEFAULT_SCREEN_DPI)));
     LoadLetters();
     ComposeGround();
     PlaceParts();
@@ -903,7 +972,15 @@ LRESULT CALLBACK MCInstallerWindow::ButtonProcedure(HWND button, UINT message, W
         window._Focused = button;
     }
 
-    return DefSubclassProc(button, message, first, second);
+    const LRESULT answer = DefSubclassProc(button, message, first, second);
+
+    // A press on the corner let go of outside it: nothing was chosen, and the keys would stay there.
+    if (message == WM_LBUTTONUP && GetFocus() == button && window._Focused != button)
+    {
+        SetFocus(window._Focused);
+    }
+
+    return answer;
 }
 
 LRESULT CALLBACK MCInstallerWindow::Procedure(HWND window, UINT message, WPARAM first, LPARAM second)
@@ -965,7 +1042,7 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
         case WM_DPICHANGED:
         {
             const RECT& place = *reinterpret_cast<const RECT*>(second);
-            Rescale(HIWORD(first));
+            Rescale(HIWORD(first), WorkArea(MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST)));
             SetWindowPos(_Window, nullptr, place.left, place.top, Scale(Width), Scale(Height),
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
@@ -977,9 +1054,15 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
         }
         case WM_COMMAND:
         {
-            if (HIWORD(first) == BN_CLICKED)
+            const int id = LOWORD(first);
+            // A double click's second is for the button that was there before: CANCEL comes where TRY AGAIN was.
+            const bool late =
+                GetTickCount64() - _Switched < GetDoubleClickTime() && id != MinimizePart && id != ClosePart;
+
+            // A button that has gone does nothing; but Esc presses CANCEL, shown or not.
+            if (HIWORD(first) == BN_CLICKED && !late && (id == CancelPart || IsWindowVisible(Part(id))))
             {
-                Choose(LOWORD(first));
+                Choose(id);
             }
 
             return 0;

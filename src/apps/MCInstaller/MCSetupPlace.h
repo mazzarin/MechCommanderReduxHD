@@ -67,10 +67,10 @@ public:
     /// <summary>The setup's file (empty before the first download), for the tests.</summary>
     const std::filesystem::path& File() const { return _File; }
 
-private:
     /// <summary>Closes the file, deletes it and its folder; what a scanner still holds is tried again a while.</summary>
     void Clear();
 
+private:
     std::filesystem::path _Folder;
     std::filesystem::path _File;
     /// <summary>The file while it's written, then while it's held.</summary>

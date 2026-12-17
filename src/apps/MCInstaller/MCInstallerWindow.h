@@ -78,13 +78,16 @@ private:
                                              DWORD_PTR data);
 
     LRESULT Handle(UINT message, WPARAM first, LPARAM second);
-    void MakeParts();
+    /// <returns>False where Windows couldn't make one.</returns>
+    bool MakeParts();
     HWND Part(int id) const { return GetDlgItem(_Window, id); }
     void MakeWords(const wchar_t* text, int id);
     HWND MakePart(const wchar_t* kind, const wchar_t* text, DWORD style, int id);
 
-    /// <summary>Takes on the window's scale: its letters, its ground and its parts' places.</summary>
-    void Rescale(UINT dpi);
+    /// <summary>
+    /// Takes on a scale, or the largest that fits <paramref name="area"/>: its letters, its ground and its parts' places.
+    /// </summary>
+    void Rescale(UINT dpi, const RECT& area);
     void LoadLetters();
     void ComposeGround();
     void PlaceParts();
@@ -121,6 +124,8 @@ private:
     /// <summary>The button under the pointer, and the one the keys are on, or were when the window was last left.</summary>
     HWND _Hovered = nullptr;
     HWND _Focused = nullptr;
+    /// <summary>When the download's parts or the failure's were last put up (GetTickCount64).</summary>
+    ULONGLONG _Switched = 0;
 
     std::function<MCInstallerStep()> _Step;
     std::function<bool()> _Cancel;
