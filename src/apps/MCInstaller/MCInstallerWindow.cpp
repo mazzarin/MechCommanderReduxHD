@@ -33,6 +33,7 @@ namespace
 
     constexpr const wchar_t* Finding = L"FINDING THE LATEST VERSION";
     constexpr const wchar_t* Downloading = L"DOWNLOADING MECHCOMMANDER REDUX HD";
+    constexpr const wchar_t* Opening = L"OPENING THE INSTALLER";
 
     /// <summary>The resources' numbers in MCInstaller.rc.</summary>
     constexpr int IconResource = 1;
@@ -251,6 +252,17 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Shows or hides a window or a part. Not by ShowWindow, whose first call does as the shortcut or program that
+    /// started this asked.
+    /// </summary>
+    void Show(HWND window, bool shown)
+    {
+        SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                         (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    }
+
     /// <summary>Draws text with a font, then puts the DC back as it was.</summary>
     void Write(HDC dc, RECT place, const std::wstring& text, HGDIOBJ font, int spacing, COLORREF color, UINT format)
     {
@@ -275,8 +287,10 @@ MCInstallerWindow::MCInstallerWindow()
     kind.hInstance = Module();
     kind.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     kind.lpszClassName = ClassName;
-    LoadIconMetric(Module(), MAKEINTRESOURCEW(IconResource), LIM_LARGE, &kind.hIcon);
-    LoadIconMetric(Module(), MAKEINTRESOURCEW(IconResource), LIM_SMALL, &kind.hIconSm);
+    LoadIconMetric(Module(), MAKEINTRESOURCEW(IconResource), LIM_LARGE, &_Icons[0]);
+    LoadIconMetric(Module(), MAKEINTRESOURCEW(IconResource), LIM_SMALL, &_Icons[1]);
+    kind.hIcon = _Icons[0];
+    kind.hIconSm = _Icons[1];
     RegisterClassExW(&kind);
 
     _Fonts = {LoadFace(TextFontResource), LoadFace(CapitalsFontResource)};
@@ -315,6 +329,15 @@ MCInstallerWindow::~MCInstallerWindow()
     }
 
     UnregisterClassW(ClassName, Module());
+
+    for (const HICON icon : _Icons)
+    {
+        if (icon != nullptr)
+        {
+            DestroyIcon(icon);
+        }
+    }
+
     BufferedPaintUnInit();
     _Letters = {};
 
@@ -370,11 +393,12 @@ void MCInstallerWindow::Switch(bool failed)
     _Over = false;
     _Again = false;
     _Focused = Part(failed ? AgainPart : CancelPart);
+    _Hovered = nullptr;
     const auto show = [this, failed](bool failure)
     {
         for (const int id : failure ? std::span<const int>(FailureParts) : std::span<const int>(ProgressParts))
         {
-            ShowWindow(Part(id), failure == failed ? SW_SHOWNA : SW_HIDE);
+            Show(Part(id), failure == failed);
         }
     };
 
@@ -383,8 +407,7 @@ void MCInstallerWindow::Switch(bool failed)
 
     if (!IsWindowVisible(_Window))
     {
-        // Not ShowWindow, whose first call does as the shortcut or program that started this asked.
-        SetWindowPos(_Window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        Show(_Window, true);
         SetForegroundWindow(_Window);
     }
 
@@ -453,7 +476,7 @@ void MCInstallerWindow::Choose(int id)
             if (_Failed || (_Cancel && _Cancel()))
             {
                 _Over = true;
-                ShowWindow(_Window, SW_HIDE);
+                Show(_Window, false);
             }
 
             break;
@@ -479,11 +502,16 @@ void MCInstallerWindow::Update()
     }
 
     const uint64_t done = std::min(step.Done, step.Total);
-    Say(Part(HeadingPart), Downloading);
+    Say(Part(HeadingPart), step.Opening ? Opening : Downloading);
     Say(Part(AmountPart), std::format(L"{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
                                       static_cast<double>(step.Total) / BytesPerMegabyte));
     SendMessageW(Part(BarPart), PBM_SETPOS, static_cast<WPARAM>(done * BarSteps / step.Total), 0);
     InvalidateRect(Part(BarPart), nullptr, FALSE);
+
+    if (step.Opening && IsWindowVisible(Part(CancelPart)))
+    {
+        Show(Part(CancelPart), false);
+    }
 }
 
 HWND MCInstallerWindow::MakePart(const wchar_t* kind, const wchar_t* text, DWORD style, int id)
@@ -795,10 +823,16 @@ LRESULT CALLBACK MCInstallerWindow::ButtonProcedure(HWND button, UINT message, W
         TrackMouseEvent(&leave);
         InvalidateRect(button, nullptr, FALSE);
     }
-    else if (message == WM_MOUSELEAVE || (message == WM_SHOWWINDOW && first == FALSE && window._Hovered == button))
+    else if (window._Hovered == button && message == WM_MOUSELEAVE)
     {
         window._Hovered = nullptr;
         InvalidateRect(button, nullptr, FALSE);
+    }
+
+    else if (message == WM_SETFOCUS && (GetWindowLongPtrW(button, GWL_STYLE) & WS_TABSTOP) != 0)
+    {
+        // Never the corner's: the keys go back to where they were.
+        window._Focused = button;
     }
 
     return DefSubclassProc(button, message, first, second);
@@ -892,16 +926,6 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
             const int focused = GetDlgCtrlID(GetFocus());
             const bool button = focused == CancelPart || focused == GitHubPart || focused == AgainPart;
             return MAKELRESULT(button ? focused : _Failed ? AgainPart : CancelPart, DC_HASDEFID);
-        }
-        case WM_ACTIVATE:
-        {
-            if (const HWND focused = GetFocus(); LOWORD(first) == WA_INACTIVE && GetParent(focused) == _Window &&
-                                                 (GetWindowLongPtrW(focused, GWL_STYLE) & WS_TABSTOP) != 0)
-            {
-                _Focused = focused;
-            }
-
-            break;
         }
         case WM_SETFOCUS:
         {

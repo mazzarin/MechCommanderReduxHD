@@ -6,6 +6,7 @@
 #include <shellapi.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -28,6 +29,8 @@ namespace
     constexpr const wchar_t* Title = L"MechCommander Redux HD";
     /// <summary>ShellExecute's answers above this say it worked.</summary>
     constexpr INT_PTR LargestShellError = 32;
+    /// <summary>How long the window waits for the setup's own (a silent one never shows any).</summary>
+    constexpr std::chrono::seconds MostOpening{15};
 
     /// <summary>
     /// COM on this thread for as long as this lives: the painting is read and the browser opened through it, and a
@@ -86,7 +89,10 @@ namespace
             {
                 window.ShowProgress(
                     [this]
-                    { return MCInstallerStep{.Done = _Done, .Total = _Total, .Ended = _Stage == MCStage::Ended}; },
+                    {
+                        return MCInstallerStep{
+                            .Done = _Done, .Total = _Total, .Opening = _Opening, .Ended = _Stage == MCStage::Ended};
+                    },
                     [this] { return Cancel(); });
             }
 
@@ -140,7 +146,16 @@ namespace
 
             // The setup's window may come to the front, as this one did.
             AllowSetForegroundWindow(ASFW_ANY);
-            return _Place.Run(*checked, _Arguments);
+            _Opening = true;
+            auto started = _Place.Run(*checked, _Arguments);
+
+            if (started)
+            {
+                // It unpacks itself first, and Windows Security looks it over: the window stays until it has one.
+                started->WaitForWindow(MostOpening);
+            }
+
+            return started;
         }
 
         /// <summary>Goes on from the download to <paramref name="stage"/>, unless it has gone on already.</summary>
@@ -172,6 +187,7 @@ namespace
         std::atomic<MCStage> _Stage = MCStage::Downloading;
         std::atomic<uint64_t> _Done = 0;
         std::atomic<uint64_t> _Total = 0;
+        std::atomic<bool> _Opening = false;
     };
 
     /// <summary>Opens the release's page in the player's browser.</summary>

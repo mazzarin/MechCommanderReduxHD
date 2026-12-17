@@ -15,6 +15,8 @@ struct MCInstallerStep
     uint64_t Done = 0;
     /// <summary>0 until the download's size is known.</summary>
     uint64_t Total = 0;
+    /// <summary>The setup is downloaded and opening: too late to cancel.</summary>
+    bool Opening = false;
     /// <summary>It's over, however it went.</summary>
     bool Ended = false;
 };
@@ -38,7 +40,7 @@ public:
 
     /// <summary>
     /// Shows the download until <paramref name="step"/>, asked as it goes, says it has ended, or the player cancels it
-    /// and <paramref name="cancel"/> answers that it wasn't too late to.
+    /// and <paramref name="cancel"/> answers that it wasn't too late to. It stays up while the setup opens.
     /// </summary>
     void ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel);
 
@@ -107,11 +109,12 @@ private:
 
     HWND _Window = nullptr;
     UINT _Dpi = USER_DEFAULT_SCREEN_DPI;
+    std::array<HICON, 2> _Icons{};
     std::array<HANDLE, 2> _Fonts{};
     MCLetters _Letters;
     /// <summary>The painting over the foot, the size of the window.</summary>
     MCGdiObject _Ground;
-    /// <summary>The button under the pointer, and the one the keys were on when the window was last left.</summary>
+    /// <summary>The button under the pointer, and the one the keys are on, or were when the window was last left.</summary>
     HWND _Hovered = nullptr;
     HWND _Focused = nullptr;
 

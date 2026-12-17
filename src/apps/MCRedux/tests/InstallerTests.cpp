@@ -719,6 +719,10 @@ TEST_CASE("installer: on Windows the setup runs held, its command line untouched
         const auto setup = place.Run(*checked, arguments);
         REQUIRE(setup.has_value());
         CHECK_EQ(setup->Wait().value_or(0), Code);
+        // Its window is waited for no longer than it runs.
+        const auto ended = std::chrono::steady_clock::now();
+        setup->WaitForWindow(std::chrono::minutes(1));
+        CHECK(std::chrono::steady_clock::now() - ended < std::chrono::seconds(30));
         std::string expected = std::format("\"{}\"", file.string());
 
         for (const wchar_t c : arguments)

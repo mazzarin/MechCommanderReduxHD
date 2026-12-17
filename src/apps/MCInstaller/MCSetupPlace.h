@@ -2,6 +2,7 @@
 
 #include "update/MCCurrentSetup.h"
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 
@@ -14,6 +15,12 @@ public:
     /// <summary>Waits for it to end.</summary>
     /// <returns>Its exit code, or none when Windows can't tell.</returns>
     std::optional<uint32_t> Wait() const;
+
+    /// <summary>
+    /// Waits until a window of it shows, its own or one of a program it started (Inno's setups unpack themselves and
+    /// run what they unpacked), it ends, or <paramref name="most"/> is over (a silent setup has no window).
+    /// </summary>
+    void WaitForWindow(std::chrono::milliseconds most) const;
 
 private:
     struct MCCloser
