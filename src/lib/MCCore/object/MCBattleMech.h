@@ -48,9 +48,10 @@ struct MCDrawnFeet
 
 /// <summary>
 /// OB-306 (fixed): how far the gun at hot spot <paramref name="hotSpot"/> of <paramref name="shooter"/> is drawn from
-/// where the battle has it (MCBattleMech::DrawnGunShift); none for anything but a mech. For drawing only.
+/// where the battle has it (MCBattleMech::DrawnGunShift), the shooter's own lift (<see cref="MCDrawnLift"/>) in it; none
+/// where they don't part. For drawing only.
 /// </summary>
-[[nodiscard]] MCVector3D MCDrawnGunShift(MCGameObject& shooter, int32_t hotSpot);
+[[nodiscard]] std::optional<MCVector3D> MCDrawnGunShift(MCGameObject& shooter, int32_t hotSpot);
 
 /// <summary>
 /// Port-only (SPEC-first-use.md: a turn's frames by its direction): where a mech's move turns it next, as its art's
@@ -111,7 +112,7 @@ public:
     /// (MCBattleMechType::ArmGuns), raised to aim while GetPositionFromHS has them hanging. A shot is drawn from there;
     /// the battle goes by GetPositionFromHS, the original's, as when a shot lands decides what it does.
     /// </summary>
-    MCVector3D DrawnGunShift(uint32_t hotSpot);
+    std::optional<MCVector3D> DrawnGunShift(uint32_t hotSpot);
     /// <summary>
     /// Port-only (HD lighting's headlights): where the cockpit is (the hot spot after the weapons' second, the one the
     /// original ejects the pilot from, HandleEjection), as GetPositionFromHS places it, turned with the torso. Where the

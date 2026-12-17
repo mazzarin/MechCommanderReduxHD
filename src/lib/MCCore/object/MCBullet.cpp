@@ -55,7 +55,7 @@ auto MCBullet::IsVisible() -> bool
 auto MCBullet::DrawnMuzzle() const -> MCVector3D
 {
     const std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
-    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot) : Position;
+    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot).value_or(NullVector3d) : Position;
 }
 
 auto MCBullet::Update() -> int32_t
@@ -172,7 +172,8 @@ auto MCBullet::Update() -> int32_t
 
     if (Light != nullptr)
     {
-        MCVector3D lightPos = drawnAt;
+        // A mod's bullet can carry any object, a drone too: only a light is moved off the flight.
+        MCVector3D lightPos = Light->ObjectClass == MCObjectClass::Light ? drawnAt : BulletPosition;
         Light->SetPosition(lightPos);
         Light->Update();
     }

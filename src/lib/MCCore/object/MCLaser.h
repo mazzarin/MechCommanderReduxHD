@@ -36,6 +36,12 @@ public:
     /// <summary>Sets the point the beam ends at.</summary>
     void SetTargetPosition(MCVector3D position) { TargetPosition = position; }
     /// <summary>
+    /// The beam's two ends as drawn, from <paramref name="shooter"/> to the target position, which must be set: at the
+    /// mechs as drawn (HDStops, MCDrawnLift) and the gun as drawn (OB-306, MCDrawnGunShift). The tip of a beam still
+    /// growing out is off its line by what's left of the gun's shift there.
+    /// </summary>
+    std::pair<MCVector3D, MCVector3D> DrawnEnds(MCGameObject& shooter) const;
+    /// <summary>
     /// Watches <paramref name="source"/>, fires from its hot spot <paramref name="sourceHotSpot"/> at
     /// <paramref name="targetPos"/>, and copies <paramref name="shotInfo"/> (if any) as the shot to apply.
     /// </summary>

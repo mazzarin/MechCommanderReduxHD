@@ -2242,18 +2242,21 @@ auto MCMechActor::GunArmDrawn(MCBattleMech& mech, bool left) const -> std::optio
 {
     // The slots are named from the front: the mech's left arm (the tree's part 2) is drawn in the right arm's.
     const MCMechPart slot = left ? MCMechPart::RightArm : MCMechPart::LeftArm;
+    const auto other = static_cast<int32_t>(left ? MCMechPart::LeftArm : MCMechPart::RightArm);
     const int32_t upper = UpperGesture();
 
-    if (upper == CurrentGesture || (left ? RightArmGone : LeftArmGone))
+    if (MechTree == nullptr || upper == CurrentGesture || (left ? RightArmGone : LeftArmGone))
     {
         return std::nullopt;
     }
 
     const auto [leftTurn, rightTurn] = ArmRotations(mech, TorsoFacing(mech));
-    const std::optional<MCGesturePacket> shown =
-        MechTree->GesturePacket(upper, static_cast<int32_t>(slot), left ? leftTurn : rightTurn);
+    const float turn = left ? leftTurn : rightTurn;
+    // Mirrored arms trade drawings, as PartShapes has them.
+    const int32_t part = ArmSwapped(CurrentGesture, upper, other, turn) ? other : static_cast<int32_t>(slot);
+    const std::optional<MCGesturePacket> shown = MechTree->GesturePacket(upper, part, turn);
 
-    if (!shown.has_value() || shown->Facings < 2)
+    if (!shown.has_value() || shown->Facings < 2 || !MechTree->HasPartArt(*shown))
     {
         return std::nullopt;
     }
@@ -2269,7 +2272,9 @@ auto MCMechActor::GunArmDrawn(MCBattleMech& mech, bool left) const -> std::optio
     arm.Raised =
         level ? 1.0f : std::clamp(static_cast<float>(CurrentFrame[slot]) / static_cast<float>(last), 0.0f, 1.0f);
     arm.Degrees = shown->Reverse ? -degrees : degrees;
-    arm.Lift = CurrentGesture == GestureJump ? FrameHeight(CurrentFrame[MCMechPart::Legs]) * OutlineHeightScale : 0.0f;
+    arm.Lift =
+        DrawnLift +
+        (CurrentGesture == GestureJump ? FrameHeight(CurrentFrame[MCMechPart::Legs]) * OutlineHeightScale : 0.0f);
     return arm;
 }
 

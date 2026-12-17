@@ -866,13 +866,13 @@ auto MCBattleMech::PlaceOffset(const MCVector3D& offset, double s, double c) con
     return result;
 }
 
-auto MCBattleMech::DrawnGunShift(uint32_t hotSpot) -> MCVector3D
+auto MCBattleMech::DrawnGunShift(uint32_t hotSpot) -> std::optional<MCVector3D>
 {
     const std::optional<MCArmGuns>& guns = TypeAs<MCBattleMechType>().ArmGuns;
 
     if (!guns.has_value() || Appearance == nullptr || (hotSpot != guns->Left && hotSpot != guns->Right))
     {
-        return NullVector3d;
+        return std::nullopt;
     }
 
     const auto& actor = static_cast<const MCMechActor&>(*Appearance);
@@ -881,7 +881,7 @@ auto MCBattleMech::DrawnGunShift(uint32_t hotSpot) -> MCVector3D
     // The shoulder is this art's: another 'Mech that borrows the hot spot file keeps its points.
     if (!arm.has_value() || actor.MechTree->Name != guns->Tree)
     {
-        return NullVector3d;
+        return std::nullopt;
     }
 
     const double turned = arm->Degrees * MCMoverMath::DegreesToRadians;
@@ -889,11 +889,11 @@ auto MCBattleMech::DrawnGunShift(uint32_t hotSpot) -> MCVector3D
     return PlaceOffset(offset, -std::sin(turned), std::cos(turned)) + Frame.K * arm->Lift - GetPositionFromHS(hotSpot);
 }
 
-auto MCDrawnGunShift(MCGameObject& shooter, int32_t hotSpot) -> MCVector3D
+auto MCDrawnGunShift(MCGameObject& shooter, int32_t hotSpot) -> std::optional<MCVector3D>
 {
     return shooter.ObjectClass == MCObjectClass::BattleMech
                ? static_cast<MCBattleMech&>(shooter).DrawnGunShift(static_cast<uint32_t>(hotSpot))
-               : NullVector3d;
+               : std::nullopt;
 }
 
 auto MCBattleMech::CockpitPosition() -> std::optional<MCVector3D>

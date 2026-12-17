@@ -42,7 +42,7 @@ struct MCGunArm
     float Raised = 0.0f;
     /// <summary>The way its drawing points, in degrees.</summary>
     float Degrees = 0.0f;
-    /// <summary>How far above its place the mech is drawn: a jump's height.</summary>
+    /// <summary>How far above its place the mech is drawn: a jump's height, and its DrawnLift.</summary>
     float Lift = 0.0f;
 };
 

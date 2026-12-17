@@ -77,7 +77,7 @@ MCProjectileLaser::~MCProjectileLaser() = default;
 auto MCProjectileLaser::DrawnMuzzle() const -> MCVector3D
 {
     const std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
-    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot) : Position;
+    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot).value_or(NullVector3d) : Position;
 }
 
 auto MCProjectileLaser::IsVisible() -> bool
@@ -313,7 +313,8 @@ auto MCProjectileLaser::Update() -> int32_t
 
     if (Light != nullptr)
     {
-        MCVector3D lightPos = TailPosition + DrawnShift();
+        // A mod's shot can carry any object, a drone too: only a light is moved off the flight.
+        MCVector3D lightPos = Light->ObjectClass == MCObjectClass::Light ? TailPosition + DrawnShift() : TailPosition;
         Light->SetPosition(lightPos);
         Light->Update();
     }
@@ -388,9 +389,10 @@ auto MCProjectileLaser::Update() -> int32_t
 
 auto MCProjectileLaser::Render() -> void
 {
+    // Nothing updates while paused, and the view can move: its gun's place on the screen.
     if (GamePaused != 0)
     {
-        OnScreen();
+        static_cast<void>(IsVisible());
     }
 
     if (JustCreated)
