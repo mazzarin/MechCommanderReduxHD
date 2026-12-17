@@ -53,12 +53,13 @@ namespace MCCurrentSetup
 
     /// <summary>
     /// The setup <paramref name="setup"/> (<c>windows.json</c>) names, once the key list <paramref name="keyList"/> is
-    /// signed by one of <paramref name="rootKeys"/>, <c>windows.json</c> by a release key the list names, and its release
-    /// is no lower than the list's lowest.
+    /// signed by one of <paramref name="rootKeys"/> and of an issue no lower than <paramref name="lowestKeyListIssue"/>,
+    /// <c>windows.json</c> by a release key the list names, and its release is no lower than the list's lowest.
     /// </summary>
     /// <returns>The setup, or why it isn't taken.</returns>
     std::expected<MCSetup, std::string> Check(std::string_view keyList, std::string_view setup,
-                                              std::span<const MCSignedFile::MCPublicKey> rootKeys);
+                                              std::span<const MCSignedFile::MCPublicKey> rootKeys,
+                                              uint64_t lowestKeyListIssue);
 
     /// <summary>Where an installer looks, and whose key list it takes.</summary>
     struct MCFrom
@@ -66,9 +67,14 @@ namespace MCCurrentSetup
         /// <summary>The folders holding the two files, tried in turn.</summary>
         std::vector<std::string> Addresses;
         std::vector<MCSignedFile::MCPublicKey> RootKeys;
+        /// <summary>The lowest key list issue taken (MCReleaseHosts::LowestKeyListIssue).</summary>
+        uint64_t LowestKeyListIssue = 0;
     };
 
-    /// <summary>What every installer is built with: MCReleaseHosts' Worker, then GitHub's latest release, and its root keys.</summary>
+    /// <summary>
+    /// What every installer is built with: MCReleaseHosts' Worker, then GitHub's latest release, its root keys and its
+    /// lowest key list issue.
+    /// </summary>
     MCFrom BuiltIn();
 
     /// <summary>What went wrong, the later ones telling the player more: of several failures the furthest is shown.</summary>

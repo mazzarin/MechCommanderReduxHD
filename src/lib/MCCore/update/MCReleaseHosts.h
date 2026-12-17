@@ -1,13 +1,14 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string_view>
 
 /// <summary>
 /// Port-only: where a release is read from and whose signature says it's ours (SPEC-install-and-updates.md's Hosting,
 /// Signing keys and The shared installer), for the game (apps/MCRedux/Main.cpp) and the shared installer
 /// (apps/MCInstaller). Never changed: every copy and every installer already out holds them, so a host, a repository or a
-/// key here is kept for good.
+/// key here is kept for good. Only <see cref="LowestKeyListIssue"/> moves, and only up.
 /// </summary>
 namespace MCReleaseHosts
 {
@@ -39,4 +40,12 @@ namespace MCReleaseHosts
     /// offline. A game without one updates no content and takes no lock, and the Mac's Sparkle updates the program alone.
     /// </summary>
     constexpr std::array<std::string_view, 1> RootKeys = {"XRHmDBox9rew2PKwZEWSV7OygkHBplwIC4Ugl1Dvll0="};
+
+    /// <summary>
+    /// The lowest key list issue this build takes, even on a fresh install with none kept (Signing keys' "Each build's
+    /// floor"): a release fixing a security bug comes with a key list raising its lowest release, and raises this to
+    /// that list's issue, so the older files can't be served to it again. The shared installer has the issue in force
+    /// when its one build is made.
+    /// </summary>
+    constexpr uint64_t LowestKeyListIssue = 1;
 }

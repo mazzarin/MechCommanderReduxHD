@@ -235,6 +235,8 @@ TEST_CASE("installer: what every installer already out relies on hasn't changed"
              std::string("https://github.com/mazzarin/MechCommanderReduxHD/releases/latest/download"));
     REQUIRE_EQ(from.RootKeys.size(), size_t{1});
     CHECK_EQ(MCUpdateJson::ToBase64(from.RootKeys[0]), std::string("XRHmDBox9rew2PKwZEWSV7OygkHBplwIC4Ugl1Dvll0="));
+    // The key list in force since release 1: an installer takes none older than the one it was built with.
+    CHECK(from.LowestKeyListIssue >= 1);
     CHECK_EQ(std::string(KeyListName), std::string("keys.json"));
     CHECK_EQ(std::string(SetupName), std::string("windows.json"));
     CHECK_EQ(std::string(SetupType), std::string("application/vnd.mechcommander-redux.windows+json"));
@@ -389,6 +391,11 @@ TEST_CASE("installer: nothing unchecked runs: a wrong key, type, release, size o
     keys(lowest, KeyList(lowest.Root, 2, {lowest.Release.Public}, CurrentRelease));
     CHECK(lowest.Install().has_value());
 
+    // A list older than the installer's floor, which would bring back a key or a release taken out since; one at it.
+    CHECK(refused([](MCShared& shared) { shared.From.LowestKeyListIssue = 2; }) == MCProblem::NotOurs);
+    lowest.From.LowestKeyListIssue = 2;
+    CHECK(lowest.Install().has_value());
+
     // windows.json: another key's, the root's, unsigned, or of another type (release.json's, signed by the right key).
     CHECK(refused(
               [](MCShared& shared)
@@ -453,6 +460,7 @@ TEST_CASE(
     shared.Get.Files.clear();
     CHECK(shared.Refused() == MCProblem::Unreachable);
     shared.Put(First, KeyListName, "not ours");
+    shared.Put(First, SetupName, "nor this");
     CHECK(shared.Refused() == MCProblem::NotOurs);
     shared.Get.Files[std::format("{}/{}", First, KeyListName)] = {"", 404};
     CHECK(shared.Refused() == MCProblem::Refused);

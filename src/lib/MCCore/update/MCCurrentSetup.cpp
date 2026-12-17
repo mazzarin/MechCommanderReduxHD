@@ -100,8 +100,7 @@ namespace
     }
 
     /// <summary>The setup the two files at <paramref name="address"/> name, checked.</summary>
-    std::expected<MCSetup, MCFailure> Find(MCHttpSource::MCGet& get, std::string_view address,
-                                           std::span<const MCSignedFile::MCPublicKey> rootKeys)
+    std::expected<MCSetup, MCFailure> Find(MCHttpSource::MCGet& get, std::string_view address, const MCFrom& from)
     {
         const auto keyList = Read(get, address, KeyListName);
 
@@ -117,7 +116,7 @@ namespace
             return std::unexpected(setup.error());
         }
 
-        auto checked = Check(*keyList, *setup, rootKeys);
+        auto checked = Check(*keyList, *setup, from.RootKeys, from.LowestKeyListIssue);
 
         if (!checked)
         {
@@ -234,7 +233,8 @@ std::string MCCurrentSetup::SetupPayload(const MCSetup& setup)
 }
 
 std::expected<MCSetup, std::string> MCCurrentSetup::Check(std::string_view keyList, std::string_view setup,
-                                                          std::span<const MCSignedFile::MCPublicKey> rootKeys)
+                                                          std::span<const MCSignedFile::MCPublicKey> rootKeys,
+                                                          uint64_t lowestKeyListIssue)
 {
     const auto keyPayload = MCSignedFile::Open(keyList, MCSignedFile::KeyListType, rootKeys);
 
@@ -248,6 +248,12 @@ std::expected<MCSetup, std::string> MCCurrentSetup::Check(std::string_view keyLi
     if (!keys)
     {
         return std::unexpected(keys.error());
+    }
+
+    if (keys->Issue < lowestKeyListIssue)
+    {
+        return std::unexpected(std::format("the key list is issue {}, below the lowest this installer takes, {}",
+                                           keys->Issue, lowestKeyListIssue));
     }
 
     const auto setupPayload = MCSignedFile::Open(setup, SetupType, keys->ReleaseKeys);
@@ -271,7 +277,8 @@ std::expected<MCSetup, std::string> MCCurrentSetup::Check(std::string_view keyLi
 MCFrom MCCurrentSetup::BuiltIn()
 {
     MCFrom from{.Addresses = {std::format("{}/{}", MCReleaseHosts::Downloads, WorkerFolder),
-                              std::string(MCReleaseHosts::LatestRelease)}};
+                              std::string(MCReleaseHosts::LatestRelease)},
+                .LowestKeyListIssue = MCReleaseHosts::LowestKeyListIssue};
 
     for (const std::string_view text : MCReleaseHosts::RootKeys)
     {
@@ -330,7 +337,7 @@ std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& g
 
     for (const std::string& address : from.Addresses)
     {
-        const auto setup = Find(get, address, from.RootKeys);
+        const auto setup = Find(get, address, from);
 
         if (!setup)
         {
