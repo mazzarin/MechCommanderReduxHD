@@ -362,12 +362,14 @@ namespace
 
     /// <summary>
     /// Port-only (CLASSIC): whether <paramref name="source"/> is one of 1998's pictures or CLASSIC's made from them (its
-    /// tabs, diagrams and shapes), which CLASSIC draws as release 12 did (MCRmlArt::MCHd::Pictures).
+    /// tabs, diagrams and shapes, and its wide pages' pieces, which are HD pages' alone), which CLASSIC draws as release
+    /// 12 did (MCRmlArt::MCHd::Pictures).
     /// </summary>
     bool Is1998Picture(std::string_view source)
     {
         return source.starts_with(MCRmlArt::Scheme) || source.starts_with(MCRmlArt::ClassicTabsScheme) ||
-               source.starts_with(MCRmlArt::ClassicDiagramScheme) || source.starts_with(MCRmlArt::ClassicShapesScheme);
+               source.starts_with(MCRmlArt::ClassicDiagramScheme) ||
+               source.starts_with(MCRmlArt::ClassicShapesScheme) || source.starts_with(MCRmlArt::WideScheme);
     }
 
     /// <summary>

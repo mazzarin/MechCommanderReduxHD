@@ -837,6 +837,96 @@ TEST_CASE("menus: the software path blends every alpha, colour and pixel as SDL 
     }
 }
 
+namespace
+{
+    /// <summary>SDL's memory functions while one lives: its own, the blocks it holds counted.</summary>
+    class MCSdlBlocks
+    {
+    public:
+        MCSdlBlocks()
+        {
+            SDL_GetMemoryFunctions(&_Malloc, &_Calloc, &_Realloc, &_Free);
+            _Held = 0;
+            REQUIRE(SDL_SetMemoryFunctions([](size_t size) { return Counted(_Malloc(size)); },
+                                           [](size_t count, size_t size) { return Counted(_Calloc(count, size)); },
+                                           [](void* block, size_t size)
+                                           {
+                                               void* moved = _Realloc(block, size);
+                                               return block == nullptr ? Counted(moved) : moved;
+                                           },
+                                           [](void* block)
+                                           {
+                                               _Held -= block != nullptr ? 1 : 0;
+                                               _Free(block);
+                                           }));
+        }
+
+        ~MCSdlBlocks() { SDL_SetMemoryFunctions(_Malloc, _Calloc, _Realloc, _Free); }
+        MCSdlBlocks(const MCSdlBlocks&) = delete;
+        MCSdlBlocks& operator=(const MCSdlBlocks&) = delete;
+
+        /// <summary>How many blocks SDL holds more than as this was made.</summary>
+        static int64_t Held() { return _Held; }
+
+    private:
+        static void* Counted(void* block)
+        {
+            _Held += block != nullptr ? 1 : 0;
+            return block;
+        }
+
+        static inline SDL_malloc_func _Malloc = nullptr;
+        static inline SDL_calloc_func _Calloc = nullptr;
+        static inline SDL_realloc_func _Realloc = nullptr;
+        static inline SDL_free_func _Free = nullptr;
+        static inline std::atomic<int64_t> _Held = 0;
+    };
+}
+
+/// <summary>
+/// The software path's pictures, each cut to its own box, leave nothing of theirs in SDL's queue: redrawn frame after
+/// frame with no triangles among them (SDL's queue runs only for those), SDL holds no more than after the first.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the software path's cut pictures drawn again and again leave nothing held in SDL")
+{
+    constexpr int Width = 64;
+    constexpr int Height = 48;
+    constexpr int WarmUp = 10;
+    constexpr int Frames = 500;
+    constexpr std::array Cuts{SDL_Rect{0, 0, Width / 2, Height}, SDL_Rect{Width / 4, 0, Width / 2, Height / 2}};
+    MCUiDraws draws{.Width = Width, .Height = Height};
+
+    for (const SDL_Rect& cut : Cuts)
+    {
+        draws.Draws.push_back(MCUiDraw{
+            .Geometry = MCUiPictureRectangle(Width, Height),
+            .Texture = std::make_shared<MCUiTexture>(MCUiTexture{
+                .Id = draws.Draws.size() + 1,
+                .Width = Width,
+                .Height = Height,
+                .Pixels = std::vector<uint8_t>(static_cast<size_t>(Width) * Height * PixelBytes, UINT8_MAX),
+            }),
+            .Scissor = cut,
+        });
+    }
+
+    const MCSdlBlocks blocks;
+    MCUiSoftware software;
+    const auto redraw = [&](int frames)
+    {
+        for (int frame = 0; frame < frames; ++frame)
+        {
+            software.Forget();
+            REQUIRE(software.Draw(draws).has_value());
+        }
+    };
+
+    redraw(WarmUp);
+    const int64_t held = MCSdlBlocks::Held();
+    redraw(Frames);
+    CHECK_EQ(MCSdlBlocks::Held(), held);
+}
+
 /// <summary>
 /// The software path's scaled copies past their limit: those drawn longest ago go, the picture shown's stay (a page
 /// changed for another and back, each a few windows of scaled pictures, scales the shown page's only once).

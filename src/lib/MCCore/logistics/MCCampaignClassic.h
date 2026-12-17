@@ -100,6 +100,13 @@ public:
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
+    /// <summary>
+    /// How far from its place the slide's picture over is drawn <paramref name="elapsed"/> ms into it, in 1998's pixels:
+    /// coming in from the left (<paramref name="in"/>) or going off to it, across <paramref name="width"/>. Release 12's
+    /// place (whole pixels of 1998's), then left to the window's next whole pixel (<paramref name="pixels"/> of the
+    /// window's to one), so it never shows past that place: nothing of it as it starts in.
+    /// </summary>
+    static double SlideShift(bool in, uint64_t elapsed, int width, double pixels);
     /// <summary>The 'MECH BAY's page: a test's look.</summary>
     const MCMechBayClassic& MechBay() const { return _MechBay; }
     /// <summary>The red help line as it stands (a test's look).</summary>

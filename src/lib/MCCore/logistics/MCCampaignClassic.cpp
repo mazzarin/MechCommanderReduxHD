@@ -2068,6 +2068,12 @@ void MCCampaignClassic::StartSlide(MCTab from)
     PlayLogSound(SlideSound);
 }
 
+double MCCampaignClassic::SlideShift(bool in, uint64_t elapsed, int width, double pixels)
+{
+    const auto offset = static_cast<int>(elapsed * width / SlideMs);
+    return std::floor((in ? offset - width : -offset) * pixels) / pixels;
+}
+
 void MCCampaignClassic::PaintSlide(MCRmlModel& model)
 {
     std::vector<MCDrawn> stageDrawn;
@@ -2092,10 +2098,10 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
         // page shows it: BRIEFING's (always the one under) on the stage, unscaled, where it is, its left column's own
         // drawing where its right part doesn't reach; the pane's in the right part's element, drawn larger.
         const bool wide = _PaneScale > 1.0 && under.Page == MCTab::Briefing;
+        const int stageWidth = ScreenWidth + _Extra;
 
         if (wide)
         {
-            const int stageWidth = ScreenWidth + _Extra;
             MCPainter stage(stageDrawn);
             MCPainter part =
                 stage.Clipped(_PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
@@ -2131,14 +2137,12 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
         // pictures), by the window's whole pixels, so each of its pieces keeps its size. Painted again at each offset,
         // every piece of both was laid out and scaled again each frame, most of a switch's time on the CPU renderer.
         const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
-        const int stageWidth = ScreenWidth + _Extra;
         const double pixels = MCRmlClassic::ViewOf(window.x, window.y, stageWidth).Width * _PaneScale / stageWidth;
-        const double offset = static_cast<double>(elapsed) * box.w / SlideMs;
-        const double shift = std::round((_Slide->In ? offset - box.w : -offset) * pixels) / pixels;
         Keep(model, "c_slide_box", _SlideBox,
              std::format("left:{}px;top:{}px;width:{}px;height:{}px", box.x - MCClassicTokens::Screen::PaneLeft,
                          box.y - MCClassicTokens::Screen::PaneTop, box.w, box.h));
-        Keep(model, "c_slide_shift", _SlideShift, std::format("translateX({}px)", shift));
+        Keep(model, "c_slide_shift", _SlideShift,
+             std::format("translateX({}px)", SlideShift(_Slide->In, elapsed, box.w, pixels)));
     }
 
     Keep(model, "c_slide_stage", _SlideStageDrawn, std::move(stageDrawn));

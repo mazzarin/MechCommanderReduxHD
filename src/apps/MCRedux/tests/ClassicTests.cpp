@@ -68,6 +68,7 @@
 #include "sprite/MCShapeFile.h"
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
 
 #include <charconv>
 #include <fstream>
@@ -216,6 +217,8 @@ TEST_CASE_ISOLATED("game: under CLASSIC the room is 0.7.3's, the remade screens'
     CHECK(hd.For(RemadePicture));
     CHECK(hd.For(MapPicture));
     CHECK(!hd.For(Picture1998));
+    // A wide page's piece with its page: HD over 1998's would be another metal.
+    CHECK(!hd.For(MCRmlArt::WideSource(MCRmlArt::MCWide{.Width = 1, .Height = 1, .Page = std::string(Picture1998)})));
 
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
@@ -2453,6 +2456,18 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING and MECH BAY left alone make no d
     settle();
     CHECK_EQ(idleMakes(), uint64_t{0});
 
+    // Where the slide's picture over is drawn.
+    const auto slidTo = []
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        REQUIRE(screen.has_value());
+        REQUIRE(screen->get().Document().has_value());
+        Rml::Element* over = screen->get().Document()->get().GetElementById("slide-over");
+        REQUIRE(over != nullptr);
+        const Rml::Property* moved = over->GetLocalProperty(Rml::PropertyId::Transform);
+        return moved != nullptr ? moved->ToString() : std::string();
+    };
+
     // The bar's 'MECH BAY, then BRIEFING pressed (a pane in, then a pane out): the slide's two pictures made as it
     // starts, then only moved (but for the bar's clock, a frame it moved on in left out).
     constexpr int32_t BarButtonX = 100;
@@ -2466,6 +2481,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING and MECH BAY left alone make no d
         REQUIRE(Sliding());
         MCTestGame::RunFrame(Frame);
         uint64_t remade = 0;
+        std::vector<std::string> places;
 
         while (Sliding())
         {
@@ -2477,10 +2493,45 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING and MECH BAY left alone make no d
             {
                 remade += made;
             }
+
+            places.push_back(slidTo());
         }
 
         CHECK_EQ(remade, uint64_t{0});
+        // A machine too busy for a few frames in the slide shows too few places to tell.
+        constexpr size_t FewestPlaces = 3;
+        CHECK(places.size() < FewestPlaces ||
+              std::ranges::any_of(places, [&places](const std::string& place) { return place != places.front(); }));
         settle();
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC): the slide's picture over stands where release 12 moved it (whole pixels of 1998's), then left to
+/// the window's next whole pixel: never past release 12's place, so none of it shows as it starts in.
+/// </summary>
+TEST_CASE("game: CLASSIC's slide moves its picture by release 12's steps, on the window's own pixels")
+{
+    using namespace MCClassicTokens::Campaign;
+    // Windows 480, 540, 900 and 1080 high.
+    constexpr std::array<double, 4> Scales{1.0, 1.125, 1.875, 2.25};
+    constexpr double Close = 1e-6;
+
+    for (const double pixels : Scales)
+    {
+        for (const bool in : {true, false})
+        {
+            for (uint64_t elapsed = 0; elapsed < SlideMs; ++elapsed)
+            {
+                const MCTest::Scope scope{std::format("{} pixels, {}, {} ms", pixels, in ? "in" : "out", elapsed)};
+                const auto offset = static_cast<int>(elapsed * SlideWidth / SlideMs);
+                const int place = in ? offset - SlideWidth : -offset;
+                const double shift = MCCampaignClassic::SlideShift(in, elapsed, SlideWidth, pixels);
+                CHECK(shift <= place + Close);
+                CHECK((place - shift) * pixels < 1.0);
+                CHECK(std::abs(shift * pixels - std::round(shift * pixels)) < Close);
+            }
+        }
     }
 }
 
@@ -2862,6 +2913,9 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
         CHECK_EQ(shownWidth, pieceWidth);
         CHECK_EQ(shownHeight, rows);
     }
+
+    // At a window where CLASSIC draws 1998's pages, HD ART on: nothing over them.
+    CHECK_EQ(std::get<0>(first(MCRmlArt::Load(headerPiece, MCRmlArt::MCHd(true, false).For(headerPiece), files))).a, 0);
 
     // Made at once and read ahead as a screen's: in that pack the app's piece, in an older one, or one without the page's
     // copy, nothing over the page's own slices.

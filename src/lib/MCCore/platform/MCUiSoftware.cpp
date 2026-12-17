@@ -1106,13 +1106,6 @@ std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, c
 
 std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, const SDL_Rect& clip)
 {
-    SDL_Renderer* renderer = _Renderer.get();
-
-    if (!SDL_SetRenderClipRect(renderer, &clip))
-    {
-        return std::unexpected(SdlError(std::format("cutting to {},{} {}x{}", clip.x, clip.y, clip.w, clip.h)));
-    }
-
     _Pieces = MCUiPieces(draw);
 
     for (const MCUiPiece& piece : _Pieces)
@@ -1221,6 +1214,14 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
 
             texture = &own->get();
             _Textures[draw.Texture->Id].Picture = draw.Texture;
+        }
+
+        // Cut only for these: each change of the cut is a command in SDL's queue, kept until a draw of it runs.
+        SDL_Renderer* renderer = _Renderer.get();
+
+        if (!SDL_SetRenderClipRect(renderer, &clip))
+        {
+            return std::unexpected(SdlError(std::format("cutting to {},{} {}x{}", clip.x, clip.y, clip.w, clip.h)));
         }
 
         SDL_SetTextureColorMod(texture, Full, Full, Full);
