@@ -3035,6 +3035,27 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only: an update leaves a file the app no longer has in the install's ui folder, and a page drawn without HD art
+/// takes a piece wherever there's a file of it. So the bar's two pieces, of today's pack alone, have no 1x file and don't
+/// go by the names 0.8.6 had 1x files of: its metal would lie over 1998's bar.
+/// </summary>
+TEST_CASE("CLASSIC's bar asks for no 1x piece an earlier release left behind")
+{
+    using namespace MCClassicTokens;
+
+    constexpr std::array<std::string_view, 2> LeftBehind{"art/bar_metal.png", "art/bar_rp.png"};
+    const std::filesystem::path ui = MCRmlFiles::AppFolder();
+
+    for (const std::string_view piece : {BarStrip::Art, BarStrip::RpArt})
+    {
+        const MCTest::Scope scope{std::string(piece)};
+        CHECK(std::ranges::find(LeftBehind, piece) == LeftBehind.end());
+        CHECK(!std::filesystem::exists(ui / piece));
+        CHECK(std::filesystem::exists(ui / MCRmlArt::HdPath(piece)));
+    }
+}
+
+/// <summary>
 /// Port-only (CLASSIC's wide pages, the user's, 17 Dec: "its the same patch repeated which looks awful"): the app has a
 /// piece of 1998's pixels and one of the earlier pack's for every band that takes the extra width, at the size the game
 /// draws it, and none of 1998's has a stretch of its material again further along.

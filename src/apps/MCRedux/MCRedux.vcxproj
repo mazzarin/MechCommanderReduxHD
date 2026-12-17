@@ -267,10 +267,10 @@
     <CopyFileToFolders Include="..\..\res\ui\art\own\da75c626df09ba8f.png">
       <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\bar_metal.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\bar_strip.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\bar_rp.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\bar_strip_rp.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\closed.png">

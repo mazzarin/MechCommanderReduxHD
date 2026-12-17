@@ -209,11 +209,13 @@ namespace MCClassicTokens
     /// Port-only (the user's, 9 Dec: "it should be one metal bar all the way across"): with HD art on, the bar from the
     /// lights' end to its right end is one strip of the menus' brushed metal (tools/upscale/bar_strip.py), under RP's box
     /// and the clock's, on every page and stage width, not the page's bar widened by repeated slices; its first
-    /// <see cref="StripFeather"/> pixels fade in over the page's own bar, and RP is drawn again on it.
+    /// <see cref="StripFeather"/> pixels fade in over the page's own bar, and RP is drawn again on it. Both are of today's
+    /// pack alone, with no 1x file: 0.8.6 had those as bar_metal.png and bar_rp.png, and an update leaves a file the app
+    /// no longer has where it was, so those names are never asked for again (its metal would lie over 1998's bar).
     /// </summary>
     namespace BarStrip
     {
-        inline constexpr std::string_view Art = "art/bar_metal.png";
+        inline constexpr std::string_view Art = "art/bar_strip.png";
         /// <summary>
         /// Port-only (the user's, 13 Dec): the strip's and RP's keys among a page's wide pieces (MCRmlArt::WideScheme,
         /// MCHdArt::PieceHash: below any band's top row): the app's for retail's pages, a fan campaign's page its own, else
@@ -231,7 +233,7 @@ namespace MCClassicTokens
         inline constexpr int Rows = 15;
         /// <summary>Where it ends: the bar's right end's last two columns, its bevel, are the page's.</summary>
         inline constexpr int Right = 638;
-        inline constexpr std::string_view RpArt = "art/bar_rp.png";
+        inline constexpr std::string_view RpArt = "art/bar_strip_rp.png";
         inline constexpr int RpLeft = 494;
         inline constexpr int RpWidth = 26;
     }
