@@ -33,9 +33,11 @@ namespace
     constexpr const wchar_t* FolderPrefix = L"MechCommander Redux HD setup ";
     constexpr int FolderTries = 16;
     constexpr size_t ReadBytes = size_t{1} << 20;
-    /// <summary>A scanner may hold the file a moment after it ran: the deletes are tried again this often, this long.</summary>
-    constexpr int DeleteTries = 25;
-    constexpr DWORD DeleteWaitMilliseconds = 200;
+    /// <summary>
+    /// A scanner may hold the file a moment after it was written, or ran: what that stops is tried again this often.
+    /// </summary>
+    constexpr int ScannerTries = 25;
+    constexpr DWORD ScannerWaitMilliseconds = 200;
     /// <summary>A folder left by another run is old after this: no download or setup runs so long.</summary>
     constexpr std::chrono::hours OldFolder(24);
 
@@ -43,13 +45,6 @@ namespace
     {
         void operator()(void* memory) const { LocalFree(memory); }
     };
-
-    struct MCHandleClose
-    {
-        void operator()(void* handle) const { CloseHandle(handle); }
-    };
-
-    using MCProcessHandle = std::unique_ptr<void, MCHandleClose>;
 
     /// <summary>Why the download can't be written or held: Windows' <paramref name="error"/>.</summary>
     MCFailure NotSaved(DWORD error)
@@ -105,7 +100,7 @@ namespace
             return std::unexpected(GetLastError());
         }
 
-        const MCProcessHandle token(opened);
+        const MCOwnedHandle token(opened);
         TOKEN_ELEVATION elevation{};
         DWORD size = 0;
 
@@ -215,14 +210,14 @@ namespace
     /// <summary>Runs <paramref name="remove"/> until it works or finds nothing to delete, for a while.</summary>
     template <typename MCRemove> void Delete(const MCRemove& remove)
     {
-        for (int tries = 0; tries < DeleteTries && !remove(); tries++)
+        for (int tries = 0; tries < ScannerTries && !remove(); tries++)
         {
             if (const DWORD error = GetLastError(); error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
             {
                 return;
             }
 
-            Sleep(DeleteWaitMilliseconds);
+            Sleep(ScannerWaitMilliseconds);
         }
     }
 
@@ -334,7 +329,7 @@ void MCSetupProcess::WaitForWindow(std::chrono::milliseconds most) const
     }
 }
 
-void MCSetupProcess::MCCloser::operator()(void* handle) const
+void MCHandleCloser::operator()(void* handle) const
 {
     CloseHandle(handle);
 }
@@ -358,12 +353,8 @@ MCSetupPlace::~MCSetupPlace()
 
 void MCSetupPlace::Clear()
 {
-    if (_Handle != nullptr)
-    {
-        CloseHandle(_Handle);
-        _Handle = nullptr;
-        _Held = false;
-    }
+    _Handle.reset();
+    _Held = false;
 
     if (!_File.empty())
     {
@@ -429,7 +420,7 @@ std::expected<void, MCFailure> MCSetupPlace::Start()
     }
 
     _File = file;
-    _Handle = opened;
+    _Handle.reset(opened);
     return {};
 }
 
@@ -440,7 +431,7 @@ std::expected<void, MCFailure> MCSetupPlace::Write(std::span<const char> bytes)
         const auto piece = static_cast<DWORD>(std::min(bytes.size(), ReadBytes));
         DWORD written = 0;
 
-        if (!WriteFile(_Handle, bytes.data(), piece, &written, nullptr))
+        if (!WriteFile(_Handle.get(), bytes.data(), piece, &written, nullptr))
         {
             return std::unexpected(NotSaved(GetLastError()));
         }
@@ -451,22 +442,41 @@ std::expected<void, MCFailure> MCSetupPlace::Write(std::span<const char> bytes)
     return {};
 }
 
+std::expected<MCOwnedHandle, uint32_t> MCSetupPlace::OpenHeld(const std::filesystem::path& file)
+{
+    for (int tries = 1;; tries++)
+    {
+        const HANDLE opened = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                          FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+
+        if (opened != INVALID_HANDLE_VALUE)
+        {
+            return MCOwnedHandle(opened);
+        }
+
+        if (const DWORD error = GetLastError(); error != ERROR_SHARING_VIOLATION || tries == ScannerTries)
+        {
+            return std::unexpected(error);
+        }
+
+        Sleep(ScannerWaitMilliseconds);
+    }
+}
+
 std::expected<MCHeld, MCFailure> MCSetupPlace::Hold()
 {
     // A file open for writing can't be run, so it's closed and opened again, for reading alone, and everything from its
     // check to its end goes by this one handle: others may read and run it, never write, move or delete it (nor the
     // folder around it).
-    CloseHandle(_Handle);
-    _Handle = nullptr;
-    const HANDLE opened = CreateFileW(_File.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                      FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    _Handle.reset();
+    auto opened = OpenHeld(_File);
 
-    if (opened == INVALID_HANDLE_VALUE)
+    if (!opened)
     {
-        return std::unexpected(NotSaved(GetLastError()));
+        return std::unexpected(NotSaved(opened.error()));
     }
 
-    _Handle = opened;
+    _Handle = std::move(*opened);
     MCHeld held;
     MCSha256::MCHasher hasher;
     std::vector<char> piece(ReadBytes);
@@ -475,7 +485,7 @@ std::expected<MCHeld, MCFailure> MCSetupPlace::Hold()
     {
         DWORD read = 0;
 
-        if (!ReadFile(_Handle, piece.data(), static_cast<DWORD>(piece.size()), &read, nullptr))
+        if (!ReadFile(_Handle.get(), piece.data(), static_cast<DWORD>(piece.size()), &read, nullptr))
         {
             return std::unexpected(NotSaved(GetLastError()));
         }

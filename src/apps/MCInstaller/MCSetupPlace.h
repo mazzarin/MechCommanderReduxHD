@@ -6,6 +6,14 @@
 #include <filesystem>
 #include <memory>
 
+struct MCHandleCloser
+{
+    void operator()(void* handle) const;
+};
+
+/// <summary>A handle of Windows', closed as it goes.</summary>
+using MCOwnedHandle = std::unique_ptr<void, MCHandleCloser>;
+
 /// <summary>A process started, until it ends.</summary>
 class MCSetupProcess
 {
@@ -23,12 +31,7 @@ public:
     void WaitForWindow(std::chrono::milliseconds most) const;
 
 private:
-    struct MCCloser
-    {
-        void operator()(void* handle) const;
-    };
-
-    std::unique_ptr<void, MCCloser> _Handle;
+    MCOwnedHandle _Handle;
 };
 
 /// <summary>
@@ -64,6 +67,13 @@ public:
     std::expected<MCSetupProcess, MCCurrentSetup::MCFailure> Run(const MCCurrentSetup::MCChecked& checked,
                                                                  const std::wstring& arguments);
 
+    /// <summary>
+    /// Opens <paramref name="file"/> so others may read and run it, never write, move or delete it. One a scanner has to
+    /// itself, as it may a moment after the file was written, is waited for.
+    /// </summary>
+    /// <returns>The file, or Windows' error.</returns>
+    static std::expected<MCOwnedHandle, uint32_t> OpenHeld(const std::filesystem::path& file);
+
     /// <summary>The setup's file (empty before the first download), for the tests.</summary>
     const std::filesystem::path& File() const { return _File; }
 
@@ -74,6 +84,6 @@ private:
     std::filesystem::path _Folder;
     std::filesystem::path _File;
     /// <summary>The file while it's written, then while it's held.</summary>
-    void* _Handle = nullptr;
+    MCOwnedHandle _Handle;
     bool _Held = false;
 };
