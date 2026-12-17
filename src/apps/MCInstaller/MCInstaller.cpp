@@ -220,7 +220,7 @@ namespace
     /// <returns>Whether to try again.</returns>
     bool ShowFailure(MCInstallerWindow& window, const MCFailure& failure)
     {
-        const std::wstring line = MCWinHttp::Wide(Line(failure));
+        const std::wstring line = MCWinHttp::Wide(Line(failure, MCSystem::Windows));
         return window.Made() ? window.ShowFailure(line, &OpenDownloadPage)
                              : MessageBoxW(nullptr, line.c_str(), Title, MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY;
     }

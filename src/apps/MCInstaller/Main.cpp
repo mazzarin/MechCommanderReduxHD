@@ -10,7 +10,8 @@
 /// <param name="arguments">The setup's arguments, its leading space included (its command line after its name).</param>
 extern "C" __declspec(dllexport) uint32_t __cdecl MCRunInstaller(const wchar_t* arguments)
 {
-    return MCInstaller::Run(MCCurrentSetup::BuiltIn(), arguments == nullptr ? L"" : arguments);
+    return MCInstaller::Run(MCCurrentSetup::BuiltIn(MCCurrentSetup::MCSystem::Windows),
+                            arguments == nullptr ? L"" : arguments);
 }
 
 #else
@@ -20,8 +21,8 @@ int WINAPI wWinMain(_In_ HINSTANCE /*instance*/, _In_opt_ HINSTANCE /*previous*/
 {
     // A DLL beside it in the Downloads folder is never loaded (the ones it links to: /DEPENDENTLOADFLAG).
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-    return static_cast<int>(
-        MCInstaller::Run(MCCurrentSetup::BuiltIn(), std::wstring(MCCurrentSetup::Arguments(GetCommandLineW()))));
+    return static_cast<int>(MCInstaller::Run(MCCurrentSetup::BuiltIn(MCCurrentSetup::MCSystem::Windows),
+                                             std::wstring(MCCurrentSetup::Arguments(GetCommandLineW()))));
 }
 
 #endif

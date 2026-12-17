@@ -12,12 +12,13 @@
 
 /// <summary>
 /// Port-only: the shared installer's work (SPEC-install-and-updates.md's The shared installer), whichever shape it's
-/// built in (apps/MCInstaller): finding the current release's Windows setup, downloading it and checking it. Nothing it
-/// hands on to be run is unchecked: only <see cref="Fetch"/> makes the <see cref="MCChecked"/> a place runs.
+/// built in (apps/MCInstaller): finding the current release's Windows setup or Mac package, downloading it and checking
+/// it. Nothing it hands on to be run is unchecked: only <see cref="Fetch"/> makes the <see cref="MCChecked"/> a place
+/// runs.
 ///
-/// Frozen, as an installer already shared never changes: the two addresses, the files' names, the payload type,
-/// <c>windows.json</c>'s fields and the key list's. A later <c>windows.json</c> may add fields, never one an installer
-/// must understand: that goes in the setup, which is always the newest.
+/// Frozen, as an installer already shared never changes: the two addresses, the files' names, the payload types,
+/// <c>windows.json</c>'s and <c>mac.json</c>'s fields and the key list's. A later one may add fields, never one an
+/// installer must understand: that goes in the setup, which is always the newest.
 /// </summary>
 namespace MCCurrentSetup
 {
@@ -28,12 +29,37 @@ namespace MCCurrentSetup
     /// <c>windows.json</c>'s payload type, signed by a release key: its own, so nothing else signed passes for it.
     /// </summary>
     constexpr std::string_view SetupType = "application/vnd.mechcommander-redux.windows+json";
+    /// <summary>The Mac's file naming the current package, under a payload type of its own as Windows' is.</summary>
+    constexpr std::string_view MacSetupName = "mac.json";
+    constexpr std::string_view MacSetupType = "application/vnd.mechcommander-redux.mac+json";
     /// <summary>The installer's folder on the downloads Worker (MCReleaseHosts::Downloads).</summary>
     constexpr std::string_view WorkerFolder = "installer/v1";
     /// <summary>The most addresses <c>windows.json</c> may give for the setup.</summary>
     constexpr size_t MaxUrls = 16;
 
-    /// <summary><c>windows.json</c>: the setup of the release every copy takes, never of one rolling out.</summary>
+    /// <summary>The system an installer is for: each reads a file of its own naming its setup.</summary>
+    enum class MCSystem : uint8_t
+    {
+        Windows,
+        Mac,
+    };
+
+    /// <summary>A system's file naming its setup, and the file's payload type.</summary>
+    struct MCList
+    {
+        std::string_view Name;
+        std::string_view Type;
+    };
+
+    constexpr MCList ListOf(MCSystem system)
+    {
+        return system == MCSystem::Mac ? MCList{.Name = MacSetupName, .Type = MacSetupType}
+                                       : MCList{.Name = SetupName, .Type = SetupType};
+    }
+
+    /// <summary>
+    /// <c>windows.json</c> or <c>mac.json</c>: the setup of the release every copy takes, never of one rolling out.
+    /// </summary>
     struct MCSetup
     {
         uint64_t Format = 0;
@@ -47,21 +73,22 @@ namespace MCCurrentSetup
         bool operator==(const MCSetup&) const = default;
     };
 
-    /// <summary><c>windows.json</c>'s payload.</summary>
-    std::expected<MCSetup, std::string> ReadSetup(std::string_view payload);
+    /// <summary><c>windows.json</c>'s payload, or <c>mac.json</c>'s (<paramref name="system"/>'s: its name for errors).</summary>
+    std::expected<MCSetup, std::string> ReadSetup(std::string_view payload, MCSystem system = MCSystem::Windows);
 
     /// <summary>The payload as the release script writes it (the tests make files with it).</summary>
     std::string SetupPayload(const MCSetup& setup);
 
     /// <summary>
-    /// The setup <paramref name="setup"/> (<c>windows.json</c>) names, once the key list <paramref name="keyList"/> is
-    /// signed by one of <paramref name="rootKeys"/> and of an issue no lower than <paramref name="lowestKeyListIssue"/>,
-    /// <c>windows.json</c> by a release key the list names, and its release is no lower than the list's lowest.
+    /// The setup <paramref name="setup"/> (<paramref name="system"/>'s file) names, once the key list
+    /// <paramref name="keyList"/> is signed by one of <paramref name="rootKeys"/> and of an issue no lower than
+    /// <paramref name="lowestKeyListIssue"/>, the file by a release key the list names under its system's payload type,
+    /// and its release is no lower than the list's lowest.
     /// </summary>
     /// <returns>The setup, or why it isn't taken.</returns>
     std::expected<MCSetup, std::string> Check(std::string_view keyList, std::string_view setup,
                                               std::span<const MCSignedFile::MCPublicKey> rootKeys,
-                                              uint64_t lowestKeyListIssue);
+                                              uint64_t lowestKeyListIssue, MCSystem system = MCSystem::Windows);
 
     /// <summary>
     /// The slowest a file may come: at least <c>Bytes</c> in each <c>Within</c>. A host slower than this is passed over
@@ -76,6 +103,8 @@ namespace MCCurrentSetup
     /// <summary>Where an installer looks, and whose key list it takes.</summary>
     struct MCFrom
     {
+        /// <summary>Whose file it reads, and whose setup it fetches.</summary>
+        MCSystem System = MCSystem::Windows;
         /// <summary>The folders holding the two files, tried in turn.</summary>
         std::vector<std::string> Addresses;
         std::vector<MCSignedFile::MCPublicKey> RootKeys;
@@ -96,10 +125,10 @@ namespace MCCurrentSetup
     };
 
     /// <summary>
-    /// What every installer is built with: MCReleaseHosts' Worker, then GitHub's latest release, its root keys and its
-    /// lowest key list issue.
+    /// What every installer for <paramref name="system"/> is built with: MCReleaseHosts' Worker, then GitHub's latest
+    /// release, its root keys and its lowest key list issue.
     /// </summary>
-    MCFrom BuiltIn();
+    MCFrom BuiltIn(MCSystem system);
 
     /// <summary>What went wrong, the later ones telling the player more: of several failures the furthest is shown.</summary>
     enum class MCProblem : uint8_t
@@ -118,7 +147,10 @@ namespace MCCurrentSetup
         NoRoom,
         /// <summary>The download can't be written or held (the reason says why).</summary>
         NotSaved,
-        /// <summary>Windows won't run the setup (the reason says what of it: Smart App Control, its antivirus, a policy).</summary>
+        /// <summary>
+        /// The system won't run the setup (the reason says what of it: on Windows Smart App Control, its antivirus, a
+        /// policy).
+        /// </summary>
         Blocked,
         /// <summary>The setup didn't start for another reason.</summary>
         NotStarted,
@@ -133,8 +165,10 @@ namespace MCCurrentSetup
         std::string Reason;
     };
 
-    /// <summary>The line the window says of <paramref name="failure"/> (empty for one the player stopped).</summary>
-    std::string Line(const MCFailure& failure);
+    /// <summary>
+    /// The line <paramref name="system"/>'s window says of <paramref name="failure"/> (empty for one the player stopped).
+    /// </summary>
+    std::string Line(const MCFailure& failure, MCSystem system);
 
     /// <summary>What a place holds once nothing can change it.</summary>
     struct MCHeld
@@ -193,7 +227,7 @@ namespace MCCurrentSetup
 
     /// <summary>
     /// Downloads the current setup into <paramref name="place"/> through <paramref name="get"/>: at each of
-    /// <paramref name="from"/>'s addresses in turn, the key list and <c>windows.json</c>, checked (<see cref="Check"/>),
+    /// <paramref name="from"/>'s addresses in turn, the key list and its system's file, checked (<see cref="Check"/>),
     /// then the setup from each address it gives, held and checked against its size and hash. An address that doesn't
     /// answer, or answers with something that fails its check, passes to the next; so does one whose setup none of its
     /// addresses gave. With none left it goes round again after each of <paramref name="from"/>'s waits,
