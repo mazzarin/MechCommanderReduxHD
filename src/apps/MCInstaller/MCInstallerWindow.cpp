@@ -432,7 +432,9 @@ void MCInstallerWindow::Switch(bool failed)
         SetForegroundWindow(_Window);
     }
 
-    if (GetForegroundWindow() == _Window)
+    // Behind other programs' windows too, where it's still this thread's active one: left there, the keys would be on a
+    // button that has gone once the window is in front again, and Enter would press it.
+    if (GetActiveWindow() == _Window)
     {
         SetFocus(_Focused);
     }
@@ -767,7 +769,7 @@ void MCInstallerWindow::DrawWords(HDC dc, RECT place, HWND part) const
         tall = needs(width).bottom;
     }
 
-    // The narrowest that takes no more lines, which makes them about as long: no word is left on one of its own.
+    // The narrowest that takes no more lines: a sentence that wraps does it near its middle, not at its last word.
     LONG narrowest = 0;
     LONG enough = width;
 
@@ -894,9 +896,10 @@ LRESULT CALLBACK MCInstallerWindow::ButtonProcedure(HWND button, UINT message, W
         InvalidateRect(button, nullptr, FALSE);
     }
 
-    else if (message == WM_SETFOCUS && (GetWindowLongPtrW(button, GWL_STYLE) & WS_TABSTOP) != 0)
+    else if (constexpr LONG_PTR Choice = WS_TABSTOP | WS_VISIBLE;
+             message == WM_SETFOCUS && (GetWindowLongPtrW(button, GWL_STYLE) & Choice) == Choice)
     {
-        // Never the corner's: the keys go back to where they were.
+        // Never the corner's, nor one that has gone: the keys go back to where they were.
         window._Focused = button;
     }
 
@@ -989,9 +992,13 @@ LRESULT MCInstallerWindow::Handle(UINT message, WPARAM first, LPARAM second)
         case DM_GETDEFID:
         {
             // Enter presses the button the keys are on, and TRY AGAIN (or CANCEL) with none.
-            const int focused = GetDlgCtrlID(GetFocus());
+            const HWND keys = GetFocus();
+            const int focused = GetDlgCtrlID(keys);
             const bool button = focused == CancelPart || focused == BrowserPart || focused == AgainPart;
-            return MAKELRESULT(button ? focused : _Failed ? AgainPart : CancelPart, DC_HASDEFID);
+            return MAKELRESULT(button && IsWindowVisible(keys) ? focused
+                               : _Failed                       ? AgainPart
+                                                               : CancelPart,
+                               DC_HASDEFID);
         }
         case WM_SETFOCUS:
         {
