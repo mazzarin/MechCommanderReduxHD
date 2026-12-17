@@ -653,6 +653,11 @@ namespace MCClassicTokens
         inline constexpr int DialogPictureLeft = 10;
         inline constexpr int DialogPictureTop = 0x1b;
         inline constexpr int DialogPictureSize = 30;
+        /// <summary>
+        /// Port-only (the user's, 17 Dec): the dialog's words as far from its picture as an inventory row's are from its
+        /// own (5 pixels; release 12's were 2).
+        /// </summary>
+        inline constexpr int DialogWordsGap = 5;
         inline constexpr int KindTitleLeft = 3;
         inline constexpr int KindTitleTop = 3;
         inline constexpr int KindTitleWidth = 172;
@@ -667,7 +672,7 @@ namespace MCClassicTokens
         inline constexpr int QuantityLeft = 0x7e;
         inline constexpr int QuantityWidth = 0x11;
         inline constexpr int QuantityTop = 0x55;
-        inline constexpr int TitleLeft = 0x2a;
+        inline constexpr int TitleLeft = DialogPictureLeft + DialogPictureSize + DialogWordsGap;
         inline constexpr int TitleTop = 0x20;
         inline constexpr int SubtitleTop = 0x2e;
         inline constexpr MCZone AcceptZone{0x40, 0x83, 0x6f, 0x8f};

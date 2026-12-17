@@ -239,34 +239,6 @@ void MCClassicInventory::Refresh(bool resetScroll)
     const std::vector<MCRow> rows = Rows();
     _Scroll.Show(ContentHeightOf(rows.size()), !resetScroll);
     _Scroll.SetRowHeight(rows.empty() ? 0 : MCClassicTokens::InventoryList::RowHeight);
-
-    // A row's diagram is worked out at its first showing and kept while the row lives (release 12's rows).
-    const auto listed = [&rows, this](const void* key)
-    {
-        return (_Lifted.has_value() && _Lifted->Key() == key) ||
-               std::ranges::any_of(rows, [key](const MCRow& row) { return row.Key() == key; });
-    };
-
-    if (_Tab == MCTab::Mechs)
-    {
-        std::erase_if(_MechLooks, [&listed](const auto& look) { return !listed(look.first); });
-    }
-    else if (_Tab == MCTab::Vehicles)
-    {
-        std::erase_if(_VehicleLooks, [&listed](const auto& look) { return !listed(look.first); });
-    }
-}
-
-const MCClassicInventory::MCMechLook& MCClassicInventory::LookOf(const MCLogMech& mech)
-{
-    const auto found = _MechLooks.find(&mech);
-
-    if (found != _MechLooks.end())
-    {
-        return found->second;
-    }
-
-    return _MechLooks.emplace(&mech, LookNow(mech)).first->second;
 }
 
 MCClassicInventory::MCMechLook MCClassicInventory::LookNow(const MCLogMech& mech)
@@ -283,15 +255,8 @@ MCClassicInventory::MCMechLook MCClassicInventory::LookNow(const MCLogMech& mech
     return look;
 }
 
-const MCClassicInventory::MCVehicleLook& MCClassicInventory::LookOf(const MCLogVehicle& vehicle)
+MCClassicInventory::MCVehicleLook MCClassicInventory::LookNow(const MCLogVehicle& vehicle)
 {
-    const auto found = _VehicleLooks.find(&vehicle);
-
-    if (found != _VehicleLooks.end())
-    {
-        return found->second;
-    }
-
     MCVehicleLook look;
 
     for (int32_t location = 0; location < VehicleLocations; ++location)
@@ -299,38 +264,20 @@ const MCClassicInventory::MCVehicleLook& MCClassicInventory::LookOf(const MCLogV
         look[static_cast<size_t>(location)] = MCLogistics::VehicleBodyLocState(vehicle, location);
     }
 
-    return _VehicleLooks.emplace(&vehicle, look).first->second;
+    return look;
 }
 
 void MCClassicInventory::ShowDetails(const MCRow& row)
 {
     // Release 12's rows blanked the box in the tab's art first (DrawBlankInvInfoBlock(-1)).
     _InfoArt = _Tab;
-    MCDetails details;
-
-    if (row.Mech != nullptr)
-    {
-        details.Mech = row.Mech;
-        details.MechLook = LookOf(*row.Mech);
-    }
-    else if (row.Vehicle != nullptr)
-    {
-        details.Vehicle = row.Vehicle;
-        details.VehicleLook = LookOf(*row.Vehicle);
-    }
-    else
-    {
-        details.Warrior = row.Warrior;
-        details.Part = row.Part;
-    }
-
-    _Details = std::move(details);
+    _Details = MCDetails{.Mech = row.Mech, .Warrior = row.Warrior, .Part = row.Part, .Vehicle = row.Vehicle};
 }
 
-void MCClassicInventory::ShowRepairMech(const std::shared_ptr<MCLogMech>& mech, const MCMechLook& look)
+void MCClassicInventory::ShowRepairMech(const std::shared_ptr<MCLogMech>& mech)
 {
     _InfoArt = MCTab::Mechs;
-    _Details = MCDetails{.Mech = mech, .MechLook = look, .Well = false};
+    _Details = MCDetails{.Mech = mech, .Well = false};
 }
 
 void MCClassicInventory::ShowRepairItem(const std::shared_ptr<MCLogInventoryItem>& part)
@@ -432,7 +379,7 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
         painter.Text(NameLeft, LineTop, *BlueDropFont,
                      MCFormatPrintf(GameString(MechLineString).c_str(), static_cast<double>(mech.CurTonnage),
                                     mech.WeightClassName.c_str()));
-        const MCMechLook& look = LookOf(mech);
+        const MCMechLook look = LookNow(mech);
         diagram.Fill(DiagramLeft, DiagramTop, DiagramWidth, DiagramHeight, Black);
         diagram.Picture(DiagramLeft + MechOutlineLeft, DiagramTop, OutlineWidth, OutlineHeight,
                         OutlineOf(true, mech.NameIndex, look.States, MCRmlArt::AsReleased));
@@ -452,7 +399,7 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
                                     vehicle.WeightClassName.c_str()));
         diagram.Fill(DiagramLeft, DiagramTop, DiagramWidth, DiagramHeight, Black);
         diagram.Picture(DiagramLeft, DiagramTop, OutlineWidth, OutlineHeight,
-                        OutlineOf(false, vehicle.NameIndex, LookOf(vehicle), MCRmlArt::AsReleased));
+                        OutlineOf(false, vehicle.NameIndex, LookNow(vehicle), MCRmlArt::AsReleased));
     }
 }
 
@@ -609,19 +556,15 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
                          RowArt);
         }
 
-        if (_Details->MechLook.has_value())
-        {
-            const int left = DetailsSquareLeft + DiagramLeft - SquareLeft;
-            const int top = DetailsSquareTop;
-            well.Fill(left, top, DiagramWidth, DiagramHeight, Black);
-            well.Picture(left + MechOutlineLeft, top, OutlineWidth, OutlineHeight,
-                         OutlineOf(true, mech->NameIndex, _Details->MechLook->States,
-                                   _Details->Well ? MCRmlArt::AsReleased : MCRmlArt::AsReleasedPixels));
-            well.Line(left, top + DiagramBarBottom, left, top + DiagramBarBottom - _Details->MechLook->Bar, BarMid);
-            well.Line(left + 1, top + DiagramBarBottom, left + 1, top + DiagramBarBottom - _Details->MechLook->Bar,
-                      BarMid);
-        }
-
+        const MCMechLook look = LookNow(*mech);
+        const int left = DetailsSquareLeft + DiagramLeft - SquareLeft;
+        const int top = DetailsSquareTop;
+        well.Fill(left, top, DiagramWidth, DiagramHeight, Black);
+        well.Picture(left + MechOutlineLeft, top, OutlineWidth, OutlineHeight,
+                     OutlineOf(true, mech->NameIndex, look.States,
+                               _Details->Well ? MCRmlArt::AsReleased : MCRmlArt::AsReleasedPixels));
+        well.Line(left, top + DiagramBarBottom, left, top + DiagramBarBottom - look.Bar, BarMid);
+        well.Line(left + 1, top + DiagramBarBottom, left + 1, top + DiagramBarBottom - look.Bar, BarMid);
         write(DetailsLeft, DetailsRows[0],
               std::format("{:.0f} {}", mech->CurTonnage, GameString(TonsString, TonsBuffer)));
         write(DetailsLeft, DetailsRows[1], mech->WeightClassName);
@@ -639,15 +582,10 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
     {
         MCPainter well = square();
         well.Picture(DetailsSquareLeft - SquareLeft, DetailsSquareTop - SquareTop, RowArtWidth, RowArtHeight, RowArt);
-
-        if (_Details->VehicleLook.has_value())
-        {
-            const int left = DetailsSquareLeft + DiagramLeft - SquareLeft;
-            well.Fill(left, DetailsSquareTop, DiagramWidth, DiagramHeight, Black);
-            well.Picture(left, DetailsSquareTop, OutlineWidth, OutlineHeight,
-                         OutlineOf(false, vehicle->NameIndex, *_Details->VehicleLook, MCRmlArt::AsReleased));
-        }
-
+        const int left = DetailsSquareLeft + DiagramLeft - SquareLeft;
+        well.Fill(left, DetailsSquareTop, DiagramWidth, DiagramHeight, Black);
+        well.Picture(left, DetailsSquareTop, OutlineWidth, OutlineHeight,
+                     OutlineOf(false, vehicle->NameIndex, LookNow(*vehicle), MCRmlArt::AsReleased));
         write(DetailsLeft, DetailsRows[0], std::format("{:.0f} {}", vehicle->CurTonnage, GameString(TonsString)));
         write(DetailsLeft, DetailsRows[1], vehicle->WeightClassName);
         write(VehicleArmorLeft, DetailsRows[0], vehicle->ArmorClassName);

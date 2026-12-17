@@ -107,12 +107,10 @@ private:
         std::shared_ptr<MCLogVehicle> Vehicle;
     };
 
-    /// <summary>What a 'Mech row keeps (release 12's MCMechRepairBlock's): its weapon list's place, its picture for the box.</summary>
+    /// <summary>What a 'Mech row keeps (release 12's MCMechRepairBlock's): its weapon list's place.</summary>
     struct MCRowState
     {
         MCClassicParts::MCScroll List{MCClassicTokens::UnitRow::RowListHeight};
-        /// <summary>RepairMech's picture as its first showing worked it out (release 12's DragPort).</summary>
-        std::optional<MCClassicInventory::MCMechLook> Look;
     };
 
     /// <summary>What's carried (release 12's drag state and icon), and by which button.</summary>

@@ -13,7 +13,6 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,7 +50,7 @@ public:
         const void* Key() const;
     };
 
-    /// <summary>A 'Mech's small diagram as a showing worked it out (each location's state, the battle rating bar).</summary>
+    /// <summary>A 'Mech's small diagram: each location's state, the battle rating bar.</summary>
     struct MCMechLook
     {
         std::array<std::optional<int32_t>, 8> States{};
@@ -79,13 +78,13 @@ public:
     void Blank();
     /// <summary>INVENTORY INFORMATION blank in tab <paramref name="art"/>'s box (release 12's DrawBlankInvInfoBlock(n)).</summary>
     void Blank(MCTab art);
-    /// <summary>INVENTORY INFORMATION, in the tab's box, showing <paramref name="row"/>'s details as its row shows it now.</summary>
+    /// <summary>INVENTORY INFORMATION, in the tab's box, showing <paramref name="row"/>'s details.</summary>
     void ShowDetails(const MCRow& row);
     /// <summary>
-    /// The 'MECH BAY's details of a force 'Mech (release 12's RepairMech): the 'Mechs' box, the diagram
-    /// <paramref name="look"/> without a row's well round it.
+    /// The 'MECH BAY's details of a force 'Mech (release 12's RepairMech): the 'Mechs' box, the diagram without a row's
+    /// well round it.
     /// </summary>
-    void ShowRepairMech(const std::shared_ptr<MCLogMech>& mech, const MCMechLook& look);
+    void ShowRepairMech(const std::shared_ptr<MCLogMech>& mech);
     /// <summary>The 'MECH BAY's details of a fitted part (release 12's RepairItem): the components' box, as a spare's.</summary>
     void ShowRepairItem(const std::shared_ptr<MCLogInventoryItem>& part);
     /// <summary>Which rows are greyed out (release 12's 'MECH BAY's: a part that can't go in, a MechWarrior with no seat).</summary>
@@ -142,14 +141,13 @@ public:
     void PaintAll(MCPainter& painter) const;
 
 private:
-    /// <summary>A vehicle row's diagram as its first showing worked it out.</summary>
+    /// <summary>A vehicle's small diagram: each location's state (none: one it doesn't have).</summary>
     using MCVehicleLook = std::array<std::optional<int32_t>, 5>;
 
-    /// <summary>What INVENTORY INFORMATION shows: nothing, or the row pointed at as it was then.</summary>
+    /// <summary>What INVENTORY INFORMATION shows: nothing, or the thing pointed at, as it is when it's drawn.</summary>
     struct MCDetails
     {
         std::weak_ptr<MCLogMech> Mech;
-        std::optional<MCMechLook> MechLook;
         /// <summary>
         /// The row's well round the diagram, drawn on the screen (an inventory row's); the 'MECH BAY's force 'Mech has
         /// none, its diagram drawn in a picture of its own (release 12's DragPort).
@@ -158,15 +156,13 @@ private:
         std::weak_ptr<MCLogWarrior> Warrior;
         std::weak_ptr<MCLogInventoryItem> Part;
         std::weak_ptr<MCLogVehicle> Vehicle;
-        std::optional<MCVehicleLook> VehicleLook;
     };
 
     /// <summary>Release 12's list refreshed: the content's height, from the top with <paramref name="resetScroll"/>.</summary>
     void Refresh(bool resetScroll);
     /// <summary>The content's height for <paramref name="rows"/> rows: theirs, at least the pane's.</summary>
     static int ContentHeightOf(size_t rows);
-    const MCMechLook& LookOf(const MCLogMech& mech);
-    const MCVehicleLook& LookOf(const MCLogVehicle& vehicle);
+    static MCVehicleLook LookNow(const MCLogVehicle& vehicle);
     void PaintRow(MCPainter& painter, const MCRow& row);
     /// <summary>A row's art <paramref name="art"/> at the painter's (0, 0), as wide as the list makes it.</summary>
     void PaintRowArt(MCPainter& painter, std::string_view art) const;
@@ -178,6 +174,4 @@ private:
     std::optional<MCRow> _Lifted;
     std::function<bool(const MCRow&)> _Greyed;
     MCClassicParts::MCScroll _Scroll;
-    std::map<const MCLogMech*, MCMechLook> _MechLooks;
-    std::map<const MCLogVehicle*, MCVehicleLook> _VehicleLooks;
 };

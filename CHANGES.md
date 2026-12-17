@@ -438,6 +438,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   chat and MATCH OPTIONS, and LOAD MAP's. The wheel scrolled them only as it turned, and a finger only by the scroll
   bar; dragged on a list, it picked up the unit under it. A finger moved sideways, or held still a moment, still picks
   a unit up.
+- **Redux HD.** CLASSIC's pictures of a 'Mech or a vehicle show its damage as it is now. PURCHASING kept the first
+  picture it drew of one in the inventory, so a 'Mech since repaired still looked damaged there. SELL BATTLEMECH and the
+  other boxes like it leave more room between the picture and the name.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
   picture's pixels were blended one by one, opaque and clear ones too. The picture is the same.
 - The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the

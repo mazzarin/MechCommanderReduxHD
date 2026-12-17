@@ -819,15 +819,8 @@ void MCMechBayClassic::MechRowHover(int kind, int x, int y, const std::shared_pt
 
     if (paneX < ListLeft)
     {
-        // Over the 'Mech: its details, its picture as its first showing worked it out.
-        MCRowState& row = RowOf(mech);
-
-        if (!row.Look.has_value())
-        {
-            row.Look = MCClassicInventory::LookNow(*mech);
-        }
-
-        _Inventory.ShowRepairMech(mech, *row.Look);
+        // Over the 'Mech: its details.
+        _Inventory.ShowRepairMech(mech);
     }
 }
 
@@ -1019,17 +1012,14 @@ void MCMechBayClassic::KnobMouse(int kind, int x, int y, int button)
         return;
     }
 
-    // Release 12's row took every move while the knob was held: its help and box first, then the knob's repair (the
-    // box's picture worked out again at the next move).
+    // Release 12's row took every move while the knob was held: its help and box first, then the knob's repair.
     MechRowHover(kind, x, y, mech, _Knob->Top, true);
     static_cast<void>(MCPlanningActions::MoveKnob(*mech, _Knob->Knobs, _Knob->Knob, PaneX(x) - UnitsLeft));
-    RowOf(mech).Look.reset();
 }
 
 void MCMechBayClassic::RepairAll(const std::shared_ptr<MCLogMech>& mech)
 {
     PlayLogSound(PickedUpSound);
-    RowOf(mech).Look.reset();
 
     if (const MCPlanningActions::MCActed<bool> shortOfPoints = MCPlanningActions::RepairAll(*mech);
         Done(shortOfPoints) && *shortOfPoints)

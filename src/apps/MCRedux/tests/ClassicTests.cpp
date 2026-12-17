@@ -3184,6 +3184,187 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pieces are cut from the HD pack's own c
 
 namespace
 {
+    /// <summary>
+    /// The pictures of a 'Mech's model on screen: all of them, and those that show its damage as it is now.
+    /// </summary>
+    struct MCOutlinesShown
+    {
+        int32_t All = 0;
+        int32_t Now = 0;
+    };
+
+    MCOutlinesShown OutlinesShown(const MCLogMech& mech)
+    {
+        const std::string now = MCRmlArt::UnitSource(mech);
+        // A picture's name ends in its parts' states.
+        const std::string_view model = std::string_view(now).substr(0, now.rfind('/') + 1);
+        Rml::ElementList pictures;
+        SwitchScreen().Document()->get().GetElementsByTagName(pictures, "img");
+        MCOutlinesShown shown;
+
+        for (Rml::Element* picture : pictures)
+        {
+            const Rml::String source = picture->GetAttribute<Rml::String>("src", "");
+
+            if (source.starts_with(model) && picture->IsVisible(true))
+            {
+                ++shown.All;
+                shown.Now += source.starts_with(now) ? 1 : 0;
+            }
+        }
+
+        return shown;
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC; a player's report, 17 Dec: "on tab "Purchase" you see 2 mechs damaged; on tab "Bay" both shown as
+/// repaired"): a 'Mech's small diagrams show its damage as it is now on every page: the inventory's row in PURCHASING and
+/// the 'MECH BAY, INVENTORY INFORMATION and the sale's dialog, after it's hit, joins the force, is repaired and comes back.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC shows a 'Mech's damage as it is on every page, after it's repaired too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    SettleSales();
+    NewCampaign();
+    SettleSales();
+    ResourcePoints = EnoughPoints;
+    MCLogistics& logistics = *GlobalLog();
+    // One in the inventory, with no MechWarrior.
+    logistics.MechList->Clear();
+    MCTestGame::OwnUnits(NumUnits() + 1);
+    REQUIRE_EQ(logistics.MechList->Mechs.size(), 1U);
+    const std::shared_ptr<MCLogMech> mech = logistics.MechList->Mechs.front();
+
+    const auto check = [&mech](std::string_view step)
+    {
+        const MCTest::Scope scope{std::string(step)};
+        // Each shows it in the inventory's row and INVENTORY INFORMATION, the mouse on the row.
+        const auto shows = [&mech](int32_t least)
+        {
+            const MCOutlinesShown shown = OutlinesShown(*mech);
+            CHECK(shown.All >= least);
+            CHECK_EQ(shown.Now, shown.All);
+        };
+
+        for (const MCCampaignScreen::MCTab page :
+             {MCCampaignScreen::MCTab::Purchasing, MCCampaignScreen::MCTab::MechBay})
+        {
+            const bool store = page == MCCampaignScreen::MCTab::Purchasing;
+            const MCTest::Scope on(store ? "PURCHASING" : "'MECH BAY");
+            OpenShelf(page, MCShelf::Mechs);
+            SettleSales();
+            StageMove(FirstRowX, FirstRowY);
+            shows(2);
+
+            if (store)
+            {
+                // Its sale offered: in the dialog too.
+                StageDrag(FirstRowX, FirstRowY, StoreDropX, StoreDropY, LogisticsDragFrames);
+                REQUIRE(ClassicPages().Purchase().DialogShown());
+                shows(1);
+                MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+                SettleSales();
+                REQUIRE(!ClassicPages().Purchase().DialogShown());
+            }
+        }
+    };
+
+    // Its left torso's armour gone and its right arm's shot through.
+    constexpr int32_t Torso = 2;
+    constexpr int32_t Arm = 5;
+    const std::string whole = MCRmlArt::UnitSource(*mech);
+    mech->Armor[Torso].CurArmor = 0;
+    mech->Armor[Arm].CurArmor = 0;
+    mech->Internals[Arm].CurArmor = 0;
+    REQUIRE(MCRmlArt::UnitSource(*mech) != whole);
+    check("hit");
+
+    // Into the force and back out, it keeps its damage.
+    MoveMech(true);
+    SettleSales();
+    REQUIRE(std::ranges::find(logistics.ForceMechList->Mechs, mech) != logistics.ForceMechList->Mechs.end());
+    CHECK(MCRmlArt::UnitSource(*mech) != whole);
+
+    // Repaired in the force (by another player's order in a co-op game as by this one's press), then back in the inventory.
+    CHECK(!MCMechBay::RepairAll(*mech));
+    CHECK_EQ(MCRmlArt::UnitSource(*mech), whole);
+    const auto row = std::ranges::find(logistics.ForceMechList->Mechs, mech) - logistics.ForceMechList->Mechs.begin();
+    std::rotate(logistics.ForceMechList->Mechs.begin(), logistics.ForceMechList->Mechs.begin() + row,
+                logistics.ForceMechList->Mechs.end());
+    MoveMech(false);
+    SettleSales();
+    REQUIRE_EQ(logistics.MechList->Mechs.size(), 1U);
+    REQUIRE(logistics.MechList->Mechs.front() == mech);
+    check("repaired");
+}
+
+/// <summary>
+/// Port-only (the user's, 17 Dec: "a little bit more left padding"): the purchase dialog's words stand as far from its
+/// picture as an inventory row's from its own, and every name sold still fits the dialog.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's purchase dialog's words stand clear of its picture, and every name fits")
+{
+    using namespace MCClassicTokens::Purchase;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    CHECK_EQ(DialogWordsGap, MCClassicTokens::Inventory::NameLeft - MCClassicTokens::Inventory::SquareLeft -
+                                 MCClassicTokens::Tile::SquareSize);
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    SettleSales();
+    NewCampaign();
+    SettleSales();
+    REQUIRE(!GlobalLog()->PurchaseComponents->Items.empty());
+    REQUIRE(!GlobalLog()->PurMechList->Mechs.empty());
+    REQUIRE(!GlobalLog()->PurVehicleList->Vehicles.empty());
+    // The dialog's frame's line on its right.
+    constexpr int32_t Edge = 5;
+    const auto fits = [](std::string_view name)
+    {
+        const MCTest::Scope scope{std::string(name)};
+        CHECK(TitleLeft + MedWhiteFont->Width(name) <= DialogFrameWidth - Edge);
+    };
+
+    for (const std::shared_ptr<MCLogInventoryItem>& component : GlobalLog()->PurchaseComponents->Items)
+    {
+        fits(MasterComponentList[component->MasterID].Name);
+    }
+
+    for (const std::shared_ptr<MCPurMech>& mech : GlobalLog()->PurMechList->Mechs)
+    {
+        for (const std::unique_ptr<MCPurMechData>& variant : mech->Variants)
+        {
+            if (variant != nullptr)
+            {
+                fits(variant->Name);
+                fits(variant->FileName);
+            }
+        }
+    }
+
+    for (const std::shared_ptr<MCPurVehicle>& vehicle : GlobalLog()->PurVehicleList->Vehicles)
+    {
+        fits(vehicle->Data->Name);
+    }
+
+    fits("100 Ton Assault 'Mech");
+}
+
+namespace
+{
     /// <summary>The scrolling match's test's host address (its own port).</summary>
     constexpr std::string_view ScrolledMatchAddress = "127.0.0.1:29419";
     /// <summary>The windows the lists are scrolled in: 4:3, 16:9 and 21:9 (its right part drawn larger).</summary>
