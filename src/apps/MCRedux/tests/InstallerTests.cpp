@@ -430,6 +430,7 @@ TEST_CASE("installer: a connection lost for a moment is waited for; what a wait 
     // Stopped in a wait, however long: at once.
     MCShared stopped;
     stopped.From.Waits = {std::chrono::hours(1)};
+    stopped.From.MostWaiting = 2 * stopped.From.Waits[0];
     stopped.Get.Files.clear();
     CHECK(stopped.Refused([&, asked = 0](const MCProgress&) mutable
                           { return stopped.Get.Times(secondKeys) == 0 || ++asked < 3; }) == MCProblem::Stopped);
