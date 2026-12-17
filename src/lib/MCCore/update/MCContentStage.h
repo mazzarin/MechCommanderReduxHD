@@ -72,7 +72,7 @@ namespace MCContentStage
         /// The mirrors (release.json's): other hosts serving the release's content as this one does. From now on each
         /// file under lists/, zips/ and patches/ starts from one of the hosts, this one among them, picked at random,
         /// and goes on from the next when one fails it (an error, a missing file, a connection lost midway), resuming
-        /// where its bytes stopped; any other file (the key list, release.json) still comes from this host alone. The
+        /// where its bytes stopped; any other file (the key list, release.json) never comes from a mirror. The
         /// sources made from it later (Another) have them too. Here none: every file comes from this host.
         /// </summary>
         virtual void UseMirrors(std::span<const std::string> /*mirrors*/) {}

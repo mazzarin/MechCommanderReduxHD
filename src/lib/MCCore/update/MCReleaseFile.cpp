@@ -12,8 +12,6 @@ namespace
 
     constexpr std::string_view FormatKey = "format";
     constexpr std::string_view IssueKey = "issue";
-    constexpr std::string_view ReleaseKeysKey = "releaseKeys";
-    constexpr std::string_view LowestReleaseKey = "lowestRelease";
     constexpr std::string_view CurrentKey = "current";
     constexpr std::string_view RolloutKey = "rollout";
     constexpr std::string_view ShareKey = "share";
@@ -49,20 +47,6 @@ namespace
     constexpr double WholeShare = 100.0;
     /// <summary>The count of rollout numbers (2^32): a number below share/100 of it takes the rollout.</summary>
     constexpr double RolloutNumbers = 4294967296.0;
-    /// <summary>The most release keys a list may name.</summary>
-    constexpr size_t MaxReleaseKeys = 8;
-
-    uint64_t FormatOf(const MCJson& json)
-    {
-        const uint64_t format = Count(json, FormatKey);
-
-        if (format == 0)
-        {
-            Fail("\"{}\" is 0", FormatKey);
-        }
-
-        return format;
-    }
 
     /// <summary>The Ed25519 signature the base64 <paramref name="text"/> spells, for <paramref name="platform"/>'s program.</summary>
     MCEdSignature EdSignatureOf(std::string_view text, std::string_view platform)
@@ -335,47 +319,6 @@ namespace
     }
 }
 
-std::expected<MCKeyList, std::string> MCReleaseFile::ReadKeyList(std::string_view payload)
-{
-    return Read("the key list",
-                [&]
-                {
-                    const MCJson json = Object(payload);
-                    MCKeyList keys;
-                    keys.Format = FormatOf(json);
-                    keys.Issue = Count(json, IssueKey);
-                    keys.LowestRelease = Count(json, LowestReleaseKey);
-
-                    if (json.contains(EpochKey))
-                    {
-                        keys.Epoch = Count(json, EpochKey);
-                    }
-
-                    const MCJson& list = Array(json, ReleaseKeysKey);
-
-                    if (list.empty() || list.size() > MaxReleaseKeys)
-                    {
-                        Fail("names {} release keys (1 to {})", list.size(), MaxReleaseKeys);
-                    }
-
-                    for (const MCJson& entry : list)
-                    {
-                        const std::optional<MCSignedFile::MCPublicKey> key =
-                            entry.is_string() ? MCSignedFile::KeyFromBase64(entry.get_ref<const std::string&>())
-                                              : std::nullopt;
-
-                        if (!key)
-                        {
-                            Fail("a release key isn't an Ed25519 public key in base64");
-                        }
-
-                        keys.ReleaseKeys.push_back(*key);
-                    }
-
-                    return keys;
-                });
-}
-
 std::expected<MCReleases, std::string> MCReleaseFile::ReadReleases(std::string_view payload)
 {
     return Read("release.json",
@@ -383,7 +326,7 @@ std::expected<MCReleases, std::string> MCReleaseFile::ReadReleases(std::string_v
                 {
                     const MCJson json = Object(payload);
                     MCReleases releases;
-                    releases.Format = FormatOf(json);
+                    releases.Format = Format(json);
                     releases.Issue = Count(json, IssueKey);
                     releases.Current = ReadRelease(Child(json, CurrentKey));
 
@@ -662,23 +605,6 @@ const MCRelease& MCReleaseFile::For(const MCReleases& releases, uint32_t rollout
     }
 
     return releases.Current;
-}
-
-std::string MCReleaseFile::KeyListPayload(const MCKeyList& keys)
-{
-    MCJson list = MCJson::array();
-
-    for (const MCSignedFile::MCPublicKey& key : keys.ReleaseKeys)
-    {
-        list.push_back(ToBase64(key));
-    }
-
-    return MCJson{{FormatKey, keys.Format},
-                  {IssueKey, keys.Issue},
-                  {ReleaseKeysKey, std::move(list)},
-                  {LowestReleaseKey, keys.LowestRelease},
-                  {EpochKey, keys.Epoch}}
-        .dump(2);
 }
 
 std::string MCReleaseFile::ReleasesPayload(const MCReleases& releases)

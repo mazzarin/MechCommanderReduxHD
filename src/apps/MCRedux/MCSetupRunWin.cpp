@@ -2,6 +2,7 @@
 #include "MCSetupRun.h"
 
 #ifdef _WIN32
+#include "MCRunRefusal.h"
 #include "MCWinHttp.h"
 
 #include <SDL3/SDL_log.h>
@@ -15,34 +16,24 @@ namespace
     constexpr const wchar_t* UpdateRestartVariable = L"MCREDUX_UPDATE_RESTART";
     constexpr const wchar_t* RestartValue = L"1";
 
-    /// <summary>
-    /// Windows' errors for a program it won't run: Application Control (Smart App Control, WDAC) and its reputation
-    /// checks are ERROR_SYSTEM_INTEGRITY_* (4550 on), a file whose signature doesn't check out
-    /// ERROR_INVALID_IMAGE_HASH.
-    /// </summary>
-    constexpr DWORD FirstIntegrityError = 4550;
-    constexpr DWORD LastIntegrityError = 4599;
-
     /// <summary>Why Windows didn't start the setup, as the UPDATE page says it.</summary>
     std::string Why(DWORD error)
     {
-        if ((error >= FirstIntegrityError && error <= LastIntegrityError) || error == ERROR_INVALID_IMAGE_HASH)
+        switch (MCRefusalOf(error))
         {
-            return std::format("Windows blocked the update (Smart App Control, error {})", error);
+            case MCRunRefusal::AppControl:
+                return std::format("Windows blocked the update (Smart App Control, error {})", error);
+            case MCRunRefusal::Policy:
+                return "a policy on this PC blocked the update";
+            case MCRunRefusal::Antivirus:
+                return "Windows Security blocked the update";
+            case MCRunRefusal::Elevation:
+                return "the update needs an administrator";
+            case MCRunRefusal::None:
+                break;
         }
 
-        switch (error)
-        {
-            case ERROR_ACCESS_DISABLED_BY_POLICY:
-                return "a policy on this PC blocked the update";
-            case ERROR_VIRUS_INFECTED:
-            case ERROR_VIRUS_DELETED:
-                return "Windows Security blocked the update";
-            case ERROR_ELEVATION_REQUIRED:
-                return "the update needs an administrator";
-            default:
-                return std::format("Windows didn't start the update (error {})", error);
-        }
+        return std::format("Windows didn't start the update (error {})", error);
     }
 
     /// <summary>

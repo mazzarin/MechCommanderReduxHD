@@ -1742,10 +1742,19 @@
     <ClCompile Include="update\MCContentUpdater.cpp">
       <Filter>update</Filter>
     </ClCompile>
+    <ClCompile Include="update\MCCurrentSetup.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
+    <ClCompile Include="update\MCHttpAddress.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
     <ClCompile Include="update\MCHttpSource.cpp">
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCInstalled.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
+    <ClCompile Include="update\MCKeyList.cpp">
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCProgramSwap.cpp">
@@ -1770,6 +1779,9 @@
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCUpdateJson.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
+    <ClCompile Include="update\MCUpdateJsonFile.cpp">
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCUpdateLock.cpp">
@@ -3494,6 +3506,12 @@
     <ClInclude Include="update\MCContentUpdater.h">
       <Filter>update</Filter>
     </ClInclude>
+    <ClInclude Include="update\MCCurrentSetup.h">
+      <Filter>update</Filter>
+    </ClInclude>
+    <ClInclude Include="update\MCHttpAddress.h">
+      <Filter>update</Filter>
+    </ClInclude>
     <ClInclude Include="update\MCHttpSource.h">
       <Filter>update</Filter>
     </ClInclude>
@@ -3506,6 +3524,9 @@
     <ClInclude Include="update\MCInstalledJson.h">
       <Filter>update</Filter>
     </ClInclude>
+    <ClInclude Include="update\MCKeyList.h">
+      <Filter>update</Filter>
+    </ClInclude>
     <ClInclude Include="update\MCProgramSwap.h">
       <Filter>update</Filter>
     </ClInclude>
@@ -3513,6 +3534,9 @@
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCReleaseFile.h">
+      <Filter>update</Filter>
+    </ClInclude>
+    <ClInclude Include="update\MCReleaseHosts.h">
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCSetupBackend.h">

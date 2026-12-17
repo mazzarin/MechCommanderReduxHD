@@ -1,0 +1,177 @@
+#pragma once
+
+// Standard headers and the signed files' only: the shared installer (apps/MCInstaller) is built with none of the
+// content's code.
+#include "lib/MCSha256.h"
+#include "update/MCHttpTransfer.h"
+#include "update/MCKeyList.h"
+#include "update/MCReleaseHosts.h"
+#include "update/MCSignedFile.h"
+
+/// <summary>
+/// Port-only: the shared installer's work (SPEC-install-and-updates.md's The shared installer), whichever shape it's
+/// built in (apps/MCInstaller): finding the current release's Windows setup, downloading it and checking it. Nothing it
+/// hands on to be run is unchecked: only <see cref="Fetch"/> makes the <see cref="MCChecked"/> a place runs.
+///
+/// Frozen, as an installer already shared never changes: the two addresses, the files' names, the payload type,
+/// <c>windows.json</c>'s fields and the key list's. A later <c>windows.json</c> may add fields, never one an installer
+/// must understand: that goes in the setup, which is always the newest.
+/// </summary>
+namespace MCCurrentSetup
+{
+    /// <summary>The files read at each address: the key list, and the one naming the current setup.</summary>
+    constexpr std::string_view KeyListName = MCReleaseHosts::KeyListName;
+    constexpr std::string_view SetupName = "windows.json";
+    /// <summary>
+    /// <c>windows.json</c>'s payload type, signed by a release key: its own, so nothing else signed passes for it.
+    /// </summary>
+    constexpr std::string_view SetupType = "application/vnd.mechcommander-redux.windows+json";
+    /// <summary>The installer's folder on the downloads Worker (MCReleaseHosts::Downloads).</summary>
+    constexpr std::string_view WorkerFolder = "installer/v1";
+    /// <summary>The most addresses <c>windows.json</c> may give for the setup.</summary>
+    constexpr size_t MaxUrls = 16;
+
+    /// <summary><c>windows.json</c>: the setup of the release every copy takes, never of one rolling out.</summary>
+    struct MCSetup
+    {
+        uint64_t Format = 0;
+        /// <summary>The release's number: none below the key list's lowest is taken.</summary>
+        uint64_t Release = 0;
+        /// <summary>Where the setup is, tried in turn.</summary>
+        std::vector<std::string> Urls;
+        uint64_t Size = 0;
+        MCSha256::MCDigest Sha256{};
+
+        bool operator==(const MCSetup&) const = default;
+    };
+
+    /// <summary><c>windows.json</c>'s payload.</summary>
+    std::expected<MCSetup, std::string> ReadSetup(std::string_view payload);
+
+    /// <summary>The payload as the release script writes it (the tests make files with it).</summary>
+    std::string SetupPayload(const MCSetup& setup);
+
+    /// <summary>
+    /// The setup <paramref name="setup"/> (<c>windows.json</c>) names, once the key list <paramref name="keyList"/> is
+    /// signed by one of <paramref name="rootKeys"/>, <c>windows.json</c> by a release key the list names, and its release
+    /// is no lower than the list's lowest.
+    /// </summary>
+    /// <returns>The setup, or why it isn't taken.</returns>
+    std::expected<MCSetup, std::string> Check(std::string_view keyList, std::string_view setup,
+                                              std::span<const MCSignedFile::MCPublicKey> rootKeys);
+
+    /// <summary>Where an installer looks, and whose key list it takes.</summary>
+    struct MCFrom
+    {
+        /// <summary>The folders holding the two files, tried in turn.</summary>
+        std::vector<std::string> Addresses;
+        std::vector<MCSignedFile::MCPublicKey> RootKeys;
+    };
+
+    /// <summary>What every installer is built with: MCReleaseHosts' Worker, then GitHub's latest release, and its root keys.</summary>
+    MCFrom BuiltIn();
+
+    /// <summary>What went wrong, the later ones telling the player more: of several failures the furthest is shown.</summary>
+    enum class MCProblem : uint8_t
+    {
+        /// <summary>The host couldn't be reached, or the connection to it was lost.</summary>
+        Unreachable,
+        /// <summary>The host answered, but not with the file (404, 500).</summary>
+        Refused,
+        /// <summary>What came isn't ours: its signature, release, size or hash is wrong. It was never run.</summary>
+        NotOurs,
+        /// <summary>The disk is full.</summary>
+        NoRoom,
+        /// <summary>The download can't be written or held (the reason says why).</summary>
+        NotSaved,
+        /// <summary>Windows won't run the setup (the reason says what of it: Smart App Control, its antivirus, a policy).</summary>
+        Blocked,
+        /// <summary>The setup didn't start for another reason.</summary>
+        NotStarted,
+        /// <summary>The player stopped it.</summary>
+        Stopped,
+    };
+
+    struct MCFailure
+    {
+        MCProblem Problem = MCProblem::Unreachable;
+        /// <summary>The cause, for <see cref="Line"/> where the player can use it, else for the tests alone.</summary>
+        std::string Reason;
+    };
+
+    /// <summary>The line the window says of <paramref name="failure"/> (empty for one the player stopped).</summary>
+    std::string Line(const MCFailure& failure);
+
+    /// <summary>What a place holds once nothing can change it.</summary>
+    struct MCHeld
+    {
+        uint64_t Size = 0;
+        MCSha256::MCDigest Sha256{};
+    };
+
+    /// <summary>Where the setup is downloaded (apps/MCInstaller/MCSetupPlace.h; the tests' own).</summary>
+    class MCPlace
+    {
+    public:
+        virtual ~MCPlace() = default;
+
+        /// <summary>A new, empty download; one before it, which failed, goes.</summary>
+        virtual std::expected<void, MCFailure> Start() = 0;
+
+        virtual std::expected<void, MCFailure> Write(std::span<const char> bytes) = 0;
+
+        /// <summary>
+        /// Ends the writing, and holds the download so nothing can change, move or delete it for as long as the place
+        /// lives (or until it starts another).
+        /// </summary>
+        /// <returns>What is held, read back through the hold.</returns>
+        virtual std::expected<MCHeld, MCFailure> Hold() = 0;
+    };
+
+    /// <summary>How far along it is: nothing to download known yet (0 of 0), then the setup's bytes.</summary>
+    struct MCProgress
+    {
+        uint64_t Done = 0;
+        uint64_t Total = 0;
+    };
+
+    /// <summary>Told as it goes, on the thread fetching; false stops it.</summary>
+    using MCTold = std::function<bool(const MCProgress&)>;
+
+    /// <summary>A setup held in <see cref="Place"/> that's the one <c>windows.json</c> names: only <see cref="Fetch"/> makes one.</summary>
+    class MCChecked
+    {
+    public:
+        const MCSetup& Setup() const { return _Setup; }
+
+        /// <summary>Whether it's the download <paramref name="place"/> holds.</summary>
+        bool In(const MCPlace& place) const { return &_Place.get() == &place; }
+
+    private:
+        friend std::expected<MCChecked, MCFailure> Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,
+                                                         const MCTold& told);
+
+        MCChecked(const MCPlace& place, MCSetup setup) : _Place(place), _Setup(std::move(setup)) {}
+
+        std::reference_wrapper<const MCPlace> _Place;
+        MCSetup _Setup;
+    };
+
+    /// <summary>
+    /// Downloads the current setup into <paramref name="place"/> through <paramref name="get"/>: at each of
+    /// <paramref name="from"/>'s addresses in turn, the key list and <c>windows.json</c>, checked (<see cref="Check"/>),
+    /// then the setup from each address it gives, held and checked against its size and hash. An address that doesn't
+    /// answer, or answers with something that fails its check, passes to the next; so does one whose setup none of its
+    /// addresses gave.
+    /// </summary>
+    /// <returns>The setup checked, or what went wrong (of several, the furthest along: <see cref="MCProblem"/>).</returns>
+    std::expected<MCChecked, MCFailure> Fetch(MCHttpSource::MCGet& get, MCPlace& place, const MCFrom& from,
+                                              const MCTold& told);
+
+    /// <summary>
+    /// The arguments of the command line <paramref name="commandLine"/>, all after the program's name as Windows reads it
+    /// (quoted or not), untouched, their leading space included: they're the setup's, so an option this installer doesn't
+    /// know reaches the setup that does.
+    /// </summary>
+    std::wstring_view Arguments(std::wstring_view commandLine);
+}

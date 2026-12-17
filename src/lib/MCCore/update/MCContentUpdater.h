@@ -6,13 +6,14 @@
 #include "update/MCContentStage.h"
 #include "update/MCProgramSwap.h"
 #include "update/MCReleaseFile.h"
+#include "update/MCReleaseHosts.h"
 
 class MCUpdateDisk;
 
 /// <summary>
 /// Port-only: the game's own updater, an update's content half (SPEC-install-and-updates.md's Releases and Applying an
 /// update), worked off the main thread by main/MCUpdater. The check reads the key list and <c>release.json</c> from the
-/// release's host and takes them only when signed as they must be and no older than those read before (the user
+/// release's host (GitHub's latest release where that doesn't answer: MCHttpSource::Make) and takes them only when signed as they must be and no older than those read before (the user
 /// folder's <c>update.json</c>, which also keeps the copy's rollout number, the release the player skipped and
 /// release.json's mirrors); then it picks this copy's release and plans its content. The lists and staging come from the
 /// host and its mirrors (update/MCHttpSource.h). Staging fetches the content; arming it, once the program's half is in
@@ -21,8 +22,8 @@ class MCUpdateDisk;
 namespace MCContentUpdater
 {
     /// <summary>The hosted files' names, as the release script lays them out.</summary>
-    constexpr std::string_view KeyListName = "keys.json";
-    constexpr std::string_view ReleasesName = "release.json";
+    constexpr std::string_view KeyListName = MCReleaseHosts::KeyListName;
+    constexpr std::string_view ReleasesName = MCReleaseHosts::ReleasesName;
     constexpr std::string_view ListsFolder = "lists";
 
     /// <summary>

@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "update/MCUpdateJson.h"
 #include "lib/MCOptionalRef.h"
-#include "update/MCUpdateDisk.h"
-#include "platform/MCUtf8Path.h"
 
 #ifndef SODIUM_STATIC
 #define SODIUM_STATIC 1
@@ -13,6 +11,8 @@ namespace
 {
     using MCUpdateJson::Fail;
     using MCUpdateJson::MCJson;
+
+    constexpr std::string_view FormatKey = "format";
 
     /// <summary>The member <paramref name="key"/>, or none.</summary>
     MCOptionalRef<const MCJson> Find(const MCJson& object, std::string_view key)
@@ -88,6 +88,18 @@ uint64_t MCUpdateJson::Count(const MCJson& object, std::string_view key)
     }
 
     return member.get<uint64_t>();
+}
+
+uint64_t MCUpdateJson::Format(const MCJson& object)
+{
+    const uint64_t format = Count(object, FormatKey);
+
+    if (format == 0)
+    {
+        Fail("\"{}\" is 0", FormatKey);
+    }
+
+    return format;
 }
 
 int64_t MCUpdateJson::Integer(const MCJson& object, std::string_view key)
@@ -178,32 +190,6 @@ const MCUpdateJson::MCJson& MCUpdateJson::Child(const MCJson& object, std::strin
     }
 
     return member;
-}
-
-std::expected<std::optional<std::string>, std::string> MCUpdateJson::FileText(MCUpdateDisk& disk,
-                                                                              const std::filesystem::path& path)
-{
-    // A file that can't be looked at is an error, never taken for one that isn't there.
-    const auto there = IsThere(disk, path);
-
-    if (!there)
-    {
-        return std::unexpected(std::format("{} can't be looked at ({})", MCFileSystem::ToUtf8(path), there.error()));
-    }
-
-    if (!*there)
-    {
-        return std::nullopt;
-    }
-
-    auto text = disk.ReadText(path);
-
-    if (!text)
-    {
-        return std::unexpected(std::move(text.error()));
-    }
-
-    return std::move(*text);
 }
 
 std::vector<uint8_t> MCUpdateJson::Base64(std::string_view text, std::string_view key)

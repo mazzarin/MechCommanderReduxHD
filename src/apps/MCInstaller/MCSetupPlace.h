@@ -1,0 +1,65 @@
+#pragma once
+
+#include "update/MCCurrentSetup.h"
+
+#include <filesystem>
+#include <memory>
+
+/// <summary>A process started, until it ends.</summary>
+class MCSetupProcess
+{
+public:
+    explicit MCSetupProcess(void* handle) : _Handle(handle) {}
+
+    /// <summary>Waits for it to end.</summary>
+    /// <returns>Its exit code, or none when Windows can't tell.</returns>
+    std::optional<uint32_t> Wait() const;
+
+private:
+    struct MCCloser
+    {
+        void operator()(void* handle) const;
+    };
+
+    std::unique_ptr<void, MCCloser> _Handle;
+};
+
+/// <summary>
+/// Windows: where the shared installer downloads the setup (SPEC-install-and-updates.md's The shared installer): a new
+/// folder in the player's temp folder, which only the player (as an administrator: only administrators), Windows and
+/// administrators may change. Held, the setup is open here for others to read alone, so no program can write, move,
+/// replace or delete it between its check and its run, nor while it runs. The folder goes with this.
+/// </summary>
+class MCSetupPlace final : public MCCurrentSetup::MCPlace
+{
+public:
+    MCSetupPlace() = default;
+    ~MCSetupPlace() override;
+    MCSetupPlace(const MCSetupPlace&) = delete;
+    MCSetupPlace& operator=(const MCSetupPlace&) = delete;
+
+    std::expected<void, MCCurrentSetup::MCFailure> Start() override;
+    std::expected<void, MCCurrentSetup::MCFailure> Write(std::span<const char> bytes) override;
+    std::expected<MCCurrentSetup::MCHeld, MCCurrentSetup::MCFailure> Hold() override;
+
+    /// <summary>
+    /// Runs the setup held, which <paramref name="checked"/> says is the one released, with <paramref name="arguments"/>
+    /// after its name exactly as they are (MCCurrentSetup::Arguments). One that asks for an administrator is started
+    /// through Windows' own question.
+    /// </summary>
+    std::expected<MCSetupProcess, MCCurrentSetup::MCFailure> Run(const MCCurrentSetup::MCChecked& checked,
+                                                                 const std::wstring& arguments);
+
+    /// <summary>The setup's file (empty before the first download), for the tests.</summary>
+    const std::filesystem::path& File() const { return _File; }
+
+private:
+    /// <summary>Closes the file, deletes it and its folder; what a scanner still holds is tried again a while.</summary>
+    void Clear();
+
+    std::filesystem::path _Folder;
+    std::filesystem::path _File;
+    /// <summary>The file while it's written, then while it's held.</summary>
+    void* _Handle = nullptr;
+    bool _Held = false;
+};

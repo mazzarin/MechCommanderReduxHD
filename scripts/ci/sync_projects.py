@@ -33,8 +33,8 @@ PROJECTS = [
                                       "MCHttpGetWin.cpp", "MCIceTrial.cpp", "MCIceTrial.h", "MCGameCopy.cpp",
                                       "MCGameCopy.h", "MCMcoClient.cpp", "MCMcoClient.h", "MCMcoMatch.cpp", "MCMcoMatch.h", "MCMcoProbe.cpp",
                                       "MCMcoProbe.h", "MCMemorySystem.h", "MCMemorySystemWin.cpp", "MCRestart.cpp",
-                                      "MCRestart.h", "MCSetupRun.h", "MCSetupRunWin.cpp", "MCSystemTrust.h",
-                                      "MCSystemTrustWin.cpp", "MCTelemetryBackend.h", "MCTelemetryWin.cpp",
+                                      "MCRestart.h", "MCRunRefusal.h", "MCSetupRun.h", "MCSetupRunWin.cpp",
+                                      "MCSystemTrust.h", "MCSystemTrustWin.cpp", "MCTelemetryBackend.h", "MCTelemetryWin.cpp",
                                       "MCTouchpadWatch.h", "MCTouchpadWatchWin.cpp",
                                       "MCWebSocketOpen.h", "MCWebSocketWin.cpp", "MCWinHttp.h", "stdafx.cpp",
                                       "stdafx.h"]),
@@ -44,8 +44,10 @@ PROJECTS = [
                                        "MCMemorySystem.h", "MCMemorySystemWin.cpp", "MCSystemTrust.h",
                                        "MCSystemTrustWin.cpp", "MCTelemetryBackend.h", "MCTelemetryWin.cpp",
                                        "MCWebSocketOpen.h", "MCWebSocketWin.cpp", "MCWinHttp.h", "stdafx.cpp",
-                                       "stdafx.h", "tests/"]),
+                                       "stdafx.h", "tests/", "MCRunRefusal.h", "../MCInstaller/MCSetupPlace.cpp",
+                                       "../MCInstaller/MCSetupPlace.h"]),
     ("apps/MCEditor/MCEditor.vcxproj", "tree"),
+    ("apps/MCInstaller/MCInstaller.vcxproj", "tree"),
 ]
 
 ITEM = re.compile(r'[ \t]*<(ClCompile|ClInclude) Include="([^"]+)"\s*(?:/>|>(.*?)</\1>)[ \t]*\r?\n?', re.S)

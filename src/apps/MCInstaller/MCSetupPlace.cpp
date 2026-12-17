@@ -1,0 +1,410 @@
+// Built without the precompiled header: windows.h and MCCore's Win32 stand-ins can't meet (mc_tests builds this too).
+#ifdef _WIN32
+
+#include "../MCRedux/MCRunRefusal.h"
+
+#include <objbase.h>
+#include <sddl.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <random>
+#include <vector>
+
+#include "MCSetupPlace.h"
+
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+
+namespace
+{
+    using namespace MCCurrentSetup;
+
+    /// <summary>The setup's name while it runs, which Windows' questions and Task Manager show.</summary>
+    constexpr const wchar_t* FileName = L"MechCommander-Redux-HD-Setup.exe";
+    /// <summary>The folder's name before the random part that makes it new.</summary>
+    constexpr const wchar_t* FolderPrefix = L"MechCommander Redux HD setup ";
+    constexpr int FolderTries = 16;
+    constexpr size_t ReadBytes = size_t{1} << 20;
+    /// <summary>A scanner may hold the file a moment after it ran: the deletes are tried again this often, this long.</summary>
+    constexpr int DeleteTries = 25;
+    constexpr DWORD DeleteWaitMilliseconds = 200;
+
+    struct MCLocalFree
+    {
+        void operator()(void* memory) const { LocalFree(memory); }
+    };
+
+    struct MCHandleClose
+    {
+        void operator()(void* handle) const { CloseHandle(handle); }
+    };
+
+    using MCProcessHandle = std::unique_ptr<void, MCHandleClose>;
+
+    /// <summary>Why the download can't be written or held: Windows' <paramref name="error"/>.</summary>
+    MCFailure NotSaved(DWORD error)
+    {
+        if (error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL)
+        {
+            return {.Problem = MCProblem::NoRoom, .Reason = std::format("error {}", error)};
+        }
+
+        if (MCRefusalOf(error) == MCRunRefusal::Antivirus)
+        {
+            return {.Problem = MCProblem::Blocked, .Reason = std::format("Windows Security, error {}", error)};
+        }
+
+        return {.Problem = MCProblem::NotSaved, .Reason = std::format("error {}", error)};
+    }
+
+    /// <summary>Why Windows didn't start the setup.</summary>
+    MCFailure NotStarted(DWORD error)
+    {
+        switch (MCRefusalOf(error))
+        {
+            case MCRunRefusal::AppControl:
+                return {.Problem = MCProblem::Blocked, .Reason = std::format("Smart App Control, error {}", error)};
+            case MCRunRefusal::Policy:
+                return {.Problem = MCProblem::Blocked, .Reason = std::format("a policy on this PC, error {}", error)};
+            case MCRunRefusal::Antivirus:
+                return {.Problem = MCProblem::Blocked, .Reason = std::format("Windows Security, error {}", error)};
+            case MCRunRefusal::Elevation:
+            case MCRunRefusal::None:
+                break;
+        }
+
+        if (error == ERROR_CANCELLED)
+        {
+            return {.Problem = MCProblem::NotStarted, .Reason = "it needs an administrator"};
+        }
+
+        return {.Problem = MCProblem::NotStarted, .Reason = std::format("error {}", error)};
+    }
+
+    /// <summary>
+    /// Who may change the folder (SDDL): Windows and administrators, and the player, whose program this is; run as an
+    /// administrator, not the player's other programs, which would otherwise change what an administrator is about to run.
+    /// Nothing comes down from the folder above.
+    /// </summary>
+    std::expected<std::wstring, DWORD> FolderAccess()
+    {
+        HANDLE opened = nullptr;
+
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &opened))
+        {
+            return std::unexpected(GetLastError());
+        }
+
+        const MCProcessHandle token(opened);
+        TOKEN_ELEVATION elevation{};
+        DWORD size = 0;
+
+        if (!GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &size))
+        {
+            return std::unexpected(GetLastError());
+        }
+
+        constexpr std::wstring_view AdministratorsAlone = L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+        constexpr std::wstring_view AndThePlayer = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{})";
+
+        if (elevation.TokenIsElevated != 0)
+        {
+            return std::wstring(AdministratorsAlone);
+        }
+
+        GetTokenInformation(token.get(), TokenUser, nullptr, 0, &size);
+        std::vector<std::byte> bytes(size);
+
+        if (!GetTokenInformation(token.get(), TokenUser, bytes.data(), size, &size))
+        {
+            return std::unexpected(GetLastError());
+        }
+
+        wchar_t* text = nullptr;
+
+        if (!ConvertSidToStringSidW(reinterpret_cast<const TOKEN_USER*>(bytes.data())->User.Sid, &text))
+        {
+            return std::unexpected(GetLastError());
+        }
+
+        const std::unique_ptr<wchar_t, MCLocalFree> player(text);
+        return std::format(AndThePlayer, player.get());
+    }
+
+    /// <summary>The folders a new one is made in: the player's temp folder, else their own data's.</summary>
+    std::vector<std::filesystem::path> Parents()
+    {
+        std::vector<std::filesystem::path> parents;
+        std::array<wchar_t, MAX_PATH + 1> temp{};
+
+        if (const DWORD length = GetTempPathW(static_cast<DWORD>(temp.size()), temp.data());
+            length != 0 && length < temp.size())
+        {
+            parents.emplace_back(temp.data());
+        }
+
+        PWSTR local = nullptr;
+
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
+        {
+            parents.emplace_back(local);
+        }
+
+        CoTaskMemFree(local);
+        return parents;
+    }
+
+    /// <summary>A folder of this run's own, made new: never one that was there.</summary>
+    std::expected<std::filesystem::path, DWORD> MakeFolder()
+    {
+        const auto access = FolderAccess();
+
+        if (!access)
+        {
+            return std::unexpected(access.error());
+        }
+
+        void* descriptor = nullptr;
+
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(access->c_str(), SDDL_REVISION_1, &descriptor,
+                                                                  nullptr))
+        {
+            return std::unexpected(GetLastError());
+        }
+
+        const std::unique_ptr<void, MCLocalFree> owned(descriptor);
+        SECURITY_ATTRIBUTES attributes{.nLength = sizeof(attributes), .lpSecurityDescriptor = descriptor};
+        std::random_device random;
+        DWORD error = ERROR_PATH_NOT_FOUND;
+
+        for (const std::filesystem::path& parent : Parents())
+        {
+            for (int tries = 0; tries < FolderTries; tries++)
+            {
+                const std::filesystem::path folder =
+                    parent / std::format(L"{}{:08x}{:08x}", FolderPrefix, random(), random());
+
+                if (CreateDirectoryW(folder.c_str(), &attributes))
+                {
+                    return folder;
+                }
+
+                error = GetLastError();
+
+                // Only a name already taken is worth another: anything else is the parent's.
+                if (error != ERROR_ALREADY_EXISTS)
+                {
+                    break;
+                }
+            }
+        }
+
+        return std::unexpected(error);
+    }
+
+    /// <summary>Runs <paramref name="remove"/> until it works or finds nothing to delete, for a while.</summary>
+    template <typename MCRemove> void Delete(const MCRemove& remove)
+    {
+        for (int tries = 0; tries < DeleteTries && !remove(); tries++)
+        {
+            if (const DWORD error = GetLastError(); error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+            {
+                return;
+            }
+
+            Sleep(DeleteWaitMilliseconds);
+        }
+    }
+
+    /// <summary>
+    /// Starts <paramref name="file"/> through Windows' question for an administrator, which its own manifest asks for.
+    /// </summary>
+    std::expected<MCSetupProcess, MCFailure> RunAsAdministrator(const std::filesystem::path& file,
+                                                                const std::wstring& arguments)
+    {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        SHELLEXECUTEINFOW execute{.cbSize = sizeof(execute),
+                                  .fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                                  .lpFile = file.c_str(),
+                                  .lpParameters = arguments.c_str(),
+                                  .nShow = SW_SHOWNORMAL};
+        const BOOL started = ShellExecuteExW(&execute);
+        const DWORD error = GetLastError();
+
+        if (SUCCEEDED(com))
+        {
+            CoUninitialize();
+        }
+
+        if (!started || execute.hProcess == nullptr)
+        {
+            return std::unexpected(NotStarted(error));
+        }
+
+        return MCSetupProcess(execute.hProcess);
+    }
+}
+
+void MCSetupProcess::MCCloser::operator()(void* handle) const
+{
+    CloseHandle(handle);
+}
+
+std::optional<uint32_t> MCSetupProcess::Wait() const
+{
+    DWORD code = 0;
+
+    if (WaitForSingleObject(_Handle.get(), INFINITE) != WAIT_OBJECT_0 || !GetExitCodeProcess(_Handle.get(), &code))
+    {
+        return std::nullopt;
+    }
+
+    return code;
+}
+
+MCSetupPlace::~MCSetupPlace()
+{
+    Clear();
+}
+
+void MCSetupPlace::Clear()
+{
+    if (_Handle != nullptr)
+    {
+        CloseHandle(_Handle);
+        _Handle = nullptr;
+        _Held = false;
+    }
+
+    if (!_File.empty())
+    {
+        Delete([&] { return DeleteFileW(_File.c_str()) != FALSE; });
+        _File.clear();
+    }
+
+    if (!_Folder.empty())
+    {
+        Delete([&] { return RemoveDirectoryW(_Folder.c_str()) != FALSE; });
+        _Folder.clear();
+    }
+}
+
+std::expected<void, MCFailure> MCSetupPlace::Start()
+{
+    Clear();
+    auto folder = MakeFolder();
+
+    if (!folder)
+    {
+        return std::unexpected(NotSaved(folder.error()));
+    }
+
+    _Folder = std::move(*folder);
+    const std::filesystem::path file = _Folder / FileName;
+    const HANDLE opened =
+        CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    if (opened == INVALID_HANDLE_VALUE)
+    {
+        return std::unexpected(NotSaved(GetLastError()));
+    }
+
+    _File = file;
+    _Handle = opened;
+    return {};
+}
+
+std::expected<void, MCFailure> MCSetupPlace::Write(std::span<const char> bytes)
+{
+    while (!bytes.empty())
+    {
+        const auto piece = static_cast<DWORD>(std::min(bytes.size(), ReadBytes));
+        DWORD written = 0;
+
+        if (!WriteFile(_Handle, bytes.data(), piece, &written, nullptr))
+        {
+            return std::unexpected(NotSaved(GetLastError()));
+        }
+
+        bytes = bytes.subspan(written);
+    }
+
+    return {};
+}
+
+std::expected<MCHeld, MCFailure> MCSetupPlace::Hold()
+{
+    // A file open for writing can't be run, so it's closed and opened again, for reading alone, and everything from its
+    // check to its end goes by this one handle: others may read and run it, never write, move or delete it (nor the
+    // folder around it).
+    CloseHandle(_Handle);
+    _Handle = nullptr;
+    const HANDLE opened = CreateFileW(_File.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+
+    if (opened == INVALID_HANDLE_VALUE)
+    {
+        return std::unexpected(NotSaved(GetLastError()));
+    }
+
+    _Handle = opened;
+    MCHeld held;
+    MCSha256::MCHasher hasher;
+    std::vector<char> piece(ReadBytes);
+
+    for (;;)
+    {
+        DWORD read = 0;
+
+        if (!ReadFile(_Handle, piece.data(), static_cast<DWORD>(piece.size()), &read, nullptr))
+        {
+            return std::unexpected(NotSaved(GetLastError()));
+        }
+
+        if (read == 0)
+        {
+            break;
+        }
+
+        hasher.Add({piece.data(), read});
+        held.Size += read;
+    }
+
+    held.Sha256 = hasher.Finish();
+    _Held = true;
+    return held;
+}
+
+std::expected<MCSetupProcess, MCFailure> MCSetupPlace::Run(const MCChecked& checked, const std::wstring& arguments)
+{
+    if (!_Held || !checked.In(*this))
+    {
+        return std::unexpected(MCFailure{.Problem = MCProblem::NotStarted, .Reason = "nothing checked is held"});
+    }
+
+    std::wstring commandLine = std::format(L"\"{}\"{}", _File.native(), arguments);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+
+    if (CreateProcessW(_File.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                       &process))
+    {
+        CloseHandle(process.hThread);
+        return MCSetupProcess(process.hProcess);
+    }
+
+    if (const DWORD error = GetLastError(); MCRefusalOf(error) != MCRunRefusal::Elevation)
+    {
+        return std::unexpected(NotStarted(error));
+    }
+
+    return RunAsAdministrator(_File, arguments);
+}
+
+#endif
