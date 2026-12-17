@@ -537,6 +537,8 @@ namespace
     std::unique_ptr<MCWork> _Work;
     /// <summary>Installer, once it has the package: the app ends when it does.</summary>
     NSRunningApplication* _Installer;
+    /// <summary>Its process, read as it's handed the package, while it runs: a program that has ended may not say.</summary>
+    pid_t _InstallerProcess;
     BOOL _Failed;
     BOOL _HandingOver;
 }
@@ -781,6 +783,7 @@ namespace
 
     // Installer has it: the window goes, and the app waits out of sight to take the package away when Installer ends.
     _Installer = opened;
+    _InstallerProcess = opened.processIdentifier;
     [_Window orderOut:nil];
     NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
     [[NSWorkspace sharedWorkspace].notificationCenter addObserver:self
@@ -798,7 +801,8 @@ namespace
 {
     NSRunningApplication* const ended = notification.userInfo[NSWorkspaceApplicationKey];
 
-    if (ended.processIdentifier == _Installer.processIdentifier)
+    // Every program's end comes here: only Installer's, never one with no process to tell, takes the package away.
+    if ([ended isEqual:_Installer] || (_InstallerProcess > 0 && ended.processIdentifier == _InstallerProcess))
     {
         [self installerEnded];
     }
@@ -884,15 +888,24 @@ namespace
     }
 }
 
+- (void)ringsChanged
+{
+    // The keys' ring shows only in the window in front. Each button draws in a layer of its own, which marking the
+    // window's view wouldn't redraw.
+    for (MCInstallerButton* button in @[ _Cancel, _Browser, _Again ])
+    {
+        button.needsDisplay = YES;
+    }
+}
+
 - (void)windowDidBecomeKey:(NSNotification*)notification
 {
-    // The keys' ring shows only in the window in front.
-    _Window.contentView.needsDisplay = YES;
+    [self ringsChanged];
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification
 {
-    _Window.contentView.needsDisplay = YES;
+    [self ringsChanged];
 }
 
 - (BOOL)windowShouldClose:(NSWindow*)window
