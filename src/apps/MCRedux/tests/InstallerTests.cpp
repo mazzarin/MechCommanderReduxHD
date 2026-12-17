@@ -1,5 +1,10 @@
 #include "stdafx.h"
 #include "../../MCInstaller/MCSetupPlace.h"
+#ifdef __APPLE__
+#include "../../MCInstaller/MCSetupPlaceMac.h"
+
+#include <sys/xattr.h>
+#endif
 #include "../MCHttpGet.h"
 #include "MCContentFixture.h"
 #include "MCScratchFolder.h"
@@ -241,7 +246,8 @@ namespace
 TEST_CASE("installer: what every installer already out relies on hasn't changed")
 {
     // An installer shared once is used for years: a name, an address, a key or a format changed here strands it.
-    const MCFrom from = BuiltIn();
+    const MCFrom from = BuiltIn(MCSystem::Windows);
+    CHECK(from.System == MCSystem::Windows);
     REQUIRE_EQ(from.Addresses.size(), size_t{2});
     CHECK_EQ(from.Addresses[0], std::string("http://127.0.0.1:8765/installer/v1"));
     CHECK_EQ(from.Addresses[1],
@@ -259,6 +265,49 @@ TEST_CASE("installer: what every installer already out relies on hasn't changed"
     CHECK_EQ(std::string(MCSignedFile::KeyListType), std::string("application/vnd.mechcommander-redux.keys+json"));
     CHECK_EQ(std::string(MCReleaseHosts::DownloadPage),
              std::string("https://github.com/mazzarin/MechCommanderReduxHD/releases/latest"));
+
+    // The Mac's: the same addresses, keys and waits, its own file.
+    const MCFrom mac = BuiltIn(MCSystem::Mac);
+    CHECK(mac.System == MCSystem::Mac);
+    CHECK(mac.Addresses == from.Addresses);
+    CHECK(mac.RootKeys == from.RootKeys);
+    CHECK_EQ(mac.LowestKeyListIssue, from.LowestKeyListIssue);
+    CHECK(mac.Waits == from.Waits);
+    CHECK_EQ(std::string(MacSetupName), std::string("mac.json"));
+    CHECK_EQ(std::string(MacSetupType), std::string("application/vnd.mechcommander-redux.mac+json"));
+    CHECK_EQ(std::string(ListOf(MCSystem::Mac).Name), std::string(MacSetupName));
+    CHECK_EQ(std::string(ListOf(MCSystem::Windows).Type), std::string(SetupType));
+}
+
+TEST_CASE("installer: the Mac's reads mac.json alone, and nothing signed for Windows passes for it")
+{
+    MCShared shared;
+    shared.From.System = MCSystem::Mac;
+    // Windows' file alone, at both addresses: nothing for the Mac (the fake transfer can't reach what isn't there).
+    CHECK(shared.Refused() == MCProblem::Unreachable);
+
+    // Windows' file under the Mac's name, and the Mac's type over Windows' name: neither passes.
+    shared.Put(First, MacSetupName, shared.Windows());
+    shared.Put(Second, MacSetupName, shared.Windows());
+    CHECK(shared.Refused() == MCProblem::NotOurs);
+
+    MCSetup named{.Format = 1,
+                  .Release = CurrentRelease,
+                  .Urls = {SetupUrl},
+                  .Size = shared.Setup.size(),
+                  .Sha256 = MCSha256::Of(shared.Setup)};
+    const std::string signedForMac = shared.Release.Envelope(MacSetupType, SetupPayload(named));
+    shared.Put(First, MacSetupName, signedForMac);
+    shared.Put(Second, MacSetupName, signedForMac);
+    REQUIRE(shared.Install().has_value());
+    REQUIRE_EQ(shared.Place.Ran.size(), size_t{1});
+    CHECK(shared.Place.Ran[0] == shared.Setup);
+    CHECK(std::ranges::none_of(shared.Get.Asked, [](const std::string& url) { return url.ends_with("windows.json"); }));
+
+    // A Windows installer, given only the Mac's file, takes nothing.
+    MCShared windows;
+    windows.PutWindows(signedForMac);
+    CHECK(windows.Refused() == MCProblem::NotOurs);
 }
 
 TEST_CASE("installer: windows.json is read as first written, with whatever is added to it; what it can't be is refused")
@@ -643,7 +692,8 @@ TEST_CASE(
 
 TEST_CASE("installer: each failure says what to do, on a line of its own")
 {
-    const auto line = [](MCProblem problem) { return Line({.Problem = problem, .Reason = "error 5"}); };
+    const auto line = [](MCProblem problem, MCSystem system = MCSystem::Windows)
+    { return Line({.Problem = problem, .Reason = "error 5"}, system); };
     CHECK_EQ(line(MCProblem::Unreachable),
              std::string("Can't reach the download server.\nCheck your internet connection,\nthen try again."));
     CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now.\nTry again later."));
@@ -655,6 +705,17 @@ TEST_CASE("installer: each failure says what to do, on a line of its own")
     CHECK_EQ(line(MCProblem::Blocked), std::string("Windows blocked the installer (error 5)."));
     CHECK_EQ(line(MCProblem::NotStarted), std::string("The installer didn't start (error 5)."));
     CHECK_EQ(line(MCProblem::Stopped), std::string());
+
+    // The Mac's names its own system; the rest are the same words.
+    CHECK_EQ(line(MCProblem::Insecure, MCSystem::Mac),
+             std::string("Can't connect securely.\nCheck this Mac's date and time,\nthen try again."));
+    CHECK_EQ(line(MCProblem::Blocked, MCSystem::Mac), std::string("macOS blocked the installer (error 5)."));
+
+    for (const MCProblem problem : {MCProblem::Unreachable, MCProblem::Refused, MCProblem::NotOurs, MCProblem::NoRoom,
+                                    MCProblem::NotSaved, MCProblem::NotStarted, MCProblem::Stopped})
+    {
+        CHECK_EQ(line(problem, MCSystem::Mac), line(problem));
+    }
 }
 
 TEST_CASE("installer: its command line goes to the setup as it is, options it doesn't know with it")
@@ -952,10 +1013,126 @@ TEST_CASE("installer: on Windows a download that fails its check is deleted, and
 
 #endif
 
+#ifdef __APPLE__
+
+namespace
+{
+    /// <summary>The Mac's mark on a download, as Safari writes it.</summary>
+    constexpr const char* QuarantineMark = "com.apple.quarantine";
+    constexpr std::string_view QuarantineValue = "0083;676a1c00;Safari;";
+
+    bool Marked(const std::filesystem::path& file)
+    {
+        return getxattr(file.c_str(), QuarantineMark, nullptr, 0, 0, XATTR_NOFOLLOW) >= 0;
+    }
+
+    std::filesystem::perms Permissions(const std::filesystem::path& path)
+    {
+        return std::filesystem::status(path).permissions() & std::filesystem::perms::all;
+    }
+}
+
+TEST_CASE("installer: on the Mac the package is held read-only in a folder of the player's, unmarked, and goes")
+{
+    const MCScratchFolder temp(TestGroup, "mac-place");
+    MCShared shared;
+    shared.From.System = MCSystem::Mac;
+    MCSetup named{.Format = 1,
+                  .Release = CurrentRelease,
+                  .Urls = {SetupUrl},
+                  .Size = shared.Setup.size(),
+                  .Sha256 = MCSha256::Of(shared.Setup)};
+    const std::string macFile = shared.Release.Envelope(MacSetupType, SetupPayload(named));
+    shared.Put(First, MacSetupName, macFile);
+    shared.Put(Second, MacSetupName, macFile);
+
+    std::filesystem::path file;
+    {
+        MCSetupPlaceMac place(temp.Path());
+        REQUIRE(place.Start().has_value());
+        file = place.File();
+        REQUIRE(!file.empty());
+        CHECK(file.parent_path().parent_path() == temp.Path());
+        CHECK(file.parent_path().filename().string().starts_with(MCSetupPlaceMac::FolderPrefix));
+        // The folder is the player's alone.
+        CHECK(Permissions(file.parent_path()) == std::filesystem::perms::owner_all);
+
+        // macOS marks what's downloaded where the app downloading it is marked: Installer would ask again.
+        REQUIRE_EQ(setxattr(file.c_str(), QuarantineMark, QuarantineValue.data(), QuarantineValue.size(), 0, 0), 0);
+        REQUIRE(Marked(file));
+
+        // Fetched for real: Start makes a new folder, the last one going.
+        const auto checked = Fetch(shared.Get, place, shared.From, GoOn);
+        REQUIRE(checked.has_value());
+        CHECK(!std::filesystem::exists(file.parent_path()));
+        file = place.File();
+        const auto ready = place.Ready(*checked);
+        REQUIRE(ready.has_value());
+        CHECK(*ready == file);
+        CHECK(MCContentFixture::Read(file) == shared.Setup);
+        CHECK(Permissions(file) == std::filesystem::perms::owner_read);
+        CHECK(!Marked(file));
+
+        // Another place's check doesn't make this one ready, nor this one's another.
+        MCSetupPlaceMac other(temp.Path());
+        CHECK(!other.Ready(*checked).has_value());
+    }
+
+    // It goes with the place, read-only or not.
+    CHECK(!std::filesystem::exists(file.parent_path()));
+
+    // A mark put on before the hold is gone after it; one that fails its check goes with its folder.
+    MCSetupPlaceMac place(temp.Path());
+    REQUIRE(place.Start().has_value());
+    REQUIRE_EQ(setxattr(place.File().c_str(), QuarantineMark, QuarantineValue.data(), QuarantineValue.size(), 0, 0), 0);
+    REQUIRE(place.Write(std::span<const char>(shared.Setup.data(), shared.Setup.size())).has_value());
+    const auto held = place.Hold();
+    REQUIRE(held.has_value());
+    CHECK_EQ(held->Size, uint64_t{shared.Setup.size()});
+    CHECK(held->Sha256 == MCSha256::Of(shared.Setup));
+    CHECK(!Marked(place.File()));
+    CHECK(!place.Write(std::span<const char>(shared.Setup.data(), 1)).has_value());
+    place.Clear();
+    CHECK(std::filesystem::is_empty(temp.Path()));
+}
+
+TEST_CASE("installer: on the Mac what an earlier run left goes a day later, and nothing else does")
+{
+    const MCScratchFolder temp(TestGroup, "mac-old");
+    const auto left = [&](const std::string& name, std::chrono::hours ago)
+    {
+        const std::filesystem::path folder = temp.Path() / name;
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "MechCommander Redux HD.pkg") << "half a package";
+        std::filesystem::last_write_time(folder, std::filesystem::file_time_type::clock::now() - ago);
+        return folder;
+    };
+
+    constexpr std::chrono::hours Old(25);
+    constexpr std::chrono::hours New(23);
+    const std::string prefix(MCSetupPlaceMac::FolderPrefix);
+    const auto old = left(prefix + "old", Old);
+    const auto recent = left(prefix + "recent", New);
+    const auto another = left("MechCommander Redux test-another", Old);
+    MCSetupPlaceMac::ClearOld(temp.Path());
+    CHECK(!std::filesystem::exists(old));
+    CHECK(std::filesystem::exists(recent));
+    CHECK(std::filesystem::exists(another));
+
+    // The player's own temp folder is macOS's per-user one, which only they can open.
+    const std::filesystem::path own = MCSetupPlaceMac::Temp();
+    CHECK(std::filesystem::is_directory(own));
+    CHECK((Permissions(own) & (std::filesystem::perms::group_all | std::filesystem::perms::others_all)) ==
+          std::filesystem::perms::none);
+}
+
+#endif
+
 /// <summary>
-/// Tool: <c>--installer-from &lt;address[,address]&gt; --root-key &lt;base64&gt; [--installer-to &lt;file&gt;]</c> does
-/// what the shared installer does up to running the setup, from hosts the release script laid out (tools/release's
-/// tests), and prints the line its window would say, or the release it would run, keeping that setup at the file.
+/// Tool: <c>--installer-from &lt;address[,address]&gt; --root-key &lt;base64&gt; [--installer-for mac]
+/// [--installer-to &lt;file&gt;]</c> does what the shared installer (Windows', or the Mac's) does up to running the setup,
+/// from hosts the release script laid out (tools/release's tests), and prints the line its window would say, or the
+/// release it would run, keeping that setup at the file.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --installer-from fetches the current setup as the shared installer does")
 {
@@ -970,7 +1147,9 @@ TEST_CASE_ISOLATED("tool: --installer-from fetches the current setup as the shar
     REQUIRE(rootOption.has_value());
     const std::optional<MCSignedFile::MCPublicKey> root = MCSignedFile::KeyFromBase64(*rootOption);
     REQUIRE(root.has_value());
-    MCFrom from{.RootKeys = {*root}};
+    const std::optional<std::string_view> system = MCTest::Option("installer-for");
+    REQUIRE((!system.has_value() || *system == "mac" || *system == "windows"));
+    MCFrom from{.System = system == "mac" ? MCSystem::Mac : MCSystem::Windows, .RootKeys = {*root}};
 
     for (const auto part : std::views::split(*addresses, ','))
     {
@@ -984,7 +1163,7 @@ TEST_CASE_ISOLATED("tool: --installer-from fetches the current setup as the shar
 
     if (!checked)
     {
-        std::cout << std::format("  installer: {} [{}]\n", Line(checked.error()), checked.error().Reason);
+        std::cout << std::format("  installer: {} [{}]\n", Line(checked.error(), from.System), checked.error().Reason);
         return;
     }
 

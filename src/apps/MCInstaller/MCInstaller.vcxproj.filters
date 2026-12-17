@@ -11,6 +11,7 @@
     <ClInclude Include="MCInstaller.h" />
     <ClInclude Include="MCInstallerWindow.h" />
     <ClInclude Include="MCSetupPlace.h" />
+    <ClInclude Include="MCSetupPlaceMac.h" />
     <ClInclude Include="stdafx.h" />
   </ItemGroup>
 </Project>

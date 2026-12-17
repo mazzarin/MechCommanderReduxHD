@@ -1,0 +1,238 @@
+// The Mac's shared installer's download (MCSetupPlaceMac.h): POSIX calls alone, in an Objective-C++ file so the Windows
+// project, which builds every .cpp in this folder, never meets it.
+#include "MCSetupPlaceMac.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <cstring>
+#include <format>
+#include <system_error>
+#include <vector>
+
+namespace
+{
+    using namespace MCCurrentSetup;
+
+    /// <summary>The package's name in its folder: Installer shows the package's own title, not this.</summary>
+    constexpr std::string_view FileName = "MechCommander Redux HD.pkg";
+    /// <summary>The mark macOS puts on what's downloaded, which has Installer ask for Open Anyway.</summary>
+    constexpr const char* QuarantineMark = "com.apple.quarantine";
+    /// <summary>mkdtemp's six letters it fills in.</summary>
+    constexpr std::string_view FolderLetters = "XXXXXX";
+    /// <summary>Read only, by the player alone.</summary>
+    constexpr mode_t HeldMode = S_IRUSR;
+    constexpr mode_t WrittenMode = S_IRUSR | S_IWUSR;
+    constexpr size_t ReadBytes = size_t{1} << 20;
+
+    /// <summary>What <paramref name="error"/> (an errno) means for the player: a full disk, or the reason.</summary>
+    MCFailure Failed(int error, std::string_view doing)
+    {
+        if (error == ENOSPC || error == EDQUOT)
+        {
+            return {.Problem = MCProblem::NoRoom, .Reason = std::format("{}: {}", doing, std::strerror(error))};
+        }
+
+        return {.Problem = MCProblem::NotSaved, .Reason = std::format("{}: {}", doing, std::strerror(error))};
+    }
+
+    /// <summary>Closes <paramref name="descriptor"/> if it's open.</summary>
+    void Close(int& descriptor)
+    {
+        if (descriptor >= 0)
+        {
+            close(descriptor);
+            descriptor = -1;
+        }
+    }
+}
+
+MCSetupPlaceMac::MCSetupPlaceMac(std::filesystem::path temp) : _Temp(std::move(temp)) {}
+
+MCSetupPlaceMac::~MCSetupPlaceMac()
+{
+    Clear();
+}
+
+std::filesystem::path MCSetupPlaceMac::Temp()
+{
+    // macOS's per-user temp folder (/var/folders/.../T/), which only its user can open; TMPDIR names the same.
+    std::array<char, PATH_MAX> path{};
+    const size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, path.data(), path.size());
+
+    if (length == 0 || length > path.size())
+    {
+        return std::filesystem::temp_directory_path();
+    }
+
+    return std::filesystem::path(path.data());
+}
+
+std::expected<void, MCFailure> MCSetupPlaceMac::Start()
+{
+    Clear();
+    // Made by mkdtemp: a new name, and open to the player alone.
+    std::string folder = (_Temp / std::format("{}{}", FolderPrefix, FolderLetters)).string();
+
+    if (mkdtemp(folder.data()) == nullptr)
+    {
+        return std::unexpected(Failed(errno, std::format("making a folder in {}", _Temp.string())));
+    }
+
+    _Folder = folder;
+    _File = _Folder / FileName;
+    _Descriptor = open(_File.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, WrittenMode);
+
+    if (_Descriptor < 0)
+    {
+        return std::unexpected(Failed(errno, "making the download's file"));
+    }
+
+    return {};
+}
+
+std::expected<void, MCFailure> MCSetupPlaceMac::Write(std::span<const char> bytes)
+{
+    if (_Descriptor < 0 || _Held)
+    {
+        return std::unexpected(MCFailure{.Problem = MCProblem::NotSaved, .Reason = "the download isn't open"});
+    }
+
+    while (!bytes.empty())
+    {
+        const ssize_t written = write(_Descriptor, bytes.data(), bytes.size());
+
+        if (written < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+
+            return std::unexpected(Failed(errno, "writing the download"));
+        }
+
+        bytes = bytes.subspan(static_cast<size_t>(written));
+    }
+
+    return {};
+}
+
+std::expected<MCHeld, MCFailure> MCSetupPlaceMac::Hold()
+{
+    if (_Descriptor < 0 || _Held)
+    {
+        return std::unexpected(MCFailure{.Problem = MCProblem::NotSaved, .Reason = "the download isn't open"});
+    }
+
+    // The mark first (it needs the file writable): nothing is opened before the check, and one that fails goes.
+    if (fremovexattr(_Descriptor, QuarantineMark, 0) != 0 && errno != ENOATTR)
+    {
+        return std::unexpected(Failed(errno, "taking the download's mark off"));
+    }
+
+    if (fsync(_Descriptor) != 0 || fchmod(_Descriptor, HeldMode) != 0)
+    {
+        return std::unexpected(Failed(errno, "finishing the download"));
+    }
+
+    Close(_Descriptor);
+    _Held = true;
+
+    // Read back from the disk, so what's checked is what Installer will read.
+    const int reading = open(_File.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+
+    if (reading < 0)
+    {
+        return std::unexpected(Failed(errno, "reading the download back"));
+    }
+
+    MCSha256::MCHasher hasher;
+    std::vector<char> buffer(ReadBytes);
+    uint64_t size = 0;
+
+    for (;;)
+    {
+        const ssize_t got = read(reading, buffer.data(), buffer.size());
+
+        if (got < 0 && errno == EINTR)
+        {
+            continue;
+        }
+
+        if (got < 0)
+        {
+            const int error = errno;
+            close(reading);
+            return std::unexpected(Failed(error, "reading the download back"));
+        }
+
+        if (got == 0)
+        {
+            break;
+        }
+
+        hasher.Add(std::span<const char>(buffer.data(), static_cast<size_t>(got)));
+        size += static_cast<uint64_t>(got);
+    }
+
+    close(reading);
+    return MCHeld{.Size = size, .Sha256 = hasher.Finish()};
+}
+
+std::expected<std::filesystem::path, MCFailure> MCSetupPlaceMac::Ready(const MCChecked& checked) const
+{
+    if (!_Held || !checked.In(*this))
+    {
+        return std::unexpected(
+            MCFailure{.Problem = MCProblem::NotStarted, .Reason = "the package isn't the one downloaded and checked"});
+    }
+
+    return _File;
+}
+
+void MCSetupPlaceMac::Clear()
+{
+    Close(_Descriptor);
+    _Held = false;
+
+    if (!_Folder.empty())
+    {
+        // Read-only files go with their folder: it's the folder that's written. What can't go now (Installer still has
+        // it open) ClearOld takes a day later, so there's nothing more to do here.
+        std::error_code later;
+        std::filesystem::remove_all(_Folder, later);
+        _Folder.clear();
+        _File.clear();
+    }
+}
+
+void MCSetupPlaceMac::ClearOld(const std::filesystem::path& temp, std::chrono::hours age)
+{
+    // Tidying only: a folder it can't read or delete now is tried again on the next run.
+    std::error_code error;
+    const auto now = std::filesystem::file_time_type::clock::now();
+
+    for (const auto& entry : std::filesystem::directory_iterator(temp, error))
+    {
+        std::error_code entryError;
+
+        if (!entry.path().filename().string().starts_with(FolderPrefix) || !entry.is_directory(entryError) ||
+            entry.is_symlink(entryError))
+        {
+            continue;
+        }
+
+        const auto written = entry.last_write_time(entryError);
+
+        if (!entryError && now - written >= age)
+        {
+            std::filesystem::remove_all(entry.path(), entryError);
+        }
+    }
+}

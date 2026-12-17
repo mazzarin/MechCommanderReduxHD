@@ -7,7 +7,7 @@ namespace
 {
     using namespace MCCurrentSetup;
 
-    /// <summary><c>windows.json</c>'s fields.</summary>
+    /// <summary><c>windows.json</c>'s fields, and <c>mac.json</c>'s.</summary>
     constexpr std::string_view FormatKey = "format";
     constexpr std::string_view ReleaseKey = "release";
     constexpr std::string_view SetupKey = "setup";
@@ -141,14 +141,14 @@ namespace
             return std::unexpected(keyList.error());
         }
 
-        const auto setup = Read(get, address, SetupName, from.Slowest);
+        const auto setup = Read(get, address, ListOf(from.System).Name, from.Slowest);
 
         if (!setup)
         {
             return std::unexpected(setup.error());
         }
 
-        auto checked = Check(*keyList, *setup, from.RootKeys, from.LowestKeyListIssue);
+        auto checked = Check(*keyList, *setup, from.RootKeys, from.LowestKeyListIssue, from.System);
 
         if (!checked)
         {
@@ -324,10 +324,10 @@ namespace
     }
 }
 
-std::expected<MCSetup, std::string> MCCurrentSetup::ReadSetup(std::string_view payload)
+std::expected<MCSetup, std::string> MCCurrentSetup::ReadSetup(std::string_view payload, MCSystem system)
 {
     using namespace MCUpdateJson;
-    return MCUpdateJson::Read(SetupName,
+    return MCUpdateJson::Read(ListOf(system).Name,
                               [&]
                               {
                                   const MCJson json = Object(payload);
@@ -363,8 +363,9 @@ std::string MCCurrentSetup::SetupPayload(const MCSetup& setup)
 
 std::expected<MCSetup, std::string> MCCurrentSetup::Check(std::string_view keyList, std::string_view setup,
                                                           std::span<const MCSignedFile::MCPublicKey> rootKeys,
-                                                          uint64_t lowestKeyListIssue)
+                                                          uint64_t lowestKeyListIssue, MCSystem system)
 {
+    const MCList list = ListOf(system);
     const auto keyPayload = MCSignedFile::Open(keyList, MCSignedFile::KeyListType, rootKeys);
 
     if (!keyPayload)
@@ -385,27 +386,28 @@ std::expected<MCSetup, std::string> MCCurrentSetup::Check(std::string_view keyLi
                                            keys->Issue, lowestKeyListIssue));
     }
 
-    const auto setupPayload = MCSignedFile::Open(setup, SetupType, keys->ReleaseKeys);
+    const auto setupPayload = MCSignedFile::Open(setup, list.Type, keys->ReleaseKeys);
 
     if (!setupPayload)
     {
-        return std::unexpected(std::format("{}: {}", SetupName, setupPayload.error()));
+        return std::unexpected(std::format("{}: {}", list.Name, setupPayload.error()));
     }
 
-    auto read = ReadSetup(*setupPayload);
+    auto read = ReadSetup(*setupPayload, system);
 
     if (read && read->Release < keys->LowestRelease)
     {
-        return std::unexpected(std::format("{}'s release {} is below the key list's lowest, {}", SetupName,
+        return std::unexpected(std::format("{}'s release {} is below the key list's lowest, {}", list.Name,
                                            read->Release, keys->LowestRelease));
     }
 
     return read;
 }
 
-MCFrom MCCurrentSetup::BuiltIn()
+MCFrom MCCurrentSetup::BuiltIn(MCSystem system)
 {
-    MCFrom from{.Addresses = {std::format("{}/{}", MCReleaseHosts::Downloads, WorkerFolder),
+    MCFrom from{.System = system,
+                .Addresses = {std::format("{}/{}", MCReleaseHosts::Downloads, WorkerFolder),
                               std::string(MCReleaseHosts::LatestRelease)},
                 .LowestKeyListIssue = MCReleaseHosts::LowestKeyListIssue,
                 .Waits = {std::chrono::seconds(2), std::chrono::seconds(5), std::chrono::seconds(10)}};
@@ -421,14 +423,17 @@ MCFrom MCCurrentSetup::BuiltIn()
     return from;
 }
 
-std::string MCCurrentSetup::Line(const MCFailure& failure)
+std::string MCCurrentSetup::Line(const MCFailure& failure, MCSystem system)
 {
+    const bool mac = system == MCSystem::Mac;
+
     switch (failure.Problem)
     {
         case MCProblem::Unreachable:
             return "Can't reach the download server.\nCheck your internet connection,\nthen try again.";
         case MCProblem::Insecure:
-            return "Can't connect securely.\nCheck this PC's date and time,\nthen try again.";
+            return std::format("Can't connect securely.\nCheck this {}'s date and time,\nthen try again.",
+                               mac ? "Mac" : "PC");
         case MCProblem::Refused:
             return "The download isn't available right now.\nTry again later.";
         case MCProblem::NotOurs:
@@ -438,7 +443,7 @@ std::string MCCurrentSetup::Line(const MCFailure& failure)
         case MCProblem::NotSaved:
             return std::format("The download couldn't be saved ({}).\nTry again.", failure.Reason);
         case MCProblem::Blocked:
-            return std::format("Windows blocked the installer ({}).", failure.Reason);
+            return std::format("{} blocked the installer ({}).", mac ? "macOS" : "Windows", failure.Reason);
         case MCProblem::NotStarted:
             return std::format("The installer didn't start ({}).", failure.Reason);
         case MCProblem::Stopped:
