@@ -488,6 +488,15 @@
       <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\codecs.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\core.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>

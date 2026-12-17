@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <format>
 #include <random>
 #include <vector>
@@ -33,6 +34,8 @@ namespace
     /// <summary>A scanner may hold the file a moment after it ran: the deletes are tried again this often, this long.</summary>
     constexpr int DeleteTries = 25;
     constexpr DWORD DeleteWaitMilliseconds = 200;
+    /// <summary>A folder left by another run is old after this: no download or setup runs so long.</summary>
+    constexpr std::chrono::hours OldFolder(24);
 
     struct MCLocalFree
     {
@@ -291,6 +294,36 @@ void MCSetupPlace::Clear()
     {
         Delete([&] { return RemoveDirectoryW(_Folder.c_str()) != FALSE; });
         _Folder.clear();
+    }
+}
+
+void MCSetupPlace::ClearOld()
+{
+    const auto old = std::filesystem::file_time_type::clock::now() - OldFolder;
+
+    for (const std::filesystem::path& parent : Parents())
+    {
+        std::error_code error;
+        std::filesystem::directory_iterator entry(parent, error);
+
+        for (; !error && entry != std::filesystem::directory_iterator(); entry.increment(error))
+        {
+            const std::filesystem::path folder = entry->path();
+            // What can't be read or deleted is left for a later run: it's only a download nobody needs.
+            std::error_code left;
+
+            // A link isn't one of ours, and what it leads to isn't either.
+            if (!folder.filename().native().starts_with(FolderPrefix) ||
+                entry->symlink_status(left).type() != std::filesystem::file_type::directory ||
+                entry->last_write_time(left) > old || left)
+            {
+                continue;
+            }
+
+            // The one file a run makes, then the folder once it's empty: never whatever else is in it.
+            std::filesystem::remove(folder / FileName, left);
+            std::filesystem::remove(folder, left);
+        }
     }
 }
 

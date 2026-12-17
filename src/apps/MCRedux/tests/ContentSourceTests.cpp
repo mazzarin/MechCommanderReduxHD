@@ -588,21 +588,45 @@ TEST_CASE("content source: the key list and release.json come from the fallback 
     const std::vector<std::string> mirrors = {mirror.Address()};
     source->UseMirrors(mirrors);
 
-    CHECK_EQ(source->Read("keys.json", ZipBytes).value_or(""), signedFile);
-    CHECK_EQ(source->Read("release.json", ZipBytes).value_or(""), signedFile);
+    // Which host gave the two: both from one, or "mixed".
+    const auto from = [&](MCContentStage::MCSource& read) -> std::string
+    {
+        const auto files = read.ReadSigned("keys.json", "release.json", ZipBytes);
+
+        if (!files)
+        {
+            return "neither";
+        }
+
+        if (files->KeyList != files->Releases)
+        {
+            return "mixed";
+        }
+
+        return files->KeyList == signedFile ? "ours" : "the fallback's";
+    };
+
+    CHECK_EQ(from(*source), std::string("ours"));
     CHECK(fallback.Paths().empty());
 
-    // Busy, or without the file: the fallback's, with no wait and no second try of ours.
+    // Busy, or without a file: the fallback's, with no wait and no second try of ours.
     ours.FailNext(Unavailable, 1);
-    CHECK_EQ(source->Read("keys.json", ZipBytes).value_or(""), other);
+    CHECK_EQ(from(*source), std::string("the fallback's"));
     CHECK_EQ(ours.Asked("keys.json"), size_t{2});
-    ours.FailNext(404, 1);
-    CHECK_EQ(source->Read("release.json", ZipBytes).value_or(""), other);
+    CHECK_EQ(ours.Asked("release.json"), size_t{1});
     CHECK_EQ(fallback.Paths().size(), size_t{2});
+
+    // Ours has the key list but not release.json: never one from each.
+    MCTestHost half({{"keys.json", signedFile}});
+    const auto halved = MCHttpSource::Make(half.Address(), MCMakeHttpGet, QuickRetries, {}, fallback.Address());
+    REQUIRE(halved.has_value());
+    CHECK_EQ(from(**halved), std::string("the fallback's"));
+    CHECK_EQ(half.Asked("keys.json"), size_t{1});
+    CHECK_EQ(fallback.Paths().size(), size_t{4});
     CHECK(mirror.Paths().empty());
 
     // Ours back: ours again.
-    CHECK_EQ(source->Read("keys.json", ZipBytes).value_or(""), signedFile);
+    CHECK_EQ(from(*source), std::string("ours"));
 
     // Any other file never goes there, whatever it holds: not one outside the mirrored folders, nor one in them.
     const MCScratchFolder folder(TestGroup, "fallback");
@@ -611,22 +635,23 @@ TEST_CASE("content source: the key list and release.json come from the fallback 
     ours.FailNext(Unavailable, Always);
     mirror.FailNext(Unavailable, Always);
     CHECK(!Fetch(*source, ZipName, folder.Path() / "zip.zip", zip.size(), received).has_value());
-    CHECK_EQ(fallback.Paths().size(), size_t{2});
+    CHECK(!source->Read("keys.json", ZipBytes).has_value());
+    CHECK_EQ(fallback.Paths().size(), size_t{4});
 
     // Sources made from it have it too.
     const auto another = source->Another();
     REQUIRE(another != nullptr);
-    CHECK_EQ(another->Read("keys.json", ZipBytes).value_or(""), other);
+    CHECK_EQ(from(*another), std::string("the fallback's"));
 
     // Nothing listens at ours: the fallback's. At neither: out of reach, as with one host.
     const auto closed = [] { return std::format("http://127.0.0.1:{}{}", ClosedPort(), HostFolder); };
     const auto dead = MCHttpSource::Make(closed(), MCMakeHttpGet, QuickRetries, {}, fallback.Address());
     REQUIRE(dead.has_value());
-    CHECK_EQ((*dead)->Read("release.json", ZipBytes).value_or(""), other);
+    CHECK_EQ(from(**dead), std::string("the fallback's"));
     CHECK(!(*dead)->HostUnreachable());
     const auto nowhere = MCHttpSource::Make(closed(), MCMakeHttpGet, QuickRetries, {}, closed());
     REQUIRE(nowhere.has_value());
-    CHECK(!(*nowhere)->Read("release.json", ZipBytes).has_value());
+    CHECK_EQ(from(**nowhere), std::string("neither"));
     CHECK((*nowhere)->HostUnreachable());
 
     // A fallback that can't be one isn't passed over in silence.

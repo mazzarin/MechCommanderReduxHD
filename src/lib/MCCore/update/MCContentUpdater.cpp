@@ -436,10 +436,10 @@ namespace
     /// The key list and <c>release.json</c> read from <paramref name="source"/> and checked, kept in
     /// <c>update.json</c>, and the release this copy's rollout number gives it; the source then fetches the content from
     /// release.json's mirrors too. What's kept is written durably before the game acts on the release: if it can't be,
-    /// the check fails.
+    /// the check fails. A copy with nothing installed, <paramref name="newCopy"/>, takes MCReleaseFile::ForNewCopy's.
     /// </summary>
     std::expected<MCReleaseFor, MCFailure> ReleaseFor(const MCSetup& setup, MCUpdateDisk& disk,
-                                                      MCContentStage::MCSource& source)
+                                                      MCContentStage::MCSource& source, bool newCopy = false)
     {
         const auto before = ReadKept(setup, disk);
 
@@ -456,21 +456,15 @@ namespace
             kept.RolloutNumber = static_cast<uint32_t>(random());
         }
 
-        const auto keyList = source.Read(KeyListName, MostSignedBytes);
+        const auto read = source.ReadSigned(KeyListName, ReleasesName, MostSignedBytes);
 
-        if (!keyList)
+        if (!read)
         {
-            return std::unexpected(SourceFailure(keyList.error(), source));
+            return std::unexpected(SourceFailure(read.error(), source));
         }
 
-        const auto releases = source.Read(ReleasesName, MostSignedBytes);
-
-        if (!releases)
-        {
-            return std::unexpected(SourceFailure(releases.error(), source));
-        }
-
-        const auto trusted = MCReleaseFile::Check(*keyList, *releases, setup.RootKeys, kept, setup.LowestKeyListIssue);
+        const auto trusted =
+            MCReleaseFile::Check(read->KeyList, read->Releases, setup.RootKeys, kept, setup.LowestKeyListIssue);
 
         if (!trusted)
         {
@@ -488,7 +482,11 @@ namespace
         }
 
         source.UseMirrors(kept.Mirrors);
-        return MCReleaseFor{MCReleaseFile::For(trusted->Releases, *kept.RolloutNumber), kept,
+        const MCReleaseFile::MCRelease& release =
+            newCopy
+                ? MCReleaseFile::ForNewCopy(trusted->Releases, *kept.RolloutNumber, setup.Platform, setup.RunningBuild)
+                : MCReleaseFile::For(trusted->Releases, *kept.RolloutNumber);
+        return MCReleaseFor{release, kept,
                             MCReleaseFile::BelowRequired(trusted->Releases, setup.Platform, setup.RunningBuild)};
     }
 
@@ -838,7 +836,14 @@ namespace
                                                    MCContentStage::MCSource& source, const MCBeforePlan& beforePlan,
                                                    const MCGoOn& goOn)
     {
-        auto chosen = ReleaseFor(setup, disk, source);
+        const auto had = MCInstalled::Read(disk, setup.GameFolder);
+
+        if (!had)
+        {
+            return std::unexpected(OtherFailure(had.error()));
+        }
+
+        auto chosen = ReleaseFor(setup, disk, source, had->Release == 0);
 
         if (!chosen)
         {
@@ -853,13 +858,6 @@ namespace
         const MCReleaseFile::MCRelease& release = chosen->Release;
 
         // Never a release older than the one installed, checked before anything is given up (a repair's swap).
-        const auto had = MCInstalled::Read(disk, setup.GameFolder);
-
-        if (!had)
-        {
-            return std::unexpected(OtherFailure(had.error()));
-        }
-
         if (std::string older = OlderProblem(release, *had); !older.empty())
         {
             return std::unexpected(OtherFailure(std::move(older)));

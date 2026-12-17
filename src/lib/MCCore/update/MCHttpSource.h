@@ -77,8 +77,9 @@ namespace MCHttpSource
     /// trying again as <paramref name="retries"/> says. Once given mirrors (UseMirrors: those FolderAddress refuses
     /// left out, logged), <paramref name="pick"/> picks the host each file starts from (none: at random).
     /// <paramref name="releaseFallback"/> (none when empty) is another host's folder holding the key list and
-    /// release.json alone: each is read there at once when ours fails it, before ours is tried again. Both are signed,
-    /// and the updater takes none older than it has read, so an old copy there changes nothing.
+    /// release.json alone: the two are read there together (MCSource::ReadSigned) at once when ours fails either, before
+    /// ours is tried again. Both are signed, and the updater takes none older than it has read, so an old copy there
+    /// changes nothing.
     /// </summary>
     /// <returns>The source, or why an address can't be one (not https, nor http to this machine).</returns>
     std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string> Make(std::string_view address,

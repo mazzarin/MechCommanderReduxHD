@@ -24,12 +24,16 @@ namespace
     public:
         using MCSink = std::function<std::expected<void, MCFailure>(std::span<const char>)>;
 
-        MCBodyReply(uint64_t most, MCSink sink) : _Most(most), _Sink(std::move(sink)) {}
+        MCBodyReply(uint64_t most, const MCPace& slowest, MCSink sink)
+            : _Most(most), _Slowest(slowest), _Sink(std::move(sink))
+        {
+        }
 
         const std::optional<MCFailure>& Failure() const { return _Failure; }
 
         bool Status(int status, std::string_view /*contentRange*/) override
         {
+            _Since = std::chrono::steady_clock::now();
             return status == WholeStatus ||
                    Fail({.Problem = MCProblem::Refused, .Reason = std::format("the host answered {}", status)});
         }
@@ -43,10 +47,30 @@ namespace
 
             _Received += bytes.size();
             const auto taken = _Sink(bytes);
-            return taken || Fail(taken.error());
+            return (taken || Fail(taken.error())) && KeepsUp(bytes.size());
         }
 
     private:
+        /// <summary>Whether the file comes fast enough, <paramref name="bytes"/> more of it here.</summary>
+        bool KeepsUp(uint64_t bytes)
+        {
+            _Lately += bytes;
+
+            if (const auto now = std::chrono::steady_clock::now(); now - _Since >= _Slowest.Within)
+            {
+                if (_Lately < _Slowest.Bytes)
+                {
+                    return Fail({.Problem = MCProblem::Unreachable,
+                                 .Reason = std::format("only {} bytes came in {}", _Lately, _Slowest.Within)});
+                }
+
+                _Since = now;
+                _Lately = 0;
+            }
+
+            return true;
+        }
+
         bool Fail(MCFailure failure)
         {
             _Failure = std::move(failure);
@@ -55,15 +79,19 @@ namespace
 
         uint64_t _Most;
         uint64_t _Received = 0;
+        MCPace _Slowest;
+        /// <summary>When the pace was last looked at, and the bytes since.</summary>
+        std::chrono::steady_clock::time_point _Since;
+        uint64_t _Lately = 0;
         MCSink _Sink;
         std::optional<MCFailure> _Failure;
     };
 
     /// <summary>Gets <paramref name="url"/>, its body to <paramref name="sink"/>, at most <paramref name="most"/> bytes.</summary>
     std::expected<void, MCFailure> Get(MCHttpSource::MCGet& get, const std::string& url, uint64_t most,
-                                       MCBodyReply::MCSink sink)
+                                       const MCPace& slowest, MCBodyReply::MCSink sink)
     {
-        MCBodyReply reply(most, std::move(sink));
+        MCBodyReply reply(most, slowest, std::move(sink));
         const auto got = get.Get(url, 0, reply);
 
         if (reply.Failure())
@@ -73,7 +101,9 @@ namespace
 
         if (!got)
         {
-            return std::unexpected(MCFailure{.Problem = MCProblem::Unreachable, .Reason = got.error().Reason});
+            return std::unexpected(
+                MCFailure{.Problem = got.error().Unreachable ? MCProblem::Unreachable : MCProblem::Insecure,
+                          .Reason = got.error().Reason});
         }
 
         return {};
@@ -81,10 +111,10 @@ namespace
 
     /// <summary>The signed file <paramref name="name"/> at <paramref name="address"/>, whole.</summary>
     std::expected<std::string, MCFailure> Read(MCHttpSource::MCGet& get, std::string_view address,
-                                               std::string_view name)
+                                               std::string_view name, const MCPace& slowest)
     {
         std::string text;
-        auto got = Get(get, std::format("{}/{}", address, name), MostSignedBytes,
+        auto got = Get(get, std::format("{}/{}", address, name), MostSignedBytes, slowest,
                        [&](std::span<const char> bytes) -> std::expected<void, MCFailure>
                        {
                            text.append(bytes.data(), bytes.size());
@@ -102,14 +132,14 @@ namespace
     /// <summary>The setup the two files at <paramref name="address"/> name, checked.</summary>
     std::expected<MCSetup, MCFailure> Find(MCHttpSource::MCGet& get, std::string_view address, const MCFrom& from)
     {
-        const auto keyList = Read(get, address, KeyListName);
+        const auto keyList = Read(get, address, KeyListName, from.Slowest);
 
         if (!keyList)
         {
             return std::unexpected(keyList.error());
         }
 
-        const auto setup = Read(get, address, SetupName);
+        const auto setup = Read(get, address, SetupName, from.Slowest);
 
         if (!setup)
         {
@@ -131,7 +161,7 @@ namespace
     /// checks what's held: its size and hash, read back through the hold.
     /// </summary>
     std::expected<void, MCFailure> Download(MCHttpSource::MCGet& get, MCPlace& place, const MCSetup& setup,
-                                            const std::string& url, const MCTold& told)
+                                            const std::string& url, const MCPace& slowest, const MCTold& told)
     {
         if (auto started = place.Start(); !started)
         {
@@ -139,7 +169,7 @@ namespace
         }
 
         uint64_t done = 0;
-        auto got = Get(get, url, setup.Size,
+        auto got = Get(get, url, setup.Size, slowest,
                        [&](std::span<const char> bytes) -> std::expected<void, MCFailure>
                        {
                            if (auto written = place.Write(bytes); !written)
@@ -297,6 +327,8 @@ std::string MCCurrentSetup::Line(const MCFailure& failure)
     {
         case MCProblem::Unreachable:
             return "The download server can't be reached. Check your internet connection.";
+        case MCProblem::Insecure:
+            return "A secure connection to the download server couldn't be made. Check this PC's date and time.";
         case MCProblem::Refused:
             return "The download isn't available right now.";
         case MCProblem::NotOurs:
@@ -361,7 +393,7 @@ std::expected<MCChecked, MCFailure> MCCurrentSetup::Fetch(MCHttpSource::MCGet& g
         {
             // One of a kind a later setup may use and this installer can't fetch is passed over.
             const auto done = MCHttpSource::Fetchable(url)
-                                  ? Download(get, place, *setup, url, told)
+                                  ? Download(get, place, *setup, url, from.Slowest, told)
                                   : std::unexpected(MCFailure{.Problem = MCProblem::Refused,
                                                               .Reason = std::format("{} isn't https", url)});
 
