@@ -12,8 +12,6 @@ namespace
     constexpr std::string_view ReleaseKeysKey = "releaseKeys";
     constexpr std::string_view LowestReleaseKey = "lowestRelease";
     constexpr std::string_view EpochKey = "epoch";
-    /// <summary>The most release keys a list may name.</summary>
-    constexpr size_t MaxReleaseKeys = 8;
 }
 
 std::expected<MCKeyList, std::string> MCReleaseFile::ReadKeyList(std::string_view payload)

@@ -20,6 +20,9 @@
 /// </summary>
 namespace MCReleaseFile
 {
+    /// <summary>The most release keys a list may name, and so the most signatures a Mac's archive may carry.</summary>
+    constexpr size_t MaxReleaseKeys = 8;
+
     /// <summary>The key list.</summary>
     struct MCKeyList
     {
