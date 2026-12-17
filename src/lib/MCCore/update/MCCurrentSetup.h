@@ -8,6 +8,8 @@
 #include "update/MCReleaseHosts.h"
 #include "update/MCSignedFile.h"
 
+#include <chrono>
+
 /// <summary>
 /// Port-only: the shared installer's work (SPEC-install-and-updates.md's The shared installer), whichever shape it's
 /// built in (apps/MCInstaller): finding the current release's Windows setup, downloading it and checking it. Nothing it
@@ -61,6 +63,16 @@ namespace MCCurrentSetup
                                               std::span<const MCSignedFile::MCPublicKey> rootKeys,
                                               uint64_t lowestKeyListIssue);
 
+    /// <summary>
+    /// The slowest a file may come: at least <c>Bytes</c> in each <c>Within</c>. A host slower than this is passed over
+    /// for the next address, as one that stops sending is: a trickle would otherwise hold the installer for days.
+    /// </summary>
+    struct MCPace
+    {
+        uint64_t Bytes = 64 << 10;
+        std::chrono::milliseconds Within = std::chrono::minutes(1);
+    };
+
     /// <summary>Where an installer looks, and whose key list it takes.</summary>
     struct MCFrom
     {
@@ -69,6 +81,7 @@ namespace MCCurrentSetup
         std::vector<MCSignedFile::MCPublicKey> RootKeys;
         /// <summary>The lowest key list issue taken (MCReleaseHosts::LowestKeyListIssue).</summary>
         uint64_t LowestKeyListIssue = 0;
+        MCPace Slowest;
     };
 
     /// <summary>
@@ -82,6 +95,10 @@ namespace MCCurrentSetup
     {
         /// <summary>The host couldn't be reached, or the connection to it was lost.</summary>
         Unreachable,
+        /// <summary>
+        /// No secure connection to the host could be made: the PC's date is wrong, or something between reads what's sent.
+        /// </summary>
+        Insecure,
         /// <summary>The host answered, but not with the file (404, 500).</summary>
         Refused,
         /// <summary>What came isn't ours: its signature, release, size or hash is wrong. It was never run.</summary>

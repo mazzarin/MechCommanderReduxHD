@@ -151,6 +151,7 @@ namespace
 
         std::expected<MCSetupProcess, MCFailure> Work()
         {
+            MCSetupPlace::ClearOld();
             const auto checked = Fetch(*_Get, _Place, _From,
                                        [this](const MCProgress& progress)
                                        {

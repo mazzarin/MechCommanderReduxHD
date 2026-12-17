@@ -607,6 +607,14 @@ const MCRelease& MCReleaseFile::For(const MCReleases& releases, uint32_t rollout
     return releases.Current;
 }
 
+const MCRelease& MCReleaseFile::ForNewCopy(const MCReleases& releases, uint32_t rolloutNumber,
+                                           std::string_view platform, uint64_t runningBuild)
+{
+    const MCRelease& release = For(releases, rolloutNumber);
+    const auto program = release.Programs.find(platform);
+    return program != release.Programs.end() && runningBuild < program->second.Build ? releases.Current : release;
+}
+
 std::string MCReleaseFile::ReleasesPayload(const MCReleases& releases)
 {
     MCJson json{{FormatKey, releases.Format}, {IssueKey, releases.Issue}, {CurrentKey, WriteRelease(releases.Current)}};

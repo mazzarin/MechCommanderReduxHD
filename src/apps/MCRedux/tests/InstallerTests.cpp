@@ -44,6 +44,10 @@ namespace
             int Status = 200;
             /// <summary>The connection is lost after this many bytes (none: the body comes whole).</summary>
             std::optional<size_t> LostAfter;
+            /// <summary>The wait before each piece.</summary>
+            std::chrono::milliseconds Wait{};
+            /// <summary>No secure connection is made: there's no answer at all.</summary>
+            bool Insecure = false;
         };
 
         std::expected<void, MCHttpSource::MCGetError> Get(const std::string& url, uint64_t /*from*/,
@@ -59,6 +63,11 @@ namespace
 
             const MCAnswer& answer = found->second;
 
+            if (answer.Insecure)
+            {
+                return std::unexpected(MCHttpSource::MCGetError{.Unreachable = false, .Reason = "error 12175"});
+            }
+
             if (!reply.Status(answer.Status, {}))
             {
                 return {};
@@ -69,6 +78,8 @@ namespace
 
             for (size_t at = 0; at < body.size(); at += PieceBytes)
             {
+                std::this_thread::sleep_for(answer.Wait);
+
                 if (!reply.Body(body.substr(at, PieceBytes)))
                 {
                     return {};
@@ -352,6 +363,47 @@ TEST_CASE("installer: an address or a download that fails passes to the next, ea
     CHECK_EQ(later.Get.Times("magnet:?xt=urn:btih:0"), size_t{0});
 }
 
+TEST_CASE("installer: a download that only trickles in passes to the next address")
+{
+    MCShared shared;
+    // Its pieces take twice as long as it has for most of them; the other address's come at once.
+    constexpr std::chrono::milliseconds Within(250);
+    shared.From.Slowest = {.Bytes = SetupBytes * 3 / 4, .Within = Within};
+    shared.Get.Files[SetupUrl].Wait = 2 * Within / (SetupBytes / PieceBytes);
+    CHECK(shared.Install().has_value());
+    CHECK_EQ(shared.Get.Times(SetupUrl), size_t{1});
+    CHECK_EQ(shared.Get.Times(OtherSetupUrl), size_t{1});
+    REQUIRE_EQ(shared.Place.Ran.size(), size_t{1});
+    CHECK(shared.Place.Ran[0] == shared.Setup);
+
+    // So is a signed file's; with every address like it, the host is told as out of reach.
+    MCShared all;
+    all.From.Slowest = {.Bytes = SetupBytes, .Within = std::chrono::milliseconds(1)};
+
+    for (auto& [url, answer] : all.Get.Files)
+    {
+        answer.Wait = 2 * all.From.Slowest.Within;
+    }
+
+    CHECK(all.Refused() == MCProblem::Unreachable);
+    CHECK_EQ(all.Get.Times(SetupUrl), size_t{0});
+}
+
+TEST_CASE("installer: no secure connection is told apart from no connection")
+{
+    MCShared shared;
+
+    for (auto& [url, answer] : shared.Get.Files)
+    {
+        answer.Insecure = true;
+    }
+
+    CHECK(shared.Refused() == MCProblem::Insecure);
+    // One address only out of reach: the line that helps more is shown, whichever came first.
+    shared.Get.Files.erase(std::format("{}/{}", Second, KeyListName));
+    CHECK(shared.Refused() == MCProblem::Insecure);
+}
+
 TEST_CASE("installer: nothing unchecked runs: a wrong key, type, release, size or hash, at every address")
 {
     const auto refused = [](const std::function<void(MCShared&)>& breakIt)
@@ -497,6 +549,9 @@ TEST_CASE("installer: each failure is one plain line")
              std::string("The download server can't be reached. Check your internet connection."));
     CHECK_EQ(line(MCProblem::Refused), std::string("The download isn't available right now."));
     CHECK_EQ(line(MCProblem::NotOurs), std::string("The download doesn't match the release, so it wasn't run."));
+    CHECK_EQ(
+        line(MCProblem::Insecure),
+        std::string("A secure connection to the download server couldn't be made. Check this PC's date and time."));
     CHECK_EQ(line(MCProblem::NoRoom), std::string("There isn't enough disk space for the download."));
     CHECK_EQ(line(MCProblem::NotSaved), std::string("The download couldn't be saved (error 5)."));
     CHECK_EQ(line(MCProblem::Blocked), std::string("Windows blocked the setup (error 5)."));
@@ -585,16 +640,18 @@ TEST_CASE("installer: over this platform's transfer: a dead first host, GitHub's
     REQUIRE(!unreachable.has_value());
     CHECK(unreachable.error().Problem == MCProblem::Unreachable);
 
-    // Cancelled from another thread while the setup stalls: it ends at once.
+    // Cancelled from another thread once the setup has come half way and stalled: it ends at once. The download itself
+    // is always told to go on, so only the cancelled transfer can end it.
     assets.StallAfter(SetupBytes / 2);
     std::thread canceller;
-    const auto start = std::chrono::steady_clock::now();
+    auto start = std::chrono::steady_clock::now();
     std::atomic<bool> stop = false;
     const auto stopped = Fetch(*get, none, {.Addresses = {folder(cut)}, .RootKeys = {root.Public}},
-                               [&](const MCProgress&)
+                               [&](const MCProgress& progress)
                                {
-                                   if (!canceller.joinable())
+                                   if (progress.Done == SetupBytes / 2)
                                    {
+                                       start = std::chrono::steady_clock::now();
                                        canceller = std::thread(
                                            [&]
                                            {
@@ -603,10 +660,11 @@ TEST_CASE("installer: over this platform's transfer: a dead first host, GitHub's
                                            });
                                    }
 
-                                   return !stop;
+                                   return progress.Done > 0 || !stop;
                                });
     REQUIRE(canceller.joinable());
     canceller.join();
+    CHECK_EQ(none.Bytes.size(), SetupBytes / 2);
     REQUIRE(!stopped.has_value());
     CHECK(stopped.error().Problem == MCProblem::Stopped);
     CHECK(std::chrono::steady_clock::now() - start < RequestTime);
@@ -674,6 +732,47 @@ TEST_CASE("installer: on Windows the setup runs held, its command line untouched
 
     CHECK(!std::filesystem::exists(file));
     CHECK(!std::filesystem::exists(file.parent_path()));
+}
+
+TEST_CASE("installer: on Windows what an earlier run cut off left goes a day later, and nothing else does")
+{
+    const std::filesystem::path temp = std::filesystem::temp_directory_path();
+    const auto left = [&](const wchar_t* name, std::chrono::hours ago, const wchar_t* holding)
+    {
+        const std::filesystem::path folder = temp / name;
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / holding) << "half a setup";
+        std::filesystem::last_write_time(folder, std::filesystem::file_time_type::clock::now() - ago);
+        return folder;
+    };
+
+    constexpr const wchar_t* Setup = L"MechCommander-Redux-HD-Setup.exe";
+    constexpr std::chrono::hours Old(25);
+    constexpr std::chrono::hours New(23);
+    const auto old = left(L"MechCommander Redux HD setup test-old", Old, Setup);
+    const auto running = left(L"MechCommander Redux HD setup test-running", Old, Setup);
+    const auto recent = left(L"MechCommander Redux HD setup test-recent", New, Setup);
+    const auto holding = left(L"MechCommander Redux HD setup test-holding", Old, L"something else.txt");
+    const auto another = left(L"MechCommander Redux test-another", Old, Setup);
+
+    {
+        // A run still going holds its setup open, others only reading it.
+        const std::unique_ptr<FILE, int (*)(FILE*)> held(_wfsopen((running / Setup).c_str(), L"rb", _SH_DENYWR),
+                                                         &std::fclose);
+        REQUIRE(held != nullptr);
+        MCSetupPlace::ClearOld();
+    }
+
+    CHECK(!std::filesystem::exists(old));
+    CHECK(std::filesystem::exists(running / Setup));
+    CHECK(std::filesystem::exists(recent / Setup));
+    CHECK(std::filesystem::exists(holding / L"something else.txt"));
+    CHECK(std::filesystem::exists(another / Setup));
+
+    for (const std::filesystem::path& folder : {running, recent, holding, another})
+    {
+        std::filesystem::remove_all(folder);
+    }
 }
 
 TEST_CASE("installer: on Windows a download that fails its check is deleted, and what no program is doesn't start")

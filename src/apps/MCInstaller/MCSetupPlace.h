@@ -43,8 +43,15 @@ public:
     std::expected<MCCurrentSetup::MCHeld, MCCurrentSetup::MCFailure> Hold() override;
 
     /// <summary>
+    /// Deletes the folders of runs that never got to (killed, or the PC turned off), a day old or more: a run still
+    /// going holds its setup, so it can't be deleted from under it.
+    /// </summary>
+    static void ClearOld();
+
+    /// <summary>
     /// Runs the setup held, which <paramref name="checked"/> says is the one released, with <paramref name="arguments"/>
-    /// after its name exactly as they are (MCCurrentSetup::Arguments). One that asks for an administrator is started
+    /// after its name exactly as they are (MCCurrentSetup::Arguments), and in the installer's own working folder, which
+    /// the files they name may be in (<c>/LOG=setup.log</c>). One that asks for an administrator is started
     /// through Windows' own question.
     /// </summary>
     std::expected<MCSetupProcess, MCCurrentSetup::MCFailure> Run(const MCCurrentSetup::MCChecked& checked,

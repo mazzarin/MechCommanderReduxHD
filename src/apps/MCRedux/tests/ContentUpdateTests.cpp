@@ -247,6 +247,13 @@ TEST_CASE("update files: a rollout reaches its share of copies and no others; wi
 
     releases.RolloutShare = 100.0;
     CHECK_EQ(MCReleaseFile::For(releases, UINT32_MAX).Number, uint64_t{8});
+
+    // A new copy whose program is older than the rolling-out release's takes the one every copy does, as the shared
+    // installer gave it that one's setup; one whose program isn't, the release its number gives.
+    const uint64_t newer = releases.Rollout->Programs.at("windows").Build;
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer - 1).Number, uint64_t{7});
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer).Number, uint64_t{8});
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", 0).Number, uint64_t{8});
     releases.Rollout.reset();
     CHECK_EQ(MCReleaseFile::For(releases, 0).Number, uint64_t{7});
 

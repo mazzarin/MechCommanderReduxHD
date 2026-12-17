@@ -264,6 +264,15 @@ namespace MCReleaseFile
     /// </summary>
     const MCRelease& For(const MCReleases& releases, uint32_t rolloutNumber);
 
+    /// <summary>
+    /// The release a copy with nothing installed takes: <see cref="For"/>'s, but the one every copy takes when its
+    /// program, build <paramref name="runningBuild"/> on <paramref name="platform"/>, is older than the rolling-out
+    /// release's. The shared installer gives a new copy the setup of the release every copy takes, whose program may be
+    /// too old for the other's files; its next start's check offers it that release, program and all.
+    /// </summary>
+    const MCRelease& ForNewCopy(const MCReleases& releases, uint32_t rolloutNumber, std::string_view platform,
+                                uint64_t runningBuild);
+
     /// <summary>What <c>update.json</c>'s <paramref name="text"/> keeps.</summary>
     std::expected<MCKept, std::string> ReadKept(std::string_view text);
 

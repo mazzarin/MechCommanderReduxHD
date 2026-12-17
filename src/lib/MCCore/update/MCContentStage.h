@@ -48,6 +48,39 @@ namespace MCContentStage
         /// <returns>Its bytes, or what failed.</returns>
         virtual std::expected<std::string, std::string> Read(std::string_view name, size_t most) = 0;
 
+        /// <summary>The key list and <c>release.json</c>, as one host gave them.</summary>
+        struct MCSignedFiles
+        {
+            std::string KeyList;
+            std::string Releases;
+        };
+
+        /// <summary>
+        /// The two signed files, <paramref name="keyList"/> and <paramref name="releases"/>, each whole as <see
+        /// cref="Read"/> gives it and both from one host: a new issue reaches the hosts one after the other, and one
+        /// host's key list with another's <c>release.json</c> would be a pair nobody published.
+        /// </summary>
+        /// <returns>The two, or what failed.</returns>
+        virtual std::expected<MCSignedFiles, std::string> ReadSigned(std::string_view keyList,
+                                                                     std::string_view releases, size_t most)
+        {
+            auto keys = Read(keyList, most);
+
+            if (!keys)
+            {
+                return std::unexpected(std::move(keys.error()));
+            }
+
+            auto release = Read(releases, most);
+
+            if (!release)
+            {
+                return std::unexpected(std::move(release.error()));
+            }
+
+            return MCSignedFiles{std::move(*keys), std::move(*release)};
+        }
+
         /// <summary>
         /// From any thread: ends the fetch or read under way at once, and fails every later one, with "stopped" (a
         /// work's stop calls it), and those of the sources made from it (<see cref="Another"/>). Here it does nothing

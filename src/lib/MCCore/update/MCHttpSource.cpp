@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "update/MCHttpSource.h"
-#include "update/MCReleaseHosts.h"
 #include "platform/MCFileSystem.h"
 
 #include <condition_variable>
@@ -369,7 +368,7 @@ namespace
                 _Sent.erase(std::string(name));
             }
 
-            return Tried(name, [&](const std::string& host, bool& progressed)
+            return Tried(name, Order(name), [&](const std::string& host, bool& progressed)
                          { return FetchOnce(host, name, to, size, received, progressed); });
         }
 
@@ -377,24 +376,18 @@ namespace
         {
             std::string text;
             _Sent.erase(std::string(name));
-            const auto read = Tried(name,
+            const auto read = Tried(name, Order(name),
                                     [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
                                     {
-                                        MCTextReply reply(most);
-                                        const auto got = _Get->Get(Url(host, name), 0, reply);
-
-                                        if (reply.Failure())
-                                        {
-                                            return std::unexpected(*reply.Failure());
-                                        }
+                                        auto got = ReadOnce(host, name, most);
 
                                         if (!got)
                                         {
-                                            return std::unexpected(TransferFailure(got.error()));
+                                            return std::unexpected(std::move(got.error()));
                                         }
 
                                         progressed = true;
-                                        text = std::move(reply.Text());
+                                        text = std::move(*got);
                                         return {};
                                     });
 
@@ -404,6 +397,46 @@ namespace
             }
 
             return text;
+        }
+
+        std::expected<MCSignedFiles, std::string> ReadSigned(std::string_view keyList, std::string_view releases,
+                                                             size_t most) override
+        {
+            MCSignedFiles files;
+            std::string_view reading = keyList;
+            std::vector<size_t> hosts = {0};
+
+            if (!_ReleaseFallback.empty())
+            {
+                hosts.push_back(_Hosts.size());
+            }
+
+            const auto read = Tried(keyList, std::move(hosts),
+                                    [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
+                                    {
+                                        for (const std::string_view name : {keyList, releases})
+                                        {
+                                            reading = name;
+                                            auto got = ReadOnce(host, name, most);
+
+                                            if (!got)
+                                            {
+                                                return std::unexpected(std::move(got.error()));
+                                            }
+
+                                            (name == keyList ? files.KeyList : files.Releases) = std::move(*got);
+                                        }
+
+                                        progressed = true;
+                                        return {};
+                                    });
+
+            if (!read)
+            {
+                return std::unexpected(std::format("{}: {}", reading, read.error()));
+            }
+
+            return files;
         }
 
         void Cancel() override { _Stopper->Cancel(); }
@@ -484,21 +517,38 @@ namespace
         const std::string& HostAt(size_t host) const { return host < _Hosts.size() ? _Hosts[host] : _ReleaseFallback; }
 
         /// <summary>
-        /// The hosts <paramref name="name"/> may come from: ours and every mirror for a mirrored file; ours, then the
-        /// fallback, for the key list and release.json; ours alone for any other.
+        /// The hosts <paramref name="name"/> may come from: ours and every mirror for a mirrored file; ours alone for any
+        /// other (the key list and release.json from the fallback too, together: <see cref="ReadSigned"/>).
         /// </summary>
         std::vector<size_t> HostsFor(std::string_view name) const
         {
             if (!MCHttpSource::Mirrored(name))
             {
-                const bool release = name == MCReleaseHosts::KeyListName || name == MCReleaseHosts::ReleasesName;
-                return release && !_ReleaseFallback.empty() ? std::vector<size_t>{0, _Hosts.size()}
-                                                            : std::vector<size_t>{0};
+                return {0};
             }
 
             std::vector<size_t> hosts(_Hosts.size());
             std::ranges::iota(hosts, size_t{0});
             return hosts;
+        }
+
+        /// <summary>The hosted file <paramref name="name"/> whole from <paramref name="host"/>, in one try.</summary>
+        std::expected<std::string, MCFailure> ReadOnce(const std::string& host, std::string_view name, size_t most)
+        {
+            MCTextReply reply(most);
+            const auto got = _Get->Get(Url(host, name), 0, reply);
+
+            if (reply.Failure())
+            {
+                return std::unexpected(*reply.Failure());
+            }
+
+            if (!got)
+            {
+                return std::unexpected(TransferFailure(got.error()));
+            }
+
+            return std::move(reply.Text());
         }
 
         /// <summary>
@@ -521,7 +571,7 @@ namespace
                 }
             }
 
-            if (hosts.size() > 1 && MCHttpSource::Mirrored(name))
+            if (hosts.size() > 1)
             {
                 const size_t first = _Pick ? _Pick(hosts.size()) % hosts.size()
                                            : std::uniform_int_distribution<size_t>(0, hosts.size() - 1)(_Random);
@@ -532,16 +582,18 @@ namespace
         }
 
         /// <summary>
-        /// Runs <paramref name="attempt"/> (given the host to try and whether it brought bytes) until it succeeds. A
+        /// Runs <paramref name="attempt"/> (given the host to try, of <paramref name="hosts"/> in their order, and whether
+        /// it brought bytes) until it succeeds. A
         /// failure moves on to the next host; one that won't pass leaves that host out for the file, which fails once
         /// every host is out. Once every host still in has failed (a round), it waits longer each time before the next
         /// round, and gives up once its waits add up to the ride-out. Giving up, it keeps whether the hosts were out of
         /// reach (HostUnreachable: every try of the last round, and none out for answering); succeeding, it clears it.
         /// </summary>
         template <typename MCAttempt>
-        std::expected<void, std::string> Tried(std::string_view name, const MCAttempt& attempt)
+        std::expected<void, std::string> Tried(std::string_view name, std::vector<size_t> hosts,
+                                               const MCAttempt& attempt)
         {
-            MCRound round(Order(name));
+            MCRound round(std::move(hosts));
             size_t failed = 0;
             std::chrono::milliseconds waited{0};
             bool roundUnreachable = true;
