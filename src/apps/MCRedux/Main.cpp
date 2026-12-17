@@ -89,7 +89,7 @@ namespace
     /// <summary>The player's own folder of settings and saves, which SDL keeps for the game (made if missing).</summary>
     std::expected<std::filesystem::path, std::string> PlayerFolder()
     {
-        const std::unique_ptr<char, decltype(&SDL_free)> prefPath(SDL_GetPrefPath(nullptr, "MechCommander Redux"),
+        const std::unique_ptr<char, decltype(&SDL_free)> prefPath(SDL_GetPrefPath(nullptr, "MechCommander Redux Trial"),
                                                                   &SDL_free);
 
         if (prefPath == nullptr)
