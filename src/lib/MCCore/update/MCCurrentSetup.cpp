@@ -494,3 +494,33 @@ std::wstring_view MCCurrentSetup::Arguments(std::wstring_view commandLine)
 
     return commandLine.substr(at);
 }
+
+bool MCCurrentSetup::Silent(std::wstring_view arguments)
+{
+    constexpr std::array<std::wstring_view, 2> Options = {L"/SILENT", L"/VERYSILENT"};
+    std::wstring word;
+    bool quoted = false;
+
+    // Words end at a space outside quotes, so one in a folder's name (/DIR="C:\My /silent games") isn't an option.
+    for (const wchar_t letter : std::wstring(arguments) + L' ')
+    {
+        if (letter == L'"')
+        {
+            quoted = !quoted;
+        }
+        else if (quoted || letter > L' ')
+        {
+            word += letter >= L'a' && letter <= L'z' ? static_cast<wchar_t>(letter - L'a' + L'A') : letter;
+        }
+        else if (std::ranges::contains(Options, word))
+        {
+            return true;
+        }
+        else
+        {
+            word.clear();
+        }
+    }
+
+    return false;
+}

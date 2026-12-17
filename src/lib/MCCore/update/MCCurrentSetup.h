@@ -209,4 +209,11 @@ namespace MCCurrentSetup
     /// know reaches the setup that does.
     /// </summary>
     std::wstring_view Arguments(std::wstring_view commandLine);
+
+    /// <summary>
+    /// Whether <paramref name="arguments"/> (<see cref="Arguments"/>) ask for a silent install, <c>/SILENT</c> or
+    /// <c>/VERYSILENT</c> in any case, as Inno's setups read them: nobody may be there to answer a failure, so the
+    /// installer ends rather than wait. All it ever reads of them.
+    /// </summary>
+    bool Silent(std::wstring_view arguments);
 }

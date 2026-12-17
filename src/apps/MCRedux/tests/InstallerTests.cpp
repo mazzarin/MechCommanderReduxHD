@@ -648,6 +648,22 @@ TEST_CASE("installer: its command line goes to the setup as it is, options it do
     CHECK(arguments(L"") == L"");
 }
 
+TEST_CASE("installer: a silent install is told by its options alone, wherever they are and however they're written")
+{
+    for (const std::wstring_view silent :
+         {L" /VERYSILENT", L" /silent", L" /SUPPRESSMSGBOXES /VerySilent /NORESTART", L" \"/SILENT\"",
+          L" /DIR=\"C:\\My Games\\Redux\" /SILENT", L"\t/SP-\t/SILENT\t/HD=NO"})
+    {
+        CHECK(Silent(silent));
+    }
+
+    for (const std::wstring_view asked : {L"", L" ", L" /SP- /HD=NO", L" /SILENTLY", L" /NOTSILENT", L" SILENT",
+                                          L" /SILENT=1", L" /DIR=\"C:\\My /SILENT games\"", L" /LOG=/SILENT"})
+    {
+        CHECK(!Silent(asked));
+    }
+}
+
 TEST_CASE("installer: over this platform's transfer: a dead first host, GitHub's redirects, a cut-off and a stop")
 {
     const KeyPair root(1);
