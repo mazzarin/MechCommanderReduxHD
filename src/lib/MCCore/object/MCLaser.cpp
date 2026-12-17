@@ -7,7 +7,6 @@
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
-#include "object/MCDrawnShot.h"
 #include "object/MCLaserType.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCRenderer.h"
@@ -349,18 +348,26 @@ auto MCLaser::DrawnEnds(MCGameObject& shooter) const -> std::pair<MCVector3D, MC
     MCVector3D end = *TargetPosition;
     const std::shared_ptr<MCGameObject> victim = LockObject(Target);
 
-    if (victim != nullptr)
+    if (victim == nullptr)
     {
-        if (gunShift.has_value())
-        {
-            const MCVector3D reaches = victim->GetPositionFromHS(HitHotSpot(*victim, TargetHotSpot));
-            MCDrawnShot beam;
-            beam.Leave(*gunShift, start, reaches);
-            end += beam.ShiftAt(end, reaches);
-        }
-
-        end.Z += MCDrawnLift(*victim);
+        return {drawnStart, end};
     }
+
+    const float victimLift = MCDrawnLift(*victim);
+
+    if (!gunShift.has_value())
+    {
+        end.Z += victimLift;
+        return {drawnStart, end};
+    }
+
+    // How far it has grown, which a mod's long first stage can take past the target: it goes from the gun to the target
+    // as drawn.
+    const MCVector3D reaches = victim->GetPositionFromHS(HitHotSpot(*victim, TargetHotSpot));
+    const auto length = static_cast<float>((reaches - start).Magnitude());
+    const float grown = length > 0.0f ? std::min(static_cast<float>((end - start).Magnitude()) / length, 1.0f) : 1.0f;
+    end += *gunShift * (1.0f - grown);
+    end.Z += victimLift * grown;
 
     return {drawnStart, end};
 }

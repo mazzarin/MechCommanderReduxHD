@@ -575,13 +575,22 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their 
     beam.TargetHotSpot = static_cast<int32_t>(CenterTorso);
     const MCVector3D knee = mech->GetPositionFromHS(LeftGun);
     const MCVector3D hit = victim->GetPositionFromHS(CenterTorso);
+    auto& victimActor = static_cast<MCMechActor&>(*victim->GetAppearance());
+    // The target uphill, drawn higher than its place too.
+    victimActor.DrawnLift = Lift;
     beam.SetTargetPosition(knee);
     const auto [barrel, firstTip] = beam.DrawnEnds(*mech);
     CHECK(same(barrel, knee + mech->DrawnGunShift(LeftGun).value_or(NullVector3d)));
     CHECK((firstTip - barrel).Magnitude() < 0.01);
+    const MCVector3D hitDrawn = hit + MCVector3D(0.0f, 0.0f, Lift);
     beam.SetTargetPosition(hit);
-    CHECK(same(beam.DrawnEnds(*mech).second, hit));
+    CHECK((beam.DrawnEnds(*mech).second - hitDrawn).Magnitude() < 0.01);
     CHECK(same(beam.TargetPosition.value_or(NullVector3d), hit));
+    // A mod's long first stage grows it past the target, straight on from there.
+    const MCVector3D past = hit + (hit - knee) * 0.5f;
+    beam.SetTargetPosition(past);
+    CHECK((beam.DrawnEnds(*mech).second - (past + MCVector3D(0.0f, 0.0f, Lift))).Magnitude() < 0.01);
+    victimActor.DrawnLift = 0.0f;
     actor.DrawnLift = 0.0f;
 
     // A shell and a pulse laser's bolt, drawn off their flight as they leave, fly and land as they do from any 'Mech.

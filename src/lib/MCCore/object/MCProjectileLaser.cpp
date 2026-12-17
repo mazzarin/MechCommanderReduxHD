@@ -389,15 +389,15 @@ auto MCProjectileLaser::Update() -> int32_t
 
 auto MCProjectileLaser::Render() -> void
 {
+    if (JustCreated)
+    {
+        return;
+    }
+
     // Nothing updates while paused, and the view can move: its gun's place on the screen.
     if (GamePaused != 0)
     {
         static_cast<void>(IsVisible());
-    }
-
-    if (JustCreated)
-    {
-        return;
     }
 
     if (Appearance != nullptr)
