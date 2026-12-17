@@ -25,12 +25,6 @@ namespace
         return std::format("the menus' software drawing, {}: {}", what, SDL_GetError());
     }
 
-    SDL_FRect Float(const SDL_Rect& rect)
-    {
-        return SDL_FRect{static_cast<float>(rect.x), static_cast<float>(rect.y), static_cast<float>(rect.w),
-                         static_cast<float>(rect.h)};
-    }
-
     bool Empty(const SDL_Rect& rect)
     {
         return rect.w <= 0 || rect.h <= 0;
@@ -69,13 +63,113 @@ namespace
         return product >> 8;
     }
 
-    /// <summary>
-    /// One channel of a premultiplied colour over <paramref name="back"/>, <paramref name="kept"/> (255 - its alpha) of
-    /// it left: SDL_blit_auto.c's SDL_COPY_BLEND_PREMULTIPLIED.
-    /// </summary>
-    constexpr uint8_t Over(uint32_t front, uint32_t kept, uint8_t back)
+    // A pixel's bytes as a number: red lowest, alpha highest (RGBA32 in a little-endian word).
+    static_assert(std::endian::native == std::endian::little);
+    constexpr int AlphaShift = 24;
+    constexpr int ByteBits = 8;
+
+    /// <summary>The low byte of each of a word's four 16-bit lanes.</summary>
+    constexpr uint64_t LaneBytes = 0x00FF00FF00FF00FFULL;
+    constexpr uint64_t LaneOnes = 0x0001000100010001ULL;
+
+    /// <summary>A pixel's four channels, each in a lane of its own (red, blue, green, alpha).</summary>
+    constexpr uint64_t Lanes(uint32_t pixel)
     {
-        return static_cast<uint8_t>(std::min(front + MultiplyDivide255(kept, back), Full));
+        return (pixel | static_cast<uint64_t>(pixel >> ByteBits) << std::numeric_limits<uint32_t>::digits) & LaneBytes;
+    }
+
+    /// <summary>
+    /// The premultiplied colour <paramref name="front"/> over the pixel <paramref name="back"/>, as SDL_blit_auto.c's
+    /// SDL_COPY_BLEND_PREMULTIPLIED blends it: each channel <c>min(255, front + (255 - alpha) x back / 255)</c>, rounded
+    /// as <see cref="MultiplyDivide255"/>; its four at once, none of whose products passes its lane.
+    /// </summary>
+    constexpr uint32_t Blended(uint32_t front, uint32_t back)
+    {
+        uint64_t lanes = Lanes(back) * (Full - (front >> AlphaShift)) + LaneOnes;
+        lanes += (lanes >> ByteBits) & LaneBytes;
+        lanes = ((lanes >> ByteBits) & LaneBytes) + Lanes(front);
+        // A lane past 255 (a colour over its alpha, as an HD picture's compression leaves some) stays at 255.
+        lanes |= ((lanes >> ByteBits) & LaneOnes) * Full;
+        lanes &= LaneBytes;
+        return static_cast<uint32_t>(lanes | lanes >> (std::numeric_limits<uint32_t>::digits - ByteBits));
+    }
+
+    /// <summary>The bytes of <paramref name="picture"/>'s row <paramref name="y"/> inside <paramref name="box"/>.</summary>
+    std::span<uint8_t> RowOf(SDL_Surface& picture, const SDL_Rect& box, int y)
+    {
+        return std::span(static_cast<uint8_t*>(picture.pixels) + static_cast<ptrdiff_t>(y) * picture.pitch +
+                             static_cast<ptrdiff_t>(box.x) * static_cast<ptrdiff_t>(PixelBytes),
+                         static_cast<size_t>(box.w) * PixelBytes);
+    }
+
+    /// <summary><paramref name="front"/> over the pixel at <paramref name="back"/> (<see cref="Blended"/>).</summary>
+    void BlendPixel(std::span<uint8_t, PixelBytes> back, uint32_t front)
+    {
+        uint32_t pixel = 0;
+        std::memcpy(&pixel, back.data(), PixelBytes);
+        pixel = Blended(front, pixel);
+        std::memcpy(back.data(), &pixel, PixelBytes);
+    }
+
+    /// <summary>The texel at <paramref name="front"/> over the pixel at <paramref name="back"/>.</summary>
+    void BlendPixel(std::span<uint8_t, PixelBytes> back, std::span<const uint8_t, PixelBytes> front)
+    {
+        uint32_t texel = 0;
+        std::memcpy(&texel, front.data(), PixelBytes);
+        BlendPixel(back, texel);
+    }
+
+    /// <summary>
+    /// A row of texels over a row of pixels, a few at a time: opaque ones stored (nothing of the pixels is kept) and
+    /// clear ones passed over together, as most of a page's are; the rest one by one.
+    /// </summary>
+    void BlendRow(std::span<uint8_t> back, std::span<const uint8_t> front)
+    {
+        // Two texels a word, two words at a time.
+        using MCWords = std::array<uint64_t, 2>;
+        constexpr auto Alphas =
+            std::bit_cast<uint64_t>(std::array<uint8_t, sizeof(uint64_t)>{0, 0, 0, Full, 0, 0, 0, Full});
+        size_t at = 0;
+
+        for (; at + sizeof(MCWords) <= front.size(); at += sizeof(MCWords))
+        {
+            MCWords words;
+            std::memcpy(words.data(), &front[at], sizeof(MCWords));
+
+            if ((words[0] & words[1] & Alphas) == Alphas)
+            {
+                std::memcpy(&back[at], words.data(), sizeof(MCWords));
+            }
+            else if ((words[0] | words[1]) != 0)
+            {
+                for (size_t texel = at; texel < at + sizeof(MCWords); texel += PixelBytes)
+                {
+                    BlendPixel(back.subspan(texel).first<PixelBytes>(), front.subspan(texel).first<PixelBytes>());
+                }
+            }
+        }
+
+        for (; at < front.size(); at += PixelBytes)
+        {
+            BlendPixel(back.subspan(at).first<PixelBytes>(), front.subspan(at).first<PixelBytes>());
+        }
+    }
+
+    /// <summary>A row of texels, each times <paramref name="color"/> channel by channel, over a row of pixels.</summary>
+    void BlendColored(std::span<uint8_t> back, std::span<const uint8_t> front,
+                      const std::array<uint8_t, PixelBytes>& color)
+    {
+        for (size_t at = 0; at < front.size(); at += PixelBytes)
+        {
+            std::array<uint8_t, PixelBytes> texel;
+
+            for (size_t channel = 0; channel < PixelBytes; ++channel)
+            {
+                texel[channel] = static_cast<uint8_t>(MultiplyDivide255(front[at + channel], color[channel]));
+            }
+
+            BlendPixel(back.subspan(at).first<PixelBytes>(), texel);
+        }
     }
 
     /// <summary>SDL's software triangles' fixed point (SDL_triangle.c's FP_BITS 1): half pixels.</summary>
@@ -255,6 +349,20 @@ namespace
         bool operator()(const MCUiDraw* first, const MCUiDraw* second) const { return MCUiSameDraw(*first, *second); }
     };
 
+    /// <summary>Whether <paramref name="texture"/> has all its pixels; why not when it hasn't.</summary>
+    std::expected<void, std::string> AllPixels(const MCUiTexture& texture)
+    {
+        if (texture.Width <= 0 || texture.Height <= 0 ||
+            texture.Pixels.size() <
+                static_cast<size_t>(texture.Width) * static_cast<size_t>(texture.Height) * PixelBytes)
+        {
+            return std::unexpected(std::format("the menus' picture {} ({}x{}) has {} bytes", texture.Id, texture.Width,
+                                               texture.Height, texture.Pixels.size()));
+        }
+
+        return {};
+    }
+
     /// <summary>Where a draw stood in the last frame's changed run, in order, and the first not yet taken.</summary>
     struct MCPlaces
     {
@@ -278,22 +386,18 @@ void MCUiFill(SDL_Surface& picture, const SDL_Rect& box, const std::array<uint8_
 
     for (int y = inside.y; y < inside.y + inside.h; ++y)
     {
-        uint8_t* row = static_cast<uint8_t*>(picture.pixels) + static_cast<ptrdiff_t>(y) * picture.pitch +
-                       static_cast<ptrdiff_t>(inside.x) * static_cast<ptrdiff_t>(PixelBytes);
+        const std::span<uint8_t> row = RowOf(picture, inside, y);
 
         // Opaque: the colour itself (nothing of the picture is kept).
         if (kept == 0)
         {
-            std::fill_n(reinterpret_cast<uint32_t*>(row), inside.w, packed);
+            std::fill_n(reinterpret_cast<uint32_t*>(row.data()), inside.w, packed);
             continue;
         }
 
-        for (int x = 0; x < inside.w; ++x, row += PixelBytes)
+        for (size_t at = 0; at < row.size(); at += PixelBytes)
         {
-            row[0] = Over(color[0], kept, row[0]);
-            row[1] = Over(color[1], kept, row[1]);
-            row[2] = Over(color[2], kept, row[2]);
-            row[3] = Over(color[3], kept, row[3]);
+            BlendPixel(row.subspan(at).first<PixelBytes>(), packed);
         }
     }
 }
@@ -629,6 +733,38 @@ MCUiCopy MCUiCopyOf(const SDL_FRect& texels, const SDL_Rect& target)
     };
 }
 
+void MCUiBlend(SDL_Surface& picture, const SDL_Rect& box, const MCUiTexels& texels, const std::array<uint8_t, 4>& color)
+{
+    const SDL_Rect inside = Overlap(box, SDL_Rect{0, 0, picture.w, picture.h});
+
+    if (Empty(inside) || color == std::array<uint8_t, PixelBytes>{})
+    {
+        return;
+    }
+
+    constexpr std::array<uint8_t, PixelBytes> White = {Full, Full, Full, Full};
+    const bool coloured = color != White;
+    const size_t across = static_cast<size_t>(inside.w) * PixelBytes;
+    const auto left = static_cast<size_t>(texels.From.x + inside.x - box.x) * PixelBytes;
+    const auto top = static_cast<size_t>(texels.From.y + inside.y - box.y);
+
+    for (int y = 0; y < inside.h; ++y)
+    {
+        const std::span<const uint8_t> front =
+            texels.Pixels.subspan((top + static_cast<size_t>(y)) * texels.Pitch + left, across);
+        const std::span<uint8_t> back = RowOf(picture, inside, inside.y + y);
+
+        if (coloured)
+        {
+            BlendColored(back, front, color);
+        }
+        else
+        {
+            BlendRow(back, front);
+        }
+    }
+}
+
 std::vector<SDL_Rect> MCUiChangedBoxes(std::span<const MCUiDraw> before, std::span<const MCUiDraw> now,
                                        const SDL_Rect& window)
 {
@@ -722,11 +858,9 @@ std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::Te
         return std::ref(*found->second.Texture);
     }
 
-    if (texture.Width <= 0 || texture.Height <= 0 ||
-        texture.Pixels.size() < static_cast<size_t>(texture.Width) * static_cast<size_t>(texture.Height) * PixelBytes)
+    if (auto all = AllPixels(texture); !all)
     {
-        return std::unexpected(std::format("the menus' picture {} ({}x{}) has {} bytes", texture.Id, texture.Width,
-                                           texture.Height, texture.Pixels.size()));
+        return std::unexpected(all.error());
     }
 
     MCSdlHandle<SDL_Texture> made(SDL_CreateTexture(_Renderer.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
@@ -757,7 +891,7 @@ size_t MCUiSoftware::MCScaledHash::operator()(const MCScaledKey& key) const
     return hash;
 }
 
-std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::ScaledOf(
+std::expected<std::reference_wrapper<const SDL_Surface>, std::string> MCUiSoftware::ScaledOf(
     const std::shared_ptr<const MCUiTexture>& picture, const SDL_Rect& source, int width, int height)
 {
     const MCUiTexture& texture = *picture;
@@ -767,32 +901,21 @@ std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::Sc
     {
         found->second.Picture = picture;
         found->second.DrawnAt = _DrawCount;
-        return std::ref(*found->second.Texture);
+        return std::cref(*found->second.Pixels);
     }
 
-    const std::expected<MCSdlHandle<SDL_Surface>, std::string> scaled = MCUiScaled(texture, source, width, height);
+    std::expected<MCSdlHandle<SDL_Surface>, std::string> scaled = MCUiScaled(texture, source, width, height);
 
     if (!scaled)
     {
         return std::unexpected(std::format("the menus' software drawing, {}", scaled.error()));
     }
 
-    MCSdlHandle<SDL_Texture> made(
-        SDL_CreateTexture(_Renderer.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, width, height));
-
-    if (made == nullptr || !SDL_UpdateTexture(made.get(), nullptr, (*scaled)->pixels, (*scaled)->pitch))
-    {
-        return std::unexpected(SdlError(std::format("picture {}'s {},{} {}x{} scaled to {}x{}, its copy", texture.Id,
-                                                    source.x, source.y, source.w, source.h, width, height)));
-    }
-
-    SDL_SetTextureBlendMode(made.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-    SDL_SetTextureScaleMode(made.get(), SDL_SCALEMODE_NEAREST);
-    SDL_Texture& kept = *made;
+    const SDL_Surface& kept = **scaled;
     _ScaledBytes += static_cast<size_t>(width) * static_cast<size_t>(height) * PixelBytes;
     ++_ScaledMade;
-    _Scaled.emplace(key, MCKept{.Picture = picture, .Texture = std::move(made), .DrawnAt = _DrawCount});
-    return std::ref(kept);
+    _Scaled.emplace(key, MCScaled{.Picture = picture, .Pixels = std::move(*scaled), .DrawnAt = _DrawCount});
+    return std::cref(kept);
 }
 
 void MCUiSoftware::Prune()
@@ -984,27 +1107,6 @@ std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, c
 std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, const SDL_Rect& clip)
 {
     SDL_Renderer* renderer = _Renderer.get();
-    // The picture's texture at its own size, made only once a piece draws from it. Port-only (the WIP 14 review): a
-    // picture drawn only at another size never is (the HD main menu's 4608x1920 painting was copied whole, 33.75 MiB, for
-    // its scaled copy alone).
-    SDL_Texture* texture = draw.Texture == nullptr ? _White.get() : nullptr;
-    const auto ownSize = [&] -> std::expected<SDL_Texture*, std::string>
-    {
-        if (texture == nullptr)
-        {
-            auto copy = TextureOf(*draw.Texture);
-
-            if (!copy)
-            {
-                return std::unexpected(copy.error());
-            }
-
-            texture = &copy->get();
-            _Textures[draw.Texture->Id].Picture = draw.Texture;
-        }
-
-        return texture;
-    };
 
     if (!SDL_SetRenderClipRect(renderer, &clip))
     {
@@ -1038,48 +1140,46 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
                 continue;
             }
 
-            // A picture: its texels copied as they are, or at another size (or cut between texels) from their scaled
-            // copy, texel for texel.
+            // A picture: its texels drawn as they are, or at another size (or cut between texels) from their scaled
+            // copy, texel for texel, as SDL blends them (its queue run first).
             const MCUiCopy placed = MCUiCopyOf(*quad.Texels, quad.Target);
-            SDL_Texture* copied = nullptr;
-            SDL_Rect from{placed.Part.x + placed.From.x, placed.Part.y + placed.From.y, placed.From.w, placed.From.h};
+            MCUiTexels texels;
 
             if (placed.Width != placed.Part.w || placed.Height != placed.Part.h)
             {
-                auto copy = ScaledOf(draw.Texture, placed.Part, placed.Width, placed.Height);
+                const auto copy = ScaledOf(draw.Texture, placed.Part, placed.Width, placed.Height);
 
                 if (!copy)
                 {
                     return std::unexpected(copy.error());
                 }
 
-                copied = &copy->get();
-                from = placed.From;
+                const SDL_Surface& scaled = copy->get();
+                const auto pitch = static_cast<size_t>(scaled.pitch);
+                texels = {.Pixels = std::span(static_cast<const uint8_t*>(scaled.pixels),
+                                              pitch * static_cast<size_t>(scaled.h)),
+                          .Pitch = pitch,
+                          .From = {placed.From.x, placed.From.y}};
             }
-            else if (auto own = ownSize(); own)
+            else if (auto all = AllPixels(*draw.Texture); all)
             {
-                copied = *own;
+                texels = {.Pixels = draw.Texture->Pixels,
+                          .Pitch = static_cast<size_t>(draw.Texture->Width) * PixelBytes,
+                          .From = {placed.Part.x + placed.From.x, placed.Part.y + placed.From.y}};
             }
             else
             {
-                return std::unexpected(own.error());
+                return std::unexpected(all.error());
             }
 
-            SDL_SetTextureColorMod(copied, quad.Color[0], quad.Color[1], quad.Color[2]);
-            SDL_SetTextureAlphaMod(copied, quad.Color[3]);
-            const SDL_FRect target = Float(quad.Target);
-            const SDL_FRect source = Float(from);
-
-            // A draw dropped would stay out of the picture until its box changed again: the draw fails, and the
-            // next is drawn whole.
-            if (!SDL_RenderTexture(renderer, copied, &source, &target))
+            if (auto ran = RunQueue(); !ran)
             {
-                return std::unexpected(
-                    SdlError(std::format("picture {} copied to {},{} {}x{}", draw.Texture->Id, quad.Target.x,
-                                         quad.Target.y, quad.Target.w, quad.Target.h)));
+                return ran;
             }
 
-            _Queued = true;
+            texels.From.x += cut.x - quad.Target.x;
+            texels.From.y += cut.y - quad.Target.y;
+            MCUiBlend(*_Surface, cut, texels, quad.Color);
             continue;
         }
 
@@ -1107,9 +1207,20 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
             continue;
         }
 
-        if (auto own = ownSize(); !own)
+        // Their texture: the picture's, made once one is drawn so, or a white texel.
+        SDL_Texture* texture = _White.get();
+
+        if (draw.Texture != nullptr)
         {
-            return std::unexpected(own.error());
+            const auto own = TextureOf(*draw.Texture);
+
+            if (!own)
+            {
+                return std::unexpected(own.error());
+            }
+
+            texture = &own->get();
+            _Textures[draw.Texture->Id].Picture = draw.Texture;
         }
 
         SDL_SetTextureColorMod(texture, Full, Full, Full);

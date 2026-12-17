@@ -8,11 +8,11 @@
 /// Port-only (SPEC-menus.md, "How it's built"): the remade menus' draws (platform/MCUiDraws.h) drawn by the CPU, for
 /// the software renderer (MCSdlPresenter): onto a picture of the window's size, transparent where nothing is drawn
 /// (premultiplied RGBA8), with SDL's software renderer, which every machine runs alike. Rectangles (nearly every draw:
-/// boxes, borders, pictures, letters) are drawn as SDL_RenderTexture copies of whole texels onto whole pixels (a picture
-/// at another size from its scaled copy, <see cref="MCUiCopyOf"/>), the boxes of one colour by <see cref="MCUiFill"/>
-/// (SDL's blend, sooner); other triangles with SDL_RenderGeometry, the untextured ones by <see cref="MCUiTriangle"/>
-/// (SDL's pixels, sooner) unless SDL would take some as a rectangle. Colours are premultiplied and blended so
-/// (<c>SDL_BLENDMODE_BLEND_PREMULTIPLIED</c>), a scissor is SDL's clip rectangle.
+/// boxes, borders, pictures, letters) are whole texels over whole pixels, blended as an SDL_RenderTexture copy is but
+/// sooner: pictures by <see cref="MCUiBlend"/> (at another size from a scaled copy, <see cref="MCUiCopyOf"/>), the boxes
+/// of one colour by <see cref="MCUiFill"/>; other triangles with SDL_RenderGeometry, the untextured ones by
+/// <see cref="MCUiTriangle"/> (SDL's pixels, sooner) unless SDL would take some as a rectangle. Colours are premultiplied
+/// and blended so (<c>SDL_BLENDMODE_BLEND_PREMULTIPLIED</c>), a scissor is SDL's clip rectangle.
 /// </summary>
 /// <remarks>
 /// A picture is never given to SDL as triangles: SDL takes RmlUi's two triangles of a box as a rectangle only when they
@@ -54,15 +54,17 @@ public:
     uint64_t ScaledMade() const { return _ScaledMade; }
 
 private:
-    /// <summary>The renderer's copy of <paramref name="texture"/>, made the first time it's drawn.</summary>
+    /// <summary>
+    /// The renderer's copy of <paramref name="texture"/>, for its textured triangles, made the first time it's drawn so.
+    /// </summary>
     std::expected<std::reference_wrapper<SDL_Texture>, std::string> TextureOf(const MCUiTexture& texture);
     /// <summary>
-    /// The renderer's copy of <paramref name="source"/> of <paramref name="picture"/> scaled to <paramref name="width"/>
+    /// The copy of <paramref name="source"/> of <paramref name="picture"/> scaled to <paramref name="width"/>
     /// x <paramref name="height"/> as SDL scales it (SDL_ScaleSurface, nearest or smooth as the picture asks), made the
     /// first time it's drawn so: copied whole texel for texel after, as SDL draws a scaled copy it cuts (scaled whole,
     /// then cut), so the same pixels, without scaling the whole each time.
     /// </summary>
-    std::expected<std::reference_wrapper<SDL_Texture>, std::string> ScaledOf(
+    std::expected<std::reference_wrapper<const SDL_Surface>, std::string> ScaledOf(
         const std::shared_ptr<const MCUiTexture>& picture, const SDL_Rect& source, int width, int height);
     /// <summary>A picture of <paramref name="width"/> x <paramref name="height"/> and its renderer, made anew.</summary>
     std::expected<void, std::string> MakePicture(int width, int height);
@@ -81,7 +83,13 @@ private:
     {
         std::weak_ptr<const MCUiTexture> Picture;
         MCSdlHandle<SDL_Texture> Texture;
-        /// <summary>The draw (<see cref="_DrawCount"/>) a scaled copy was last drawn in.</summary>
+    };
+
+    struct MCScaled
+    {
+        std::weak_ptr<const MCUiTexture> Picture;
+        MCSdlHandle<SDL_Surface> Pixels;
+        /// <summary>The draw (<see cref="_DrawCount"/>) it was last drawn in.</summary>
         uint64_t DrawnAt = 0;
     };
 
@@ -116,7 +124,7 @@ private:
     /// The pictures' scaled copies (<see cref="ScaledOf"/>); each let go of once its picture is gone, those drawn
     /// longest ago once they hold more than a few pictures of the window's size.
     /// </summary>
-    std::unordered_map<MCScaledKey, MCKept, MCScaledHash> _Scaled;
+    std::unordered_map<MCScaledKey, MCScaled, MCScaledHash> _Scaled;
     size_t _ScaledBytes = 0;
     uint64_t _ScaledMade = 0;
     /// <summary>The pictures drawn so far.</summary>
@@ -199,3 +207,23 @@ void MCUiTriangle(SDL_Surface& picture, const SDL_Rect& clip, std::span<const SD
 /// The same bytes, several times sooner.
 /// </summary>
 void MCUiFill(SDL_Surface& picture, const SDL_Rect& box, const std::array<uint8_t, 4>& color);
+
+/// <summary>A picture's pixels (RGBA32, premultiplied) as <see cref="MCUiBlend"/> reads them.</summary>
+struct MCUiTexels
+{
+    std::span<const uint8_t> Pixels;
+    /// <summary>A row's bytes.</summary>
+    size_t Pitch = 0;
+    /// <summary>The texel drawn on the box's first pixel.</summary>
+    SDL_Point From{};
+};
+
+/// <summary>
+/// <paramref name="texels"/> over <paramref name="box"/> of <paramref name="picture"/> (RGBA32), texel for pixel, coloured
+/// by <paramref name="color"/> (premultiplied RGBA) and blended as SDL's software renderer blends a copied texture's
+/// (<see cref="MCUiFill"/>'s arithmetic; a texel's channels times the colour's first, rounded the same). The same bytes,
+/// several times sooner: opaque texels are stored and clear ones passed over, a few at a time, where SDL blends all four
+/// channels of every one. The box's texels all lie inside the pixels.
+/// </summary>
+void MCUiBlend(SDL_Surface& picture, const SDL_Rect& box, const MCUiTexels& texels,
+               const std::array<uint8_t, 4>& color);

@@ -432,6 +432,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   beside the briefing, over READY AREA and by RP, on every page and in the room.
 - **Redux HD.** CLASSIC's slide between BRIEFING, PURCHASING and the 'MECH BAY draws each page once and moves it. On a PC
   drawing without its graphics card, it drew both again every frame.
+- **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
+  picture's pixels were blended one by one, opaque and clear ones too. The picture is the same.
 - The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the
   game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of

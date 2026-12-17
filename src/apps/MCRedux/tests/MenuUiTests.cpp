@@ -762,6 +762,82 @@ TEST_CASE_ISOLATED("menus: the software path's draws come out as SDL's renderer 
 }
 
 /// <summary>
+/// The software path's blend (MCUiBlend, MCUiFill) gives SDL's own bytes for every alpha, colour and pixel a channel can
+/// have, a colour over its alpha among them (an HD picture's compression leaves some).
+/// </summary>
+TEST_CASE("menus: the software path blends every alpha, colour and pixel as SDL does, byte for byte")
+{
+    constexpr int Values = 256;
+    constexpr int Last = Values - 1;
+    const auto made = []
+    { return MCSdlHandle<SDL_Surface>(SDL_CreateSurface(Values, Values, SDL_PIXELFORMAT_RGBA32)); };
+    const MCSdlHandle<SDL_Surface> front = made();
+    const MCSdlHandle<SDL_Surface> back = made();
+    const MCSdlHandle<SDL_Surface> ours = made();
+    const MCSdlHandle<SDL_Surface> sdl = made();
+    REQUIRE(front != nullptr && back != nullptr && ours != nullptr && sdl != nullptr);
+    REQUIRE(SDL_SetSurfaceBlendMode(front.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED));
+    REQUIRE(SDL_SetSurfaceBlendMode(back.get(), SDL_BLENDMODE_NONE));
+    const auto put = [](SDL_Surface& surface, int x, int y, const std::array<int, PixelBytes>& color)
+    {
+        uint8_t* pixel = static_cast<uint8_t*>(surface.pixels) + static_cast<ptrdiff_t>(y) * surface.pitch +
+                         static_cast<ptrdiff_t>(x) * static_cast<ptrdiff_t>(PixelBytes);
+        std::ranges::transform(color, pixel, [](int channel) { return static_cast<uint8_t>(channel); });
+    };
+
+    // Across, every colour; down, every pixel: in red so, in green and blue other ways round.
+    for (int y = 0; y < Values; ++y)
+    {
+        for (int x = 0; x < Values; ++x)
+        {
+            put(*back, x, y, {y, Last - y, x ^ y, y});
+        }
+    }
+
+    const SDL_Rect whole{0, 0, Values, Values};
+
+    for (int alpha = 0; alpha < Values; ++alpha)
+    {
+        for (int y = 0; y < Values; ++y)
+        {
+            for (int x = 0; x < Values; ++x)
+            {
+                put(*front, x, y, {x, Last - x, x ^ y, alpha});
+            }
+        }
+
+        REQUIRE(SDL_BlitSurface(back.get(), nullptr, sdl.get(), nullptr));
+        REQUIRE(SDL_BlitSurface(back.get(), nullptr, ours.get(), nullptr));
+        REQUIRE(SDL_BlitSurface(front.get(), nullptr, sdl.get(), nullptr));
+        const auto pitch = static_cast<size_t>(front->pitch);
+        MCUiBlend(
+            *ours, whole,
+            MCUiTexels{.Pixels = std::span(static_cast<const uint8_t*>(front->pixels), pitch * Values), .Pitch = pitch},
+            {UINT8_MAX, UINT8_MAX, UINT8_MAX, UINT8_MAX});
+        CHECK_EQ(std::format("alpha {}: {}", alpha, PictureDifference(*ours, *sdl)), std::format("alpha {}: ", alpha));
+
+        // A box of one colour, the same blend: this alpha's, a colour over it.
+        const std::array<uint8_t, PixelBytes> color = {static_cast<uint8_t>(alpha), UINT8_MAX, 0,
+                                                       static_cast<uint8_t>(alpha)};
+        REQUIRE(SDL_BlitSurface(back.get(), nullptr, sdl.get(), nullptr));
+        REQUIRE(SDL_BlitSurface(back.get(), nullptr, ours.get(), nullptr));
+
+        for (int y = 0; y < Values; ++y)
+        {
+            for (int x = 0; x < Values; ++x)
+            {
+                put(*front, x, y, {color[0], color[1], color[2], color[3]});
+            }
+        }
+
+        REQUIRE(SDL_BlitSurface(front.get(), nullptr, sdl.get(), nullptr));
+        MCUiFill(*ours, whole, color);
+        CHECK_EQ(std::format("a box, alpha {}: {}", alpha, PictureDifference(*ours, *sdl)),
+                 std::format("a box, alpha {}: ", alpha));
+    }
+}
+
+/// <summary>
 /// The software path's scaled copies past their limit: those drawn longest ago go, the picture shown's stay (a page
 /// changed for another and back, each a few windows of scaled pictures, scales the shown page's only once).
 /// </summary>
