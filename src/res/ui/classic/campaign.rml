@@ -16,7 +16,8 @@
      The right part (right of the left column, below the bar's row: the page's picture there, the store's or the force's
      pane, the slide) is drawn in its own element in 1998's places, moved right, and past 16:9 drawn larger on
      PURCHASING and the 'MECH BAY (c_pane_transform), cut at the window's bottom (c_pane_height); a slide past 16:9 to or from
-     BRIEFING draws BRIEFING's picture on the stage under it (c_slide_stage), across the larger right part. In a match,
+     BRIEFING draws BRIEFING's picture on the stage under it (c_slide_stage), across the larger right part. A slide's
+     two pictures are drawn once (c_slide, c_slide_over), the one over only moved (c_slide_shift). In a match,
      BRIEFING's operation tab is release 12's chat window (in c_mission), its line typed in the box over it (#say). -->
 <body data-model="campaign" data-event-mousemove="c_mouse(0, ev.mouse_x, ev.mouse_y, 0)" data-event-mousedown="c_mouse(1, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mouseup="c_mouse(2, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mousescroll="c_mouse(3, 0, 0, ev.wheel_delta_y)">
     <classic-stage data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'">
@@ -78,6 +79,14 @@
             <div class="at clip" data-for="d : c_slide" data-attr-style="d.box">
                 <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>
                 <div class="text" data-attr-style="d.words">{{d.text}}</div>
+            </div>
+            <div class="at clip" data-attr-style="c_slide_box">
+                <div class="at" id="slide-over" data-style-transform="c_slide_shift">
+                    <div class="at clip" data-for="d : c_slide_over" data-attr-style="d.box">
+                        <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>
+                        <div class="text" data-attr-style="d.words">{{d.text}}</div>
+                    </div>
+                </div>
             </div>
         </div>
 

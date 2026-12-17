@@ -28,6 +28,9 @@
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
 #include "smol-atlas.h"
+// xxHash, header-only: its functions inline in this file alone (an HD copy's hash).
+#define XXH_INLINE_ALL
+#include "xxhash.h"
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Core.h>
@@ -873,6 +876,16 @@ namespace
                          MCHdArt::ColorsOf(*frame));
     }
 
+    /// <summary>
+    /// Port-only (MCRmlArt::WideScheme): whether the app's piece <paramref name="wide"/> names is of the page
+    /// <paramref name="page"/> (its pixels hashed to <paramref name="pageHash"/>) as the pack draws it. The game's thread's.
+    /// </summary>
+    bool AppPieceFits(const MCRmlArt::MCWide& wide, const MCArtPicture& page, uint64_t pageHash)
+    {
+        return !wide.AppPiece.empty() && pageHash == wide.Retail.Pixels &&
+               MCRmlArt::HdCopyHash(page.Pixels, page.Width, page.Height) == wide.Retail.HdCopy;
+    }
+
     /// <summary>A clear picture reported at <paramref name="wide"/>'s piece's size: what's under it shows.</summary>
     MCRmlRecorder::MCLoaded ClearPiece(const MCRmlArt::MCWide& wide)
     {
@@ -1019,11 +1032,12 @@ namespace
     /// <summary>
     /// Port-only (MCRmlArt::WideScheme): <paramref name="wide"/>'s piece for the page picture whose pixels hash to
     /// <paramref name="pageHash"/>: the pack's (<paramref name="found"/>: its <paramref name="shape"/> and
-    /// <paramref name="colors"/>), else with <paramref name="hd"/> the app's for retail's page, else clear. Any thread.
+    /// <paramref name="colors"/>), else the app's where it fits the page (<paramref name="appFits"/>: AppPieceFits), else
+    /// clear. Any thread.
     /// </summary>
     std::expected<MCRmlRecorder::MCLoaded, std::string> MakeWide(const MCRmlArt::MCWide& wide, uint64_t pageHash,
                                                                  bool found, const MCHdShape& shape,
-                                                                 std::span<const uint8_t> colors, bool hd,
+                                                                 std::span<const uint8_t> colors, bool appFits,
                                                                  const MCRmlFiles& files)
     {
         if (found)
@@ -1042,7 +1056,7 @@ namespace
         }
 
         // A piece the app has none of (a band's end piece) is the pack's or none.
-        if (hd && !wide.AppPiece.empty() && pageHash == wide.RetailHash)
+        if (appFits)
         {
             return LoadAppArt(wide.AppPiece, true, files);
         }
@@ -2475,6 +2489,8 @@ struct MCRmlArt::MCPicturesAhead::MCPart
     std::chrono::steady_clock::time_point AskedAt;
     std::optional<MCHdShape> Shape;
     std::vector<uint8_t> HdColors;
+    /// <summary>A wide page's piece: whether the app's fits the page as the pack draws it (AppPieceFits).</summary>
+    bool AppFits = false;
     /// <summary>What Load gives for it, once made (none for the outlines' colours).</summary>
     std::optional<std::expected<MCRmlRecorder::MCLoaded, std::string>> Result;
 };
@@ -2819,7 +2835,7 @@ namespace
         {
             std::expected<MCRmlRecorder::MCLoaded, std::string> piece =
                 MakeWide(*wide, part.Hash, part.Shape.has_value(), part.Shape.value_or(MCHdShape{}), part.HdColors,
-                         part.Hd, MCRmlFiles(part.Folder));
+                         part.AppFits, MCRmlFiles(part.Folder));
             part.HdColors = {};
             part.Picture = {};
             Reached(part, MCPart::MCStep::Made, std::move(piece));
@@ -3040,6 +3056,8 @@ namespace
             // Port-only (MCRmlArt::WideScheme): a wide page's piece is the pack's picture named for the page and band.
             const std::optional<MCRmlArt::MCWide> wide = MCRmlArt::WideOf(part->Source);
             const uint64_t hash = wide.has_value() ? MCHdArt::PieceHash(part->Hash, wide->Top) : part->Hash;
+            // The page's own HD copy too, where the app's piece may go over it (AppPieceFits looks at it below).
+            const bool pageToo = wide.has_value() && !wide->AppPiece.empty() && part->Hash == wide->Retail.Pixels;
 
             // A map's own HD copy, where the pack has none, read meanwhile off the game's thread (and waited for
             // below).
@@ -3058,7 +3076,8 @@ namespace
                 {
                     MCHdArt::ReadNamedPictureAhead(hash, wide->Width, wide->Height, MCHdArt::ReadAs::Load);
                 }
-                else
+
+                if (!wide.has_value() || pageToo)
                 {
                     const MCHdArt::PictureAhead picture{part->Picture.Pixels, part->Picture.Width,
                                                         part->Picture.Height};
@@ -3066,7 +3085,8 @@ namespace
                 }
             }
 
-            if (!finishing && now - part->AskedAt < MostHdWait && MCHdArt::PictureBeingRead(hash))
+            if (!finishing && now - part->AskedAt < MostHdWait &&
+                (MCHdArt::PictureBeingRead(hash) || (pageToo && MCHdArt::PictureBeingRead(part->Hash))))
             {
                 return false;
             }
@@ -3077,6 +3097,10 @@ namespace
             {
                 part->Shape = found->first;
                 part->HdColors.assign(found->second.begin(), found->second.end());
+            }
+            else
+            {
+                part->AppFits = wide.has_value() && AppPieceFits(*wide, part->Picture, part->Hash);
             }
         }
 
@@ -3153,8 +3177,13 @@ namespace
             const uint64_t hash = MCHdArt::PictureHash(page->Pixels, page->Width, page->Height);
             const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found =
                 hd && MCHdArt::Active() ? FindPiece(*wide, hash) : std::nullopt;
-            return MakeWide(*wide, hash, found.has_value(), found.has_value() ? found->first : MCHdShape{},
-                            found.has_value() ? found->second : std::span<const uint8_t>{}, hd, files);
+
+            if (found.has_value())
+            {
+                return MakeWide(*wide, hash, true, found->first, found->second, false, files);
+            }
+
+            return MakeWide(*wide, hash, false, MCHdShape{}, {}, hd && AppPieceFits(*wide, *page, hash), files);
         }
 
         const bool lettered = source.starts_with(MCRmlArt::ClassicTabsScheme);
@@ -3777,8 +3806,31 @@ namespace MCRmlArt
 
     std::string WideSource(const MCWide& wide)
     {
-        return std::format("{}{}{}{}{}{}{}{:016x}{}{}{}{}", WideScheme, wide.Top, WideMark, wide.Width, WideMark,
-                           wide.Height, WideMark, wide.RetailHash, WideMark, wide.AppPiece, WideMark, wide.Page);
+        return std::format("{}{}{}{}{}{}{}{:016x}{}{:016x}{}{}{}{}", WideScheme, wide.Top, WideMark, wide.Width,
+                           WideMark, wide.Height, WideMark, wide.Retail.Pixels, WideMark, wide.Retail.HdCopy, WideMark,
+                           wide.AppPiece, WideMark, wide.Page);
+    }
+
+    std::optional<uint64_t> HdCopyHash(std::span<const uint8_t> pixels, int32_t width, int32_t height)
+    {
+        const std::shared_ptr<const MCHdArt::Frame> frame = MCHdArt::FindPicture(pixels, width, height);
+
+        if (frame == nullptr)
+        {
+            return std::nullopt;
+        }
+
+        // Once for each frame read: a page's pieces each ask for their page's, megabytes to hash.
+        static std::unordered_map<uint64_t, uint64_t> hashes;
+        const auto [known, unhashed] = hashes.try_emplace(frame->Id);
+
+        if (unhashed)
+        {
+            const std::span<const uint8_t> colors = MCHdArt::ColorsOf(*frame);
+            known->second = XXH3_64bits(colors.data(), colors.size());
+        }
+
+        return known->second;
     }
 
     std::optional<MCWide> WideOf(std::string_view source)
@@ -3788,8 +3840,8 @@ namespace MCRmlArt
             return std::nullopt;
         }
 
-        // Top, width, height, retail hash, app piece; the page the rest (its own source).
-        constexpr size_t Fields = 5;
+        // Top, width, height, retail's hash and its HD copy's, app piece; the page the rest (its own source).
+        constexpr size_t Fields = 6;
         constexpr int HexBase = 16;
         constexpr int DecimalBase = 10;
         std::array<std::string_view, Fields> fields;
@@ -3808,7 +3860,7 @@ namespace MCRmlArt
             rest.remove_prefix(mark + 1);
         }
 
-        MCWide wide{.AppPiece = std::string(fields[4]), .Page = std::string(rest)};
+        MCWide wide{.AppPiece = std::string(fields[5]), .Page = std::string(rest)};
         const auto number = [](std::string_view text, auto& value, int base)
         {
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
@@ -3816,8 +3868,9 @@ namespace MCRmlArt
         };
 
         if (!number(fields[0], wide.Top, DecimalBase) || !number(fields[1], wide.Width, DecimalBase) ||
-            !number(fields[2], wide.Height, DecimalBase) || !number(fields[3], wide.RetailHash, HexBase) ||
-            wide.Width <= 0 || wide.Height <= 0 || !wide.Page.starts_with(Scheme))
+            !number(fields[2], wide.Height, DecimalBase) || !number(fields[3], wide.Retail.Pixels, HexBase) ||
+            !number(fields[4], wide.Retail.HdCopy, HexBase) || wide.Width <= 0 || wide.Height <= 0 ||
+            !wide.Page.starts_with(Scheme))
         {
             return std::nullopt;
         }

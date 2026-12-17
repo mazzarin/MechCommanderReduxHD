@@ -61,8 +61,8 @@ namespace MCRmlChecks
     /// own boxes: a line of words cut by a box round it (its sides and by how many of 1998's pixels), anything drawn past
     /// the window, anything drawn after a line of words over it. What 1998's layout does by design isn't one (CLASSIC is
     /// release 12's, pixel for pixel): a shade (a translucent fill) over words, a dialog or the unit the mouse carries over
-    /// the page, a scrolling list's rows cut at its top or foot, and 1998's own names its columns cut (each listed with
-    /// why). Empty: nothing.
+    /// the page, a scrolling list's rows cut at its top or foot, the slide between two pages, and 1998's own names its
+    /// columns cut (each listed with why). Empty: nothing.
     /// </summary>
     std::string ClassicProblems(Rml::Context& context);
 

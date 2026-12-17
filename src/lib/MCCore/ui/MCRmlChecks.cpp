@@ -923,6 +923,12 @@ namespace
     }};
 
     /// <summary>
+    /// The lists of the slide between two pages, a quarter of a second one page's picture over the other's: passed over,
+    /// as both pages are checked at rest.
+    /// </summary>
+    constexpr std::array<std::string_view, 3> ClassicPassing{"c_slide_stage", "c_slide", "c_slide_over"};
+
+    /// <summary>
     /// A CLASSIC list that scrolls: its pane shows the rows it scrolls past in part, cut at its top or foot, as 1998's
     /// MCScrollPane showed them (the stores, the inventory, the weapons in a unit's look, LOAD MAP's maps, the chat).
     /// </summary>
@@ -1124,6 +1130,12 @@ namespace
         {
             Rml::Element& child = *element.GetChild(i);
             const std::string list = ListOf(child, templates[static_cast<size_t>(i)]);
+
+            if (std::ranges::find(ClassicPassing, list) != ClassicPassing.end())
+            {
+                continue;
+            }
+
             GatherClassic(child, inner, window,
                           !list.empty()  ? list
                           : part.empty() ? NameOf(child)

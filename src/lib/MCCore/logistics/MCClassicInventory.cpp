@@ -525,7 +525,7 @@ void MCClassicInventory::PaintAll(MCPainter& painter) const
     }
 }
 
-void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture, uint64_t retail) const
+void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture, MCRmlArt::MCRetailPage retail) const
 {
     const int extra = _Host.LeftExtra();
     const std::array<MCPainter::MCStretch, 2> bar = {
@@ -570,7 +570,7 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
             MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = InfoBand.Top,
                                                   .Width = StoneWidth,
                                                   .Height = InfoHeight,
-                                                  .RetailHash = RetailInfoPictures[static_cast<size_t>(*_InfoArt)],
+                                                  .Retail = RetailInfoPictures[static_cast<size_t>(*_InfoArt)],
                                                   .AppPiece = std::string(StoneArt),
                                                   .Page = std::string(info)});
         painter.Clipped(stoneLeft, InfoTop, StoneFeather + extra, InfoHeight)

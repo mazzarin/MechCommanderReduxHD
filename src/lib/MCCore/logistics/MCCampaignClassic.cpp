@@ -287,6 +287,9 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     MCPainter::Bind(model, "c_icon", _Icon);
     MCPainter::Bind(model, "c_slide_stage", _SlideStageDrawn);
     MCPainter::Bind(model, "c_slide", _SlideDrawn);
+    MCPainter::Bind(model, "c_slide_over", _SlideOverDrawn);
+    model.Value("c_slide_box", _SlideBox);
+    model.Value("c_slide_shift", _SlideShift);
     MCPainter::Bind(model, "c_dialog", _DialogDrawn);
     model.Value("c_chat_on", _ChatOn);
     model.Value("c_say_width", _SayWidth);
@@ -2065,46 +2068,52 @@ void MCCampaignClassic::StartSlide(MCTab from)
     PlayLogSound(SlideSound);
 }
 
-void MCCampaignClassic::PaintSlide(MCPainter& painter, MCPainter& stage)
+void MCCampaignClassic::PaintSlide(MCRmlModel& model)
 {
-    if (!_Slide.has_value())
-    {
-        return;
-    }
-
+    std::vector<MCDrawn> stageDrawn;
+    std::vector<MCDrawn> underDrawn;
+    std::vector<MCDrawn> overDrawn;
     // Release 12's loop: each frame at the slide's offset as the time stood before it, the slide gone at its end.
-    const uint64_t elapsed = NowMs() - _Slide->StartMs;
+    const uint64_t elapsed = _Slide.has_value() ? NowMs() - _Slide->StartMs : SlideMs;
 
     if (elapsed >= SlideMs)
     {
         _Slide.reset();
-        return;
     }
-
-    // Whole under it: the old picture while the new comes in, else the new one the old goes off.
-    const MCSlidePicture& under = _Slide->In ? _Slide->From : _Slide->To;
-    const MCSlidePicture& over = _Slide->In ? _Slide->To : _Slide->From;
-
-    // Port-only: past 16:9, to or from BRIEFING, across the larger of the two pages' right parts, PURCHASING's or the
-    // 'MECH BAY's drawn larger (from its left to the stage's right edge, under the bar's row), each picture as its page
-    // shows it: BRIEFING's (always the one under) on the stage, unscaled, where it is, its left column's own drawing
-    // where its right part doesn't reach; the pane's in the right part's element, drawn larger.
-    if (_PaneScale > 1.0 && under.Page == MCTab::Briefing)
+    else
     {
-        const int stageWidth = ScreenWidth + _Extra;
-        MCPainter box = stage.Clipped(_PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
-        PaintBriefingPicture(box, _PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
-        PaintMission(box);
-        PaintReady(box, MCDeploy::ReadyUnits());
-        const auto offset = static_cast<int>(elapsed * PaneWidth / SlideMs);
-        const int shown = _Slide->In ? offset : PaneWidth - offset;
+        // Whole under it: the old picture while the new comes in, else the new one the old goes off.
+        const MCSlidePicture& under = _Slide->In ? _Slide->From : _Slide->To;
+        const MCSlidePicture& over = _Slide->In ? _Slide->To : _Slide->From;
+        SDL_Rect box{SlideX, SlideY, SlideWidth, SlideHeight};
 
-        if (shown > 0)
+        // Port-only: past 16:9, to or from BRIEFING, across the larger of the two pages' right parts, PURCHASING's or the
+        // 'MECH BAY's drawn larger (from its left to the stage's right edge, under the bar's row), each picture as its
+        // page shows it: BRIEFING's (always the one under) on the stage, unscaled, where it is, its left column's own
+        // drawing where its right part doesn't reach; the pane's in the right part's element, drawn larger.
+        const bool wide = _PaneScale > 1.0 && under.Page == MCTab::Briefing;
+
+        if (wide)
         {
+            const int stageWidth = ScreenWidth + _Extra;
+            MCPainter stage(stageDrawn);
             MCPainter part =
-                painter.Clipped(MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop, shown, PaneHeight)
-                    .At(_Slide->In ? offset - PaneWidth : -offset, 0);
+                stage.Clipped(_PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+            PaintBriefingPicture(part, _PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+            PaintMission(part);
+            PaintReady(part, MCDeploy::ReadyUnits());
+            box = SDL_Rect{MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop, PaneWidth, PaneHeight};
+        }
+        else
+        {
+            MCPainter whole = PanePainter(underDrawn).Clipped(box.x, box.y, box.w, box.h);
+            PaintSlidePicture(whole, under);
+        }
 
+        MCPainter part = MCPainter(overDrawn, -box.x, -box.y).Clipped(box.x, box.y, box.w, box.h);
+
+        if (wide)
+        {
             // The page's own right part round the slide's box, as the page shows it.
             if (over.Page == MCTab::Purchasing)
             {
@@ -2114,26 +2123,27 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter, MCPainter& stage)
             {
                 MCMechBayClassic::PaintPaneLook(part);
             }
-
-            PaintSlidePicture(part, over);
         }
 
-        return;
-    }
-
-    const auto offset = static_cast<int>(elapsed * SlideWidth / SlideMs);
-    MCPainter whole = painter.Clipped(SlideX, SlideY, SlideWidth, SlideHeight);
-    PaintSlidePicture(whole, under);
-
-    // The new picture's right part at the slide's left, or the old one's from the offset on.
-    const int shown = _Slide->In ? offset : SlideWidth - offset;
-
-    if (shown > 0)
-    {
-        MCPainter part =
-            painter.Clipped(SlideX, SlideY, shown, SlideHeight).At(_Slide->In ? offset - SlideWidth : -offset, 0);
         PaintSlidePicture(part, over);
+
+        // Port-only: both pictures are drawn once and the one over is only moved (release 12 moved two finished
+        // pictures), by the window's whole pixels, so each of its pieces keeps its size. Painted again at each offset,
+        // every piece of both was laid out and scaled again each frame, most of a switch's time on the CPU renderer.
+        const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
+        const int stageWidth = ScreenWidth + _Extra;
+        const double pixels = MCRmlClassic::ViewOf(window.x, window.y, stageWidth).Width * _PaneScale / stageWidth;
+        const double offset = static_cast<double>(elapsed) * box.w / SlideMs;
+        const double shift = std::round((_Slide->In ? offset - box.w : -offset) * pixels) / pixels;
+        Keep(model, "c_slide_box", _SlideBox,
+             std::format("left:{}px;top:{}px;width:{}px;height:{}px", box.x - MCClassicTokens::Screen::PaneLeft,
+                         box.y - MCClassicTokens::Screen::PaneTop, box.w, box.h));
+        Keep(model, "c_slide_shift", _SlideShift, std::format("translateX({}px)", shift));
     }
+
+    Keep(model, "c_slide_stage", _SlideStageDrawn, std::move(stageDrawn));
+    Keep(model, "c_slide", _SlideDrawn, std::move(underDrawn));
+    Keep(model, "c_slide_over", _SlideOverDrawn, std::move(overDrawn));
 }
 
 void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture)
@@ -2259,7 +2269,7 @@ void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
         return MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = key,
                                                      .Width = width,
                                                      .Height = Rows,
-                                                     .RetailHash = retail,
+                                                     .Retail = retail,
                                                      .AppPiece = std::string(app),
                                                      .Page = std::string(page)});
     };
@@ -2294,7 +2304,7 @@ std::string MCCampaignClassic::SwitchInk()
     return _SwitchInks.emplace(page, std::move(ink)).first->second;
 }
 
-std::pair<std::string_view, uint64_t> MCCampaignClassic::PagePicture() const
+std::pair<std::string_view, MCRmlArt::MCRetailPage> MCCampaignClassic::PagePicture() const
 {
     switch (_Page)
     {
@@ -2397,12 +2407,14 @@ void MCCampaignClassic::GrowLists()
         return;
     }
 
-    // Each page (a copy) on each tab, its lists' lengths; a slide's, the two pictures it shows at once at most.
+    // Each page (a copy) on each tab, its lists' lengths; a slide's two, any page's picture at most.
     size_t inventory = 0;
     size_t pane = 0;
     size_t store = 0;
-    std::array<size_t, 3> slides{};
-    const auto measure = [&](auto page, size_t slide)
+    size_t slide = 0;
+    // A pane's black ground in a slide (PaintSlidePicture's fill).
+    constexpr size_t SlideGround = 1;
+    const auto measure = [&](auto page)
     {
         for (size_t tab = 0; tab < MCClassicInventory::Tabs; ++tab)
         {
@@ -2411,17 +2423,16 @@ void MCCampaignClassic::GrowLists()
             inventory = std::max(inventory, painted.Inventory.size());
             pane = std::max(pane, painted.PaneLook.size());
             store = std::max(store, painted.Pane.size());
-            slides[slide] = std::max(slides[slide], painted.PaneLook.size() + painted.Pane.size());
+            slide = std::max(slide, painted.PaneLook.size() + SlideGround + painted.Pane.size());
         }
     };
 
-    measure(_Purchase, 0);
-    measure(_MechBay, 1);
+    measure(_Purchase);
+    measure(_MechBay);
     std::vector<MCDrawn> briefing;
     MCPainter briefingPainter = PanePainter(briefing);
     PaintSlidePicture(briefingPainter, MCSlidePicture{});
-    slides[2] = briefing.size();
-    std::ranges::sort(slides);
+    slide = std::max(slide, briefing.size());
 
     const auto grow = [this](const char* name, std::vector<MCDrawn>& list, size_t length)
     {
@@ -2433,7 +2444,8 @@ void MCCampaignClassic::GrowLists()
     grow("c_inventory", _InventoryDrawn, inventory);
     grow("c_pane", _PaneDrawn, pane);
     grow("c_store", _StoreDrawn, store);
-    grow("c_slide", _SlideDrawn, slides[1] + slides[2]);
+    grow("c_slide", _SlideDrawn, slide);
+    grow("c_slide_over", _SlideOverDrawn, slide);
 }
 
 void MCCampaignClassic::PaintMessage(MCPainter& painter, const MCMessage& message) const
@@ -2526,13 +2538,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
     Keep(model, "c_switch_ink", _SwitchInk, SwitchInk());
-    std::vector<MCDrawn> slide;
-    MCPainter slidePainter = PanePainter(slide);
-    std::vector<MCDrawn> slideStage;
-    MCPainter slideStagePainter(slideStage);
-    PaintSlide(slidePainter, slideStagePainter);
-    Keep(model, "c_slide_stage", _SlideStageDrawn, std::move(slideStage));
-    Keep(model, "c_slide", _SlideDrawn, std::move(slide));
+    PaintSlide(model);
 
     // The dialogs over it all: PURCHASING's, then the message box (release 12's depth 100).
     std::vector<MCDrawn> dialog;

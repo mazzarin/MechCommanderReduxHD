@@ -762,6 +762,60 @@ TEST_CASE_ISOLATED("menus: the software path's draws come out as SDL's renderer 
 }
 
 /// <summary>
+/// The software path's scaled copies past their limit: those drawn longest ago go, the picture shown's stay (a page
+/// changed for another and back, each a few windows of scaled pictures, scales the shown page's only once).
+/// </summary>
+TEST_CASE("menus: the software path's scaled copies past their limit let go of the oldest, never the picture shown's")
+{
+    constexpr int Width = 64;
+    constexpr int Height = 48;
+    constexpr int Side = 8;
+    constexpr int PageWindows = 3;
+    uint64_t lastId = 0;
+
+    // A page: pictures at another size, each over the whole window.
+    const auto page = [&lastId]
+    {
+        MCUiDraws draws{.Width = Width, .Height = Height};
+
+        for (int i = 0; i < PageWindows; ++i)
+        {
+            auto geometry = std::make_shared<MCUiGeometry>(*MCUiPictureRectangle(Width, Height));
+            draws.Draws.push_back(MCUiDraw{
+                .Geometry = std::move(geometry),
+                .Texture = std::make_shared<MCUiTexture>(MCUiTexture{
+                    .Id = ++lastId,
+                    .Width = Side,
+                    .Height = Side,
+                    .Pixels = std::vector<uint8_t>(static_cast<size_t>(Side) * Side * PixelBytes, UINT8_MAX),
+                }),
+            });
+        }
+
+        return draws;
+    };
+
+    const MCUiDraws first = page();
+    const MCUiDraws second = page();
+    MCUiSoftware software;
+    const auto scaledBy = [&software](const MCUiDraws& draws)
+    {
+        const uint64_t before = software.ScaledMade();
+        software.Forget();
+        CHECK(software.Draw(draws).has_value());
+        return software.ScaledMade() - before;
+    };
+
+    CHECK_EQ(scaledBy(first), uint64_t{PageWindows});
+    CHECK_EQ(scaledBy(second), uint64_t{PageWindows});
+    // The second's all kept; the first's oldest gone, and only those scaled again.
+    CHECK_EQ(scaledBy(second), uint64_t{0});
+    const uint64_t again = scaledBy(first);
+    CHECK(again > 0);
+    CHECK(again < PageWindows);
+}
+
+/// <summary>
 /// The probe at every window the players' reports name, each of its tabs chosen: every element shown inside the
 /// window, no two siblings in the flow overlapping, no text spilling from its box (MCRmlChecks::BoxProblems); every
 /// text at least 8 units high, at its contrast, off the pictures, whole (MCRmlChecks::Illegible).

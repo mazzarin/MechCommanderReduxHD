@@ -287,8 +287,8 @@ private:
     void PaintBar(MCPainter& painter) const;
     /// <summary>With HD art on, the bar's one metal strip from the lights' end and RP on it (MCClassicTokens::BarStrip).</summary>
     void PaintBarStrip(MCPainter& painter) const;
-    /// <summary>The page in view's picture and retail's page's pixels' hash (MCClassicTokens' RetailPicture).</summary>
-    std::pair<std::string_view, uint64_t> PagePicture() const;
+    /// <summary>The page in view's picture and retail's page (MCClassicTokens' RetailPicture).</summary>
+    std::pair<std::string_view, MCRmlArt::MCRetailPage> PagePicture() const;
     /// <summary>
     /// The switch to MODERN's icon's colour on the page in view: its picture's RP's lettering's, else retail's
     /// (MCClassicTokens::StyleSwitch::RetailInk); read once a page.
@@ -319,10 +319,10 @@ private:
     /// <summary>The slide from page <paramref name="from"/> to the one shown now, its sound played.</summary>
     void StartSlide(MCCampaignScreen::MCTab from);
     /// <summary>
-    /// The slide as it stands (none once its quarter-second is up): onto <paramref name="painter"/> in the right part's
-    /// element; past 16:9, BRIEFING's picture onto <paramref name="stage"/>, on the stage under it.
+    /// The slide as it stands (none once its quarter-second is up): the picture under and the one moving over it, each
+    /// in its list in the right part's element; past 16:9, BRIEFING's picture on the stage under them.
     /// </summary>
-    void PaintSlide(MCPainter& painter, MCPainter& stage);
+    void PaintSlide(MCRmlModel& model);
     void PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture);
     /// <summary>
     /// BRIEFING's picture in a slide (release 12's BriefingSlide) on the stage, over the box <paramref name="width"/> x
@@ -438,8 +438,14 @@ private:
     /// element.
     /// </summary>
     std::vector<MCDrawn> _SlideStageDrawn;
-    /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>
+    /// <summary>
+    /// The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs): the picture under,
+    /// then the one over it where it rests; the box the slide is cut to, and how far the one over is moved now.
+    /// </summary>
     std::vector<MCDrawn> _SlideDrawn;
+    std::vector<MCDrawn> _SlideOverDrawn;
+    std::string _SlideBox;
+    std::string _SlideShift;
     /// <summary>The dialogs: PURCHASING's purchase dialog, then the message box.</summary>
     std::vector<MCDrawn> _DialogDrawn;
 };

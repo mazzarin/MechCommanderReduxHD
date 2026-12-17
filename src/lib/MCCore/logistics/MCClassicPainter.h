@@ -6,6 +6,8 @@
 // one of the game's fonts, each cut to the box it was drawn in (a pane's view, a port's edge). Each part of a screen
 // keeps its own list (its element in the document), so a part can be swapped for a modern one on its own.
 
+#include "ui/MCRmlArt.h"
+
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -140,20 +142,20 @@ public:
     /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
     /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
     /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
-    /// With HD art on, the band's piece over the extra width (<see cref="PicturePieced"/>): the app's when the picture's
-    /// pixels hash to <paramref name="retail"/> (MCHdArt::PictureHash: retail's page, which the app's pieces are cut
-    /// from).
+    /// With HD art on, the band's piece over the extra width (<see cref="PicturePieced"/>): the app's when the picture is
+    /// <paramref name="retail"/>, retail's page the app's pieces are cut from (MCRmlArt::MCRetailPage).
     /// </summary>
     void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
-                        uint64_t retail = NoRetail) const;
-    /// <summary>No retail picture's hash: a band with no piece.</summary>
-    static constexpr uint64_t NoRetail = 0;
+                        MCRmlArt::MCRetailPage retail = NoRetail) const;
+    /// <summary>No retail page: a band with no piece.</summary>
+    static constexpr MCRmlArt::MCRetailPage NoRetail{};
     /// <summary>
     /// Port-only: <see cref="PictureWidened"/>'s slices with the band's piece over them across the extra width
-    /// (MCRmlArt::WideScheme: the pack's for this page, the app's for retail's, else clear: the page's own slices show).
+    /// (MCRmlArt::WideScheme: the pack's for this page, the app's for retail's as the pack it's cut from draws it, else
+    /// clear: the page's own slices show).
     /// </summary>
     void PicturePieced(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
-                       uint64_t retail) const;
+                       MCRmlArt::MCRetailPage retail) const;
     /// <summary>The 1998 width of <paramref name="band"/>'s piece (from its left to past its Through).</summary>
     static int PieceWidth(const MCBand& band);
     /// <summary>
@@ -180,7 +182,7 @@ public:
     /// drew it.
     /// </summary>
     void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands,
-                        uint64_t retail);
+                        MCRmlArt::MCRetailPage retail);
     /// <summary>
     /// Words in the 1998 chat's bytes, written as <paramref name="font"/>'s WriteString wrote them (its cells' top left),
     /// cut <paramref name="cutWidth"/> pixels right of their left (none: the screen's edge).

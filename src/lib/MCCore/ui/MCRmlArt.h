@@ -66,15 +66,35 @@ namespace MCRmlArt
     /// <summary>
     /// Port-only (CLASSIC's wide pages, the user's, 13 Dec): the piece drawn across a wide stage's extra width in a band
     /// of a page's picture (MCPainter::PicturePieced), chosen once the page's picture is read, by its pixels:
-    /// <c>wide:&lt;top&gt;|&lt;width&gt;|&lt;height&gt;|&lt;retail hash&gt;|&lt;app piece&gt;|&lt;page&gt;</c> (<see cref="WideSource"/>).
+    /// <c>wide:&lt;top&gt;|&lt;width&gt;|&lt;height&gt;|&lt;retail hash&gt;|&lt;its HD copy's&gt;|&lt;app piece&gt;|&lt;page&gt;</c>
+    /// (<see cref="WideSource"/>).
     /// The pack's piece for the page and band (MCHdArt::PieceHash: a fan campaign's own, in the shared HD) when one has it;
-    /// else the app's piece when the page is retail's (its pixels hash to the retail hash: the app's pieces are cut from
-    /// 1998's grey steel); else nothing (clear), so that the page's own slices drawn under it show, never 1998's grey.
-    /// Drawn with HD art alone.
+    /// else the app's piece when the page is retail's and the pack draws it with the HD copy the app's pieces are cut from
+    /// (<see cref="MCRetailPage"/>); else nothing (clear), so that the page's own slices drawn under it show: never 1998's
+    /// grey on a fan campaign's page, nor today's brushed metal beside an older pack's page, or 1998's own in a pack
+    /// without one (a player's screen, 16 Dec: the strips stopped short of their column's end). Drawn with HD art alone.
     /// </summary>
     inline constexpr std::string_view WideScheme = "wide:";
     /// <summary>What stands between a <c>wide:</c> source's parts.</summary>
     inline constexpr char WideMark = '|';
+
+    /// <summary>Port-only: a retail page's picture, as the app's pieces of it are cut from it.</summary>
+    struct MCRetailPage
+    {
+        /// <summary>Its 1998 pixels' hash (MCHdArt::PictureHash); 0: no page's.</summary>
+        uint64_t Pixels = 0;
+        /// <summary>The hash of its HD copy's colours in the pack the pieces are cut from (<see cref="HdCopyHash"/>).</summary>
+        uint64_t HdCopy = 0;
+
+        bool operator==(const MCRetailPage&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only: the hash of the colours (as the pack holds them) of the HD copy the pack in use has of a picture of
+    /// <paramref name="width"/> x <paramref name="height"/> <paramref name="pixels"/>; none without one. The game's
+    /// thread's; read here unless read ahead.
+    /// </summary>
+    std::optional<uint64_t> HdCopyHash(std::span<const uint8_t> pixels, int32_t width, int32_t height);
 
     /// <summary>A <c>wide:</c> picture's parts (<see cref="WideScheme"/>).</summary>
     struct MCWide
@@ -86,8 +106,8 @@ namespace MCRmlArt
         int32_t Top = 0;
         int32_t Width = 0;
         int32_t Height = 0;
-        /// <summary>The retail page picture's pixels' hash (MCHdArt::PictureHash), which the app's piece is cut from.</summary>
-        uint64_t RetailHash = 0;
+        /// <summary>The retail page the app's piece is cut from.</summary>
+        MCRetailPage Retail;
         /// <summary>The app's piece, as the menus' files name it (<c>art/wide_lsbbk00_14.png</c>).</summary>
         std::string AppPiece;
         /// <summary>The page's picture (<c>art:logart/lsbbk00</c>).</summary>

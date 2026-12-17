@@ -10,7 +10,9 @@ namespace
     /// <summary>The most boxes a redraw keeps apart; past it, a new one joins the box it adds least to.</summary>
     constexpr size_t MostBoxes = 8;
 
-    /// <summary>How many pictures of the window's size the scaled copies may hold before they're all let go of.</summary>
+    /// <summary>
+    /// How many pictures of the window's size the scaled copies may hold before those drawn longest ago are let go of.
+    /// </summary>
     constexpr size_t ScaledWindowsMost = 4;
 
     /// <summary>Boost's hash_combine's golden-ratio constant.</summary>
@@ -764,6 +766,7 @@ std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::Sc
     if (const auto found = _Scaled.find(key); found != _Scaled.end())
     {
         found->second.Picture = picture;
+        found->second.DrawnAt = _DrawCount;
         return std::ref(*found->second.Texture);
     }
 
@@ -787,32 +790,65 @@ std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::Sc
     SDL_SetTextureScaleMode(made.get(), SDL_SCALEMODE_NEAREST);
     SDL_Texture& kept = *made;
     _ScaledBytes += static_cast<size_t>(width) * static_cast<size_t>(height) * PixelBytes;
-    _Scaled.emplace(key, MCKept{.Picture = picture, .Texture = std::move(made)});
+    ++_ScaledMade;
+    _Scaled.emplace(key, MCKept{.Picture = picture, .Texture = std::move(made), .DrawnAt = _DrawCount});
     return std::ref(kept);
 }
 
 void MCUiSoftware::Prune()
 {
     std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
+    const auto letGo = [this](const MCScaledKey& key)
+    { _ScaledBytes -= static_cast<size_t>(key.Width) * static_cast<size_t>(key.Height) * PixelBytes; };
     std::erase_if(_Scaled,
-                  [this](const auto& entry)
+                  [&letGo](const auto& entry)
                   {
                       if (!entry.second.Picture.expired())
                       {
                           return false;
                       }
 
-                      _ScaledBytes -=
-                          static_cast<size_t>(entry.first.Width) * static_cast<size_t>(entry.first.Height) * PixelBytes;
+                      letGo(entry.first);
                       return true;
                   });
 
-    // Too many: all let go of (made again as they're drawn).
-    if (_Surface != nullptr && _ScaledBytes > ScaledWindowsMost * static_cast<size_t>(_Surface->w) *
-                                                  static_cast<size_t>(_Surface->h) * PixelBytes)
+    if (_Surface == nullptr)
     {
-        _Scaled.clear();
-        _ScaledBytes = 0;
+        return;
+    }
+
+    const size_t most =
+        ScaledWindowsMost * static_cast<size_t>(_Surface->w) * static_cast<size_t>(_Surface->h) * PixelBytes;
+
+    if (_ScaledBytes <= most)
+    {
+        return;
+    }
+
+    // Too many: those drawn longest ago let go of (made again if they're drawn again), never this draw's. All of them
+    // were: a page's change past the limit made each of the shown page's again.
+    std::vector<std::pair<uint64_t, MCScaledKey>> oldest;
+    oldest.reserve(_Scaled.size());
+
+    for (const auto& [key, kept] : _Scaled)
+    {
+        if (kept.DrawnAt != _DrawCount)
+        {
+            oldest.emplace_back(kept.DrawnAt, key);
+        }
+    }
+
+    std::ranges::sort(oldest, {}, &std::pair<uint64_t, MCScaledKey>::first);
+
+    for (const auto& [drawnAt, key] : oldest)
+    {
+        if (_ScaledBytes <= most)
+        {
+            break;
+        }
+
+        _Scaled.erase(key);
+        letGo(key);
     }
 }
 
@@ -878,6 +914,7 @@ std::expected<void, std::string> MCUiSoftware::Draw(const MCUiDraws& draws)
         }
     }
 
+    ++_DrawCount;
     _Changed = _Whole ? std::vector<SDL_Rect>{window} : MCUiChangedBoxes(_Drawn, draws.Draws, window);
     // Until this picture is whole, the next is drawn whole.
     _Whole = true;

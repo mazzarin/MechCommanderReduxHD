@@ -169,14 +169,16 @@ namespace MCClassicTokens
              {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2},
              {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
         /// <summary>
-        /// Port-only: retail's PURCHASING and 'MECH BAY pictures' pixels' hashes (MCHdArt::PictureHash of lspbk00, lsrbk00),
-        /// which <see cref="PageBands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's
+        /// Port-only: retail's PURCHASING and 'MECH BAY pictures (lspbk00, lsrbk00), which <see cref="PageBands"/>' pieces
+        /// are cut from: another page (a fan campaign's, or an older pack's copy of these) draws its own (MCRmlArt's
         /// WideScheme).
         /// </summary>
-        inline constexpr uint64_t PurchaseRetailPicture = 0x13cb58312a048ec9;
+        inline constexpr MCRmlArt::MCRetailPage PurchaseRetailPicture{.Pixels = 0x13cb58312a048ec9,
+                                                                      .HdCopy = 0x1dbe51340cca5fff};
         inline constexpr std::string_view PurchasePicture = "art:logart/lspbk00";
         inline constexpr std::string_view MechBayPicture = "art:logart/lsrbk00";
-        inline constexpr uint64_t MechBayRetailPicture = 0x43085cf39b93fea4;
+        inline constexpr MCRmlArt::MCRetailPage MechBayRetailPicture{.Pixels = 0x43085cf39b93fea4,
+                                                                     .HdCopy = 0x4748109948175356};
     }
 
     /// <summary>A match's players' lights in the bar's row (MCClassicMatch::Lights).</summary>
@@ -343,10 +345,11 @@ namespace MCClassicTokens
              {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2},
              {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
         /// <summary>
-        /// Port-only: retail BRIEFING's picture's pixels' hash (MCHdArt::PictureHash of lsbbk00), which
-        /// <see cref="Bands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// Port-only: retail BRIEFING's picture (lsbbk00), which <see cref="Bands"/>' pieces are cut from: another page (a
+        /// fan campaign's, or an older pack's copy of this one) draws its own (MCRmlArt's WideScheme).
         /// </summary>
-        inline constexpr uint64_t RetailPicture = 0x54ec2b489c46dba7;
+        inline constexpr MCRmlArt::MCRetailPage RetailPicture{.Pixels = 0x54ec2b489c46dba7,
+                                                              .HdCopy = 0xc833c6f153144bd8};
         inline constexpr std::string_view Picture = "art:logart/lsbbk00";
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
@@ -1048,12 +1051,15 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::string_view StoneArt = "art/info_stone.png";
         /// <summary>
-        /// Port-only (the user's, 13 Dec): retail's boxes' pixels' hashes (MCHdArt::PictureHash of lsciim, lsciip, lsciic,
-        /// lsciiv, by tab), which the stone is cut from: a fan campaign's box draws its own (MCRmlArt's WideScheme, keyed by
-        /// its band's top, 0), else its own slices.
+        /// Port-only (the user's, 13 Dec): retail's boxes (lsciim, lsciip, lsciic, lsciiv, by tab), which the stone is cut
+        /// from: a fan campaign's box draws its own (MCRmlArt's WideScheme, keyed by its band's top, 0), else its own
+        /// slices, as an older pack's copy of these does.
         /// </summary>
-        inline constexpr std::array<uint64_t, 4> RetailInfoPictures = {0xabe078bbcf81b097, 0xbafbe6b25c5957d6,
-                                                                       0x2d01bb953717a623, 0xe48b823e2c655c1b};
+        inline constexpr std::array<MCRmlArt::MCRetailPage, 4> RetailInfoPictures = {
+            {{.Pixels = 0xabe078bbcf81b097, .HdCopy = 0x1cc7a10a0658b21f},
+             {.Pixels = 0xbafbe6b25c5957d6, .HdCopy = 0x43b9c04c5ac2a59b},
+             {.Pixels = 0x2d01bb953717a623, .HdCopy = 0xba0282c2b48a83ea},
+             {.Pixels = 0xe48b823e2c655c1b, .HdCopy = 0x6648b9ec11acd136}}};
         inline constexpr int StoneWidth = 720;
         inline constexpr int StoneFeather = 8;
         inline constexpr int StoneAt = 204;
@@ -1197,10 +1203,11 @@ namespace MCClassicTokens
              {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2},
              {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
         /// <summary>
-        /// Port-only: retail's room picture's pixels' hash (MCHdArt::PictureHash of ses_bk00), which <see cref="Bands"/>'
-        /// pieces are cut from: another (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// Port-only: retail's room picture (ses_bk00), which <see cref="Bands"/>' pieces are cut from: another (a fan
+        /// campaign's, or an older pack's copy of this one) draws its own (MCRmlArt's WideScheme).
         /// </summary>
-        inline constexpr uint64_t RetailPicture = 0x258a2ae1874eb31a;
+        inline constexpr MCRmlArt::MCRetailPage RetailPicture{.Pixels = 0x258a2ae1874eb31a,
+                                                              .HdCopy = 0xe4b434f536e5d542};
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
         inline constexpr int32_t LoadMapLeft = 263;

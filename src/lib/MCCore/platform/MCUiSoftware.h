@@ -50,6 +50,8 @@ public:
 
     /// <summary>The textures kept (tests: let go of with the pictures they copy).</summary>
     size_t TexturesKept() const { return _Textures.size(); }
+    /// <summary>The scaled copies made so far (tests: a picture still shown isn't scaled again).</summary>
+    uint64_t ScaledMade() const { return _ScaledMade; }
 
 private:
     /// <summary>The renderer's copy of <paramref name="texture"/>, made the first time it's drawn.</summary>
@@ -79,6 +81,8 @@ private:
     {
         std::weak_ptr<const MCUiTexture> Picture;
         MCSdlHandle<SDL_Texture> Texture;
+        /// <summary>The draw (<see cref="_DrawCount"/>) a scaled copy was last drawn in.</summary>
+        uint64_t DrawnAt = 0;
     };
 
     /// <summary>A scaled copy's picture, the part of it scaled and the size it's scaled to.</summary>
@@ -109,11 +113,14 @@ private:
     /// <summary>The pictures' copies, by their number; each let go of once its picture is gone.</summary>
     std::unordered_map<uint64_t, MCKept> _Textures;
     /// <summary>
-    /// The pictures' scaled copies (<see cref="ScaledOf"/>); each let go of once its picture is gone, all of them once
-    /// they hold more than a few pictures of the window's size.
+    /// The pictures' scaled copies (<see cref="ScaledOf"/>); each let go of once its picture is gone, those drawn
+    /// longest ago once they hold more than a few pictures of the window's size.
     /// </summary>
     std::unordered_map<MCScaledKey, MCKept, MCScaledHash> _Scaled;
     size_t _ScaledBytes = 0;
+    uint64_t _ScaledMade = 0;
+    /// <summary>The pictures drawn so far.</summary>
+    uint64_t _DrawCount = 0;
     /// <summary>
     /// The draws drawn last, kept: their geometry and pictures held, so a new one never has an old one's address.
     /// </summary>
