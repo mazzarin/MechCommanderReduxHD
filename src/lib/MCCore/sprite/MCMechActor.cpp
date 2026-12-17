@@ -2236,6 +2236,29 @@ auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
     return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
 }
 
+auto MCMechActor::GunsRaised() const -> float
+{
+    if (InCombatMode)
+    {
+        return 1.0f;
+    }
+
+    if (!CombatModeRaising && !CombatModeLowering)
+    {
+        return 0.0f;
+    }
+
+    // The change not yet started (Update puts it on its first frame): the arms are still where they were.
+    if (CombatModeChanged != 0)
+    {
+        return CombatModeLowering ? 1.0f : 0.0f;
+    }
+
+    const int32_t last = static_cast<int32_t>(MechTree->Gestures[GestureCombatChange].NumFrames) - 1;
+    const auto frame = static_cast<float>(CurrentFrame[MCMechPart::Torso]);
+    return last > 0 ? std::clamp(frame / static_cast<float>(last), 0.0f, 1.0f) : 1.0f;
+}
+
 auto MCMechActor::UpperStrideFrame() const -> int32_t
 {
     const int32_t legsFrame = CurrentFrame[MCMechPart::Legs];

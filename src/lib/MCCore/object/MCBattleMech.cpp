@@ -782,6 +782,24 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
     }
 
     auto& actor = static_cast<MCMechActor&>(*Appearance);
+
+    // OB-306 (fixed): a gun on a raised arm is where the arm is drawn, turned with the torso and that arm. The original
+    // read the legs' gesture's point, where the arm hangs. Turned exactly, not snapped as the other hot spots are: held
+    // out this far, a whole step shows, and the art isn't at the snapped one (the original picks a drawing by 33rds of
+    // the circle, HDTurns the nearest; no display setting may move where a shot starts).
+    if (const std::optional<MCArmGuns>& arms = mechType.ArmGuns;
+        arms.has_value() && (hotSpot == arms->Left || hotSpot == arms->Right))
+    {
+        if (const float raised = actor.GunsRaised(); raised > 0.0f)
+        {
+            const MCVector3D offset = mechType.RaisedArmOffset(hotSpot, raised);
+            const double armTurn = hotSpot == arms->Left ? LeftArmRotation : RightArmRotation;
+            const double turned =
+                (MCMoverMath::ExactFrameFacing(Frame) + TorsoRotation + armTurn) * MCMoverMath::DegreesToRadians;
+            return PlaceOffset(offset, -std::sin(turned), std::cos(turned));
+        }
+    }
+
     const uint32_t gesture = MCMechActor::GetHotSpotIndex(static_cast<uint32_t>(actor.CurrentGesture));
     int32_t frameNumber = actor.CurrentFrame[0];
     const std::span<const float> offsets = mechType.GestureHotSpots(gesture);
@@ -854,10 +872,15 @@ auto MCBattleMech::PlaceHotSpot(float offsetX, float offsetY, float offsetZ, dou
     double s;
     double c;
     MCMoverMath::SnappedFacing(turned, s, c);
+    return PlaceOffset(MCVector3D(offsetX, offsetY, offsetZ), s, c);
+}
+
+auto MCBattleMech::PlaceOffset(const MCVector3D& offset, double s, double c) const -> MCVector3D
+{
     MCVector3D result;
-    result.X = static_cast<float>(c * offsetX + s * offsetY) * 20.0f + Position.X;
-    result.Z = offsetZ * 20.0f + Position.Z;
-    result.Y = static_cast<float>((c * offsetY - s * offsetX) * 20.0f + Position.Y);
+    result.X = static_cast<float>(c * offset.X + s * offset.Y) * 20.0f + Position.X;
+    result.Z = offset.Z * 20.0f + Position.Z;
+    result.Y = static_cast<float>((c * offset.Y - s * offset.X) * 20.0f + Position.Y);
     return result;
 }
 

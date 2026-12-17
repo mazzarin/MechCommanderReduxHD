@@ -11,6 +11,9 @@
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCObjectTypeManager.h"
+#include "sprite/MCMechActor.h"
 
 namespace
 {
@@ -418,6 +421,130 @@ TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it 
             CHECK(std::fabs(running.Up - walking.Up) <= MostUp);
         }
     }
+}
+
+/// <summary>
+/// OB-306: the JagerMech's shots leave from its gun ends as drawn. While it aims its arms are held level, and 1998's
+/// files have the guns only where the arms hang, at its knees; no other 'Mech's points move.
+/// </summary>
+TEST_CASE_ISOLATED("game: a JagerMech's raised guns fire from where they are drawn")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+
+    for (const std::shared_ptr<MCBattleMechType>& mech : EveryMechsHotSpots())
+    {
+        MCTest::Scope scope(mech->Name);
+        CHECK_EQ(mech->ArmGuns.has_value(), mech->Name == "jm");
+    }
+
+    // The object type of the JagerMech, and its hot spots: an arm's gun each, and the centre torso's.
+    constexpr int32_t JagerMechType = 50;
+    constexpr uint32_t LeftGun = 2;
+    constexpr uint32_t RightGun = 0;
+    constexpr uint32_t CenterTorso = 5;
+    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
+    REQUIRE(type != nullptr);
+    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
+    REQUIRE(mech != nullptr);
+    auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
+    constexpr int32_t Standing = 2;
+    constexpr int32_t Walking = 4;
+    constexpr int32_t GunChange = 0x1b;
+    actor.CurrentGesture = Standing;
+    actor.CurrentFrame = {};
+    actor.CombatModeChanged = 0;
+
+    // Where a hot spot is from the 'Mech, in world units: along the ground, and up.
+    const auto out = [&](uint32_t hotSpot)
+    {
+        const MCVector3D at = mech->GetPositionFromHS(hotSpot);
+        const MCVector3D from = mech->GetPosition();
+        return std::pair(std::hypot(at.X - from.X, at.Y - from.Y), at.Z - from.Z);
+    };
+
+    // The raised barrels' ends as drawn, measured from the art over every facing: ahead, to the side and up.
+    constexpr float DrawnFront = 21.5f;
+    constexpr float DrawnSide = 18.7f;
+    constexpr float DrawnUp = 49.4f;
+    constexpr float Near = 1.5f;
+    const float torsoUp = out(CenterTorso).second;
+
+    for (const uint32_t gun : {LeftGun, RightGun})
+    {
+        MCTest::Scope scope(std::format("hot spot {}", gun));
+        actor.InCombatMode = false;
+        const auto [hangingOut, hangingUp] = out(gun);
+        CHECK(hangingUp < DrawnUp / 2.0f);
+
+        // Level, standing or walking: the upper body holds the pose whatever the legs do.
+        actor.InCombatMode = true;
+
+        for (const int32_t legs : {Standing, Walking})
+        {
+            actor.CurrentGesture = legs;
+            CHECK(std::fabs(out(gun).first - std::hypot(DrawnFront, DrawnSide)) <= Near);
+            CHECK(std::fabs(out(gun).second - DrawnUp) <= Near);
+        }
+
+        actor.CurrentGesture = Standing;
+        actor.InCombatMode = false;
+
+        // It climbs with the arm, from where it hangs, and comes down the same way.
+        for (const bool raising : {true, false})
+        {
+            actor.CombatModeRaising = raising;
+            actor.CombatModeLowering = !raising;
+            float below = hangingUp - Near;
+
+            for (int32_t frame = 0; frame < static_cast<int32_t>(actor.GetNumFramesInGesture(GunChange)); ++frame)
+            {
+                actor.CurrentFrame[MCMechPart::Torso] = frame;
+                const float up = out(gun).second;
+                CHECK(up > below);
+                below = up;
+            }
+
+            CHECK(std::fabs(below - DrawnUp) <= Near);
+            actor.CurrentFrame = {};
+        }
+
+        actor.CombatModeLowering = false;
+        CHECK_EQ(out(gun).second, hangingUp);
+    }
+
+    CHECK_EQ(out(CenterTorso).second, torsoUp);
+
+    // A quarter turn of the torso carries both guns a quarter round; one of an arm, its own gun only.
+    actor.InCombatMode = true;
+    const auto quartered = [&](const MCVector3D& was, uint32_t gun)
+    {
+        const MCVector3D from = mech->GetPosition();
+        const MCVector3D at = mech->GetPositionFromHS(gun);
+        const float along = (was.X - from.X) * (at.X - from.X) + (was.Y - from.Y) * (at.Y - from.Y);
+        return std::fabs(along) < Near * Near && std::fabs(at.Z - was.Z) < Near;
+    };
+
+    constexpr float QuarterTurn = 90.0f;
+    const MCVector3D left = mech->GetPositionFromHS(LeftGun);
+    const MCVector3D right = mech->GetPositionFromHS(RightGun);
+    mech->TorsoRotation = QuarterTurn;
+    CHECK(quartered(left, LeftGun));
+    CHECK(quartered(right, RightGun));
+
+    // Turned by less than one of the art's 32 facings, they go with it.
+    constexpr float SlightTurn = 5.0f;
+    mech->TorsoRotation = SlightTurn;
+    const MCVector3D slight = mech->GetPositionFromHS(LeftGun);
+    CHECK(std::hypot(slight.X - left.X, slight.Y - left.Y) > Near);
+    mech->TorsoRotation = 0.0f;
+    mech->LeftArmRotation = QuarterTurn;
+    CHECK(quartered(left, LeftGun));
+    CHECK_EQ(mech->GetPositionFromHS(RightGun).X, right.X);
 }
 
 /// <summary>

@@ -288,6 +288,9 @@ public:
     /// </summary>
     int32_t UpperGestureOver(int32_t legs) const;
 
+    /// <summary>OB-306 (fixed): how far the arms are up as drawn, from 0 (with the legs' gesture) to 1 (the gun pose).</summary>
+    float GunsRaised() const;
+
     /// <summary>
     /// OB-300 (fixed): the frame the torso and arms take the legs' gesture up on as the guns come down: the legs', or in
     /// a stride whose legs are mirrored and run half a cycle off the part they follow (the stride rule, FollowStride),

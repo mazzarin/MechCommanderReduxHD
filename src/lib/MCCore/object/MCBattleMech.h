@@ -424,4 +424,7 @@ private:
     /// degrees snapped to the art's facings (GetPositionFromHS's).
     /// </summary>
     MCVector3D PlaceHotSpot(float offsetX, float offsetY, float offsetZ, double turned) const;
+    /// <summary>The place in the world of <paramref name="offset"/>, in a packet's units from the mech's position, turned
+    /// by the sine <paramref name="s"/> and cosine <paramref name="c"/> of a facing (MCMoverMath::SnappedFacing's signs).</summary>
+    MCVector3D PlaceOffset(const MCVector3D& offset, double s, double c) const;
 };
