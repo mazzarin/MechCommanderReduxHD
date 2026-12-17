@@ -4002,9 +4002,10 @@ auto MCVulkanRenderer::HdInBetween(std::span<const uint8_t> table, int32_t shape
     const std::span<const uint8_t> frame = table.subspan(frameAt);
     const std::span<const uint8_t> next = table.subspan(nextAt);
 
-    // None toward an entry past the table's frames: a projectile laser's bolt's tables count one more than they hold,
-    // their last entry where the next facing's table starts. That table's directory, read as bounds, ran the in-between
-    // the pack's tools made hundreds of pixels wide, a black line along its middle (the canyon fight's black lines).
+    // None toward an entry past the table's frames: some 1998 effects' tables (the lasers' muzzle flashes, the lasers',
+    // autocannons' and gauss rifles' hits) count one more than they hold, their last entry at offset 0, the table's own
+    // start. Its directory, read as bounds, ran the in-between the pack's tools made 415 to 667 pixels wide, a dark line
+    // along its middle for a frame (the canyon fight's black lines, the upbeat video's level lines).
     if (VfxIsShapeTable(frame) || VfxIsShapeTable(next))
     {
         return std::nullopt;

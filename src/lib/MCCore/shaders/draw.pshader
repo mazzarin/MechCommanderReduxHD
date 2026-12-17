@@ -2162,12 +2162,12 @@ float PolygonIndex(Input input, float2 window, uint corners)
         const float va = dot(values, float4(j == 0, j == 1, j == 2, j == 3));
         const float vb = dot(values, float4(k == 0, k == 1, k == 2, k == 3));
 
-        // A level side on the row gives its two ends. A polygon's are its neighbours' ends too, but a level line's (two
-        // corners: a beam's side, out and back) are its only ones: without them no side is found, and the line shows
-        // index 0 (black).
+        // A level line's side on the row gives its two ends (two corners: a beam's side, out and back): they are its only
+        // ones, and without them no side is found and the line shows index 0 (black). A polygon's level side is skipped,
+        // as before: its ends are its neighbours' too, which give them their colours.
         if (a.y == b.y)
         {
-            if (at.y == a.y)
+            if (corners == 2u && at.y == a.y)
             {
                 const float2 low = a.x < b.x ? float2(a.x, va) : float2(b.x, vb);
                 const float2 high = a.x < b.x ? float2(b.x, vb) : float2(a.x, va);

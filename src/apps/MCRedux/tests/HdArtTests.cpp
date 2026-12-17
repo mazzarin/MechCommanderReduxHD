@@ -7552,11 +7552,134 @@ TEST_CASE_ISOLATED("game: a plain frame part of the way to its next shows the pa
     CheckInBetweenShown(true);
 }
 
+namespace
+{
+    /// <summary>
+    /// Frame <paramref name="frame"/> (4 x 4 opaque pixels) of <paramref name="table"/>, drawn part of the way to entry
+    /// <paramref name="past"/>, which lies past the table's frames: the frame shows alone, red, and the rest of the bounds
+    /// the pack's in-between covers what was there. The pack holds that in-between, blue, over the bounds the entry's
+    /// "header" reads as and the frame's together, as its tools made it; it is found for the frame first, so the test
+    /// can't pass for want of it.
+    /// </summary>
+    void CheckNoInBetweenPast(std::vector<uint8_t> table, int32_t frame, int32_t past, std::string_view name)
+    {
+        MCTest::Scope scope(name);
+        constexpr int32_t Side = 4;
+        constexpr size_t DirectoryAt = 8;
+        constexpr size_t EntryBytes = 8;
+        const auto read = [&table](size_t at)
+        {
+            int32_t value = 0;
+            std::memcpy(&value, table.data() + at, sizeof(value));
+            return value;
+        };
+
+        const auto pastAt = static_cast<size_t>(read(DirectoryAt + EntryBytes * static_cast<size_t>(past)));
+        MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
+        std::ranges::copy(table, block.Bytes().begin());
+        const auto shape = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
+        REQUIRE(VfxShapeCount(shape->FrameList()) == past + 1);
+
+        // The bounds the entry's header reads as and the frame's, together: the size of the in-between the pack holds.
+        constexpr size_t XMinAt = 8;
+        constexpr size_t YMinAt = 12;
+        constexpr size_t XMaxAt = 16;
+        constexpr size_t YMaxAt = 20;
+        const int32_t width = std::max(Side - 1, read(pastAt + XMaxAt)) - std::min(0, read(pastAt + XMinAt)) + 1;
+        const int32_t height = std::max(Side - 1, read(pastAt + YMaxAt)) - std::min(0, read(pastAt + YMinAt)) + 1;
+        REQUIRE(width > Side);
+
+        // The frame red; the in-between toward the entry past the frames blue (the 1998 effects': dark along its middle).
+        std::array<SDL_Color, 256> colors{};
+        MCInput::Display()->GetShownColors(colors);
+        constexpr int32_t Scale = 2;
+        constexpr int32_t Step = 1;
+        const SDL_Color Red{200, 0, 0, 255};
+        const SDL_Color Blue{0, 0, 200, 255};
+        const auto none = [](int32_t) { return std::optional<uint8_t>(); };
+        const std::filesystem::path scratch =
+            std::filesystem::temp_directory_path() / std::format("mc_tests_hd_in_between_past_{}", past);
+        std::filesystem::remove_all(scratch);
+        const std::filesystem::path pack = scratch / "pack";
+        const MCHdArt::ObjectShapeKey key{"shapes", TestEffectAppearance, 0};
+        const std::filesystem::path folder = pack / MCHdArt::FolderOf(key);
+        std::filesystem::create_directories(folder);
+        WriteBlendedFrame(folder / std::format("{}", frame), Side, Side, Scale, [&](int32_t) { return Red; }, none);
+        WriteBlendedFrame(
+            folder / std::format("{}_{}", frame, Step), width, height, Scale, [&](int32_t) { return Blue; }, none);
+        WritePaletteRgb(pack, colors);
+
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        MCPane& pane = ScreenPort()->Frame();
+        const int32_t x = (pane.X1 - pane.X0) / 2 - width / 2;
+        const int32_t y = (pane.Y1 - pane.Y0) / 2;
+        const int32_t shownWidth = display->Width();
+        std::optional<MCHdArtOn> hdArt(std::in_place, pack);
+        MCHdArt::Attach(shape, key);
+        const std::optional<std::shared_ptr<const MCHdArt::Frame>> held =
+            MCHdArt::FindAttached(shape->FrameList(), frame, width, height, Step);
+        REQUIRE(held.has_value());
+        REQUIRE(*held != nullptr);
+
+        // The frame drawn with its hot spot at (x, y), part of the way to the entry past the frames.
+        MCTestGame::RunFrame(FrameSeconds);
+        const auto before = display->ReadFrame();
+        REQUIRE(before.has_value());
+        {
+            const MCRenderer::InBetweenScope inBetween(MCInBetween{frame, past, Step});
+            AGShapeDraw(pane, shape->FrameList(), frame, x, y);
+        }
+
+        const auto after = display->ReadFrame();
+        REQUIRE(after.has_value());
+        hdArt.reset();
+        std::filesystem::remove_all(scratch);
+
+        const auto at = [&](const std::vector<SDL_Color>& shown, int32_t column, int32_t row)
+        { return shown[static_cast<size_t>(y + row + pane.Y0) * shownWidth + x + column + pane.X0]; };
+        const auto near = [](int32_t actual, int32_t expected) { return std::abs(actual - expected) <= 2; };
+        const auto same = [&](SDL_Color actual, SDL_Color expected)
+        { return near(actual.r, expected.r) && near(actual.g, expected.g) && near(actual.b, expected.b); };
+        int32_t framePixels = 0;
+        int32_t frameRed = 0;
+        int32_t pastPixels = 0;
+        int32_t pastKept = 0;
+
+        // The frame's columns show it, red; the rest of the in-between's bounds what was there.
+        for (int32_t row = 0; row < Side; ++row)
+        {
+            for (int32_t column = 0; column < width; ++column)
+            {
+                const SDL_Color pixel = at(*after, column, row);
+
+                if (column < Side)
+                {
+                    ++framePixels;
+                    frameRed += same(pixel, Red) ? 1 : 0;
+                }
+                else
+                {
+                    ++pastPixels;
+                    pastKept += same(pixel, at(*before, column, row)) ? 1 : 0;
+                }
+            }
+        }
+
+        std::cout << std::format(
+            "  {}: {} x {} in-between: the frame's {} of {} pixels red, {} of {} past it as they were\n", name, width,
+            height, frameRed, framePixels, pastKept, pastPixels);
+        CHECK_EQ(frameRed, framePixels);
+        CHECK_EQ(pastKept, pastPixels);
+    }
+} // namespace
+
 /// <summary>
-/// A shape table whose count runs one past its frames (a projectile laser's bolt's: its last entry lies at its last
-/// frame's end, where the next facing's table starts) has no in-between toward that last entry: drawn part of the way to
-/// it, its frame shows alone, though the pack holds an in-between over the bounds the next table's directory reads as
-/// (the bolt's ran 618 pixels wide, a black line along its middle for a frame, in the canyon fight).
+/// A shape table whose count runs one past its frames has no in-between toward that last entry: drawn part of the way to
+/// it, its frame shows alone, though the pack holds an in-between over the bounds that entry's "header" reads as
+/// (CheckNoInBetweenPast). The 1998 effects' last entry (the lasers' muzzle flashes, the lasers', autocannons' and gauss
+/// rifles' hits) lies at offset 0, the table's own start: its directory read as bounds ran the in-between 415 to 667
+/// pixels wide, a dark line along its middle for a frame (the canyon fight's black lines, the upbeat video's level lines).
+/// An entry at the last frame's end, where another table starts, is refused alike.
 /// </summary>
 TEST_CASE_ISOLATED("game: a frame shows no in-between toward an entry past its table's frames")
 {
@@ -7579,7 +7702,7 @@ TEST_CASE_ISOLATED("game: a frame shows no in-between toward an entry past its t
     MCInput::Display()->GetShownColors(colors);
     const uint8_t opaque = FullColorIndex(colors);
 
-    // A frame of 4 x 4 opaque pixels; the table's second entry at its end, where the next table (two such frames) starts.
+    // Frames of 4 x 4 opaque pixels.
     constexpr int32_t Side = 4;
     constexpr uint8_t FourPixels = 9;
     constexpr uint8_t RowEnd = 0;
@@ -7590,106 +7713,30 @@ TEST_CASE_ISOLATED("game: a frame shows no in-between toward an entry past its t
         rows.insert(rows.end(), {FourPixels, opaque, opaque, opaque, opaque, RowEnd});
     }
 
-    const std::array frames = {TableFrame{0, 0, Side, Side, rows}, TableFrame{0, 0, Side, Side, rows}};
-    std::vector<uint8_t> table = FramesTable(frames);
-    const auto read = [&table](size_t at)
+    const auto read = [](const std::vector<uint8_t>& table, size_t at)
     {
         int32_t value = 0;
         std::memcpy(&value, table.data() + at, sizeof(value));
         return value;
     };
 
+    // The 1998 effects': three entries, two frames, the third entry at offset 0 (the table's own start).
     constexpr size_t SecondEntryAt = 16;
-    const auto past = static_cast<size_t>(read(SecondEntryAt));
-    table.resize(past);
-    const std::vector<uint8_t> next = FramesTable(frames);
-    table.insert(table.end(), next.begin(), next.end());
-    MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
-    std::ranges::copy(table, block.Bytes().begin());
-    const auto shape = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
-    REQUIRE(VfxShapeCount(shape->FrameList()) == 2);
+    constexpr size_t ThirdEntryAt = 24;
+    const std::array three = {TableFrame{0, 0, Side, Side, rows}, TableFrame{0, 0, Side, Side, rows},
+                              TableFrame{0, 0, Side, Side, rows}};
+    std::vector<uint8_t> zero = FramesTable(three);
+    zero.resize(static_cast<size_t>(read(zero, ThirdEntryAt)));
+    std::ranges::fill(std::span(zero).subspan(ThirdEntryAt, sizeof(int32_t)), uint8_t{0});
+    CheckNoInBetweenPast(std::move(zero), 1, 2, "an entry at offset 0");
 
-    // The bounds the second entry's header reads as (the next table's directory) and the first frame's, together: the
-    // size of the in-between the pack holds, as its tools made it.
-    constexpr size_t XMinAt = 8;
-    constexpr size_t YMinAt = 12;
-    constexpr size_t XMaxAt = 16;
-    constexpr size_t YMaxAt = 20;
-    const int32_t width = std::max(Side - 1, read(past + XMaxAt)) - std::min(0, read(past + XMinAt)) + 1;
-    const int32_t height = std::max(Side - 1, read(past + YMaxAt)) - std::min(0, read(past + YMinAt)) + 1;
-    REQUIRE(width > Side);
-
-    // The frame red; the in-between toward the entry past the frames blue (the bolt's: black along its middle).
-    constexpr int32_t Scale = 2;
-    const SDL_Color Red{200, 0, 0, 255};
-    const SDL_Color Blue{0, 0, 200, 255};
-    const auto none = [](int32_t) { return std::optional<uint8_t>(); };
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_hd_in_between_past";
-    std::filesystem::remove_all(scratch);
-    const std::filesystem::path pack = scratch / "pack";
-    const MCHdArt::ObjectShapeKey key{"shapes", TestEffectAppearance, 0};
-    const std::filesystem::path folder = pack / MCHdArt::FolderOf(key);
-    std::filesystem::create_directories(folder);
-    WriteBlendedFrame(folder / "0", Side, Side, Scale, [&](int32_t) { return Red; }, none);
-    WriteBlendedFrame(folder / "0_1", width, height, Scale, [&](int32_t) { return Blue; }, none);
-    WritePaletteRgb(pack, colors);
-
-    const std::shared_ptr<MCDisplay> display = MCInput::Display();
-    MCPane& pane = ScreenPort()->Frame();
-    const int32_t x = (pane.X1 - pane.X0) / 2 - width / 2;
-    const int32_t y = (pane.Y1 - pane.Y0) / 2;
-    const int32_t shownWidth = display->Width();
-    std::optional<MCHdArtOn> hdArt(std::in_place, pack);
-    MCHdArt::Attach(shape, key);
-
-    // Frame 0 drawn with its hot spot at (x, y), part of the way to the entry past the frames.
-    MCTestGame::RunFrame(FrameSeconds);
-    const auto before = display->ReadFrame();
-    REQUIRE(before.has_value());
-    {
-        const MCRenderer::InBetweenScope scope(MCInBetween{0, 1, 1});
-        AGShapeDraw(pane, shape->FrameList(), 0, x, y);
-    }
-
-    const auto after = display->ReadFrame();
-    REQUIRE(after.has_value());
-    hdArt.reset();
-    std::filesystem::remove_all(scratch);
-
-    const auto at = [&](const std::vector<SDL_Color>& frame, int32_t column, int32_t row)
-    { return frame[static_cast<size_t>(y + row + pane.Y0) * shownWidth + x + column + pane.X0]; };
-    const auto near = [](int32_t actual, int32_t expected) { return std::abs(actual - expected) <= 2; };
-    const auto same = [&](SDL_Color actual, SDL_Color expected)
-    { return near(actual.r, expected.r) && near(actual.g, expected.g) && near(actual.b, expected.b); };
-    int32_t framePixels = 0;
-    int32_t frameRed = 0;
-    int32_t pastPixels = 0;
-    int32_t pastKept = 0;
-
-    // The frame's columns show it, red; the rest of the in-between's bounds what was there.
-    for (int32_t row = 0; row < Side; ++row)
-    {
-        for (int32_t column = 0; column < width; ++column)
-        {
-            const SDL_Color pixel = at(*after, column, row);
-
-            if (column < Side)
-            {
-                ++framePixels;
-                frameRed += same(pixel, Red) ? 1 : 0;
-            }
-            else
-            {
-                ++pastPixels;
-                pastKept += same(pixel, at(*before, column, row)) ? 1 : 0;
-            }
-        }
-    }
-
-    std::cout << std::format("  {} x {} in-between: the frame's {} of {} pixels red, {} of {} past it as they were\n",
-                             width, height, frameRed, framePixels, pastKept, pastPixels);
-    CHECK_EQ(frameRed, framePixels);
-    CHECK_EQ(pastKept, pastPixels);
+    // Two entries, the second at the first frame's end, where the next table (two such frames) starts.
+    const std::array two = {TableFrame{0, 0, Side, Side, rows}, TableFrame{0, 0, Side, Side, rows}};
+    std::vector<uint8_t> appended = FramesTable(two);
+    appended.resize(static_cast<size_t>(read(appended, SecondEntryAt)));
+    const std::vector<uint8_t> next = FramesTable(two);
+    appended.insert(appended.end(), next.begin(), next.end());
+    CheckNoInBetweenPast(std::move(appended), 0, 1, "an entry where another table starts");
 }
 
 /// <summary>
@@ -17377,8 +17424,11 @@ TEST_CASE_ISOLATED("game: HD art draws concave quads and quads of no area smooth
 
 /// <summary>
 /// With HD art on, a quad of no area whose sides go out and back with one of them level (a laser's side with no bulge,
-/// as MCProjectileLaser::Render's corners round) shows its colour along the level side, flat and Gouraud: a level line
-/// takes its colour index from its ends, where it once found no side and showed index 0, a black line on the ground.
+/// as MCProjectileLaser::Render's corners round) shows its colours along the level side: flat, its colour; Gouraud, its
+/// ramp from end to end, whichever way the side runs. A level line takes its colour index from its ends, where it once
+/// found no side and showed index 0, a black line on the ground. A polygon's level side keeps its colours from its
+/// neighbours' sides, as before: a triangle given as a quad whose last corner is its first again, in another colour, shows
+/// at that corner the colour index the original's walk draws there.
 /// </summary>
 TEST_CASE_ISOLATED("game: HD art draws a beam's level side in its colour")
 {
@@ -17398,27 +17448,62 @@ TEST_CASE_ISOLATED("game: HD art draws a beam's level side in its colour")
     MCPane& pane = ScreenPort()->Frame();
     const int32_t x = (pane.X1 - pane.X0) / 2;
     const int32_t y = (pane.Y1 - pane.Y0) / 2;
-    constexpr uint8_t Color = 0x30;
+    constexpr uint8_t Head = 0x30;
+    constexpr uint8_t Tail = 0x34;
+    constexpr uint8_t Last = 0x38;
     constexpr int32_t Fixed = 1 << 16;
     constexpr int32_t Length = 40;
-    // Head, bulge side, tail and bulge centre, the side on the centre: level from the head, on down to the tail, and back.
-    const std::array<std::array<int32_t, 2>, 4> beam = {{{0, 0}, {Length, 0}, {Length + 15, 20}, {Length, 0}}};
-    std::array<MCScreenVertex, 4> vertices{};
-
-    for (size_t i = 0; i < vertices.size(); ++i)
-    {
-        vertices[i] = MCScreenVertex{x + beam[i][0], y + beam[i][1], Color * Fixed, 0, 0, 0};
-    }
-
+    constexpr int32_t Bulge = 15;
+    constexpr int32_t Down = 20;
     std::array<SDL_Color, 256> colors{};
     MCInput::Display()->GetShownColors(colors);
-    REQUIRE(!SameColor(colors[Color], colors[0]));
 
-    for (const bool gouraud : {false, true})
+    for (int32_t index = Head; index <= Last; ++index)
     {
-        MCTest::Scope scope(gouraud ? "Gouraud" : "flat");
+        REQUIRE(!SameColor(colors[static_cast<size_t>(index)], colors[0]));
+
+        for (int32_t other = Head; other < index; ++other)
+        {
+            REQUIRE(!SameColor(colors[static_cast<size_t>(index)], colors[static_cast<size_t>(other)]));
+        }
+    }
+
+    // The colour index (Head to Last) a shown pixel is, or -1 for any other colour (index 0's black among them).
+    const auto indexOf = [&](SDL_Color pixel)
+    {
+        for (int32_t index = Head; index <= Last; ++index)
+        {
+            if (SameColor(pixel, colors[static_cast<size_t>(index)]))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    };
+
+    // A quad's corners (window pixels from (x, y)) and their colour indices, drawn flat or Gouraud, HD art on or off: the
+    // colour indices shown along the drawn row through window row `row`'s pixels' centres, from window column `from` to
+    // `to` (from x).
+    using Corners = std::array<std::array<int32_t, 2>, 4>;
+    const auto shownRow = [&](const Corners& corners, const std::array<uint8_t, 4>& indices, bool gouraud, bool hd,
+                              int32_t row, int32_t from, int32_t to)
+    {
+        std::array<MCScreenVertex, 4> vertices{};
+
+        for (size_t i = 0; i < vertices.size(); ++i)
+        {
+            vertices[i] = MCScreenVertex{x + corners[i][0], y + corners[i][1], indices[i] * Fixed, 0, 0, 0};
+        }
+
         GamePaused = true;
-        std::optional<MCHdArtOn> on(std::in_place, pack);
+        std::optional<MCHdArtOn> on;
+
+        if (hd)
+        {
+            on.emplace(pack);
+        }
+
         MCTestGame::RunFrame(FrameSeconds);
 
         if (gouraud)
@@ -17437,28 +17522,80 @@ TEST_CASE_ISOLATED("game: HD art draws a beam's level side in its colour")
         const int32_t width = MCInput::Display()->Width();
         REQUIRE(width > 0);
         const float scale = static_cast<float>(seen.Width) / static_cast<float>(width);
-        // The drawn row through the level side's pixels' centres, from a window pixel in from either end.
         constexpr float Centre = 0.5f;
-        const auto row = static_cast<int32_t>((static_cast<float>(pane.Y0 + y) + Centre) * scale);
-        const auto from = static_cast<int32_t>(std::ceil((static_cast<float>(pane.X0 + x + 1) + Centre) * scale));
-        const auto to = static_cast<int32_t>((static_cast<float>(pane.X0 + x + Length - 1) + Centre) * scale);
-        int32_t along = 0;
-        int32_t colored = 0;
+        const auto shown = static_cast<int32_t>((static_cast<float>(pane.Y0 + y + row) + Centre) * scale);
+        const auto first = static_cast<int32_t>((static_cast<float>(pane.X0 + x + from) + Centre) * scale);
+        const auto last = static_cast<int32_t>((static_cast<float>(pane.X0 + x + to) + Centre) * scale);
+        std::vector<int32_t> found;
 
-        for (int32_t column = from; column <= to; ++column)
+        for (int32_t column = first; column <= last; ++column)
         {
-            const size_t offset = (static_cast<size_t>(row) * seen.Width + column) * BytesPerPixel;
-            const SDL_Color pixel{seen.Pixels[offset], seen.Pixels[offset + 1], seen.Pixels[offset + 2], 255};
-            ++along;
-            colored += SameColor(pixel, colors[Color]) ? 1 : 0;
+            const size_t offset = (static_cast<size_t>(shown) * seen.Width + column) * BytesPerPixel;
+            found.push_back(
+                indexOf(SDL_Color{seen.Pixels[offset], seen.Pixels[offset + 1], seen.Pixels[offset + 2], 255}));
         }
 
-        std::cout << std::format("  {}: the level side: {} of {} shown pixels its colour\n",
-                                 gouraud ? "Gouraud" : "flat", colored, along);
-        CHECK(along > 0);
-        CHECK_EQ(colored, along);
+        return found;
+    };
+
+    const auto list = [](const std::vector<int32_t>& indices)
+    {
+        std::string text;
+
+        for (const int32_t index : indices)
+        {
+            text += index < 0 ? std::string(" -") : std::format(" {:x}", index);
+        }
+
+        return text;
+    };
+
+    // Head, bulge side, tail and bulge centre, the side on the centre: level from the head, on down to the tail, and back;
+    // the other way, the head on the right. Along the level side, from a window pixel in from either end.
+    const Corners rightward = {{{0, 0}, {Length, 0}, {Length + Bulge, Down}, {Length, 0}}};
+    const Corners leftward = {{{Length, 0}, {0, 0}, {-Bulge, Down}, {0, 0}}};
+    const std::array<uint8_t, 4> flat = {Head, Head, Head, Head};
+    const std::array<uint8_t, 4> ramp = {Head, Tail, Tail, Tail};
+
+    for (const bool gouraud : {false, true})
+    {
+        MCTest::Scope scope(gouraud ? "Gouraud" : "flat");
+        const std::vector<int32_t> along = shownRow(rightward, gouraud ? ramp : flat, gouraud, true, 0, 1, Length - 1);
+        const auto colored = std::ranges::count(along, Head);
+        std::cout << std::format("  {}: the level side:{}\n", gouraud ? "Gouraud" : "flat", list(along));
+        REQUIRE(!along.empty());
+
+        if (!gouraud)
+        {
+            CHECK_EQ(colored, std::ssize(along));
+            continue;
+        }
+
+        // Every pixel the ramp's, stepping from the head's colour to the tail's.
+        CHECK(std::ranges::all_of(along, [](int32_t index) { return index >= Head && index <= Tail; }));
+        CHECK(std::ranges::is_sorted(along));
+        CHECK(along.front() <= Head + 1);
+        CHECK(along.back() >= Tail - 1);
+
+        const std::vector<int32_t> back = shownRow(leftward, ramp, true, true, 0, 1, Length - 1);
+        std::cout << std::format("  Gouraud, the other way: the level side:{}\n", list(back));
+        REQUIRE(!back.empty());
+        CHECK(std::ranges::all_of(back, [](int32_t index) { return index >= Head && index <= Tail; }));
+        CHECK(std::ranges::is_sorted(back, std::ranges::greater()));
+        CHECK(back.front() >= Tail - 1);
+        CHECK(back.back() <= Head + 1);
     }
 
+    // The triangle, its level top side from its first corner; its last corner the first again, another colour.
+    const Corners triangle = {{{0, 0}, {Length, 0}, {0, Length}, {0, 0}}};
+    const std::array<uint8_t, 4> again = {Head, Tail, Tail, Last};
+    const std::vector<int32_t> original = shownRow(triangle, again, true, false, 0, 0, 0);
+    const std::vector<int32_t> smooth = shownRow(triangle, again, true, true, 0, 0, 0);
+    std::cout << std::format("  the triangle's corner: original{}, HD art{}\n", list(original), list(smooth));
+    REQUIRE(!original.empty());
+    REQUIRE(!smooth.empty());
+    CHECK(original.front() != -1);
+    CHECK_EQ(smooth.front(), original.front());
     std::filesystem::remove_all(pack.parent_path());
 }
 
