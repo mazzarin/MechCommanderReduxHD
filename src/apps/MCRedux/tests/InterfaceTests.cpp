@@ -1049,7 +1049,7 @@ TEST_CASE_ISOLATED("game: edge scrolling follows the window's new size (a window
 }
 
 /// <summary>
-/// OB-298 (fixed): the move arrow points from the selected units in play: mis0103's Raven stands in a lance across the
+/// OB-303 (fixed): the move arrow points from the selected units in play: mis0103's Raven stands in a lance across the
 /// map before it is found, and a lost unit stays selected for a while.
 /// </summary>
 TEST_CASE_ISOLATED("interface: the move arrow points from the units in play alone")
@@ -1104,7 +1104,7 @@ TEST_CASE_ISOLATED("interface: the move arrow points from the units in play alon
 
     iface.ClearMechSelection();
     iface.SelectMech(Found);
-    // (Picked with its lance, as it was till OB-299's fix: a battle saved before has it so.)
+    // (Picked with its lance, as it was till OB-304's fix: a battle saved before has it so.)
     iface.SelectedMovers.push_back(Raven);
     pointsFrom(Found);
 
@@ -1119,7 +1119,7 @@ TEST_CASE_ISOLATED("interface: the move arrow points from the units in play alon
 }
 
 /// <summary>
-/// OB-299 (fixed): mis0103's Raven, in the second lance and still to be found, takes none of the lance's orders: not
+/// OB-304 (fixed): mis0103's Raven, in the second lance and still to be found, takes none of the lance's orders: not
 /// picked with it, and waiting where it is once found, whatever it held from before; from then on it is of the lance.
 /// </summary>
 TEST_CASE_ISOLATED("interface: a 'Mech still to be found takes none of its lance's orders")

@@ -165,7 +165,7 @@ namespace
     }
 
     /// <summary>
-    /// The script's setActive on <paramref name="object"/>, its card shown. OB-299 (fixed): one brought in starts with
+    /// The script's setActive on <paramref name="object"/>, its card shown. OB-304 (fixed): one brought in starts with
     /// none of the orders its lance was given before: the original's set off for them as it was found.
     /// </summary>
     void SetActiveNow(MCBaseObject& object, int active)

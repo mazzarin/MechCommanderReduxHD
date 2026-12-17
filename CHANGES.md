@@ -456,10 +456,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original, the battle stood still for a frame as the last one ended, and whether it did hung on the interface's timers.
 - A weapon that a 'Mech's file puts in none of its critical spaces, as some fan campaigns' do, fires from the same place
   each time (OB-297). The original read past the 'Mech's body for it, so its shots could leave from anywhere on it.
-- The move, run and jump arrows point from the units you have in play (OB-298). The original also counted a selected
+- The move, run and jump arrows point from the units you have in play (OB-303). The original also counted a selected
   lance's 'Mech you had yet to find, as in "Escort Raven 'Mech to safety", or its lost leader, so the arrow could point
   the wrong way round.
-- A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-299). In the
+- A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
   original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
   found it.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.

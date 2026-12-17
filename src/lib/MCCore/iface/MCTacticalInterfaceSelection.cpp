@@ -76,7 +76,7 @@ auto MCTacticalInterface::IsSelected(const MCMoverGroup& group) const -> bool
 
 auto MCTacticalInterface::SelectMech(int32_t partId) -> void
 {
-    // OB-299 (fixed): not a unit still to be found. The original picked it with its lance, so it took the lance's
+    // OB-304 (fixed): not a unit still to be found. The original picked it with its lance, so it took the lance's
     // waypoints, drawn from where it hid, and counted as one picked (mis0103's Raven, in the second lance).
     if (SelectedMovers.size() >= MaxSelectedMovers || !_Battle->Commands(partId))
     {
@@ -361,7 +361,7 @@ auto MCTacticalInterface::SetCursorOffset(MCVector2D screenPos) -> void
         CursorOffset = 6;
     }
 
-    // OB-298 (fixed): the centre on screen of the selected movers the player has in play. The original counted every one
+    // OB-303 (fixed): the centre on screen of the selected movers the player has in play. The original counted every one
     // in the list: a linked lance's mech still to be found, off across the map (mis0103's Raven), or its lost leader, so
     // the arrow pointed away from a place between them.
     int32_t count = 0;
