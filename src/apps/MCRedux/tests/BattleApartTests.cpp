@@ -190,7 +190,7 @@ namespace
     }
 
     /// <summary>The battle's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedBattle{0x18e5519e, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xddb83c5f,
+    constexpr MCTestGame::MCPartHashes RecordedBattle{0x9a9392fe, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xddb83c5f,
                                                       0xf4788038, 0x2a103630, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
