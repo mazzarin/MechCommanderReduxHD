@@ -456,6 +456,12 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             const Rml::Touch touch = TouchOf(event.tfinger, _Context.GetDimensions());
             MCRmlKit::MouseMoved(_Context);
 
+            // Port-only (CLASSIC): a list a screen draws itself, which RmlUi has no box to scroll for.
+            if (_DrawnScroll.Finger(event.type, touch, modifiers))
+            {
+                return true;
+            }
+
             switch (event.type)
             {
                 case SDL_EVENT_FINGER_DOWN:
@@ -483,7 +489,8 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
 
             const float density = PixelsPerPoint(event.motion.windowID);
             MCRmlKit::MouseMoved(_Context);
-            _Context.ProcessMouseMove(Pixel(event.motion.x, density), Pixel(event.motion.y, density), modifiers);
+            _Mouse = {Pixel(event.motion.x, density), Pixel(event.motion.y, density)};
+            _Context.ProcessMouseMove(_Mouse.x, _Mouse.y, modifiers);
             return true;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -495,7 +502,17 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             }
 
             const float density = PixelsPerPoint(event.button.windowID);
-            _Context.ProcessMouseMove(Pixel(event.button.x, density), Pixel(event.button.y, density), modifiers);
+            _Mouse = {Pixel(event.button.x, density), Pixel(event.button.y, density)};
+            _Context.ProcessMouseMove(_Mouse.x, _Mouse.y, modifiers);
+
+            // Port-only (CLASSIC): the wheel pressed over a list a screen draws itself.
+            const bool wheel = event.button.button == SDL_BUTTON_MIDDLE;
+
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? _DrawnScroll.ButtonDown(wheel, _Mouse)
+                                                          : _DrawnScroll.ButtonUp(wheel))
+            {
+                return true;
+            }
 
             if (const int button = ButtonOf(event.button.button); button >= 0)
             {
@@ -515,8 +532,20 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
         {
             // SDL's wheel is away from the player (up) positive, RmlUi's down; flipped, SDL's turned round.
             const float flip = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
-            _Context.ProcessMouseWheel(Rml::Vector2f(event.wheel.x * flip, -event.wheel.y * flip), modifiers);
+
+            // Port-only (CLASSIC): turned as it scrolls pressed, it only stops that (as RmlUi's own).
+            if (!_DrawnScroll.WheelTurned())
+            {
+                _Context.ProcessMouseWheel(Rml::Vector2f(event.wheel.x * flip, -event.wheel.y * flip), modifiers);
+            }
+
             return true;
+        }
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+        {
+            // Port-only (CLASSIC): what's held there is let go elsewhere.
+            _DrawnScroll.LetGo();
+            return false;
         }
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         {
@@ -836,6 +865,7 @@ bool MCRmlLayer::Typing() const
 
 void MCRmlLayer::Update()
 {
+    _DrawnScroll.Update(_Mouse);
     _Kit.Update(_Context);
     _Context.Update();
     _Kit.Fit(_Context);

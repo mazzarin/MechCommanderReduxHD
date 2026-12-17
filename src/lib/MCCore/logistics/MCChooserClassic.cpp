@@ -301,6 +301,27 @@ void MCChooserClassic::Press(int x, int y)
     }
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCChooserClassic::ListAt(Rml::Vector2i point) const
+{
+    const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
+    const auto [stageX, stageY] = MCRmlClassic::StagePoint(window.x, window.y, point.x, point.y, _StageWidth);
+    const int x = stageX - _Left - PaneLeft;
+    const int y = stageY - PaneTop;
+
+    if (!_Scroll.Scrolls() || x < 0 || x >= PaneWidth || y < 0 || y >= PaneHeight)
+    {
+        return std::nullopt;
+    }
+
+    return MCRmlScreen::MCDrawnList{.OnColumn = x >= PaneWidth - SliderWidth};
+}
+
+bool MCChooserClassic::ScrollList(float pixels)
+{
+    return _Scroll.Move(pixels /
+                        MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), _StageWidth));
+}
+
 bool MCChooserClassic::Key(int key)
 {
     const int last = static_cast<int>(_Rows.size()) - 1;

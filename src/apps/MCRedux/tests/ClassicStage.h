@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <utility>
 
 /// <summary>
@@ -46,6 +47,31 @@ namespace MCClassicStage
 
     /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
     void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames);
+
+    /// <summary>Frames run with the menus' clock <paramref name="seconds"/> on, each a small part of them.</summary>
+    class MCScrollClock
+    {
+    public:
+        MCScrollClock();
+        ~MCScrollClock();
+        MCScrollClock(const MCScrollClock&) = delete;
+        MCScrollClock& operator=(const MCScrollClock&) = delete;
+        void Run(double seconds);
+        /// <summary>On by <paramref name="seconds"/>, the next event's frame the one that sees it.</summary>
+        void Add(double seconds) { _Now += seconds; }
+
+    private:
+        double _Now = 0.0;
+    };
+
+    /// <summary>
+    /// A list CLASSIC draws itself, the point <paramref name="at"/> (the window's pixels) on its rows, scrolled each way a
+    /// player does: the wheel turned; the wheel pressed and the mouse moved away, until it's let go; the wheel clicked and
+    /// the mouse moved, until the next press; a finger. <paramref name="offset"/> is how far it's scrolled, from its top
+    /// down, at its top or its end as this starts and as it ends, and <paramref name="step"/> one of its steps in the
+    /// window's pixels.
+    /// </summary>
+    void CheckScrolls(std::pair<float, float> at, float step, const std::function<int32_t()>& offset);
 
     /// <summary>A point of the 'MECH BAY's first row, from the row's own left and top.</summary>
     std::pair<int32_t, int32_t> OnFirstRow(int32_t x, int32_t y);

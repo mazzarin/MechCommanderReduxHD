@@ -132,6 +132,14 @@ public:
     /// the bar waits for.
     /// </summary>
     const std::vector<std::string>& PagesPictures() const { return _PagesPictures; }
+    /// <summary>
+    /// Port-only: the page's list under the window's pixel <paramref name="point"/> (MCRmlScreen::DrawnListAt), while
+    /// nothing is held or stands over the page; and it scrolled (MCRmlScreen::ScrollDrawnList).
+    /// </summary>
+    std::optional<MCRmlScreen::MCDrawnList> ListAt(Rml::Vector2i point);
+    bool ScrollList(int which, float pixels);
+    /// <summary>How far down the list <paramref name="which"/> of <see cref="ListAt"/> is, in its pixel rows (a test's look).</summary>
+    int ListOffset(int which);
     /// <summary>Port-only: how many of the lists drawn were made anew so far: none in a frame that draws what shows.</summary>
     uint64_t ListsMade() const { return _ListsMade; }
 
@@ -277,6 +285,13 @@ private:
     void LetGoColumns();
     void BriefingFrame();
     void BriefingMouse(int kind, int x, int y, int button);
+    /// <summary>BRIEFING's pane's scroll and its place on the stage, its column included (the unit box's is its list's).</summary>
+    MCClassicParts::MCScroll& ScrollOf(MCPane pane);
+    MCClassicTokens::Campaign::MCZone ZoneOf(MCPane pane) const;
+    /// <summary>BRIEFING's pane shown at a point of the stage, the front one first.</summary>
+    MCPane PaneAt(int x, int y) const;
+    /// <summary>Whether a point of the stage is on <paramref name="pane"/>'s scroll column.</summary>
+    bool OnColumn(MCPane pane, int x, int y) const;
     void BriefingHover(int x, int y);
     void BriefingClick(int x, int y);
     /// <summary>A match's chat box given the keys (a click on it: the box itself takes no mouse).</summary>

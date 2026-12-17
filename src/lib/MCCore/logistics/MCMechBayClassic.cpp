@@ -422,12 +422,15 @@ void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
     }
 
     const int paneX = PaneX(x);
-    const bool inUnits =
-        paneX >= UnitsLeft && paneX < UnitsLeft + UnitsWidth && y >= UnitsTop && y < UnitsTop + UnitsPaneHeight();
+    const bool inUnits = InUnits(x, y);
 
     if (kind == MouseWheel)
     {
-        Wheel(x, y, button, inUnits);
+        if (const int list = PaneAt(x, y); list != static_cast<int>(MCGrab::None))
+        {
+            ScrollOf(list).Wheel(button);
+        }
+
         return;
     }
 
@@ -515,33 +518,98 @@ int MCMechBayClassic::GrabbedTop() const
                                          : _GrabbedTop + MCClassicTokens::UnitRow::RowListTop;
 }
 
-void MCMechBayClassic::Wheel(int x, int y, int steps, bool inUnits)
+int MCMechBayClassic::PaneAt(int x, int y)
 {
     if (_Inventory.InPane(x, y))
     {
-        _Inventory.Scroll().Wheel(steps);
-        return;
+        return static_cast<int>(MCGrab::Inventory);
     }
 
-    if (!inUnits)
+    if (!InUnits(x, y))
     {
-        return;
+        return static_cast<int>(MCGrab::None);
     }
 
     // Over a 'Mech row's weapon list its list turns (release 12's MCMechRepairBlock::MouseWheel), else the force's.
+    const std::vector<MCUnit> units = Units();
+    const int paneX = PaneX(x);
     int top = 0;
-    const std::optional<MCUnit> unit = UnitAt(x, y, false, top);
+    const std::optional<size_t> at =
+        MCClassicParts::ListRowAt(UnitsPlace, _UnitScroll, units.size(), paneX, y, false, top);
     const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
 
-    const int paneX = PaneX(x);
-
-    if (unit.has_value() && unit->Mech != nullptr && paneX >= ListLeft && paneX < ListRight && y >= listTop &&
-        y < listTop + MCClassicTokens::UnitRow::RowListHeight && RowOf(unit->Mech).List.Wheel(steps))
+    if (at.has_value() && units[*at].Mech != nullptr && paneX >= ListLeft && paneX < ListRight && y >= listTop &&
+        y < listTop + MCClassicTokens::UnitRow::RowListHeight && RowOf(units[*at].Mech).List.Scrolls())
     {
-        return;
+        return static_cast<int>(MCGrab::List) + static_cast<int>(*at);
     }
 
-    _UnitScroll.Wheel(steps);
+    return static_cast<int>(MCGrab::Units);
+}
+
+bool MCMechBayClassic::InUnits(int x, int y) const
+{
+    const int paneX = PaneX(x);
+    return paneX >= UnitsLeft && paneX < UnitsLeft + UnitsWidth && y >= UnitsTop && y < UnitsTop + UnitsPaneHeight();
+}
+
+bool MCMechBayClassic::OnWeaponsColumn(int paneX, int y, int top)
+{
+    const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
+    return paneX >= ListRight - MCClassicTokens::Scroll::SliderWidth && paneX <= ListRight && y >= listTop &&
+           y <= listTop + MCClassicTokens::UnitRow::RowListHeight;
+}
+
+std::optional<MCRmlScreen::MCDrawnList> MCMechBayClassic::ListAt(int x, int y)
+{
+    const int list = PaneAt(x, y);
+
+    if (list == static_cast<int>(MCGrab::None) || !ScrollOf(list).Scrolls())
+    {
+        return std::nullopt;
+    }
+
+    const int paneX = PaneX(x);
+    const std::vector<MCUnit> units = Units();
+    int top = 0;
+
+    // A weapon list's column takes a press a pixel further than the wheel turns its list: the list's there too.
+    if (const std::optional<size_t> at =
+            list == static_cast<int>(MCGrab::Units)
+                ? MCClassicParts::ListRowAt(UnitsPlace, _UnitScroll, units.size(), paneX, y, false, top)
+                : std::nullopt;
+        at.has_value() && units[*at].Mech != nullptr && OnWeaponsColumn(paneX, y, top) &&
+        RowOf(units[*at].Mech).List.Scrolls())
+    {
+        return MCRmlScreen::MCDrawnList{.Which = static_cast<int>(MCGrab::List) + static_cast<int>(*at),
+                                        .OnColumn = true};
+    }
+
+    const bool onColumn = list == static_cast<int>(MCGrab::Inventory) ? _Inventory.OnColumn(x)
+                          : list == static_cast<int>(MCGrab::Units)
+                              ? paneX >= UnitsLeft + UnitsContentWidth
+                              : paneX >= ListRight - MCClassicTokens::Scroll::SliderWidth;
+    return MCRmlScreen::MCDrawnList{.Which = list, .OnColumn = onColumn};
+}
+
+MCClassicParts::MCScroll& MCMechBayClassic::ScrollOf(int list)
+{
+    if (list == static_cast<int>(MCGrab::Inventory))
+    {
+        return _Inventory.Scroll();
+    }
+
+    // A weapon list's 'Mech can have left the force since (a sale, another player's): the force's then.
+    const std::vector<MCUnit> units = Units();
+    const int row = list - static_cast<int>(MCGrab::List);
+    return row >= 0 && row < static_cast<int>(units.size()) && units[static_cast<size_t>(row)].Mech != nullptr
+               ? RowOf(units[static_cast<size_t>(row)].Mech).List
+               : _UnitScroll;
+}
+
+bool MCMechBayClassic::OnTheRight(int list)
+{
+    return list != static_cast<int>(MCGrab::Inventory);
 }
 
 void MCMechBayClassic::ScreenHover(int x, int y)
@@ -785,8 +853,7 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
     const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
     const bool right = button == RightButton;
 
-    if (paneX >= ListRight - MCClassicTokens::Scroll::SliderWidth && paneX <= ListRight && y >= listTop &&
-        y <= listTop + MCClassicTokens::UnitRow::RowListHeight)
+    if (OnWeaponsColumn(paneX, y, top))
     {
         // The weapon list's column.
         MCRowState& row = RowOf(mech);

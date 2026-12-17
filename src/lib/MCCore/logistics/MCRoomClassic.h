@@ -7,6 +7,7 @@
 #include "lib/MCOptionalRef.h"
 #include "logistics/MCClassicMatch.h"
 #include "logistics/MCRoomModel.h"
+#include "ui/MCRmlScreen.h"
 
 #include <array>
 #include <cstdint>
@@ -107,6 +108,13 @@ public:
 
     MCSeen Seen() const;
 
+    /// <summary>
+    /// Port-only: the chat's history or MATCH OPTIONS under the window's pixel <paramref name="point"/>, while it has more
+    /// than it shows (MCRmlScreen::DrawnListAt); and it scrolled (MCRmlScreen::ScrollDrawnList).
+    /// </summary>
+    std::optional<MCRmlScreen::MCDrawnList> ListAt(Rml::Vector2i point) const;
+    bool ScrollList(int which, float pixels);
+
     /// <summary>The CLASSIC values and events put in the room's model.</summary>
     void Bind(MCRmlModel& model);
     /// <summary>The RP box of <paramref name="team"/>, the host's, typed in.</summary>
@@ -155,6 +163,11 @@ private:
     std::vector<MCOptionSlot> OptionSlots(const MCFoot& foot) const;
     /// <summary>The list scrolled to slot <paramref name="first"/> at its top, as far as it goes.</summary>
     void ScrollOptions(int first);
+    /// <summary>
+    /// MATCH OPTIONS scrolled <paramref name="slots"/> slots down, to the slot nearest, what's short of it or past it kept
+    /// for the next: a notch is always a slot, and the list stays by a finger that moves it.
+    /// </summary>
+    void TurnOptions(float slots);
     /// <summary>The thumb's height, and how far down its track it goes, for the list's slots.</summary>
     int ThumbHeight() const;
     /// <summary>

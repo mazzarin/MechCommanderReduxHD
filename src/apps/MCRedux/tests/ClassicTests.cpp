@@ -3181,3 +3181,250 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pieces are cut from the HD pack's own c
                  std::format("{:016x}", page.HdCopy));
     }
 }
+
+namespace
+{
+    /// <summary>The scrolling match's test's host address (its own port).</summary>
+    constexpr std::string_view ScrolledMatchAddress = "127.0.0.1:29419";
+    /// <summary>The windows the lists are scrolled in: 4:3, 16:9 and 21:9 (its right part drawn larger).</summary>
+    constexpr std::array ScrollWindows = {std::pair{1280, 960}, std::pair{1920, 1080}, std::pair{3440, 1440}};
+
+    void SetScrollWindow(int32_t width, int32_t height)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), width, height));
+        Settle();
+    }
+
+    /// <summary>The page's list at a point of the stage scrolled each way a player does, nothing picked up by it.</summary>
+    void CheckPageScrolls(std::string_view name, int32_t x, int32_t y)
+    {
+        const MCTest::Scope scope{std::string(name)};
+        const auto [px, py] = OnStage(x, y);
+        const std::optional<MCRmlScreen::MCDrawnList> list =
+            ClassicPages().ListAt({static_cast<int>(px), static_cast<int>(py)});
+        REQUIRE(list.has_value());
+        CHECK(!list->OnColumn);
+        constexpr int32_t Rows = 10;
+        const float step = (OnStage(x, y + Rows).second - py) / Rows;
+        CheckScrolls({px, py}, step, [which = list->Which] { return ClassicPages().ListOffset(which); });
+        CHECK(!ClassicPages().Holds());
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC; a player's report, 17 Dec: "middle button scrolling" and touch did nothing in BRIEFING, PURCHASING and
+/// the 'MECH BAY): every list of the campaign's pages scrolls by the wheel turned, by the wheel pressed or clicked and the
+/// mouse moved, and by a finger, which picks nothing up as it does; a finger moved sideways, or held and moved, carries
+/// what it's on, and a tap presses. A list thrown goes on a while.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's campaign lists scroll by the wheel, the wheel pressed and a finger")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t OwnedUnits = 20;
+    // READY AREA's rows past 1998's pane at 21:9 too, where they're longest.
+    constexpr int32_t ReadyVehicles = 40;
+    constexpr int32_t Guns = 10;
+    constexpr int32_t MissionTabX = 202;
+    constexpr int32_t MissionTabY = 265;
+    constexpr int32_t WeaponsX = 540;
+    constexpr int32_t WeaponsY = 70;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    SettleSales();
+    NewCampaign();
+    SettleSales();
+    ResourcePoints = EnoughPoints;
+    MCTestGame::StockStore(StockEach);
+    MCTestGame::OwnUnits(OwnedUnits);
+    MCLogistics& logistics = *GlobalLog();
+
+    for (int32_t vehicle = 0; vehicle < ReadyVehicles; ++vehicle)
+    {
+        REQUIRE(logistics.ForceVehicleList->AddVehicle(logistics.PurVehicleList->Vehicles.front()->Data->FileName,
+                                                       false, true, true) != nullptr);
+    }
+
+    logistics.NumberVehicles();
+
+    // More weapons on the first 'Mech than its list shows.
+    MCLogMech& armed = *logistics.ForceMechList->Mechs.front();
+    MCTestGame::StripFitted(armed);
+
+    for (int32_t gun = 0; gun < Guns; ++gun)
+    {
+        REQUIRE(MCMechBay::Fit(armed, ComponentNamed("Machine Gun")));
+    }
+
+    for (const auto& [width, height] : ScrollWindows)
+    {
+        const MCTest::Scope shape(std::format("{}x{}", width, height));
+        SetScrollWindow(width, height);
+        ShowPage(MCCampaignScreen::MCTab::MechBay);
+        SettleSales();
+        CheckPageScrolls("'MECH BAY, the inventory", 100, 200);
+        CheckPageScrolls("'MECH BAY, the force", 300, 150);
+        CheckPageScrolls("'MECH BAY, a 'Mech's weapons", WeaponsX, WeaponsY);
+        ShowPage(MCCampaignScreen::MCTab::Purchasing);
+        SettleSales();
+        CheckPageScrolls("PURCHASING, the inventory", 100, 200);
+        CheckPageScrolls("PURCHASING, the store", 300, 150);
+        ShowPage(MCCampaignScreen::MCTab::Briefing);
+        SettleSales();
+        StageClick(MissionTabX, MissionTabY);
+        SettleSales();
+        CheckPageScrolls("BRIEFING, the orders", 60, 200);
+        CheckPageScrolls("BRIEFING, READY AREA", 40, 400);
+        CheckPageScrolls("BRIEFING, the unit's weapons", 560, 430);
+    }
+
+    // What else a finger does, where its press waits: a tap presses (the force's second row picked).
+    const MCTouchScreen touchScreen;
+    MCScrollClock clock;
+    constexpr double Soon = 0.02;
+    constexpr double Rest = 0.25;
+    constexpr double Held = 0.5;
+    const auto finger = [](uint32_t type, int32_t x, int32_t y)
+    {
+        const auto [px, py] = OnStage(x, y);
+        PixelFinger(type, px, py, Frame);
+    };
+
+    ShowPage(MCCampaignScreen::MCTab::MechBay);
+    SettleSales();
+    const std::shared_ptr<MCLogPart> first = ClassicPages().MechBay().PickedUnit();
+    constexpr int32_t SecondRowY = ForceFirstRowY + MCClassicTokens::UnitRow::RepairRowHeight;
+    finger(SDL_EVENT_FINGER_DOWN, ForceFirstRowX, SecondRowY);
+    CHECK(ClassicPages().MechBay().PickedUnit() == first);
+    finger(SDL_EVENT_FINGER_UP, ForceFirstRowX, SecondRowY);
+    CHECK(ClassicPages().MechBay().PickedUnit() != first);
+
+    // The wheel turned as a tap waits: the row under it is another by then, and the tap presses nothing.
+    const std::shared_ptr<MCLogPart> second = ClassicPages().MechBay().PickedUnit();
+    finger(SDL_EVENT_FINGER_DOWN, ForceFirstRowX, ForceFirstRowY);
+    RealWheel(-1);
+    Settle();
+    finger(SDL_EVENT_FINGER_UP, ForceFirstRowX, ForceFirstRowY);
+    CHECK(ClassicPages().MechBay().PickedUnit() == second);
+    RealWheel(1);
+    Settle();
+
+    // A 'Mech's weapons aren't the force, and their column is theirs to its last pixel.
+    const auto listAt = [](int32_t x, int32_t y)
+    {
+        const auto [px, py] = OnStage(x, y);
+        return ClassicPages().ListAt({static_cast<int>(px), static_cast<int>(py)}).value();
+    };
+
+    const MCRmlScreen::MCDrawnList weapons = listAt(WeaponsX, WeaponsY);
+    const MCRmlScreen::MCDrawnList lastPixel = listAt(MCClassicTokens::MechBay::ListRight, WeaponsY);
+    CHECK(weapons.Which != listAt(ForceFirstRowX, SecondRowY).Which);
+    CHECK_EQ(lastPixel.Which, weapons.Which);
+    CHECK(lastPixel.OnColumn);
+
+    // Sideways, it carries: a store's 'Mech to the inventory, the purchase asked (room made for it in the force's limit).
+    logistics.ForceVehicleList->Clear();
+    logistics.MechList->Clear();
+    ShowPage(MCCampaignScreen::MCTab::Purchasing);
+    SettleSales();
+    constexpr int32_t Steps = 8;
+    finger(SDL_EVENT_FINGER_DOWN, StoreDropX, StoreDropY);
+
+    for (int32_t step = 1; step <= Steps; ++step)
+    {
+        clock.Add(Soon);
+        finger(SDL_EVENT_FINGER_MOTION, StoreDropX + (FirstRowX - StoreDropX) * step / Steps, StoreDropY + step);
+    }
+
+    CHECK(ClassicPages().Holds());
+    finger(SDL_EVENT_FINGER_UP, FirstRowX, StoreDropY + FirstRowY);
+    SettleSales();
+    CHECK(ClassicPages().Purchase().DialogShown());
+    RealKey(SDL_SCANCODE_ESCAPE);
+    SettleSales();
+    REQUIRE(!ClassicPages().Holds());
+
+    // Held still a moment, it carries whichever way it goes then; put down where it was, nothing is bought.
+    finger(SDL_EVENT_FINGER_DOWN, StoreDropX, StoreDropY);
+    CHECK(!ClassicPages().Holds());
+    clock.Run(Held);
+    CHECK(ClassicPages().Holds());
+    finger(SDL_EVENT_FINGER_MOTION, StoreDropX, StoreDropY + FirstRowY);
+    CHECK(ClassicPages().Holds());
+    finger(SDL_EVENT_FINGER_UP, StoreDropX, StoreDropY + FirstRowY);
+    SettleSales();
+    CHECK(!ClassicPages().Holds());
+
+    // Let go on the move, the list goes on and comes to rest; the next finger down stops one.
+    const auto [storeX, storeY] = OnStage(StoreDropX, AbovePaneCut(FirstRowX + StoreDropX));
+    const int32_t store = ClassicPages().ListAt({static_cast<int>(storeX), static_cast<int>(storeY)}).value().Which;
+    const auto offset = [store] { return ClassicPages().ListOffset(store); };
+    const auto flick = [&]
+    {
+        PixelFinger(SDL_EVENT_FINGER_DOWN, storeX, storeY, Frame);
+
+        for (int32_t step = 1; step <= Steps; ++step)
+        {
+            clock.Add(Soon);
+            PixelFinger(SDL_EVENT_FINGER_MOTION, storeX, storeY - static_cast<float>(step * Steps), Frame);
+        }
+
+        PixelFinger(SDL_EVENT_FINGER_UP, storeX, storeY - static_cast<float>(Steps * Steps), Frame);
+    };
+
+    REQUIRE_EQ(offset(), 0);
+    flick();
+    const int32_t thrown = offset();
+    CHECK(thrown > 0);
+    clock.Run(Rest);
+    CHECK(offset() > thrown);
+    constexpr double LongRest = 4.0;
+    constexpr int32_t Rests = 4;
+
+    for (int32_t rest = 0; rest < Rests; ++rest)
+    {
+        clock.Run(LongRest / Rests);
+    }
+
+    const int32_t rested = offset();
+    clock.Run(Rest);
+    CHECK_EQ(offset(), rested);
+    flick();
+    PixelFinger(SDL_EVENT_FINGER_DOWN, storeX, storeY, Frame);
+    const int32_t caught = offset();
+    clock.Run(Rest);
+    CHECK_EQ(offset(), caught);
+    PixelFinger(SDL_EVENT_FINGER_CANCELED, storeX, storeY, Frame);
+    CHECK(!ClassicPages().Holds());
+}
+
+/// <summary>Port-only (CLASSIC; the same report): a match's BRIEFING's chat scrolls each way a player does.</summary>
+TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING's chat scrolls by the wheel, the wheel pressed and a finger")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr int32_t Lines = 60;
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(ScrolledMatchAddress);
+    REQUIRE(ClassicPages().ChatOpen());
+
+    for (int32_t line = 1; line <= Lines; ++line)
+    {
+        ann->SendChat(MultiPlayer()->SessionManager->MyPlayerID, std::format("Line {}", line), std::nullopt);
+    }
+
+    REQUIRE(SettleUntil([] { return ChatEndsWith(std::format("Line {}", Lines)); }));
+
+    for (const auto& [width, height] : ScrollWindows)
+    {
+        const MCTest::Scope shape(std::format("{}x{}", width, height));
+        SetScrollWindow(width, height);
+        CheckPageScrolls("the chat", 60, 200);
+    }
+}

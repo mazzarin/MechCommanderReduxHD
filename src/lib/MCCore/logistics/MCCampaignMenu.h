@@ -451,6 +451,9 @@ public:
     /// 1998's did.
     /// </summary>
     bool OnTyped(const SDL_KeyboardEvent& key) override;
+    /// <summary>Port-only: CLASSIC's pages' lists.</summary>
+    std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i point) override;
+    bool ScrollDrawnList(int which, float pixels) override;
     void OnFrame() override;
     std::string StyleDocument() const override;
     bool SwitchesStyle() const override;

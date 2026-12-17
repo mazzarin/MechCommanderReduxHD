@@ -5568,22 +5568,8 @@ TEST_CASE_ISOLATED("game: the room's chat scrolls back through its history and c
     CHECK(context.GetFocusElement() == say);
 
     // A finger on a touch screen dragged down the chat: scrolled up as far.
-    REQUIRE(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"));
-    REQUIRE_EQ(SDL_GetTouchDeviceType(SDL_MOUSE_TOUCHID), SDL_TOUCH_DEVICE_DIRECT);
-    const Rml::Vector2i window = context.GetDimensions();
-    const auto finger = [&window](uint32_t type, Rml::Vector2f at)
-    {
-        SDL_Event event{};
-        event.type = type;
-        event.tfinger.touchID = SDL_MOUSE_TOUCHID;
-        event.tfinger.fingerID = 1;
-        event.tfinger.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
-        event.tfinger.x = at.x / static_cast<float>(window.x);
-        event.tfinger.y = at.y / static_cast<float>(window.y);
-        MCInput::HandleEvent(event);
-        MCTestGuest::Step();
-    };
-
+    const MCTouchScreen touchScreen;
+    const auto finger = [](uint32_t type, Rml::Vector2f at) { PixelFinger(type, at.x, at.y, 1.0f / 15.0f); };
     const float foot = lines.GetScrollTop();
     constexpr float Dragged = 60.0f;
     constexpr int Steps = 4;
@@ -5597,7 +5583,6 @@ TEST_CASE_ISOLATED("game: the room's chat scrolls back through its history and c
     finger(SDL_EVENT_FINGER_UP, middle + Rml::Vector2f(0.0f, Dragged));
     Settle();
     CHECK(lines.GetScrollTop() <= foot - Dragged + 1.0f);
-    CHECK(SDL_ResetHint(SDL_HINT_MOUSE_TOUCH_EVENTS));
 
     // The history: the last MostLines, the oldest gone.
     const int more = static_cast<int>(MCLogChat::MostLines);

@@ -1,14 +1,19 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
+#include "MCTest.h"
 #include "ScreenInput.h"
+#include "TestGame.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCClassicTokens.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/SystemInterface.h>
 
 #include <algorithm>
 
@@ -143,4 +148,148 @@ void MCClassicStage::StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, i
 std::pair<int32_t, int32_t> MCClassicStage::OnFirstRow(int32_t x, int32_t y)
 {
     return {MCClassicTokens::MechBay::UnitsLeft + x, MCClassicTokens::MechBay::UnitsTop + y};
+}
+
+MCClassicStage::MCScrollClock::MCScrollClock() : _Now(Rml::GetSystemInterface()->GetElapsedTime())
+{
+    MCRmlMenus::Running()->get().SetClock([this] { return _Now; });
+}
+
+MCClassicStage::MCScrollClock::~MCScrollClock()
+{
+    MCRmlMenus::Running()->get().SetClock({});
+}
+
+void MCClassicStage::MCScrollClock::Run(double seconds)
+{
+    constexpr int32_t Frames = 20;
+
+    for (int32_t frame = 0; frame < Frames; ++frame)
+    {
+        _Now += seconds / Frames;
+        MCTestGame::RunFrame(Frame);
+    }
+}
+
+void MCClassicStage::CheckScrolls(std::pair<float, float> at, float step, const std::function<int32_t()>& offset)
+{
+    constexpr int32_t Notches = 2;
+    constexpr int32_t AllNotches = 400;
+    // How far the mouse goes from where the wheel was pressed, and a finger along the list (less than any list has), in dp.
+    constexpr float Away = 70.0f;
+    constexpr float Dragged = 40.0f;
+    constexpr int32_t Steps = 6;
+    constexpr double StepSeconds = 0.02;
+    constexpr double Rest = 0.25;
+    const auto [x, y] = at;
+    const float unit = MCRmlFlow::Menus().Menus().Unit();
+    const int32_t start = offset();
+    // From its top a list goes down, from its end (a chat's) up.
+    const int32_t way = start == 0 ? 1 : -1;
+    const float away = static_cast<float>(way) * Away * unit;
+    const auto gone = [&] { return (offset() - start) * way; };
+    MCScrollClock clock;
+
+    PixelMove(x, y, Frame);
+    RealWheel(-way * Notches);
+    clock.Run(Rest);
+    {
+        const MCTest::Scope scope("the wheel turned");
+        CHECK(gone() > 0);
+        RealWheel(way * AllNotches);
+        clock.Run(Rest);
+        CHECK_EQ(offset(), start);
+    }
+
+    {
+        const MCTest::Scope scope("the wheel pressed and the mouse moved");
+        PixelButton(SDL_BUTTON_MIDDLE, true, x, y, Frame);
+        clock.Run(Rest);
+        CHECK_EQ(offset(), start);
+        PixelMove(x, y + away, Frame);
+        clock.Run(Rest);
+        const int32_t soon = gone();
+        CHECK(soon > 0);
+        PixelButton(SDL_BUTTON_MIDDLE, false, x, y + away, Frame);
+        const int32_t stopped = offset();
+        clock.Run(Rest);
+        CHECK_EQ(offset(), stopped);
+    }
+
+    {
+        const MCTest::Scope scope("the wheel clicked and the mouse moved");
+        PixelMove(x, y, Frame);
+        PixelButton(SDL_BUTTON_MIDDLE, true, x, y, Frame);
+        PixelButton(SDL_BUTTON_MIDDLE, false, x, y, Frame);
+        PixelMove(x, y - away, Frame);
+        clock.Run(2 * Rest);
+        CHECK_EQ(offset(), start);
+        PixelButton(SDL_BUTTON_MIDDLE, true, x, y - away, Frame);
+        PixelButton(SDL_BUTTON_MIDDLE, false, x, y - away, Frame);
+        PixelMove(x, y + away, Frame);
+        clock.Run(Rest);
+        CHECK_EQ(offset(), start);
+    }
+
+    {
+        // Turned, it only stops what it did pressed; the window left for another, the same.
+        const MCTest::Scope scope("the wheel clicked, then turned or the window left");
+
+        for (const bool turned : {true, false})
+        {
+            PixelMove(x, y, Frame);
+            PixelButton(SDL_BUTTON_MIDDLE, true, x, y, Frame);
+            PixelButton(SDL_BUTTON_MIDDLE, false, x, y, Frame);
+            PixelMove(x, y + away, Frame);
+            clock.Run(Rest);
+            CHECK(gone() > 0);
+            const int32_t stopped = offset();
+
+            if (turned)
+            {
+                RealWheel(-way);
+            }
+            else
+            {
+                SDL_Event left{};
+                left.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+                static_cast<void>(MCRmlFlow::Menus().Menus().HandleEvent(left));
+            }
+
+            clock.Run(Rest);
+            CHECK_EQ(offset(), stopped);
+            PixelMove(x, y, Frame);
+            RealWheel(way * AllNotches);
+            clock.Run(Rest);
+            CHECK_EQ(offset(), start);
+        }
+    }
+
+    {
+        // The list goes with the finger, and stays where the finger leaves it after a rest.
+        const MCTest::Scope scope("a finger");
+        const MCTouchScreen touchScreen;
+        const float drag = -static_cast<float>(way) * Dragged * unit;
+        PixelFinger(SDL_EVENT_FINGER_DOWN, x, y, Frame);
+
+        for (int32_t move = 1; move <= Steps; ++move)
+        {
+            clock.Add(StepSeconds);
+            PixelFinger(SDL_EVENT_FINGER_MOTION, x, y + drag * static_cast<float>(move) / Steps, Frame);
+        }
+
+        // As far as the finger went, to the step.
+        CHECK(gone() > 0);
+        CHECK(std::abs(static_cast<float>(gone()) * step - Dragged * unit) <= step);
+        clock.Run(Rest);
+        PixelFinger(SDL_EVENT_FINGER_UP, x, y + drag, Frame);
+        const int32_t left = offset();
+        clock.Run(Rest);
+        CHECK_EQ(offset(), left);
+    }
+
+    PixelMove(x, y, Frame);
+    RealWheel(way * AllNotches);
+    clock.Run(Rest);
+    CHECK_EQ(offset(), start);
 }

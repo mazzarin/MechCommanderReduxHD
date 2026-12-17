@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/MCRmlDrawnScroll.h"
 #include "ui/MCRmlScreen.h"
 
 namespace Rml
@@ -186,4 +187,8 @@ private:
     uint32_t _ButtonsDown = 0;
     /// <summary>Escape left the deck's chat line: its key up is the deck's too.</summary>
     bool _EscapeLeft = false;
+    /// <summary>Port-only (CLASSIC): the wheel pressed and a finger over the lists a screen draws itself.</summary>
+    MCRmlDrawnScroll _DrawnScroll{*this};
+    /// <summary>Where the mouse was last, in the window's pixels.</summary>
+    Rml::Vector2i _Mouse;
 };

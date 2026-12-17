@@ -154,6 +154,16 @@ void MCChooseCampaignWindow::OnLoaded(Rml::ElementDocument& /*document*/)
                   _Choose.Scenario().empty() ? std::string() : MCRmlArt::MapSource(_Choose.Scenario(), std::nullopt));
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCChooseCampaignWindow::DrawnListAt(Rml::Vector2i point)
+{
+    return _Classic != nullptr ? _Classic->ListAt(point) : std::nullopt;
+}
+
+bool MCChooseCampaignWindow::ScrollDrawnList(int /*which*/, float pixels)
+{
+    return _Classic != nullptr && _Classic->ScrollList(pixels);
+}
+
 bool MCChooseCampaignWindow::OnKey(int key, int /*modifiers*/)
 {
     if (_Classic != nullptr && _Classic->Key(key))

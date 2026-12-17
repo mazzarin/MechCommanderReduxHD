@@ -11,6 +11,7 @@
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCMechBay.h"
+#include "ui/MCRmlScreen.h"
 
 #include <map>
 #include <memory>
@@ -71,6 +72,13 @@ public:
     /// force's terms).
     /// </summary>
     bool HoldsPane() const;
+    /// <summary>
+    /// Port-only: the list at the page's point while it has more than it shows (MCCampaignClassic::ListAt): the inventory,
+    /// a 'Mech row's weapon list, the force; its scroll by its number; whether it's in the page's right part.
+    /// </summary>
+    std::optional<MCRmlScreen::MCDrawnList> ListAt(int x, int y);
+    MCClassicParts::MCScroll& ScrollOf(int list);
+    static bool OnTheRight(int list);
 
     /// <summary>The page's own picture with the inventory's header and box, on the stage.</summary>
     void PaintLook(MCPainter& painter) const;
@@ -197,7 +205,14 @@ private:
     void GrabbedMouse(int kind, int x, int y);
     /// <summary>The held column's pane's top on the screen.</summary>
     int GrabbedTop() const;
-    void Wheel(int x, int y, int steps, bool inUnits);
+    /// <summary>
+    /// The list at the page's point: one of <see cref="MCGrab"/>'s as a number, a 'Mech row's weapon list with more than it
+    /// shows its unit's place past <c>List</c>'s.
+    /// </summary>
+    int PaneAt(int x, int y);
+    /// <summary>Over the scroll column of the weapon list of the 'Mech row whose top is at <paramref name="top"/>.</summary>
+    static bool OnWeaponsColumn(int paneX, int y, int top);
+    bool InUnits(int x, int y) const;
     void ScreenHover(int x, int y);
     void ScreenClick(int x, int y);
     void InventoryMouse(int kind, int x, int y, int button);

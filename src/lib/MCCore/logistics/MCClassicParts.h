@@ -206,6 +206,13 @@ namespace MCClassicParts
         /// row (release 12's), a part of one for a part of a notch, not caught to a row's top; whether it scrolled.
         /// </summary>
         bool Wheel(int parts);
+        /// <summary>
+        /// Port-only: the content scrolled <paramref name="rows"/> of its pixel rows down (up negative), a part of one kept
+        /// (the wheel pressed and moved, a finger); whether it has more than its pane shows.
+        /// </summary>
+        bool Move(float rows);
+        /// <summary>Port-only: whether it has more than its pane shows.</summary>
+        bool Scrolls() const { return _SliderHeight != 0; }
         /// <summary>A list's rows <paramref name="height"/> rows high (0: no rows), which its arrows and wheel step by.</summary>
         void SetRowHeight(int height) { _RowHeight = height; }
 

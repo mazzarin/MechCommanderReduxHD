@@ -122,6 +122,8 @@ namespace
     constexpr uint32_t MissionHelp = 0x28;
 
     /// <summary>The mouse's events as the document reports them.</summary>
+    /// <summary>Port-only: the numbers <see cref="MCCampaignClassic::ListAt"/> keeps for each page's lists.</summary>
+    constexpr int ListsAPage = 1000;
     using MCClassicParts::LeftButton;
     using MCClassicParts::MouseMove;
     using MCClassicParts::MousePress;
@@ -877,6 +879,75 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
     }
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCCampaignClassic::ListAt(Rml::Vector2i point)
+{
+    // What's held, and what stands over the page, keeps the mouse.
+    if (Holds())
+    {
+        return std::nullopt;
+    }
+
+    const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
+    const auto [stageX, stageY] = MCRmlClassic::StagePoint(window.x, window.y, point.x, point.y, ScreenWidth + _Extra);
+    const auto [x, y] = PagePoint(stageX, stageY, false);
+    std::optional<MCRmlScreen::MCDrawnList> list;
+
+    if (_Page == MCTab::MechBay)
+    {
+        list = _MechBay.ListAt(x, y);
+    }
+    else if (_Page == MCTab::Purchasing)
+    {
+        list = _Purchase.ListAt(x, y);
+    }
+    else if (const MCPane pane = PaneAt(stageX, stageY);
+             _Page == MCTab::Briefing && pane != MCPane::None && ScrollOf(pane).Scrolls())
+    {
+        list = {.Which = static_cast<int>(pane), .OnColumn = OnColumn(pane, stageX, stageY)};
+    }
+
+    if (list.has_value())
+    {
+        list->Which += static_cast<int>(_Page) * ListsAPage;
+    }
+
+    return list;
+}
+
+int MCCampaignClassic::ListOffset(int which)
+{
+    const int list = which % ListsAPage;
+    return _Page == MCTab::MechBay      ? _MechBay.ScrollOf(list).Offset()
+           : _Page == MCTab::Purchasing ? _Purchase.ScrollOf(list).Offset()
+                                        : ScrollOf(static_cast<MCPane>(list)).Offset();
+}
+
+bool MCCampaignClassic::ScrollList(int which, float pixels)
+{
+    if (which / ListsAPage != static_cast<int>(_Page) || Holds())
+    {
+        return false;
+    }
+
+    const int list = which % ListsAPage;
+    const float rows =
+        pixels / MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), ScreenWidth + _Extra);
+    // PURCHASING's and the 'MECH BAY's right part is drawn larger than the stage past 16:9.
+    const float paneRows = rows / static_cast<float>(PaneScale());
+
+    if (_Page == MCTab::MechBay)
+    {
+        return _MechBay.ScrollOf(list).Move(MCMechBayClassic::OnTheRight(list) ? paneRows : rows);
+    }
+
+    if (_Page == MCTab::Purchasing)
+    {
+        return _Purchase.ScrollOf(list).Move(MCPurchaseClassic::OnTheRight(list) ? paneRows : rows);
+    }
+
+    return ScrollOf(static_cast<MCPane>(list)).Move(rows);
+}
+
 int MCCampaignClassic::LeftExtra() const
 {
     return _Page == MCTab::Briefing ? _Extra : _PaneLeft - MCClassicTokens::Screen::PaneLeft;
@@ -1335,6 +1406,69 @@ void MCCampaignClassic::FocusChatBox()
     }
 }
 
+MCClassicParts::MCScroll& MCCampaignClassic::ScrollOf(MCPane pane)
+{
+    switch (pane)
+    {
+        case MCPane::Mission:
+            return _MissionScroll;
+        case MCPane::Ready:
+            return _ReadyScroll;
+        case MCPane::Chat:
+            return _ChatScroll;
+        case MCPane::Box:
+        case MCPane::None:
+            break;
+    }
+
+    return _BoxScroll;
+}
+
+MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
+{
+    switch (pane)
+    {
+        case MCPane::Mission:
+            return {MissionLeft, MissionTop, MissionLeft + MissionWidth + _Extra - 1, MissionTop + MissionHeight - 1};
+        case MCPane::Ready:
+            return {ReadyLeft, ReadyTop, ReadyLeft + ReadyWidth + _Extra - 1, ReadyTop + ReadyHeight - 1};
+        case MCPane::Chat:
+            return ChatPaneZone(_Extra);
+        case MCPane::Box:
+        case MCPane::None:
+            break;
+    }
+
+    return Moved(MCZone{BoxLeft + BoxListLeft, BoxTop + BoxListTop, BoxLeft + BoxListLeft + BoxListWidth - 1,
+                        BoxTop + BoxListTop + BoxListHeight - 1},
+                 _Extra);
+}
+
+MCCampaignClassic::MCPane MCCampaignClassic::PaneAt(int x, int y) const
+{
+    for (const MCPane pane : {MCPane::Ready, MCPane::Mission, MCPane::Chat, MCPane::Box})
+    {
+        if ((pane == MCPane::Mission && _OperationTab) || (pane == MCPane::Chat && !ChatOpen()) ||
+            (pane == MCPane::Box && _BoxUnit.expired()))
+        {
+            continue;
+        }
+
+        if ((pane == MCPane::Box ? Moved(BoxZone, _Extra) : ZoneOf(pane)).Holds(x, y))
+        {
+            return pane;
+        }
+    }
+
+    return MCPane::None;
+}
+
+bool MCCampaignClassic::OnColumn(MCPane pane, int x, int y) const
+{
+    const MCZone zone = ZoneOf(pane);
+    return zone.Holds(x, y) && x > zone.Right - MCClassicTokens::Scroll::SliderWidth;
+}
+
 void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
 {
     // What holds the mouse first: a carried unit, then a scroll column held.
@@ -1359,42 +1493,19 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
         _LaunchPressed = false;
     }
 
-    const auto scrollOf = [this](MCPane pane) -> std::pair<MCClassicParts::MCScroll*, MCZone>
-    {
-        switch (pane)
-        {
-            case MCPane::Mission:
-                return {&_MissionScroll, MCZone{MissionLeft, MissionTop, MissionLeft + MissionWidth + _Extra - 1,
-                                                MissionTop + MissionHeight - 1}};
-            case MCPane::Ready:
-                return {&_ReadyScroll,
-                        MCZone{ReadyLeft, ReadyTop, ReadyLeft + ReadyWidth + _Extra - 1, ReadyTop + ReadyHeight - 1}};
-            case MCPane::Chat:
-                return {&_ChatScroll, ChatPaneZone(_Extra)};
-            case MCPane::Box:
-                return {&_BoxScroll,
-                        Moved(MCZone{BoxLeft + BoxListLeft, BoxTop + BoxListTop,
-                                     BoxLeft + BoxListLeft + BoxListWidth - 1, BoxTop + BoxListTop + BoxListHeight - 1},
-                              _Extra)};
-            case MCPane::None:
-                break;
-        }
-
-        return {nullptr, MCZone{}};
-    };
-
     if (_Grabbed != MCPane::None)
     {
-        const auto [scroll, zone] = scrollOf(_Grabbed);
+        MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed);
+        const MCZone zone = ZoneOf(_Grabbed);
 
         if (kind == MouseMove)
         {
-            scroll->Drag(y - zone.Top);
+            scroll.Drag(y - zone.Top);
         }
         else if (kind == MouseRelease)
         {
             // Release 12's column took a release from a pixel left of it.
-            scroll->Release(x >= zone.Right + 1 - MCClassicTokens::Scroll::SliderWidth - 1);
+            scroll.Release(x >= zone.Right + 1 - MCClassicTokens::Scroll::SliderWidth - 1);
             _Grabbed = MCPane::None;
         }
 
@@ -1402,38 +1513,20 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
     }
 
     // The part under the mouse, the front one first (release 12's children; the page itself where none is).
-    const bool missionShown = !_OperationTab;
-    const std::shared_ptr<MCLogPart> boxUnit = _BoxUnit.lock();
-
-    for (const MCPane pane : {MCPane::Ready, MCPane::Mission, MCPane::Chat, MCPane::Box})
+    if (const MCPane pane = PaneAt(x, y); pane != MCPane::None)
     {
-        if ((pane == MCPane::Mission && !missionShown) || (pane == MCPane::Chat && !ChatOpen()) ||
-            (pane == MCPane::Box && boxUnit == nullptr))
-        {
-            continue;
-        }
-
-        const auto [scroll, zone] = scrollOf(pane);
-        const bool box = pane == MCPane::Box;
-        const MCZone whole = box ? Moved(BoxZone, _Extra) : zone;
-
-        if (!whole.Holds(x, y))
-        {
-            continue;
-        }
-
-        const bool onColumn = zone.Holds(x, y) && x > zone.Right - MCClassicTokens::Scroll::SliderWidth;
+        MCClassicParts::MCScroll& scroll = ScrollOf(pane);
 
         if (kind == MouseWheel)
         {
-            scroll->Wheel(button);
+            scroll.Wheel(button);
             return;
         }
 
-        if (kind == MousePress && button == LeftButton && onColumn && scroll->ContentHeight() > 0)
+        if (kind == MousePress && button == LeftButton && OnColumn(pane, x, y) && scroll.ContentHeight() > 0)
         {
             _Grabbed = pane;
-            scroll->Press(y - zone.Top);
+            scroll.Press(y - ZoneOf(pane).Top);
             _RepeatAt = NowMs() + ArrowRepeatMs;
             return;
         }
@@ -1531,18 +1624,10 @@ void MCCampaignClassic::BriefingFrame()
     if (_Grabbed != MCPane::None && NowMs() >= _RepeatAt)
     {
         _RepeatAt = NowMs() + ArrowRepeatMs;
-        MCClassicParts::MCScroll& scroll = _Grabbed == MCPane::Mission ? _MissionScroll
-                                           : _Grabbed == MCPane::Ready ? _ReadyScroll
-                                           : _Grabbed == MCPane::Chat  ? _ChatScroll
-                                                                       : _BoxScroll;
-        const int top = _Grabbed == MCPane::Mission ? MissionTop
-                        : _Grabbed == MCPane::Ready ? ReadyTop
-                        : _Grabbed == MCPane::Chat  ? ChatPaneZone(_Extra).Top
-                                                    : BoxTop + BoxListTop;
 
-        if (scroll.HeldArrow() != 0)
+        if (MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed); scroll.HeldArrow() != 0)
         {
-            scroll.Repeat(_MouseY - top);
+            scroll.Repeat(_MouseY - ZoneOf(_Grabbed).Top);
         }
     }
 }

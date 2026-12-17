@@ -111,6 +111,12 @@ std::pair<int, int> MCRmlClassic::StagePoint(int width, int height, int x, int y
     return {stage(x, view.X, view.Width, std::max(stageWidth, 1)), stage(y, view.Y, view.Height, ScreenHeight)};
 }
 
+float MCRmlClassic::PixelsAStagePixel(Rml::Vector2i window, int stageWidth)
+{
+    const MCView view = ViewOf(window.x, window.y, stageWidth);
+    return static_cast<float>(std::max(view.Height, 1)) / static_cast<float>(ScreenHeight);
+}
+
 bool MCRmlClassic::DrawnSharp(const MCView& view, bool hd)
 {
     return hd && view.Width > ScreenWidth && view.Height > ScreenHeight;

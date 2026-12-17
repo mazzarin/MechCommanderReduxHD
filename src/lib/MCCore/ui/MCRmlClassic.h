@@ -2,6 +2,8 @@
 
 #include "logistics/MCClassicTokens.h"
 
+#include <RmlUi/Core/Types.h>
+
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -33,6 +35,12 @@ namespace MCRmlClassic
 
     /// <remarks>A stage <paramref name="stageWidth"/> wide (a page that fills a wide window) is shown the same way.</remarks>
     MCView ViewOf(int width, int height, int stageWidth = ScreenWidth);
+
+    /// <summary>
+    /// How many of the window's pixels one of the stage's is, on a stage <paramref name="stageWidth"/> wide in a window of
+    /// <paramref name="window"/>.
+    /// </summary>
+    float PixelsAStagePixel(Rml::Vector2i window, int stageWidth);
 
     /// <summary>
     /// The width of a stage 480 tall that fills a window of <paramref name="width"/> x <paramref name="height"/> (rounded

@@ -80,6 +80,9 @@ protected:
     void OnStyleTaken(bool shown) override;
     void OnHide() override;
     bool OnKey(int key, int modifiers) override;
+    /// <summary>Port-only: CLASSIC's list.</summary>
+    std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i point) override;
+    bool ScrollDrawnList(int which, float pixels) override;
     /// <summary>Left and Right between the lists (before RmlUi, whose moves stay within a list that scrolls).</summary>
     bool OnTyped(const SDL_KeyboardEvent& key) override;
 

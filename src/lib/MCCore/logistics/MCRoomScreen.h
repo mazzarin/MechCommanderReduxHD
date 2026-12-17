@@ -148,6 +148,9 @@ public:
     void OnFrame() override;
     /// <summary>Enter with the keys on a card the host removes asks REMOVE's question (the chat's box keeps its Enter).</summary>
     bool OnKey(int key, int modifiers) override;
+    /// <summary>Port-only: CLASSIC's chat and MATCH OPTIONS.</summary>
+    std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i point) override;
+    bool ScrollDrawnList(int which, float pixels) override;
     std::string StyleDocument() const override;
     void OnDestroy() override;
 

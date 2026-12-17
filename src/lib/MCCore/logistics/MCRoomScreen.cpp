@@ -670,6 +670,16 @@ MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
                                  .Update = updateShows ? UpdateLineText() : std::string()};
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCRoomScreen::DrawnListAt(Rml::Vector2i point)
+{
+    return _Classic != nullptr ? _Classic->ListAt(point) : std::nullopt;
+}
+
+bool MCRoomScreen::ScrollDrawnList(int which, float pixels)
+{
+    return _Classic != nullptr && _Classic->ScrollList(which, pixels);
+}
+
 bool MCRoomScreen::OnKey(int key, int /*modifiers*/)
 {
     if (key != Rml::Input::KI_RETURN && key != Rml::Input::KI_NUMPADENTER)

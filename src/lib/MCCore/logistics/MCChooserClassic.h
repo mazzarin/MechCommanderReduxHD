@@ -11,6 +11,7 @@
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCClassicTokens.h"
+#include "ui/MCRmlScreen.h"
 
 #include <functional>
 #include <optional>
@@ -19,7 +20,6 @@
 #include <vector>
 
 class MCRmlModel;
-class MCRmlScreen;
 
 /// <summary>LOAD MAP's look and list in the model of a window that chooses from one.</summary>
 class MCChooserClassic
@@ -77,6 +77,13 @@ public:
     bool Key(int key);
     /// <summary>The window leaves CLASSIC: a slider or arrow held is let go.</summary>
     void LetGo() { _Scroll.Release(false); }
+
+    /// <summary>
+    /// Port-only: the list under the window's pixel <paramref name="point"/> while it has more than it shows
+    /// (MCRmlScreen::DrawnListAt); and it scrolled <paramref name="pixels"/> of the window's down.
+    /// </summary>
+    std::optional<MCRmlScreen::MCDrawnList> ListAt(Rml::Vector2i point) const;
+    bool ScrollList(float pixels);
 
     /// <summary>For the tests: how the skin stands.</summary>
     struct MCSeen

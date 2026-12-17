@@ -107,6 +107,9 @@ protected:
     void OnStyleTaken(bool shown) override;
     void OnHide() override;
     bool OnKey(int key, int modifiers) override;
+    /// <summary>Port-only: CLASSIC's list.</summary>
+    std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i point) override;
+    bool ScrollDrawnList(int which, float pixels) override;
 
 private:
     /// <summary>A map as the list binds it.</summary>

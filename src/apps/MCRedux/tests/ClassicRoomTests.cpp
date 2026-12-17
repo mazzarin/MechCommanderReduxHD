@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ClassicStage.h"
 #include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
@@ -193,6 +194,12 @@ namespace
     {
         const auto [x, y] = At(spot.X, spot.Y, spot.Right);
         MCScreenInput::PixelMove(x, y, Frame);
+    }
+
+    /// <summary>The window's pixels <paramref name="rows"/> of the stage take down from a spot.</summary>
+    float StepDown(MCSpot spot, int32_t rows)
+    {
+        return At(spot.X, spot.Y + rows, spot.Right).second - At(spot.X, spot.Y, spot.Right).second;
     }
 
     void Click(MCSpot spot, uint8_t button = SDL_BUTTON_LEFT)
@@ -491,6 +498,8 @@ namespace
         const int32_t points = Room().Points(MCRoomModel::Team1);
         constexpr int32_t Step = 1000;
         constexpr int32_t In = 3;
+        // Down a list, its rows above and below the point.
+        constexpr int32_t Middle = 60;
         Click({Places::SpinLeft[0] + In, Places::SpinUpTop + In, true});
         CHECK_EQ(Room().Points(MCRoomModel::Team1), points + Step);
         Click({Places::SpinLeft[0] + In, Places::SpinDownTop + In, true});
@@ -516,6 +525,10 @@ namespace
         MCScreenInput::RealWheel(-Players);
         Settle();
         CHECK_EQ(Classic().ChatOffset, end);
+        const MCSpot chat{OptionPlaces::Left + Places::HistoryLeft + In,
+                          OptionPlaces::Top + Places::HistoryTop + Middle, false};
+        MCClassicStage::CheckScrolls(At(chat.X, chat.Y, chat.Right), StepDown(chat, 1),
+                                     [] { return Classic().ChatOffset; });
 
         // MATCH OPTIONS: every option a choice on by a press and back by the right button, the wheel bringing each up.
         Click(OptionsTab());
@@ -552,6 +565,27 @@ namespace
         // Its thumb dragged to the top and the foot, and its track pressed over and under it.
         const int32_t most = Classic().OptionSlots - OptionPlaces::VisibleRows;
         REQUIRE(most > 0);
+        {
+            // Scrolled every way, its options left as they were (a press on a row steps its option).
+            const auto choices = [rows]
+            {
+                std::vector<int32_t> now;
+
+                for (int32_t row = 0; row < rows; ++row)
+                {
+                    now.push_back(MatchOptionRows()[static_cast<size_t>(row)].IsHeading() ? 0 : OptionChoice(row));
+                }
+
+                return now;
+            };
+
+            const std::vector<int32_t> before = choices();
+            const MCSpot row = OptionRow(OptionPlaces::VisibleRows / 2);
+            MCClassicStage::CheckScrolls(At(row.X, row.Y, row.Right), StepDown(row, OptionPlaces::RowHeight),
+                                         [] { return Classic().FirstOption; });
+            CHECK(choices() == before);
+        }
+
         CHECK_EQ(Classic().FirstOption, most);
         const int32_t trackX = OptionPlaces::Left + OptionPlaces::ScrollBarLeft + In;
         const int32_t trackTop = OptionPlaces::Top + OptionPlaces::RowsTop;
@@ -1105,6 +1139,16 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
         MCScreenInput::RealKey(SDL_SCANCODE_HOME);
         Settle();
         REQUIRE_EQ(seen().Offset, 0);
+
+        // Scrolled every way, the one picked still picked.
+        {
+            constexpr int32_t ScrolledFrom = 5;
+            const auto [rowX, rowY] = choose.Classic()->get().PointOf(ScrolledFrom);
+            const auto [left, top] = OnChooser(rowX, rowY);
+            MCClassicStage::CheckScrolls({left, top}, OnChooser(rowX, rowY + 1).second - top,
+                                         [&seen] { return seen().Offset; });
+            CHECK_EQ(seen().Picked, 0);
+        }
 
         // The slider dragged a little moves the list a little, whatever the window's scale.
         constexpr int32_t Little = 4;

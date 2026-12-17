@@ -210,6 +210,34 @@ namespace MCScreenInput
         MCTestGame::RunFrame(frame);
     }
 
+    void PixelFinger(uint32_t type, float x, float y, float frame)
+    {
+        SDL_Window& window = MCInput::Display()->Window();
+        int width = 0;
+        int height = 0;
+        REQUIRE(SDL_GetWindowSizeInPixels(&window, &width, &height));
+        SDL_Event event{};
+        event.type = type;
+        event.tfinger.touchID = SDL_MOUSE_TOUCHID;
+        event.tfinger.fingerID = 1;
+        event.tfinger.windowID = SDL_GetWindowID(&window);
+        event.tfinger.x = x / static_cast<float>(width);
+        event.tfinger.y = y / static_cast<float>(height);
+        MCInput::HandleEvent(event);
+        MCTestGame::RunFrame(frame);
+    }
+
+    MCTouchScreen::MCTouchScreen()
+    {
+        REQUIRE(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"));
+        REQUIRE_EQ(SDL_GetTouchDeviceType(SDL_MOUSE_TOUCHID), SDL_TOUCH_DEVICE_DIRECT);
+    }
+
+    MCTouchScreen::~MCTouchScreen()
+    {
+        CHECK(SDL_ResetHint(SDL_HINT_MOUSE_TOUCH_EVENTS));
+    }
+
     void RealClick(int32_t x, int32_t y)
     {
         RealMove(x, y);

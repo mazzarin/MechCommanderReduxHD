@@ -1616,6 +1616,9 @@
     <ClCompile Include="ui\MCRmlDialog.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCRmlDrawnScroll.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlFlow.cpp">
       <Filter>ui</Filter>
     </ClCompile>
@@ -3300,6 +3303,9 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlDialog.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCRmlDrawnScroll.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlFigures.h">

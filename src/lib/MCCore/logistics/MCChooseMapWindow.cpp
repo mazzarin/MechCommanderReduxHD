@@ -225,6 +225,16 @@ void MCChooseMapWindow::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick("pick-map", [this] { PressChoose(); });
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCChooseMapWindow::DrawnListAt(Rml::Vector2i point)
+{
+    return _Classic != nullptr ? _Classic->ListAt(point) : std::nullopt;
+}
+
+bool MCChooseMapWindow::ScrollDrawnList(int /*which*/, float pixels)
+{
+    return _Classic != nullptr && _Classic->ScrollList(pixels);
+}
+
 bool MCChooseMapWindow::OnKey(int key, int /*modifiers*/)
 {
     if (_Classic != nullptr && _Classic->Key(key))

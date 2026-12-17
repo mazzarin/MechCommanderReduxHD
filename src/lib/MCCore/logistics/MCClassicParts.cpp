@@ -696,16 +696,20 @@ int MCClassicParts::MCScroll::RowAbove() const
 
 bool MCClassicParts::MCScroll::Wheel(int parts)
 {
-    if (_SliderHeight == 0)
+    // A notch a row (a line of text where there are no rows), a part of a notch the same part of it: a trackpad's
+    // small turns scroll as they come, none lost and none a whole row.
+    const int step = _RowHeight > 0 ? _RowHeight : BlackFont->Height();
+    return Move(static_cast<float>(parts) * static_cast<float>(step) / static_cast<float>(WheelParts));
+}
+
+bool MCClassicParts::MCScroll::Move(float rows)
+{
+    if (!Scrolls())
     {
         return false;
     }
 
-    // A notch a row (a line of text where there are no rows), a part of a notch the same part of it: a trackpad's
-    // small turns scroll as they come, none lost and none a whole row.
-    const int step = _RowHeight > 0 ? _RowHeight : BlackFont->Height();
-    const float pixels = static_cast<float>(parts) * static_cast<float>(step) / static_cast<float>(WheelParts);
-    SetScrollPos(_ScrollPos + pixels / _ScrollUnit);
+    SetScrollPos(_ScrollPos + rows / _ScrollUnit);
     return true;
 }
 

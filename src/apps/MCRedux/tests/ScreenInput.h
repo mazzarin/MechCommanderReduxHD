@@ -73,6 +73,23 @@ namespace MCScreenInput
     void PixelButton(uint8_t button, bool down, float x, float y, float frame);
 
     /// <summary>
+    /// A finger on the touch screen down, moved or up (<paramref name="type"/>, SDL's event) at
+    /// (<paramref name="x"/>, <paramref name="y"/>) in the window's pixels, then a frame of <paramref name="frame"/>. A
+    /// <see cref="MCTouchScreen"/> stands meanwhile.
+    /// </summary>
+    void PixelFinger(uint32_t type, float x, float y, float frame);
+
+    /// <summary>SDL's own touch screen for the mouse (no real one needed), while it stands.</summary>
+    class MCTouchScreen
+    {
+    public:
+        MCTouchScreen();
+        ~MCTouchScreen();
+        MCTouchScreen(const MCTouchScreen&) = delete;
+        MCTouchScreen& operator=(const MCTouchScreen&) = delete;
+    };
+
+    /// <summary>
     /// Moves the mouse to (<paramref name="x"/>, <paramref name="y"/>) and clicks there with SDL events, one frame
     /// held: what a player's click sends through CheckMouse.
     /// </summary>

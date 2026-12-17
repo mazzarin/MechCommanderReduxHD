@@ -50,6 +50,28 @@ namespace
 
     /// <summary>The CLASSIC document's chat's scroll bar, and its RP boxes.</summary>
     constexpr const char* ChatBarId = "chat-bar";
+
+    /// <summary>Port-only: the room's lists as <see cref="MCRoomClassic::ListAt"/> numbers them.</summary>
+    constexpr int ChatList = 0;
+    constexpr int OptionsList = 1;
+
+    /// <summary>
+    /// Port-only: room.rml's boxes a list is under, the first an element stands in its own; none of the chat's line typed
+    /// and TEAM, which stand in its window.
+    /// </summary>
+    struct MCListBox
+    {
+        std::string_view Id;
+        std::optional<MCRmlScreen::MCDrawnList> List;
+    };
+
+    constexpr std::array<MCListBox, 6> ListBoxes = {
+        {{"say", std::nullopt},
+         {"team", std::nullopt},
+         {ChatBarId, MCRmlScreen::MCDrawnList{.Which = ChatList, .OnColumn = true}},
+         {"chat-window", MCRmlScreen::MCDrawnList{.Which = ChatList}},
+         {"option-bar", MCRmlScreen::MCDrawnList{.Which = OptionsList, .OnColumn = true}},
+         {"options", MCRmlScreen::MCDrawnList{.Which = OptionsList}}}};
     constexpr std::array<const char*, 2> PointsIds = {"c-points1", "c-points2"};
 
     /// <summary>
@@ -270,11 +292,8 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Event("c_opt_wheel",
                 [this](const Rml::VariantList& arguments)
                 {
-                    // A slot a notch; a trackpad's small turns add up to one.
-                    _OptWheel += !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
-                    const float notches = std::trunc(_OptWheel);
-                    _OptWheel -= notches;
-                    ScrollOptions(_OptFirst + static_cast<int>(notches));
+                    // A slot a notch.
+                    TurnOptions(!arguments.empty() ? arguments[0].Get<float>() : 0.0f);
                 });
     model.Event("c_opt_page", [this, argument](const Rml::VariantList& arguments)
                 { ScrollOptions(_OptFirst + argument(arguments, 0) * OptionList::VisibleRows); });
@@ -812,6 +831,56 @@ void MCRoomClassic::ScrollOptions(int first)
     Set("c_opt_first", _OptFirst, std::clamp(first, 0, most));
     Set("c_opt_thumb_height", _OptThumbHeight, height);
     Set("c_opt_thumb_top", _OptThumbTop, (OptionList::TrackHeight - height) * _OptFirst / std::max(most, 1));
+}
+
+void MCRoomClassic::TurnOptions(float slots)
+{
+    // Its slots stand whole: a trackpad's small turns, and a finger's small moves, add up to one.
+    constexpr float Half = 0.5f;
+    _OptWheel += slots;
+    const float whole = std::floor(_OptWheel + Half);
+    _OptWheel -= whole;
+    ScrollOptions(_OptFirst + static_cast<int>(whole));
+}
+
+std::optional<MCRmlScreen::MCDrawnList> MCRoomClassic::ListAt(Rml::Vector2i point) const
+{
+    for (const Rml::Element* at = _Screen.Layer().Context().GetElementAtPoint(Rml::Vector2f(point)); at != nullptr;
+         at = at->GetParentNode())
+    {
+        const auto box = std::ranges::find(ListBoxes, at->GetId(), &MCListBox::Id);
+
+        if (box == ListBoxes.end())
+        {
+            continue;
+        }
+
+        const bool scrolls =
+            box->List.has_value() &&
+            (box->List->Which == ChatList ? _ChatScroll.Scrolls() : _Options.size() > OptionList::VisibleRows);
+        return scrolls ? box->List : std::nullopt;
+    }
+
+    return std::nullopt;
+}
+
+bool MCRoomClassic::ScrollList(int which, float pixels)
+{
+    // The other tab's list came to the front since.
+    if (which != (_OptionsFront ? OptionsList : ChatList))
+    {
+        return false;
+    }
+
+    const float rows = pixels / MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), _StageWidth);
+
+    if (which == ChatList)
+    {
+        return _ChatScroll.Move(rows);
+    }
+
+    TurnOptions(rows / static_cast<float>(OptionList::RowHeight));
+    return true;
 }
 
 int MCRoomClassic::ChatBarTop() const

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <RmlUi/Core/ObserverPtr.h>
+#include <RmlUi/Core/Types.h>
 #include <SDL3/SDL_events.h>
 
 #include "gui/MCGuiRef.h"
@@ -8,6 +9,7 @@
 #include "lib/MCOptionalRef.h"
 
 #include <map>
+#include <optional>
 #include <string>
 
 namespace Rml
@@ -170,6 +172,27 @@ public:
     std::vector<MCRmlKeyHint> Keys;
     /// <summary>The hint line's keys put again from <see cref="Keys"/> (they changed while the screen shows).</summary>
     void ShowKeys();
+
+    /// <summary>Port-only (CLASSIC): a list a screen draws itself, as <see cref="DrawnListAt"/> finds it.</summary>
+    struct MCDrawnList
+    {
+        /// <summary>Which of the screen's it is, by a number of the screen's own.</summary>
+        int Which = 0;
+        /// <summary>The point is on its scroll column, which a press holds.</summary>
+        bool OnColumn = false;
+    };
+
+    /// <summary>
+    /// Port-only (CLASSIC): the list under the window's pixel <paramref name="point"/> that the screen draws itself, no
+    /// box of RmlUi's (which scrolls its own by a pressed wheel and a finger; ui/MCRmlDrawnScroll does these), while it
+    /// has more than it shows; none.
+    /// </summary>
+    virtual std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i /*point*/) { return std::nullopt; }
+    /// <summary>
+    /// Port-only (CLASSIC): list <paramref name="which"/> scrolled <paramref name="pixels"/> of the window's down (up
+    /// negative), a part of one kept; whether it still shows, with more than its pane holds.
+    /// </summary>
+    virtual bool ScrollDrawnList(int /*which*/, float /*pixels*/) { return false; }
 
     /// <summary>A window over a screen (shown modal: the screens under it take no input while it shows).</summary>
     bool Modal = false;

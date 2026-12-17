@@ -441,13 +441,49 @@ void MCPurchaseClassic::WarnNearLimit()
 
 // The mouse
 
+int MCPurchaseClassic::PaneAt(int x, int y) const
+{
+    if (_Inventory.InPane(x, y))
+    {
+        return GrabbedInventory;
+    }
+
+    const int storeX = x - _Host.LeftExtra();
+    const bool inStore =
+        storeX >= StoreLeft && storeX < StoreLeft + StoreWidth && y >= StoreTop && y < StoreTop + StorePaneHeight();
+    return inStore ? GrabbedStore : 0;
+}
+
+std::optional<MCRmlScreen::MCDrawnList> MCPurchaseClassic::ListAt(int x, int y)
+{
+    const int list = PaneAt(x, y);
+
+    if (list == 0 || !ScrollOf(list).Scrolls())
+    {
+        return std::nullopt;
+    }
+
+    const bool onColumn =
+        list == GrabbedInventory ? _Inventory.OnColumn(x) : x - _Host.LeftExtra() > StoreLeft + StoreContentWidth;
+    return MCRmlScreen::MCDrawnList{.Which = list, .OnColumn = onColumn};
+}
+
+MCClassicParts::MCScroll& MCPurchaseClassic::ScrollOf(int list)
+{
+    return list == GrabbedInventory ? _Inventory.Scroll() : _StoreScroll;
+}
+
+bool MCPurchaseClassic::OnTheRight(int list)
+{
+    return list == GrabbedStore;
+}
+
 void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
 {
     _MouseY = y;
     // Port-only: on a wide stage the store is 1998's moved right (MCCampaignClassic::PagePoint); the inventory takes the
     // width itself.
     const int extra = _Host.LeftExtra();
-    const int storeX = x - extra;
 
     // What holds the mouse first: the dialog, a carry, a scroll column held.
     if (_Deal.has_value())
@@ -464,7 +500,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
 
     if (_Grabbed != 0)
     {
-        MCClassicParts::MCScroll& scroll = _Grabbed == GrabbedInventory ? _Inventory.Scroll() : _StoreScroll;
+        MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed);
         const int top = _Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop;
         const int right = _Grabbed == GrabbedInventory ? _Inventory.PaneRight() : StoreLeft + StoreWidth + extra;
 
@@ -482,28 +518,23 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
         return;
     }
 
-    const bool inStore =
-        storeX >= StoreLeft && storeX < StoreLeft + StoreWidth && y >= StoreTop && y < StoreTop + StorePaneHeight();
+    const int list = PaneAt(x, y);
 
     if (kind == MouseWheel)
     {
-        if (_Inventory.InPane(x, y))
+        if (list != 0)
         {
-            _Inventory.Scroll().Wheel(button);
-        }
-        else if (inStore)
-        {
-            _StoreScroll.Wheel(button);
+            ScrollOf(list).Wheel(button);
         }
 
         return;
     }
 
-    if (_Inventory.InPane(x, y))
+    if (list == GrabbedInventory)
     {
         InventoryMouse(kind, x, y, button);
     }
-    else if (inStore)
+    else if (list == GrabbedStore)
     {
         StoreMouse(kind, x, y, button);
     }
@@ -1309,9 +1340,8 @@ void MCPurchaseClassic::Frame()
     if (_Grabbed != 0 && now >= _RepeatAt)
     {
         _RepeatAt = now + RepeatMs;
-        MCClassicParts::MCScroll& scroll = _Grabbed == GrabbedInventory ? _Inventory.Scroll() : _StoreScroll;
 
-        if (scroll.HeldArrow() != 0)
+        if (MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed); scroll.HeldArrow() != 0)
         {
             scroll.Repeat(_MouseY - (_Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop));
         }

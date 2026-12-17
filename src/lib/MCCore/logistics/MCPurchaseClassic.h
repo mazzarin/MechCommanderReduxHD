@@ -9,6 +9,7 @@
 #include "logistics/MCClassicInventory.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
+#include "ui/MCRmlScreen.h"
 
 #include <cstdint>
 #include <functional>
@@ -71,6 +72,13 @@ public:
     void Resume(std::optional<MCTab> tab);
     /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
     bool HoldsPane() const;
+    /// <summary>
+    /// Port-only: the list at the page's point, its number one of <see cref="_Grabbed"/>'s, while it has more than it shows
+    /// (MCCampaignClassic::ListAt); its scroll; whether it's in the page's right part.
+    /// </summary>
+    std::optional<MCRmlScreen::MCDrawnList> ListAt(int x, int y);
+    MCClassicParts::MCScroll& ScrollOf(int list);
+    static bool OnTheRight(int list);
 
     /// <summary>The page's own picture with the inventory's header and box, on the stage.</summary>
     void PaintLook(MCPainter& painter) const;
@@ -158,6 +166,8 @@ private:
     bool OverStore(int x, int y) const;
     /// <summary>Port-only: the store's height as shown (1998's, less what a stage wider than 16:9 cuts off).</summary>
     int StorePaneHeight() const;
+    /// <summary>The list at the page's point, as <see cref="_Grabbed"/> names them (0 none).</summary>
+    int PaneAt(int x, int y) const;
     void DropFromStore(const MCCarry& carry, int x, int y);
     void DropFromInventory(const MCCarry& carry, int x, int y);
     void OfferSale(const MCClassicInventory::MCRow& row);

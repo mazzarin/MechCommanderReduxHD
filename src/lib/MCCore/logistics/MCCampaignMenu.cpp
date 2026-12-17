@@ -2389,6 +2389,16 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
     }
 }
 
+std::optional<MCRmlScreen::MCDrawnList> MCCampaignScreen::DrawnListAt(Rml::Vector2i point)
+{
+    return _Classic != nullptr ? _Classic->ListAt(point) : std::nullopt;
+}
+
+bool MCCampaignScreen::ScrollDrawnList(int which, float pixels)
+{
+    return _Classic != nullptr && _Classic->ScrollList(which, pixels);
+}
+
 bool MCCampaignScreen::OnTyped(const SDL_KeyboardEvent& key)
 {
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
