@@ -10,6 +10,12 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.0
+
+- Quick save/Quick load in-mission now available (F6/F8/Pause menu)
+- Better pathfinding (toggleable in prefs)
+- Other bugfixes
+
 ## 0.8.6
 
 - Mech movement is fixed and true to the original game.
