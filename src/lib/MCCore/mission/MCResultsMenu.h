@@ -254,6 +254,7 @@ private:
     std::optional<uint32_t> _ChoicesSeen;
     bool _OfferedSeen = false;
     bool _RetryShown = false;
+    std::string _RetryWord;
     std::vector<MCFigure> _Figures;
     std::vector<MCObjectiveRow> _Objectives;
     /// <summary>Each objective row's place in the count (its step and index), as the 1998 screen lists them.</summary>
@@ -338,8 +339,10 @@ namespace MCResultsMenu
     inline constexpr std::string_view WonTitle = "Mission successful";
     inline constexpr std::string_view LostTitle = "Mission failed";
     inline constexpr std::string_view NextMissionWord = "Next mission";
+    /// <summary>A lost mission's way back to its briefing: CHANGE FORCE beside RETRY SAME FORCE, else REPLAY MISSION.</summary>
     inline constexpr std::string_view ReplayMissionWord = "Replay mission";
-    inline constexpr std::string_view RetryWord = "Retry";
+    inline constexpr std::string_view ChangeForceWord = "Change force";
+    inline constexpr std::string_view RetryWord = "Retry same force";
     inline constexpr std::string_view DoneWord = "Done";
     inline constexpr std::string_view RematchWord = "Rematch";
     /// <summary>A campaign mission's eyebrow (the won frame's: it names the mission), a solo mission's, a match's.</summary>

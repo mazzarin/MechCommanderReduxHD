@@ -343,6 +343,12 @@ TEST_CASE_ISOLATED("game: Preferences opens through the flow and reads in every 
         CHECK_EQ(Problems(layer), "");
     }
 
+    // WEATHER says what it changes (Redux HD 0.9.1), where the renderer draws it (here: "Needs Vulkan.").
+    const std::span<const MCSettingsModel::MCSetting> all = MCSettingsModel::All();
+    const auto weather = std::ranges::find(all, "weather", &MCSettingsModel::MCSetting::Id);
+    REQUIRE(weather != all.end());
+    REQUIRE(weather->Line != nullptr);
+    CHECK_EQ(weather->Line(), "Only the look. A match's weather still changes play.");
     PressEscape();
     CheckOnMainMenu();
 }

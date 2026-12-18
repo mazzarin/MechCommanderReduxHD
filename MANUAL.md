@@ -162,7 +162,9 @@ clear day.
 ### Saves and Settings
 
 Without `--user`, saves and preferences go to your user profile, in `%APPDATA%\MechCommander Redux\` on Windows and
-`~/Library/Application Support/MechCommander Redux/` on a Mac, so they never touch the game folder.
+`~/Library/Application Support/MechCommander Redux/` on a Mac, never to the game folder. Saves already in the game
+folder still show up in LOAD GAME. Deleting or overwriting one there removes it from the game folder too, and deleting
+a save removes both copies when your profile and the game folder each have one of that name.
 
 ## Reports
 
@@ -171,8 +173,8 @@ starts (or, where the law requires it, asks you first); REPORTS, in Preferences,
 
 - **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how
   smoothly missions and matches ran, and crashes with what led up to them.
-- **When:** after each multiplayer match, and after missions: the first, then at most once a week, and the first after
-  an update.
+- **When:** each time the game starts; after each mission or multiplayer match of two minutes or more; when an
+  internet game's connection ends or a file won't load; and at the next start after a crash.
 - **Anonymous:** under a random ID your copy of the game makes, with no names, paths, saves, chat or addresses. The
   server keeps the country a report came from, never the IP address.
 

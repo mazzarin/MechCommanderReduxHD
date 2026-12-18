@@ -158,8 +158,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A player's name is never the computer's account name, the original's default: LAN and INTERNET start
   with the name entered before, or ask for one before hosting or joining.
 - **Redux HD.** When the host's game leaves (it drops, quits, or EXITs the room), another player's game takes the room
-  or the match over: the chat says who is now the host, and everyone's picks stay. With no game able to take over (only
-  older builds left), the room or match ends as before.
+  or the match over: the chat says who is now the host, and everyone's picks stay. In a battle, every unit stops and
+  waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
+  ends as before.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
@@ -435,8 +436,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   - The Rail Gun and Light Gauss Rifle get a critical slot. The original took them for equipment and gave them none.
     They still fired, but critical hits and losing their location never destroyed them, their fire arc ignored the
     torso's turn, and each shot read its starting point from outside the mech's body locations.
-- **Redux HD.** RETRY goes straight back into a mission that has units of its own on your side, as into the others. It
-  stopped at the briefing.
+- **Redux HD.** RETRY SAME FORCE goes straight back into a mission that has units of its own on your side, as into the
+  others. It stopped at the briefing.
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
   player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.

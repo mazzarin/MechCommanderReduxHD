@@ -36,6 +36,12 @@ namespace
     /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission.</summary>
     constexpr std::string_view FullScreenLine = "Alt+Enter anywhere.";
 
+    /// <summary>
+    /// WEATHER's line (Redux HD 0.9.1): the setting is what the player sees (off: a clear sky), while a match whose rules
+    /// play its weather plays it whatever the setting (mission/MCWeatherPlay.h).
+    /// </summary>
+    constexpr std::string_view WeatherLine = "Only the look. A match's weather still changes play.";
+
     /// <summary>More choices than a switch holds go on a stepper.</summary>
     constexpr size_t MostSwitchChoices = 4;
 
@@ -769,12 +775,14 @@ namespace
                                  .Name = "Footprints",
                                  .Key = "HDFootprints",
                                  .Choices = OffOn}));
-        all.push_back(HdSetting({.Id = "weather",
-                                 .Group = EffectsGroup,
-                                 .Name = "Weather",
-                                 .Key = "HDWeather",
-                                 .Choices = {"Off", "On", "Rain", "Downpour", "Light snow", "Snow", "Blizzard"},
-                                 .Gpu = true}));
+        MCSetting weather = HdSetting({.Id = "weather",
+                                       .Group = EffectsGroup,
+                                       .Name = "Weather",
+                                       .Key = "HDWeather",
+                                       .Choices = {"Off", "On", "Rain", "Downpour", "Light snow", "Snow", "Blizzard"},
+                                       .Gpu = true});
+        weather.Line = [] { return std::string(WeatherLine); };
+        all.push_back(std::move(weather));
         all.push_back(HdSetting({.Id = "smooth-motion",
                                  .Group = MechsGroup,
                                  .Name = "Smooth motion",

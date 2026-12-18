@@ -2541,14 +2541,14 @@ namespace
 }
 
 /// <summary>
-/// A lost mission's RETRY (the user's, 26 Nov: "a replay button just to quickstart back with the same load out"): beside
-/// REPLAY MISSION, Left from it and Enter. The campaign goes back as REPLAY MISSION puts it (the mission's start: its RP,
+/// A lost mission's RETRY SAME FORCE (the user's, 26 Nov: "a replay button just to quickstart back with the same load
+/// out"): beside CHANGE FORCE, Left from it and Enter. The campaign goes back as CHANGE FORCE puts it (the mission's start: its RP,
 /// its force), the same drop goes back in its slots (the same 'Mechs with the same pilots and the same vehicle, in the
 /// same groups and places, the gaps kept), and the mission loads behind the loading screen with no briefing or tab
 /// showing between. The drop spans the three groups of the campaign's fifth mission, out of order, and its vehicle is the
 /// force's first while the second waits: the load of the mission's start file gives the force back in another order
-/// (each unit it reads at its list's front), so the drop goes back by its units, not their places. Lost again, REPLAY
-/// MISSION: its briefing, the campaign as RETRY put it back, the drop empty, as before.
+/// (each unit it reads at its list's front), so the drop goes back by its units, not their places. Lost again, CHANGE
+/// FORCE: its briefing, the campaign as RETRY SAME FORCE put it back, the drop empty, as before.
 /// </summary>
 TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight back into it")
 {
@@ -2610,10 +2610,10 @@ TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight b
 
     REQUIRE(Playing());
 
-    // Lost: RETRY beside REPLAY MISSION, Left from it.
+    // Lost: RETRY SAME FORCE beside CHANGE FORCE, Left from it.
     MCResultsScreen& results = LoseToResults();
     CHECK(results.RetryShown());
-    CHECK_EQ(results.MoveOnWord(), std::string(MCResultsMenu::ReplayMissionWord));
+    CHECK_EQ(results.MoveOnWord(), std::string(MCResultsMenu::ChangeForceWord));
     Rml::Context& context = MCRmlMenus::Running()->get().Mission().Context();
     const auto focused = [&context]
     { return context.GetFocusElement() != nullptr ? context.GetFocusElement()->GetId() : std::string(); };
@@ -2649,7 +2649,7 @@ TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight b
     CHECK(dropAgain == drop);
     REQUIRE(!campaignAgain.empty());
 
-    // Lost again, REPLAY MISSION: the briefing, the campaign as RETRY put it back, the drop empty.
+    // Lost again, CHANGE FORCE: the briefing, the campaign as RETRY SAME FORCE put it back, the drop empty.
     MCResultsScreen& again = LoseToResults();
     CHECK(again.RetryShown());
     MCTestGame::RunFrame(FlowFrame);

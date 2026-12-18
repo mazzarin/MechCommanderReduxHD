@@ -17,7 +17,8 @@ Every new look is an option, so don't worry if you want that old school feel. Yo
   headlights on, in rain, downpours with thunder, snow or blizzards.
 - **Smooth motion.** Mechs walk and turn smoothly, and the view glides, at your screen's full resolution.
 - **Sound.** Clearer music, effects and pilots' voices.
-- **New menus.** Every screen remade for wide screens and the keyboard, and for future additions to the game.
+- **New menus.** Every screen remade for wide screens and for future additions to the game. The menus work from the
+  keyboard too: for the room, briefing, PURCHASING and MECH BAY, press F7 for their MODERN style.
 - **Maps.** Three of 1998's unreleased match maps, and dozens of the community's.
 - **Multiplayer.** Breathing new life into the multiplayer menu, fully compatible with MechCommander Online.
 

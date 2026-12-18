@@ -311,6 +311,7 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.List("choices", _Choices, std::pair{"name", &MCChoiceRow::Name}, std::pair{"colour", &MCChoiceRow::Colour},
                std::pair{"word", &MCChoiceRow::Word}, std::pair{"wordClass", &MCChoiceRow::WordClass});
     model.Value("retry", _RetryShown);
+    model.Value("retryWord", _RetryWord);
     model.Value("time", _MatchTime);
     model.Value("salvageShown", _SalvageShown);
     model.Value("noSalvage", _NoSalvage);
@@ -387,9 +388,14 @@ void MCResultsScreen::SetUp(MCMissionResults results)
     const bool lost = MCMissionEnd::Lost();
     _Title = lost ? MCResultsMenu::LostTitle : MCResultsMenu::WonTitle;
     _Eyebrow = MissionEyebrow();
-    _MoveOn = _Match ? MCResultsMenu::DoneWord
-              : lost ? MCResultsMenu::ReplayMissionWord
-                     : MCResultsMenu::NextMissionWord;
+    // Port-only (SPEC-menus.md's RETRY): beside the way back to the briefing, a loss's quick way back into the same
+    // mission; the two named by what they do with the force (Redux HD 0.9.1).
+    _RetryShown = !_Match && Mission()->CanRetry();
+    _RetryWord = MCResultsMenu::RetryWord;
+    _MoveOn = _Match        ? MCResultsMenu::DoneWord
+              : _RetryShown ? MCResultsMenu::ChangeForceWord
+              : lost        ? MCResultsMenu::ReplayMissionWord
+                            : MCResultsMenu::NextMissionWord;
     _RematchWord = !MCCoopIds::Played() ? MCResultsMenu::RematchWord
                    : lost               ? MCResultsMenu::ReplayMissionWord
                                         : MCResultsMenu::NextMissionWord;
@@ -429,8 +435,6 @@ void MCResultsScreen::SetUp(MCMissionResults results)
     _RematchChosen = false;
     _ChoicesSeen.reset();
     ShowChoices();
-    // Port-only (SPEC-menus.md's RETRY): beside REPLAY MISSION, a loss's quick way back into the same mission.
-    _RetryShown = !_Match && Mission()->CanRetry();
     _ClosesAt = MCMissionEnd::TimesOut()
                     ? std::optional<double>(RmlNow() + static_cast<double>(MCMissionEnd::MatchTimeout) / MsASecond)
                     : std::nullopt;

@@ -502,8 +502,7 @@ TEST_CASE_ISOLATED(
 /// A campaign mission lost (ABORT MISSION's way: the player quit it): MISSION FAILED, no RP, REPLAY MISSION; Escape
 /// shows the rest of the count at once; a click on REPLAY MISSION fades out to the same mission's briefing.
 /// </summary>
-TEST_CASE_ISOLATED(
-    "game: a campaign mission lost: Escape skips the count, and REPLAY MISSION goes to its briefing again")
+TEST_CASE_ISOLATED("game: a campaign mission lost: Escape skips the count, and CHANGE FORCE goes to its briefing again")
 {
     if (!MCTestGame::Available())
     {
@@ -524,7 +523,8 @@ TEST_CASE_ISOLATED(
     std::shared_ptr<MCResultsScreen> results = TheResults();
     REQUIRE(results != nullptr);
     CHECK_EQ(results->Title(), std::string(MCResultsMenu::LostTitle));
-    CHECK_EQ(results->MoveOnWord(), std::string(MCResultsMenu::ReplayMissionWord));
+    CHECK_EQ(results->MoveOnWord(), std::string(MCResultsMenu::ChangeForceWord));
+    CHECK_EQ(MCRemadeTest::Words(*results, MoveOnId), std::string(MCResultsMenu::ChangeForceWord));
     CHECK(results->RetryShown());
     CHECK_EQ(MCRemadeTest::Words(*results, RetryId), std::string(MCResultsMenu::RetryWord));
     CHECK(results->Earned().empty());

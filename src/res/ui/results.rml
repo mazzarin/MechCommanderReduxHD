@@ -30,7 +30,7 @@
                         <div class="title caps">{{title}}</div></div>
                     <div class="earned" data-if="earned != ''"><div class="eyebrow">RP earned</div><div class="title">{{earned}}</div></div>
                     <div class="data grey caps" data-if="match">Match time <span class="white">{{time}}</span></div>
-                    <div class="ways row"><div class="button" id="rematch" data-if="rematch" data-class-off="rematchChosen">{{rematchWord}}</div><div class="button" id="retry" data-if="retry">Retry</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
+                    <div class="ways row"><div class="button" id="rematch" data-if="rematch" data-class-off="rematchChosen">{{rematchWord}}</div><div class="button" id="retry" data-if="retry">{{retryWord}}</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
                 </div>
                 <div class="choices" id="choices" data-if="choicesShown">
                     <div class="who" data-for="c : choices"><div data-attr-class="c.colour">{{c.name}}</div><div data-attr-class="c.wordClass" data-if="c.word != ''">{{c.word}}</div></div>
