@@ -1213,6 +1213,8 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
         CHECK(says.contains("into the mission"));
         CHECK_EQ(MCRemadeTest::Words(*dialog(), "main"), std::string(MCSavesMenu::LoadWord));
         CHECK_EQ(MCRemadeTest::Words(*dialog(), "other"), std::string(MCMenuScreens::CancelWord));
+        // (Drawn in the next frame; the battle stands still.)
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
         MCScreenInput::SaveWindowShot(std::format("quick_load_asks_{}", fromPause ? "from_pause" : "from_battle"));
 
         // Pressed again, the question stands as it is.

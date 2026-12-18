@@ -2482,6 +2482,8 @@ auto MCMission::UnloadMission() -> void
     MCMissionEnd::End();
     EndScenarioRequested = 0;
     _Launch.reset();
+    // Port-only (Redux HD 0.9.1): a start written in the dark is the next load's alone (WriteStart).
+    _StartWritten = false;
     MCPlayedSettings::Clear();
     // (Left for another battle with no results between, both still run.)
     RemoveCallback(_InterfaceUpdateCallback);

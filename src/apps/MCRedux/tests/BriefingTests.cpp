@@ -3632,6 +3632,7 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
     };
 
     launchAnyway();
+    Settle();
     MCScreenInput::SaveWindowShot("launch_stopped");
     MCRmlDialogs::Dialog()->PressOther();
     Settle();
