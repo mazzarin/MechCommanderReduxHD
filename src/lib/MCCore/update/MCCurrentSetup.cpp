@@ -536,3 +536,12 @@ bool MCCurrentSetup::Silent(std::wstring_view arguments)
     // The last one, its closing quote there or not.
     return std::ranges::contains(Options, word);
 }
+
+void MCCurrentSetup::HoldUntil(std::chrono::steady_clock::time_point until, const std::function<bool()>& going)
+{
+    while (going() && std::chrono::steady_clock::now() < until)
+    {
+        std::this_thread::sleep_for(
+            std::min<std::chrono::steady_clock::duration>(PauseStep, until - std::chrono::steady_clock::now()));
+    }
+}

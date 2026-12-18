@@ -250,4 +250,15 @@ namespace MCCurrentSetup
     /// installer ends rather than wait. All it ever reads of them.
     /// </summary>
     bool Silent(std::wstring_view arguments);
+
+    /// <summary>
+    /// The least time an installer's window is up before it hands over to the setup or Installer: however fast the
+    /// download, the player sees it (you, 18 Dec: "on screen for a few seconds", then "lets do 3 sec"). Counted from
+    /// the window's coming up, so a download longer than it adds no wait. The download shows as it is; the time left
+    /// after it, the window says it's getting ready.
+    /// </summary>
+    constexpr std::chrono::seconds ShownAtLeast{3};
+
+    /// <summary>Waits until <paramref name="until"/>, or until <paramref name="going"/> says to stop (a cancel).</summary>
+    void HoldUntil(std::chrono::steady_clock::time_point until, const std::function<bool()>& going);
 }

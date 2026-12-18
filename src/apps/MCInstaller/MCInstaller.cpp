@@ -56,12 +56,16 @@ namespace
         bool _Made;
     };
 
-    /// <summary>Downloads the setup and starts it, on a thread of its own behind its window.</summary>
+    /// <summary>
+    /// Downloads the setup and starts it, on a thread of its own behind its window: no sooner than ShownAtLeast after
+    /// <c>shown</c>, the window's first coming up.
+    /// </summary>
     class MCWork
     {
     public:
-        MCWork(MCSetupPlace& place, const MCFrom& from, const std::wstring& arguments)
-            : _Place(place), _From(from), _Arguments(arguments), _Get(MCMakeHttpGet())
+        MCWork(MCSetupPlace& place, const MCFrom& from, const std::wstring& arguments,
+               std::chrono::steady_clock::time_point shown)
+            : _Place(place), _From(from), _Arguments(arguments), _Shown(shown), _Get(MCMakeHttpGet())
         {
         }
 
@@ -95,8 +99,11 @@ namespace
                 window.ShowProgress(
                     [this]
                     {
-                        return MCInstallerStep{
-                            .Done = _Done, .Total = _Total, .Opening = _Opening, .Ended = _Stage == MCStage::Ended};
+                        return MCInstallerStep{.Done = _Done,
+                                               .Total = _Total,
+                                               .Ready = _Ready,
+                                               .Opening = _Opening,
+                                               .Ended = _Stage == MCStage::Ended};
                     },
                     [this] { return Cancel(); });
             }
@@ -152,6 +159,10 @@ namespace
                 return std::unexpected(checked.error());
             }
 
+            // The window's least time waited out, still a download the player can cancel.
+            _Ready = true;
+            HoldUntil(_Shown + ShownAtLeast, [this] { return _Stage == MCStage::Downloading; });
+
             if (!Move(MCStage::Downloading, MCStage::Starting))
             {
                 return std::unexpected(MCFailure{.Problem = MCProblem::Stopped});
@@ -198,6 +209,7 @@ namespace
         MCSetupPlace& _Place;
         const MCFrom& _From;
         const std::wstring& _Arguments;
+        const std::chrono::steady_clock::time_point _Shown;
         std::unique_ptr<MCHttpSource::MCGet> _Get;
         std::thread _Thread;
         /// <summary>The thread's, until it's joined.</summary>
@@ -205,6 +217,7 @@ namespace
         std::atomic<MCStage> _Stage = MCStage::Downloading;
         std::atomic<uint64_t> _Done = 0;
         std::atomic<uint64_t> _Total = 0;
+        std::atomic<bool> _Ready = false;
         std::atomic<bool> _Opening = false;
     };
 
@@ -231,11 +244,13 @@ uint32_t MCInstaller::Run(const MCFrom& from, const std::wstring& arguments)
     const bool silent = Silent(arguments);
     std::optional<MCApartment> apartment(std::in_place);
     std::optional<MCInstallerWindow> window(std::in_place);
+    // A silent install has no one watching: its setup starts as soon as it's checked (a time long past).
+    const auto shown = silent ? std::chrono::steady_clock::time_point{} : std::chrono::steady_clock::now();
 
     for (;;)
     {
         MCSetupPlace place;
-        const auto setup = MCWork(place, from, arguments).Show(*window);
+        const auto setup = MCWork(place, from, arguments, shown).Show(*window);
 
         if (setup)
         {

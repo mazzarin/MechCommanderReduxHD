@@ -718,6 +718,35 @@ TEST_CASE("installer: each failure says what to do, on a line of its own")
     }
 }
 
+TEST_CASE("installer: its window waits out ShownAtLeast before the handover, and a cancel ends the wait")
+{
+    using namespace std::chrono_literals;
+    constexpr auto Held = 200ms;
+    constexpr auto CancelAfter = 50ms;
+    constexpr auto Soon = 1s;
+
+    const auto start = std::chrono::steady_clock::now();
+    HoldUntil(start + Held, [] { return true; });
+    CHECK(std::chrono::steady_clock::now() - start >= Held);
+
+    std::atomic<bool> going = true;
+    std::thread canceller(
+        [&going, CancelAfter]
+        {
+            std::this_thread::sleep_for(CancelAfter);
+            going = false;
+        });
+    const auto cancelled = std::chrono::steady_clock::now();
+    HoldUntil(cancelled + 1h, [&going] { return going.load(); });
+    canceller.join();
+    CHECK(std::chrono::steady_clock::now() - cancelled < Soon);
+
+    // A time long past, a silent install's, holds nothing.
+    const auto silent = std::chrono::steady_clock::now();
+    HoldUntil(std::chrono::steady_clock::time_point{} + ShownAtLeast, [] { return true; });
+    CHECK(std::chrono::steady_clock::now() - silent < Held);
+}
+
 TEST_CASE("installer: its command line goes to the setup as it is, options it doesn't know with it")
 {
     const auto arguments = [](std::wstring_view line) { return std::wstring(Arguments(line)); };
