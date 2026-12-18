@@ -27,7 +27,7 @@ You can see a full list of changes in [CHANGES.md](CHANGES.md).
 ## Download
 
 **[⬇ The latest version](https://github.com/mazzarin/MechCommanderReduxHD/releases/latest)**:
-`MechCommander-Redux-HD-Setup.exe` for Windows 10 or later, and the `.pkg` for a Mac (Apple silicon, macOS 14 or later).
+the `-setup.exe` for Windows 10 or later, and the `-mac.pkg` for a Mac (Apple silicon, macOS 14 or later).
 
 | | With HD | The original's look |
 |---|---|---|
