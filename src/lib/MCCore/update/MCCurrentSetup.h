@@ -254,8 +254,9 @@ namespace MCCurrentSetup
     /// <summary>
     /// The least time an installer's window is up before it hands over to the setup or Installer: however fast the
     /// download, the player sees it (you, 18 Dec: "on screen for a few seconds", then "lets do 3 sec"). Counted from
-    /// the window's coming up, so a download longer than it adds no wait. The download shows as it is; the time left
-    /// after it, the window says it's getting ready.
+    /// the window's first showing, so a download longer than it adds no wait, nor does TRY AGAIN after it. The download
+    /// shows as it is; the time left after it, the window says it's getting ready. The window itself opens the setup or
+    /// Installer once its time is up, on the thread CANCEL is pressed on, so a CANCEL still shown always cancels.
     /// </summary>
     constexpr std::chrono::seconds ShownAtLeast{3};
 

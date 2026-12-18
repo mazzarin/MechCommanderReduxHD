@@ -3,6 +3,7 @@
 #include "../MCRedux/MCWinHttp.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -15,10 +16,7 @@ struct MCInstallerStep
     uint64_t Done = 0;
     /// <summary>0 until the download's size is known.</summary>
     uint64_t Total = 0;
-    /// <summary>
-    /// The setup is downloaded and checked, and waits for the window's least time (MCCurrentSetup's ShownAtLeast): it
-    /// can still be cancelled.
-    /// </summary>
+    /// <summary>The setup is downloaded and checked, waiting for the window to open it: it can still be cancelled.</summary>
     bool Ready = false;
     /// <summary>The setup is downloaded and opening: too late to cancel.</summary>
     bool Opening = false;
@@ -45,9 +43,12 @@ public:
 
     /// <summary>
     /// Shows the download until <paramref name="step"/>, asked as it goes, says it has ended, or the player cancels it
-    /// and <paramref name="cancel"/> answers that it wasn't too late to. It stays up while the setup opens.
+    /// and <paramref name="cancel"/> answers that it wasn't too late to. Once the setup is ready and the window has been
+    /// up <paramref name="least"/> since it first came up, it has <paramref name="open"/> open it (false: cancelled
+    /// first), here, where CANCEL is pressed: a CANCEL still shown always cancels. It stays up while the setup opens.
     /// </summary>
-    void ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel);
+    void ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel,
+                      const std::function<bool()>& open, std::chrono::steady_clock::duration least);
 
     /// <summary>
     /// Shows what went wrong until the player presses TRY AGAIN, closes the window, or has the browser opened by
@@ -129,11 +130,20 @@ private:
     /// <summary>The button under the pointer, and the one the keys are on, or were when the window was last left.</summary>
     HWND _Hovered = nullptr;
     HWND _Focused = nullptr;
-    /// <summary>When the download's parts or the failure's were last put up (GetTickCount64).</summary>
+    /// <summary>
+    /// When the download's parts or the failure's last replaced the other's (GetTickCount64): 0 where nothing was
+    /// replaced, the window coming up.
+    /// </summary>
     ULONGLONG _Switched = 0;
+    /// <summary>When the window first came up.</summary>
+    std::chrono::steady_clock::time_point _ShownAt{};
 
     std::function<MCInstallerStep()> _Step;
     std::function<bool()> _Cancel;
+    std::function<bool()> _Open;
+    std::chrono::steady_clock::duration _Least{};
+    /// <summary>Whether the window has opened the setup (<see cref="_Open"/>).</summary>
+    bool _Opening = false;
     std::function<bool()> _OpenPage;
     bool _Failed = false;
     bool _Over = false;
