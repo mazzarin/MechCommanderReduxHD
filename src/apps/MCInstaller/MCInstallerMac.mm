@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <memory>
@@ -61,6 +62,10 @@ namespace
     constexpr CGFloat SmallTextSize = 14;
     /// <summary>Capitals are spaced this much of their size wider.</summary>
     constexpr CGFloat SpacingPart = 22;
+    /// <summary>The bar's steps VoiceOver is told of.</summary>
+    constexpr double Percent = 100;
+    /// <summary>How often a run waiting for Installer marks its folder in use (MCSetupPlaceMac::KeepFresh).</summary>
+    constexpr std::chrono::minutes FreshEvery(10);
 
     /// <summary>The menus' colours (src/res/ui/tokens.rcss), by their names there.</summary>
     constexpr uint32_t Well = 0x040404;
@@ -165,20 +170,25 @@ namespace
             _Thread = std::thread(
                 [this, from]
                 {
-                    MCSetupPlaceMac::ClearOld();
-                    auto result = Fetch(*_Get, _Place, from,
-                                        [this](const MCProgress& progress)
-                                        {
-                                            // A step between two addresses has nothing new to show.
-                                            if (progress.Total != 0)
+                    // The transfer is Foundation's: a thread of our own drains what it leaves.
+                    @autoreleasepool
+                    {
+                        MCSetupPlaceMac::ClearOld();
+                        auto result = Fetch(*_Get, _Place, from,
+                                            [this](const MCProgress& progress)
                                             {
-                                                _Total = progress.Total;
-                                                _Done = progress.Done;
-                                            }
+                                                // A step between two addresses has nothing new to show.
+                                                if (progress.Total != 0)
+                                                {
+                                                    _Total = progress.Total;
+                                                    _Done = progress.Done;
+                                                }
 
-                                            return _Stage == MCStage::Downloading;
-                                        });
-                    _Result.emplace(std::move(result));
+                                                return _Stage == MCStage::Downloading;
+                                            });
+                        _Result.emplace(std::move(result));
+                    }
+
                     MCStage downloading = MCStage::Downloading;
                     _Stage.compare_exchange_strong(downloading, MCStage::Ended);
                     _Over = true;
@@ -306,8 +316,15 @@ namespace
 {
     if (done != _done)
     {
+        const bool told = std::floor(done * Percent) != std::floor(_done * Percent);
         _done = done;
         self.needsDisplay = YES;
+
+        // VoiceOver hears it move a whole percent at a time, not ten times a second.
+        if (told)
+        {
+            NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+        }
     }
 }
 
@@ -507,7 +524,10 @@ namespace
 
 /// <summary>The window, the work behind it, and the handover to Installer.</summary>
 @interface MCInstallerApp : NSObject <NSApplicationDelegate, NSWindowDelegate>
-/// <summary>CANCEL, Esc, the window's close button, Quit: the download stops; too late once Installer is opening.</summary>
+/// <summary>
+/// CANCEL, Esc, the window's close button, Quit: the download stops; once Installer is being given the package, this ends
+/// and the package is left for it.
+/// </summary>
 - (void)cancel;
 @end
 
@@ -539,6 +559,8 @@ namespace
     NSRunningApplication* _Installer;
     /// <summary>Its process, read as it's handed the package, while it runs: a program that has ended may not say.</summary>
     pid_t _InstallerProcess;
+    /// <summary>When the package's folder was last marked in use, while Installer has it.</summary>
+    std::chrono::steady_clock::time_point _Freshened;
     BOOL _Failed;
     BOOL _HandingOver;
 }
@@ -705,7 +727,13 @@ namespace
 /// <summary>Ten times a second: the download's progress, and what to do once it has ended.</summary>
 - (void)step:(NSTimer*)timer
 {
-    if (!_Work || _Failed || _HandingOver)
+    if (_HandingOver)
+    {
+        [self waitForInstaller];
+        return;
+    }
+
+    if (!_Work || _Failed)
     {
         return;
     }
@@ -727,6 +755,30 @@ namespace
     if (_Work->Over() && _Work->Stage() == MCWork::MCStage::Ended)
     {
         [self ended];
+    }
+}
+
+/// <summary>
+/// While Installer has the package: its end, should the word of it be missed, and the package's folder kept from the
+/// clearing of another run however long it's open.
+/// </summary>
+- (void)waitForInstaller
+{
+    if (_Installer == nil || !_Work)
+    {
+        return;
+    }
+
+    if (_Installer.isTerminated)
+    {
+        [self installerEnded];
+        return;
+    }
+
+    if (const auto now = std::chrono::steady_clock::now(); now - _Freshened >= FreshEvery)
+    {
+        _Work->Place().KeepFresh();
+        _Freshened = now;
     }
 }
 
@@ -784,6 +836,7 @@ namespace
     // Installer has it: the window goes, and the app waits out of sight to take the package away when Installer ends.
     _Installer = opened;
     _InstallerProcess = opened.processIdentifier;
+    _Freshened = std::chrono::steady_clock::now();
     [_Window orderOut:nil];
     NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
     [[NSWorkspace sharedWorkspace].notificationCenter addObserver:self
@@ -843,9 +896,13 @@ namespace
     place.size.height = std::min<CGFloat>(Height - FootTop, std::ceil(tall) + 1);
     _Line.frame = place;
     _Line.attributedStringValue = said;
-    // The keys go to the button, so VoiceOver says the line with it.
+    // The keys go to the button, so VoiceOver says the line with it; and it's said as it comes.
     _Again.accessibilityHelp = line;
     [self show:YES];
+    NSAccessibilityPostNotificationWithUserInfo(_Window, NSAccessibilityAnnouncementRequestedNotification, @{
+        NSAccessibilityAnnouncementKey : [line stringByReplacingOccurrencesOfString:@"\n" withString:@" "],
+        NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+    });
 
     if (!NSApp.isActive)
     {
@@ -876,8 +933,11 @@ namespace
 
 - (void)cancel
 {
+    // Installer being given the package (CANCEL gone): Esc or closing the window still ends this, the package left for
+    // Installer (applicationWillTerminate).
     if (_HandingOver)
     {
+        [NSApp terminate:nil];
         return;
     }
 
@@ -916,13 +976,7 @@ namespace
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender
 {
-    // While Installer is being given the package, the package must stay; once it has it, it's Installer's to end.
-    if (_HandingOver && _Installer == nil)
-    {
-        return NSTerminateCancel;
-    }
-
-    if (_Work && !_Installer)
+    if (_Work && !_HandingOver)
     {
         _Work->Cancel();
     }
@@ -934,9 +988,9 @@ namespace
 {
     [_Timer invalidate];
 
-    // Installer may still be reading it (the Mac logging out): it's left as it is, the process ending here, and goes a
-    // day later (ClearOld).
-    if (_Installer != nil && !_Installer.isTerminated)
+    // Installer being given the package, or still reading it (the Mac logging out): it's left as it is, the process
+    // ending here, and goes a day later (ClearOld).
+    if (_HandingOver && (_Installer == nil || !_Installer.isTerminated))
     {
         static_cast<void>(_Work.release());
         return;

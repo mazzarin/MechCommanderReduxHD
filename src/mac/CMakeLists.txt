@@ -374,28 +374,34 @@ add_custom_command(TARGET MCRedux POST_BUILD
 # installer): the files of MCCore's that MCInstaller.vcxproj lists (the signed files and the key list, nothing of the
 # content's, under the installer's own stdafx.h, found first), libsodium, the game's Mac transfer and its own window and
 # download. Windows' painting and the menus' faces in its resources; the Info.plist fixed, as it's built once and kept.
+# The faces are copies of its own: a source file's place in a bundle is the same for every target, and the game's are
+# in its ui folder. Built as MCInstallerMacApp; MCInstallerMac signs it once all of it is in, on every build.
 mc_vcxproj_items(MC_INSTALLER_SHARED ${MC_SRC}/apps/MCInstaller/MCInstaller.vcxproj "" ClCompile
                  "\\$\\(MCLibDir\\)MCCore[^\"]+\\.cpp")
 list(TRANSFORM MC_INSTALLER_SHARED REPLACE "^/\\$\\(MCLibDir\\)" "${MC_SRC}/lib/")
 set(MC_INSTALLER_MAC ${MC_SRC}/apps/MCInstaller/MCInstallerMac.mm ${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm
                      ${MC_SRC}/apps/MCRedux/MCHttpGetMac.mm)
-set(MC_INSTALLER_RESOURCES ${MC_SRC}/apps/MCInstaller/painting.jpg ${MC_SRC}/res/ui/fonts/SairaSemiCondensed-Medium.ttf
-                           ${MC_SRC}/res/ui/fonts/SairaSemiCondensed-SemiBold.ttf)
+set(MC_INSTALLER_RESOURCES ${MC_SRC}/apps/MCInstaller/painting.jpg)
+foreach(face SairaSemiCondensed-Medium.ttf SairaSemiCondensed-SemiBold.ttf)
+  configure_file(${MC_SRC}/res/ui/fonts/${face} ${CMAKE_CURRENT_BINARY_DIR}/installer-resources/${face} COPYONLY)
+  list(APPEND MC_INSTALLER_RESOURCES ${CMAKE_CURRENT_BINARY_DIR}/installer-resources/${face})
+endforeach()
 set_source_files_properties(${MC_INSTALLER_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-add_executable(MCInstallerMac MACOSX_BUNDLE ${MC_INSTALLER_SHARED} ${MC_INSTALLER_MAC} ${MC_INSTALLER_RESOURCES}
-                              ${MC_ICON})
-set_target_properties(MCInstallerMac PROPERTIES OUTPUT_NAME "Install MechCommander Redux HD"
+add_executable(MCInstallerMacApp MACOSX_BUNDLE ${MC_INSTALLER_SHARED} ${MC_INSTALLER_MAC} ${MC_INSTALLER_RESOURCES}
+                                 ${MC_ICON})
+set_target_properties(MCInstallerMacApp PROPERTIES OUTPUT_NAME "Install MechCommander Redux HD"
                       MACOSX_BUNDLE_INFO_PLIST ${MC_SRC}/apps/MCInstaller/Info.plist)
 set_source_files_properties(${MC_INSTALLER_MAC} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-target_include_directories(MCInstallerMac PRIVATE ${MC_SRC}/apps/MCInstaller ${MC_SRC}/lib/MCCore
+target_include_directories(MCInstallerMacApp PRIVATE ${MC_SRC}/apps/MCInstaller ${MC_SRC}/lib/MCCore
                            ${MC_SRC}/lib/nlohmann-json-3.12.0/single_include)
-target_compile_definitions(MCInstallerMac PRIVATE SODIUM_STATIC)
-target_link_libraries(MCInstallerMac PRIVATE mc_sodium "-framework AppKit" "-framework CoreText"
+target_compile_definitions(MCInstallerMacApp PRIVATE SODIUM_STATIC)
+target_link_libraries(MCInstallerMacApp PRIVATE mc_sodium "-framework AppKit" "-framework CoreText"
                       "-framework Foundation")
-add_custom_command(TARGET MCInstallerMac POST_BUILD
-  COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCInstallerMac>
+add_custom_target(MCInstallerMac ALL
+  COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCInstallerMacApp>
   COMMENT "Signing Install MechCommander Redux HD.app (ad hoc)"
   VERBATIM)
+add_dependencies(MCInstallerMac MCInstallerMacApp)
 
 # The tests run the Mac's real reports backend too (TelemetryBackendTests.cpp).
 # The Mac's shared installer's download too (InstallerTests.cpp), POSIX alone, without the precompiled header.

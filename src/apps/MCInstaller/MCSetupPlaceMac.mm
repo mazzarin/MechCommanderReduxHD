@@ -4,10 +4,13 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <cstring>
@@ -41,6 +44,43 @@ namespace
         return {.Problem = MCProblem::NotSaved, .Reason = std::format("{}: {}", doing, std::strerror(error))};
     }
 
+    /// <summary>
+    /// Whether <paramref name="folder"/> is one this installer made: named as mkdtemp names them, a folder of the player's
+    /// (not a link), holding the package at most. Anything else is left, whatever its name.
+    /// </summary>
+    bool Ours(const std::filesystem::path& folder)
+    {
+        const std::string name = folder.filename().string();
+
+        if (name.size() != MCSetupPlaceMac::FolderPrefix.size() + FolderLetters.size() ||
+            !name.starts_with(MCSetupPlaceMac::FolderPrefix) ||
+            !std::ranges::all_of(name.substr(MCSetupPlaceMac::FolderPrefix.size()),
+                                 [](unsigned char letter) { return std::isalnum(letter) != 0; }))
+        {
+            return false;
+        }
+
+        struct stat about{};
+
+        if (lstat(folder.c_str(), &about) != 0 || !S_ISDIR(about.st_mode) || about.st_uid != getuid())
+        {
+            return false;
+        }
+
+        std::error_code error;
+        std::filesystem::directory_iterator inside(folder, error);
+
+        for (; !error && inside != std::filesystem::directory_iterator(); inside.increment(error))
+        {
+            if (inside->path().filename() != FileName || inside->is_symlink(error) || !inside->is_regular_file(error))
+            {
+                return false;
+            }
+        }
+
+        return !error;
+    }
+
     /// <summary>Closes <paramref name="descriptor"/> if it's open.</summary>
     void Close(int& descriptor)
     {
@@ -61,13 +101,14 @@ MCSetupPlaceMac::~MCSetupPlaceMac()
 
 std::filesystem::path MCSetupPlaceMac::Temp()
 {
-    // macOS's per-user temp folder (/var/folders/.../T/), which only its user can open; TMPDIR names the same.
+    // macOS's per-user temp folder (/var/folders/.../T/), which only its user can open. None is no folder at all, never a
+    // shared one: the download is then refused.
     std::array<char, PATH_MAX> path{};
     const size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, path.data(), path.size());
 
     if (length == 0 || length > path.size())
     {
-        return std::filesystem::temp_directory_path();
+        return {};
     }
 
     return std::filesystem::path(path.data());
@@ -76,6 +117,12 @@ std::filesystem::path MCSetupPlaceMac::Temp()
 std::expected<void, MCFailure> MCSetupPlaceMac::Start()
 {
     Clear();
+
+    if (_Temp.empty())
+    {
+        return std::unexpected(MCFailure{.Problem = MCProblem::NotSaved, .Reason = "macOS gave no temp folder of yours"});
+    }
+
     // Made by mkdtemp: a new name, and open to the player alone.
     std::string folder = (_Temp / std::format("{}{}", FolderPrefix, FolderLetters)).string();
 
@@ -212,27 +259,35 @@ void MCSetupPlaceMac::Clear()
     }
 }
 
+void MCSetupPlaceMac::KeepFresh() const
+{
+    // Tidying only: a folder that can't be marked may go a day after it was made.
+    if (!_Folder.empty())
+    {
+        utimes(_Folder.c_str(), nullptr);
+    }
+}
+
 void MCSetupPlaceMac::ClearOld(const std::filesystem::path& temp, std::chrono::hours age)
 {
     // Tidying only: a folder it can't read or delete now is tried again on the next run.
+    if (temp.empty())
+    {
+        return;
+    }
+
     std::error_code error;
     const auto now = std::filesystem::file_time_type::clock::now();
+    std::filesystem::directory_iterator entry(temp, error);
 
-    for (const auto& entry : std::filesystem::directory_iterator(temp, error))
+    for (; !error && entry != std::filesystem::directory_iterator(); entry.increment(error))
     {
         std::error_code entryError;
+        const auto written = entry->last_write_time(entryError);
 
-        if (!entry.path().filename().string().starts_with(FolderPrefix) || !entry.is_directory(entryError) ||
-            entry.is_symlink(entryError))
+        if (!entryError && now - written >= age && Ours(entry->path()))
         {
-            continue;
-        }
-
-        const auto written = entry.last_write_time(entryError);
-
-        if (!entryError && now - written >= age)
-        {
-            std::filesystem::remove_all(entry.path(), entryError);
+            std::filesystem::remove_all(entry->path(), entryError);
         }
     }
 }

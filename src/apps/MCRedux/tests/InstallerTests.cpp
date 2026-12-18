@@ -1099,11 +1099,11 @@ TEST_CASE("installer: on the Mac the package is held read-only in a folder of th
 TEST_CASE("installer: on the Mac what an earlier run left goes a day later, and nothing else does")
 {
     const MCScratchFolder temp(TestGroup, "mac-old");
-    const auto left = [&](const std::string& name, std::chrono::hours ago)
+    const auto left = [&](const std::string& name, std::chrono::hours ago, const std::string& file)
     {
         const std::filesystem::path folder = temp.Path() / name;
         std::filesystem::create_directories(folder);
-        std::ofstream(folder / "MechCommander Redux HD.pkg") << "half a package";
+        std::ofstream(folder / file) << "half a package";
         std::filesystem::last_write_time(folder, std::filesystem::file_time_type::clock::now() - ago);
         return folder;
     };
@@ -1111,13 +1111,36 @@ TEST_CASE("installer: on the Mac what an earlier run left goes a day later, and 
     constexpr std::chrono::hours Old(25);
     constexpr std::chrono::hours New(23);
     const std::string prefix(MCSetupPlaceMac::FolderPrefix);
-    const auto old = left(prefix + "old", Old);
-    const auto recent = left(prefix + "recent", New);
-    const auto another = left("MechCommander Redux test-another", Old);
+    const std::string package = "MechCommander Redux HD.pkg";
+    const auto old = left(prefix + "a1B2c3", Old, package);
+    const auto recent = left(prefix + "d4E5f6", New, package);
+    const auto another = left("MechCommander Redux test-another", Old, package);
+    // Named almost as it names them, or holding something it never writes: not its own.
+    const auto longer = left(prefix + "a1B2c3d", Old, package);
+    const auto holding = left(prefix + "g7H8i9", Old, "notes.txt");
     MCSetupPlaceMac::ClearOld(temp.Path());
     CHECK(!std::filesystem::exists(old));
     CHECK(std::filesystem::exists(recent));
     CHECK(std::filesystem::exists(another));
+    CHECK(std::filesystem::exists(longer));
+    CHECK(std::filesystem::exists(holding));
+
+    // One kept fresh by the run still waiting for Installer stays, however old it was.
+    MCSetupPlaceMac waiting(temp.Path());
+    REQUIRE(waiting.Start());
+    const std::filesystem::path used = waiting.File().parent_path();
+    std::filesystem::last_write_time(used, std::filesystem::file_time_type::clock::now() - Old);
+    waiting.KeepFresh();
+    MCSetupPlaceMac::ClearOld(temp.Path());
+    CHECK(std::filesystem::exists(used));
+    std::filesystem::last_write_time(used, std::filesystem::file_time_type::clock::now() - Old);
+    MCSetupPlaceMac::ClearOld(temp.Path());
+    CHECK(!std::filesystem::exists(used));
+
+    // No temp folder of the player's: nothing downloaded, nothing cleared.
+    MCSetupPlaceMac nowhere{std::filesystem::path()};
+    CHECK(!nowhere.Start());
+    MCSetupPlaceMac::ClearOld(std::filesystem::path());
 
     // The player's own temp folder is macOS's per-user one, which only they can open.
     const std::filesystem::path own = MCSetupPlaceMac::Temp();
