@@ -1284,29 +1284,14 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     // Port-only (SPEC-menus.md: no stutter): the pause's files read off the game's thread, for its read under the bar.
     MCPauseScreen::ReadFilesAhead();
 
-    if (GlobalGameSegment == 0 && !_PutBack)
+    // Port-only (Redux HD 0.9.1): written already from BEGIN MISSION, in the dark (WriteStart).
+    if (GlobalGameSegment == 0 && !_PutBack && !std::exchange(_StartWritten, false))
     {
-        // Port-only (SPEC-menus.md's RETRY): the drop kept by its units, as the start file gives the force back, for a
-        // loss's RETRY. Before the start: the mission's own units on the player's side then join the force's lists at
-        // the front (PrepareScenario's Raven system), and a slot's number would tell one of those.
-        if (MultiPlayer() == nullptr)
+        // Here (a match, RETRY) there's no way back to the briefing: what wasn't written is said, and it loads as it can.
+        if (const int32_t written = PrepareStart(scenarioName); written != 0)
         {
-            MCDeploy::Keep(CurrentScenario);
-
-            // Port-only (Redux HD; the workspace's SPEC-mission-save.md): the launch kept for the mission's saves. A map's
-            // preview is none.
-            if (std::optional<MCMissionLaunch> launch =
-                    MCPreviewMap::Running() ? std::nullopt : MCMissionLaunch::Begin(scenarioName);
-                launch.has_value())
-            {
-                _Launch = std::make_unique<MCMissionLaunch>(std::move(*launch));
-            }
-        }
-
-        GlobalLog()->PrepareScenario(scenarioName, "bridge");
-
-        if (_Launch != nullptr && !_Launch->TakeFiles())
-        {
+            SDL_Log("Mission: %s's start wasn't all written (%d): it loads as it can, and can't be saved",
+                    scenarioName.c_str(), written);
             _Launch.reset();
         }
     }
@@ -2156,10 +2141,128 @@ auto MCMission::ResultsWayBack() -> std::vector<MCScreenChange::MCPiece>
 
 auto MCMission::IntoTheMission(const std::string& scenarioName) -> MCScreenChange::MCChange
 {
+    // Port-only (Redux HD 0.9.1): a start the disk didn't take, the briefing back in the loading screen's place, said.
+    const auto stopped = std::make_shared<bool>(false);
     return {.Name = std::string(IntoTheMissionChange),
             .FadeOut = MCScreenChange::MCFadeOut::AtPress,
-            .Dark = {{.Part = "change.loading screen", .Run = [this] { ShowLoadingScreen(); }}},
-            .Then = [this, scenarioName] { StartIntoTheBattle(scenarioName); }};
+            .Dark = {{.Part = "change.mission's start",
+                      .Run = [this, scenarioName, stopped] { *stopped = !WriteStart(scenarioName); }},
+                     {.Part = "change.loading screen",
+                      .Run =
+                          [this, stopped]
+                      {
+                          if (!*stopped)
+                          {
+                              ShowLoadingScreen();
+                          }
+                      }}},
+            .Then = [this, scenarioName, stopped]
+            {
+                if (*stopped)
+                {
+                    TellStartNotWritten();
+                    return;
+                }
+
+                StartIntoTheBattle(scenarioName);
+            }};
+}
+
+auto MCMission::PrepareStart(const std::string& scenarioName) -> int32_t
+{
+    // Port-only (SPEC-menus.md's RETRY): the drop kept by its units, as the start file gives the force back, for a loss's
+    // RETRY. Before the start: the mission's own units on the player's side then join the force's lists at the front
+    // (PrepareScenario's Raven system), and a slot's number would tell one of those.
+    if (MultiPlayer() == nullptr)
+    {
+        MCDeploy::Keep(CurrentScenario);
+        // Port-only (Redux HD; the workspace's SPEC-mission-save.md): the launch kept for the mission's saves. A map's
+        // preview is none; nor is one whose campaign can't be packed, rather than a mission's before it.
+        _Launch.reset();
+
+        if (std::optional<MCMissionLaunch> launch =
+                MCPreviewMap::Running() ? std::nullopt : MCMissionLaunch::Begin(scenarioName);
+            launch.has_value())
+        {
+            _Launch = std::make_unique<MCMissionLaunch>(std::move(*launch));
+        }
+    }
+
+    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, "bridge");
+
+    if (written == 0 && _Launch != nullptr && !_Launch->TakeFiles())
+    {
+        _Launch.reset();
+    }
+
+    return written;
+}
+
+auto MCMission::WriteStart(const std::string& scenarioName) -> bool
+{
+    // A campaign's (or a single mission's) from its briefing: the others' are written as they load.
+    if (GlobalGameSegment != 0 || _PutBack || MultiPlayer() != nullptr || GlobalLog() == nullptr)
+    {
+        return true;
+    }
+
+    _StartWritten = true;
+    const int32_t written = PrepareStart(scenarioName);
+
+    if (written == 0)
+    {
+        return true;
+    }
+
+    const std::unique_ptr<MCMissionLaunch> launch = std::move(_Launch);
+
+    // No launch to put the company back from (its campaign couldn't be packed): it loads as it can, as it always did.
+    if (launch == nullptr)
+    {
+        SDL_Log("Mission: %s's start wasn't all written (%d), and its launch wasn't kept: it loads as it can",
+                scenarioName.c_str(), written);
+        return true;
+    }
+
+    SDL_Log("Mission: %s's start wasn't all written (%d): the launch stops, its company put back at the briefing",
+            scenarioName.c_str(), written);
+    _StartWritten = false;
+
+    // The campaign as it was launched: the mission's own units that PrepareScenario added to the force are gone again.
+    if (const std::expected<void, std::string> back = launch->PutBackCampaign(); !back.has_value())
+    {
+        SDL_Log("Mission: the campaign launched into %s can't be put back: %s", scenarioName.c_str(),
+                back.error().c_str());
+    }
+
+    if (const int32_t shown = GlobalLog()->SetUpBriefingScreen(); shown != 0)
+    {
+        SDL_Log("Mission: the briefing of %s isn't all set up again (%d)", scenarioName.c_str(), shown);
+    }
+
+    MCDeploy::PutKeptDrop(launch->Drop);
+
+    if (!MCDeploy::PutBackKept())
+    {
+        SDL_Log("Mission: the drop into %s didn't all go back in its slots", scenarioName.c_str());
+    }
+
+    return false;
+}
+
+auto MCMission::TellStartNotWritten() -> void
+{
+    MCRmlDialogs::Show({.Text = std::string(MCSaves::Game().HasRoom() ? StartNotWrittenText : DiskFullText),
+                        .Main = std::string(MCLogistics::SaveAgainWord),
+                        .Other = std::string(MCMenuScreens::CancelWord),
+                        .OnMain = []
+                        {
+                            // BEGIN MISSION again: its save, then the launch (its own refusals say themselves).
+                            if (const MCDeploy::MCBegin begun = MCDeploy::Begin(); begun != MCDeploy::MCBegin::Ready)
+                            {
+                                SDL_Log("Mission: TRY AGAIN didn't launch the mission (%d)", std::to_underlying(begun));
+                            }
+                        }});
 }
 
 auto MCMission::StartIntoTheBattle(const std::string& scenarioName) -> void

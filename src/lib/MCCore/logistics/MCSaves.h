@@ -625,6 +625,9 @@ public:
     /// <summary>The time now, by the clock the dates are told by (<see cref="SetClock"/>).</summary>
     SDL_Time Now() const;
 
+    /// <summary>Whether the saves' disk has room for a save (Port-only, Redux HD 0.9.1: and for a mission's start).</summary>
+    bool HasRoom() const;
+
     /// <summary>For the tests: the clock the dates are told by (the system's, local time, without one).</summary>
     void SetClock(std::function<SDL_Time()> clock);
 
@@ -868,8 +871,6 @@ private:
     /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.
     /// </summary>
     void ReadSave(MCSave& save, const MCSettings& settings, const MCLookedCampaign& data);
-    /// <summary>Whether the saves' disk has room for a save.</summary>
-    bool HasRoom() const;
     /// <summary>Why a save can't be written as <paramref name="name"/>, the log told; none when it can.</summary>
     std::optional<MCWritten> Refusal(std::string_view name) const;
     /// <summary>

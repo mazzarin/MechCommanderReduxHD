@@ -3,6 +3,7 @@
 #include "gui/MCScreenChange.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
+#include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCGamePaths.h"
@@ -204,6 +205,17 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         SaveCampaign(BeforeMissionName());
     }
 
+    // Port-only (Redux HD 0.9.1): the first of the start's files the disk didn't take, which stops a campaign's launch
+    // with its company kept (MCMission::WriteStart).
+    int32_t written = 0;
+    const auto keep = [&written](int32_t result)
+    {
+        if (written == 0)
+        {
+            written = result;
+        }
+    };
+
     {
         // Write the deployed mechs (with their pilots) and vehicles as mech####/warr#### profiles.
         int32_t profileNumber = 0;
@@ -221,7 +233,7 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
                         continue;
                     }
 
-                    ForceVehicleList->SaveVehicleText(std::format("mech{:04}", profileNumber), deploy.Vehicle);
+                    keep(ForceVehicleList->SaveVehicleText(std::format("mech{:04}", profileNumber), deploy.Vehicle));
                     profileNumber++;
                     continue;
                 }
@@ -233,15 +245,16 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
                     continue;
                 }
 
-                ForceMechList->SaveMechText(std::format("mech{:04}", profileNumber), deploy.Unit);
-                AssignedWarriorList->SaveWarriorText(std::format("warr{:04}", profileNumber),
-                                                     ForceMechList->GetMechPilotIndex(deploy.Unit));
+                keep(ForceMechList->SaveMechText(std::format("mech{:04}", profileNumber), deploy.Unit));
+                keep(AssignedWarriorList->SaveWarriorText(std::format("warr{:04}", profileNumber),
+                                                          ForceMechList->GetMechPilotIndex(deploy.Unit)));
                 profileNumber++;
             }
         }
     }
 
-    return WriteStartFile(scenarioName, startFile, false);
+    keep(WriteStartFile(scenarioName, startFile, false));
+    return written;
 }
 
 auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) const -> void
@@ -406,7 +419,16 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     Assert(result == 0, static_cast<uint32_t>(result), " could not open logistics scenario file ");
     MCFitIniFile out;
     result = out.Create(GamePath(SaveTempPath, startFile, ".fit"));
-    Assert(result == 0, static_cast<uint32_t>(result), " could not open scenario file ");
+
+    // Port-only (Redux HD 0.9.1): one the disk doesn't take is said, not written into (the original asserted, then wrote
+    // into the file it hadn't made).
+    if (result != 0)
+    {
+        SDL_Log("Logistics: the mission's start %.*s can't be made (%d)", static_cast<int>(startFile.size()),
+                startFile.data(), result);
+        return result;
+    }
+
     MCScenarioCopier copy(in, out);
     const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
 
@@ -1245,8 +1267,22 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     in.Close();
     out.Close();
 
-    // And the logistics state the mission reads back: start<n>.fit for the next mission.
+    // Port-only (Redux HD 0.9.1): a start the disk didn't take whole is said (the original asserted nothing).
+    if (out.WriteFailed())
+    {
+        SDL_Log("Logistics: the mission's start %.*s came up short", static_cast<int>(startFile.size()),
+                startFile.data());
+        return WRITE_ERR;
+    }
+
+    // And the logistics state the mission reads back: start<n>.fit for the next mission. Port-only (Redux HD 0.9.1): one
+    // not written is said (the original asserted, and went on).
     result = MCMissionLogisticsBridge::LogisticsStartingFitWriter(std::format("start{}", CurrentMission + 1), false);
-    Assert(result == 0, 0, " Could not save logistics data ");
-    return 0;
+
+    if (result != 0)
+    {
+        SDL_Log("Logistics: the campaign's state for after the mission can't be written (%d)", result);
+    }
+
+    return result;
 }

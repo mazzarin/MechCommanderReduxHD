@@ -127,6 +127,13 @@ public:
     static constexpr int32_t EmptyList = static_cast<int32_t>(0xFACC0003);
 
     /// <summary>
+    /// Port-only (Redux HD 0.9.1): what a launch stopped by its start not written says (<see cref="WriteStart"/>): the
+    /// disk's room, else the start; TRY AGAIN is BEGIN MISSION.
+    /// </summary>
+    static constexpr std::string_view DiskFullText = "The disk is too full to start the mission.";
+    static constexpr std::string_view StartNotWrittenText = "Couldn't start the mission.";
+
+    /// <summary>
     /// Reads the <c>GameSegment%d</c> block <paramref name="segment"/>: game state, movie, scenario and next state.
     /// </summary>
     int32_t SetupNextSegment(int32_t segment);
@@ -452,6 +459,20 @@ private:
     /// </summary>
     MCScreenChange::MCChange IntoTheMission(const std::string& scenarioName);
     /// <summary>
+    /// Port-only (Redux HD 0.9.1): a campaign's mission's start written in the dark from BEGIN MISSION (or LAUNCH ANYWAY),
+    /// logistics still up: false when the disk didn't take it, the company put back as it was launched, at its briefing
+    /// with its drop in its slots (where it would have been let go of, lost with no save of it: data.md's route 3). A
+    /// match's, a segment's and a saved battle's are written as they load (<see cref="LoadScenario"/>).
+    /// </summary>
+    bool WriteStart(const std::string& scenarioName);
+    /// <summary>
+    /// The mission's start written from logistics (MCLogistics::PrepareScenario), its launch kept first for its saves
+    /// (single player's): PrepareScenario's result.
+    /// </summary>
+    int32_t PrepareStart(const std::string& scenarioName);
+    /// <summary>Port-only (Redux HD 0.9.1): why <see cref="WriteStart"/> stopped the launch, over the briefing again.</summary>
+    static void TellStartNotWritten();
+    /// <summary>
     /// Port-only: change "into the battle", the loading screen in: the save, the menus' teardown and the load behind it
     /// (<see cref="LoadScenario"/>), then it fades out live and, dark, the battlefield fades in from its first frame
     /// (<see cref="EnterScenario"/>). At once where no change can run.
@@ -514,6 +535,8 @@ private:
     std::unique_ptr<MCMissionLaunch> _Launch;
     /// <summary>Port-only: the mission loading was launched already, in the run that saved it: nothing is written again.</summary>
     bool _PutBack = false;
+    /// <summary>Port-only (Redux HD 0.9.1): the mission's start written in the dark (<see cref="WriteStart"/>), not again as it loads.</summary>
+    bool _StartWritten = false;
     /// <summary>Port-only: the scripts' own before a saved battle was read, should it be refused.</summary>
     std::unique_ptr<MCScriptsAside> _ScriptsBefore;
     /// <summary>Port-only (Redux HD): what the results show, from their gathering to their screen.</summary>

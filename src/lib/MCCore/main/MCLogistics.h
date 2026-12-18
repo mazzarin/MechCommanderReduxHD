@@ -486,7 +486,9 @@ public:
 
     /// <summary>
     /// Writes the deployed force into the mission's start file <paramref name="startFile"/> and the profiles. Port-only
-    /// (the r16 review): 0, or WRITE_ERR when a co-op start file's profile wasn't written (the file still whole).
+    /// (the r16 review): 0, or WRITE_ERR when a co-op start file's profile wasn't written (the file still whole). Port-only
+    /// (Redux HD 0.9.1): or the first error of any of its files the disk didn't take, the next mission's state's too
+    /// (MCMission::WriteStart stops a campaign's launch on it).
     /// </summary>
     int32_t PrepareScenario(std::string_view scenarioName, std::string_view startFile);
     /// <summary>The name of the save before the mission ("Operation 1 Mission 2").</summary>

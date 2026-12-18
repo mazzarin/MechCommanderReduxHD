@@ -441,6 +441,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
   player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
+- **Redux HD.** LAUNCH ANYWAY, past a save the disk didn't take, stops at the briefing if the disk can't take the
+  mission's start either, and says why. The company stays as it was, its drop in place. The mission went on with its
+  start unwritten, and the company, saved nowhere, was lost.
 - **Redux HD.** A won mission is saved as its results come up, so quitting the game on them keeps the win. It was saved
   on the way to the next briefing, and LOAD GAME was a mission back.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).

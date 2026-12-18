@@ -30,6 +30,7 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCSoloMenu.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -44,6 +45,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicleList.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
@@ -3533,6 +3535,122 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     CHECK_EQ(std::ranges::count_if(after.Saves, [](const std::filesystem::path& made)
                                    { return std::filesystem::is_regular_file(made); }),
              1);
+}
+
+/// <summary>
+/// Port-only (Redux HD 0.9.1; the design review's "A full disk can lose your company at launch"): LAUNCH ANYWAY, the
+/// campaign's save not made, on a disk that takes no more (no room, and a folder in the mission's start file's place):
+/// the launch stops at the briefing with the company as it was launched and the drop in its slots, and says why. CANCEL
+/// stays there, and BEGIN MISSION asks again; TRY AGAIN, with room, saves and plays the mission. The start went unwritten
+/// and logistics was let go of, the company with it and no save of it on the disk.
+/// </summary>
+TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, the company kept, and says why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t BeforeFormat = 0x37b;
+    const std::string label = "full disk";
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    MCSavesBlocked blocked;
+    blocked.Block(GamesSave(BeforeFormat, 1));
+    blocked.Block(MCFileSystem::ResolveWrite(GamePath(SaveTempPath, "bridge", ".fit")));
+    // (What the disk's room says: the campaign's own save goes by its file alone.)
+    MCSaves::Game().SetRoom([] { return std::uintmax_t{0}; });
+    REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
+
+    // The force (in no order: a load puts each unit it reads at its list's front), its RP and the drop, slot by slot.
+    const auto company = []
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        REQUIRE(logistics != nullptr);
+        std::vector<std::string> units;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
+        {
+            units.push_back(mech->FileName);
+        }
+
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : logistics->ForceVehicleList->Vehicles)
+        {
+            units.push_back(vehicle->FileName);
+        }
+
+        for (const std::shared_ptr<MCLogWarrior>& warrior : logistics->AssignedWarriorList->Warriors)
+        {
+            units.push_back(warrior->Callsign);
+        }
+
+        std::ranges::sort(units);
+        std::string said = std::format("{} RP", ResourcePoints);
+
+        for (const std::string& unit : units)
+        {
+            said += "; " + unit;
+        }
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; slot++)
+        {
+            const std::shared_ptr<MCLogPart> part = MCDeploy::SlotUnit(slot);
+            said += std::format(" [{}]", part != nullptr ? part->FileName : std::string("-"));
+        }
+
+        return said;
+    };
+
+    const std::string launched = company();
+    const auto launchAnyway = [&company, &launched]
+    {
+        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+        Settle();
+        REQUIRE(MCRmlDialogs::Shown());
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
+        MCRmlDialogs::Dialog()->PressOther();
+        // The change into the mission, from the next frame, run to its end.
+        bool changed = false;
+
+        for (int32_t frame = 0; frame < MostFramesToLoad && (!changed || MCScreenChange::Running()); frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+            changed = changed || MCScreenChange::Running();
+        }
+
+        CHECK(changed);
+        CHECK(!MCScreenChange::Running());
+        CHECK(Mission()->State == MCMissionState::Logistics);
+        CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+        REQUIRE(MCRmlDialogs::Shown());
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCMission::DiskFullText));
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, std::string(MCLogistics::SaveAgainWord));
+        CHECK_EQ(company(), launched);
+        CHECK(MCDeploy::CanBegin());
+    };
+
+    launchAnyway();
+    MCScreenInput::SaveWindowShot("launch_stopped");
+    MCRmlDialogs::Dialog()->PressOther();
+    Settle();
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    launchAnyway();
+
+    // Room again: TRY AGAIN saves, and the mission plays.
+    MCSaves::Game().SetRoom({});
+    blocked.Clear();
+    MCRmlDialogs::Dialog()->PressMain();
+    CHECK(std::filesystem::is_regular_file(GamesSave(BeforeFormat, 1)));
+
+    for (int32_t frame = 0; frame < MostFramesToLoad && Mission()->State != MCMissionState::Scenario; frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
 }
 
 /// <summary>
