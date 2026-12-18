@@ -1,6 +1,7 @@
-/* Port-only (SPEC-menus.md, "Main menu"; stage 7): the main menu and its submenus (CAMPAIGNS, SOLO MISSIONS,
-   MULTIPLAYER), a list in the painting's window: the game's copy of tools/menus-frames/frames/main_menu.rcss with the
-   choices live (the mouse's hover is RmlUi's :hover; the keys' focus the look's ring). */
+/* Port-only (SPEC-menus.md, "Main menu"; stage 7): the main menu and its submenu MULTIPLAYER (CAMPAIGNS and SOLO
+   MISSIONS are screens of their own since 5 and 6 Dec), a list in the painting's window: the game's copy of
+   tools/menus-frames/frames/main_menu.rcss with the choices live (the mouse's hover is RmlUi's :hover; the keys' focus
+   the look's ring). */
 
 /* The menu where the painting's window is (its window and painted frame: 336-623 x 94-430, covered whole), its foot
    above the legal lines' bar at every window (48 units tall where their letters are at the floor, as at 1280x720). */
@@ -18,8 +19,8 @@
 #menu-list > * { flex: 0 0 auto; }
 #menu-list > .grow { flex: 1 1 0; }
 #menu-list > .empty { flex: 1 1 0; }  /* nothing to choose (no network): its line in the choices' room */
-/* A submenu's list (CAMPAIGNS, SOLO MISSIONS) in the room above its actions, scrolling there under the look's rail when
-   it's longer, its fading foot clear of BACK and the main action. */
+/* A submenu's list in the room above its actions, scrolling there under the look's rail when it's longer, its fading
+   foot clear of BACK and the main action. */
 #menu-list > .scroll-box { margin-bottom: var(--s-4); }
 
 /* A choice: Heading capitals, 28 units (the painting's window has room), command blue under the mouse. Each is a
