@@ -700,7 +700,12 @@ namespace
     {
         [_Window makeKeyAndOrderFront:nil];
         [NSApp activate];
-        _Shown = std::chrono::steady_clock::now();
+
+        // Its first showing only: a failure bringing it back (minimised, the app hidden) doesn't start again.
+        if (_Shown == std::chrono::steady_clock::time_point{})
+        {
+            _Shown = std::chrono::steady_clock::now();
+        }
     }
 }
 
