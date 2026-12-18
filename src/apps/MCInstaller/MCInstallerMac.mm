@@ -82,6 +82,8 @@ namespace
     constexpr uint32_t Cream = 0xfcfcb8;
 
     constexpr NSTimeInterval StepSeconds = 0.1;
+    /// <summary>How often a run out of sight looks for Installer's end, should the word of it be missed.</summary>
+    constexpr NSTimeInterval WaitingSeconds = 2;
     constexpr double BytesPerMegabyte = 1024.0 * 1024.0;
     constexpr int ColourBits = 8;
     constexpr uint32_t ColourMask = 0xff;
@@ -764,22 +766,27 @@ namespace
 /// </summary>
 - (void)waitForInstaller
 {
-    if (_Installer == nil || !_Work)
+    if (!_Work)
     {
         return;
     }
 
-    if (_Installer.isTerminated)
-    {
-        [self installerEnded];
-        return;
-    }
-
+    // From the moment Installer is asked to open it, however long macOS takes to answer.
     if (const auto now = std::chrono::steady_clock::now(); now - _Freshened >= FreshEvery)
     {
-        _Work->Place().KeepFresh();
-        _Freshened = now;
+        [self keepFresh];
     }
+
+    if (_Installer != nil && _Installer.isTerminated)
+    {
+        [self installerEnded];
+    }
+}
+
+- (void)keepFresh
+{
+    _Work->Place().KeepFresh();
+    _Freshened = std::chrono::steady_clock::now();
 }
 
 - (void)ended
@@ -801,6 +808,7 @@ namespace
     }
 
     _HandingOver = YES;
+    [self keepFresh];
     [self heading:Opening];
     _Cancel.hidden = YES;
     NSURL* const installer = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:InstallerApp];
@@ -836,8 +844,12 @@ namespace
     // Installer has it: the window goes, and the app waits out of sight to take the package away when Installer ends.
     _Installer = opened;
     _InstallerProcess = opened.processIdentifier;
-    _Freshened = std::chrono::steady_clock::now();
+    [self keepFresh];
     [_Window orderOut:nil];
+    // Out of sight, the timer has only Installer's end to look for.
+    [_Timer invalidate];
+    _Timer = [NSTimer scheduledTimerWithTimeInterval:WaitingSeconds target:self selector:@selector(step:) userInfo:nil
+                                             repeats:YES];
     NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
     [[NSWorkspace sharedWorkspace].notificationCenter addObserver:self
                                                          selector:@selector(appEnded:)
@@ -915,13 +927,22 @@ namespace
     [self cancel];
 }
 
+// A hidden button's key (Return, Esc) still reaches it: the failure's buttons do nothing but on a failure.
 - (void)againPressed:(id)sender
 {
-    [self start];
+    if (_Failed)
+    {
+        [self start];
+    }
 }
 
 - (void)browserPressed:(id)sender
 {
+    if (!_Failed)
+    {
+        return;
+    }
+
     NSURL* const page = [NSURL URLWithString:Text(std::string(MCReleaseHosts::DownloadPage))];
 
     // The window stays for a browser that didn't open: there's still the other button.

@@ -81,6 +81,17 @@ namespace
         return !error;
     }
 
+    /// <summary>
+    /// Deletes the package in <paramref name="folder"/>, then the folder if that left it empty: anything else put there
+    /// stays, and so does the folder. Tidying only: what can't go now goes on a later run.
+    /// </summary>
+    void RemovePackage(const std::filesystem::path& folder)
+    {
+        std::error_code later;
+        std::filesystem::remove(folder / FileName, later);
+        std::filesystem::remove(folder, later);
+    }
+
     /// <summary>Closes <paramref name="descriptor"/> if it's open.</summary>
     void Close(int& descriptor)
     {
@@ -250,10 +261,9 @@ void MCSetupPlaceMac::Clear()
 
     if (!_Folder.empty())
     {
-        // Read-only files go with their folder: it's the folder that's written. What can't go now (Installer still has
-        // it open) ClearOld takes a day later, so there's nothing more to do here.
-        std::error_code later;
-        std::filesystem::remove_all(_Folder, later);
+        // A read-only file goes from its folder: it's the folder that's written. What can't go now ClearOld takes a day
+        // later, so there's nothing more to do here.
+        RemovePackage(_Folder);
         _Folder.clear();
         _File.clear();
     }
@@ -282,12 +292,18 @@ void MCSetupPlaceMac::ClearOld(const std::filesystem::path& temp, std::chrono::h
 
     for (; !error && entry != std::filesystem::directory_iterator(); entry.increment(error))
     {
+        // Its own first, by name and without following links: nothing else in the folder is looked into.
+        if (!Ours(entry->path()))
+        {
+            continue;
+        }
+
         std::error_code entryError;
         const auto written = entry->last_write_time(entryError);
 
-        if (!entryError && now - written >= age && Ours(entry->path()))
+        if (!entryError && now - written >= age)
         {
-            std::filesystem::remove_all(entry->path(), entryError);
+            RemovePackage(entry->path());
         }
     }
 }
