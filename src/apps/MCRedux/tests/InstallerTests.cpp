@@ -1094,6 +1094,14 @@ TEST_CASE("installer: on the Mac the package is held read-only in a folder of th
     CHECK(!place.Write(std::span<const char>(shared.Setup.data(), 1)).has_value());
     place.Clear();
     CHECK(std::filesystem::is_empty(temp.Path()));
+
+    // Only the package goes: anything else put in its folder stays, and the folder with it.
+    REQUIRE(place.Start().has_value());
+    const std::filesystem::path package = place.File();
+    MCContentFixture::Write(package.parent_path() / "notes.txt", "the player's");
+    place.Clear();
+    CHECK(!std::filesystem::exists(package));
+    CHECK(std::filesystem::exists(package.parent_path() / "notes.txt"));
 }
 
 TEST_CASE("installer: on the Mac what an earlier run left goes a day later, and nothing else does")
