@@ -4,6 +4,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
@@ -42,6 +43,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 #include <condition_variable>
+#include <fstream>
 
 // Port-only (SPEC-menus.md's stage 6): Preferences remade, opened from the main menu through the screens' flow and from
 // the pause in a mission; its sections at the players' windows, from the keys and the mouse; CONTROLS' boxes; the
@@ -404,6 +406,98 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
     ClickOn(Find(*prefs, "accept"));
     CheckOnMainMenu();
     CHECK_EQ(GScrollSpeed, changed);
+}
+
+namespace
+{
+    /// <summary>The settings file as written, every save asked for ended.</summary>
+    std::string WrittenPrefs()
+    {
+        FinishPrefsWrites();
+        std::ifstream file(MCTestGame::PrefsPath(), std::ios::binary);
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    /// <summary>Whether the settings file keeps full screen on (PREFS' DirectDraw, written only when not the default).</summary>
+    bool KeptFullScreen()
+    {
+        const std::string written = WrittenPrefs();
+        return written.contains("b DirectDraw=TRUE") ||
+               (MCPrefsDefaults::FullScreen && !written.contains("b DirectDraw=FALSE"));
+    }
+
+    /// <summary>The window's change <paramref name="type"/> as SDL tells it, through the game's input.</summary>
+    void WindowChanges(SDL_EventType type)
+    {
+        SDL_Event event{};
+        event.type = type;
+        MCInput::HandleEvent(event);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD 0.9.1; the user, 18 Dec: "when i maximize the window on the hp, it still shows the top bar"):
+/// DISPLAY's FULL SCREEN, its first row, switches the window as it's chosen, CANCEL leaving it (kept then, without the
+/// screen's other changes); maximizing the window goes full screen; the window's own way in or out (the Mac's green
+/// button) and Alt+Enter are followed: each kept for the next start. The tests' window stays hidden, which SDL switches
+/// once it's shown.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: FULL SCREEN, a maximized window, the window's own switch and Alt+Enter are kept for the next start")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    // From a window (the test game's PREFS.CFG, as 1998's, has full screen on).
+    const int fullScreen = GFullScreen;
+    InitWindowMode();
+    REQUIRE(GFullScreen == 0);
+    const int scrollSpeed = GScrollSpeed;
+
+    // The row, its line its key; switched on with the scroll speed changed, then CANCEL.
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+    prefs->ShowSection(MCSection::Display);
+    RunFrames(SettleFrames);
+    const std::span<const MCSettingsModel::MCSetting> all = MCSettingsModel::All();
+    const auto first = std::ranges::find(all, MCSection::Display, &MCSettingsModel::MCSetting::Section);
+    REQUIRE(first != all.end());
+    CHECK_EQ(first->Id, "full-screen");
+    CHECK_EQ(Find(*prefs, "line-full-screen").GetInnerRML(), "Alt+Enter anywhere.");
+    Find(*prefs, "scroll-speed").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    const int changed = GScrollSpeed;
+    REQUIRE(changed != scrollSpeed);
+    Find(*prefs, "full-screen").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(GFullScreen, 1);
+    CHECK(!KeptFullScreen());
+    PressEscape();
+    CheckOnMainMenu();
+    CHECK_EQ(GFullScreen, 1);
+    CHECK_EQ(GScrollSpeed, scrollSpeed);
+    CHECK(KeptFullScreen());
+    CHECK(!WrittenPrefs().contains(std::format("l ScrollSpeed={}", changed)));
+
+    // The window's own way out: followed. Maximized: full screen. Alt+Enter: a window. The window's own way in.
+    WindowChanges(SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
+    CHECK_EQ(GFullScreen, 0);
+    CHECK(!KeptFullScreen());
+    WindowChanges(SDL_EVENT_WINDOW_MAXIMIZED);
+    CHECK_EQ(GFullScreen, 1);
+    CHECK(KeptFullScreen());
+    MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_RETURN);
+    CHECK_EQ(GFullScreen, 0);
+    CHECK(!KeptFullScreen());
+    WindowChanges(SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+    CHECK_EQ(GFullScreen, 1);
+    CHECK(KeptFullScreen());
+    GFullScreen = fullScreen;
 }
 
 namespace

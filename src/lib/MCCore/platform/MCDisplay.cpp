@@ -986,6 +986,14 @@ std::vector<MCUnderlay> MCDisplay::ScreenUnderlays() const
 
 bool MCDisplay::SetFullscreen(bool fullscreen)
 {
+    // Port-only (Redux HD): a maximized window is put back first, so leaving full screen gives back the window as it was
+    // before it was maximized, never maximized again (which goes full screen: gui/MCGuiInput.cpp's WM_SIZE).
+    if (fullscreen && !IsFullscreen() && (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_MAXIMIZED) != 0)
+    {
+        SDL_RestoreWindow(_Window.get());
+        SDL_SyncWindow(_Window.get());
+    }
+
     if (!SDL_SetWindowFullscreen(_Window.get(), fullscreen))
     {
         return false;

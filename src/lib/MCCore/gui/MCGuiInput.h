@@ -23,6 +23,11 @@ int32_t WindowProc(uint32_t message, uint32_t wParam, int32_t lParam);
 void InitWindowMode();
 /// <summary>Switches from a window to full screen.</summary>
 void InitFullScreen();
+/// <summary>
+/// Port-only (Redux HD): the game's full screen setting follows the window's (<paramref name="fullScreen"/>), however it
+/// changed, and is kept for the next start.
+/// </summary>
+void FollowFullScreen(bool fullScreen);
 
 /// <summary>Sends mouse button changes and moves as events (a frame callback).</summary>
 void CheckMouse();

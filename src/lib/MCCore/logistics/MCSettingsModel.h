@@ -162,6 +162,12 @@ namespace MCSettingsModel
     /// </summary>
     /// <returns>The save's number (PrefsWritten): written off the game's thread, it ends later.</returns>
     uint64_t Keep();
+    /// <summary>
+    /// Port-only (Redux HD): full screen switched (Alt+Enter, FULL SCREEN, maximizing, the window's own control), kept
+    /// for the next start: now, or while Preferences is open with its answer (ACCEPT's save, or CANCEL's with the other
+    /// settings put back), as CANCEL leaves the window as it is.
+    /// </summary>
+    void KeepFullScreen();
 
     /// <summary>What Preferences' ACCEPT says when its settings couldn't be saved (<see cref="TellIfNotSaved"/>).</summary>
     inline constexpr std::string_view NotSavedText = "Couldn't save the settings.";

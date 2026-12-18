@@ -43,6 +43,14 @@ inline constexpr uint32_t WM_MOUSEWHEEL = 0x020A;
 inline constexpr uint32_t WM_QUERYNEWPALETTE = 0x030F;
 inline constexpr uint32_t WM_PALETTECHANGED = 0x0311;
 inline constexpr uint32_t WM_USER = 0x0400;
+/// <summary>
+/// Port-only (Redux HD): the window went full screen (wParam 1) or left it (0), whatever did it: Alt+Enter, FULL SCREEN,
+/// maximizing, the Mac's green button.
+/// </summary>
+inline constexpr uint32_t WM_FULLSCREENCHANGED = WM_USER + 1;
+
+// WM_SIZE's kinds of change (its wParam).
+inline constexpr uint32_t SIZE_MAXIMIZED = 2;
 
 // Mouse-message key state flags (wParam of the mouse messages).
 inline constexpr uint32_t MK_LBUTTON = 0x0001;

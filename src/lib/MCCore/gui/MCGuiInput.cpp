@@ -18,6 +18,7 @@
 #include "mission/MCScenario.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCPauseScreen.h"
+#include "logistics/MCSettingsModel.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCTeam.h"
 #include "sound/MCSoundSystem.h"
@@ -934,6 +935,20 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
         case WM_SIZE:
         {
             // The original kept the client size and snapped the window back to the screen's size (SetWindowPos); the display letterboxes.
+            // Port-only (Redux HD): maximizing the window goes full screen, as Alt+Enter does (not during a movie):
+            // a maximized window kept its title bar and the system's taskbar or menu bar. Leaving full screen gives
+            // back the window as it was before (MCDisplay::SetFullscreen).
+            if (wParam == SIZE_MAXIMIZED && AllowMagicWindowSwitching && gui.DisplayReady() &&
+                gui.SmackerWindow == nullptr)
+            {
+                InitFullScreen();
+            }
+
+            return 0;
+        }
+        case WM_FULLSCREENCHANGED:
+        {
+            FollowFullScreen(wParam != 0);
             return 0;
         }
         case WM_PAINT:
@@ -1027,7 +1042,25 @@ namespace
         {
             InMouseCritSec = 0;
         }
+
+        // Port-only (Redux HD): the choice kept for the next start, as it's made (the original saved it with the
+        // other settings).
+        MCSettingsModel::KeepFullScreen();
     }
+}
+
+auto FollowFullScreen(bool fullScreen) -> void
+{
+    // Port-only (Redux HD): the window taken in or out of full screen by the system's own control (the Mac's green
+    // button, its menu's Enter Full Screen) is the player's choice too, kept as Alt+Enter's; so the next switch
+    // (Alt+Enter, a change of the display) starts from the window as it is.
+    if ((GFullScreen != 0) == fullScreen)
+    {
+        return;
+    }
+
+    GFullScreen = fullScreen ? 1 : 0;
+    MCSettingsModel::KeepFullScreen();
 }
 
 auto InitWindowMode() -> void

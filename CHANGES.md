@@ -71,6 +71,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   pixel, and scrolling keeps the same speed on screen at any zoom. The `Use90Pixel` and `Force45Pixel` settings in
   `PREFS.CFG` are no longer used.
 - The menu and logistics screens are still 640x480, and are scaled up to fit the window.
+- **Redux HD.** Maximizing the window goes full screen, and leaving full screen gives back the window as it was. The
+  Preferences screen's FULL SCREEN switches it too, as Alt+Enter does. However it's switched (the Mac's green button
+  too), the game starts that way next time.
 - UI RESOLUTION's NATIVE setting follows the screen's scale: on a Retina screen or a scaled Windows desktop, the
   in-mission UI is the size it is on a standard screen instead of half that.
 - Alt+= and Alt+- during a mission make the interface (tactical map, command palette, mech bar, unit overlays) bigger

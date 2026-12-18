@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCSettingsModel.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
 #include "logistics/MCRegistrySettings.h"
@@ -32,6 +33,9 @@ namespace
     constexpr std::string_view NotInMissionLine = "Not in a mission.";
     constexpr std::string_view BetweenMissionsLine = "Between missions.";
 
+    /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission.</summary>
+    constexpr std::string_view FullScreenLine = "Alt+Enter anywhere.";
+
     /// <summary>More choices than a switch holds go on a stepper.</summary>
     constexpr size_t MostSwitchChoices = 4;
 
@@ -61,6 +65,14 @@ namespace
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
+
+    /// <summary>
+    /// Port-only (Redux HD): whether Preferences is open with settings CANCEL puts back (from Save to Keep or Restore),
+    /// and whether full screen was switched meanwhile (KeepFullScreen): kept with the screen's answer, so a save of it
+    /// never writes the screen's changes CANCEL would put back.
+    /// </summary>
+    bool PutBackOpen = false;
+    bool FullScreenWaits = false;
 
     const std::vector<std::string> OffOn = {"Off", "On"};
     /// <summary>A new campaign's tech base: its own shop, or ALL (the side it doesn't sell too).</summary>
@@ -479,7 +491,18 @@ namespace
         campaignTech.ChangesPlay = true;
         all.push_back(std::move(campaignTech));
 
-        // DISPLAY: the picture's settings.
+        // DISPLAY: the picture's settings. Port-only (Redux HD): FULL SCREEN first, switched as it's chosen, as
+        // Alt+Enter and maximizing the window switch it (KeepFullScreen keeps it with the screen's answer): CANCEL
+        // leaves it, and DEFAULTS too (no UseDefault), the window being the player's own, as REPORTS' answer is.
+        all.push_back(MCSetting{.Id = "full-screen",
+                                .Section = MCSection::Display,
+                                .Group = PictureGroup,
+                                .Name = "Full screen",
+                                .Control = MCControl::Switch,
+                                .Choices = Words(OffOn),
+                                .Get = [] { return GFullScreen != 0 ? 1 : 0; },
+                                .Set = [](int choice) { choice == 1 ? InitFullScreen() : InitWindowMode(); },
+                                .Line = [] { return std::string(FullScreenLine); }});
         all.push_back(MCSetting{.Id = "brightness",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,
@@ -938,6 +961,7 @@ void MCSettingsModel::Opened(bool inMission)
 
 auto MCSettingsModel::Save() -> MCSaved
 {
+    PutBackOpen = true;
     MCSaved saved{.PaletteCycle = GuiSystem().PaletteCycle,
                   .Only45Pixel = Only45Pixel,
                   .Brightness = GuiSystem().GammaLevel,
@@ -984,6 +1008,24 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GScrollSpeed = saved.ScrollSpeed;
     MCHdSettings::Restore(saved.Hd);
     ReportsChanged = false;
+    PutBackOpen = false;
+
+    // Full screen switched meanwhile stays as it is, kept now with the settings as they were.
+    if (std::exchange(FullScreenWaits, false))
+    {
+        SavePrefs();
+    }
+}
+
+void MCSettingsModel::KeepFullScreen()
+{
+    if (PutBackOpen)
+    {
+        FullScreenWaits = true;
+        return;
+    }
+
+    SavePrefs();
 }
 
 uint64_t MCSettingsModel::Keep()
@@ -994,6 +1036,8 @@ uint64_t MCSettingsModel::Keep()
         MCTelemetry::Chosen();
     }
 
+    PutBackOpen = false;
+    FullScreenWaits = false;
     return SavePrefs();
 }
 

@@ -1200,11 +1200,20 @@ namespace MCInput
                 break;
             case SDL_EVENT_WINDOW_RESIZED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
-            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
                 // The picture moved inside the window.
                 applyMouseRect();
+                break;
+            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            {
+                applyMouseRect();
+                // Port-only (Redux HD): the game told, whatever took the window in or out.
+                send(WM_FULLSCREENCHANGED, event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? 1u : 0u, 0);
+                break;
+            }
+            case SDL_EVENT_WINDOW_MAXIMIZED:
+                send(WM_SIZE, SIZE_MAXIMIZED, 0);
                 break;
             case SDL_EVENT_WINDOW_MOUSE_LEAVE:
             {
