@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "save/MCQuickSave.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
 #include "iface/MCKeyBindings.h"
+#include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
 #include "main/MCFanCampaign.h"
@@ -10,7 +12,10 @@
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
+#include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
+#include "ui/MCRmlDialog.h"
+#include "ui/MCRmlFlow.h"
 
 namespace
 {
@@ -128,15 +133,54 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    const std::optional<std::string> name = MCSaves::InQuickSlot(slot);
+    const std::optional<MCSaves::MCSave> save = MCSaves::InQuickSlotSave(slot);
 
-    if (!name.has_value())
+    if (!save.has_value())
     {
         MCBattleNotice::Say(NothingText);
         return;
     }
 
-    MCMissionSave::Play(*name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
+    const MCOptionalRef<const MCMissionLaunch> launch = Launch();
+
+    // Port-only (Redux HD 0.9.1): another mission's asks first, as the pause menu's LOAD does; this mission's loads at
+    // once.
+    if (!launch.has_value() || save->Scenario == launch->get().Scenario)
+    {
+        MCMissionSave::Play(save->Name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
+        return;
+    }
+
+    // Asked already: pressed again, it stands as it is.
+    if (MCRmlDialogs::Shown())
+    {
+        return;
+    }
+
+    // A battle already paused (its pause menu) stays so after.
+    const bool pauses = !std::exchange(GamePaused, true);
+    const auto goOn = [pauses]
+    {
+        if (pauses)
+        {
+            GamePaused = false;
+        }
+    };
+
+    MCRmlDialogs::Show({.Eyebrow = std::string(MCSavesMenu::QuickText),
+                        .Heading = std::string(MCSavesMenu::LeaveQuestion),
+                        .Text = std::format("{} {}", MCSavesMenu::WhatText(*save), MCSavesMenu::WhenSentence(*save)),
+                        .Main = std::string(MCSavesMenu::LoadWord),
+                        .Other = std::string(MCMenuScreens::CancelWord),
+                        .OnMain =
+                            [name = save->Name, goOn]
+                        {
+                            goOn();
+                            MCMissionSave::Play(name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
+                        },
+                        .OnOther = goOn,
+                        .Leaves = true},
+                       MCRmlFlow::MCOn::Mission);
 }
 
 auto MCQuickSave::TakeKey(const SDL_KeyboardEvent& key) -> bool

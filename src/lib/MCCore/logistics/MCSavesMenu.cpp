@@ -164,47 +164,6 @@ namespace
                    : save.Name;
     }
 
-    /// <summary>What a save is, in DELETE's question: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
-    std::string WhatText(const MCSaves::MCSave& save)
-    {
-        // Port-only (SPEC-mission-save.md): a battle's by the player's name for it, as one mission may have many.
-        if (!save.Read || (save.InMission.has_value() && !save.IsQuick()))
-        {
-            return save.Name + ".";
-        }
-
-        // Port-only (SPEC-mission-save.md): a single mission's has no operation.
-        return save.InMission.has_value() && save.InMission->Solo.has_value()
-                   ? save.MissionName + "."
-                   : std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
-    }
-
-    /// <summary>When it was saved, in a sentence: "Saved before the mission, today at 21:52."</summary>
-    std::string WhenSentence(const MCSaves::MCSave& save)
-    {
-        const std::string date = MCSaves::Game().DateSentence(save.Saved);
-        std::string text = "Saved";
-
-        if (save.Read && save.When == MCSaves::MCWhen::Before)
-        {
-            text += " before the mission";
-        }
-        else if (save.Read && save.When == MCSaves::MCWhen::After)
-        {
-            text += " after the mission";
-        }
-        else if (save.Read && save.When == MCSaves::MCWhen::InMission)
-        {
-            text += std::format(" {} into the mission", MCSaves::BattleTimeText(save.InMission->Time));
-        }
-        else if (save.Read)
-        {
-            text += std::format(" as {}", save.Name);
-        }
-
-        return text + (date.empty() ? "." : std::format("{}{}.", save.Read ? ", " : " ", date));
-    }
-
     std::string Trimmed(std::string_view text)
     {
         const size_t first = text.find_first_not_of(' ');
@@ -254,6 +213,47 @@ namespace
         const Rml::Element* list = document.GetElementById(id);
         return list != nullptr && element.has_value() && list->Contains(&element->get());
     }
+}
+
+// MCSavesMenu
+
+std::string MCSavesMenu::WhatText(const MCSaves::MCSave& save)
+{
+    // Port-only (SPEC-mission-save.md): a battle's by the player's name for it, as one mission may have many.
+    if (!save.Read || (save.InMission.has_value() && !save.IsQuick()))
+    {
+        return save.Name + ".";
+    }
+
+    // Port-only (SPEC-mission-save.md): a single mission's has no operation.
+    return save.InMission.has_value() && save.InMission->Solo.has_value()
+               ? save.MissionName + "."
+               : std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
+}
+
+std::string MCSavesMenu::WhenSentence(const MCSaves::MCSave& save)
+{
+    const std::string date = MCSaves::Game().DateSentence(save.Saved);
+    std::string text = "Saved";
+
+    if (save.Read && save.When == MCSaves::MCWhen::Before)
+    {
+        text += " before the mission";
+    }
+    else if (save.Read && save.When == MCSaves::MCWhen::After)
+    {
+        text += " after the mission";
+    }
+    else if (save.Read && save.When == MCSaves::MCWhen::InMission)
+    {
+        text += std::format(" {} into the mission", MCSaves::BattleTimeText(save.InMission->Time));
+    }
+    else if (save.Read)
+    {
+        text += std::format(" as {}", save.Name);
+    }
+
+    return text + (date.empty() ? "." : std::format("{}{}.", save.Read ? ", " : " ", date));
 }
 
 // MCSavesDialog
@@ -1105,8 +1105,8 @@ void MCSavesScreen::PressMain()
     {
         Say(MCSavesDialog::MCSay{
             .Question = std::string(MCSavesMenu::OverwriteQuestion),
-            .First = over.Listed.has_value() ? WhatText(over.Listed->get()) : name + ".",
-            .Second = over.Listed.has_value() ? WhenSentence(over.Listed->get()) : std::string(),
+            .First = over.Listed.has_value() ? MCSavesMenu::WhatText(over.Listed->get()) : name + ".",
+            .Second = over.Listed.has_value() ? MCSavesMenu::WhenSentence(over.Listed->get()) : std::string(),
             .Answer = "Overwrite",
             .Asks = true,
             .Answered = [this, name] { Save(name); },
@@ -1136,8 +1136,8 @@ void MCSavesScreen::PressDelete()
 
     Say(MCSavesDialog::MCSay{
         .Question = std::string(MCSavesMenu::DeleteQuestion),
-        .First = WhatText(save->get()),
-        .Second = WhenSentence(save->get()),
+        .First = MCSavesMenu::WhatText(save->get()),
+        .Second = MCSavesMenu::WhenSentence(save->get()),
         .Answer = "Delete",
         .Asks = true,
         .Answered =
@@ -1328,9 +1328,9 @@ void MCSavesScreen::LeaveAndLoad(const std::string& name, const std::optional<st
 
     Say(MCSavesDialog::MCSay{
         .Question = std::string(MCSavesMenu::LeaveQuestion),
-        .First = WhatText(save->get()),
-        .Second = WhenSentence(save->get()),
-        .Answer = "Load",
+        .First = MCSavesMenu::WhatText(save->get()),
+        .Second = MCSavesMenu::WhenSentence(save->get()),
+        .Answer = std::string(MCSavesMenu::LoadWord),
         .Asks = true,
         .Answered =
             [name, package, inMission = save->get().InMission.has_value()]

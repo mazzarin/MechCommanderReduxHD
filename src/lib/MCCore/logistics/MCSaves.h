@@ -194,6 +194,12 @@ public:
     static std::optional<std::string> InQuickSlot(const std::string& slot);
 
     /// <summary>
+    /// Port-only (Redux HD 0.9.1): the save in quick slot <paramref name="slot"/> as LOAD GAME lists it; none with
+    /// nothing in it.
+    /// </summary>
+    static std::optional<MCSave> InQuickSlotSave(const std::string& slot);
+
+    /// <summary>
     /// Port-only (the same): whether <paramref name="name"/> is one the game gives its own saves, which a player's would
     /// be written over by: a quick slot's, and for a battle's save (<paramref name="battle"/>) those before and after a
     /// mission.

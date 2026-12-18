@@ -391,6 +391,13 @@ namespace MCSavesMenu
     inline constexpr std::string_view OverwriteQuestion = "Overwrite this saved game?";
     /// <summary>Port-only (SPEC-mission-save.md): LOAD's over a battle, and the single missions' name in LOAD GAME's list.</summary>
     inline constexpr std::string_view LeaveQuestion = "Leave this mission?";
+    /// <summary>LOAD's answer to it.</summary>
+    inline constexpr std::string_view LoadWord = "Load";
+
+    /// <summary>What a save is, in a question about it: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
+    std::string WhatText(const MCSaves::MCSave& save);
+    /// <summary>When it was saved, in a sentence: "Saved before the mission, today at 21:52."</summary>
+    std::string WhenSentence(const MCSaves::MCSave& save);
     inline constexpr std::string_view SolosText = "Solo missions";
     /// <summary>"Game saved." closes itself after this long, as 1998's did.</summary>
     inline constexpr double SavedSeconds = 3.0;

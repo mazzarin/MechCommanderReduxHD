@@ -1156,6 +1156,97 @@ TEST_CASE_ISOLATED("game: saves of two missions loaded in turn, and one left pau
 }
 
 /// <summary>
+/// Port-only (Redux HD 0.9.1): QUICK LOAD of another mission's quick save asks first, as the pause menu's LOAD does, from
+/// the battle and its pause menu: CANCEL leaves the battle as it was, LOAD goes to the quick save, playing on; one of the
+/// mission played loads at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another mission's quick save")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::string first = Mission()->Launch()->get().Scenario;
+    static_cast<void>(Play(0, SavedAfter));
+    const int32_t savedTurn = Turn;
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    EndAndLeave(Won);
+    FinishChange();
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(MCRemadeTest::CrewAndDeploy("the second mission") > 0);
+    MCTestGame::ParkCursor();
+    Mission()->RequestScenario(Mission()->Scenarios[1]);
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    const std::string second = Mission()->Launch()->get().Scenario;
+    REQUIRE(second != first);
+    static_cast<void>(Play(0, SavedAfter));
+    const int32_t turn = Turn;
+    const auto dialog = []
+    {
+        std::shared_ptr<MCRmlDialog> shown = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(shown != nullptr);
+        return shown;
+    };
+
+    for (const bool fromPause : {false, true})
+    {
+        MCTest::Scope scope(fromPause ? "from the pause menu" : "from the battle");
+
+        if (fromPause)
+        {
+            Press(SDL_SCANCODE_ESCAPE);
+            REQUIRE(MCPauseScreen::Shows());
+        }
+
+        Press(SDL_SCANCODE_F8);
+        CHECK(!MCScreenChange::Running());
+        CHECK(GamePaused);
+        CHECK_EQ(MCRemadeTest::Words(*dialog(), "heading"), std::string(MCSavesMenu::LeaveQuestion));
+        const std::string says = MCRemadeTest::Words(*dialog(), "say");
+        MCTest::Scope saying(says);
+        CHECK(says.starts_with("Operation 1, Mission 1: "));
+        CHECK(says.contains("into the mission"));
+        CHECK_EQ(MCRemadeTest::Words(*dialog(), "main"), std::string(MCSavesMenu::LoadWord));
+        CHECK_EQ(MCRemadeTest::Words(*dialog(), "other"), std::string(MCMenuScreens::CancelWord));
+        MCScreenInput::SaveWindowShot(std::format("quick_load_asks_{}", fromPause ? "from_pause" : "from_battle"));
+
+        // Pressed again, the question stands as it is.
+        Press(SDL_SCANCODE_F8);
+        CHECK(!MCScreenChange::Running());
+        dialog()->PressOther();
+        CHECK(MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission) == nullptr);
+        CHECK_EQ(Mission()->Launch()->get().Scenario, second);
+        CHECK_EQ(Turn, turn);
+        CHECK_EQ(GamePaused, fromPause);
+        CHECK_EQ(MCPauseScreen::Shows(), fromPause);
+
+        if (fromPause)
+        {
+            Resume();
+        }
+
+        CHECK(!GamePaused);
+    }
+
+    Press(SDL_SCANCODE_F8);
+    dialog()->PressMain();
+    ComesInPlayingOn();
+    CHECK_EQ(Mission()->Launch()->get().Scenario, first);
+    CHECK_EQ(Turn, savedTurn);
+
+    // The mission played's own: at once.
+    static_cast<void>(Play(SavedAfter, PlayedOn));
+    Press(SDL_SCANCODE_F8);
+    ComesInPlayingOn();
+    CHECK_EQ(Turn, savedTurn);
+}
+
+/// <summary>
 /// The pause menu's SAVE and LOAD: SAVE GAME's panel over the battle with the battle's name typed, written and back to
 /// the pause; LOAD the campaign's saves, asking before it leaves the mission, into a battle's save or a briefing's.
 /// </summary>

@@ -4,8 +4,8 @@
 
 // Port-only (Redux HD; the workspace's SPEC-mission-save.md, "Quick save and quick load"): QUICK SAVE and QUICK LOAD, the
 // campaign's one quick slot (a single mission has its own): the mission saved in it without a stop, its disk's work off
-// the game's thread, and loaded from it at once, asking nothing. From the battle or its pause menu; never in co-op or a
-// match, which can't be saved.
+// the game's thread, and loaded from it at once, asking nothing, unless it's another mission's (Redux HD 0.9.1: "Leave this
+// mission?", as LOAD asks). From the battle or its pause menu; never in co-op or a match, which can't be saved.
 namespace MCQuickSave
 {
     /// <summary>The quick slot of the campaign (or single mission) being played; empty where nothing can be saved.</summary>
@@ -15,7 +15,8 @@ namespace MCQuickSave
     void Save();
 
     /// <summary>
-    /// QUICK LOAD: the slot's battle in place of this one, playing on as it shows; with nothing in it, the player is told.
+    /// QUICK LOAD: the slot's battle in place of this one, playing on as it shows; another mission's asked first; with
+    /// nothing in it, the player is told.
     /// </summary>
     void Load();
 

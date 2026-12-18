@@ -546,6 +546,39 @@ std::optional<std::string> MCSaves::InQuickSlot(const std::string& slot)
     return found != names.end() ? std::optional(*found) : std::nullopt;
 }
 
+std::optional<MCSaves::MCSave> MCSaves::InQuickSlotSave(const std::string& slot)
+{
+    const std::optional<std::string> name = InQuickSlot(slot);
+    const std::optional<MCSettings> settings = name.has_value() ? ReadSettings(SaveFile(*name)) : std::nullopt;
+
+    if (!settings.has_value() || !settings->InMission.has_value())
+    {
+        return std::nullopt;
+    }
+
+    // Its date as LOAD GAME says it; none when the file's time can't be told.
+    std::error_code error;
+    const std::filesystem::file_time_type written =
+        std::filesystem::last_write_time(MCFileSystem::Resolve(SaveFile(*name)), error);
+
+    if (error)
+    {
+        SDL_Log("MCSaves: the quick save %s's time can't be told (%s)", name->c_str(), error.message().c_str());
+    }
+
+    const MCInMission& battle = *settings->InMission;
+    return MCSave{.Name = *name,
+                  .Read = true,
+                  .Campaign = settings->Campaign,
+                  .When = MCWhen::InMission,
+                  .Operation = battle.Operation,
+                  .Mission = battle.Number,
+                  .MissionName = battle.Title,
+                  .Scenario = battle.Scenario,
+                  .Saved = error ? 0 : TimeOf(written),
+                  .InMission = battle};
+}
+
 bool MCSaves::HoldsQuickSave(const std::string& gamePath)
 {
     const std::optional<MCSettings> settings = ReadSettings(gamePath);
