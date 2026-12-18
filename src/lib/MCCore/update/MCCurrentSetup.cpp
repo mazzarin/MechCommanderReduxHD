@@ -536,3 +536,26 @@ bool MCCurrentSetup::Silent(std::wstring_view arguments)
     // The last one, its closing quote there or not.
     return std::ranges::contains(Options, word);
 }
+
+uint64_t MCCurrentSetup::Paced(uint64_t done, uint64_t total, std::chrono::steady_clock::duration shown)
+{
+    const uint64_t most = std::min(done, total);
+    const std::chrono::duration<double> least = ShownAtLeast;
+
+    if (shown >= least)
+    {
+        return most;
+    }
+
+    const double part = std::max(0.0, std::chrono::duration<double>(shown) / least);
+    return std::min(most, static_cast<uint64_t>(static_cast<double>(total) * part));
+}
+
+void MCCurrentSetup::HoldUntil(std::chrono::steady_clock::time_point until, const std::function<bool()>& going)
+{
+    while (going() && std::chrono::steady_clock::now() < until)
+    {
+        std::this_thread::sleep_for(
+            std::min<std::chrono::steady_clock::duration>(PauseStep, until - std::chrono::steady_clock::now()));
+    }
+}

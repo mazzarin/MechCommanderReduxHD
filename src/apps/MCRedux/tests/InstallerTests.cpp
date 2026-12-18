@@ -718,6 +718,46 @@ TEST_CASE("installer: each failure says what to do, on a line of its own")
     }
 }
 
+TEST_CASE(
+    "installer: its window is up at least ShownAtLeast: the bar paced to it, the handover held, a cancel ends that")
+{
+    using namespace std::chrono_literals;
+    constexpr uint64_t Total = 1000;
+    constexpr auto Half = ShownAtLeast / 2;
+    constexpr auto Held = 200ms;
+    constexpr auto CancelAfter = 50ms;
+    constexpr auto Soon = 1s;
+
+    CHECK_EQ(Paced(Total, Total, 0s), 0);
+    CHECK_EQ(Paced(Total, Total, Half), Total / 2);
+    // A download behind the pace shows as it is.
+    CHECK_EQ(Paced(Total / 4, Total, Half), Total / 4);
+    CHECK_EQ(Paced(Total, Total, ShownAtLeast), Total);
+    CHECK_EQ(Paced(Total + 1, Total, 1h), Total);
+    CHECK_EQ(Paced(0, 0, 0s), 0);
+
+    const auto start = std::chrono::steady_clock::now();
+    HoldUntil(start + Held, [] { return true; });
+    CHECK(std::chrono::steady_clock::now() - start >= Held);
+
+    std::atomic<bool> going = true;
+    std::thread canceller(
+        [&going, CancelAfter]
+        {
+            std::this_thread::sleep_for(CancelAfter);
+            going = false;
+        });
+    const auto cancelled = std::chrono::steady_clock::now();
+    HoldUntil(cancelled + 1h, [&going] { return going.load(); });
+    canceller.join();
+    CHECK(std::chrono::steady_clock::now() - cancelled < Soon);
+
+    // A time long past, a silent install's, holds nothing.
+    const auto silent = std::chrono::steady_clock::now();
+    HoldUntil(std::chrono::steady_clock::time_point{} + ShownAtLeast, [] { return true; });
+    CHECK(std::chrono::steady_clock::now() - silent < Held);
+}
+
 TEST_CASE("installer: its command line goes to the setup as it is, options it doesn't know with it")
 {
     const auto arguments = [](std::wstring_view line) { return std::wstring(Arguments(line)); };
