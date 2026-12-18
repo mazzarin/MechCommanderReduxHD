@@ -488,7 +488,12 @@ void MCInstallerWindow::Switch(bool failed)
     {
         Show(_Window, true);
         SetForegroundWindow(_Window);
-        _ShownAt = std::chrono::steady_clock::now();
+
+        // Its first showing only: a failure bringing it back (hidden as its timer was refused) doesn't start again.
+        if (_ShownAt == std::chrono::steady_clock::time_point{})
+        {
+            _ShownAt = std::chrono::steady_clock::now();
+        }
     }
 
     // Behind other programs' windows too, where it's still this thread's active one: left there, the keys would be on a
@@ -594,23 +599,25 @@ void MCInstallerWindow::Update()
         _Opening = _Open();
     }
 
+    // Gone at once, whatever the step says of the download.
+    const bool opening = step.Opening || _Opening;
+
+    if (opening && IsWindowVisible(Part(CancelPart)))
+    {
+        Show(Part(CancelPart), false);
+    }
+
     if (step.Total == 0)
     {
         return;
     }
 
-    const bool opening = step.Opening || _Opening;
     const uint64_t done = std::min(step.Done, step.Total);
     Say(Part(HeadingPart), opening ? Opening : step.Ready ? GettingReady : Downloading);
     Say(Part(AmountPart), std::format(L"{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
                                       static_cast<double>(step.Total) / BytesPerMegabyte));
     SendMessageW(Part(BarPart), PBM_SETPOS, static_cast<WPARAM>(done * BarSteps / step.Total), 0);
     InvalidateRect(Part(BarPart), nullptr, FALSE);
-
-    if (opening && IsWindowVisible(Part(CancelPart)))
-    {
-        Show(Part(CancelPart), false);
-    }
 }
 
 HWND MCInstallerWindow::MakePart(const wchar_t* kind, const wchar_t* text, DWORD style, int id)
