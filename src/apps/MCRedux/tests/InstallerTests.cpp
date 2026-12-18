@@ -718,23 +718,12 @@ TEST_CASE("installer: each failure says what to do, on a line of its own")
     }
 }
 
-TEST_CASE(
-    "installer: its window is up at least ShownAtLeast: the bar paced to it, the handover held, a cancel ends that")
+TEST_CASE("installer: its window waits out ShownAtLeast before the handover, and a cancel ends the wait")
 {
     using namespace std::chrono_literals;
-    constexpr uint64_t Total = 1000;
-    constexpr auto Half = ShownAtLeast / 2;
     constexpr auto Held = 200ms;
     constexpr auto CancelAfter = 50ms;
     constexpr auto Soon = 1s;
-
-    CHECK_EQ(Paced(Total, Total, 0s), 0);
-    CHECK_EQ(Paced(Total, Total, Half), Total / 2);
-    // A download behind the pace shows as it is.
-    CHECK_EQ(Paced(Total / 4, Total, Half), Total / 4);
-    CHECK_EQ(Paced(Total, Total, ShownAtLeast), Total);
-    CHECK_EQ(Paced(Total + 1, Total, 1h), Total);
-    CHECK_EQ(Paced(0, 0, 0s), 0);
 
     const auto start = std::chrono::steady_clock::now();
     HoldUntil(start + Held, [] { return true; });

@@ -26,6 +26,7 @@ namespace
     NSString* const Title = @"MechCommander Redux HD";
     NSString* const Finding = @"FINDING THE LATEST VERSION";
     NSString* const Downloading = @"DOWNLOADING MECHCOMMANDER REDUX HD";
+    NSString* const GettingReady = @"GETTING READY";
     NSString* const Opening = @"OPENING THE INSTALLER";
     NSString* const CancelWord = @"CANCEL";
     NSString* const AgainWord = @"TRY AGAIN";
@@ -197,6 +198,7 @@ namespace
                     // A package checked waits out the window's least time; a failure is said at once.
                     if (*_Result)
                     {
+                        _Ready = true;
                         HoldUntil(shownUntil, [this] { return _Stage == MCStage::Downloading; });
                     }
 
@@ -234,6 +236,9 @@ namespace
 
         MCStage Stage() const { return _Stage; }
 
+        /// <summary>Whether the package is in and checked, waiting for the window's least time.</summary>
+        bool Ready() const { return _Ready; }
+
         /// <summary>The package held and checked, or what went wrong; once <see cref="Over"/>.</summary>
         const std::expected<MCChecked, MCFailure>& Result()
         {
@@ -260,6 +265,7 @@ namespace
         std::optional<std::expected<MCChecked, MCFailure>> _Result;
         std::atomic<MCStage> _Stage = MCStage::Downloading;
         std::atomic<bool> _Over = false;
+        std::atomic<bool> _Ready = false;
         std::atomic<uint64_t> _Done = 0;
         std::atomic<uint64_t> _Total = 0;
     };
@@ -572,7 +578,7 @@ namespace
     pid_t _InstallerProcess;
     /// <summary>When the package's folder was last marked in use, while Installer has it.</summary>
     std::chrono::steady_clock::time_point _Freshened;
-    /// <summary>When the window first came up: the first try's bar is paced by it (ShownAtLeast).</summary>
+    /// <summary>When the window first came up: the first try opens Installer no sooner than ShownAtLeast after.</summary>
     std::chrono::steady_clock::time_point _Shown;
     BOOL _Failed;
     BOOL _HandingOver;
@@ -754,8 +760,8 @@ namespace
 
     if (const uint64_t total = _Work->Total(); total != 0)
     {
-        const uint64_t done = Paced(_Work->Done(), total, std::chrono::steady_clock::now() - _Shown);
-        [self heading:Downloading];
+        const uint64_t done = std::min(_Work->Done(), total);
+        [self heading:_Work->Ready() ? GettingReady : Downloading];
         [self say:_Amount
                text:Text(std::format("{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
                                      static_cast<double>(total) / BytesPerMegabyte))
