@@ -322,8 +322,8 @@ set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MC
 set_source_files_properties(${MC_APP_NO_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # The game, as "MechCommander Redux.app": upstream's icon at the Mac's sizes (src/res/MCRedux.icns), and the
-# Info.plist version.cmake writes, put in after linking and sealed with an ad-hoc signature, which Apple silicon needs
-# to run it at all.
+# Info.plist version.cmake writes, put in once the app is built and sealed with an ad-hoc signature, which Apple silicon
+# needs to run it at all.
 set(MC_ICON ${MC_SRC}/res/MCRedux.icns)
 set_source_files_properties(${MC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 # Port-only (SPEC-menus.md): the remade menus' documents and style sheets (src/res/ui), in the app's resources' ui
@@ -352,23 +352,27 @@ set(MC_TELEMETRY_BACKEND ${MC_SRC}/apps/MCRedux/MCTelemetryMac.mm ${MC_SRC}/apps
                          ${MC_SRC}/apps/MCRedux/MCWebSocketMac.mm ${MC_SRC}/apps/MCRedux/MCMemorySystemMac.mm
                          ${MC_SRC}/apps/MCRedux/MCSystemTrustMac.mm)
 set_source_files_properties(${MC_TELEMETRY_BACKEND} PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS -fobjc-arc)
-add_executable(MCRedux MACOSX_BUNDLE ${MCREDUX_SOURCES} ${MC_SPARKLE_UPDATER} ${MC_TELEMETRY_BACKEND} ${MC_ICON}
-                       ${MC_UI_FILES})
-# The Info.plist is a link dependency, so a changed one (a new version, an edited template) relinks, which copies it.
-set_target_properties(MCRedux PROPERTIES OUTPUT_NAME "MechCommander Redux" LINK_DEPENDS ${MC_GENERATED_DIR}/Info.plist)
-target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)
-target_precompile_headers(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
-target_link_options(MCRedux PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
-target_link_libraries(MCRedux PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+# Built as MCReduxApp; MCRedux finishes it on every build, once all of it is in (a link's POST_BUILD runs before the
+# resources' copies, or not at all when only they change): the Info.plist version.cmake wrote (configuring puts CMake's
+# own in, without the version, the identifier or Sparkle's key, and changes nothing that would relink), Sparkle, then
+# the signature.
+add_executable(MCReduxApp MACOSX_BUNDLE ${MCREDUX_SOURCES} ${MC_SPARKLE_UPDATER} ${MC_TELEMETRY_BACKEND} ${MC_ICON}
+                          ${MC_UI_FILES})
+set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
+target_include_directories(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux)
+target_precompile_headers(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
+target_link_options(MCReduxApp PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
+target_link_libraries(MCReduxApp PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security" "-framework Sparkle")
-add_custom_command(TARGET MCRedux POST_BUILD
+add_custom_target(MCRedux ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/Info.plist
-          $<TARGET_BUNDLE_CONTENT_DIR:MCRedux>/Info.plist
-  COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCRedux>/Frameworks/Sparkle.framework
-  COMMAND ditto ${MC_SPARKLE}/Sparkle.framework $<TARGET_BUNDLE_CONTENT_DIR:MCRedux>/Frameworks/Sparkle.framework
-  COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCRedux>
+          $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Info.plist
+  COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
+  COMMAND ditto ${MC_SPARKLE}/Sparkle.framework $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
+  COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCReduxApp>
   COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle inside"
   VERBATIM)
+add_dependencies(MCRedux MCReduxApp mc_version)
 
 # The tests run the Mac's real reports backend too (TelemetryBackendTests.cpp).
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_TELEMETRY_BACKEND})
