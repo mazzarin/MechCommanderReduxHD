@@ -37,12 +37,19 @@ public:
     void Clear();
 
     /// <summary>
+    /// Marks its folder as in use now, so another run's <see cref="ClearOld"/> leaves it while Installer still has the
+    /// package, however long that is.
+    /// </summary>
+    void KeepFresh() const;
+
+    /// <summary>
     /// Deletes the folders in <paramref name="temp"/> that earlier runs left (killed, or Installer still open when the
-    /// Mac was turned off), <paramref name="age"/> old or more.
+    /// Mac was turned off), <paramref name="age"/> old or more: each named as it names them, the player's, holding the
+    /// package at most. Nothing else, whatever its name.
     /// </summary>
     static void ClearOld(const std::filesystem::path& temp = Temp(), std::chrono::hours age = std::chrono::hours(24));
 
-    /// <summary>The player's own temp folder, which macOS keeps for them alone.</summary>
+    /// <summary>The player's own temp folder, which macOS keeps for them alone; none (empty) if macOS gives none.</summary>
     static std::filesystem::path Temp();
 
     /// <summary>The start of the name of each folder it makes, for the tests.</summary>
