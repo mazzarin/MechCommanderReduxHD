@@ -99,8 +99,9 @@ namespace
                 window.ShowProgress(
                     [this]
                     {
-                        return MCInstallerStep{.Done = Paced(_Done, _Total, std::chrono::steady_clock::now() - _Shown),
+                        return MCInstallerStep{.Done = _Done,
                                                .Total = _Total,
+                                               .Ready = _Ready,
                                                .Opening = _Opening,
                                                .Ended = _Stage == MCStage::Ended};
                     },
@@ -159,6 +160,7 @@ namespace
             }
 
             // The window's least time waited out, still a download the player can cancel.
+            _Ready = true;
             HoldUntil(_Shown + ShownAtLeast, [this] { return _Stage == MCStage::Downloading; });
 
             if (!Move(MCStage::Downloading, MCStage::Starting))
@@ -215,6 +217,7 @@ namespace
         std::atomic<MCStage> _Stage = MCStage::Downloading;
         std::atomic<uint64_t> _Done = 0;
         std::atomic<uint64_t> _Total = 0;
+        std::atomic<bool> _Ready = false;
         std::atomic<bool> _Opening = false;
     };
 

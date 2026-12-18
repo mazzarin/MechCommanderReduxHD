@@ -35,6 +35,7 @@ namespace
 
     constexpr const wchar_t* Finding = L"FINDING THE LATEST VERSION";
     constexpr const wchar_t* Downloading = L"DOWNLOADING MECHCOMMANDER REDUX HD";
+    constexpr const wchar_t* GettingReady = L"GETTING READY";
     constexpr const wchar_t* Opening = L"OPENING THE INSTALLER";
 
     /// <summary>The resources' numbers in MCInstaller.rc.</summary>
@@ -586,7 +587,7 @@ void MCInstallerWindow::Update()
     }
 
     const uint64_t done = std::min(step.Done, step.Total);
-    Say(Part(HeadingPart), step.Opening ? Opening : Downloading);
+    Say(Part(HeadingPart), step.Opening ? Opening : step.Ready ? GettingReady : Downloading);
     Say(Part(AmountPart), std::format(L"{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
                                       static_cast<double>(step.Total) / BytesPerMegabyte));
     SendMessageW(Part(BarPart), PBM_SETPOS, static_cast<WPARAM>(done * BarSteps / step.Total), 0);

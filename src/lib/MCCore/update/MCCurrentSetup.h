@@ -253,16 +253,10 @@ namespace MCCurrentSetup
 
     /// <summary>
     /// The least time an installer's window is up before it hands over to the setup or Installer: however fast the
-    /// download, the player sees it (you, 18 Dec: "on screen for a few seconds, 3-5sec").
+    /// download, the player sees it (you, 18 Dec: "on screen for a few seconds, 3-5sec"). The download shows as it is;
+    /// the time left after it, the window says it's getting ready.
     /// </summary>
     constexpr std::chrono::seconds ShownAtLeast{4};
-
-    /// <summary>
-    /// What the window's bar shows of <paramref name="done"/> of <paramref name="total"/>, <paramref name="shown"/> after
-    /// the window came up: never ahead of <see cref="ShownAtLeast"/>'s pace, so it fills steadily however fast the
-    /// download, and is full when the handover comes.
-    /// </summary>
-    uint64_t Paced(uint64_t done, uint64_t total, std::chrono::steady_clock::duration shown);
 
     /// <summary>Waits until <paramref name="until"/>, or until <paramref name="going"/> says to stop (a cancel).</summary>
     void HoldUntil(std::chrono::steady_clock::time_point until, const std::function<bool()>& going);

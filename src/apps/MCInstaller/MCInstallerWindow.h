@@ -15,6 +15,11 @@ struct MCInstallerStep
     uint64_t Done = 0;
     /// <summary>0 until the download's size is known.</summary>
     uint64_t Total = 0;
+    /// <summary>
+    /// The setup is downloaded and checked, and waits for the window's least time (MCCurrentSetup's ShownAtLeast): it
+    /// can still be cancelled.
+    /// </summary>
+    bool Ready = false;
     /// <summary>The setup is downloaded and opening: too late to cancel.</summary>
     bool Opening = false;
     /// <summary>It's over, however it went.</summary>
