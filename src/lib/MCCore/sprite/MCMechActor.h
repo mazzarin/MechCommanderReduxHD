@@ -35,6 +35,17 @@ struct MCDrawnArm
     int32_t Reverse = 0;
 };
 
+/// <summary>OB-306 (fixed): an arm in the gun pose as drawn (MCMechActor::GunArmDrawn).</summary>
+struct MCGunArm
+{
+    /// <summary>How far up it is, from 0 (hanging) to 1 (level).</summary>
+    float Raised = 0.0f;
+    /// <summary>The way its drawing points, in degrees.</summary>
+    float Degrees = 0.0f;
+    /// <summary>How far above its place the mech is drawn: a jump's height, and its DrawnLift.</summary>
+    float Lift = 0.0f;
+};
+
 /// <summary>Port-only (HD art): the legs' frame drawn and the HD art pack's in-between drawn over it, if any.</summary>
 struct MCLegsDrawn
 {
@@ -287,6 +298,12 @@ public:
     /// moving, else <paramref name="legs"/> (UpperGesture's with the legs' gesture now).
     /// </summary>
     int32_t UpperGestureOver(int32_t legs) const;
+
+    /// <summary>
+    /// OB-306 (fixed): the arm of <paramref name="mech"/>, its <paramref name="left"/> or its right, as drawn in the gun
+    /// pose or on its way there or back; none with the arms in the legs' gesture, or with that arm gone.
+    /// </summary>
+    std::optional<MCGunArm> GunArmDrawn(MCBattleMech& mech, bool left) const;
 
     /// <summary>
     /// OB-300 (fixed): the frame the torso and arms take the legs' gesture up on as the guns come down: the legs', or in

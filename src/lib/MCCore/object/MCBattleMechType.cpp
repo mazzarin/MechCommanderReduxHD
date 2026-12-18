@@ -63,7 +63,9 @@
 
 namespace
 {
-    /// <summary>The hot spot packets of the walk and the run (MCMechActor::GetHotSpotIndex of gestures 4 and 7).</summary>
+    /// <summary>The hot spot packets of the stand, the walk and the run (MCMechActor::GetHotSpotIndex of gestures 2, 4
+    /// and 7).</summary>
+    constexpr size_t StandHotSpotPacket = 0;
     constexpr size_t WalkHotSpotPacket = 2;
     constexpr size_t RunHotSpotPacket = 5;
 
@@ -94,6 +96,16 @@ namespace
         {.Packet = 0x810dd5ea40bf85eeull, .CenterTorso = 4, .HotSpots = ThorMisplaced},
         {.Packet = 0xd308d99d43774296ull, .CenterTorso = 5, .HotSpots = UllerMisplaced},
     }};
+
+    /// <summary>The hash of the JagerMech's stand packet as 1998 shipped it (OB-306), so a mod's file is left as it is.</summary>
+    constexpr uint64_t JagerMechStand = 0xa752b138a3fa8f1aull;
+
+    /// <summary>
+    /// Its guns: the hot spots its profiles put on its arms, and the shoulder that takes them from the ends of the
+    /// hanging arms, as drawn, to those of the raised ones (within a world unit, over every facing and frame between).
+    /// </summary>
+    constexpr MCArmGuns JagerMechGuns = {
+        .Tree = "jager", .Left = 2, .Right = 0, .ShoulderFront = -0.225f, .ShoulderUp = 2.45f};
 
     /// <summary>The FNV-1a hash of <paramref name="bytes"/>.</summary>
     uint64_t HashOf(std::span<const uint8_t> bytes)
@@ -757,6 +769,11 @@ auto MCBattleMechType::LoadHotSpots(MCFitIniFile& mechFile) -> int32_t
     LayOutHotSpotPackets(packets);
     ReplaceWildHotSpots();
 
+    if (!packets.empty())
+    {
+        FindArmGuns(HashOf(packets[StandHotSpotPacket]));
+    }
+
     if (packets.size() > RunHotSpotPacket)
     {
         PlaceRunHotSpots(HashOf(packets[RunHotSpotPacket]));
@@ -963,4 +980,35 @@ auto MCBattleMechType::PlaceRunHotSpots(uint64_t runPacket) -> void
             }
         }
     }
+}
+
+auto MCBattleMechType::FindArmGuns(uint64_t standPacket) -> void
+{
+    ArmGuns.reset();
+
+    if (standPacket != JagerMechStand)
+    {
+        return;
+    }
+
+    // The stand's packet is known by its hash, its .inf file's frames and hot spots aren't.
+    const uint32_t last = std::max(JagerMechGuns.Left, JagerMechGuns.Right);
+    const size_t frames = NumFramesPerHotSpot[StandHotSpotPacket];
+
+    if (last < NumWeapons && frames > 0 && HotSpotPacketShippedFloats[StandHotSpotPacket] >= (last + 1) * frames * 3)
+    {
+        ArmGuns = JagerMechGuns;
+    }
+}
+
+auto MCBattleMechType::RaisedArmOffset(uint32_t hotSpot, float raised) const -> MCVector3D
+{
+    const size_t hanging = static_cast<size_t>(NumFramesPerHotSpot[StandHotSpotPacket]) * hotSpot * 3;
+    const std::span<const float> at = GestureHotSpots(StandHotSpotPacket).subspan(hanging, 3);
+    // A 'Mech faces +X and -Y alike in its file (MCBattleMech::PlaceHotSpot turns it by its facing).
+    const float front = (at[0] - at[1]) / std::numbers::sqrt2_v<float> - ArmGuns->ShoulderFront;
+    const float up = at[2] - ArmGuns->ShoulderUp;
+    const float angle = raised * std::numbers::pi_v<float> / 2.0f;
+    const float forward = (front * (std::cos(angle) - 1.0f) - up * std::sin(angle)) / std::numbers::sqrt2_v<float>;
+    return {at[0] + forward, at[1] - forward, ArmGuns->ShoulderUp + front * std::sin(angle) + up * std::cos(angle)};
 }

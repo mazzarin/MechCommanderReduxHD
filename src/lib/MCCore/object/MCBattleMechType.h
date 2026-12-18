@@ -16,6 +16,17 @@ inline constexpr uint32_t MechEjectionBeamType = 0x1e4;
 /// <summary>The explosion where a jumping mech lands on another unit (MCBattleMechType::HandleCollision).</summary>
 inline constexpr uint32_t MechLandingExplosionType = 0x290;
 
+/// <summary>The hot spots at a mech's gun ends that go up with its arms (OB-306), and the shoulders they turn about, in
+/// the hot spot files' units, as the art of tree <see cref="Tree"/> (its FIT name) draws them.</summary>
+struct MCArmGuns
+{
+    std::string_view Tree;
+    uint32_t Left = 0;
+    uint32_t Right = 0;
+    float ShoulderFront = 0.0f;
+    float ShoulderUp = 0.0f;
+};
+
 /// <summary>A mech type: the mech file's header, internal structure, debris, dynamics and movement settings, and the
 /// appearance's hot spots.</summary>
 /// <remarks>Original source: <c>object\mech.cpp</c>.</remarks>
@@ -73,6 +84,17 @@ public:
     /// its legs went over it. The Uller's guns were all on its left, its legs 40 units to the left of it.
     /// </summary>
     void PlaceRunHotSpots(uint64_t runPacket);
+    /// <summary>
+    /// OB-306 (fixed): a 'Mech whose stand packet, of hash <paramref name="standPacket"/>, is the JagerMech's as 1998
+    /// shipped it is drawn firing from its arms while it aims (<see cref="ArmGuns"/>). The files have no place for guns
+    /// held up, so its shots left from where the arms hang, at its knees: off both its arms and its body.
+    /// </summary>
+    void FindArmGuns(uint64_t standPacket);
+    /// <summary>
+    /// OB-306 (fixed): the offset of an arm's hot spot <paramref name="hotSpot"/> (one of <see cref="ArmGuns"/>) with
+    /// the arm turned up about its shoulder, <paramref name="raised"/> of the way from hanging (0) to level (1).
+    /// </summary>
+    MCVector3D RaisedArmOffset(uint32_t hotSpot, float raised) const;
     /// <summary>The hot spot offsets of <paramref name="gesture"/>: frames × hot spots × (x, y, z).</summary>
     std::span<const float> GestureHotSpots(uint32_t gesture) const
     {
@@ -154,4 +176,6 @@ public:
     std::vector<std::vector<float>> HotSpotPackets;
     /// <summary>The floats each gesture's packet holds in the file.</summary>
     std::vector<uint32_t> HotSpotPacketShippedFloats;
+    /// <summary>OB-306 (fixed): the arms' hot spots that go up with the arms; none but for the JagerMech.</summary>
+    std::optional<MCArmGuns> ArmGuns;
 };

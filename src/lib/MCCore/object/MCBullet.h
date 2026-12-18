@@ -1,6 +1,7 @@
 #pragma once
 
 #include "object/MCBigGameObject.h"
+#include "object/MCDrawnShot.h"
 #include "object/MCWeaponShotInfo.h"
 
 class MCArmAppearance;
@@ -75,10 +76,16 @@ public:
     std::shared_ptr<MCSmoke> Smoke;
     /// <summary>The bullet's own flight position (the object position follows the owner's hot spot).</summary>
     MCVector3D BulletPosition;
+    /// <summary>Where it is drawn, its smoke and light with it.</summary>
+    MCDrawnShot Drawn;
     /// <summary>The light that travels with the bullet.</summary>
     std::shared_ptr<MCGameObject> Light;
     /// <summary>Port-only (HD lighting): how much of its muzzle flash is still to go, in seconds.</summary>
     float MuzzleFlashLeft = 0.0f;
     /// <summary>The draw rotation of the appearance: -150, or 150 when a mech owner faces the other way.</summary>
     int32_t DrawRotation = 0;
+
+private:
+    /// <summary>Where the gun it left is drawn now (the object position is its hot spot's).</summary>
+    MCVector3D DrawnMuzzle() const;
 };

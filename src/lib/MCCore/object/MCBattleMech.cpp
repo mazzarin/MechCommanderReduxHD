@@ -854,11 +854,46 @@ auto MCBattleMech::PlaceHotSpot(float offsetX, float offsetY, float offsetZ, dou
     double s;
     double c;
     MCMoverMath::SnappedFacing(turned, s, c);
+    return PlaceOffset(MCVector3D(offsetX, offsetY, offsetZ), s, c);
+}
+
+auto MCBattleMech::PlaceOffset(const MCVector3D& offset, double s, double c) const -> MCVector3D
+{
     MCVector3D result;
-    result.X = static_cast<float>(c * offsetX + s * offsetY) * 20.0f + Position.X;
-    result.Z = offsetZ * 20.0f + Position.Z;
-    result.Y = static_cast<float>((c * offsetY - s * offsetX) * 20.0f + Position.Y);
+    result.X = static_cast<float>(c * offset.X + s * offset.Y) * 20.0f + Position.X;
+    result.Z = offset.Z * 20.0f + Position.Z;
+    result.Y = static_cast<float>((c * offset.Y - s * offset.X) * 20.0f + Position.Y);
     return result;
+}
+
+auto MCBattleMech::DrawnGunShift(uint32_t hotSpot) -> std::optional<MCVector3D>
+{
+    const std::optional<MCArmGuns>& guns = TypeAs<MCBattleMechType>().ArmGuns;
+
+    if (!guns.has_value() || Appearance == nullptr || (hotSpot != guns->Left && hotSpot != guns->Right))
+    {
+        return std::nullopt;
+    }
+
+    const auto& actor = static_cast<const MCMechActor&>(*Appearance);
+    const std::optional<MCGunArm> arm = actor.GunArmDrawn(*this, hotSpot == guns->Left);
+
+    // The shoulder is this art's: another 'Mech that borrows the hot spot file keeps its points.
+    if (!arm.has_value() || actor.MechTree->Name != guns->Tree)
+    {
+        return std::nullopt;
+    }
+
+    const double turned = arm->Degrees * MCMoverMath::DegreesToRadians;
+    const MCVector3D offset = TypeAs<MCBattleMechType>().RaisedArmOffset(hotSpot, arm->Raised);
+    return PlaceOffset(offset, -std::sin(turned), std::cos(turned)) + Frame.K * arm->Lift - GetPositionFromHS(hotSpot);
+}
+
+auto MCDrawnGunShift(MCGameObject& shooter, int32_t hotSpot) -> std::optional<MCVector3D>
+{
+    return shooter.ObjectClass == MCObjectClass::BattleMech
+               ? static_cast<MCBattleMech&>(shooter).DrawnGunShift(static_cast<uint32_t>(hotSpot))
+               : std::nullopt;
 }
 
 auto MCBattleMech::CockpitPosition() -> std::optional<MCVector3D>

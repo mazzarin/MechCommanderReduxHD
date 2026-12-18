@@ -1,6 +1,7 @@
 #pragma once
 
 #include "object/MCBigGameObject.h"
+#include "object/MCDrawnShot.h"
 #include "object/MCWeaponShotInfo.h"
 
 class MCArmAppearance;
@@ -71,6 +72,8 @@ public:
     MCVector3D TailPosition;
     /// <summary>The centre of the bulge (bulgeLength behind the head).</summary>
     MCVector3D BulgeCenter;
+    /// <summary>Where the shot is drawn, its smoke and light with it.</summary>
+    MCDrawnShot Drawn;
     /// <summary>The smoke trail.</summary>
     std::shared_ptr<MCSmoke> Smoke;
     /// <summary>The total the smoke has been moved by (accumulated each update; nothing reads it).</summary>
@@ -81,4 +84,10 @@ public:
     std::shared_ptr<MCGameObject> Light;
     /// <summary>The draw rotation of the appearance: -150, or 150 when a mech owner faces the other way.</summary>
     int32_t DrawRotation = 0;
+
+private:
+    /// <summary>Where the gun it left is drawn now (the object position is its hot spot's).</summary>
+    MCVector3D DrawnMuzzle() const;
+    /// <summary>How far from its flight the shot is drawn now.</summary>
+    MCVector3D DrawnShift() const { return Drawn.ShiftAt(HeadPosition, TargetPosition.value_or(HeadPosition)); }
 };

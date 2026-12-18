@@ -66,6 +66,8 @@ namespace
     constexpr int32_t GestureFall = 21;
     constexpr int32_t GestureCombat = 0x1a;
     constexpr int32_t GestureCombatChange = 0x1b;
+    /// <summary>World units per unit of an outline's heights (a jump's).</summary>
+    constexpr float OutlineHeightScale = 30.0f;
 
     /// <summary>The number of gestures in a state's row of the transition table.</summary>
     constexpr int32_t TransitionRow = 10;
@@ -1931,7 +1933,7 @@ auto MCMechActor::RenderJump() -> void
     }
 
     const int32_t frameNum = CurrentFrame[MCMechPart::Legs];
-    const float height = FrameHeight(frameNum) * 30.0f;
+    const float height = FrameHeight(frameNum) * OutlineHeightScale;
 
     // Project the mech raised along its up axis by the jump height.
     const MCVector3D offset(frame.K.X * height, frame.K.Y * height, frame.K.Z * height);
@@ -2234,6 +2236,46 @@ auto MCMechActor::UpperGesture() const -> int32_t
 auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
 {
     return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
+}
+
+auto MCMechActor::GunArmDrawn(MCBattleMech& mech, bool left) const -> std::optional<MCGunArm>
+{
+    // The slots are named from the front: the mech's left arm (the tree's part 2) is drawn in the right arm's.
+    const MCMechPart slot = left ? MCMechPart::RightArm : MCMechPart::LeftArm;
+    const auto other = static_cast<int32_t>(left ? MCMechPart::LeftArm : MCMechPart::RightArm);
+    const int32_t upper = UpperGesture();
+
+    if (MechTree == nullptr || upper == CurrentGesture || (left ? RightArmGone : LeftArmGone))
+    {
+        return std::nullopt;
+    }
+
+    const auto [leftTurn, rightTurn] = ArmRotations(mech, TorsoFacing(mech));
+    const float turn = left ? leftTurn : rightTurn;
+    // Mirrored arms trade drawings, as PartShapes has them.
+    const int32_t part = ArmSwapped(CurrentGesture, upper, other, turn) ? other : static_cast<int32_t>(slot);
+    const std::optional<MCGesturePacket> shown = MechTree->GesturePacket(upper, part, turn);
+
+    if (!shown.has_value() || shown->Facings < 2 || !MechTree->HasPartArt(*shown))
+    {
+        return std::nullopt;
+    }
+
+    // Its drawings go evenly round from straight ahead, to straight back where the other way is their mirror.
+    constexpr float FullTurn = 360.0f;
+    const float step = shown->Mirrored ? FullTurn * 0.5f / static_cast<float>(shown->Facings - 1)
+                                       : FullTurn / static_cast<float>(shown->Facings);
+    const float degrees = static_cast<float>(shown->Packet - shown->FirstPacket) * step;
+    const int32_t last = static_cast<int32_t>(MechTree->Gestures[GestureCombatChange].NumFrames) - 1;
+    const bool level = InCombatMode || last < 1;
+    MCGunArm arm;
+    arm.Raised =
+        level ? 1.0f : std::clamp(static_cast<float>(CurrentFrame[slot]) / static_cast<float>(last), 0.0f, 1.0f);
+    arm.Degrees = shown->Reverse ? -degrees : degrees;
+    arm.Lift =
+        DrawnLift +
+        (CurrentGesture == GestureJump ? FrameHeight(CurrentFrame[MCMechPart::Legs]) * OutlineHeightScale : 0.0f);
+    return arm;
 }
 
 auto MCMechActor::UpperStrideFrame() const -> int32_t

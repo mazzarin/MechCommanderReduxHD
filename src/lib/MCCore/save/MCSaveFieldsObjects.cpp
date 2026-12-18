@@ -298,6 +298,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBullet& o) -> void
     MC_SAVED(Shots);
     MC_NOT_NEEDED(Smoke, "an effect: it starts again");
     MC_SAVED(BulletPosition);
+    MC_NOT_NEEDED(Drawn, "as drawn only: a shot under way at a load is drawn where it flies");
     MC_NOT_NEEDED(Light, "an effect: it starts again");
     MC_SAVED(MuzzleFlashLeft);
     MC_SAVED(DrawRotation);
@@ -321,6 +322,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCProjectileLaser& o) -> void
     MC_SAVED(BulgeSide2);
     MC_SAVED(TailPosition);
     MC_SAVED(BulgeCenter);
+    MC_NOT_NEEDED(Drawn, "as drawn only: a shot under way at a load is drawn where it flies");
     MC_NOT_NEEDED(Smoke, "an effect: it starts again");
     MC_SAVED(SmokeDisplacement);
     MC_SAVED(Frame);

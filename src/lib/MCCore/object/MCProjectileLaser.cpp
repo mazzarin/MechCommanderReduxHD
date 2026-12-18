@@ -12,6 +12,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCBullet.h"
 #include "object/MCExplosion.h"
 #include "object/MCMechGameSystem.h"
@@ -73,6 +74,12 @@ MCProjectileLaser::MCProjectileLaser()
 
 MCProjectileLaser::~MCProjectileLaser() = default;
 
+auto MCProjectileLaser::DrawnMuzzle() const -> MCVector3D
+{
+    const std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
+    return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot).value_or(NullVector3d) : Position;
+}
+
 auto MCProjectileLaser::IsVisible() -> bool
 {
     const std::shared_ptr<MCCamera> camera = ActiveMainCamera();
@@ -82,7 +89,7 @@ auto MCProjectileLaser::IsVisible() -> bool
         return false;
     }
 
-    ScreenPos = ProjectToScreen(Position, *camera);
+    ScreenPos = ProjectToScreen(DrawnMuzzle(), *camera);
 
     if (Appearance != nullptr && Appearance->RecalcBounds(*camera) != 0)
     {
@@ -141,6 +148,7 @@ auto MCProjectileLaser::Update() -> int32_t
         HeadPosition.X = dx * laserType.ProjectileLength + HeadPosition.X;
         HeadPosition.Y = dy * laserType.ProjectileLength + HeadPosition.Y;
         HeadPosition.Z = dz * laserType.ProjectileLength + HeadPosition.Z;
+        Drawn.Leave(DrawnMuzzle() - Position, HeadPosition, to);
     }
 
     std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
@@ -298,14 +306,15 @@ auto MCProjectileLaser::Update() -> int32_t
         SmokeDisplacement.X += smokeVelocity.X;
         SmokeDisplacement.Y += smokeVelocity.Y;
         SmokeDisplacement.Z += smokeVelocity.Z;
-        Smoke->SetOwnerPosition(TailPosition);
+        Smoke->SetOwnerPosition(TailPosition + DrawnShift());
         Smoke->SetOwnerVelocity(smokeVelocity);
         Smoke->Update();
     }
 
     if (Light != nullptr)
     {
-        MCVector3D lightPos = TailPosition;
+        // A mod's shot can carry any object, a drone too: only a light is moved off the flight.
+        MCVector3D lightPos = Light->ObjectClass == MCObjectClass::Light ? TailPosition + DrawnShift() : TailPosition;
         Light->SetPosition(lightPos);
         Light->Update();
     }
@@ -380,14 +389,15 @@ auto MCProjectileLaser::Update() -> int32_t
 
 auto MCProjectileLaser::Render() -> void
 {
-    if (GamePaused != 0)
-    {
-        OnScreen();
-    }
-
     if (JustCreated)
     {
         return;
+    }
+
+    // Nothing updates while paused, and the view can move: its gun's place on the screen.
+    if (GamePaused != 0)
+    {
+        static_cast<void>(IsVisible());
     }
 
     if (Appearance != nullptr)
@@ -402,17 +412,18 @@ auto MCProjectileLaser::Render() -> void
     // Original behaviour (OB-020): the other corners test "no owner" and then ask that null owner for its
     // alignment, so with an owner they always take the enemy colours (without one, MCX.EXE crashes).
     const std::array<uint8_t, 4>& cornerColors = laserType.EColor;
+    const MCVector3D shift = DrawnShift();
 
     MCPolyElementData side1;
     side1.NumVertices = 4;
-    side1.Vertices[0] = ColorVertex(HeadPosition, headColor);
-    side1.Vertices[1] = ColorVertex(BulgeSide1, cornerColors[1]);
-    side1.Vertices[2] = ColorVertex(TailPosition, cornerColors[2]);
-    side1.Vertices[3] = ColorVertex(BulgeCenter, cornerColors[3]);
+    side1.Vertices[0] = ColorVertex(HeadPosition + shift, headColor);
+    side1.Vertices[1] = ColorVertex(BulgeSide1 + shift, cornerColors[1]);
+    side1.Vertices[2] = ColorVertex(TailPosition + shift, cornerColors[2]);
+    side1.Vertices[3] = ColorVertex(BulgeCenter + shift, cornerColors[3]);
     MCPolyElementData side2;
     side2.NumVertices = 4;
     side2.Vertices[0] = side1.Vertices[0];
-    side2.Vertices[1] = ColorVertex(BulgeSide2, cornerColors[1]);
+    side2.Vertices[1] = ColorVertex(BulgeSide2 + shift, cornerColors[1]);
     side2.Vertices[2] = side1.Vertices[2];
     side2.Vertices[3] = side1.Vertices[3];
 

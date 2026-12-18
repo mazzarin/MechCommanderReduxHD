@@ -112,6 +112,12 @@ namespace
         laser.DamageApplied = true;
     }
 
+    /// <summary>The hot spot a beam ends at on <paramref name="victim"/>: the one hit, or a turret's own.</summary>
+    uint32_t HitHotSpot(const MCGameObject& victim, int32_t targetHotSpot)
+    {
+        return victim.ObjectClass == MCObjectClass::Turret ? 0xffffffff : static_cast<uint32_t>(targetHotSpot);
+    }
+
     /// <summary>
     /// Pulls the beam's end in from the target to <paramref name="fraction"/> of the way from
     /// <paramref name="start"/>, so it grows out over its first stage (or PPC frame).
@@ -304,9 +310,7 @@ auto MCLaser::EndTurn() -> bool
     if (victim != nullptr)
     {
         // Port fix (OB-017): end at the hot spot that was hit (the original used sourceHotSpot).
-        const uint32_t hotSpot =
-            victim->ObjectClass == MCObjectClass::Turret ? 0xffffffff : static_cast<uint32_t>(TargetHotSpot);
-        SetTargetPosition(victim->GetPositionFromHS(hotSpot));
+        SetTargetPosition(victim->GetPositionFromHS(HitHotSpot(*victim, TargetHotSpot)));
     }
 
     // Grow the beam out to the target over the first stage (or PPC frame).
@@ -336,6 +340,38 @@ auto MCLaser::EndTurn() -> bool
     return false;
 }
 
+auto MCLaser::DrawnEnds(MCGameObject& shooter) const -> std::pair<MCVector3D, MCVector3D>
+{
+    const MCVector3D start = shooter.GetPositionFromHS(static_cast<uint32_t>(SourceHotSpot));
+    const std::optional<MCVector3D> gunShift = MCDrawnGunShift(shooter, SourceHotSpot);
+    const MCVector3D drawnStart = start + gunShift.value_or(MCVector3D(0.0f, 0.0f, MCDrawnLift(shooter)));
+    MCVector3D end = *TargetPosition;
+    const std::shared_ptr<MCGameObject> victim = LockObject(Target);
+
+    if (victim == nullptr)
+    {
+        return {drawnStart, end};
+    }
+
+    const float victimLift = MCDrawnLift(*victim);
+
+    if (!gunShift.has_value())
+    {
+        end.Z += victimLift;
+        return {drawnStart, end};
+    }
+
+    // How far it has grown, which a mod's long first stage can take past the target: it goes from the gun to the target
+    // as drawn.
+    const MCVector3D reaches = victim->GetPositionFromHS(HitHotSpot(*victim, TargetHotSpot));
+    const auto length = static_cast<float>((reaches - start).Magnitude());
+    const float grown = length > 0.0f ? std::min(static_cast<float>((end - start).Magnitude()) / length, 1.0f) : 1.0f;
+    end += *gunShift * (1.0f - grown);
+    end.Z += victimLift * grown;
+
+    return {drawnStart, end};
+}
+
 auto MCLaser::Render() -> void
 {
     const std::shared_ptr<MCGameObject> shooter = LockObject(Source);
@@ -346,16 +382,9 @@ auto MCLaser::Render() -> void
         return;
     }
 
-    const MCVector3D start = shooter->GetPositionFromHS(static_cast<uint32_t>(SourceHotSpot));
-    const std::shared_ptr<MCGameObject> victim = LockObject(Target);
     const auto& type = TypeAs<MCLaserType>();
     const bool ppc = !type.LaserEffectShape.Empty();
-
-    // Port-only (HDStops): from and to the mechs as drawn, at their planted feet's ground (MCDrawnLift).
-    MCVector3D drawnStart = start;
-    drawnStart.Z += MCDrawnLift(*shooter);
-    MCVector3D end = *TargetPosition;
-    end.Z += victim != nullptr ? MCDrawnLift(*victim) : 0.0f;
+    const auto [drawnStart, end] = DrawnEnds(*shooter);
     MCVector2D start100;
     MCVector2D end100;
 
