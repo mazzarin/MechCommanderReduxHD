@@ -156,7 +156,10 @@ namespace
         return [NSString stringWithUTF8String:text.c_str()] ?: @"";
     }
 
-    /// <summary>The download behind the window, on a thread of its own: only it can be cancelled.</summary>
+    /// <summary>
+    /// The download behind the window, on a thread of its own: only it can be cancelled, and it can be until it ends, which
+    /// is no sooner than <c>shownUntil</c> (ShownAtLeast after the window came up).
+    /// </summary>
     class MCWork
     {
     public:
@@ -167,10 +170,10 @@ namespace
             Ended,
         };
 
-        explicit MCWork(const MCFrom& from) : _Get(MCMakeHttpGet())
+        MCWork(const MCFrom& from, std::chrono::steady_clock::time_point shownUntil) : _Get(MCMakeHttpGet())
         {
             _Thread = std::thread(
-                [this, from]
+                [this, from, shownUntil]
                 {
                     // The transfer is Foundation's: a thread of our own drains what it leaves.
                     @autoreleasepool
@@ -189,6 +192,12 @@ namespace
                                                 return _Stage == MCStage::Downloading;
                                             });
                         _Result.emplace(std::move(result));
+                    }
+
+                    // A package checked waits out the window's least time; a failure is said at once.
+                    if (*_Result)
+                    {
+                        HoldUntil(shownUntil, [this] { return _Stage == MCStage::Downloading; });
                     }
 
                     MCStage downloading = MCStage::Downloading;
@@ -563,6 +572,8 @@ namespace
     pid_t _InstallerProcess;
     /// <summary>When the package's folder was last marked in use, while Installer has it.</summary>
     std::chrono::steady_clock::time_point _Freshened;
+    /// <summary>When the window first came up: the first try's bar is paced by it (ShownAtLeast).</summary>
+    std::chrono::steady_clock::time_point _Shown;
     BOOL _Failed;
     BOOL _HandingOver;
 }
@@ -697,13 +708,14 @@ namespace
     _Bar.done = 0;
     _Cancel.hidden = NO;
     [self show:NO];
-    _Work = std::make_unique<MCWork>(BuiltIn(MCSystem::Mac));
+    _Work = std::make_unique<MCWork>(BuiltIn(MCSystem::Mac), _Shown + ShownAtLeast);
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification*)notification
 {
     [self makeMenus];
     [self makeWindow];
+    _Shown = std::chrono::steady_clock::now();
     _Timer = [NSTimer scheduledTimerWithTimeInterval:StepSeconds target:self selector:@selector(step:) userInfo:nil
                                              repeats:YES];
     [self start];
@@ -742,7 +754,7 @@ namespace
 
     if (const uint64_t total = _Work->Total(); total != 0)
     {
-        const uint64_t done = std::min(_Work->Done(), total);
+        const uint64_t done = Paced(_Work->Done(), total, std::chrono::steady_clock::now() - _Shown);
         [self heading:Downloading];
         [self say:_Amount
                text:Text(std::format("{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
