@@ -47,8 +47,8 @@ The installers aren't signed, so Windows and macOS may stop them the first time:
 
 - [MANUAL.md](MANUAL.md): each option, Mission Editor details, and the anonymous reports the game sends.
 - [BUILDING.md](BUILDING.md): building on Windows and the Mac, and contributing.
-- Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues). MechCommander Redux's
-  [Discord](https://discord.gg/TZyZ9Vbj37).
+- Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues), or the
+  [Discord](https://discord.com/invite/R8GPvDVMxY).
 
 ## Credits and Legal
 
