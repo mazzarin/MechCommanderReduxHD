@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Mac's shared installer's Info.plist (MCInstallerMac.mm): one build, never versioned again (SPEC-install-and-
+     updates.md's The shared installer), the oldest macOS the game's. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Install MechCommander Redux HD</string>
+  <key>CFBundleExecutable</key>
+  <string>Install MechCommander Redux HD</string>
+  <key>CFBundleIconFile</key>
+  <string>MCRedux</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.mazzarin.mechcommanderreduxhd.installer</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Install MechCommander Redux HD</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>

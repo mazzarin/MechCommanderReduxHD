@@ -47,6 +47,7 @@
 #include "update/MCHttpSource.h"
 #include "update/MCInstalled.h"
 #include "update/MCReleaseCopy.h"
+#include "update/MCReleaseHosts.h"
 #include "update/MCSignedFile.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateLock.h"
@@ -120,27 +121,6 @@ namespace
     /// (MCWebSocket::Finished; the trial's wait; the service frees a place it isn't told of after 5 minutes).
     /// </summary>
     constexpr auto InternetLeaveWait = std::chrono::milliseconds(500);
-
-    /// <summary>
-    /// The release's host for the game's own updater: the downloads Worker (tools/cloudflare/downloads in the
-    /// workspace), laid out as the release script writes it (SPEC-install-and-updates.md's Hosting). The key list and
-    /// release.json come from it alone; the content from it and release.json's mirrors (update/MCHttpSource.h).
-    /// </summary>
-    constexpr std::string_view ContentHost = "https://mechcommander-redux-downloads.mazzarin.workers.dev";
-
-    /// <summary>
-    /// The root keys' public halves (base64), one of which signs the key list (SPEC-install-and-updates.md's Signing
-    /// keys): the root key made 4 Nov 2026, kept offline. A build without one updates no content and takes no lock, and
-    /// the Mac's Sparkle updates the program alone.
-    /// </summary>
-    constexpr std::array<std::string_view, 1> RootKeys = {"XRHmDBox9rew2PKwZEWSV7OygkHBplwIC4Ugl1Dvll0="};
-
-    /// <summary>
-    /// The lowest key list issue this build takes, even on a fresh install with none kept (SPEC-install-and-updates.md's
-    /// Signing keys): a release fixing a security bug comes with a key list raising its lowest release, and raises this
-    /// to that list's issue, so the older files can't be served to it again.
-    /// </summary>
-    constexpr uint64_t LowestKeyListIssue = 0;
 
     /// <summary>
     /// The lowest content release this program plays (SPEC-install-and-updates.md's The content list; 0: any): a copy
@@ -449,10 +429,14 @@ namespace
         return options;
     }
 
-    /// <summary>The release's host over https, or none when this build's address is unusable (logged).</summary>
+    /// <summary>
+    /// The release's host for the game's own updater over https, GitHub's latest release behind it for the key list and
+    /// release.json, or none when this build's addresses are unusable (logged).
+    /// </summary>
     std::unique_ptr<MCContentStage::MCSource> MakeContentSource()
     {
-        auto source = MCHttpSource::Make(ContentHost, MCMakeHttpGet);
+        auto source =
+            MCHttpSource::Make(MCReleaseHosts::Downloads, MCMakeHttpGet, {}, {}, MCReleaseHosts::LatestRelease);
 
         if (!source)
         {
@@ -463,12 +447,12 @@ namespace
         return std::move(*source);
     }
 
-    /// <summary>The root keys the build carries (<see cref="RootKeys"/>).</summary>
+    /// <summary>The root keys the build carries (MCReleaseHosts::RootKeys).</summary>
     std::vector<MCSignedFile::MCPublicKey> BuildRootKeys()
     {
         std::vector<MCSignedFile::MCPublicKey> keys;
 
-        for (const std::string_view text : RootKeys)
+        for (const std::string_view text : MCReleaseHosts::RootKeys)
         {
             if (const std::optional<MCSignedFile::MCPublicKey> key = MCSignedFile::KeyFromBase64(text))
             {
@@ -514,7 +498,7 @@ namespace
         MCContentUpdater::MCSetup setup{.GameFolder = options.DataFolder,
                                         .UserFolder = options.UserFolder,
                                         .RootKeys = std::move(rootKeys),
-                                        .LowestKeyListIssue = LowestKeyListIssue,
+                                        .LowestKeyListIssue = MCReleaseHosts::LowestKeyListIssue,
                                         .Platform = std::string(ReleasePlatform),
                                         .RunningBuild = MC_VERSION_BUILD,
                                         .RunningVersion = MC_VERSION_SHOWN,

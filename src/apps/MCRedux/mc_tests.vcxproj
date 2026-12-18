@@ -823,6 +823,9 @@
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCConsole.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -922,6 +925,7 @@
     <ClCompile Include="tests\IceTransportTests.cpp" />
     <ClCompile Include="tests\IniFileTests.cpp" />
     <ClCompile Include="tests\InputTests.cpp" />
+    <ClCompile Include="tests\InstallerTests.cpp" />
     <ClCompile Include="tests\InterfaceTests.cpp" />
     <ClCompile Include="tests\InternetGameTests.cpp" />
     <ClCompile Include="tests\InternetLobbyTests.cpp" />
@@ -1012,6 +1016,7 @@
     <ClCompile Include="tests\WebSocketTests.cpp" />
     <ClCompile Include="tests\WindowRecorderTool.cpp" />
     <ClCompile Include="tests\ZoomTests.cpp" />
+    <ClInclude Include="..\MCInstaller\MCSetupPlace.h" />
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
@@ -1019,6 +1024,7 @@
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
+    <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
@@ -1066,6 +1072,7 @@
     <ClInclude Include="tests\MCTestArchive.h" />
     <ClInclude Include="tests\MCTestFans.h" />
     <ClInclude Include="tests\MCTestGuest.h" />
+    <ClInclude Include="tests\MCTestHost.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />

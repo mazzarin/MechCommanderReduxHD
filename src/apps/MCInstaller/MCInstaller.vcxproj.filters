@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="Main.cpp" />
+    <ClCompile Include="MCInstaller.cpp" />
+    <ClCompile Include="MCInstallerWindow.cpp" />
+    <ClCompile Include="MCSetupPlace.cpp" />
+    <ClCompile Include="stdafx.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="MCInstaller.h" />
+    <ClInclude Include="MCInstallerWindow.h" />
+    <ClInclude Include="MCSetupPlace.h" />
+    <ClInclude Include="MCSetupPlaceMac.h" />
+    <ClInclude Include="stdafx.h" />
+  </ItemGroup>
+</Project>

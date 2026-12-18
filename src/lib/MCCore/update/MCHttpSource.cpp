@@ -10,11 +10,6 @@
 
 namespace
 {
-    constexpr std::string_view SecureScheme = "https";
-    constexpr std::string_view PlainScheme = "http";
-    constexpr std::string_view SchemeEnd = "://";
-    /// <summary>The names this machine goes by: plain http is allowed to them alone.</summary>
-    constexpr std::array<std::string_view, 3> ThisMachine = {"127.0.0.1", "localhost", "[::1]"};
     constexpr int WholeStatus = 200;
     constexpr int PartStatus = 206;
     constexpr int PastEndStatus = 416;
@@ -34,14 +29,6 @@ namespace
         return {.First = std::max(retries.First, ShortestRetryWait),
                 .Most = std::max(retries.Longest, ShortestRetryWait),
                 .Jitter = retries.Jitter};
-    }
-
-    std::string Lower(std::string_view text)
-    {
-        std::string lower(text);
-        std::ranges::transform(lower, lower.begin(),
-                               [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-        return lower;
     }
 
     /// <summary>The name as an address's path: '/' kept, every byte but the unreserved ones percent-encoded.</summary>
@@ -281,7 +268,7 @@ namespace
     };
 
     /// <summary>
-    /// The hosts a file may come from (indices into a source's hosts, ours 0), in the order they're tried, and where a
+    /// The hosts a file may come from (a source's HostAt, ours 0), in the order they're tried, and where a
     /// try stands among them: which host is next, which are out for the file (a failure that won't pass), and the round
     /// under way (every host still in tried once), after which the source waits to try again.
     /// </summary>
@@ -294,6 +281,9 @@ namespace
         }
 
         size_t Host() const { return _Order[_Next]; }
+
+        /// <summary>Whether the file has another host to go to.</summary>
+        bool Several() const { return _Order.size() > 1; }
 
         /// <summary>Whether a host is out for the file: it answered, so the hosts aren't all out of reach.</summary>
         bool AnyOut() const { return std::ranges::contains(_Out, true); }
@@ -338,10 +328,11 @@ namespace
     class MCSource final : public MCContentStage::MCSource
     {
     public:
-        MCSource(std::vector<std::string> hosts, MCHttpSource::MCGetMaker makeGet,
+        MCSource(std::vector<std::string> hosts, std::string releaseFallback, MCHttpSource::MCGetMaker makeGet,
                  std::unique_ptr<MCHttpSource::MCGet> get, std::shared_ptr<MCStopper> parent,
                  MCHttpSource::MCRetries retries, MCHttpSource::MCPick pick)
             : _Hosts(std::move(hosts))
+            , _ReleaseFallback(std::move(releaseFallback))
             , _MakeGet(std::move(makeGet))
             , _Get(std::move(get))
             , _Stopper(std::make_shared<MCStopper>(*_Get))
@@ -377,7 +368,7 @@ namespace
                 _Sent.erase(std::string(name));
             }
 
-            return Tried(name, [&](const std::string& host, bool& progressed)
+            return Tried(name, Order(name), [&](const std::string& host, bool& progressed)
                          { return FetchOnce(host, name, to, size, received, progressed); });
         }
 
@@ -385,24 +376,18 @@ namespace
         {
             std::string text;
             _Sent.erase(std::string(name));
-            const auto read = Tried(name,
+            const auto read = Tried(name, Order(name),
                                     [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
                                     {
-                                        MCTextReply reply(most);
-                                        const auto got = _Get->Get(Url(host, name), 0, reply);
-
-                                        if (reply.Failure())
-                                        {
-                                            return std::unexpected(*reply.Failure());
-                                        }
+                                        auto got = ReadOnce(host, name, most);
 
                                         if (!got)
                                         {
-                                            return std::unexpected(TransferFailure(got.error()));
+                                            return std::unexpected(std::move(got.error()));
                                         }
 
                                         progressed = true;
-                                        text = std::move(reply.Text());
+                                        text = std::move(*got);
                                         return {};
                                     });
 
@@ -412,6 +397,46 @@ namespace
             }
 
             return text;
+        }
+
+        std::expected<MCSignedFiles, std::string> ReadSigned(std::string_view keyList, std::string_view releases,
+                                                             size_t most) override
+        {
+            MCSignedFiles files;
+            std::string_view reading = keyList;
+            std::vector<size_t> hosts = {0};
+
+            if (!_ReleaseFallback.empty())
+            {
+                hosts.push_back(_Hosts.size());
+            }
+
+            const auto read = Tried(keyList, std::move(hosts),
+                                    [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
+                                    {
+                                        for (const std::string_view name : {keyList, releases})
+                                        {
+                                            reading = name;
+                                            auto got = ReadOnce(host, name, most);
+
+                                            if (!got)
+                                            {
+                                                return std::unexpected(std::move(got.error()));
+                                            }
+
+                                            (name == keyList ? files.KeyList : files.Releases) = std::move(*got);
+                                        }
+
+                                        progressed = true;
+                                        return {};
+                                    });
+
+            if (!read)
+            {
+                return std::unexpected(std::format("{}: {}", reading, read.error()));
+            }
+
+            return files;
         }
 
         void Cancel() override { _Stopper->Cancel(); }
@@ -425,7 +450,8 @@ namespace
                 return nullptr;
             }
 
-            return std::make_unique<MCSource>(_Hosts, _MakeGet, std::move(get), _Stopper, _Retries, _Pick);
+            return std::make_unique<MCSource>(_Hosts, _ReleaseFallback, _MakeGet, std::move(get), _Stopper, _Retries,
+                                              _Pick);
         }
 
         bool HostUnreachable() const override { return _Unreachable; }
@@ -471,7 +497,7 @@ namespace
             passed.merge(sent->second);
             _Sent.erase(key);
 
-            if (std::ranges::all_of(HostsFor(name), [&](size_t host) { return passed.contains(_Hosts[host]); }))
+            if (std::ranges::all_of(HostsFor(name), [&](size_t host) { return passed.contains(HostAt(host)); }))
             {
                 _PassedOver.erase(key);
                 return false;
@@ -487,7 +513,13 @@ namespace
             return std::format("{}/{}", host, Escaped(name));
         }
 
-        /// <summary>The hosts <paramref name="name"/> may come from: every one for a mirrored file, else ours alone.</summary>
+        /// <summary>A host by its place: ours 0, the mirrors, then the fallback past them.</summary>
+        const std::string& HostAt(size_t host) const { return host < _Hosts.size() ? _Hosts[host] : _ReleaseFallback; }
+
+        /// <summary>
+        /// The hosts <paramref name="name"/> may come from: ours and every mirror for a mirrored file; ours alone for any
+        /// other (the key list and release.json from the fallback too, together: <see cref="ReadSigned"/>).
+        /// </summary>
         std::vector<size_t> HostsFor(std::string_view name) const
         {
             if (!MCHttpSource::Mirrored(name))
@@ -500,9 +532,28 @@ namespace
             return hosts;
         }
 
+        /// <summary>The hosted file <paramref name="name"/> whole from <paramref name="host"/>, in one try.</summary>
+        std::expected<std::string, MCFailure> ReadOnce(const std::string& host, std::string_view name, size_t most)
+        {
+            MCTextReply reply(most);
+            const auto got = _Get->Get(Url(host, name), 0, reply);
+
+            if (reply.Failure())
+            {
+                return std::unexpected(*reply.Failure());
+            }
+
+            if (!got)
+            {
+                return std::unexpected(TransferFailure(got.error()));
+            }
+
+            return std::move(reply.Text());
+        }
+
         /// <summary>
         /// The hosts <paramref name="name"/> is tried from, in order: those it may come from, less those passed over for
-        /// it, from one picked (at random without a pick) round to the one before it.
+        /// it; a mirrored file's from one picked (at random without a pick) round to the one before it.
         /// </summary>
         std::vector<size_t> Order(std::string_view name)
         {
@@ -510,7 +561,7 @@ namespace
 
             if (const auto passed = _PassedOver.find(name); passed != _PassedOver.end())
             {
-                std::erase_if(hosts, [&](size_t host) { return passed->second.contains(_Hosts[host]); });
+                std::erase_if(hosts, [&](size_t host) { return passed->second.contains(HostAt(host)); });
 
                 // Every host passed over (the mirrors changed since): all of them again.
                 if (hosts.empty())
@@ -531,17 +582,18 @@ namespace
         }
 
         /// <summary>
-        /// Runs <paramref name="attempt"/> (given the host to try and whether it brought bytes) until it succeeds. A
+        /// Runs <paramref name="attempt"/> (given the host to try, of <paramref name="hosts"/> in their order, and whether
+        /// it brought bytes) until it succeeds. A
         /// failure moves on to the next host; one that won't pass leaves that host out for the file, which fails once
         /// every host is out. Once every host still in has failed (a round), it waits longer each time before the next
         /// round, and gives up once its waits add up to the ride-out. Giving up, it keeps whether the hosts were out of
         /// reach (HostUnreachable: every try of the last round, and none out for answering); succeeding, it clears it.
         /// </summary>
         template <typename MCAttempt>
-        std::expected<void, std::string> Tried(std::string_view name, const MCAttempt& attempt)
+        std::expected<void, std::string> Tried(std::string_view name, std::vector<size_t> hosts,
+                                               const MCAttempt& attempt)
         {
-            MCRound round(Order(name));
-            const bool several = _Hosts.size() > 1;
+            MCRound round(std::move(hosts));
             size_t failed = 0;
             std::chrono::milliseconds waited{0};
             bool roundUnreachable = true;
@@ -553,7 +605,7 @@ namespace
                     return std::unexpected(std::string(StoppedError));
                 }
 
-                const std::string& host = _Hosts[round.Host()];
+                const std::string& host = HostAt(round.Host());
                 bool progressed = false;
                 const std::expected<void, MCFailure> done = attempt(host, progressed);
 
@@ -582,7 +634,7 @@ namespace
                 const bool lasting = done.error().Kind == MCKind::Lasting;
                 roundUnreachable = roundUnreachable && !lasting && done.error().Unreachable;
 
-                if (several)
+                if (round.Several())
                 {
                     SDL_Log("Updates: %.*s from %s: %s", static_cast<int>(name.size()), name.data(), host.c_str(),
                             done.error().Reason.c_str());
@@ -683,6 +735,8 @@ namespace
 
         /// <summary>The hosts: ours first, then the mirrors (UseMirrors).</summary>
         std::vector<std::string> _Hosts;
+        /// <summary>The other host holding the key list and release.json (none: empty).</summary>
+        std::string _ReleaseFallback;
         MCHttpSource::MCGetMaker _MakeGet;
         std::unique_ptr<MCHttpSource::MCGet> _Get;
         std::shared_ptr<MCStopper> _Stopper;
@@ -737,38 +791,6 @@ std::optional<uint64_t> MCHttpSource::RangeFirst(std::string_view contentRange)
     return first;
 }
 
-std::optional<std::pair<std::string, std::string>> MCHttpSource::SchemeAndHost(std::string_view url)
-{
-    const size_t schemeEnd = url.find(SchemeEnd);
-
-    if (schemeEnd == std::string_view::npos || schemeEnd == 0)
-    {
-        return std::nullopt;
-    }
-
-    const std::string_view rest = url.substr(schemeEnd + SchemeEnd.size());
-
-    // Before the path: no user part (http://127.0.0.1:80@elsewhere/ is elsewhere), no backslash a transfer may take
-    // for a slash, no spaces or controls.
-    if (const std::string_view authority = rest.substr(0, rest.find('/'));
-        std::ranges::any_of(authority, [](char letter)
-                            { return letter == '@' || letter == '\\' || static_cast<unsigned char>(letter) <= ' '; }))
-    {
-        return std::nullopt;
-    }
-
-    // A bracketed address ([::1]) keeps its colons; otherwise the host ends at its port or path.
-    const size_t hostEnd = rest.starts_with('[') ? rest.find(']') + 1 : rest.find_first_of(":/");
-    const std::string_view host = rest.substr(0, std::min(hostEnd, rest.size()));
-
-    if (host.empty() || (rest.starts_with('[') && hostEnd == 0))
-    {
-        return std::nullopt;
-    }
-
-    return std::pair{Lower(url.substr(0, schemeEnd)), Lower(host)};
-}
-
 bool MCHttpSource::Mirrored(std::string_view name)
 {
     return std::ranges::any_of(MirroredFolders, [&](std::string_view folder) { return name.starts_with(folder); });
@@ -776,16 +798,12 @@ bool MCHttpSource::Mirrored(std::string_view name)
 
 std::expected<std::string, std::string> MCHttpSource::FolderAddress(std::string_view address)
 {
-    const auto parts = SchemeAndHost(address);
-
-    if (!parts || address.find_first_of("?#") != std::string_view::npos)
+    if (!SchemeAndHost(address) || address.find_first_of("?#") != std::string_view::npos)
     {
         return std::unexpected(std::format("\"{}\" isn't the address of a folder", address));
     }
 
-    const auto& [scheme, host] = *parts;
-
-    if (scheme != SecureScheme && !(scheme == PlainScheme && std::ranges::contains(ThisMachine, host)))
+    if (!Fetchable(address))
     {
         return std::unexpected(std::format("\"{}\" isn't an https address", address));
     }
@@ -798,16 +816,22 @@ std::expected<std::string, std::string> MCHttpSource::FolderAddress(std::string_
     return std::string(address);
 }
 
-std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string> MCHttpSource::Make(std::string_view address,
-                                                                                         MCGetMaker makeGet,
-                                                                                         const MCRetries& retries,
-                                                                                         MCPick pick)
+std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string> MCHttpSource::Make(
+    std::string_view address, MCGetMaker makeGet, const MCRetries& retries, MCPick pick,
+    std::string_view releaseFallback)
 {
     auto folder = FolderAddress(address);
 
     if (!folder)
     {
         return std::unexpected(std::move(folder.error()));
+    }
+
+    auto fallback = releaseFallback.empty() ? std::string() : FolderAddress(releaseFallback);
+
+    if (!fallback)
+    {
+        return std::unexpected(std::move(fallback.error()));
     }
 
     std::unique_ptr<MCGet> get = makeGet ? makeGet() : nullptr;
@@ -817,6 +841,6 @@ std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string> MCHttpSour
         return std::unexpected("this build has no transfer");
     }
 
-    return std::make_unique<MCSource>(std::vector{std::move(*folder)}, std::move(makeGet), std::move(get), nullptr,
-                                      retries, std::move(pick));
+    return std::make_unique<MCSource>(std::vector{std::move(*folder)}, std::move(*fallback), std::move(makeGet),
+                                      std::move(get), nullptr, retries, std::move(pick));
 }

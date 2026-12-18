@@ -68,6 +68,9 @@ namespace MCUpdateJson
     /// <summary>The member, a whole number (below 0 too).</summary>
     int64_t Integer(const MCJson& object, std::string_view key);
 
+    /// <summary>The file's format (its member "format"), a whole number from 1.</summary>
+    uint64_t Format(const MCJson& object);
+
     /// <summary>The member, a number.</summary>
     double Number(const MCJson& object, std::string_view key);
 

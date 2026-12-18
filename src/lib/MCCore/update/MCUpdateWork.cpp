@@ -86,6 +86,19 @@ namespace
             return read;
         }
 
+        std::expected<MCSignedFiles, std::string> ReadSigned(std::string_view keyList, std::string_view releases,
+                                                             size_t most) override
+        {
+            auto read = _Inner->ReadSigned(keyList, releases, most);
+
+            if (read)
+            {
+                _Progress.AddNetwork(read->KeyList.size() + read->Releases.size());
+            }
+
+            return read;
+        }
+
         void Cancel() override { _Inner->Cancel(); }
 
         std::unique_ptr<MCContentStage::MCSource> Another() override

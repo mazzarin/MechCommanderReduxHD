@@ -1,6 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="..">
+      <UniqueIdentifier>{bb3dde86-7670-5b56-8274-ba554e7d22c6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\MCInstaller">
+      <UniqueIdentifier>{8411923b-d486-5bd5-b0d8-8940d764b129}</UniqueIdentifier>
+    </Filter>
     <Filter Include="tests">
       <UniqueIdentifier>{941e4064-a7ed-55bd-827f-2fe9663a2a97}</UniqueIdentifier>
     </Filter>
@@ -12,6 +18,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
+      <Filter>..\MCInstaller</Filter>
+    </ClCompile>
     <ClCompile Include="MCConsole.cpp" />
     <ClCompile Include="MCContentAtStart.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
@@ -222,6 +231,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\InputTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\InstallerTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\InterfaceTests.cpp">
@@ -490,6 +502,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\MCInstaller\MCSetupPlace.h">
+      <Filter>..\MCInstaller</Filter>
+    </ClInclude>
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
@@ -497,6 +512,7 @@
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
+    <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
@@ -626,6 +642,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestGuest.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestHost.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestShapes.h">

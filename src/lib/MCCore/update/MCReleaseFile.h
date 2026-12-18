@@ -8,6 +8,7 @@
 #include <map>
 #include <vector>
 
+#include "update/MCKeyList.h"
 #include "update/MCSignedFile.h"
 
 /// <summary>
@@ -34,23 +35,6 @@ namespace MCReleaseFile
     /// <summary>The platforms' names in <c>release.json</c>.</summary>
     constexpr std::string_view MacPlatform = "mac";
     constexpr std::string_view WindowsPlatform = "windows";
-
-    /// <summary>The key list.</summary>
-    struct MCKeyList
-    {
-        uint64_t Format = 0;
-        uint64_t Issue = 0;
-        /// <summary>The release keys in force: <c>release.json</c> must be signed by one.</summary>
-        std::vector<MCSignedFile::MCPublicKey> ReleaseKeys;
-        /// <summary>The lowest release number taken, whatever <c>release.json</c> says.</summary>
-        uint64_t LowestRelease = 0;
-        /// <summary>
-        /// Its epoch (0 without one), which only rises: a list of a later epoch than the copy read before starts
-        /// <c>release.json</c>'s issues again, and its releases come after any of an earlier epoch, whatever their
-        /// numbers (<see cref="MCOrder"/>).
-        /// </summary>
-        uint64_t Epoch = 0;
-    };
 
     /// <summary>The bytes of an Ed25519 signature.</summary>
     constexpr size_t EdSignatureBytes = 64;
@@ -179,7 +163,7 @@ namespace MCReleaseFile
         /// <summary>
         /// The mirrors: other hosts serving the content (<c>lists/</c>, <c>zips/</c>, <c>patches/</c>) at the paths
         /// ours does, each an https address (none: ours alone; SPEC-install-and-updates.md's Mirrors). The key list and
-        /// <c>release.json</c> come from ours alone, so a mirror can't hold a copy on an old release, and every file is
+        /// <c>release.json</c> never come from one, so a mirror can't hold a copy on an old release, and every file is
         /// checked against the signed list, so a mirror can only fail to serve one. The file may also name the earlier
         /// releases still supported (<c>supported</c>), which the mirrors' sync reads and the game doesn't.
         /// </summary>
@@ -224,9 +208,6 @@ namespace MCReleaseFile
         MCKeyList Keys;
         MCReleases Releases;
     };
-
-    /// <summary>The key list's payload.</summary>
-    std::expected<MCKeyList, std::string> ReadKeyList(std::string_view payload);
 
     /// <summary><c>release.json</c>'s payload.</summary>
     std::expected<MCReleases, std::string> ReadReleases(std::string_view payload);
@@ -283,13 +264,21 @@ namespace MCReleaseFile
     /// </summary>
     const MCRelease& For(const MCReleases& releases, uint32_t rolloutNumber);
 
+    /// <summary>
+    /// The release a copy with nothing installed takes: <see cref="For"/>'s, but the one every copy takes when its
+    /// program, build <paramref name="runningBuild"/> on <paramref name="platform"/>, is older than the rolling-out
+    /// release's. The shared installer gives a new copy the setup of the release every copy takes, whose program may be
+    /// too old for the other's files; its next start's check offers it that release, program and all.
+    /// </summary>
+    const MCRelease& ForNewCopy(const MCReleases& releases, uint32_t rolloutNumber, std::string_view platform,
+                                uint64_t runningBuild);
+
     /// <summary>What <c>update.json</c>'s <paramref name="text"/> keeps.</summary>
     std::expected<MCKept, std::string> ReadKept(std::string_view text);
 
     /// <summary><c>update.json</c> as written.</summary>
     std::string KeptText(const MCKept& kept);
 
-    /// <summary>The payloads as the release script writes them (the tests make files with them).</summary>
-    std::string KeyListPayload(const MCKeyList& keys);
+    /// <summary>The payload as the release script writes it (the tests make files with it).</summary>
     std::string ReleasesPayload(const MCReleases& releases);
 }

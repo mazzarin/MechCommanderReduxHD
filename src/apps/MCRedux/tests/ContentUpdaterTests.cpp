@@ -1979,6 +1979,52 @@ TEST_CASE("content updater: the first start installs the sets chosen into a fold
     CHECK(newer.error().find("newer than") != std::string::npos);
 }
 
+TEST_CASE(
+    "content updater: a new copy whose program is too old for the release rolling out installs the one every copy "
+    "takes; the next check offers it the other, program and all")
+{
+    MCHostedRelease release("new-copy-rollout");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    const auto hosted = [&](uint64_t number, const std::string& list, uint64_t build)
+    {
+        Write(release.Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(list)) + ".json"), list);
+        MCReleaseFile::MCRelease made{.Number = number,
+                                      .Version = std::string(ReleaseVersion),
+                                      .Notes = std::string(ReleaseNotes),
+                                      .List = MCSha256::Of(list),
+                                      .ListSize = list.size()};
+        made.Programs["mac"] = {.Build = build, .Size = ProgramSize, .EdSignatures = {MacSignature}};
+        return made;
+    };
+
+    // Every copy is in the rollout's share, so only its program keeps this one out.
+    MCContentList::MCList newer = release.List;
+    newer.Release = 3;
+    newer.LowestProgram = NewerBuild;
+    const MCReleaseFile::MCReleases releases{.Format = 1,
+                                             .Issue = 2,
+                                             .Current = hosted(2, release.ListText, RunningBuild),
+                                             .Rollout = hosted(3, MCContentList::Write(newer), NewerBuild),
+                                             .RolloutShare = 100.0};
+    Write(release.Host.Path() / "release.json",
+          release.ReleaseKey.Envelope(MCSignedFile::ReleaseType, MCReleaseFile::ReleasesPayload(releases)));
+
+    std::filesystem::remove_all(game);
+    std::filesystem::create_directories(game);
+    REQUIRE(MCContentUpdater::Choose(*disk, game, WithHd).has_value());
+    MCFolderSource source(release.Host.Path());
+    REQUIRE(MCContentUpdater::Install(setup, *disk, source, GoOn).has_value());
+    REQUIRE(MCContentSwap::Run(*disk, game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    release.CheckIsRelease2();
+    const auto next = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(next.has_value());
+    REQUIRE(next->has_value());
+    CHECK_EQ((*next)->Release.Number, uint64_t{3});
+    CHECK((*next)->ProgramBuild == NewerBuild);
+}
+
 TEST_CASE("content updater: update.json that can't be read stops the check and a skip, left as it is; issues kept that "
           "can't be written stop the check")
 {

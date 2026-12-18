@@ -658,8 +658,11 @@
     <ClCompile Include="update\MCContentStage.cpp" />
     <ClCompile Include="update\MCContentSwap.cpp" />
     <ClCompile Include="update\MCContentUpdater.cpp" />
+    <ClCompile Include="update\MCCurrentSetup.cpp" />
+    <ClCompile Include="update\MCHttpAddress.cpp" />
     <ClCompile Include="update\MCHttpSource.cpp" />
     <ClCompile Include="update\MCInstalled.cpp" />
+    <ClCompile Include="update\MCKeyList.cpp" />
     <ClCompile Include="update\MCProgramSwap.cpp" />
     <ClCompile Include="update\MCReleaseCopy.cpp" />
     <ClCompile Include="update\MCReleaseFile.cpp" />
@@ -676,6 +679,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="update\MCUpdateJson.cpp" />
+    <ClCompile Include="update\MCUpdateJsonFile.cpp" />
     <ClCompile Include="update\MCUpdateLock.cpp">
       <!-- The update's locks include windows.h, which must not meet the game's Win32 stand-ins in the precompiled
            header. -->
@@ -1258,13 +1262,17 @@
     <ClInclude Include="update\MCContentStage.h" />
     <ClInclude Include="update\MCContentSwap.h" />
     <ClInclude Include="update\MCContentUpdater.h" />
+    <ClInclude Include="update\MCCurrentSetup.h" />
+    <ClInclude Include="update\MCHttpAddress.h" />
     <ClInclude Include="update\MCHttpSource.h" />
     <ClInclude Include="update\MCHttpTransfer.h" />
     <ClInclude Include="update\MCInstalled.h" />
     <ClInclude Include="update\MCInstalledJson.h" />
+    <ClInclude Include="update\MCKeyList.h" />
     <ClInclude Include="update\MCProgramSwap.h" />
     <ClInclude Include="update\MCReleaseCopy.h" />
     <ClInclude Include="update\MCReleaseFile.h" />
+    <ClInclude Include="update\MCReleaseHosts.h" />
     <ClInclude Include="update\MCSetupBackend.h" />
     <ClInclude Include="update\MCSignedFile.h" />
     <ClInclude Include="update\MCSyncedFolder.h" />

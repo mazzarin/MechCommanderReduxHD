@@ -893,6 +893,7 @@
     <ClInclude Include="MCMcoProbe.h" />
     <ClInclude Include="MCMemorySystem.h" />
     <ClInclude Include="MCRestart.h" />
+    <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSetupRun.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
