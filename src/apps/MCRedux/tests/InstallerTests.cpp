@@ -718,7 +718,7 @@ TEST_CASE("installer: each failure says what to do, on a line of its own")
     }
 }
 
-TEST_CASE("installer: its window waits out ShownAtLeast before the handover, and a cancel ends the wait")
+TEST_CASE("installer: HoldUntil waits until its time, or until told to stop (a cancel)")
 {
     using namespace std::chrono_literals;
     constexpr auto Held = 200ms;
