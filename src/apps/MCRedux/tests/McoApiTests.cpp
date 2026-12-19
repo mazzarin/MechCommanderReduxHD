@@ -195,7 +195,7 @@ TEST_CASE("mco api: a guest's registration in the lobby carries its player, the 
         {"client_id", ClientId},
         {"peer_token", ""},
         {"account_token", ""},
-        {"client_version", std::string(MCMcoApi::LauncherRelease)},
+        {"client_version", "4.0.6.9"},
         {"room_event_version", "2"},
         {"last_notification_id", "0"},
         {"username", "GUEST PILOT"},

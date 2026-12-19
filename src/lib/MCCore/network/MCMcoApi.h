@@ -27,8 +27,11 @@ namespace MCMcoApi
     inline constexpr std::string_view Site = "https://mechcommanderonline.com/";
     inline constexpr std::string_view ChatPage = "chat_api.php";
     inline constexpr std::string_view AccountPage = "account_api.php";
-    /// <summary>The launcher's release whose services these speak: the client_version sent (its update.json's).</summary>
-    inline constexpr std::string_view LauncherRelease = "4.0.6.8";
+    /// <summary>
+    /// The launcher's release whose services these speak: the client_version sent (its update.json's). 4.0.6.9's host
+    /// requests are answered (SPEC-mco-hosting.md's "When an MCO player asks to host") and asked ("Getting it back").
+    /// </summary>
+    inline constexpr std::string_view LauncherRelease = "4.0.6.9";
     /// <summary>The lobby's room, where a player waits outside the game rooms.</summary>
     inline constexpr std::string_view LobbyRoom = "Lobby";
     /// <summary>The engine a Redux room names (a room without one is the original game's, "gold").</summary>
