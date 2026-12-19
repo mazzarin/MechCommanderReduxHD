@@ -18,6 +18,7 @@
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCQuestionWindow.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlKit.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCPrefs.h"
 #include "main/MCLogistics.h"
@@ -348,7 +349,7 @@ TEST_CASE_ISOLATED("game: Preferences opens through the flow and reads in every 
     const auto weather = std::ranges::find(all, "weather", &MCSettingsModel::MCSetting::Id);
     REQUIRE(weather != all.end());
     REQUIRE(weather->Line != nullptr);
-    CHECK_EQ(weather->Line(), "Only the look. A match's weather still changes play.");
+    CHECK_EQ(weather->Line(), "Changes only how the weather looks.");
     PressEscape();
     CheckOnMainMenu();
 }
@@ -474,7 +475,7 @@ TEST_CASE_ISOLATED(
     const auto first = std::ranges::find(all, MCSection::Display, &MCSettingsModel::MCSetting::Section);
     REQUIRE(first != all.end());
     CHECK_EQ(first->Id, "full-screen");
-    CHECK_EQ(Find(*prefs, "line-full-screen").GetInnerRML(), "Alt+Enter anywhere.");
+    CHECK_EQ(Find(*prefs, "line-full-screen").GetInnerRML(), "Alt+Enter switches it anywhere.");
     Find(*prefs, "scroll-speed").Focus();
     MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
     const int changed = GScrollSpeed;
@@ -482,6 +483,17 @@ TEST_CASE_ISOLATED(
     Find(*prefs, "full-screen").Focus();
     MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
     CHECK_EQ(GFullScreen, 1);
+    CHECK(!KeptFullScreen());
+
+    // Switched from anywhere while it shows (Alt+Enter), the row follows.
+    for (const int now : {0, 1})
+    {
+        MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_RETURN);
+        RunFrames(SettleFrames);
+        CHECK_EQ(GFullScreen, now);
+        CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "full-screen")), now);
+    }
+
     CHECK(!KeptFullScreen());
     PressEscape();
     CheckOnMainMenu();
@@ -636,6 +648,13 @@ namespace
             _Writes->Fail = true;
         }
 
+        /// <summary>The writes from now on held again, until let go.</summary>
+        void Hold()
+        {
+            const std::scoped_lock held(_Writes->Lock);
+            _Writes->Go = false;
+        }
+
         void LetGo()
         {
             {
@@ -712,15 +731,28 @@ TEST_CASE_ISOLATED("game: ACCEPT's settings are written off the game's thread, t
     CHECK_EQ(ScrollSpeedInPrefs(), LatestSpeed);
 
     // A disk that takes no write: ACCEPT closes as ever, then says the settings couldn't be saved, over the main menu.
+    // (Held till a dialog shows, below.)
     held->Fail();
+    held->Hold();
     {
         const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
         ClickOn(Find(*prefs, "accept"));
     }
 
-    // The main menu again, the dialog over it once ACCEPT's change has ended.
+    // The main menu again, the dialog over it once ACCEPT's change has ended: after a dialog shown then is answered
+    // (F8's question over a battle), which it would otherwise take the place of, its answer never run.
     RunWhileChanging();
     CHECK(StackNow() == std::vector{MCMenuScreens::Main()});
+    constexpr std::string_view Asking = "A question first.";
+    bool answered = false;
+    MCRmlDialogs::Show({.Text = std::string(Asking), .Main = "OK", .OnMain = [&answered] { answered = true; }});
+    held->LetGo();
+    FinishPrefsWrites();
+    RunFrames(SettleFrames);
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(Asking));
+    MCRmlDialogs::Dialog()->PressMain();
+    CHECK(answered);
     const auto start = std::chrono::steady_clock::now();
 
     while (!MCRmlDialogs::Shown() && std::chrono::steady_clock::now() - start < MostPrefsWait)

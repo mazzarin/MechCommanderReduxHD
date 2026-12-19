@@ -23,6 +23,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPauseScreen.h"
+#include "iface/MCTacticalInterface.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCSoloMenu.h"
@@ -1185,7 +1186,6 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
     const std::string second = Mission()->Launch()->get().Scenario;
     REQUIRE(second != first);
     static_cast<void>(Play(0, SavedAfter));
-    const int32_t turn = Turn;
     const auto dialog = []
     {
         std::shared_ptr<MCRmlDialog> shown = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
@@ -1203,9 +1203,28 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
             REQUIRE(MCPauseScreen::Shows());
         }
 
+        // From the battle, a scroll key held as F8 goes: let go under the question, which its release goes to.
+        const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+        REQUIRE(tactical != nullptr);
+
+        if (!fromPause)
+        {
+            MCScreenInput::RealKeyEvent(SDL_SCANCODE_UP, true, SDL_KMOD_NONE);
+            REQUIRE(tactical->ScrollDirection >= 0);
+        }
+
+        const int32_t turn = Turn;
         Press(SDL_SCANCODE_F8);
         CHECK(!MCScreenChange::Running());
         CHECK(GamePaused);
+        CHECK_EQ(tactical->ScrollDirection, -1);
+        CHECK(std::ranges::none_of(tactical->ScrollKeysHeld, std::identity{}));
+
+        if (!fromPause)
+        {
+            MCScreenInput::RealKeyEvent(SDL_SCANCODE_UP, false, SDL_KMOD_NONE);
+        }
+
         CHECK_EQ(MCRemadeTest::Words(*dialog(), "heading"), std::string(MCSavesMenu::LeaveQuestion));
         const std::string says = MCRemadeTest::Words(*dialog(), "say");
         MCTest::Scope saying(says);
@@ -1226,6 +1245,7 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
         CHECK_EQ(Turn, turn);
         CHECK_EQ(GamePaused, fromPause);
         CHECK_EQ(MCPauseScreen::Shows(), fromPause);
+        CHECK_EQ(tactical->ScrollDirection, -1);
 
         if (fromPause)
         {
@@ -1246,6 +1266,38 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
     Press(SDL_SCANCODE_F8);
     ComesInPlayingOn();
     CHECK_EQ(Turn, savedTurn);
+}
+
+/// <summary>
+/// Port-only (Redux HD 0.9.1; the Astra review of fixes-091): QUICK LOAD's own mission is the battle's place in its
+/// campaign, not its scenario alone: a campaign may list one scenario twice (MCFanCampaign::MissionNow), and F8 in the
+/// later asks before it loads the earlier.
+/// </summary>
+TEST_CASE("save: F8's own mission is its place in the campaign, not its scenario alone")
+{
+    MCMissionLaunch launch;
+    launch.Scenario = "mis0103";
+    launch.Operation = 1;
+    launch.Number = 3;
+    const MCSaves::MCInMission made{.Scenario = launch.Scenario, .Operation = 1, .Number = 3};
+    CHECK(MCQuickSave::MadeIn(made, launch));
+
+    MCSaves::MCInMission earlier = made;
+    earlier.Number = 1;
+    CHECK(!MCQuickSave::MadeIn(earlier, launch));
+    MCSaves::MCInMission otherOperation = made;
+    otherOperation.Operation = 2;
+    CHECK(!MCQuickSave::MadeIn(otherOperation, launch));
+    MCSaves::MCInMission otherScenario = made;
+    otherScenario.Scenario = "mis0104";
+    CHECK(!MCQuickSave::MadeIn(otherScenario, launch));
+
+    // A single mission's: its own file.
+    launch.SoloFile = "sol0001";
+    CHECK(!MCQuickSave::MadeIn(made, launch));
+    MCSaves::MCInMission solo = made;
+    solo.Solo = launch.SoloFile;
+    CHECK(MCQuickSave::MadeIn(solo, launch));
 }
 
 /// <summary>

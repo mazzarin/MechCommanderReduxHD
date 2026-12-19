@@ -34,13 +34,13 @@ namespace
     constexpr std::string_view BetweenMissionsLine = "Between missions.";
 
     /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission.</summary>
-    constexpr std::string_view FullScreenLine = "Alt+Enter anywhere.";
+    constexpr std::string_view FullScreenLine = "Alt+Enter switches it anywhere.";
 
     /// <summary>
-    /// WEATHER's line (Redux HD 0.9.1): the setting is what the player sees (off: a clear sky), while a match whose rules
-    /// play its weather plays it whatever the setting (mission/MCWeatherPlay.h).
+    /// WEATHER's line (Redux HD 0.9.1, the design review's "words that mislead"): the setting is what the player sees
+    /// (off: a clear sky); a match whose rules play its weather plays it whatever the setting (mission/MCWeatherPlay.h).
     /// </summary>
-    constexpr std::string_view WeatherLine = "Only the look. A match's weather still changes play.";
+    constexpr std::string_view WeatherLine = "Changes only how the weather looks.";
 
     /// <summary>More choices than a switch holds go on a stepper.</summary>
     constexpr size_t MostSwitchChoices = 4;
@@ -508,7 +508,9 @@ namespace
                                 .Choices = Words(OffOn),
                                 .Get = [] { return GFullScreen != 0 ? 1 : 0; },
                                 .Set = [](int choice) { choice == 1 ? InitFullScreen() : InitWindowMode(); },
-                                .Line = [] { return std::string(FullScreenLine); }});
+                                .Line = [] { return std::string(FullScreenLine); },
+                                // Switched from anywhere (Alt+Enter, the window's own control) while it shows.
+                                .Live = true});
         all.push_back(MCSetting{.Id = "brightness",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,
@@ -1084,13 +1086,21 @@ void MCSettingsModel::Tend()
         return;
     }
 
-    const MCRmlFlow::MCOn on = WatchedSave->InMission ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus;
-    WatchedSave.reset();
-
     if (*written)
+    {
+        WatchedSave.reset();
+        return;
+    }
+
+    // Port-only (Redux HD 0.9.1): a dialog showing (F8's question over the battle) is answered first: said over it, the
+    // notice would take its place, its answer never run.
+    if (MCRmlDialogs::Shown())
     {
         return;
     }
+
+    const MCRmlFlow::MCOn on = WatchedSave->InMission ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus;
+    WatchedSave.reset();
 
     // Its layer gone meanwhile (the mission ended): the log says it (SavePrefs' writer named the file).
     if (!MCRmlDialogs::Dialog(on))

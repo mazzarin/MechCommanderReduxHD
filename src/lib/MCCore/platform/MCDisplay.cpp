@@ -1014,6 +1014,11 @@ bool MCDisplay::IsFullscreen() const
     return (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
+bool MCDisplay::IsMaximized() const
+{
+    return (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_MAXIMIZED) != 0;
+}
+
 void MCDisplay::SetVSync(bool on)
 {
     _Presenter->SetVSync(on);

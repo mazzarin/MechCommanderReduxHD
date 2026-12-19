@@ -158,8 +158,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A player's name is never the computer's account name, the original's default: LAN and INTERNET start
   with the name entered before, or ask for one before hosting or joining.
 - **Redux HD.** When the host's game leaves (it drops, quits, or EXITs the room), another player's game takes the room
-  or the match over: the chat says who is now the host, and everyone's picks stay. In a battle, every unit stops and
-  waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
+  or the match over: the chat says who is now the host, and everyone's picks stay. In the match's battle, every unit
+  stops and waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
   ends as before.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.

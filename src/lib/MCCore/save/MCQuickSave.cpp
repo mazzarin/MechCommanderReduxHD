@@ -4,6 +4,7 @@
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCTacticalInterface.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
@@ -118,6 +119,12 @@ auto MCQuickSave::Finish() -> bool
     return !Failed;
 }
 
+auto MCQuickSave::MadeIn(const MCSaves::MCInMission& battle, const MCMissionLaunch& launch) -> bool
+{
+    return battle.Scenario == launch.Scenario && battle.Operation == launch.Operation &&
+           battle.Number == launch.Number && battle.Solo == launch.SoloFile;
+}
+
 auto MCQuickSave::Load() -> void
 {
     const std::string slot = Slot();
@@ -144,8 +151,9 @@ auto MCQuickSave::Load() -> void
     const MCOptionalRef<const MCMissionLaunch> launch = Launch();
 
     // Port-only (Redux HD 0.9.1): another mission's asks first, as the pause menu's LOAD does; this mission's loads at
-    // once.
-    if (!launch.has_value() || save->Scenario == launch->get().Scenario)
+    // once. A mission is its place in the campaign, not only its scenario: a campaign may list one twice
+    // (MCFanCampaign::MissionNow).
+    if (!launch.has_value() || MCQuickSave::MadeIn(*save->InMission, launch->get()))
     {
         MCMissionSave::Play(save->Name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
         return;
@@ -157,8 +165,16 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    // A battle already paused (its pause menu) stays so after.
+    // A battle already paused (its pause menu) stays so after. The keys held are let go, as under the pause menu: their
+    // release goes to the question, never to the battle (a scroll key would scroll on after).
     const bool pauses = !std::exchange(GamePaused, true);
+    MCInput::LetGoOfKeys();
+
+    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
+    {
+        tactical->ReleaseHeldKeys();
+    }
+
     const auto goOn = [pauses]
     {
         if (pauses)

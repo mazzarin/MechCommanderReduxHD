@@ -1422,9 +1422,16 @@ namespace MCMissionLogisticsBridge
             return result;
         }
 
-        // The starting fit, the profiles and the purchase file go into one packet file.
+        // The starting fit, the profiles and the purchase file go into one packet file. Port-only (Redux HD 0.9.1): one
+        // the disk doesn't make, or take whole (its table written as it finishes), is said (the original closed it
+        // unchecked).
         MCPacketFile packFile;
-        packFile.Create(GamePath(SavePath, fileName, ".pkk"));
+
+        if (const int32_t result = packFile.Create(GamePath(SavePath, fileName, ".pkk")); result != 0)
+        {
+            return result;
+        }
+
         const auto numProfiles =
             static_cast<int32_t>(numAssVehicles + numVehicles + numAssMechs + numMechs + numAssWarriors + numWarriors);
 
@@ -1433,7 +1440,11 @@ namespace MCMissionLogisticsBridge
             return result;
         }
 
-        packFile.Close();
+        if (const int32_t result = packFile.Finish(); result != 0)
+        {
+            return result;
+        }
+
         DeleteFile(fitName);
         DeleteFile(purchaseName);
         // Original behaviour: only the first vehicles + mechs + warriors profiles are deleted; the rest are left in

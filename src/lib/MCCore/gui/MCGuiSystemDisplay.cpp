@@ -152,7 +152,13 @@ auto MCGuiSystem::ResetDisplay(int32_t width, int32_t height, int32_t bitDepth) 
         return;
     }
 
-    _Display->SetFullscreen(GFullScreen != 0);
+    // Port-only (Redux HD 0.9.1): one the system refuses leaves the window as it was, and the game follows the window,
+    // so the choice kept for the next start (MCSettingsModel::KeepFullScreen) is the window's.
+    if (!_Display->SetFullscreen(GFullScreen != 0))
+    {
+        SDL_Log("Display: the window can't %s full screen: %s", GFullScreen != 0 ? "go" : "leave", SDL_GetError());
+        GFullScreen = _Display->IsFullscreen() ? 1 : 0;
+    }
 
     if (width != _Display->Width() || height != _Display->Height())
     {

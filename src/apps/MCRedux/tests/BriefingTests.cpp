@@ -3443,6 +3443,20 @@ namespace
 
         std::vector<std::filesystem::path> Saves;
     };
+
+    /// <summary>The change into the mission BEGIN MISSION starts, from the next frame, run to its end; whether it ran.</summary>
+    bool RanTheChange()
+    {
+        bool changed = false;
+
+        for (int32_t frame = 0; frame < MostFramesToLoad && (!changed || MCScreenChange::Running()); frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+            changed = changed || MCScreenChange::Running();
+        }
+
+        return changed;
+    }
 }
 
 /// <summary>
@@ -3611,16 +3625,7 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
         REQUIRE(MCRmlDialogs::Shown());
         CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
         MCRmlDialogs::Dialog()->PressOther();
-        // The change into the mission, from the next frame, run to its end.
-        bool changed = false;
-
-        for (int32_t frame = 0; frame < MostFramesToLoad && (!changed || MCScreenChange::Running()); frame++)
-        {
-            MCTestGame::RunFrame(ToolFrameSeconds);
-            changed = changed || MCScreenChange::Running();
-        }
-
-        CHECK(changed);
+        CHECK(RanTheChange());
         CHECK(!MCScreenChange::Running());
         CHECK(Mission()->State == MCMissionState::Logistics);
         CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
@@ -3645,6 +3650,48 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
     blocked.Clear();
     MCRmlDialogs::Dialog()->PressMain();
     CHECK(std::filesystem::is_regular_file(GamesSave(BeforeFormat, 1)));
+
+    for (int32_t frame = 0; frame < MostFramesToLoad && Mission()->State != MCMissionState::Scenario; frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+}
+
+/// <summary>
+/// Port-only (Redux HD 0.9.1, the Astra review of fixes-091): BEGIN MISSION, its campaign saved, stops at the briefing
+/// when the campaign's state for after the mission (start&lt;n&gt;.pkk, packed whole) can't be written, on a disk with
+/// room: "Couldn't start the mission."
+/// </summary>
+TEST_CASE_ISOLATED("game: BEGIN MISSION stops at the briefing when the state for after the mission isn't written")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(logistics != nullptr);
+    MCSavesBlocked blocked;
+    blocked.Block(
+        MCFileSystem::ResolveWrite(GamePath(SavePath, std::format("start{}", logistics->CurrentMission + 1), ".pkk")));
+    REQUIRE(MCRemadeTest::CrewAndDeploy("state unwritten") > 0);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+    CHECK(RanTheChange());
+    CHECK(Mission()->State == MCMissionState::Logistics);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCMission::StartNotWrittenText));
+    CHECK(MCDeploy::CanBegin());
+
+    // Written now: TRY AGAIN plays.
+    blocked.Clear();
+    MCRmlDialogs::Dialog()->PressMain();
 
     for (int32_t frame = 0; frame < MostFramesToLoad && Mission()->State != MCMissionState::Scenario; frame++)
     {

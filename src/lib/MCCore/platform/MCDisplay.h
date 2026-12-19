@@ -388,6 +388,9 @@ public:
     /// <summary>Whether the window is fullscreen.</summary>
     bool IsFullscreen() const;
 
+    /// <summary>Port-only (Redux HD 0.9.1): whether the window is maximized (which goes full screen when it can).</summary>
+    bool IsMaximized() const;
+
     /// <summary>Turns waiting for the display's refresh on or off.</summary>
     void SetVSync(bool on);
 

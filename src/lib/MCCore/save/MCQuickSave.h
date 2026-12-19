@@ -1,6 +1,10 @@
 #pragma once
 
+#include "logistics/MCSaves.h"
+
 #include <SDL3/SDL_events.h>
+
+struct MCMissionLaunch;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-save.md, "Quick save and quick load"): QUICK SAVE and QUICK LOAD, the
 // campaign's one quick slot (a single mission has its own): the mission saved in it without a stop, its disk's work off
@@ -19,6 +23,13 @@ namespace MCQuickSave
     /// nothing in it, the player is told.
     /// </summary>
     void Load();
+
+    /// <summary>
+    /// Port-only (Redux HD 0.9.1): whether the battle save <paramref name="battle"/> was made in the mission
+    /// <paramref name="launch"/> plays (QUICK LOAD's at once): the same scenario at the same place in its campaign
+    /// (operation and number), as a campaign may list one twice (MCFanCampaign::MissionNow), or the same single mission.
+    /// </summary>
+    bool MadeIn(const MCSaves::MCInMission& battle, const MCMissionLaunch& launch);
 
     /// <summary>A save being written waited for, and said: false when it wasn't kept.</summary>
     bool Finish();

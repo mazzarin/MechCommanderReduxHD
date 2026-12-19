@@ -4,6 +4,7 @@
 #include "engine/MCWriteTga.h"
 #include "gameos/MCSoundRenderer.h"
 #include "gui/MCGuiFont.h"
+#include "gui/MCGuiInput.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCHardwareCursor.h"
@@ -548,6 +549,14 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
         else
         {
             gui.CloseMovie();
+
+            // Port-only (Redux HD 0.9.1): the window maximized while the movie played goes full screen now, as it
+            // would have then (gui/MCGuiInput.cpp's WM_SIZE waits for the movie).
+            if (const std::shared_ptr<MCDisplay> display = gui.Display();
+                display != nullptr && display->IsMaximized() && !display->IsFullscreen())
+            {
+                WindowProc(WM_SIZE, SIZE_MAXIMIZED, 0);
+            }
         }
     }
 

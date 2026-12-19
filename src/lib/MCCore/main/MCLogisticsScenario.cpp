@@ -125,6 +125,23 @@ namespace
         return crew;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD 0.9.1): the mission's start <paramref name="out"/> (<paramref name="startFile"/>) closed, and
+    /// WRITE_ERR when the disk didn't take it whole, said (the original asserted nothing).
+    /// </summary>
+    int32_t CloseStart(MCFitIniFile& out, std::string_view startFile)
+    {
+        out.Close();
+
+        if (out.WriteFailed())
+        {
+            SDL_Log("Logistics: the mission's start %.*s came up short", static_cast<int>(startFile.size()),
+                    startFile.data());
+            return WRITE_ERR;
+        }
+
+        return 0;
+    }
 }
 
 auto MCLogistics::BeforeMissionName() const -> std::string
@@ -1088,7 +1105,12 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
         writeTrains();
         WriteCoopBlocks(in, out);
         in.Close();
-        out.Close();
+
+        if (const int32_t closed = CloseStart(out, startFile); closed != 0)
+        {
+            return closed;
+        }
+
         // Port-only (the r16 review): written whole, failed if a profile it names wasn't (MCCoopForce::Written).
         return force.Written ? 0 : WRITE_ERR;
     }
@@ -1265,14 +1287,10 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
 
     writeTrains();
     in.Close();
-    out.Close();
 
-    // Port-only (Redux HD 0.9.1): a start the disk didn't take whole is said (the original asserted nothing).
-    if (out.WriteFailed())
+    if (const int32_t closed = CloseStart(out, startFile); closed != 0)
     {
-        SDL_Log("Logistics: the mission's start %.*s came up short", static_cast<int>(startFile.size()),
-                startFile.data());
-        return WRITE_ERR;
+        return closed;
     }
 
     // And the logistics state the mission reads back: start<n>.fit for the next mission. Port-only (Redux HD 0.9.1): one
