@@ -65,6 +65,8 @@ namespace
         std::string Name;
         std::string Password;
         int32_t Most = 0;
+        /// <summary>Port-only (Redux HD): MCO hasn't taken the room's password yet (MCMcoRoomSeen::PasswordDue).</summary>
+        bool PasswordDue = false;
         /// <summary>The room's id once MCO took it, and its seats as last heard (the host's first).</summary>
         std::string RoomId;
         std::vector<MCMcoApi::MCRoomPlayer> RoomSeats;
@@ -356,6 +358,7 @@ namespace
             }
 
             Host.RoomId = std::move(roomId);
+            Host.PasswordDue = ours && seen.Room->PasswordDue;
             Host.RoomSeats = ours ? seen.Room->Players : std::vector<MCMcoApi::MCRoomPlayer>();
             Host.Chat = ours ? seen.Room->Chat : std::vector<MCMcoChatLine>();
 
@@ -435,6 +438,12 @@ namespace
     /// <summary>Each Redux HD guest told the room (an earlier build ignores it), once a room.</summary>
     void TellGuests(MCMultiPlayer& game, MCSessionManager& manager)
     {
+        // Port-only (Redux HD): a password MCO hasn't taken would turn them away: told once it has.
+        if (Host.PasswordDue)
+        {
+            return;
+        }
+
         for (const uint32_t guest : GuestsOf(manager))
         {
             const auto rules = game.PlayerRules.find(guest);

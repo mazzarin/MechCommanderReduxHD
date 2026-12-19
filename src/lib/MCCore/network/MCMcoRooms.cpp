@@ -1419,6 +1419,7 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
     // Room), as a room the game hosted has it; a public game's room keeps none.
     const bool locked = !both.Password.empty();
     bool passwordDue = false;
+    std::chrono::seconds retryAfter{};
 
     if (locked)
     {
@@ -1437,6 +1438,7 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
                     "description",
                     _Seat->RoomId.c_str(), MCMcoApi::Describe(updated.error()).c_str());
             passwordDue = true;
+            retryAfter = std::chrono::seconds(updated.error().RetryAfter);
         }
     }
 
@@ -1451,7 +1453,7 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
             "\"%s\"",
             _Seat->RoomId.c_str(), both.Name.c_str());
     // Described afresh, for the internet game's players: the room's description and seats were its old host's (a
-    // password still due goes with the first, at once).
+    // password still due goes with the first, once MCO's retry time has come).
     _Described.clear();
     _DescribedMax = 0;
     _HeldDescription.reset();
@@ -1461,6 +1463,8 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
     if (passwordDue)
     {
         _HeldDescription.emplace(std::string(), both.MaxPlayers);
+        _DescribeFailed = 1;
+        _DescribeAt = Clock::now() + RetryGap(_DescribeFailed, retryAfter);
     }
 
     _Both = std::move(both);
@@ -1479,6 +1483,7 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
                 seen.Room->Both = true;
                 seen.Room->Host = _Peer.Username;
                 seen.Room->Locked = locked;
+                seen.Room->PasswordDue = passwordDue;
             }
         });
 }
@@ -1543,6 +1548,7 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
             if (seen.Room)
             {
                 seen.Room->MaxPlayers = players;
+                seen.Room->PasswordDue = false;
             }
         });
 }
@@ -1704,13 +1710,20 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
         return;
     }
 
-    // MCO's seats back to the game's own count while this game may still edit the room: they're its new host's after.
+    // MCO's seats back to the game's own count while this game may still edit the room: they're its new host's after
+    // (a password still due goes with them). Asked, they're undone should the hand-on fail, whatever MCO answered (an
+    // answer lost, it may have taken them): back to the seats the game asked for last, one held for a retry's first.
     bool seatsWidened = false;
+    const std::pair<std::string, int32_t> askedLast = _HeldDescription.value_or(std::pair(_Described, _DescribedMax));
 
     if (accept && !_Match)
     {
-        if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, _Described,
-                                                      MCMcoApi::MatchCapacity(_Both->MaxPlayers));
+        seatsWidened = true;
+        const int32_t widened = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
+        const std::optional<std::string_view> password =
+            _PasswordDue.empty() ? std::nullopt : std::optional<std::string_view>(_PasswordDue);
+
+        if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, _Described, widened, password);
             !updated)
         {
             SDL_Log("MechCommander Online: the internet game's room's seats before its hand-on: %s",
@@ -1718,13 +1731,14 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
         }
         else
         {
-            seatsWidened = true;
+            Wipe(_PasswordDue);
             Show(
                 [&](MCMcoSeen& seen)
                 {
                     if (seen.Room)
                     {
-                        seen.Room->MaxPlayers = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
+                        seen.Room->MaxPlayers = widened;
+                        seen.Room->PasswordDue = false;
                     }
                 });
         }
@@ -1744,12 +1758,11 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
 
         // Still the host (the request gone, MCO unreachable): MCO's seats back to what the game said it has room for
         // (none said, they were never narrowed), as a description is: asked again while MCO doesn't take it.
-        if (seatsWidened && _DescribedMax > 0 && _Seat && _Seat->Host && _Both)
+        if (seatsWidened && askedLast.second > 0 && _Seat && _Seat->Host && _Both)
         {
-            const int32_t narrow = _DescribedMax;
             _DescribedMax = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
-            SDL_Log("MechCommander Online: MCO didn't take the hand-on: the room's seats back to %d", narrow);
-            DoDescribe(_Described, narrow);
+            SDL_Log("MechCommander Online: MCO didn't take the hand-on: the room's seats back to %d", askedLast.second);
+            DoDescribe(askedLast.first, askedLast.second);
         }
     }
 
@@ -2208,7 +2221,14 @@ void MCMcoRooms::LetSeatGo(std::string left)
 
 void MCMcoRooms::Leave()
 {
-    Post([this] { DoLeave(); });
+    // A look for the match on our games service under way stops at once: the leave waits behind it on this thread.
+    _LeaveAsked = true;
+    Post(
+        [this]
+        {
+            DoLeave();
+            _LeaveAsked = false;
+        });
 }
 
 void MCMcoRooms::LeaveBoth()
@@ -3093,6 +3113,12 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
         return;
     }
 
+    // Left while looking: no relay joined (the leave comes next).
+    if (_LeaveAsked)
+    {
+        return;
+    }
+
     JoinOverRelay(match);
 }
 
@@ -3116,7 +3142,7 @@ std::optional<MCServiceMcoGame> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& mat
     // A match called off before (GameFailed) doesn't cut this one's look short.
     _Cancel = false;
     const Clock::time_point until = Clock::now() + _Setup.OursWait;
-    const std::function<bool()> stopped = [this] { return _Cancel || StoppingNow(); };
+    const std::function<bool()> stopped = [this] { return _Cancel || _LeaveAsked || StoppingNow(); };
 
     // The host's game may still be starting: asked again until the wait is up.
     for (;;)
@@ -3135,8 +3161,8 @@ std::optional<MCServiceMcoGame> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& mat
             return ours;
         }
 
-        // The next look, its wait cut short by a call-off or quitting.
-        const Clock::time_point next = Clock::now() + std::min(left, OursLookEvery);
+        // The next look, its wait cut short by a call-off or quitting, never past the wait.
+        const Clock::time_point next = std::min(until, Clock::now() + OursLookEvery);
 
         while (Clock::now() < next && !stopped())
         {

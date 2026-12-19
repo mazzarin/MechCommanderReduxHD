@@ -172,6 +172,11 @@ struct MCMcoRoomSeen
     bool Both = false;
     /// <summary>Port-only (Redux HD): the room asks a password (joined with one).</summary>
     bool Locked = false;
+    /// <summary>
+    /// Port-only (Redux HD): a taken-back room's password (its private game's code) MCO hasn't taken yet: its guests
+    /// told the room once it has.
+    /// </summary>
+    bool PasswordDue = false;
     bool operator==(const MCMcoRoomSeen&) const = default;
 };
 
@@ -791,6 +796,8 @@ private:
     std::string _MatchTriesFor;
     /// <summary>Set by the screens' thread when the game couldn't host: the wait for its answer gives up at once.</summary>
     std::atomic<bool> _Cancel = false;
+    /// <summary>Port-only (Redux HD): Leave was asked, its DoLeave not yet run (a look on our games service stops).</summary>
+    std::atomic<bool> _LeaveAsked = false;
     /// <summary>Port-only (Redux HD): the internet game the room is (the host's), its description and seats told.</summary>
     std::optional<MCMcoBoth> _Both;
     std::string _Described;

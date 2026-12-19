@@ -1596,12 +1596,32 @@ void MCGamesScreen::SayRefusal()
     {
         say.Main = RetryWord;
         say.Other = CancelWord;
-        say.OnMain = [me, asked = *_Join.Asked()]
+        say.OnMain = [me, asked = *_Join.Asked(), reclaim = _ReclaimJoin ? _ReclaimHosted : std::string()]
         {
-            if (const std::shared_ptr<MCGamesScreen> screen = me(); screen != nullptr)
+            const std::shared_ptr<MCGamesScreen> screen = me();
+
+            if (screen == nullptr)
             {
-                screen->Begin(asked);
+                return;
             }
+
+            // A take-back's hosting again only while MCO still has this game taking that room back.
+            if (!reclaim.empty())
+            {
+                const std::optional<MCMcoReclaim> now =
+                    MCMcoRooms::Available() ? MCMcoRooms::Now().Seen().Reclaim : std::nullopt;
+
+                if (!now.has_value() || now->RoomId != reclaim)
+                {
+                    SDL_Log("%s: room %s no longer this game's to take back: not hosted again", screen->Place().c_str(),
+                            reclaim.c_str());
+                    return;
+                }
+
+                screen->_ReclaimJoin = true;
+            }
+
+            screen->Begin(asked);
         };
     }
     else if (_Join.NeedsUpdate())
@@ -2097,7 +2117,7 @@ void MCGamesScreen::MoveIntoCarryingGame()
     // The host by its client id: MCO's guests may share a name.
     const auto host = std::ranges::find_if(seen.Room->Players, &MCMcoApi::MCRoomPlayer::Host);
 
-    if (host == seen.Room->Players.end() || host->ClientId.empty())
+    if (host == seen.Room->Players.end() || !MCMcoApi::IsHex(host->ClientId, MCMcoApi::ClientIdDigits))
     {
         return;
     }

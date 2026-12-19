@@ -2517,11 +2517,18 @@ TEST_CASE("mco rooms: a taken-back room's password MCO is too busy for is asked 
     mco.MoveHost(roomId, "SHINOBI");
     REQUIRE(Within(HeardMs, [&] { return guest.Seen().Reclaim.has_value(); }));
 
+    // MCO busy for 2 s: its guests not told the room meanwhile (PasswordDue), asked again once that's up.
+    mco.UpdateRoomRetryAfter = 2;
     mco.UpdateRoomBusy = 1;
     guest.HostBoth(MCMcoBoth{.Name = "Solaris Night", .MaxPlayers = 4, .Password = "K7QF", .GamePort = 28890});
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Room.has_value() && guest.Seen().Room->Both; }));
+    const auto tied = std::chrono::steady_clock::now();
+    CHECK(guest.Seen().Room->PasswordDue);
     REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->Password == "K7QF"; }));
+    CHECK(std::chrono::steady_clock::now() - tied >= std::chrono::milliseconds(1500));
     CHECK(mco.Asked("update_room") >= size_t{2});
     CHECK(guest.Seen().Room->Locked);
+    REQUIRE(Within(HeardMs, [&] { return !guest.Seen().Room->PasswordDue; }));
 
     // Set: a later description sends none.
     guest.Describe("Arena", 4);
