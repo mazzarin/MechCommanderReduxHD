@@ -11,6 +11,8 @@
 #include "main/MCLogistics.h"
 #include "network/MCCoopListing.h"
 #include "network/MCInternetGame.h"
+#include "network/MCMcoApi.h"
+#include "network/MCMcoBridge.h"
 #include "network/MCMcoSeats.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
@@ -18,6 +20,8 @@
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCSocket.h"
 #include "platform/MCWin32Defs.h"
+
+#include <charconv>
 
 // The session manager's life, its connections, and the sessions, players and groups DirectPlay lists. The receive
 // pass and guaranteed delivery are in MCSessionManagerReceive.cpp, the sends in MCSessionManagerSend.cpp, the players
@@ -36,6 +40,28 @@ namespace
 
     /// <summary>How often a lobby's internet game is moved along while it starts (the service, the link).</summary>
     constexpr uint32_t LobbyInternetEveryMs = 50;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): how long MCO's launcher's game
+    /// waits for our games service to take its battle, before hosting it on this computer alone. MCO's launcher waits
+    /// 45 s for the game to host.
+    /// </summary>
+    constexpr std::chrono::milliseconds McoServiceWait{5000};
+
+    /// <summary>The port in a launcher's address (":port", or "host:port"); none without one.</summary>
+    std::optional<uint16_t> PortIn(std::string_view address)
+    {
+        const size_t colon = address.rfind(':');
+        uint16_t port = 0;
+
+        if (colon == std::string_view::npos ||
+            std::from_chars(address.data() + colon + 1, address.data() + address.size(), port).ec != std::errc{} ||
+            port == 0)
+        {
+            return std::nullopt;
+        }
+
+        return port;
+    }
 
     /// <summary>Port-only (Redux HD): how often JoinSession moves its join along while it waits for the host's answers.</summary>
     constexpr uint32_t JoinWaitStepMs = 1;
@@ -715,6 +741,17 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
             }
         }
 
+        // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game
+        // hosting a session's battle hosts it on our games service too, for the room's Redux HD players; failing that,
+        // as before, on this computer alone.
+        else if (const std::optional<std::string> mco = MCMcoApi::LauncherSessionKey(sessionName))
+        {
+            if (const std::optional<uint16_t> port = PortIn(LobbyLaunchArgs.Address))
+            {
+                HostMcoBattleToo(*mco, *port);
+            }
+        }
+
         MCFidpSession session(_AppGuid);
         session.SetName(sessionName);
         session.SessionDesc.dwMaxPlayers = static_cast<uint32_t>(std::clamp(LobbyLaunchArgs.MaxPlayers, 2, 6));
@@ -838,7 +875,7 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 }
 
 bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPublic,
-                                     std::optional<MCInternetPlace> place)
+                                     std::optional<MCInternetPlace> place, std::string_view mcoSession)
 {
     const MCOptionalRef<MCNetSwitch> net = MCNetSwitch::Of(MCGameContext::Current().Net());
 
@@ -853,7 +890,7 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     EndInternetGoodbye();
     Internet = !host   ? MCInternetGame::Join(net->get(), code, isPublic)
                : place ? MCInternetGame::HostAgain(net->get(), isPublic, *place)
-                       : MCInternetGame::Host(net->get(), isPublic);
+                       : MCInternetGame::Host(net->get(), isPublic, mcoSession);
 
     // Port-only (Redux HD): a session rolling over reaches its new host once the service says the game is its.
     if (Internet != nullptr && DirectPlay != nullptr)
@@ -904,8 +941,57 @@ uint32_t MCSessionManager::StartLobbyInternetGame()
     }
 }
 
+bool MCSessionManager::HostMcoBattleToo(std::string_view mcoSession, uint16_t port)
+{
+    if (!BeginInternet(true, {}, true, std::nullopt, mcoSession))
+    {
+        SDL_Log("SetupLobbyConnection: MechCommander Online's battle hosted on this computer alone: no internet games");
+        return false;
+    }
+
+    const auto until = std::chrono::steady_clock::now() + McoServiceWait;
+
+    for (MCInternetGame::Stage stage = Internet->Update(); stage != MCInternetGame::Stage::Ready;
+         stage = Internet->Update())
+    {
+        if (stage == MCInternetGame::Stage::Failed || std::chrono::steady_clock::now() >= until ||
+            !KeepWaiting(LobbyInternetEveryMs))
+        {
+            SDL_Log("SetupLobbyConnection: our games service didn't take MechCommander Online's battle; hosted on this "
+                    "computer alone");
+            EndInternet();
+            return false;
+        }
+    }
+
+    auto loopback = MCMcoBridge::MCLoopback::Start(
+        port, Internet->Carrier(), [](std::string_view note)
+        { SDL_Log("MechCommander Online's loopback: %.*s", static_cast<int>(note.size()), note.data()); });
+
+    if (!loopback)
+    {
+        SDL_Log("SetupLobbyConnection: MechCommander Online's battle hosted on this computer alone: %s",
+                loopback.error().c_str());
+        EndInternet();
+        return false;
+    }
+
+    McoLoopback = std::move(*loopback);
+    SDL_Log("SetupLobbyConnection: MechCommander Online's battle hosted on our games service too, as game %s",
+            HostedInternetCode().value_or("?").c_str());
+    return true;
+}
+
+bool MCSessionManager::HostsMcoBattle() const
+{
+    return McoLoopback != nullptr && Internet != nullptr && IsHost;
+}
+
 void MCSessionManager::EndInternet(std::chrono::milliseconds wait)
 {
+    // Port-only (Redux HD): an MCO battle's port on this computer goes with the internet game it led into.
+    McoLoopback.reset();
+
     if (Internet == nullptr)
     {
         return;

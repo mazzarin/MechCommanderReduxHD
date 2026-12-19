@@ -1205,9 +1205,10 @@ namespace
     /// <summary>The game whose internet game is tended, with MCO in it; none otherwise.</summary>
     std::shared_ptr<MCMultiPlayer> InternetGame()
     {
+        // Port-only (Redux HD): an MCO room's battle joined over our links is that room's, never one of ours to seat.
         std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
         return game != nullptr && game->SessionManager != nullptr && game->SessionManager->Internet != nullptr &&
-                       MCMcoRooms::Available()
+                       !game->SessionManager->McoMatch && MCMcoRooms::Available()
                    ? game
                    : nullptr;
     }

@@ -385,6 +385,8 @@ private:
     bool _McoAsked = false;
     bool _McoWaiting = false;
     uint16_t _McoMatchPort = 0;
+    /// <summary>Port-only (Redux HD): the match's game on our games service the game joined (MCMcoSeen::GameCode).</summary>
+    std::string _McoMatchCode;
     std::string _McoRefusalSaid;
     std::string _McoLeftSaid;
 

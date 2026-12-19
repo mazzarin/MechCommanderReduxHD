@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "network/MCMcoBridge.h"
 
+#include "lib/MCOptionalRef.h"
 #include "network/MCMcoApi.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCIceTransport.h"
@@ -1290,6 +1291,325 @@ namespace MCMcoBridge
     }
 
     void MCHost::Stop()
+    {
+        _State->Stopping = true;
+
+        if (_State->Thread.joinable())
+        {
+            _State->Thread.join();
+        }
+    }
+
+    /// <summary>The loopback's work, on its own thread (MCLoopback's comment).</summary>
+    struct MCLoopback::MCState
+    {
+        /// <summary>A connection from this computer, carried as one of the link's.</summary>
+        struct MCConnection
+        {
+            MCSocket::Handle Socket = MCSocket::InvalidHandle;
+            uint32_t Stream = 0;
+            /// <summary>The game took it: what its maker sends goes on from now.</summary>
+            bool Accepted = false;
+            /// <summary>The game closed it: closed here once what it sent is through.</summary>
+            bool Closing = false;
+            /// <summary>Done: closed here at the end of this turn of the loop.</summary>
+            bool Done = false;
+            /// <summary>What the game sent and the connection hasn't taken yet.</summary>
+            std::vector<uint8_t> Out;
+        };
+
+        /// <summary>The most the game may send a connection that its maker doesn't read: past it, it's closed.</summary>
+        static constexpr size_t OutMost = 1024 * 1024;
+
+        MCSocketTransport Sockets;
+        MCSocket::Handle Listener = MCSocket::InvalidHandle;
+        MCSocket::Handle Udp = MCSocket::InvalidHandle;
+        uint16_t Port = 0;
+        MCCarry Carry;
+        MCNote Note;
+        std::shared_ptr<MCCarriedLink> Carrier;
+        std::vector<MCConnection> Open;
+        std::atomic<size_t> Count = 0;
+        std::atomic<bool> Stopping = false;
+        std::thread Thread;
+
+        void Run()
+        {
+            std::vector<uint8_t> buffer(ReadBytes);
+
+            while (!Stopping)
+            {
+                const MCSocket::Handle bell = Carrier != nullptr ? Carrier->Doorbell() : MCSocket::InvalidHandle;
+                std::vector<MCSocketTransport::MCWaiting> waiting{
+                    {.Socket = Listener}, {.Socket = Udp}, {.Socket = bell}};
+
+                for (const MCConnection& connection : Open)
+                {
+                    waiting.push_back({.Socket = connection.Accepted ? connection.Socket : MCSocket::InvalidHandle});
+                    waiting.push_back({.Socket = connection.Out.empty() ? MCSocket::InvalidHandle : connection.Socket,
+                                       .Write = true});
+                }
+
+                MCSocketTransport::Wait(waiting, Carrier != nullptr && bell == MCSocket::InvalidHandle ? CarrierPollMs
+                                                                                                       : LoopWaitMs);
+                Accept();
+                FromDatagrams(buffer);
+                FromConnections(buffer);
+                FromGame();
+                Flush();
+                Prune();
+            }
+
+            for (MCConnection& connection : Open)
+            {
+                Sockets.Close(connection.Socket);
+            }
+
+            Open.clear();
+            Count = 0;
+
+            if (Carrier != nullptr)
+            {
+                Carrier->End();
+            }
+
+            Sockets.Close(Listener);
+            Sockets.Close(Udp);
+        }
+
+        /// <summary>The link into the game's network, made as first needed and again once the game ended it.</summary>
+        MCOptionalRef<MCCarriedLink> CarrierNow()
+        {
+            if (Carrier != nullptr && Carrier->Ended())
+            {
+                Note("the hosting game ended the loopback's link; its connections closed");
+
+                for (MCConnection& connection : Open)
+                {
+                    connection.Done = true;
+                }
+
+                Carrier.reset();
+            }
+
+            if (Carrier == nullptr)
+            {
+                Carrier = Carry();
+
+                if (Carrier == nullptr)
+                {
+                    Note("the hosting game takes no link for the loopback now");
+                }
+            }
+
+            return MCOptionalOf(Carrier);
+        }
+
+        void Accept()
+        {
+            MCSocket::Address from;
+
+            for (MCSocket::Handle socket = Sockets.AcceptTcp(Listener, from); socket != MCSocket::InvalidHandle;
+                 socket = Sockets.AcceptTcp(Listener, from))
+            {
+                const MCOptionalRef<MCCarriedLink> carrier =
+                    MCSocket::IsLoopback(from.Ip) ? CarrierNow() : std::nullopt;
+
+                if (!carrier)
+                {
+                    Sockets.Close(socket);
+                    continue;
+                }
+
+                Open.push_back({.Socket = socket, .Stream = carrier->get().Connect(Port, from.Port)});
+                Count = Open.size();
+            }
+        }
+
+        void FromDatagrams(std::vector<uint8_t>& buffer)
+        {
+            MCSocket::Address from;
+
+            for (int read = Sockets.ReceiveFrom(Udp, buffer, from); read > 0;
+                 read = Sockets.ReceiveFrom(Udp, buffer, from))
+            {
+                if (!MCSocket::IsLoopback(from.Ip))
+                {
+                    continue;
+                }
+
+                if (const MCOptionalRef<MCCarriedLink> carrier = CarrierNow())
+                {
+                    carrier->get().SendDatagram(from.Port, Port,
+                                                std::span<const uint8_t>(buffer.data(), static_cast<size_t>(read)));
+                }
+            }
+        }
+
+        void FromConnections(std::vector<uint8_t>& buffer)
+        {
+            for (MCConnection& connection : Open)
+            {
+                while (connection.Accepted && !connection.Done && Carrier != nullptr)
+                {
+                    const int read = Sockets.Receive(connection.Socket, buffer);
+
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    if (read < 0)
+                    {
+                        Carrier->CloseStream(connection.Stream);
+                        connection.Done = true;
+                        break;
+                    }
+
+                    Carrier->SendData(connection.Stream,
+                                      std::span<const uint8_t>(buffer.data(), static_cast<size_t>(read)));
+                }
+            }
+        }
+
+        void FromGame()
+        {
+            if (Carrier == nullptr)
+            {
+                return;
+            }
+
+            using Kind = MCCarriedLink::MCEvent::Kind;
+
+            for (MCCarriedLink::MCEvent& event : Carrier->Take())
+            {
+                if (event.What == Kind::Datagram)
+                {
+                    Sockets.SendTo(Udp, MCSocket::Address{.Ip = MCSocket::LoopbackIp, .Port = event.ToPort},
+                                   event.Bytes);
+                    continue;
+                }
+
+                const auto connection = std::ranges::find(Open, event.Stream, &MCConnection::Stream);
+
+                if (connection == Open.end())
+                {
+                    continue;
+                }
+
+                switch (event.What)
+                {
+                    case Kind::Accepted:
+                        connection->Accepted = true;
+                        break;
+                    case Kind::Refused:
+                        connection->Done = true;
+                        break;
+                    case Kind::Data:
+                    {
+                        connection->Out.insert(connection->Out.end(), event.Bytes.begin(), event.Bytes.end());
+                        connection->Done = connection->Out.size() > OutMost;
+                        break;
+                    }
+                    case Kind::Closed:
+                        connection->Closing = true;
+                        break;
+                    case Kind::Datagram:
+                        break;
+                }
+            }
+
+            if (Carrier->Ended())
+            {
+                CarrierNow();
+            }
+        }
+
+        void Flush()
+        {
+            for (MCConnection& connection : Open)
+            {
+                if (!connection.Out.empty() && !connection.Done)
+                {
+                    const int sent = Sockets.Send(connection.Socket, connection.Out);
+
+                    if (sent < 0)
+                    {
+                        connection.Done = true;
+
+                        if (Carrier != nullptr)
+                        {
+                            Carrier->CloseStream(connection.Stream);
+                        }
+
+                        continue;
+                    }
+
+                    connection.Out.erase(connection.Out.begin(), connection.Out.begin() + sent);
+                }
+
+                connection.Done = connection.Done || (connection.Closing && connection.Out.empty());
+            }
+        }
+
+        void Prune()
+        {
+            for (const MCConnection& connection : Open)
+            {
+                if (connection.Done)
+                {
+                    Sockets.Close(connection.Socket);
+                }
+            }
+
+            std::erase_if(Open, [](const MCConnection& connection) { return connection.Done; });
+            Count = Open.size();
+        }
+    };
+
+    std::expected<std::unique_ptr<MCLoopback>, std::string> MCLoopback::Start(uint16_t gamePort, MCCarry carry,
+                                                                              MCNote note)
+    {
+        auto state = std::make_unique<MCState>();
+        state->Port = gamePort;
+        state->Carry = std::move(carry);
+        state->Note = std::move(note);
+
+        if (!state->Sockets.Startup())
+        {
+            return std::unexpected(std::string("this computer's sockets didn't start"));
+        }
+
+        state->Listener = state->Sockets.ListenTcpOn(MCSocket::LoopbackIp, gamePort);
+        state->Udp = state->Sockets.OpenUdpOn(MCSocket::LoopbackIp, gamePort);
+
+        if (state->Listener == MCSocket::InvalidHandle || state->Udp == MCSocket::InvalidHandle)
+        {
+            state->Sockets.Close(state->Listener);
+            state->Sockets.Close(state->Udp);
+            return std::unexpected(std::format("127.0.0.1:{} couldn't be had for TCP and UDP", gamePort));
+        }
+
+        MCState& running = *state;
+        running.Thread = std::thread([&running] { running.Run(); });
+        return std::unique_ptr<MCLoopback>(new MCLoopback(std::move(state)));
+    }
+
+    MCLoopback::MCLoopback(std::unique_ptr<MCState> state) : _State(std::move(state))
+    {
+    }
+
+    MCLoopback::~MCLoopback()
+    {
+        Stop();
+    }
+
+    size_t MCLoopback::Connections() const
+    {
+        return _State->Count;
+    }
+
+    void MCLoopback::Stop()
     {
         _State->Stopping = true;
 

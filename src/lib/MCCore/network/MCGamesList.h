@@ -254,6 +254,13 @@ public:
         bool Public = true;
         /// <summary>MCO's match: its guest's bridge's port on this computer, which the game joins.</summary>
         uint16_t Port = 0;
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's match on our games
+        /// service, its game's code there, joined over our links instead of a bridge, given up should the session not
+        /// be found in <see cref="CodeWait"/>.
+        /// </summary>
+        std::string Code;
+        std::chrono::milliseconds CodeWait{};
     };
 
     /// <summary>How it ended.</summary>
@@ -337,4 +344,6 @@ private:
     /// frames.
     /// </summary>
     bool _Joining = false;
+    /// <summary>Port-only (Redux HD): MCO's match over our links given up unless its session is being joined by then.</summary>
+    std::chrono::steady_clock::time_point _CodeUntil;
 };

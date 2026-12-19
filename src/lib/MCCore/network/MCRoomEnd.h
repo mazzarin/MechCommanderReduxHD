@@ -139,6 +139,14 @@ namespace MCRoomEnd
     [[noreturn]] void LeaveLauncherGame();
 
     /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game, its
+    /// battle over and hosted on our games service too, leaves its session with a goodbye, as a launcher's LEAVE does:
+    /// its guests over our links read that it ends (none takes it over) before the game ends (<see cref="FinishGoodbye"/>).
+    /// Nothing for any other game.
+    /// </summary>
+    void EndMcoBattle();
+
+    /// <summary>
     /// Port-only (SPEC-menus.md, "In the room"): the game's end (RunGame) with a host's goodbye under way (a launcher's
     /// LEAVE, or a LEAVE just before quitting): the window goes, then the process waits for the goodbye
     /// (MCSessionManager::FinishGoodbye; an internet game's leaving up to <paramref name="internetWait"/>), nothing on

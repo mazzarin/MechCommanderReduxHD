@@ -69,7 +69,7 @@ bool MCInternetGame::Available()
     return static_cast<bool>(TheSetup().Open);
 }
 
-std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPublic)
+std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession)
 {
     const MCInternetSetup setup = SetupNow();
 
@@ -79,9 +79,32 @@ std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPu
     }
 
     auto game = std::make_unique<MCInternetGame>(Key{}, net, setup, true, isPublic, std::string());
-    game->_Signaling->Host();
-    SDL_Log("Internet game: hosting a %s game", isPublic ? "public" : "private");
+    game->_Signaling->Host(mcoSession);
+
+    if (mcoSession.empty())
+    {
+        SDL_Log("Internet game: hosting a %s game", isPublic ? "public" : "private");
+    }
+    else
+    {
+        SDL_Log("Internet game: hosting MechCommander Online session %.*s's battle, unlisted",
+                static_cast<int>(mcoSession.size()), mcoSession.data());
+    }
+
     return game;
+}
+
+std::optional<std::string> MCInternetGame::McoGame(std::string_view mcoSession, std::chrono::milliseconds wait)
+{
+    const MCInternetSetup setup = SetupNow();
+
+    if (!setup.Open)
+    {
+        return std::nullopt;
+    }
+
+    return MCServiceSignaling::McoGame(
+        setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, mcoSession, wait);
 }
 
 std::unique_ptr<MCInternetGame> MCInternetGame::HostAgain(MCNetSwitch& net, bool isPublic, const MCInternetPlace& place)

@@ -9,6 +9,7 @@
 #include <charconv>
 #include <format>
 #include <limits>
+#include <thread>
 
 namespace
 {
@@ -85,6 +86,14 @@ namespace
     constexpr std::string_view BackPath = "/game/";
     /// <summary>Port-only (Redux HD): a guest's socket taking its game over as its host (with its place's token).</summary>
     constexpr std::string_view TakeoverPath = "/takeover/";
+    /// <summary>Port-only (Redux HD): an MCO session's battle found by the session (SPEC-mco-hosting.md).</summary>
+    constexpr std::string_view McoPath = "/mco/";
+    /// <summary>Port-only (Redux HD): a host's MCO session, as its socket's URL says it.</summary>
+    constexpr std::string_view McoSessionParam = "mco";
+    /// <summary>Port-only (Redux HD): the service's answer to an MCO session's lookup, the game's code with it.</summary>
+    constexpr std::string_view McoGameType = "game";
+    /// <summary>Port-only (Redux HD): how often a lookup's socket is read while it waits.</summary>
+    constexpr std::chrono::milliseconds McoLookupEvery{20};
     /// <summary>Port-only (Redux HD): the service's answer to a takeover while the game's host's socket is in.</summary>
     constexpr std::string_view HostInType = "hostin";
     /// <summary>
@@ -320,6 +329,33 @@ namespace
 
     /// <summary>A game's socket a code can't reach: closed at once, and refused as no game.</summary>
     constexpr std::string_view NotACode = "not a game's code";
+
+    /// <summary>
+    /// A socket to <paramref name="service"/>'s <paramref name="path"/> as <paramref name="identity"/>, with a place's
+    /// <paramref name="token"/> and (Port-only, Redux HD) a host's MCO session when given; one closed at once when the
+    /// system can't open it.
+    /// </summary>
+    std::unique_ptr<MCWebSocket> OpenedAt(std::string_view service, const MCWebSocketOpener& open,
+                                          const MCServiceIdentity& identity, std::string_view path,
+                                          std::string_view token, std::string_view mcoSession)
+    {
+        std::string url = std::format("{}{}?proto={}&copy={}&v={}", service, path, ProtocolVersion,
+                                      Percent(identity.Copy), Percent(identity.Version));
+
+        if (!token.empty())
+        {
+            url += std::format("&token={}", Percent(token));
+        }
+
+        if (!mcoSession.empty())
+        {
+            url += std::format("&{}={}", McoSessionParam, Percent(mcoSession));
+        }
+
+        std::unique_ptr<MCWebSocket> ws = open ? open(url) : nullptr;
+        return ws != nullptr ? std::move(ws)
+                             : std::make_unique<MCClosedWebSocket>("the system couldn't open the socket");
+    }
 }
 
 MCServiceSignaling::MCServiceSignaling(std::string service, MCWebSocketOpener open, MCServiceIdentity identity,
@@ -394,13 +430,13 @@ namespace
     }
 }
 
-void MCServiceSignaling::Host()
+void MCServiceSignaling::Host(std::string_view mcoSession)
 {
     const std::scoped_lock lock(_Lock);
 
     if (!_Host.has_value() || Over(*_Host))
     {
-        _Host = Socket{.Ws = Opened(HostPath), .LastPing = Clock::now()};
+        _Host = Socket{.Ws = Opened(HostPath, {}, mcoSession), .LastPing = Clock::now()};
         _Guests.clear();
         _GuestSettings.clear();
         _NameRefused = false;
@@ -1013,18 +1049,65 @@ MCServiceSignaling::Socket& MCServiceSignaling::GameSocket(std::string_view game
     return _Games.emplace(std::string(game), std::move(socket)).first->second;
 }
 
-std::unique_ptr<MCWebSocket> MCServiceSignaling::Opened(std::string_view path, std::string_view token)
+std::unique_ptr<MCWebSocket> MCServiceSignaling::Opened(std::string_view path, std::string_view token,
+                                                        std::string_view mcoSession)
 {
-    std::string url = std::format("{}{}?proto={}&copy={}&v={}", _Service, path, ProtocolVersion,
-                                  Percent(_Identity.Copy), Percent(_Identity.Version));
+    return OpenedAt(_Service, _Open, _Identity, path, token, mcoSession);
+}
 
-    if (!token.empty())
+std::optional<std::string> MCServiceSignaling::McoGame(std::string_view service, const MCWebSocketOpener& open,
+                                                       const MCServiceIdentity& identity, std::string_view mcoSession,
+                                                       std::chrono::milliseconds wait)
+{
+    const std::unique_ptr<MCWebSocket> ws =
+        OpenedAt(service, open, identity, std::format("{}{}", McoPath, mcoSession), {}, {});
+    const Clock::time_point until = Clock::now() + wait;
+
+    if (ws == nullptr)
     {
-        url += std::format("&token={}", Percent(token));
+        SDL_Log("MCServiceSignaling: MCO session %.*s's game not looked for: the service couldn't be reached",
+                static_cast<int>(mcoSession.size()), mcoSession.data());
+        return std::nullopt;
     }
 
-    std::unique_ptr<MCWebSocket> ws = _Open(url);
-    return ws != nullptr ? std::move(ws) : std::make_unique<MCClosedWebSocket>("the system couldn't open the socket");
+    while (Clock::now() < until)
+    {
+        for (const MCWebSocket::Message& message : ws->Take())
+        {
+            const Json parsed = message.Binary ? Json() : Json::parse(message.Data, nullptr, false);
+            const std::optional<std::string> type =
+                parsed.is_object() ? TextField(parsed, "t", MaxSignalKind) : std::nullopt;
+
+            if (type != McoGameType)
+            {
+                SDL_Log("MCServiceSignaling: no game for MCO session %.*s (%s)", static_cast<int>(mcoSession.size()),
+                        mcoSession.data(), type.value_or("an answer it doesn't take").c_str());
+                return std::nullopt;
+            }
+
+            if (std::optional<std::string> code = TextField(parsed, "game", CodeLength); code && IsCode(*code))
+            {
+                return code;
+            }
+
+            SDL_Log("MCServiceSignaling: MCO session %.*s's game named no code", static_cast<int>(mcoSession.size()),
+                    mcoSession.data());
+            return std::nullopt;
+        }
+
+        if (ws->GetState() == MCWebSocket::State::Closed)
+        {
+            SDL_Log("MCServiceSignaling: no game for MCO session %.*s: %s", static_cast<int>(mcoSession.size()),
+                    mcoSession.data(), ws->WhyClosed().c_str());
+            return std::nullopt;
+        }
+
+        std::this_thread::sleep_for(McoLookupEvery);
+    }
+
+    SDL_Log("MCServiceSignaling: no answer for MCO session %.*s in %lld ms", static_cast<int>(mcoSession.size()),
+            mcoSession.data(), static_cast<long long>(wait.count()));
+    return std::nullopt;
 }
 
 void MCServicePingIfDue(MCWebSocket& ws, std::chrono::steady_clock::time_point& lastPing,

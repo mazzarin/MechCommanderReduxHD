@@ -1625,6 +1625,99 @@ TEST_CASE("directplay: an internet game takes one guest over its links and one t
 }
 
 /// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game hosting
+/// its battle on the game's own links keeps the launcher's port on this computer (MCMcoBridge::MCLoopback), carried
+/// into its network: MCO's helper finds the game there, and a game on this computer (the helper's bridge, standing for
+/// MCO's players) joins it there, in one session with a guest over the links.
+/// </summary>
+TEST_CASE("directplay: an internet game keeps MCO's launcher's port on this computer, carried into its network, in "
+          "one session with a guest over its links")
+{
+    constexpr int linkSearchAttempts = 250;
+    constexpr int loopbackSearchAttempts = 60;
+    constexpr int hostFoundMs = 5000;
+    const uint16_t gamePort = MCMcoBridge::FreeGamePort();
+    REQUIRE(gamePort != 0);
+    MCTestContextScope scope;
+    MCFakeSignalBoard board;
+    board.Host("K7QH", "this game");
+    const auto ice = std::make_shared<MCIceTransport>(board.Endpoint("this game"));
+    auto split = std::make_unique<MCFakeSplitNet>(std::make_unique<MCSocketTransport>(), ice);
+    MCFakeSplitNet& net = *split;
+    scope.Context().SetNet(std::move(split));
+
+    net.OpenOnInternet(true);
+    MCDirectPlay host;
+    REQUIRE_EQ(Connect(host, std::format("K7QH:{}", gamePort)), DP_OK);
+    REQUIRE_EQ(Host(host, "MCO 0123456789ab", 6, GameSessionFlags, MultiPlayerAppGuid), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
+    std::vector<std::string> notes;
+    auto loopback = MCMcoBridge::MCLoopback::Start(
+        gamePort, [ice] { return ice->Carry(); }, [&notes](std::string_view note) { notes.emplace_back(note); });
+    REQUIRE(loopback.has_value());
+
+    // MCO's helper's check: the launcher's port answers the game's search on this computer.
+    const std::atomic<bool> going = false;
+    CHECK_EQ(
+        WithHostRunning(host, [&] { return MCMcoBridge::WaitForHostGame(gamePort, hostFoundMs, going) ? 1u : 0u; }),
+        1u);
+
+    // MCO's players' game on this computer's sockets, joining the launcher's port.
+    net.OpenOnInternet(false);
+    MCDirectPlay mcoGuest;
+    REQUIRE_EQ(Connect(mcoGuest, std::format("127.0.0.1:{}", gamePort)), DP_OK);
+    const std::vector<DPSESSIONDESC2> found =
+        Enumerate(mcoGuest, host, DPENUMSESSIONS_AVAILABLE, loopbackSearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(found.size(), size_t{1});
+    CHECK(found[0].SessionName == std::optional<std::string>("MCO 0123456789ab"));
+    DPSESSIONDESC2 join = found[0];
+    REQUIRE_EQ(WithHostRunning(host, [&] { return mcoGuest.Open(join, DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }), DP_OK);
+    CHECK_EQ((*loopback)->Connections(), size_t{1});
+    uint32_t mcoPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(mcoGuest, "Clanner", mcoPlayer); }), DP_OK);
+    std::optional<Received> mcoCreated = Next(host);
+    REQUIRE(mcoCreated.has_value());
+    CHECK_EQ(mcoCreated->As<DPMSG_CREATEPLAYERORGROUP>().dpId, mcoPlayer);
+
+    // A Redux HD player over the game's own links.
+    net.OpenOnInternet(true);
+    MCDirectPlay linkGuest;
+    REQUIRE_EQ(Connect(linkGuest, std::format("K7QH:{}", gamePort)), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions =
+        Enumerate(linkGuest, host, DPENUMSESSIONS_AVAILABLE, linkSearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+    REQUIRE_EQ(WithHostRunning(host, [&] { return linkGuest.Open(sessions[0], DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }),
+               DP_OK);
+    uint32_t linkPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(linkGuest, "Bob", linkPlayer); }), DP_OK);
+    std::optional<Received> linkCreated = Next(host);
+    REQUIRE(linkCreated.has_value());
+    std::optional<Received> seenByMco = Next(mcoGuest, host);
+    REQUIRE(seenByMco.has_value());
+    CHECK_EQ(seenByMco->As<DPMSG_CREATEPLAYERORGROUP>().dpId, linkPlayer);
+
+    // Each guest's messages reach the other through the host.
+    REQUIRE_EQ(mcoGuest.Send(mcoPlayer, linkPlayer, 0, Bytes("from mco")), DP_OK);
+    std::optional<Received> fromMco = Next(linkGuest, host);
+    REQUIRE(fromMco.has_value());
+    CHECK_EQ(fromMco->Text(), std::string("from mco"));
+    REQUIRE_EQ(linkGuest.Send(linkPlayer, mcoPlayer, 0, Bytes("from the link")), DP_OK);
+    std::optional<Received> fromLink = Next(mcoGuest, host);
+    REQUIRE(fromLink.has_value());
+    CHECK_EQ(fromLink->Text(), std::string("from the link"));
+
+    // MCO's guest leaving reaches the host through the port: its player is destroyed there.
+    mcoGuest.Close();
+    std::optional<Received> destroyed = Next(host);
+    REQUIRE(destroyed.has_value());
+    CHECK_EQ(destroyed->SystemType(), uint32_t{DPSYS_DESTROYPLAYERORGROUP});
+    CHECK_EQ(destroyed->As<DPMSG_DESTROYPLAYERORGROUP>().dpId, mcoPlayer);
+    (*loopback)->Stop();
+    CHECK_EQ((*loopback)->Connections(), size_t{0});
+}
+
+/// <summary>
 /// Port-only (hotfix 0.8.1; MCO's launcher can start Redux HD): a Redux HD game come through MechCommander Online's
 /// relay, carried into an internet game's network, brings its join card to the host's door as it would over the game's
 /// own links: its rules, the data's hash among them, so the host checks its game data (MCMultiPlayer::LearnRules keys

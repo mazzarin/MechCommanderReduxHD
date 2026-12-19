@@ -157,6 +157,23 @@ namespace
     }
 }
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): our games service knows an MCO
+/// session's battle by the session's first twelve hex digits, as MCO's launcher names the battle's session on the host's
+/// game ("MCO " and those digits), in lowercase whatever the case.
+/// </summary>
+TEST_CASE("mco api: an MCO session's battle is known by its session's first twelve digits, as MCO's launcher names it")
+{
+    CHECK_EQ(MCMcoApi::SessionKeyOf("0123456789ABCDEF0123456789abcdef"), std::optional<std::string>("0123456789ab"));
+    CHECK(!MCMcoApi::SessionKeyOf("0123456789ab").has_value());
+    CHECK(!MCMcoApi::SessionKeyOf("0123456789abcdef0123456789abcdeg").has_value());
+    CHECK_EQ(MCMcoApi::LauncherSessionKey("MCO 0123456789AB"), std::optional<std::string>("0123456789ab"));
+    CHECK(!MCMcoApi::LauncherSessionKey("Bob's game").has_value());
+    CHECK(!MCMcoApi::LauncherSessionKey("MCO 0123456789a").has_value());
+    CHECK(!MCMcoApi::LauncherSessionKey("MCO 0123456789abc").has_value());
+    CHECK(!MCMcoApi::LauncherSessionKey("MCO 0123456789xy").has_value());
+}
+
 TEST_CASE("mco api: a guest's registration in the lobby carries its player, the device, the system and the Redux "
           "protocols as MCO's launcher sends them, and keeps the peer token MCO gives")
 {

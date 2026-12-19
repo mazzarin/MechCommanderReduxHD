@@ -245,7 +245,7 @@ namespace MCFakeMcoService
         /// The room's host (another launcher's, as <see cref="AddPlayer"/> made it) STARTs its match, its game hosting
         /// it: the guests hear of it from their polls' start_signal.
         /// </summary>
-        void StartMatch(std::string_view roomId)
+        void StartMatch(std::string_view roomId, std::optional<std::string_view> sessionHex = std::nullopt)
         {
             const std::scoped_lock lock(_Lock);
 
@@ -253,6 +253,12 @@ namespace MCFakeMcoService
             {
                 MakeMatch(room->first, room->second);
                 room->second.Published = true;
+
+                // Port-only (Redux HD): a session named ahead, as a test's battle on our games service is keyed by it.
+                if (sessionHex.has_value())
+                {
+                    (*room->second.Match)["session_hex"] = std::string(*sessionHex);
+                }
             }
         }
 

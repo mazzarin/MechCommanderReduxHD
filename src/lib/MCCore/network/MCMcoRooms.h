@@ -73,6 +73,13 @@ struct MCMcoSetup
     /// <summary>How long a guest waits before trying again a match the relay or its host wasn't ready for.</summary>
     static constexpr std::chrono::milliseconds DefaultMatchRetryEvery{3000};
     std::chrono::milliseconds MatchRetryEvery = DefaultMatchRetryEvery;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): how long a guest in a Redux HD
+    /// room looks for its host's battle on our games service, and then how long its join over our links may take,
+    /// before it joins over MCO's relay.
+    /// </summary>
+    static constexpr std::chrono::milliseconds DefaultOursWait{5000};
+    std::chrono::milliseconds OursWait = DefaultOursWait;
 };
 
 /// <summary>
@@ -212,6 +219,12 @@ struct MCMcoSeen
     MCMcoMatchStage Match = MCMcoMatchStage::None;
     /// <summary>The match's port on this computer (<see cref="MCMcoMatchStage::HostGame"/>, JoinGame and on).</summary>
     uint16_t GamePort = 0;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a guest's match on our games
+    /// service, its game's code there (its host's Redux HD hosts it there too), joined over our links (JoinGame and on);
+    /// empty: over MCO's relay, at <see cref="GamePort"/>.
+    /// </summary>
+    std::string GameCode;
     /// <summary>
     /// The host's game's session name ("MCO " and the match's first 12 hex digits) and its players; for an internet
     /// game hosted on both, the name MCO's players are told as they join it (MCMcoSeats::JoinName). Empty with no match.
@@ -404,6 +417,13 @@ public:
     void GameFailed();
     /// <summary>The game is in the match (its session joined, or hosted with the bridge open).</summary>
     void GameInMatch();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a guest's game couldn't join
+    /// its match over our links (MCMcoSeen::GameCode) in time: it joins over MCO's relay now.
+    /// </summary>
+    void OverRelay();
+    /// <summary>Port-only (Redux HD): MCMcoSetup::OursWait.</summary>
+    std::chrono::milliseconds OursWait() const { return _Setup.OursWait; }
     /// <summary>The game's match is over (its session left or ended): the player is back in the room.</summary>
     void GameEnded();
 
@@ -574,6 +594,13 @@ private:
     /// <summary>A poll's chat lines into the room's, the player's own taking their places.</summary>
     void TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages, const std::vector<int64_t>& removed);
     void PlayAsGuest(const MCMcoApi::MCMatch& match);
+    /// <summary>
+    /// Port-only (Redux HD): the code of a guest's match on our games service, looked for while MCMcoSetup::OursWait
+    /// lasts: a Redux HD room's alone, once a match (its host's Redux HD may be older, its room's battle not there).
+    /// </summary>
+    std::optional<std::string> OurGame(const MCMcoApi::MCMatch& match);
+    /// <summary>A guest's match joined over MCO's relay: the bridge on this computer, its port for the game.</summary>
+    void JoinOverRelay(const MCMcoApi::MCMatch& match);
     void HostMatch(const MCMcoApi::MCMatch& match);
     void DoStartBoth(bool battle);
     void DoKick(const std::string& clientId);
@@ -692,6 +719,10 @@ private:
     std::unique_ptr<MCMcoBridge::MCGuest> _Guest;
     std::unique_ptr<MCMcoBridge::MCHost> _Hosted;
     bool _GameIn = false;
+    /// <summary>Port-only (Redux HD): a guest's match is joined over our links (MCMcoSeen::GameCode), not the relay.</summary>
+    bool _Ours = false;
+    /// <summary>Port-only (Redux HD): the match a guest looked for on our games service (not looked for again).</summary>
+    std::string _OursTried;
     /// <summary>The seat's room's lines MCO took back, kept out should a copy come late (the worker's).</summary>
     std::set<int64_t> _Unsaid;
     /// <summary>

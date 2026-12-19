@@ -1408,13 +1408,20 @@ auto MCRoomEnd::GamesOf() -> MCGames
         return MCGames::None;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's match joined over our
+    // links is MCO's all the same, taken over by this game too.
+    if (game->SessionManager->McoMatch)
+    {
+        return MCGames::Mco;
+    }
+
     if (game->SessionManager->Internet != nullptr)
     {
         return MCGames::Internet;
     }
 
     // MCO's match, though the room has gone under it (the player taken out mid-match ends it from MCO's side first).
-    if (MCMcoRooms::InMatch() || game->SessionManager->McoMatch)
+    if (MCMcoRooms::InMatch())
     {
         return MCGames::Mco;
     }
@@ -1565,6 +1572,31 @@ auto MCRoomEnd::LeaveLauncherGame() -> void
 {
     CloseRoom();
     KillTheGame();
+}
+
+auto MCRoomEnd::EndMcoBattle() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || !game->SessionManager->HostsMcoBattle())
+    {
+        return;
+    }
+
+    MCSessionManager& manager = *game->SessionManager;
+    std::vector<uint32_t> told;
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+    {
+        if (player != nullptr && player->Id != manager.MyPlayerID)
+        {
+            told.push_back(player->Id);
+        }
+    }
+
+    SDL_Log("Room end: MechCommander Online's battle over; its session ends with a goodbye to its %zu guests",
+            told.size());
+    manager.LeaveAfterGoodbye(std::move(told), LeaveWait);
 }
 
 auto MCRoomEnd::FinishGoodbye(std::chrono::milliseconds internetWait) -> void

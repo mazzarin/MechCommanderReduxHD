@@ -19,6 +19,7 @@
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
+#include "main/MCGameSession.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "network/MCMcoBridge.h"
@@ -29,14 +30,17 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCSocket.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
 #include "ui/MCRmlDialog.h"
 
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <functional>
 #include <span>
+#include <thread>
 #include <vector>
 
 // Port-only (Redux HD; SPEC-mco-rooms.md): MechCommander Online's rooms in INTERNET's list like any other game, its
@@ -1449,4 +1453,137 @@ TEST_CASE_ISOLATED("game: an internet guest whose host hands its room to an MCO 
     CHECK(!MCMcoRooms::Now().Seen().Seated);
     PressDialogOk();
     bob.Close();
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): an MCO session as MCO's
+    /// launcher names it to the host's game, its key on our games service, and the session in full.
+    /// </summary>
+    constexpr std::string_view LauncherSession = "MCO 0123456789AB";
+    constexpr std::string_view SessionKey = "0123456789ab";
+    constexpr std::string_view SessionHex = "0123456789abcdef0123456789abcdef";
+    /// <summary>How long MCO's helper's search for the host's game, and a game's connection on its port, may take.</summary>
+    constexpr int HelperWaitMs = 5000;
+    constexpr int ConnectMs = 2000;
+    /// <summary>A Redux HD room of MCO's own client's, and how long a game looks for its battle on our service.</summary>
+    const std::string FieldBaseId(MCMcoApi::ClientIdDigits, '4');
+    constexpr std::string_view HdRoomBuild = "hd-0.9.0.2891";
+    constexpr auto OursWait = std::chrono::milliseconds(1500);
+
+    /// <summary>Whether the stand-in games service was asked for <paramref name="start"/> with <paramref name="part"/>.</summary>
+    bool Asked(MCFakeGames::MCFakeGamesService& games, std::string_view start, std::string_view part)
+    {
+        return std::ranges::any_of(games.Paths, [&](const std::string& path)
+                                   { return path.starts_with(start) && path.contains(part); });
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game hosting a
+/// session's battle hosts it on our games service too, unlisted and keyed by the session, and keeps the launcher's port
+/// on this computer for MCO's players: MCO's helper finds the game there, and a game connects there. The battle's end
+/// closes the game.
+/// </summary>
+TEST_CASE_ISOLATED("game: MCO's launcher's game hosts its battle on our games service too, keyed by its session, its "
+                   "port on this computer kept for MCO's players")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService games;
+    const MCInternetSpots::MCServicesScope scope{list, games};
+    MCInternetSpots::LinksOnLoopback();
+    const uint16_t port = MCMcoBridge::FreeGamePort();
+    REQUIRE(port != 0);
+    REQUIRE(MCTestGame::StartLobby(std::format("-host {} -session \"{}\" -player CLANNER", port, LauncherSession)));
+    REQUIRE(SettleUntil([] { return MCTestGuest::InSession(); }));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    CHECK(manager.HostsMcoBattle());
+    CHECK_EQ(manager.HostedInternetCode(), std::optional<std::string>(std::string(MCFakeGames::GameCode)));
+    CHECK(Asked(games, "/host?", std::format("&mco={}", SessionKey)));
+
+    // MCO's helper finds the game on the launcher's port, and MCO's player's game connects there.
+    std::atomic<int32_t> found = -1;
+    const std::atomic<bool> going = false;
+    std::jthread helper([&] { found = MCMcoBridge::WaitForHostGame(port, HelperWaitMs, going) ? 1 : 0; });
+    REQUIRE(SettleUntil([&] { return found >= 0; }));
+    CHECK_EQ(found.load(), 1);
+    MCSocketTransport sockets;
+    const MCSocket::Handle player = sockets.ConnectTcp(MCSocket::Address{MCSocket::LoopbackIp, port}, ConnectMs);
+    REQUIRE(player != MCSocket::InvalidHandle);
+    CHECK(SettleUntil([&] { return manager.McoLoopback != nullptr && manager.McoLoopback->Connections() == 1; }));
+    sockets.Close(player);
+
+    // The battle's end closes the game, as a launcher's does.
+    std::optional<int32_t> quit;
+
+    try
+    {
+        MCMenuScreens::ExitMatch();
+    }
+    catch (const MCGameQuit& ended)
+    {
+        quit = ended.ExitCode;
+    }
+
+    CHECK(quit == std::optional<int32_t>(0));
+    CHECK(!MCTestGuest::InSession());
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a Redux HD player's game in a
+/// Redux HD room of MCO's, its host's START heard, looks for the battle on our games service by its session and joins it
+/// there by its code; a link that doesn't open in time (the stand-in has no relays) leaves it to MCO's relay, which
+/// takes the game into the match as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks for the battle on our games service by "
+                   "its session and joins it there, else through MCO's relay")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService games;
+    const MCInternetSpots::MCServicesScope scope{list, games};
+    MCInternetSpots::LinksOnLoopback();
+    MCFakeMcoService::MCService mco;
+    ThreeRooms(mco);
+    MCFakeMcoService::MCService::MCRoom field = MCFakeMcoService::OthersRoom(FieldBaseId, "Clan Field Base");
+    field.Engine = std::string(MCMcoApi::ReduxHdEngine);
+    field.Build = std::string(HdRoomBuild);
+    mco.AddRoom(std::move(field));
+    mco.AddPlayer(FieldBaseId, "GUS", true, true);
+    MCFakeMcoRelay::MCRelay relay;
+    REQUIRE(relay.Port() != 0);
+    MCMcoSetup setup = RelaySetup(mco, relay);
+    setup.OursWait = OursWait;
+    const MCMcoScope mcoScope(std::move(setup));
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenWithRooms(list, 5);
+    screen.SetPlayerName("Hawkeye");
+    PickNamed(screen, "Clan Field Base");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
+
+    // GUS's game hosts the battle on our games service under its session, and on its port for MCO's relay.
+    MCInternetSpots::MCBobsGame ours(SessionKey);
+    MCBobsGame bobs(relay);
+    mco.StartMatch(FieldBaseId, SessionHex);
+
+    // The battle found by its session and joined by its code; its link never opening, the game goes through the relay
+    // into the match's session screen.
+    REQUIRE(SettleUntil([&] { return Asked(games, std::format("/join/{}?", MCFakeGames::GameCode), ""); }));
+    CHECK(Asked(games, std::format("/mco/{}", SessionKey), ""));
+    REQUIRE(SettleUntil([] { return InRoom(); }));
+    CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
+    CHECK_EQ(bobs.Game.Joined().size(), size_t{1});
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    CHECK(MultiPlayer()->SessionManager->McoMatch);
 }

@@ -85,7 +85,13 @@ public:
     /// Hosts a game on <paramref name="net"/>: a public one is listed and its links take relays only, so no player
     /// learns another's address. None when <see cref="Available"/> isn't.
     /// </summary>
-    static std::unique_ptr<MCInternetGame> Host(MCNetSwitch& net, bool isPublic);
+    static std::unique_ptr<MCInternetGame> Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession = {});
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the code of the game hosting
+    /// MCO session <paramref name="mcoSession"/>'s battle (MCMcoApi::SessionKeyOf's) on the service; none when it has
+    /// none, or says nothing within <paramref name="wait"/>, or there are no internet games. Blocks while it asks.
+    /// </summary>
+    static std::optional<std::string> McoGame(std::string_view mcoSession, std::chrono::milliseconds wait);
     /// <summary>
     /// Hosts the game in <paramref name="place"/> again on <paramref name="net"/>, back in the place its host left as it
     /// restarted into an update (<see cref="KeepPlace"/>): the same code, its players joining it again.

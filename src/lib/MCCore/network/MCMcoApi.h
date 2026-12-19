@@ -64,6 +64,12 @@ namespace MCMcoApi
     inline constexpr size_t PlayersKept = 64;
     /// <summary>The digits of a client id, and of an account's and a peer's token (hex).</summary>
     inline constexpr size_t ClientIdDigits = 32;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher names the game
+    /// hosting a session's battle "MCO " and the session's first SessionKeyDigits characters (its StockReduxProcess).
+    /// </summary>
+    inline constexpr std::string_view LauncherSessionPrefix = "MCO ";
+    inline constexpr size_t SessionKeyDigits = 12;
     inline constexpr size_t TokenDigits = 64;
 
     /// <summary>MCO's codes this code acts on.</summary>
@@ -377,6 +383,18 @@ namespace MCMcoApi
 
     /// <summary>Whether two client ids are one (MCO compares them ignoring case).</summary>
     bool SameId(std::string_view one, std::string_view other);
+
+    /// <summary>
+    /// Port-only (Redux HD): the key our games service knows MCO session <paramref name="sessionHex"/>'s battle by, its
+    /// first SessionKeyDigits characters in lowercase; none for a session MCO wouldn't name.
+    /// </summary>
+    std::optional<std::string> SessionKeyOf(std::string_view sessionHex);
+
+    /// <summary>
+    /// Port-only (Redux HD): the session key in a name MCO's launcher gives the game hosting a battle
+    /// (LauncherSessionPrefix and the key, in either case); none for any other name.
+    /// </summary>
+    std::optional<std::string> LauncherSessionKey(std::string_view sessionName);
 
     /// <summary>
     /// <paramref name="text"/>'s first <paramref name="most"/> bytes at most, cut before a UTF-8 character's continuation

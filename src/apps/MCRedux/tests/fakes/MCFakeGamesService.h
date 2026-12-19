@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <format>
 #include <map>
@@ -25,6 +26,12 @@ namespace MCFakeGames
     constexpr std::string_view ServiceUrl = "wss://games.test";
     constexpr std::string_view GameCode = "K7QF";
     constexpr std::string_view GameToken = "0123456789abcdef0123456789abcdef";
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): where an MCO session's battle
+    /// is looked for, and a host's session as its URL says it.
+    /// </summary>
+    constexpr std::string_view McoPath = "/mco/";
+    constexpr std::string_view McoSessionField = "&mco=";
 
     class MCFakeGamesService;
 
@@ -312,6 +319,8 @@ namespace MCFakeGames
             std::vector<MCWebSocket::Message> Inbox;
             /// <summary>The path a socket opened at, until its opening lands (<see cref="Land"/>).</summary>
             std::optional<std::string> Pending;
+            /// <summary>Port-only (Redux HD): a host's MCO session (its URL's <c>mco</c>), its battle found by it.</summary>
+            std::string McoSession;
         };
 
         /// <summary>A socket's opening, landing as its game first uses it (under the lock).</summary>
@@ -343,7 +352,30 @@ namespace MCFakeGames
             if (path.starts_with("/host?"))
             {
                 line.Host = true;
+
+                // Port-only (Redux HD): an MCO session's battle, found by the session at /mco/.
+                if (const size_t mco = path.find(McoSessionField); mco != std::string_view::npos)
+                {
+                    const std::string_view rest = path.substr(mco + McoSessionField.size());
+                    line.McoSession = std::string(rest.substr(0, rest.find('&')));
+                }
+
                 Say(line, Json{{"t", "hosted"}, {"game", GameCode}, {"token", GameToken}, {"ice", NoRelays()}}.dump());
+                return;
+            }
+
+            // Port-only (Redux HD): an MCO session's battle looked for: its game's code, or none.
+            if (path.starts_with(McoPath))
+            {
+                const std::string_view rest = path.substr(McoPath.size());
+                std::string session(rest.substr(0, rest.find('?')));
+                std::ranges::transform(session, session.begin(), [](char c)
+                                       { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+                const MCOptionalRef<Line> host = HostLine();
+                Say(line, host.has_value() && !session.empty() && host->get().McoSession == session
+                              ? Json{{"t", "game"}, {"game", GameCode}}.dump()
+                              : std::string(R"({"t":"nogame"})"));
+                line.Open = false;
                 return;
             }
 

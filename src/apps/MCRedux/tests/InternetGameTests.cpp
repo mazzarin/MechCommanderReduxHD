@@ -260,6 +260,28 @@ TEST_CASE("internet game: a host's game made on the service, a guest's link open
     CHECK_EQ(service.OpenLines(), size_t{0});
 }
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): an MCO session's battle hosted on
+/// the service says its session as it's made, and is found by it (in either case), never by another's.
+/// </summary>
+TEST_CASE("internet game: an MCO session's battle hosted on the service is found by its session, and only by it")
+{
+    constexpr auto lookupWait = std::chrono::seconds(2);
+    constexpr std::string_view session = "0123456789ab";
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    CHECK(!MCInternetGame::McoGame(session, lookupWait).has_value());
+    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, true, session);
+    REQUIRE(host != nullptr);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+    CHECK(
+        std::ranges::any_of(service.Paths, [&](const std::string& path)
+                            { return path.starts_with("/host?") && path.contains(std::format("&mco={}", session)); }));
+    CHECK_EQ(MCInternetGame::McoGame("0123456789AB", lookupWait), std::optional<std::string>(std::string(Code)));
+    CHECK(!MCInternetGame::McoGame("ba9876543210", lookupWait).has_value());
+}
+
 TEST_CASE("internet game: a guest of a public game, or one the service doesn't say is private, offers only its relays")
 {
     // No relays from the service: a guest that offers only its relays has no path at all, so its link can't open.

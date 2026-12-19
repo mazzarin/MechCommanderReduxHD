@@ -222,8 +222,20 @@ public:
     MCServiceSignaling(const MCServiceSignaling&) = delete;
     MCServiceSignaling& operator=(const MCServiceSignaling&) = delete;
 
-    /// <summary>Hosts a game on the service: its code comes with the service's answer (<see cref="HostedCode"/>).</summary>
-    void Host();
+    /// <summary>
+    /// Hosts a game on the service: its code comes with the service's answer (<see cref="HostedCode"/>). Port-only
+    /// (Redux HD): with <paramref name="mcoSession"/> (MCMcoApi::SessionKeyOf's), the battle of that MCO session, which
+    /// the room's other games find by it (<see cref="McoGame"/>); the service lists it nowhere.
+    /// </summary>
+    void Host(std::string_view mcoSession = {});
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the code of the game hosting
+    /// MCO session <paramref name="mcoSession"/>'s battle on <paramref name="service"/>; none when the service has none,
+    /// or says nothing within <paramref name="wait"/>. Blocks while it asks.
+    /// </summary>
+    static std::optional<std::string> McoGame(std::string_view service, const MCWebSocketOpener& open,
+                                              const MCServiceIdentity& identity, std::string_view mcoSession,
+                                              std::chrono::milliseconds wait);
     /// <summary>
     /// Hosts the game <paramref name="code"/> again, back in the place its host's socket dropped from (a game restarting
     /// into an update) with the place's <paramref name="token"/>: <see cref="HostedCode"/> once the service takes it back,
@@ -395,7 +407,8 @@ private:
     /// <summary>Closes every socket (under the lock).</summary>
     void CloseAll();
     /// <summary>A socket to the service's <paramref name="path"/>, or one closed at once when the system can't open it.</summary>
-    std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {});
+    std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {},
+                                        std::string_view mcoSession = {});
     /// <summary>A closed socket's end told once, and its coming back tried while its place waits.</summary>
     void Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
     /// <summary>Port-only (Redux HD): says each of the host's removals the service hasn't answered (under the lock).</summary>

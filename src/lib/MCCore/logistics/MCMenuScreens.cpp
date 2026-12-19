@@ -426,6 +426,8 @@ auto MCMenuScreens::ExitMatch() -> void
 {
     if (LaunchedFromLobby != 0)
     {
+        // Port-only (Redux HD): an MCO battle on our games service too ends for its guests there first.
+        MCRoomEnd::EndMcoBattle();
         KillTheGame();
         return;
     }

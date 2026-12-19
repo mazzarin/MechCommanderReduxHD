@@ -124,7 +124,7 @@ namespace MCInternetSpots
     struct MCBobsGame
     {
         MCNetSwitch Net{std::make_unique<MCLoopbackTransport>()};
-        std::unique_ptr<MCInternetGame> Game = MCInternetGame::Host(Net, false);
+        std::unique_ptr<MCInternetGame> Game;
         /// <summary>Its port's listener and its datagrams' socket, on its internet game's links.</summary>
         MCSocket::Handle Listener = MCSocket::InvalidHandle;
         MCSocket::Handle Datagrams = MCSocket::InvalidHandle;
@@ -133,7 +133,14 @@ namespace MCInternetSpots
         /// <summary>How many datagrams have reached its port (<see cref="Reached"/>): a search for its session each.</summary>
         int32_t Searches = 0;
 
-        MCBobsGame()
+        MCBobsGame() : MCBobsGame(std::string_view{}) {}
+
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): Bob's game hosting MCO
+        /// session <paramref name="mcoSession"/>'s battle, as MCO's launcher's game does: listed nowhere, its links relayed.
+        /// </summary>
+        explicit MCBobsGame(std::string_view mcoSession)
+            : Game(MCInternetGame::Host(Net, !mcoSession.empty(), mcoSession))
         {
             REQUIRE(Game != nullptr);
             Listener = Net.ListenTcp(GamePort);

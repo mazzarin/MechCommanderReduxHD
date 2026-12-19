@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "network/MCMcoRooms.h"
 
+#include "network/MCInternetGame.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include <future>
 #include <random>
 #include <set>
+#include <thread>
 
 static_assert(MCMcoApi::MessagesKept <= MCMcoRooms::ChatLinesKept, "a poll's lines fit the room's chat");
 
@@ -24,6 +27,11 @@ namespace
     constexpr std::array<std::string_view, 2> AccountLimitCodes{"device_account_limit", "ip_account_limit"};
     /// <summary>HTTP's "too many requests", and the first of its server errors.</summary>
     constexpr int TooManyStatus = 429;
+    /// <summary>
+    /// Port-only (Redux HD): how often a guest asks our games service again for its host's battle, its host's game
+    /// still starting (MCMcoSetup::OursWait).
+    /// </summary>
+    constexpr std::chrono::milliseconds OursLookEvery{500};
     constexpr int ServerErrorStatus = 500;
     /// <summary>HTTP's "unauthorized": MCO's word that a sign-in is no longer good.</summary>
     constexpr int UnauthorizedStatus = 401;
@@ -2286,9 +2294,9 @@ void MCMcoRooms::PollRoom()
     }
 
     // A quiet seat's game is in its room's match on our links: it's reported running, so MCO keeps the seat.
-    const bool running =
-        _Silent ? !_SilentMatch.empty()
-                : _Match.has_value() && _GameIn && ((_Guest && _Guest->Running()) || (_Hosted && _Hosted->Running()));
+    const bool running = _Silent ? !_SilentMatch.empty()
+                                 : _Match.has_value() && _GameIn &&
+                                       ((_Guest && _Guest->Running()) || _Ours || (_Hosted && _Hosted->Running()));
     const std::string session = _Silent ? _SilentMatch : _Match ? _Match->SessionHex : std::string();
     // Port-only (Redux HD): the match's ping, told once with the game in it (told again after a poll that failed).
     const bool pinging = !_Silent && running && _Ping.has_value();
@@ -2716,6 +2724,68 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
             seen.Match = MCMcoMatchStage::Starting;
             seen.Refusal.clear();
         });
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a Redux HD host's battle on
+    // our games service too is joined over our links.
+    if (std::optional<std::string> code = OurGame(match))
+    {
+        _Match = match;
+        _Ours = true;
+        _GameIn = false;
+        _Cancel = false;
+        SDL_Log("MechCommander Online: the match %s is game %s on our games service: joined over our links",
+                match.SessionHex.c_str(), code->c_str());
+        Show(
+            [&](MCMcoSeen& seen)
+            {
+                seen.Match = MCMcoMatchStage::JoinGame;
+                seen.GamePort = 0;
+                seen.GameCode = std::move(*code);
+                seen.Capacity = MCMcoApi::MatchCapacity(match.Capacity);
+                seen.MatchName = MCMcoApi::MatchName(_Peer.Username);
+            });
+        return;
+    }
+
+    JoinOverRelay(match);
+}
+
+std::optional<std::string> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& match)
+{
+    const std::optional<std::string> key = MCMcoApi::SessionKeyOf(match.SessionHex);
+
+    if (!key || !_Seat || _Seat->Engine != MCMcoApi::ReduxHdEngine || _OursTried == match.SessionHex ||
+        !MCInternetGame::Available())
+    {
+        return std::nullopt;
+    }
+
+    _OursTried = match.SessionHex;
+    const Clock::time_point until = Clock::now() + _Setup.OursWait;
+
+    // The host's game may still be starting: asked again until the wait is up.
+    for (;;)
+    {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
+
+        if (left <= std::chrono::milliseconds::zero() || _Cancel)
+        {
+            SDL_Log("MechCommander Online: the match %s isn't on our games service: joined over MCO's relay",
+                    match.SessionHex.c_str());
+            return std::nullopt;
+        }
+
+        if (std::optional<std::string> code = MCInternetGame::McoGame(*key, left))
+        {
+            return code;
+        }
+
+        std::this_thread::sleep_for(std::min(left, OursLookEvery));
+    }
+}
+
+void MCMcoRooms::JoinOverRelay(const MCMcoApi::MCMatch& match)
+{
     const auto failed = [&](std::string why)
     {
         SDL_Log("MechCommander Online: joining the match: %s", why.c_str());
@@ -2727,6 +2797,13 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
                 SDL_Log("MechCommander Online: telling MCO the match's session had gone: %s",
                         MCMcoApi::Describe(reported.error()).c_str());
             }
+        }
+
+        // Port-only (Redux HD): a match that was to be joined over our links is let go, for the poll to try it again.
+        if (_Ours)
+        {
+            MatchGone();
+            return;
         }
 
         Show([](MCMcoSeen& seen) { seen.Match = MCMcoMatchStage::None; });
@@ -2761,6 +2838,7 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
 
     _Guest = std::move(*guest);
     _Match = match;
+    _Ours = false;
     _Ping = match.LatencyWanted ? std::optional(probed->RoundTrip) : std::nullopt;
     _GameIn = false;
     _Cancel = false;
@@ -2769,6 +2847,7 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
         {
             seen.Match = MCMcoMatchStage::JoinGame;
             seen.GamePort = _Guest->Port();
+            seen.GameCode.clear();
             seen.Capacity = MCMcoApi::MatchCapacity(match.Capacity);
             seen.MatchName = MCMcoApi::MatchName(_Peer.Username);
         });
@@ -2787,6 +2866,29 @@ void MCMcoRooms::GameFailed()
 
             EndMatch(MCMatchEnd::CalledOff);
             Refused(std::string(NoMatchText));
+        });
+}
+
+void MCMcoRooms::OverRelay()
+{
+    Post(
+        [this]
+        {
+            if (!_Match || !_Ours || !_Seat || _Seat->Host)
+            {
+                return;
+            }
+
+            SDL_Log("MechCommander Online: the match %s couldn't be joined over our links in time: over MCO's relay",
+                    _Match->SessionHex.c_str());
+            Show(
+                [](MCMcoSeen& seen)
+                {
+                    seen.Match = MCMcoMatchStage::Starting;
+                    seen.GameCode.clear();
+                });
+            const MCMcoApi::MCMatch match = *_Match;
+            JoinOverRelay(match);
         });
 }
 
@@ -2839,11 +2941,13 @@ void MCMcoRooms::MatchGone()
     _Match.reset();
     _Ping.reset();
     _GameIn = false;
+    _Ours = false;
     Show(
         [](MCMcoSeen& seen)
         {
             seen.Match = MCMcoMatchStage::None;
             seen.GamePort = 0;
+            seen.GameCode.clear();
             seen.SessionName.clear();
         });
 }

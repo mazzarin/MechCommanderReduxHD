@@ -20,6 +20,12 @@
 enum class MCServiceRefusal;
 class MCDirectPlay;
 class MCInternetGame;
+
+namespace MCMcoBridge
+{
+    class MCLoopback;
+}
+
 class MCFidpGroup;
 class MCFidpMessage;
 class MCFidpPlayer;
@@ -401,9 +407,16 @@ public:
     /// public one listed, its links relayed) or joined by <paramref name="code"/> (a game known public, its links
     /// relayed whatever the service says). It moves along with <see cref="MCInternetGame::Update"/> (the INTERNET
     /// screen's timer). False when this game has no internet games. A host with <paramref name="place"/> comes back to
-    /// the place it left (a restart into an update).
+    /// the place it left (a restart into an update). Port-only (Redux HD): a host with <paramref name="mcoSession"/> hosts
+    /// that MCO session's battle (MCInternetGame::Host), listed nowhere.
     /// </summary>
-    bool BeginInternet(bool host, std::string_view code, bool isPublic, std::optional<MCInternetPlace> place = {});
+    bool BeginInternet(bool host, std::string_view code, bool isPublic, std::optional<MCInternetPlace> place = {},
+                       std::string_view mcoSession = {});
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): this game is MCO's launcher's,
+    /// hosting a session's battle on our games service too (its port on this computer kept for MCO's helper).
+    /// </summary>
+    bool HostsMcoBattle() const;
     /// <summary>
     /// Port (Redux HD): ends the internet game, if any, once DirectPlay has let go of its links, waiting up to
     /// <paramref name="wait"/> for its leaving to reach the service (a quitting game's, which the process's end cuts off).
@@ -630,6 +643,11 @@ public:
     /// stand in for the system's sockets under DirectPlay. Leaving the session ends it.
     /// </summary>
     std::unique_ptr<MCInternetGame> Internet;
+    /// <summary>
+    /// Port-only (Redux HD): an MCO battle's host's port on this computer for MCO's helper, while the battle is hosted on
+    /// our games service too (<see cref="HostMcoBattleToo"/>); it ends with the internet game.
+    /// </summary>
+    std::unique_ptr<MCMcoBridge::MCLoopback> McoLoopback;
     /// <summary>The <see cref="MCNetProtocol"/> bits of the connections found.</summary>
     uint32_t AvailableProtocols = 0;
     /// <summary>
@@ -675,6 +693,13 @@ private:
     /// game's link to the host open, waiting as the lobby's join does; DP_OK, or why not.
     /// </summary>
     uint32_t StartLobbyInternetGame();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game hosting
+    /// MCO session <paramref name="mcoSession"/>'s battle on <paramref name="port"/> hosts it on our games service too,
+    /// unlisted, the port on this computer kept for MCO's helper (MCMcoBridge::MCLoopback). False, the internet game
+    /// ended, when the service didn't take it in time (the battle hosted on this computer alone, as before).
+    /// </summary>
+    bool HostMcoBattleToo(std::string_view mcoSession, uint16_t port);
     /// <summary>Port (Redux HD): the internet game moved along, and a host's room said to the service.</summary>
     void TendInternet();
     /// <summary>Creates the DirectPlay object if needed and enumerates the connections.</summary>

@@ -631,6 +631,27 @@ bool MCGameJoin::Begin(MCAsk ask)
         return true;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's match on our games
+    // service, joined over our links as an internet game's guest, which may take the session over among the room's
+    // Redux HD games; MCO's match all the same (MCRoomEnd::GamesOf). Its links take relays only: an MCO room's players
+    // are strangers.
+    if (_Ask->Where == MCGamesWhere::Mco && !_Ask->Code.empty())
+    {
+        MCSessionManager& manager = *multiPlayer->SessionManager;
+        manager.ConnectTcp(_Ask->Code);
+        manager.McoMatch = true;
+        _CodeUntil = Clock::now() + _Ask->CodeWait;
+
+        if (!manager.BeginInternet(false, _Ask->Code, true))
+        {
+            Refuse(std::string(MCMcoRooms::NoMatchText));
+            return false;
+        }
+
+        SDL_Log("Games: joining %s's match over our links (game %s)", _Ask->Shown.c_str(), _Ask->Code.c_str());
+        return true;
+    }
+
     // MCO's match: the game joins its guest's bridge on this computer, as a launcher's game joins, and never takes the
     // session over (the bridge reaches only the host: SPEC-mco-rooms.md's "No rollover").
     if (_Ask->Where == MCGamesWhere::Mco)
@@ -678,7 +699,7 @@ void MCGameJoin::Refuse(std::string text, bool canRetry, bool needsUpdate)
     CallOffRoomJoin();
 
     if (const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
-        multiPlayer != nullptr && _Ask.has_value() && _Ask->Where == MCGamesWhere::Internet)
+        multiPlayer != nullptr && _Ask.has_value() && (_Ask->Where == MCGamesWhere::Internet || !_Ask->Code.empty()))
     {
         multiPlayer->SessionManager->EndInternet();
     }
@@ -890,6 +911,18 @@ auto MCGameJoin::TendMco() -> MCEnd
     {
         Refuse(std::string(MCMcoRooms::NoMatchText));
         return _End;
+    }
+
+    // Port-only (Redux HD): over our links, as an internet game's guest, unless its session isn't found in time.
+    if (!_Ask->Code.empty())
+    {
+        if (!_Joining && Clock::now() >= _CodeUntil)
+        {
+            Refuse(std::string(MCMcoRooms::NoMatchText));
+            return _End;
+        }
+
+        return TendInternet();
     }
 
     // The bridge carries the session query to the match's host and its answer back.

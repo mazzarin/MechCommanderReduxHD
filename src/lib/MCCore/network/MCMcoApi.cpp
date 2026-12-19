@@ -788,6 +788,35 @@ namespace MCMcoApi
                std::ranges::all_of(text, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
     }
 
+    namespace
+    {
+        /// <summary>A session key as our games service takes it: <paramref name="hex"/> in lowercase.</summary>
+        std::string LowerKey(std::string_view hex)
+        {
+            std::string key(hex);
+            std::ranges::transform(key, key.begin(), [](char c)
+                                   { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+            return key;
+        }
+    }
+
+    std::optional<std::string> SessionKeyOf(std::string_view sessionHex)
+    {
+        return IsHex(sessionHex, ClientIdDigits) ? std::optional(LowerKey(sessionHex.substr(0, SessionKeyDigits)))
+                                                 : std::nullopt;
+    }
+
+    std::optional<std::string> LauncherSessionKey(std::string_view sessionName)
+    {
+        if (!sessionName.starts_with(LauncherSessionPrefix))
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view key = sessionName.substr(LauncherSessionPrefix.size());
+        return IsHex(key, SessionKeyDigits) ? std::optional(LowerKey(key)) : std::nullopt;
+    }
+
     bool SameId(std::string_view one, std::string_view other)
     {
         return one.size() == other.size() &&

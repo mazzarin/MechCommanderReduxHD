@@ -178,6 +178,42 @@ namespace MCMcoBridge
         std::unique_ptr<MCState> _State;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a launcher's game hosting an
+    /// MCO battle on our games service too has its session in that game's network, where MCO's launcher and its helper
+    /// can't reach it. This keeps the game's port on this computer's 127.0.0.1 for them: their session query, the
+    /// answers, and each of their connections go into the game's network over one link of its own (<see cref="MCCarry"/>,
+    /// made as first needed and again should the game end it), their ports kept, as if they'd come to the game's own
+    /// sockets. Only this computer's own connections and datagrams are taken.
+    /// </summary>
+    class MCLoopback
+    {
+    public:
+        /// <summary>
+        /// Listens on 127.0.0.1:<paramref name="gamePort"/> (TCP and UDP) for the game listening on that port in its
+        /// network; refused when the port can't be had.
+        /// </summary>
+        static std::expected<std::unique_ptr<MCLoopback>, std::string> Start(uint16_t gamePort, MCCarry carry,
+                                                                             MCNote note);
+
+        ~MCLoopback();
+        MCLoopback(const MCLoopback&) = delete;
+        MCLoopback& operator=(const MCLoopback&) = delete;
+
+        /// <summary>The connections it carries now.</summary>
+        size_t Connections() const;
+
+        /// <summary>Stops: every connection closed, the link ended (waits for its thread).</summary>
+        void Stop();
+
+    private:
+        struct MCState;
+
+        explicit MCLoopback(std::unique_ptr<MCState> state);
+
+        std::unique_ptr<MCState> _State;
+    };
+
     /// <summary>A port free for both the host game's TCP and UDP on every interface, or 0.</summary>
     uint16_t FreeGamePort();
 

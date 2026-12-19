@@ -1510,10 +1510,18 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
                 MCScreenChange::Cancel();
             }
 
-            // MCO's match not joined: MCO's room says so (TendMco), the player left in it.
+            // MCO's match not joined: MCO's room says so (TendMco), the player left in it. Port-only (Redux HD): one not
+            // joined over our links is joined over MCO's relay.
             if (_Join.Asked()->Where == MCGamesWhere::Mco && MCMcoRooms::Available())
             {
                 MCRmlDialogs::Close();
+
+                if (!_Join.Asked()->Code.empty())
+                {
+                    MCMcoRooms::Now().OverRelay();
+                    return;
+                }
+
                 MCMcoRooms::Now().GameFailed();
                 return;
             }
@@ -1897,6 +1905,7 @@ void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
         case MCMcoMatchStage::None:
         {
             _McoMatchPort = 0;
+            _McoMatchCode.clear();
             return;
         }
         case MCMcoMatchStage::Starting:
@@ -1910,13 +1919,16 @@ void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
         }
         case MCMcoMatchStage::JoinGame:
         {
-            if (_Join.Pending() || _McoMatchPort == seen.GamePort || !seen.Room.has_value())
+            if (_Join.Pending() || (_McoMatchPort == seen.GamePort && _McoMatchCode == seen.GameCode) ||
+                !seen.Room.has_value())
             {
                 return;
             }
 
             // The game joins the guest's bridge as a launcher's game joins, under the name MCO's launcher gives it.
+            // Port-only (Redux HD): or the match's game on our games service, over our links.
             _McoMatchPort = seen.GamePort;
+            _McoMatchCode = seen.GameCode;
 
             if (_McoWaiting)
             {
@@ -1927,7 +1939,9 @@ void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
             Begin(MCGameJoin::MCAsk{.Where = MCGamesWhere::Mco,
                                     .Shown = MCMcoApi::Printable(seen.Room->Name),
                                     .PlayerName = seen.MatchName,
-                                    .Port = seen.GamePort});
+                                    .Port = seen.GamePort,
+                                    .Code = seen.GameCode,
+                                    .CodeWait = MCMcoRooms::Now().OursWait()});
             return;
         }
 
