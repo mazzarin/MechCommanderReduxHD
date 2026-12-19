@@ -582,6 +582,11 @@ private:
     bool _PollFailed = false;
     int _PollsFailed = 0;
     std::optional<MCMcoApi::MCMatch> _Match;
+    /// <summary>
+    /// Port-only (Redux HD): the match's round trip to its relay (its probe's), while MCO asks for it and no room poll
+    /// has told it yet: told once, as the player's ping.
+    /// </summary>
+    std::optional<MCMcoApi::MCMilliseconds> _Ping;
     /// <summary>The match a guest played last (not played again while its start signal stays).</summary>
     std::string _Played;
     std::unique_ptr<MCMcoBridge::MCGuest> _Guest;

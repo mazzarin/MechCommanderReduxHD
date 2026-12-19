@@ -195,9 +195,18 @@ namespace
         bool _Closed = false;
     };
 
+    /// <summary>A connection the relay said "ready" to: its link, the relay's answer, and how long that took.</summary>
+    struct MCNegotiated
+    {
+        std::unique_ptr<MCRelayLink> Link;
+        MCMcoRelay::MCReply Reply;
+        /// <summary>Port-only (Redux HD): from the hello sent to the answer heard (the connection already made).</summary>
+        std::chrono::duration<double, std::milli> RoundTrip{};
+    };
+
     /// <summary>Opens a connection with its hello and has the relay's "ready" (its answer kept).</summary>
-    std::expected<std::pair<std::unique_ptr<MCRelayLink>, MCMcoRelay::MCReply>, std::string> Negotiate(
-        const MCMcoBridge::MCDial& dial, MCMode mode, std::string_view credential)
+    std::expected<MCNegotiated, std::string> Negotiate(const MCMcoBridge::MCDial& dial, MCMode mode,
+                                                       std::string_view credential)
     {
         auto stream = dial();
 
@@ -208,6 +217,7 @@ namespace
 
         auto link = std::make_unique<MCRelayLink>(std::move(*stream));
         const std::string hello = MCMcoRelay::Hello(mode, credential);
+        const Clock::time_point helloAt = Clock::now();
 
         if (auto sent = link->Send(MCFrameType::Control,
                                    std::span(reinterpret_cast<const uint8_t*>(hello.data()), hello.size()));
@@ -217,6 +227,7 @@ namespace
         }
 
         auto frame = link->Wait(MCMcoRelay::ReplyMs);
+        const Clock::time_point heardAt = Clock::now();
 
         if (!frame)
         {
@@ -241,7 +252,7 @@ namespace
                                                MCMcoApi::Printable(reply->Status)));
         }
 
-        return std::pair{std::move(link), std::move(*reply)};
+        return MCNegotiated{.Link = std::move(link), .Reply = std::move(*reply), .RoundTrip = heardAt - helloAt};
     }
 
     /// <summary>
@@ -945,7 +956,7 @@ namespace MCMcoBridge
         };
     }
 
-    std::expected<std::string, std::string> Probe(const MCDial& dial)
+    std::expected<MCProbed, std::string> Probe(const MCDial& dial)
     {
         auto negotiated = Negotiate(dial, MCMode::Status, {});
 
@@ -954,14 +965,14 @@ namespace MCMcoBridge
             return std::unexpected(negotiated.error());
         }
 
-        const std::string& epoch = negotiated->second.Epoch;
+        const std::string& epoch = negotiated->Reply.Epoch;
 
         if (!MCMcoApi::IsHex(epoch, MCMcoRelay::EpochDigits))
         {
             return std::unexpected(std::string("the relay's epoch isn't one"));
         }
 
-        return epoch;
+        return MCProbed{.Epoch = epoch, .RoundTrip = negotiated->RoundTrip};
     }
 
     struct MCGuest::MCState
@@ -1002,7 +1013,7 @@ namespace MCMcoBridge
         auto state = std::make_unique<MCState>();
         state->Port = ports->Port;
         MCState& running = *state;
-        auto pair = std::make_shared<MCPair>(MCPair::Guest(std::move(negotiated->first), ports->Udp, ports->Listener,
+        auto pair = std::make_shared<MCPair>(MCPair::Guest(std::move(negotiated->Link), ports->Udp, ports->Listener,
                                                            ports->Port, std::move(note), running.Carried));
         state->Thread = std::thread(
             [&running, pair]
@@ -1118,7 +1129,7 @@ namespace MCMcoBridge
                     else if (Carry)
                     {
                         Tell("a guest joined through the relay");
-                        MCPair pair = MCPair::Carried(std::move(negotiated->first), Carry, GamePort, Note, Carried);
+                        MCPair pair = MCPair::Carried(std::move(negotiated->Link), Carry, GamePort, Note, Carried);
                         ended = pair.Run(Stopping);
                     }
                     else
@@ -1133,7 +1144,7 @@ namespace MCMcoBridge
                         else
                         {
                             Tell("a guest joined through the relay");
-                            MCPair pair = MCPair::Host(std::move(negotiated->first), udp, GamePort, Note, Carried);
+                            MCPair pair = MCPair::Host(std::move(negotiated->Link), udp, GamePort, Note, Carried);
                             ended = pair.Run(Stopping);
                         }
                     }
@@ -1234,7 +1245,7 @@ namespace MCMcoBridge
         state->GamePort = gamePort;
         state->Carry = std::move(carry);
         MCState& running = *state;
-        std::shared_ptr<MCRelayLink> control = std::move(negotiated->first);
+        std::shared_ptr<MCRelayLink> control = std::move(negotiated->Link);
         state->Thread = std::thread(
             [&running, control]
             {

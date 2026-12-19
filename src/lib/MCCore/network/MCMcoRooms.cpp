@@ -984,10 +984,15 @@ void MCMcoRooms::PollLobby()
     }
 
     // MCO's Redux rooms on its stock build. Port-only (Redux HD; review WIP 15, MCO 6): kept as the answer is read, so
-    // the cap on its rooms (MCMcoApi::RoomsKept) counts only these.
-    auto lobby = _Service->Lobby(
-        _Peer, [this](const MCMcoApi::MCRoom& room)
-        { return room.Engine == MCMcoApi::ReduxEngine && (_Stock.empty() || room.EngineBuild == _Stock); });
+    // the cap on its rooms (MCMcoApi::RoomsKept) counts only these. Port-only (Redux HD): MCO's client's HD rooms too,
+    // whatever their build: Redux HD's games settle versions as they join.
+    auto lobby = _Service->Lobby(_Peer,
+                                 [this](const MCMcoApi::MCRoom& room)
+                                 {
+                                     return room.Engine == MCMcoApi::ReduxHdEngine ||
+                                            (room.Engine == MCMcoApi::ReduxEngine &&
+                                             (_Stock.empty() || room.EngineBuild == _Stock));
+                                 });
 
     if (!lobby)
     {
@@ -2001,7 +2006,15 @@ void MCMcoRooms::PollRoom()
         _Silent ? !_SilentMatch.empty()
                 : _Match.has_value() && _GameIn && ((_Guest && _Guest->Running()) || (_Hosted && _Hosted->Running()));
     const std::string session = _Silent ? _SilentMatch : _Match ? _Match->SessionHex : std::string();
-    const auto state = _Service->RoomPoll(_Peer, *_Seat, session, running);
+    // Port-only (Redux HD): the match's ping, told once with the game in it (told again after a poll that failed).
+    const bool pinging = !_Silent && running && _Ping.has_value();
+    const auto state = _Service->RoomPoll(_Peer, *_Seat, session, running, pinging ? _Ping : std::nullopt);
+
+    if (state && pinging)
+    {
+        _Ping.reset();
+    }
+
     std::string host;
 
     {
@@ -2297,11 +2310,11 @@ void MCMcoRooms::HostMatch(const MCMcoApi::MCMatch& match)
     };
 
     const MCMcoBridge::MCDial dial = _Setup.Dial(match);
-    const auto epoch = MCMcoBridge::Probe(dial);
+    const auto probed = MCMcoBridge::Probe(dial);
 
-    if (!epoch)
+    if (!probed)
     {
-        callOff(std::format("the relay's epoch: {}", epoch.error()));
+        callOff(std::format("the relay's epoch: {}", probed.error()));
         return;
     }
 
@@ -2315,6 +2328,7 @@ void MCMcoRooms::HostMatch(const MCMcoApi::MCMatch& match)
 
     _Cancel = false;
     _Match = match;
+    _Ping = match.LatencyWanted ? std::optional(probed->RoundTrip) : std::nullopt;
 
     if (!both)
     {
@@ -2342,7 +2356,7 @@ void MCMcoRooms::HostMatch(const MCMcoApi::MCMatch& match)
         return;
     }
 
-    const auto ticket = _Service->Ticket(_Peer, match, *epoch, true);
+    const auto ticket = _Service->Ticket(_Peer, match, probed->Epoch, true);
 
     if (!ticket)
     {
@@ -2409,15 +2423,15 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
     };
 
     const MCMcoBridge::MCDial dial = _Setup.Dial(match);
-    const auto epoch = MCMcoBridge::Probe(dial);
+    const auto probed = MCMcoBridge::Probe(dial);
 
-    if (!epoch)
+    if (!probed)
     {
-        failed(std::format("the relay's epoch: {}", epoch.error()));
+        failed(std::format("the relay's epoch: {}", probed.error()));
         return;
     }
 
-    const auto ticket = _Service->Ticket(_Peer, match, *epoch, false);
+    const auto ticket = _Service->Ticket(_Peer, match, probed->Epoch, false);
 
     if (!ticket)
     {
@@ -2437,6 +2451,7 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
 
     _Guest = std::move(*guest);
     _Match = match;
+    _Ping = match.LatencyWanted ? std::optional(probed->RoundTrip) : std::nullopt;
     _GameIn = false;
     _Cancel = false;
     Show(
@@ -2512,6 +2527,7 @@ void MCMcoRooms::StopBridges()
 void MCMcoRooms::MatchGone()
 {
     _Match.reset();
+    _Ping.reset();
     _GameIn = false;
     Show(
         [](MCMcoSeen& seen)

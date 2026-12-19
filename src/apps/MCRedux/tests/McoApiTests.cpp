@@ -966,6 +966,47 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
 /// Port-only (Redux HD): a room's poll gives its newest MCMcoApi::MessagesKept lines alone, oldest first, each field cut
 /// to whole characters, however many and however long the answer's are (an answer of MCO's, or one that isn't).
 /// </summary>
+TEST_CASE("mco api: a running match's poll tells the player's round trip to the relay as its ping; a match says "
+          "whether MCO asks for it")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{.Room = "Solaris Night", .RoomId = RoomId, .Ready = true};
+    Json asking = MatchJson();
+    asking["redux_latency_reporting"] = true;
+    const MCMcoApi::MCMilliseconds roundTrip(42.25);
+
+    // The game in the match: its round trip told, with the match's session.
+    mco.AnswerJson(Success({{"start_signal", asking}}));
+    const auto told = service.RoomPoll(peer, seat, SessionHex, true, roundTrip);
+    REQUIRE(told);
+    REQUIRE(told->Start.has_value());
+    CHECK(told->Start->LatencyWanted);
+    const std::string body = mco.Asked().at(0).Post.Body;
+    CHECK(Field(body, "latency_protocol") == std::optional<std::string>("1"));
+    CHECK(Field(body, "latency_metric") == std::optional<std::string>("relay_rtt_ms"));
+    CHECK(Field(body, "latency_relay") == std::optional<std::string>("redux-stock"));
+    CHECK(Field(body, "latency_session") == std::optional<std::string>(SessionHex));
+    CHECK(Field(body, "latency_ms") == std::optional<std::string>("42.250"));
+
+    // None told: the game not in the match yet, no round trip, or one out of a ping's range. A match not asking says so.
+    mco.AnswerJson(Success({{"start_signal", MatchJson()}}));
+    const auto notIn = service.RoomPoll(peer, seat, SessionHex, false, roundTrip);
+    REQUIRE(notIn);
+    REQUIRE(notIn->Start.has_value());
+    CHECK(!notIn->Start->LatencyWanted);
+    mco.AnswerJson(Success());
+    REQUIRE(service.RoomPoll(peer, seat, SessionHex, true));
+    mco.AnswerJson(Success());
+    REQUIRE(service.RoomPoll(peer, seat, SessionHex, true, MCMcoApi::MCMilliseconds(5000.0)));
+
+    for (size_t asked = 1; asked < mco.Asked().size(); ++asked)
+    {
+        CHECK(!Field(mco.Asked().at(asked).Post.Body, "latency_ms").has_value());
+    }
+}
+
 TEST_CASE("mco api: a room's poll keeps its newest hundred lines, each cut to its most, however many the answer holds")
 {
     constexpr int64_t Sent = 5000;

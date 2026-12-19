@@ -377,6 +377,7 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
           "the host's bridge opens, and the guest's game is answered through the relay; the match closes played")
 {
     MCService mco;
+    mco.LatencyReporting = true;
     MCFakeMcoRelay::MCRelay relay;
     REQUIRE(relay.Port() != 0);
     const MCFakeMcoRelay::MCAnsweringGame hostGame;
@@ -436,6 +437,10 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
         HeardMs, [&]
         { return mco.LastFieldsFrom("room_poll", MCFakeMcoService::AccountName)["redux_process_running"] == "1"; }));
     CHECK(!mco.LastFieldsFrom("room_poll", "SHINOBI")["redux_process_session"].empty());
+    // Port-only (Redux HD): MCO asked for the players' pings: each tells its round trip to the relay, its game in.
+    REQUIRE(Within(HeardMs, [&] { return mco.Pings("SHINOBI").size() == 1; }));
+    REQUIRE(Within(HeardMs, [&] { return mco.Pings(MCFakeMcoService::AccountName).size() == 1; }));
+    CHECK(std::stod(mco.Pings("SHINOBI")[0]) > 0.0);
 
     // The match over: each back in the room, the host's closed as played (with the room's engine).
     guest.GameEnded();
@@ -450,11 +455,37 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
     std::this_thread::sleep_for(PollMost * 4);
     CHECK_EQ(guest.Seen().Match, MCMcoMatchStage::None);
 
+    // Each ping told once, however many polls the match had.
+    CHECK_EQ(mco.Pings("SHINOBI").size(), size_t{1});
+    CHECK_EQ(mco.Pings(MCFakeMcoService::AccountName).size(), size_t{1});
+
     // LEAVE: the guest is back in the lobby; the host's leaving closes the room.
     guest.Leave();
     REQUIRE(Within(HeardMs, [&] { return !guest.Seen().Room.has_value(); }));
     host.Leave();
     REQUIRE(Within(HeardMs, [&] { return !host.Seen().Room.has_value(); }));
+}
+
+TEST_CASE("mco rooms: the lobby lists the HD rooms MCO's own client hosts, whatever their build, and joins one as an "
+          "HD room")
+{
+    MCService mco;
+    const std::string roomId(32, '1');
+    MCService::MCRoom hd = OthersRoom(roomId, "Clan Field Base");
+    hd.Engine = std::string(MCMcoApi::ReduxHdEngine);
+    hd.Build = "hd-0.9.0.2891";
+    mco.AddRoom(std::move(hd));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+
+    REQUIRE(SignedInWithLobby(rooms));
+    REQUIRE_EQ(rooms.Seen().Rooms.size(), size_t{1});
+    CHECK_EQ(rooms.Seen().Rooms[0].Name, std::string("Clan Field Base"));
+
+    rooms.Join(roomId, "");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Room.has_value(); }));
+    CHECK_EQ(mco.LastFields("register_peer")["engine"], std::string(MCMcoApi::ReduxHdEngine));
+    CHECK_EQ(mco.LastFields("register_peer")["engine_build"], std::string("hd-0.9.0.2891"));
 }
 
 TEST_CASE("mco rooms: a match the host's game couldn't host is called off, and the room stays")

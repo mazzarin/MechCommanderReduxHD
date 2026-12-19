@@ -124,6 +124,8 @@ namespace MCFakeMcoService
             std::string Password;
             std::string Build;
             std::string Content;
+            /// <summary>Port-only (Redux HD): the engine it names (MCO's client's HD rooms: MCMcoApi::ReduxHdEngine).</summary>
+            std::string Engine = std::string(MCMcoApi::ReduxEngine);
             /// <summary>What update_room last said of it (the mission, for our hosts).</summary>
             std::string Description;
             std::optional<Json> Match;
@@ -179,6 +181,8 @@ namespace MCFakeMcoService
         std::atomic<bool> PollsFailing = false;
         /// <summary>The stock build's ask (redux_stock_status) answered with a server error (HTTP 503).</summary>
         std::atomic<bool> StockFailing = false;
+        /// <summary>Port-only (Redux HD): the matches made ask for each player's ping (redux_latency_reporting).</summary>
+        std::atomic<bool> LatencyReporting = false;
         /// <summary>A kept sign-in's resume (the account service's session) answered as too busy (HTTP 429).</summary>
         std::atomic<bool> SessionBusy = false;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
@@ -372,6 +376,25 @@ namespace MCFakeMcoService
             return {};
         }
 
+        /// <summary>Port-only (Redux HD): the pings (room_poll's latency_ms) the player <paramref name="username"/> told.</summary>
+        std::vector<std::string> Pings(std::string_view username) const
+        {
+            const std::scoped_lock lock(_Lock);
+            std::vector<std::string> told;
+
+            for (const auto& [client, ms] : _Pings)
+            {
+                const auto peer = _Peers.find(client);
+
+                if (peer != _Peers.end() && peer->second.Username == username)
+                {
+                    told.push_back(ms);
+                }
+            }
+
+            return told;
+        }
+
         /// <summary>The sessions closed, each with the engine it was closed with ("" for one called off).</summary>
         std::vector<std::pair<std::string, std::string>> Closed() const
         {
@@ -464,6 +487,12 @@ namespace MCFakeMcoService
             _Actions.push_back(action);
             _Last[action] = fields;
             _LastFrom[{action, fields["client_id"]}] = fields;
+
+            if (fields.contains("latency_ms"))
+            {
+                _Pings.emplace_back(fields["client_id"], fields["latency_ms"]);
+            }
+
             const auto [status, answer] = url == AccountUrl ? Account(action, fields) : Chat(action, fields);
 
             if (reply.Status(status, {}))
@@ -601,7 +630,8 @@ namespace MCFakeMcoService
                               {"engine_content", room.Content},
                               {"stock_host", RelayHost},
                               {"stock_port", RelayPort},
-                              {"capacity", players}};
+                              {"capacity", players},
+                              {"redux_latency_reporting", LatencyReporting.load()}};
         }
 
         Json RoomJson(const MCRoom& room) const
@@ -618,7 +648,7 @@ namespace MCFakeMcoService
             return {{"room_id", room.RoomId},
                     {"name", room.Name},
                     {"host", host},
-                    {"engine", MCMcoApi::ReduxEngine},
+                    {"engine", room.Engine},
                     {"engine_build", room.Build},
                     {"engine_content", room.Content},
                     {"player_count", players},
@@ -826,7 +856,8 @@ namespace MCFakeMcoService
                                   .MaxPlayers = std::stoi(fields["max_players"]),
                                   .Password = fields["password"],
                                   .Build = fields["engine_build"],
-                                  .Content = fields["engine_content"]};
+                                  .Content = fields["engine_content"],
+                                  .Engine = fields["engine"]};
                     peer.RoomId = id;
                     peer.Host = true;
                     peer.Ready = true;
@@ -1109,6 +1140,8 @@ namespace MCFakeMcoService
         std::map<std::string, MCFields> _Last;
         std::map<std::pair<std::string, std::string>, MCFields> _LastFrom;
         std::vector<std::pair<std::string, std::string>> _Closed;
+        /// <summary>Port-only (Redux HD): each ping told (room_poll's latency_ms), by the client that told it.</summary>
+        std::vector<std::pair<std::string, std::string>> _Pings;
     };
 
     /// <summary>The sign-in's store as the tests keep it: in memory.</summary>

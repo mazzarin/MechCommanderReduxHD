@@ -5,6 +5,7 @@
 #include "platform/MCTlsLink.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -66,8 +67,20 @@ namespace MCMcoBridge
     /// </summary>
     using MCCarry = std::function<std::shared_ptr<MCCarriedLink>()>;
 
-    /// <summary>The relay's epoch, from a probe connection (MCO's server writes it into the match's ticket).</summary>
-    std::expected<std::string, std::string> Probe(const MCDial& dial);
+    /// <summary>What a probe connection learns of the relay.</summary>
+    struct MCProbed
+    {
+        /// <summary>The relay's epoch (MCO's server writes it into the match's ticket).</summary>
+        std::string Epoch;
+        /// <summary>
+        /// Port-only (Redux HD): from the hello sent to the relay's answer heard, the connection and its TLS already
+        /// made: this player's round trip to the match's relay, its ping as MCO shows it.
+        /// </summary>
+        std::chrono::duration<double, std::milli> RoundTrip{};
+    };
+
+    /// <summary>A probe connection to the relay: its epoch, and the round trip.</summary>
+    std::expected<MCProbed, std::string> Probe(const MCDial& dial);
 
     /// <summary>What a bridge has carried, as it goes.</summary>
     struct MCCarried

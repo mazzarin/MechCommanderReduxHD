@@ -3,6 +3,7 @@
 #include "lib/MCOptionalRef.h"
 #include "update/MCHttpTransfer.h"
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -32,6 +33,11 @@ namespace MCMcoApi
     inline constexpr std::string_view LobbyRoom = "Lobby";
     /// <summary>The engine a Redux room names (a room without one is the original game's, "gold").</summary>
     inline constexpr std::string_view ReduxEngine = "redux";
+    /// <summary>
+    /// Port-only (Redux HD): the engine MCO's own client names a room it hosts with Redux HD (MCO's Redux HD work,
+    /// 19 Dec). Listed and joined as any Redux room, whatever its build: Redux HD's games settle versions as they join.
+    /// </summary>
+    inline constexpr std::string_view ReduxHdEngine = "redux_hd";
     /// <summary>The most characters a player's name has (MCO's PlayerNamePolicy).</summary>
     inline constexpr size_t NameMost = 16;
     /// <summary>The most bytes an answer may have: past it, it isn't MCO's.</summary>
@@ -152,6 +158,9 @@ namespace MCMcoApi
     /// <summary>The lowest port a relay listens on, as the launcher holds a match to.</summary>
     inline constexpr int32_t RelayPortLeast = 1024;
 
+    /// <summary>Port-only (Redux HD): a time in milliseconds, kept to its fraction (a relay's round trip).</summary>
+    using MCMilliseconds = std::chrono::duration<double, std::milli>;
+
     /// <summary>A Redux match, as the host's create_session or a guest's start_signal gives it.</summary>
     struct MCMatch
     {
@@ -164,6 +173,11 @@ namespace MCMcoApi
         std::string RelayHost;
         uint16_t RelayPort = 0;
         int32_t Capacity = 0;
+        /// <summary>
+        /// Port-only (Redux HD): MCO asks for each player's round trip to the relay, to show as the player's ping (the
+        /// session's redux_latency_reporting).
+        /// </summary>
+        bool LatencyWanted = false;
     };
 
     /// <summary>The match's ticket to the relay (redux_ticket's admission), checked against the match and the player.</summary>
@@ -385,10 +399,13 @@ namespace MCMcoApi
 
         /// <summary>
         /// The room as it is (room_poll), the seat's cursor carried on; while a match runs, its session and whether this
-        /// player's game is in it (as MCO's launcher says, or the room drops the player).
+        /// player's game is in it (as MCO's launcher says, or the room drops the player). Port-only (Redux HD): the
+        /// game in the match, <paramref name="relayRoundTrip"/> (its probe's) told as the player's ping, for MCO to
+        /// show; none out of a ping's range.
         /// </summary>
         MCResult<MCRoomState> RoomPoll(MCPeer& peer, MCSeat& seat, std::string_view matchSession = {},
-                                       bool matchRunning = false);
+                                       bool matchRunning = false,
+                                       std::optional<MCMilliseconds> relayRoundTrip = std::nullopt);
 
         /// <summary>
         /// Says <paramref name="text"/> in the room <paramref name="peer"/> is in (send_message), with

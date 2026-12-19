@@ -37,6 +37,14 @@ namespace
     constexpr std::string_view DefaultUsername = "Player";
 
     constexpr std::string_view ReduxEngineProtocol = "2";
+    // Port-only (Redux HD): room_poll's latency fields, as MCO's Redux HD work names them (19 Dec): the measure, the
+    // relay it was taken to, and the round trips MCO takes as a ping; and the match's field asking for them.
+    constexpr std::string_view LatencyProtocol = "1";
+    constexpr std::string_view LatencyMetric = "relay_rtt_ms";
+    constexpr std::string_view LatencyRelay = "redux-stock";
+    constexpr MCMcoApi::MCMilliseconds LatencyLeast{0.1};
+    constexpr MCMcoApi::MCMilliseconds LatencyMost{3000.0};
+    constexpr std::string_view LatencyAskedField = "redux_latency_reporting";
     constexpr std::string_view HostFlag = "1";
     constexpr std::string_view ReadyFlag = "1";
     /// <summary>The room's messages a poll asks for at once, as the launcher asks.</summary>
@@ -328,7 +336,8 @@ namespace
                                 .EngineContent = TextOf(session, "engine_content"),
                                 .RoomId = TextOf(session, "room_id"),
                                 .RelayHost = TextOf(session, "stock_host"),
-                                .Capacity = CountOf(NumberOf(session, "capacity", 0))};
+                                .Capacity = CountOf(NumberOf(session, "capacity", 0)),
+                                .LatencyWanted = FlagOf(session, LatencyAskedField)};
         const int64_t port = NumberOf(session, "stock_port", 0);
         const auto refused = [](std::string_view why)
         { return std::unexpected(MCMcoApi::MCError{.Message = std::string(why), .Code = std::string(NoMatchCode)}); };
@@ -997,7 +1006,8 @@ namespace MCMcoApi
             extra.emplace_back("room_id", room.RoomId);
         }
 
-        extra.insert(extra.end(), {{"engine", std::string(ReduxEngine)},
+        // Port-only (Redux HD): an HD room (MCO's client's) joined as one.
+        extra.insert(extra.end(), {{"engine", std::string(room.Engine == ReduxHdEngine ? ReduxHdEngine : ReduxEngine)},
                                    {"engine_protocol", std::string(ReduxEngineProtocol)},
                                    {"engine_build", room.EngineBuild},
                                    {"engine_content", std::string(content)}});
@@ -1055,7 +1065,7 @@ namespace MCMcoApi
     }
 
     MCResult<MCRoomState> MCService::RoomPoll(MCPeer& peer, MCSeat& seat, std::string_view matchSession,
-                                              bool matchRunning)
+                                              bool matchRunning, std::optional<MCMilliseconds> relayRoundTrip)
     {
         MCFields extra = {{"room", seat.Room}};
 
@@ -1074,6 +1084,16 @@ namespace MCMcoApi
             extra.insert(extra.end(),
                          {{"redux_process_session", std::string(matchSession)},
                           {"redux_process_running", matchRunning ? std::string(ReadyFlag) : std::string(Zero)}});
+
+            // Port-only (Redux HD): the game in the match, its round trip to the relay told as its ping.
+            if (matchRunning && relayRoundTrip && *relayRoundTrip >= LatencyLeast && *relayRoundTrip <= LatencyMost)
+            {
+                extra.insert(extra.end(), {{"latency_protocol", std::string(LatencyProtocol)},
+                                           {"latency_metric", std::string(LatencyMetric)},
+                                           {"latency_relay", std::string(LatencyRelay)},
+                                           {"latency_session", std::string(matchSession)},
+                                           {"latency_ms", std::format("{:.3f}", relayRoundTrip->count())}});
+            }
         }
 
         const auto answer = AskChat("room_poll", extra, peer);

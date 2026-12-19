@@ -1064,9 +1064,12 @@ TEST_CASE("mco relay: the bridges carry a guest's game to the host's through the
     const uint16_t gamePort = game->Port;
     const MCSocket::Handle gameUdp = game->Udp;
 
-    const auto epoch = MCMcoBridge::Probe(relay.Dial());
-    REQUIRE(epoch.has_value());
-    CHECK_EQ(*epoch, std::string(MCFakeMcoRelay::Epoch));
+    const auto probed = MCMcoBridge::Probe(relay.Dial());
+    REQUIRE(probed.has_value());
+    CHECK_EQ(probed->Epoch, std::string(MCFakeMcoRelay::Epoch));
+    // Port-only (Redux HD): the relay's answer timed from the hello sent (the stand-in on this computer answers at once).
+    CHECK(probed->RoundTrip.count() > 0.0);
+    CHECK(probed->RoundTrip < std::chrono::milliseconds(MCMcoRelay::ReplyMs));
     auto host = MCMcoBridge::MCHost::Start(relay.Dial(), "host-ticket", gamePort, {});
     REQUIRE(host.has_value());
     // The relay answers a guest once the host has opened a connection for it.
