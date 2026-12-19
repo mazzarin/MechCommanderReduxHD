@@ -2047,9 +2047,9 @@ void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
     // the room left), clears it for the next.
     if (!seen.Reclaim.has_value())
     {
-        // Dropped while its game is still being hosted (MCO gave the room to another first): that hosting called off,
-        // for a game of no room's.
-        if (_ReclaimJoin && _Join.Pending() && seen.Room.has_value() && !seen.Room->Hosting)
+        // Dropped before its game took the room (MCO gave it to another first, or the room was left) while that game
+        // is still being hosted: the hosting called off, for a game of no room's.
+        if (_ReclaimJoin && _Join.Pending() && !(seen.Room.has_value() && seen.Room->Both))
         {
             SDL_Log(
                 "%s: MechCommander Online gave room %s to another before this game's took it: its hosting called off",
@@ -2089,7 +2089,15 @@ void MCGamesScreen::MoveIntoCarryingGame()
 
     const MCMcoSeen seen = MCMcoRooms::Now().Seen();
 
-    if (!ShowsMcoRoom(seen) || seen.Room->Host.empty())
+    if (!ShowsMcoRoom(seen))
+    {
+        return;
+    }
+
+    // The host by its client id: MCO's guests may share a name.
+    const auto host = std::ranges::find_if(seen.Room->Players, &MCMcoApi::MCRoomPlayer::Host);
+
+    if (host == seen.Room->Players.end() || host->ClientId.empty())
     {
         return;
     }
@@ -2099,15 +2107,19 @@ void MCGamesScreen::MoveIntoCarryingGame()
     if (_HostRoom != seen.Room->RoomId)
     {
         _HostRoom = seen.Room->RoomId;
-        _RoomHostLast = seen.Room->Host;
+        _RoomHostLast = host->ClientId;
         _HostMovedAt.reset();
         _PairedBefore.clear();
+        _WindowCodes.clear();
         _MovedInto.clear();
     }
-    else if (seen.Room->Host != _RoomHostLast)
+    else if (!MCMcoApi::SameId(host->ClientId, _RoomHostLast))
     {
-        _RoomHostLast = seen.Room->Host;
+        // A game claiming the room after the last change is that change's: never followed after another.
+        _RoomHostLast = host->ClientId;
         _HostMovedAt = now;
+        _PairedBefore.insert(_WindowCodes.begin(), _WindowCodes.end());
+        _WindowCodes.clear();
     }
 
     const std::vector<std::string> codes = _List.CodesCarrying(seen.Room->RoomId);
@@ -2123,6 +2135,14 @@ void MCGamesScreen::MoveIntoCarryingGame()
         }
 
         return;
+    }
+
+    for (const std::string& code : codes)
+    {
+        if (!code.empty())
+        {
+            _WindowCodes.insert(code);
+        }
     }
 
     // One game claims the room, a listed public one: never one whose claim a private or unlisted game's shares.
@@ -2141,7 +2161,9 @@ void MCGamesScreen::MoveIntoCarryingGame()
 
     const std::optional<MCListedGame> game = _List.Find(codes.front());
 
-    if (!game.has_value() || game->Private || game->InBattle || game->NeedsNewer || !game->McoRoom.empty())
+    // A game without a place for this player: looked at again as one opens (the window lasting).
+    if (!game.has_value() || game->Private || game->InBattle || game->NeedsNewer || !game->McoRoom.empty() ||
+        std::ssize(game->Players) >= game->Max)
     {
         return;
     }

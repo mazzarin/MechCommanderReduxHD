@@ -90,10 +90,11 @@ public:
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the game hosting MCO session
     /// <paramref name="mcoSession"/>'s battle (MCMcoApi::SessionKeyOf's) on the service, its code and the port it's
-    /// joined at; none when it has none, or says nothing within <paramref name="wait"/>, or there are no internet games.
-    /// Blocks while it asks.
+    /// joined at; none when it has none, or says nothing within <paramref name="wait"/> (or before
+    /// <paramref name="stopped"/> says so), or there are no internet games. Blocks while it asks.
     /// </summary>
-    static std::optional<MCServiceMcoGame> McoGame(std::string_view mcoSession, std::chrono::milliseconds wait);
+    static std::optional<MCServiceMcoGame> McoGame(std::string_view mcoSession, std::chrono::milliseconds wait,
+                                                   const std::function<bool()>& stopped = {});
     /// <summary>
     /// Hosts the game in <paramref name="place"/> again on <paramref name="net"/>, back in the place its host left as it
     /// restarted into an update (<see cref="KeepPlace"/>): the same code, its players joining it again.

@@ -438,6 +438,8 @@ private:
     std::string _RoomHostLast;
     std::optional<std::chrono::steady_clock::time_point> _HostMovedAt;
     std::set<std::string> _PairedBefore;
+    /// <summary>The games claiming the room since its host last changed (paired before, once it changes again).</summary>
+    std::set<std::string> _WindowCodes;
     std::string _McoRefusalSaid;
     std::string _McoLeftSaid;
 

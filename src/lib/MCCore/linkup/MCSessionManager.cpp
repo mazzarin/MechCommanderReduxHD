@@ -53,9 +53,16 @@ namespace
         const size_t colon = address.rfind(':');
         uint16_t port = 0;
 
-        if (colon == std::string_view::npos ||
-            std::from_chars(address.data() + colon + 1, address.data() + address.size(), port).ec != std::errc{} ||
-            port == 0)
+        if (colon == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        // All of it a port, as MCDirectPlay reads the address ("51000x" is none).
+        const char* const end = address.data() + address.size();
+        const auto [past, error] = std::from_chars(address.data() + colon + 1, end, port);
+
+        if (error != std::errc{} || past != end || port == 0)
         {
             return std::nullopt;
         }

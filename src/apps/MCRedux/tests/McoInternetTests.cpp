@@ -1755,12 +1755,16 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     MCInternetSpots::MCBobsGame bobs;
 
     // The list: an internet game "Solaris Night" carries that MCO room while its host is BOB, as when shown: it stays.
-    // With claimedToo, an unlisted game of the same name claims the room as well (its pair has no code).
-    const auto listing = [](std::string_view code, bool claimedToo = false)
+    // With claimedToo, an unlisted game of the same name claims the room as well (its pair has no code); with full, the
+    // game has no place left.
+    const auto listing = [](std::string_view code, bool claimedToo = false, bool full = false)
     {
-        Json listed = MCInternetSpots::Listing({MCServiceScript::ListedGame(code, "Solaris Night", {"CLANNER", "BOB"},
-                                                                            6, nullptr, MCInternetSpots::Version)},
-                                               3, 0);
+        const std::vector<std::string> players = full ? std::vector<std::string>{"CLANNER", "BOB", "ANN", "SHINOBI"}
+                                                      : std::vector<std::string>{"CLANNER", "BOB"};
+        Json listed =
+            MCInternetSpots::Listing({MCServiceScript::ListedGame(code, "Solaris Night", players, full ? 4 : 6, nullptr,
+                                                                  MCInternetSpots::Version)},
+                                     3, 0);
         listed["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}, {"code", code}}});
 
         if (claimedToo)
@@ -1794,6 +1798,10 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     REQUIRE(hold());
     CHECK(!joinAsked(EarlyCode));
     standIns.List.Send(listing(MCFakeGames::GameCode, true));
+    REQUIRE(hold());
+    CHECK(!joinAsked(MCFakeGames::GameCode));
+    // Alone but full: not yet; a place open, joined.
+    standIns.List.Send(listing(MCFakeGames::GameCode, false, true));
     REQUIRE(hold());
     CHECK(!joinAsked(MCFakeGames::GameCode));
     standIns.List.Send(listing(MCFakeGames::GameCode));

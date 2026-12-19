@@ -1258,6 +1258,8 @@ TEST_CASE("mco rooms: an internet game's room is handed on with the game to its 
     const MCMcoSeen taken = guest.Seen();
     CHECK_EQ(taken.Room->RoomId, roomId);
     CHECK(!taken.Seated);
+    // A private game's room (Steel Rain's code its password): locked still.
+    CHECK(taken.Room->Locked);
     CHECK_EQ(mco.Asked("transfer_host"), size_t{1});
     CHECK_EQ(mco.LastFields("transfer_host")["target_client_id"], bob);
     REQUIRE(Within(HeardMs, [&] { return !host.Seen().Room.has_value() && !mco.SeatOf(roomId, "ANN").has_value(); }));
@@ -2177,6 +2179,34 @@ TEST_CASE("mco rooms: an MCO player's request for the internet game's room is pu
 /// count while the game may still edit the room, then respond_room_host; MCO names CLANNER host, so the game's seat is
 /// a guest's, the room MCO's (said for the game to hand its players on), never described or left as the game's again.
 /// </summary>
+/// <summary>
+/// SPEC-mco-hosting.md's "Handing the room to an MCO player and back": an ACCEPT MCO doesn't take (the request gone as
+/// it's answered) leaves the room the game's, its seats back to the game's count.
+/// </summary>
+TEST_CASE("mco rooms: an ACCEPT MCO doesn't take puts the room's seats back to the game's count, the room still the "
+          "game's")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId = HostedWithClanner(mco, host);
+    REQUIRE(!roomId.empty());
+    host.Describe("Arena", 5);
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->Description == "Arena"; }));
+    const size_t described = mco.Asked("update_room");
+    const std::string asked = mco.AskForHost(roomId, "CLANNER");
+    REQUIRE(Within(HeardMs, [&] { return host.HostAsk().has_value(); }));
+
+    mco.DropHostAsk(roomId);
+    host.AnswerHost(asked, true);
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("update_room") == described + 2; }));
+    CHECK_EQ(mco.Asked("respond_room_host"), size_t{1});
+    CHECK_EQ(mco.RoomOf(roomId)->MaxPlayers, 5);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room && host.Seen().Room->MaxPlayers == 5; }));
+    CHECK(host.Seen().Room->Hosting);
+    CHECK(!host.Seen().HandedOn.has_value());
+    CHECK(mco.HostNameOf(roomId) != "CLANNER");
+}
+
 TEST_CASE("mco rooms: an accepted request hands the internet game's room to its asker: its seats back to the game's "
           "count first, then the host's seat a guest's in it, the game told")
 {
@@ -2471,6 +2501,32 @@ TEST_CASE("mco rooms: a room taken back as a private internet game is locked by 
     CHECK(guest.Seen().Room->Locked);
     CHECK_EQ(mco.LastFields("update_room")["password"], std::string("K7QF"));
     CHECK_EQ(mco.LastFields("update_room")["room_id"], roomId);
+    CHECK_EQ(mco.RoomOf(roomId)->Password, std::string("K7QF"));
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a taken-back room's password MCO doesn't take at once (busy) is asked again
+/// with the room's description until it does.
+/// </summary>
+TEST_CASE("mco rooms: a taken-back room's password MCO is too busy for is asked again until it's set")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+    mco.MoveHost(roomId, "SHINOBI");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Reclaim.has_value(); }));
+
+    mco.UpdateRoomBusy = 1;
+    guest.HostBoth(MCMcoBoth{.Name = "Solaris Night", .MaxPlayers = 4, .Password = "K7QF", .GamePort = 28890});
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->Password == "K7QF"; }));
+    CHECK(mco.Asked("update_room") >= size_t{2});
+    CHECK(guest.Seen().Room->Locked);
+
+    // Set: a later description sends none.
+    guest.Describe("Arena", 4);
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->Description == "Arena"; }));
+    CHECK(!mco.LastFields("update_room").contains("password"));
 }
 
 /// <summary>

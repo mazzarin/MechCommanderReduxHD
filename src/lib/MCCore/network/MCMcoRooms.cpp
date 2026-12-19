@@ -32,6 +32,8 @@ namespace
     /// still starting (MCMcoSetup::OursWait).
     /// </summary>
     constexpr std::chrono::milliseconds OursLookEvery{500};
+    /// <summary>How often a look at our games service, and the wait between, see a call-off or quitting.</summary>
+    constexpr std::chrono::milliseconds OursStopCheckEvery{20};
     /// <summary>
     /// Port-only (Redux HD): how far MCO's wait before a guest's next host request may seem to move between polls (it
     /// says whole seconds) and still be the same wait.
@@ -1416,29 +1418,51 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
     // A private internet game's guests sit in its room by its code: the room's password made that (4.0.6.9's Edit
     // Room), as a room the game hosted has it; a public game's room keeps none.
     const bool locked = !both.Password.empty();
+    bool passwordDue = false;
 
     if (locked)
     {
         if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, both.Name, _Described,
                                                       MCMcoApi::MatchCapacity(both.MaxPlayers), both.Password);
-            !updated && !SignsOut(updated.error()))
+            !updated)
         {
-            SDL_Log("MechCommander Online: room %s's password as the internet game's code: %s; its guests can't sit "
-                    "there",
+            // Signed out: the seat is gone with the player's MCO.
+            if (SignsOut(updated.error()))
+            {
+                Wipe(both.Password);
+                return;
+            }
+
+            SDL_Log("MechCommander Online: room %s's password as the internet game's code: %s; asked again with its "
+                    "description",
                     _Seat->RoomId.c_str(), MCMcoApi::Describe(updated.error()).c_str());
+            passwordDue = true;
         }
+    }
+
+    if (passwordDue)
+    {
+        Wipe(_PasswordDue);
+        _PasswordDue = both.Password;
     }
 
     Wipe(both.Password);
     SDL_Log("MechCommander Online: room %s, which MCO made this game the host of, is the internet game's room now, as "
             "\"%s\"",
             _Seat->RoomId.c_str(), both.Name.c_str());
-    // Described afresh, for the internet game's players: the room's description and seats were its old host's.
+    // Described afresh, for the internet game's players: the room's description and seats were its old host's (a
+    // password still due goes with the first, at once).
     _Described.clear();
     _DescribedMax = 0;
     _HeldDescription.reset();
     _DescribeFailed = 0;
     _DescribeAt = {};
+
+    if (passwordDue)
+    {
+        _HeldDescription.emplace(std::string(), both.MaxPlayers);
+    }
+
     _Both = std::move(both);
     _NextPoll = Clock::now();
     Show(
@@ -1468,7 +1492,8 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
 {
     const int32_t players = MCMcoApi::MatchCapacity(maxPlayers);
 
-    if (!_Seat || !_Seat->Host || !_Both || (description == _Described && players == _DescribedMax))
+    if (!_Seat || !_Seat->Host || !_Both ||
+        (description == _Described && players == _DescribedMax && _PasswordDue.empty()))
     {
         _HeldDescription.reset();
         return;
@@ -1484,7 +1509,10 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
 
     _HeldDescription.reset();
 
-    if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, description, players); !updated)
+    const std::optional<std::string_view> password =
+        _PasswordDue.empty() ? std::nullopt : std::optional<std::string_view>(_PasswordDue);
+
+    if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, description, players, password); !updated)
     {
         // MCO busy or not answering: asked again at a poll MCO answers once its retry time has come (MCO's retry_after,
         // or longer after each failure: FailureGap), so its room never takes more players than the game has room for
@@ -1508,6 +1536,7 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
     _DescribeFailed = 0;
     _Described = description;
     _DescribedMax = players;
+    Wipe(_PasswordDue);
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -1630,6 +1659,8 @@ void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
 
     MCMcoBoth both = std::move(_Taking->Both);
     _Taking.reset();
+    // A private game's room (its password the game's code, which the rollover keeps): locked still.
+    const bool locked = !both.Password.empty();
     Wipe(both.Password);
     SDL_Log("MechCommander Online: the internet game's room was handed on to this game, as \"%s\"", both.Name.c_str());
     const int32_t players = MCMcoApi::MatchCapacity(both.MaxPlayers);
@@ -1654,7 +1685,8 @@ void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
                                       .Players = state.Players,
                                       .MaxPlayers = players,
                                       .Host = _Peer.Username,
-                                      .Both = true};
+                                      .Both = true,
+                                      .Locked = locked};
         });
 }
 
@@ -1687,6 +1719,14 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
         else
         {
             seatsWidened = true;
+            Show(
+                [&](MCMcoSeen& seen)
+                {
+                    if (seen.Room)
+                    {
+                        seen.Room->MaxPlayers = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
+                    }
+                });
         }
     }
 
@@ -1703,18 +1743,13 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
         }
 
         // Still the host (the request gone, MCO unreachable): MCO's seats back to what the game said it has room for
-        // (none said, they were never narrowed).
+        // (none said, they were never narrowed), as a description is: asked again while MCO doesn't take it.
         if (seatsWidened && _DescribedMax > 0 && _Seat && _Seat->Host && _Both)
         {
-            if (const auto narrowed = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, _Described, _DescribedMax);
-                !narrowed)
-            {
-                SDL_Log("MechCommander Online: the internet game's room's seats after a hand-on MCO didn't take: %s; "
-                        "described again",
-                        MCMcoApi::Describe(narrowed.error()).c_str());
-                _Described.clear();
-                _DescribedMax = 0;
-            }
+            const int32_t narrow = _DescribedMax;
+            _DescribedMax = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
+            SDL_Log("MechCommander Online: MCO didn't take the hand-on: the room's seats back to %d", narrow);
+            DoDescribe(_Described, narrow);
         }
     }
 
@@ -1778,8 +1813,9 @@ void MCMcoRooms::FollowHost(const MCMcoApi::MCRoomState& state)
     const auto named =
         std::ranges::find_if(state.Players, [](const MCMcoApi::MCRoomPlayer& player) { return player.Host; });
 
-    // A poll naming no host, or a host row naming no one, changes nothing: MCO names one while the room lives.
-    if (named == state.Players.end() || named->ClientId.empty())
+    // A poll naming no host, or a host row naming no client (none, or not an id), changes nothing: MCO names one while
+    // the room lives.
+    if (named == state.Players.end() || !MCMcoApi::IsHex(named->ClientId, MCMcoApi::ClientIdDigits))
     {
         return;
     }
@@ -1958,6 +1994,7 @@ void MCMcoRooms::HandedAway(const std::string& host)
     _HeldDescription.reset();
     _DescribeFailed = 0;
     _DescribeAt = {};
+    Wipe(_PasswordDue);
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -2149,6 +2186,7 @@ void MCMcoRooms::LetSeatGo(std::string left)
     _RejectionSaid.clear();
     _OwnAskPending = false;
     _SatLocked = false;
+    Wipe(_PasswordDue);
     _NextPoll = Clock::now();
     Show(
         [&](MCMcoSeen& seen)
@@ -3078,25 +3116,32 @@ std::optional<MCServiceMcoGame> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& mat
     // A match called off before (GameFailed) doesn't cut this one's look short.
     _Cancel = false;
     const Clock::time_point until = Clock::now() + _Setup.OursWait;
+    const std::function<bool()> stopped = [this] { return _Cancel || StoppingNow(); };
 
     // The host's game may still be starting: asked again until the wait is up.
     for (;;)
     {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
 
-        if (left <= std::chrono::milliseconds::zero() || _Cancel || StoppingNow())
+        if (left <= std::chrono::milliseconds::zero() || stopped())
         {
             SDL_Log("MechCommander Online: the match %s isn't on our games service: joined over MCO's relay",
                     match.SessionHex.c_str());
             return std::nullopt;
         }
 
-        if (std::optional<MCServiceMcoGame> ours = MCInternetGame::McoGame(*key, left))
+        if (std::optional<MCServiceMcoGame> ours = MCInternetGame::McoGame(*key, left, stopped))
         {
             return ours;
         }
 
-        std::this_thread::sleep_for(std::min(left, OursLookEvery));
+        // The next look, its wait cut short by a call-off or quitting.
+        const Clock::time_point next = Clock::now() + std::min(left, OursLookEvery);
+
+        while (Clock::now() < next && !stopped())
+        {
+            std::this_thread::sleep_for(OursStopCheckEvery);
+        }
     }
 }
 

@@ -245,11 +245,13 @@ public:
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the game hosting MCO session
     /// <paramref name="mcoSession"/>'s battle on <paramref name="service"/>, its code and port; none when the service has
-    /// none, or says nothing within <paramref name="wait"/>. Blocks while it asks.
+    /// none, or says nothing within <paramref name="wait"/> (or before <paramref name="stopped"/> says so). Blocks while
+    /// it asks.
     /// </summary>
     static std::optional<MCServiceMcoGame> McoGame(std::string_view service, const MCWebSocketOpener& open,
                                                    const MCServiceIdentity& identity, std::string_view mcoSession,
-                                                   std::chrono::milliseconds wait);
+                                                   std::chrono::milliseconds wait,
+                                                   const std::function<bool()>& stopped = {});
     /// <summary>
     /// Hosts the game <paramref name="code"/> again, back in the place its host's socket dropped from (a game restarting
     /// into an update) with the place's <paramref name="token"/>: <see cref="HostedCode"/> once the service takes it back,

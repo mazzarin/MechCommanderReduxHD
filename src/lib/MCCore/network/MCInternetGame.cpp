@@ -95,7 +95,8 @@ std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPu
     return game;
 }
 
-std::optional<MCServiceMcoGame> MCInternetGame::McoGame(std::string_view mcoSession, std::chrono::milliseconds wait)
+std::optional<MCServiceMcoGame> MCInternetGame::McoGame(std::string_view mcoSession, std::chrono::milliseconds wait,
+                                                        const std::function<bool()>& stopped)
 {
     const MCInternetSetup setup = SetupNow();
 
@@ -104,8 +105,9 @@ std::optional<MCServiceMcoGame> MCInternetGame::McoGame(std::string_view mcoSess
         return std::nullopt;
     }
 
-    return MCServiceSignaling::McoGame(
-        setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, mcoSession, wait);
+    return MCServiceSignaling::McoGame(setup.Service, setup.Open,
+                                       MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, mcoSession,
+                                       wait, stopped);
 }
 
 std::unique_ptr<MCInternetGame> MCInternetGame::HostAgain(MCNetSwitch& net, bool isPublic, const MCInternetPlace& place)

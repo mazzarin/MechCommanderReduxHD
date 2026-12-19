@@ -1065,7 +1065,8 @@ std::unique_ptr<MCWebSocket> MCServiceSignaling::Opened(std::string_view path, s
 
 std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view service, const MCWebSocketOpener& open,
                                                             const MCServiceIdentity& identity,
-                                                            std::string_view mcoSession, std::chrono::milliseconds wait)
+                                                            std::string_view mcoSession, std::chrono::milliseconds wait,
+                                                            const std::function<bool()>& stopped)
 {
     const std::unique_ptr<MCWebSocket> ws =
         OpenedAt(service, open, identity, std::format("{}{}", McoPath, mcoSession), {}, {});
@@ -1080,6 +1081,13 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
 
     while (Clock::now() < until)
     {
+        if (stopped && stopped())
+        {
+            SDL_Log("MCServiceSignaling: MCO session %.*s's game no longer looked for",
+                    static_cast<int>(mcoSession.size()), mcoSession.data());
+            return std::nullopt;
+        }
+
         for (const MCWebSocket::Message& message : ws->Take())
         {
             const Json parsed = message.Binary ? Json() : Json::parse(message.Data, nullptr, false);

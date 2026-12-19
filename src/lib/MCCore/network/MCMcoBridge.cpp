@@ -1495,7 +1495,10 @@ namespace MCMcoBridge
                     continue;
                 }
 
-                const auto connection = std::ranges::find(Open, event.Stream, &MCConnection::Stream);
+                // A stream over (its link ended, its connection cut) hears nothing more: a new link's stream may have its
+                // number.
+                const auto connection = std::ranges::find_if(
+                    Open, [&](const MCConnection& open) { return open.Stream == event.Stream && !open.StreamOver; });
 
                 if (connection == Open.end())
                 {
@@ -1516,7 +1519,7 @@ namespace MCMcoBridge
                     case Kind::Data:
                     {
                         connection->Out.insert(connection->Out.end(), event.Bytes.begin(), event.Bytes.end());
-                        connection->Done = connection->Out.size() > OutMost;
+                        connection->Done = connection->Done || connection->Out.size() > OutMost;
                         break;
                     }
                     case Kind::Closed:

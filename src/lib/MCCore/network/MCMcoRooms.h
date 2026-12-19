@@ -826,6 +826,11 @@ private:
     bool _OwnAskPending = false;
     /// <summary>Port-only (Redux HD): the quiet seat's room is locked (sat in with a password: a private game's).</summary>
     bool _SatLocked = false;
+    /// <summary>
+    /// Port-only (Redux HD): a taken-back room's password (its private internet game's code) MCO hasn't taken yet: sent
+    /// with each description until it does.
+    /// </summary>
+    std::string _PasswordDue;
 
     std::thread _Thread;
 };
