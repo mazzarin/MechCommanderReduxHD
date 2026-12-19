@@ -94,6 +94,14 @@ namespace
         }
     }
 
+    /// <summary>A forced order no longer being given: its key let go, the order lines hidden.</summary>
+    void StopForcing(MCTacticalInterface& iface)
+    {
+        iface.ForcingOrder = false;
+        iface.ForcedOrder = MCForcedOrder::None;
+        DrawOrderLines(iface, false, 0);
+    }
+
     /// <summary>The lance (0-3) <paramref name="key"/> names among the four bindings from <paramref name="first"/>, or -1.</summary>
     int32_t LanceKey(const MCTacticalInterface& iface, uint32_t key, MCKeyCommand first)
     {
@@ -607,9 +615,7 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
 
     if (IsForcedOrderKey(*this, scanCode, key))
     {
-        ForcingOrder = false;
-        ForcedOrder = MCForcedOrder::None;
-        DrawOrderLines(*this, false, 0);
+        StopForcing(*this);
     }
 
     // Port-only (Redux HD): the range rings go as their key comes up, whatever modifiers are held by then.
@@ -672,6 +678,13 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
 
 auto MCTacticalInterface::ReleaseHeldKeys() -> void
 {
+    // Port-only (Redux HD 0.9.1, the Astra review of fixes-091): a forced order's key too (Ctrl, LAPTOP's Ctrl+L), whose
+    // release a menu over the battle takes: the next click gave a forced order.
+    if (ForcingOrder || ForcedOrder != MCForcedOrder::None)
+    {
+        StopForcing(*this);
+    }
+
     RangeRingsHeld = false;
     ScrollKeysHeld = {};
     TacScrollKeysHeld = {};

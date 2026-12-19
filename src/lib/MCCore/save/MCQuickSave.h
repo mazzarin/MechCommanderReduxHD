@@ -25,11 +25,12 @@ namespace MCQuickSave
     void Load();
 
     /// <summary>
-    /// Port-only (Redux HD 0.9.1): whether the battle save <paramref name="battle"/> was made in the mission
-    /// <paramref name="launch"/> plays (QUICK LOAD's at once): the same scenario at the same place in its campaign
-    /// (operation and number), as a campaign may list one twice (MCFanCampaign::MissionNow), or the same single mission.
+    /// Port-only (Redux HD 0.9.1): whether the battle save whose settings are <paramref name="settings"/> was made in the
+    /// mission <paramref name="launch"/> plays (QUICK LOAD's at once): the same scenario at the same place in its
+    /// campaign (its MissionNumber, the campaign's mission then; a campaign may list one scenario twice, at the same
+    /// operation and number), or the same single mission. A campaign whose package changed its missions since asks.
     /// </summary>
-    bool MadeIn(const MCSaves::MCInMission& battle, const MCMissionLaunch& launch);
+    bool MadeIn(const MCSaves::MCSettings& settings, const MCMissionLaunch& launch);
 
     /// <summary>A save being written waited for, and said: false when it wasn't kept.</summary>
     bool Finish();

@@ -224,8 +224,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   (including inside a Wineskin, Porting Kit or Kegworks app) and in CrossOver's bottles. If it finds more than one
   copy, or none, it asks, and it remembers the answer. Hold Option as the Mac app opens to choose again.
 - Saves, preferences and temporary files go to `%APPDATA%\MechCommander Redux\`, or to the folder given with `--user`.
-  Saves left in the MechCommander Gold folder still show up, and deleting or overwriting one in the game removes it
-  from there.
+  Saves left in the MechCommander Gold folder still show up. Deleting one in the game removes it from there too;
+  saving over one keeps the new copy in your profile.
 - **Redux HD.** `prefs.cfg` keeps only the settings you changed from their defaults, so a later version's new
   defaults reach the ones you left alone.
 - Data files saved with Unix line endings load correctly, so edited files work.

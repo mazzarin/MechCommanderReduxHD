@@ -967,6 +967,11 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
         {
             gui.CloseMovie();
 
+            if (wParam != 0)
+            {
+                FollowMaximized();
+            }
+
             if (wParam == 0 && TacticalInterface() != nullptr)
             {
                 TacticalInterface()->ReleaseHeldKeys();
@@ -1046,6 +1051,15 @@ namespace
         // Port-only (Redux HD): the choice kept for the next start, as it's made (the original saved it with the
         // other settings).
         MCSettingsModel::KeepFullScreen();
+    }
+}
+
+auto FollowMaximized() -> void
+{
+    if (const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
+        display != nullptr && display->IsMaximized() && !display->IsFullscreen())
+    {
+        WindowProc(WM_SIZE, SIZE_MAXIMIZED, 0);
     }
 }
 

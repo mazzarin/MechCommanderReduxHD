@@ -1203,7 +1203,7 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
             REQUIRE(MCPauseScreen::Shows());
         }
 
-        // From the battle, a scroll key held as F8 goes: let go under the question, which its release goes to.
+        // From the battle, the keys held as F8 goes are let go under the question, which their release goes to.
         const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
         REQUIRE(tactical != nullptr);
 
@@ -1211,6 +1211,9 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
         {
             MCScreenInput::RealKeyEvent(SDL_SCANCODE_UP, true, SDL_KMOD_NONE);
             REQUIRE(tactical->ScrollDirection >= 0);
+            // And a forced order's key (Ctrl, LAPTOP's Ctrl+L) held, as its key down leaves it.
+            tactical->ForcingOrder = true;
+            tactical->ForcedOrder = MCForcedOrder::Move;
         }
 
         const int32_t turn = Turn;
@@ -1219,6 +1222,8 @@ TEST_CASE_ISOLATED("game: F8 asks before it leaves the mission for another missi
         CHECK(GamePaused);
         CHECK_EQ(tactical->ScrollDirection, -1);
         CHECK(std::ranges::none_of(tactical->ScrollKeysHeld, std::identity{}));
+        CHECK(!tactical->ForcingOrder);
+        CHECK(tactical->ForcedOrder == MCForcedOrder::None);
 
         if (!fromPause)
         {
@@ -1277,26 +1282,30 @@ TEST_CASE("save: F8's own mission is its place in the campaign, not its scenario
 {
     MCMissionLaunch launch;
     launch.Scenario = "mis0103";
+    launch.Mission = 4;
     launch.Operation = 1;
     launch.Number = 3;
-    const MCSaves::MCInMission made{.Scenario = launch.Scenario, .Operation = 1, .Number = 3};
+    const MCSaves::MCSettings made{.MissionNumber = launch.Mission,
+                                   .InMission =
+                                       MCSaves::MCInMission{.Scenario = launch.Scenario, .Operation = 1, .Number = 3}};
     CHECK(MCQuickSave::MadeIn(made, launch));
 
-    MCSaves::MCInMission earlier = made;
-    earlier.Number = 1;
+    // The same scenario listed again, at the same operation and number (its mission file's), earlier in the campaign.
+    MCSaves::MCSettings earlier = made;
+    earlier.MissionNumber = 2;
     CHECK(!MCQuickSave::MadeIn(earlier, launch));
-    MCSaves::MCInMission otherOperation = made;
-    otherOperation.Operation = 2;
-    CHECK(!MCQuickSave::MadeIn(otherOperation, launch));
-    MCSaves::MCInMission otherScenario = made;
-    otherScenario.Scenario = "mis0104";
+    MCSaves::MCSettings otherScenario = made;
+    otherScenario.InMission->Scenario = "mis0104";
     CHECK(!MCQuickSave::MadeIn(otherScenario, launch));
+    MCSaves::MCSettings betweenMissions = made;
+    betweenMissions.InMission.reset();
+    CHECK(!MCQuickSave::MadeIn(betweenMissions, launch));
 
     // A single mission's: its own file.
     launch.SoloFile = "sol0001";
     CHECK(!MCQuickSave::MadeIn(made, launch));
-    MCSaves::MCInMission solo = made;
-    solo.Solo = launch.SoloFile;
+    MCSaves::MCSettings solo = made;
+    solo.InMission->Solo = launch.SoloFile;
     CHECK(MCQuickSave::MadeIn(solo, launch));
 }
 

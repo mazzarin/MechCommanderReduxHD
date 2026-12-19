@@ -475,7 +475,7 @@ TEST_CASE_ISOLATED(
     const auto first = std::ranges::find(all, MCSection::Display, &MCSettingsModel::MCSetting::Section);
     REQUIRE(first != all.end());
     CHECK_EQ(first->Id, "full-screen");
-    CHECK_EQ(Find(*prefs, "line-full-screen").GetInnerRML(), "Alt+Enter switches it anywhere.");
+    CHECK_EQ(Find(*prefs, "line-full-screen").GetInnerRML(), "Alt+Enter switches it too.");
     Find(*prefs, "scroll-speed").Focus();
     MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
     const int changed = GScrollSpeed;

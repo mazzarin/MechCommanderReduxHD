@@ -194,12 +194,6 @@ public:
     static std::optional<std::string> InQuickSlot(const std::string& slot);
 
     /// <summary>
-    /// Port-only (Redux HD 0.9.1): the save in quick slot <paramref name="slot"/> as LOAD GAME lists it; none with
-    /// nothing in it.
-    /// </summary>
-    static std::optional<MCSave> InQuickSlotSave(const std::string& slot);
-
-    /// <summary>
     /// Port-only (the same): whether <paramref name="name"/> is one the game gives its own saves, which a player's would
     /// be written over by: a quick slot's, and for a battle's save (<paramref name="battle"/>) those before and after a
     /// mission.
@@ -322,6 +316,18 @@ public:
 
         bool operator==(const MCSettings&) const = default;
     };
+
+    /// <summary>Port-only (Redux HD 0.9.1): a quick slot's battle save, as LOAD GAME lists it, and its settings.</summary>
+    struct MCQuickSlotSave
+    {
+        MCSave Save;
+        MCSettings Settings;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD 0.9.1): the battle save in quick slot <paramref name="slot"/>; none with nothing in it.
+    /// </summary>
+    static std::optional<MCQuickSlotSave> InQuickSlotSave(const std::string& slot);
 
     /// <summary>
     /// The settings of the save <paramref name="gamePath"/>, as the saves list and 1998's load and save screens read

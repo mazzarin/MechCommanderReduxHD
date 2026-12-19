@@ -33,8 +33,8 @@ namespace
     constexpr std::string_view NotInMissionLine = "Not in a mission.";
     constexpr std::string_view BetweenMissionsLine = "Between missions.";
 
-    /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission.</summary>
-    constexpr std::string_view FullScreenLine = "Alt+Enter switches it anywhere.";
+    /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission (not over a movie).</summary>
+    constexpr std::string_view FullScreenLine = "Alt+Enter switches it too.";
 
     /// <summary>
     /// WEATHER's line (Redux HD 0.9.1, the design review's "words that mislead"): the setting is what the player sees

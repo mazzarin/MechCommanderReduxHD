@@ -546,7 +546,7 @@ std::optional<std::string> MCSaves::InQuickSlot(const std::string& slot)
     return found != names.end() ? std::optional(*found) : std::nullopt;
 }
 
-std::optional<MCSaves::MCSave> MCSaves::InQuickSlotSave(const std::string& slot)
+std::optional<MCSaves::MCQuickSlotSave> MCSaves::InQuickSlotSave(const std::string& slot)
 {
     const std::optional<std::string> name = InQuickSlot(slot);
     const std::optional<MCSettings> settings = name.has_value() ? ReadSettings(SaveFile(*name)) : std::nullopt;
@@ -567,16 +567,17 @@ std::optional<MCSaves::MCSave> MCSaves::InQuickSlotSave(const std::string& slot)
     }
 
     const MCInMission& battle = *settings->InMission;
-    return MCSave{.Name = *name,
-                  .Read = true,
-                  .Campaign = settings->Campaign,
-                  .When = MCWhen::InMission,
-                  .Operation = battle.Operation,
-                  .Mission = battle.Number,
-                  .MissionName = battle.Title,
-                  .Scenario = battle.Scenario,
-                  .Saved = error ? 0 : TimeOf(written),
-                  .InMission = battle};
+    MCSave save{.Name = *name,
+                .Read = true,
+                .Campaign = settings->Campaign,
+                .When = MCWhen::InMission,
+                .Operation = battle.Operation,
+                .Mission = battle.Number,
+                .MissionName = battle.Title,
+                .Scenario = battle.Scenario,
+                .Saved = error ? 0 : TimeOf(written),
+                .InMission = battle};
+    return MCQuickSlotSave{.Save = std::move(save), .Settings = *settings};
 }
 
 bool MCSaves::HoldsQuickSave(const std::string& gamePath)

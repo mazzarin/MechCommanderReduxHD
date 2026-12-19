@@ -19,6 +19,12 @@ int32_t TranslateGuiMessage(uint32_t message, uint32_t wParam, int32_t lParam);
 /// <summary>The window procedure (WM_DESTROY, WM_SIZE, WM_PAINT, activation, Alt+Enter, ...).</summary>
 int32_t WindowProc(uint32_t message, uint32_t wParam, int32_t lParam);
 
+/// <summary>
+/// Port-only (Redux HD 0.9.1): a window maximized while it couldn't switch (a movie played) goes full screen now, as
+/// maximizing it does (WM_SIZE): as the movie ends, or the game comes to the front again (a movie closed as it left).
+/// </summary>
+void FollowMaximized();
+
 /// <summary>Switches from full screen to a window.</summary>
 void InitWindowMode();
 /// <summary>Switches from a window to full screen.</summary>

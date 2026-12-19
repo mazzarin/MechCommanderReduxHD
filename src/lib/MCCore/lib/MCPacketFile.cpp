@@ -127,16 +127,31 @@ int32_t MCPacketFile::Finish()
     return whole ? NO_ERR : WRITE_ERR;
 }
 
+namespace
+{
+    /// <summary>The checksum's own bytes, the file's first word: the sum is of the bytes after it.</summary>
+    constexpr uint32_t ChecksumBytes = 4;
+}
+
 int32_t MCPacketFile::CheckSumFile()
 {
     const uint32_t saved = _LogicalPosition;
     Seek(4);
     const uint32_t size = FileSize();
     std::vector<uint8_t> bytes(size);
-    Read(bytes);
+    const int32_t read = Read(bytes);
+
+    // Port-only (Redux HD 0.9.1, the Astra review of fixes-091): a file being written whose bytes don't all read back
+    // has no checksum to give: written short, as Finish says (a file read is refused by the sum not matching).
+    if (const uint32_t summed = size > ChecksumBytes ? size - ChecksumBytes : 0;
+        _FileMode != MCFileMode::Read && std::cmp_less(read, summed))
+    {
+        Wrote(false);
+    }
+
     int32_t sum = 0;
 
-    for (uint32_t i = 0; i + 4 < size; ++i)
+    for (uint32_t i = 0; i + ChecksumBytes < size; ++i)
     {
         sum += bytes[i];
     }

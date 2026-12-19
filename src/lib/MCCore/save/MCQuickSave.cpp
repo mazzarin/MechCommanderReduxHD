@@ -119,10 +119,10 @@ auto MCQuickSave::Finish() -> bool
     return !Failed;
 }
 
-auto MCQuickSave::MadeIn(const MCSaves::MCInMission& battle, const MCMissionLaunch& launch) -> bool
+auto MCQuickSave::MadeIn(const MCSaves::MCSettings& settings, const MCMissionLaunch& launch) -> bool
 {
-    return battle.Scenario == launch.Scenario && battle.Operation == launch.Operation &&
-           battle.Number == launch.Number && battle.Solo == launch.SoloFile;
+    return settings.InMission.has_value() && settings.InMission->Scenario == launch.Scenario &&
+           settings.InMission->Solo == launch.SoloFile && settings.MissionNumber == launch.Mission;
 }
 
 auto MCQuickSave::Load() -> void
@@ -140,22 +140,22 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    const std::optional<MCSaves::MCSave> save = MCSaves::InQuickSlotSave(slot);
+    const std::optional<MCSaves::MCQuickSlotSave> quick = MCSaves::InQuickSlotSave(slot);
 
-    if (!save.has_value())
+    if (!quick.has_value())
     {
         MCBattleNotice::Say(NothingText);
         return;
     }
 
+    const MCSaves::MCSave& save = quick->Save;
     const MCOptionalRef<const MCMissionLaunch> launch = Launch();
 
     // Port-only (Redux HD 0.9.1): another mission's asks first, as the pause menu's LOAD does; this mission's loads at
-    // once. A mission is its place in the campaign, not only its scenario: a campaign may list one twice
-    // (MCFanCampaign::MissionNow).
-    if (!launch.has_value() || MCQuickSave::MadeIn(*save->InMission, launch->get()))
+    // once. A mission is its place in the campaign, not only its scenario: a campaign may list one twice (MadeIn).
+    if (!launch.has_value() || MCQuickSave::MadeIn(quick->Settings, launch->get()))
     {
-        MCMissionSave::Play(save->Name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
+        MCMissionSave::Play(save.Name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
         return;
     }
 
@@ -185,11 +185,11 @@ auto MCQuickSave::Load() -> void
 
     MCRmlDialogs::Show({.Eyebrow = std::string(MCSavesMenu::QuickText),
                         .Heading = std::string(MCSavesMenu::LeaveQuestion),
-                        .Text = std::format("{} {}", MCSavesMenu::WhatText(*save), MCSavesMenu::WhenSentence(*save)),
+                        .Text = std::format("{} {}", MCSavesMenu::WhatText(save), MCSavesMenu::WhenSentence(save)),
                         .Main = std::string(MCSavesMenu::LoadWord),
                         .Other = std::string(MCMenuScreens::CancelWord),
                         .OnMain =
-                            [name = save->Name, goOn]
+                            [name = save.Name, goOn]
                         {
                             goOn();
                             MCMissionSave::Play(name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
