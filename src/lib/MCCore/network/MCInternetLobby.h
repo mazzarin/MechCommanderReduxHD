@@ -79,6 +79,11 @@ struct MCInternetListing
     {
         std::string Id;
         std::string Name;
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): a listed public game's code, which INTERNET
+        /// moves the room's Redux HD players into it by; empty for the others (private, unlisted), or an older service.
+        /// </summary>
+        std::string Code;
 
         bool operator==(const McoRoom&) const = default;
     };

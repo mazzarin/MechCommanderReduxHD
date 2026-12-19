@@ -1628,7 +1628,8 @@ TEST_CASE("directplay: an internet game takes one guest over its links and one t
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game hosting
 /// its battle on the game's own links keeps the launcher's port on this computer (MCMcoBridge::MCLoopback), carried
 /// into its network: MCO's helper finds the game there, and a game on this computer (the helper's bridge, standing for
-/// MCO's players) joins it there, in one session with a guest over the links.
+/// MCO's players) joins it there, in one session with a guest over the links. The port's one link carries every MCO
+/// player's connections, more than a guest link's few.
 /// </summary>
 TEST_CASE("directplay: an internet game keeps MCO's launcher's port on this computer, carried into its network, in "
           "one session with a guest over its links")
@@ -1654,7 +1655,8 @@ TEST_CASE("directplay: an internet game keeps MCO's launcher's port on this comp
     REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
     std::vector<std::string> notes;
     auto loopback = MCMcoBridge::MCLoopback::Start(
-        gamePort, [ice] { return ice->Carry(); }, [&notes](std::string_view note) { notes.emplace_back(note); });
+        gamePort, [ice] { return ice->Carry(MCMcoBridge::MCLoopback::StreamsMost); },
+        [&notes](std::string_view note) { notes.emplace_back(note); });
     REQUIRE(loopback.has_value());
 
     // MCO's helper's check: the launcher's port answers the game's search on this computer.
@@ -1706,6 +1708,41 @@ TEST_CASE("directplay: an internet game keeps MCO's launcher's port on this comp
     std::optional<Received> fromLink = Next(mcoGuest, host);
     REQUIRE(fromLink.has_value());
     CHECK_EQ(fromLink->Text(), std::string("from the link"));
+
+    // More connections at once than a guest link takes (MCO's helper's for a full room): all carried, none refused (a
+    // refused one is closed at once, out of the count).
+    constexpr size_t extraConnections = 6;
+    constexpr int connectMs = 1000;
+    constexpr int carriedMs = 3000;
+    constexpr int refusalMs = 300;
+    // On this computer's own sockets, as MCO's helper's (the game's switch has the internet open now).
+    MCSocketTransport sockets;
+    std::vector<MCSocket::Handle> extra;
+    const auto allCarried = [&]
+    {
+        for (size_t i = 0; i < extraConnections; i++)
+        {
+            extra.push_back(sockets.ConnectTcp({MCSocket::LoopbackIp, gamePort}, connectMs));
+        }
+
+        const uint64_t until = SDL_GetTicks() + carriedMs;
+
+        while ((*loopback)->Connections() != 1 + extraConnections && SDL_GetTicks() < until)
+        {
+            SDL_Delay(1);
+        }
+
+        SDL_Delay(refusalMs);
+        return (*loopback)->Connections() == 1 + extraConnections ? 1u : 0u;
+    };
+
+    CHECK_EQ(WithHostRunning(host, allCarried), 1u);
+    CHECK(std::ranges::none_of(extra, [](MCSocket::Handle socket) { return socket == MCSocket::InvalidHandle; }));
+
+    for (const MCSocket::Handle socket : extra)
+    {
+        sockets.Close(socket);
+    }
 
     // MCO's guest leaving reaches the host through the port: its player is destroyed there.
     mcoGuest.Close();

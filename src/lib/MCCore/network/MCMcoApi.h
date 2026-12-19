@@ -560,10 +560,11 @@ namespace MCMcoApi
         /// <summary>
         /// Port-only (Redux HD; SPEC-mco-hosting.md): the host's room told its <paramref name="name"/>,
         /// <paramref name="description"/> and <paramref name="maxPlayers"/> (update_room, as the launcher's Edit Room
-        /// sends them; its password left as it is).
+        /// sends them; its password left as it is, or, with <paramref name="password"/>, made that, as 4.0.6.9's Edit
+        /// Room makes it).
         /// </summary>
         MCResult<void> UpdateRoom(MCPeer& peer, const MCSeat& seat, std::string_view name, std::string_view description,
-                                  int32_t maxPlayers);
+                                  int32_t maxPlayers, std::optional<std::string_view> password = std::nullopt);
 
         /// <summary>The host takes the player <paramref name="clientId"/> out of its room (kick_peer).</summary>
         MCResult<void> KickPeer(MCPeer& peer, std::string_view clientId);

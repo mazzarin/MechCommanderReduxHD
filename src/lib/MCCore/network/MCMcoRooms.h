@@ -10,6 +10,7 @@
 #include "network/MCMcoApi.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoKeys.h"
+#include "platform/MCServiceSignaling.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -233,7 +234,10 @@ struct MCMcoSeen
     /// <summary>The room the player was in closed, or they were taken out: why ("Bob left. The room has closed.").</summary>
     std::string Left;
     MCMcoMatchStage Match = MCMcoMatchStage::None;
-    /// <summary>The match's port on this computer (<see cref="MCMcoMatchStage::HostGame"/>, JoinGame and on).</summary>
+    /// <summary>
+    /// The match's port on this computer (<see cref="MCMcoMatchStage::HostGame"/>, JoinGame and on); Port-only (Redux
+    /// HD): with <see cref="GameCode"/>, its host's port in our network (0: the game's own).
+    /// </summary>
     uint16_t GamePort = 0;
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a guest's match on our games
@@ -631,10 +635,12 @@ private:
     void TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages, const std::vector<int64_t>& removed);
     void PlayAsGuest(const MCMcoApi::MCMatch& match);
     /// <summary>
-    /// Port-only (Redux HD): the code of a guest's match on our games service, looked for while MCMcoSetup::OursWait
+    /// Port-only (Redux HD): the code and port of a guest's match on our games service, looked for while MCMcoSetup::OursWait
     /// lasts: a Redux HD room's alone, once a match (its host's Redux HD may be older, its room's battle not there).
     /// </summary>
-    std::optional<std::string> OurGame(const MCMcoApi::MCMatch& match);
+    std::optional<MCServiceMcoGame> OurGame(const MCMcoApi::MCMatch& match);
+    /// <summary>Whether the model is closing (the game quitting): a wait under way ends.</summary>
+    bool StoppingNow() const;
     /// <summary>A guest's match joined over MCO's relay: the bridge on this computer, its port for the game.</summary>
     void JoinOverRelay(const MCMcoApi::MCMatch& match);
     void HostMatch(const MCMcoApi::MCMatch& match);
@@ -816,6 +822,8 @@ private:
     std::string _RejectionSaid;
     /// <summary>Port-only (Redux HD): the guest seat's own host request is waiting for its host's answer, as MCO has it.</summary>
     bool _OwnAskPending = false;
+    /// <summary>Port-only (Redux HD): the quiet seat's room is locked (sat in with a password: a private game's).</summary>
+    bool _SatLocked = false;
 
     std::thread _Thread;
 };

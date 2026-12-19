@@ -307,7 +307,16 @@ namespace
                 continue;
             }
 
-            rooms.push_back(MCInternetListing::McoRoom{.Id = *id, .Name = *name});
+            // A code that isn't one names no game: the pair stands without it.
+            std::optional<std::string> code = ShownField(entry, "code", MostType);
+
+            if (code.has_value() && !MCIsGameCode(*code))
+            {
+                SDL_Log("MCInternetList: the service passed on an MCO room's game code that isn't one; left out");
+                code.reset();
+            }
+
+            rooms.push_back(MCInternetListing::McoRoom{.Id = *id, .Name = *name, .Code = code.value_or(std::string())});
         }
 
         return rooms;

@@ -501,54 +501,24 @@ bool MCGamesList::ReadInternetGames()
     return true;
 }
 
-std::optional<MCListedGame> MCGamesList::GameCarrying(std::string_view mcoRoom) const
+std::vector<std::string> MCGamesList::CodesCarrying(std::string_view mcoRoom) const
 {
+    std::vector<std::string> codes;
+
     if (_List == nullptr || !_List->Listing().has_value() || mcoRoom.empty())
     {
-        return std::nullopt;
+        return codes;
     }
-
-    std::optional<std::string_view> name;
 
     for (const MCInternetListing::McoRoom& our : _List->Listing()->McoRooms)
     {
-        if (MCMcoApi::SameId(our.Id, mcoRoom))
+        if (MCMcoApi::SameId(our.Id, mcoRoom) && std::ranges::find(codes, our.Code) == codes.end())
         {
-            // Two games naming the room: neither is known to be its own.
-            if (name.has_value() && *name != our.Name)
-            {
-                return std::nullopt;
-            }
-
-            name = our.Name;
+            codes.push_back(our.Code);
         }
     }
 
-    if (!name.has_value())
-    {
-        return std::nullopt;
-    }
-
-    std::optional<MCListedGame> found;
-
-    for (const MCListedGame& game : _Games)
-    {
-        if (!game.McoRoom.empty() || game.Name != *name)
-        {
-            continue;
-        }
-
-        if (found.has_value())
-        {
-            return std::nullopt;
-        }
-
-        found = game;
-    }
-
-    return found.has_value() && !found->Private && !found->InBattle && !found->NeedsNewer && !found->Key.empty()
-               ? found
-               : std::nullopt;
+    return codes;
 }
 
 std::vector<MCListedGame> MCGamesList::McoGames() const
@@ -688,7 +658,8 @@ bool MCGameJoin::Begin(MCAsk ask)
     if (_Ask->Where == MCGamesWhere::Mco && !_Ask->Code.empty())
     {
         MCSessionManager& manager = *multiPlayer->SessionManager;
-        manager.ConnectTcp(_Ask->Code);
+        // At the port MCO's launcher gave the host's game (the service says it), else the game's own.
+        manager.ConnectTcp(_Ask->Port != 0 ? std::format("{}:{}", _Ask->Code, _Ask->Port) : _Ask->Code);
         manager.McoMatch = true;
         _CodeUntil = Clock::now() + _Ask->CodeWait;
 
@@ -1084,8 +1055,10 @@ void MCGameJoin::CallOff()
     // The room's join under way too (MCO's match's, and this network's, have no internet game to end it with).
     CallOffRoomJoin();
 
+    // Port-only (Redux HD): an MCO battle joined on our games service has one too.
     if (const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
-        multiPlayer != nullptr && _Ask->Where == MCGamesWhere::Internet)
+        multiPlayer != nullptr &&
+        (_Ask->Where == MCGamesWhere::Internet || (_Ask->Where == MCGamesWhere::Mco && !_Ask->Code.empty())))
     {
         multiPlayer->SessionManager->EndInternet();
     }

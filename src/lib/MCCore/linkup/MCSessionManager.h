@@ -411,7 +411,7 @@ public:
     /// that MCO session's battle (MCInternetGame::Host), listed nowhere.
     /// </summary>
     bool BeginInternet(bool host, std::string_view code, bool isPublic, std::optional<MCInternetPlace> place = {},
-                       std::string_view mcoSession = {});
+                       std::string_view mcoSession = {}, uint16_t mcoPort = 0);
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): this game is MCO's launcher's,
     /// hosting a session's battle on our games service too (its port on this computer kept for MCO's helper).

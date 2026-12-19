@@ -32,6 +32,7 @@ namespace MCFakeGames
     /// </summary>
     constexpr std::string_view McoPath = "/mco/";
     constexpr std::string_view McoSessionField = "&mco=";
+    constexpr std::string_view McoPortField = "&mcoPort=";
 
     class MCFakeGamesService;
 
@@ -68,8 +69,16 @@ namespace MCFakeGames
     public:
         /// <summary>What joined says of the game's being public: none, and it says nothing (an older service).</summary>
         std::optional<bool> JoinedPublic = false;
-        /// <summary>The paths its sockets opened, in order.</summary>
+        /// <summary>The paths its sockets opened, in order (read from another thread with <see cref="PathsSeen"/>).</summary>
         std::vector<std::string> Paths;
+
+        /// <summary>The paths its sockets opened so far, copied under its lock (the game's threads open more).</summary>
+        std::vector<std::string> PathsSeen()
+        {
+            const std::scoped_lock lock(_Lock);
+            return Paths;
+        }
+
         /// <summary>
         /// Port-only (Redux HD): the host's leaving keeps the game for a guest to take over (/takeover, with its place's
         /// token), its guests told the host is away; off, the game ends with its host (as before the rollover).
@@ -321,6 +330,8 @@ namespace MCFakeGames
             std::optional<std::string> Pending;
             /// <summary>Port-only (Redux HD): a host's MCO session (its URL's <c>mco</c>), its battle found by it.</summary>
             std::string McoSession;
+            /// <summary>Port-only (Redux HD): the port MCO's launcher gave that host's game (its URL's <c>mcoPort</c>).</summary>
+            std::string McoPort;
         };
 
         /// <summary>A socket's opening, landing as its game first uses it (under the lock).</summary>
@@ -360,6 +371,12 @@ namespace MCFakeGames
                     line.McoSession = std::string(rest.substr(0, rest.find('&')));
                 }
 
+                if (const size_t port = path.find(McoPortField); port != std::string_view::npos)
+                {
+                    const std::string_view rest = path.substr(port + McoPortField.size());
+                    line.McoPort = std::string(rest.substr(0, rest.find('&')));
+                }
+
                 Say(line, Json{{"t", "hosted"}, {"game", GameCode}, {"token", GameToken}, {"ice", NoRelays()}}.dump());
                 return;
             }
@@ -372,8 +389,16 @@ namespace MCFakeGames
                 std::ranges::transform(session, session.begin(), [](char c)
                                        { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
                 const MCOptionalRef<Line> host = HostLine();
+                Json game{{"t", "game"}, {"game", GameCode}};
+
+                // As the service: the host's launcher port, when its /host said one.
+                if (host.has_value() && !host->get().McoPort.empty())
+                {
+                    game["port"] = std::stoi(host->get().McoPort);
+                }
+
                 Say(line, host.has_value() && !session.empty() && host->get().McoSession == session
-                              ? Json{{"t", "game"}, {"game", GameCode}}.dump()
+                              ? game.dump()
                               : std::string(R"({"t":"nogame"})"));
                 line.Open = false;
                 return;

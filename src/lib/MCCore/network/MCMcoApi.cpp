@@ -1519,7 +1519,8 @@ namespace MCMcoApi
     }
 
     MCResult<void> MCService::UpdateRoom(MCPeer& peer, const MCSeat& seat, std::string_view name,
-                                         std::string_view description, int32_t maxPlayers)
+                                         std::string_view description, int32_t maxPlayers,
+                                         std::optional<std::string_view> password)
     {
         // As the launcher's Edit Room sends it: the room's id only when known, no password (it stays as it is).
         MCFields extra = {{"room", seat.Room},
@@ -1530,6 +1531,11 @@ namespace MCMcoApi
         if (IsHex(seat.RoomId, ClientIdDigits))
         {
             extra.emplace_back("room_id", seat.RoomId);
+        }
+
+        if (password.has_value())
+        {
+            extra.emplace_back("password", std::string(*password));
         }
 
         const auto answer = AskChat("update_room", extra, peer);

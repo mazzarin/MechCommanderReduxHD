@@ -355,7 +355,8 @@ TEST_CASE("internet lobby: MCO's switch as the service says it with its first li
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "On MCO"): the live games' MCO rooms ride on each list, each its id and the
-/// game's name; one that isn't one is left out, and rooms that aren't the service's (too many, not a list) leave none.
+/// game's name, and a listed public game's code; one that isn't one is left out, a code that isn't one dropped from its
+/// pair, and rooms that aren't the service's (too many, not a list) leave none.
 /// </summary>
 TEST_CASE("internet lobby: the live games' MCO rooms as each list passes them on, one that isn't one left out")
 {
@@ -376,15 +377,25 @@ TEST_CASE("internet lobby: the live games' MCO rooms as each list passes them on
     const std::string bunker(MCMcoApi::ClientIdDigits, '2');
 
     // Each room as passed on; one with an id that isn't MCO's (capitals, short), a name too long, no name, or not a room
-    // at all, left out.
+    // at all, left out; a code that isn't one, the pair kept without it.
+    const auto coded = [&](std::string id, std::string name, std::string code)
+    {
+        Json entry = room(std::move(id), std::move(name));
+        entry["code"] = std::move(code);
+        return entry;
+    };
+
     script.Send(
         listed(Json::array({room(solaris, "Solaris Night"), room(std::string(MCMcoApi::ClientIdDigits, 'A'), "Caps"),
                             room(solaris.substr(1), "Short"), room(bunker, std::string(MCServiceGameNameMost + 1, 'x')),
-                            Json{{"id", bunker}}, "Bunker", room(bunker, "Bunker")})));
+                            Json{{"id", bunker}}, "Bunker", room(bunker, "Bunker"),
+                            coded(solaris, "Solaris Night", "M3VD"), coded(bunker, "Bunker", "not a code")})));
     CHECK(list->Update());
     REQUIRE(list->Listing().has_value());
-    CHECK((list->Listing()->McoRooms ==
-           McoRooms{{.Id = solaris, .Name = "Solaris Night"}, {.Id = bunker, .Name = "Bunker"}}));
+    CHECK((list->Listing()->McoRooms == McoRooms{{.Id = solaris, .Name = "Solaris Night"},
+                                                 {.Id = bunker, .Name = "Bunker"},
+                                                 {.Id = solaris, .Name = "Solaris Night", .Code = "M3VD"},
+                                                 {.Id = bunker, .Name = "Bunker"}}));
 
     // More than the service passes on, or not a list: none.
     Json tooMany = Json::array();

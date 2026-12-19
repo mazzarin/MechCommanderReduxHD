@@ -85,13 +85,15 @@ public:
     /// Hosts a game on <paramref name="net"/>: a public one is listed and its links take relays only, so no player
     /// learns another's address. None when <see cref="Available"/> isn't.
     /// </summary>
-    static std::unique_ptr<MCInternetGame> Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession = {});
+    static std::unique_ptr<MCInternetGame> Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession = {},
+                                                uint16_t mcoPort = 0);
     /// <summary>
-    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the code of the game hosting
-    /// MCO session <paramref name="mcoSession"/>'s battle (MCMcoApi::SessionKeyOf's) on the service; none when it has
-    /// none, or says nothing within <paramref name="wait"/>, or there are no internet games. Blocks while it asks.
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the game hosting MCO session
+    /// <paramref name="mcoSession"/>'s battle (MCMcoApi::SessionKeyOf's) on the service, its code and the port it's
+    /// joined at; none when it has none, or says nothing within <paramref name="wait"/>, or there are no internet games.
+    /// Blocks while it asks.
     /// </summary>
-    static std::optional<std::string> McoGame(std::string_view mcoSession, std::chrono::milliseconds wait);
+    static std::optional<MCServiceMcoGame> McoGame(std::string_view mcoSession, std::chrono::milliseconds wait);
     /// <summary>
     /// Hosts the game in <paramref name="place"/> again on <paramref name="net"/>, back in the place its host left as it
     /// restarted into an update (<see cref="KeepPlace"/>): the same code, its players joining it again.
@@ -149,9 +151,10 @@ public:
     bool TakeUnlistedNotice();
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md), a host: makes a link of its own in the game's network for an MCO
-    /// guest its bridge brings in (MCIceTransport::Carry); none once the game has ended. Safe from any thread.
+    /// guest its bridge brings in (MCIceTransport::Carry), taking <paramref name="streamsMost"/> connections at once (0:
+    /// a guest's few); none once the game has ended. Safe from any thread.
     /// </summary>
-    std::function<std::shared_ptr<MCCarriedLink>()> Carrier() const;
+    std::function<std::shared_ptr<MCCarriedLink>()> Carrier(size_t streamsMost = 0) const;
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"), a host: whose game the joiner at <paramref name="ip"/> in
     /// the game's network is: the guest as the service names it, empty for an MCO player's carried link; none when it

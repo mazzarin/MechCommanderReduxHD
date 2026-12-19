@@ -69,7 +69,8 @@ bool MCInternetGame::Available()
     return static_cast<bool>(TheSetup().Open);
 }
 
-std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession)
+std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPublic, std::string_view mcoSession,
+                                                     uint16_t mcoPort)
 {
     const MCInternetSetup setup = SetupNow();
 
@@ -79,7 +80,7 @@ std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPu
     }
 
     auto game = std::make_unique<MCInternetGame>(Key{}, net, setup, true, isPublic, std::string());
-    game->_Signaling->Host(mcoSession);
+    game->_Signaling->Host(mcoSession, mcoPort);
 
     if (mcoSession.empty())
     {
@@ -87,14 +88,14 @@ std::unique_ptr<MCInternetGame> MCInternetGame::Host(MCNetSwitch& net, bool isPu
     }
     else
     {
-        SDL_Log("Internet game: hosting MechCommander Online session %.*s's battle, unlisted",
-                static_cast<int>(mcoSession.size()), mcoSession.data());
+        SDL_Log("Internet game: hosting MechCommander Online session %.*s's battle at port %u, unlisted",
+                static_cast<int>(mcoSession.size()), mcoSession.data(), static_cast<unsigned>(mcoPort));
     }
 
     return game;
 }
 
-std::optional<std::string> MCInternetGame::McoGame(std::string_view mcoSession, std::chrono::milliseconds wait)
+std::optional<MCServiceMcoGame> MCInternetGame::McoGame(std::string_view mcoSession, std::chrono::milliseconds wait)
 {
     const MCInternetSetup setup = SetupNow();
 
@@ -319,13 +320,13 @@ bool MCInternetGame::NameRefused()
     return _Signaling != nullptr && _Signaling->NameRefused();
 }
 
-std::function<std::shared_ptr<MCCarriedLink>()> MCInternetGame::Carrier() const
+std::function<std::shared_ptr<MCCarriedLink>()> MCInternetGame::Carrier(size_t streamsMost) const
 {
     // Weak: the bridge's threads may ask after the game (and its links) ended.
-    return [transport = std::weak_ptr<MCIceTransport>(_Transport)] -> std::shared_ptr<MCCarriedLink>
+    return [transport = std::weak_ptr<MCIceTransport>(_Transport), streamsMost] -> std::shared_ptr<MCCarriedLink>
     {
         const std::shared_ptr<MCIceTransport> links = transport.lock();
-        return links != nullptr ? links->Carry() : nullptr;
+        return links != nullptr ? links->Carry(streamsMost) : nullptr;
     };
 }
 

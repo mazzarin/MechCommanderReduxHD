@@ -250,10 +250,11 @@ public:
     /// <summary>How far the link <see cref="Reach"/> opened to <paramref name="host"/> has got (Failed without one).</summary>
     Reaching Reached(std::string_view host);
     /// <summary>
-    /// Port-only (Redux HD): one more guest link of this hosting game, carried by the caller (MCCarriedLink); none while
-    /// this game doesn't host, or when it has as many guests' links as it takes.
+    /// Port-only (Redux HD): one more guest link of this hosting game, carried by the caller (MCCarriedLink), taking
+    /// <paramref name="streamsMost"/> connections at once (0: a guest's few, as an ICE link's); none while this game
+    /// doesn't host, or when it has as many guests' links as it takes.
     /// </summary>
-    std::shared_ptr<MCCarriedLink> Carry();
+    std::shared_ptr<MCCarriedLink> Carry(size_t streamsMost = 0);
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"), a host: whose game its guest link at <paramref name="ip"/>
     /// (a joiner's address in the game's network) carries: the guest as the service names it, empty for a carried link
@@ -345,6 +346,8 @@ private:
         std::shared_ptr<MCCarriedLink> Carrier;
         /// <summary>This game reached the other (its guest end), or answered it (its host end).</summary>
         bool Guest = false;
+        /// <summary>Port-only (Redux HD): the connections it takes at once; 0 for a guest's few (MaxStreamsPerLink).</summary>
+        size_t StreamsMost = 0;
         /// <summary>The game's name (a guest end's), or the guest's as the service names it (a host end's).</summary>
         std::string Peer;
         /// <summary>The link's number in its signals (the guest's).</summary>

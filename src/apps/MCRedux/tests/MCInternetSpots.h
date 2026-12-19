@@ -137,15 +137,16 @@ namespace MCInternetSpots
 
         /// <summary>
         /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): Bob's game hosting MCO
-        /// session <paramref name="mcoSession"/>'s battle, as MCO's launcher's game does: listed nowhere, its links relayed.
+        /// session <paramref name="mcoSession"/>'s battle, as MCO's launcher's game does: listed nowhere, its links
+        /// relayed, at <paramref name="port"/> (the launcher's, which the service passes on).
         /// </summary>
-        explicit MCBobsGame(std::string_view mcoSession)
-            : Game(MCInternetGame::Host(Net, !mcoSession.empty(), mcoSession))
+        explicit MCBobsGame(std::string_view mcoSession, uint16_t port = GamePort)
+            : Game(MCInternetGame::Host(Net, !mcoSession.empty(), mcoSession, mcoSession.empty() ? uint16_t{0} : port))
         {
             REQUIRE(Game != nullptr);
-            Listener = Net.ListenTcp(GamePort);
+            Listener = Net.ListenTcp(port);
             REQUIRE(Listener != MCSocket::InvalidHandle);
-            Datagrams = Net.OpenUdp(GamePort);
+            Datagrams = Net.OpenUdp(port);
             REQUIRE(Datagrams != MCSocket::InvalidHandle);
             const auto deadline = std::chrono::steady_clock::now() + HostReady;
 

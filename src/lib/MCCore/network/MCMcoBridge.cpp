@@ -1314,6 +1314,8 @@ namespace MCMcoBridge
             bool Closing = false;
             /// <summary>Done: closed here at the end of this turn of the loop.</summary>
             bool Done = false;
+            /// <summary>Its stream in the game's network is over (the game closed or refused it, or it was closed there).</summary>
+            bool StreamOver = false;
             /// <summary>What the game sent and the connection hasn't taken yet.</summary>
             std::vector<uint8_t> Out;
         };
@@ -1462,6 +1464,7 @@ namespace MCMcoBridge
                     if (read < 0)
                     {
                         Carrier->CloseStream(connection.Stream);
+                        connection.StreamOver = true;
                         connection.Done = true;
                         break;
                     }
@@ -1503,8 +1506,11 @@ namespace MCMcoBridge
                         connection->Accepted = true;
                         break;
                     case Kind::Refused:
+                    {
+                        connection->StreamOver = true;
                         connection->Done = true;
                         break;
+                    }
                     case Kind::Data:
                     {
                         connection->Out.insert(connection->Out.end(), event.Bytes.begin(), event.Bytes.end());
@@ -1512,8 +1518,11 @@ namespace MCMcoBridge
                         break;
                     }
                     case Kind::Closed:
+                    {
+                        connection->StreamOver = true;
                         connection->Closing = true;
                         break;
+                    }
                     case Kind::Datagram:
                         break;
                 }
@@ -1540,6 +1549,7 @@ namespace MCMcoBridge
                         if (Carrier != nullptr)
                         {
                             Carrier->CloseStream(connection.Stream);
+                            connection.StreamOver = true;
                         }
 
                         continue;
@@ -1554,11 +1564,19 @@ namespace MCMcoBridge
 
         void Prune()
         {
-            for (const MCConnection& connection : Open)
+            for (MCConnection& connection : Open)
             {
                 if (connection.Done)
                 {
                     Sockets.Close(connection.Socket);
+
+                    // Cut here (what the game sent it past OutMost): its stream ends in the game's network too, its
+                    // place there free.
+                    if (!connection.StreamOver && Carrier != nullptr)
+                    {
+                        Carrier->CloseStream(connection.Stream);
+                        connection.StreamOver = true;
+                    }
                 }
             }
 

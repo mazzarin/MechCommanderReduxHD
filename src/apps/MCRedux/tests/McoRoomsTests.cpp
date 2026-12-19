@@ -2280,6 +2280,8 @@ TEST_CASE("mco rooms: a guest's quiet seat kept as its room is handed on is an o
     CHECK_EQ(seen.Room->MaxPlayers, 6);
     CHECK(!seen.Room->Hosting);
     CHECK(!seen.Room->Both);
+    // A private game's room, sat in by its code: locked as before.
+    CHECK(seen.Room->Locked);
     CHECK_EQ(seen.Room->Players.size(), size_t{3});
 
     // The game's end lets go of quiet seats only: this one stays.
@@ -2418,6 +2420,74 @@ TEST_CASE("mco rooms: a guest MCO makes host takes its room as an internet game,
     guest.Describe("Ice Station", 4);
     REQUIRE(Within(HeardMs, [&] { return mco.Asked("update_room") > 0; }));
     CHECK_EQ(mco.LastFields("update_room")["room_id"], roomId);
+    // A public game's room keeps no password: none sent.
+    CHECK(!mco.LastFields("update_room").contains("password"));
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a room taken back as a private internet game is locked by the game's code,
+/// as a room the game hosted is (4.0.6.9's Edit Room sets its password), so the game's guests sit in it by its code.
+/// </summary>
+TEST_CASE("mco rooms: a room taken back as a private internet game is locked by the game's code")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+    mco.MoveHost(roomId, "SHINOBI");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Reclaim.has_value(); }));
+
+    guest.HostBoth(MCMcoBoth{.Name = "Solaris Night", .MaxPlayers = 4, .Password = "K7QF", .GamePort = 28890});
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const MCMcoSeen now = guest.Seen();
+                       return now.Room.has_value() && now.Room->Both && !now.Reclaim.has_value();
+                   }));
+    CHECK(guest.Seen().Room->Locked);
+    CHECK_EQ(mco.LastFields("update_room")["password"], std::string("K7QF"));
+    CHECK_EQ(mco.LastFields("update_room")["room_id"], roomId);
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Following MCO's host": MCO's moderators moving the internet game's room's host mid-battle is
+/// followed once the battle is over (the room handed on then), never during it: the battle's players keep their links.
+/// The room, a private game's, shows locked.
+/// </summary>
+TEST_CASE("mco rooms: a host move mid-battle is followed once the battle is over")
+{
+    MCService mco;
+    MCFakeMcoRelay::MCRelay relay;
+    REQUIRE(relay.Port() != 0);
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay));
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay));
+    host.OpenLobby("ANN");
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed && guest.Seen().Listed; }));
+    MCMcoBoth both = SteelRain();
+    both.Carry = [] { return std::shared_ptr<MCCarriedLink>(); };
+    host.HostBoth(std::move(both));
+    REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
+    const std::string roomId = OnlyRoom(mco);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room.has_value(); }));
+    CHECK(host.Seen().Room->Locked);
+
+    guest.CloseLobby();
+    guest.Sit(roomId, "Steel Rain", 6, "K7QF");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room && host.Seen().Room->Players.size() == 2; }));
+    host.StartBoth(false);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::Playing; }));
+
+    mco.MoveHost(roomId, "BOB");
+    std::this_thread::sleep_for(PollMost * 4);
+    CHECK(!host.Seen().HandedOn.has_value());
+    CHECK(host.Seen().Room->Hosting);
+    CHECK_EQ(host.Seen().Match, MCMcoMatchStage::Playing);
+
+    host.BothMatchOver();
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().HandedOn.has_value(); }));
+    CHECK_EQ(host.Seen().HandedOn->Host, std::string("BOB"));
+    CHECK(!host.Seen().Room->Hosting);
 }
 
 /// <summary>

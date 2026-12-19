@@ -875,7 +875,8 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 }
 
 bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPublic,
-                                     std::optional<MCInternetPlace> place, std::string_view mcoSession)
+                                     std::optional<MCInternetPlace> place, std::string_view mcoSession,
+                                     uint16_t mcoPort)
 {
     const MCOptionalRef<MCNetSwitch> net = MCNetSwitch::Of(MCGameContext::Current().Net());
 
@@ -890,7 +891,7 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     EndInternetGoodbye();
     Internet = !host   ? MCInternetGame::Join(net->get(), code, isPublic)
                : place ? MCInternetGame::HostAgain(net->get(), isPublic, *place)
-                       : MCInternetGame::Host(net->get(), isPublic, mcoSession);
+                       : MCInternetGame::Host(net->get(), isPublic, mcoSession, mcoPort);
 
     // Port-only (Redux HD): a session rolling over reaches its new host once the service says the game is its.
     if (Internet != nullptr && DirectPlay != nullptr)
@@ -943,7 +944,8 @@ uint32_t MCSessionManager::StartLobbyInternetGame()
 
 bool MCSessionManager::HostMcoBattleToo(std::string_view mcoSession, uint16_t port)
 {
-    if (!BeginInternet(true, {}, true, std::nullopt, mcoSession))
+    // The port MCO's launcher gave this game, at which the battle's Redux HD guests join it over our links too.
+    if (!BeginInternet(true, {}, true, std::nullopt, mcoSession, port))
     {
         SDL_Log("SetupLobbyConnection: MechCommander Online's battle hosted on this computer alone: no internet games");
         return false;
@@ -965,7 +967,7 @@ bool MCSessionManager::HostMcoBattleToo(std::string_view mcoSession, uint16_t po
     }
 
     auto loopback = MCMcoBridge::MCLoopback::Start(
-        port, Internet->Carrier(), [](std::string_view note)
+        port, Internet->Carrier(MCMcoBridge::MCLoopback::StreamsMost), [](std::string_view note)
         { SDL_Log("MechCommander Online's loopback: %.*s", static_cast<int>(note.size()), note.data()); });
 
     if (!loopback)

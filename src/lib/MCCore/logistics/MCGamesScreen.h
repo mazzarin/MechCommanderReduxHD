@@ -431,6 +431,8 @@ private:
     bool _HostAsked = false;
     std::optional<std::chrono::steady_clock::time_point> _AskAgainAt;
     std::string _ReclaimHosted;
+    /// <summary>The join under way is the hosting of a room MCO made this guest the host of.</summary>
+    bool _ReclaimJoin = false;
     std::string _MovedInto;
     std::string _HostRoom;
     std::string _RoomHostLast;

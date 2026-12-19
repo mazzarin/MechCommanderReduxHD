@@ -1058,6 +1058,13 @@ namespace MCFakeMcoService
                 room.Name = fields["new_name"];
                 room.Description = fields["description"];
                 room.MaxPlayers = std::stoi(fields["max_players"]);
+
+                // As 4.0.6.9's Edit Room: a password sent is the room's now ("" unlocks it); none, it stays.
+                if (fields.contains("password"))
+                {
+                    room.Password = fields["password"];
+                }
+
                 return {HttpOk, Success()};
             }
 

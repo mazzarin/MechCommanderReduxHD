@@ -445,7 +445,7 @@ MCIceTransport::Reaching MCIceTransport::Reached(std::string_view host)
     return IsOpen(link->second) ? Reaching::Open : Reaching::Opening;
 }
 
-std::shared_ptr<MCCarriedLink> MCIceTransport::Carry()
+std::shared_ptr<MCCarriedLink> MCIceTransport::Carry(size_t streamsMost)
 {
     const std::scoped_lock lock(_Lock);
     Pump();
@@ -468,6 +468,7 @@ std::shared_ptr<MCCarriedLink> MCIceTransport::Carry()
     const uint32_t id = _NextLink++;
     Link link;
     link.Carrier = carrier;
+    link.StreamsMost = streamsMost;
     link.Peer = std::string(CarriedPeer);
     link.Number = id;
     link.Ip = _NextIp++;
@@ -1320,7 +1321,7 @@ bool MCIceTransport::HandleFrame(uint32_t id, Link& link, uint8_t kind, std::spa
             // Only a guest connects, to a port listened on, once by each number.
             if (link.Guest || stream || listener == _Sockets.end() ||
                 listener->second.Pending.size() >= MaxPendingAccepts ||
-                streams >= static_cast<std::ptrdiff_t>(MaxStreamsPerLink))
+                streams >= static_cast<std::ptrdiff_t>(link.StreamsMost != 0 ? link.StreamsMost : MaxStreamsPerLink))
             {
                 SendFrame(link, RefuseFrame, StreamHead(number));
                 return true;

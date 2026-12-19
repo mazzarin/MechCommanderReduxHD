@@ -1479,7 +1479,7 @@ namespace
     /// <summary>Whether the stand-in games service was asked for <paramref name="start"/> with <paramref name="part"/>.</summary>
     bool Asked(MCFakeGames::MCFakeGamesService& games, std::string_view start, std::string_view part)
     {
-        return std::ranges::any_of(games.Paths, [&](const std::string& path)
+        return std::ranges::any_of(games.PathsSeen(), [&](const std::string& path)
                                    { return path.starts_with(start) && path.contains(part); });
     }
 }
@@ -1510,6 +1510,7 @@ TEST_CASE_ISOLATED("game: MCO's launcher's game hosts its battle on our games se
     CHECK(manager.HostsMcoBattle());
     CHECK_EQ(manager.HostedInternetCode(), std::optional<std::string>(std::string(MCFakeGames::GameCode)));
     CHECK(Asked(games, "/host?", std::format("&mco={}", SessionKey)));
+    CHECK(Asked(games, "/host?", std::format("&mcoPort={}", port)));
 
     // MCO's helper finds the game on the launcher's port, and MCO's player's game connects there.
     std::atomic<int32_t> found = -1;
@@ -1542,8 +1543,8 @@ TEST_CASE_ISOLATED("game: MCO's launcher's game hosts its battle on our games se
 /// <summary>
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): a Redux HD player's game in a
 /// Redux HD room of MCO's, its host's START heard, looks for the battle on our games service by its session and joins it
-/// there by its code; a link that doesn't open in time (the stand-in has no relays) leaves it to MCO's relay, which
-/// takes the game into the match as before.
+/// there by its code, at the port MCO's launcher gave the host's game; a link that doesn't open in time (the stand-in
+/// has no relays) leaves it to MCO's relay, which takes the game into the match as before.
 /// </summary>
 TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks for the battle on our games service by "
                    "its session and joins it there, else through MCO's relay")
@@ -1576,14 +1577,23 @@ TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks 
     screen.PressJoin();
     REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
 
-    // GUS's game hosts the battle on our games service under its session, and on its port for MCO's relay.
-    MCInternetSpots::MCBobsGame ours(SessionKey);
+    // GUS's game hosts the battle on our games service under its session, at its launcher's port (not the game's own),
+    // and on its port for MCO's relay.
+    constexpr uint16_t LauncherPort = 28806;
+    MCInternetSpots::MCBobsGame ours(SessionKey, LauncherPort);
     MCBobsGame bobs(relay);
     mco.StartMatch(FieldBaseId, SessionHex);
 
     // The battle found by its session and joined by its code; its link never opening, the game goes through the relay
     // into the match's session screen.
-    REQUIRE(SettleUntil([&] { return Asked(games, std::format("/join/{}?", MCFakeGames::GameCode), ""); }));
+    std::string joinedAt;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            joinedAt = MultiPlayer()->SessionManager->TcpAddress();
+            return Asked(games, std::format("/join/{}?", MCFakeGames::GameCode), "");
+        }));
+    CHECK_EQ(joinedAt, std::format("{}:{}", MCFakeGames::GameCode, LauncherPort));
     CHECK(Asked(games, std::format("/mco/{}", SessionKey), ""));
     REQUIRE(SettleUntil([] { return InRoom(); }));
     CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
@@ -1719,10 +1729,11 @@ TEST_CASE_ISOLATED("game: REQUEST HOST on an MCO room's host's card: asked, reje
 
 /// <summary>
 /// SPEC-mco-hosting.md's "Getting it back": a Redux HD player in an MCO room that the service's list shows is an internet
-/// game's room (its MCO room id paired with the game's name) moves into that game once the room's host changes (the room
-/// taken back), joined by its code as JOIN GAME joins (its links, relays only as a listed game's, don't open on the
-/// stand-in, which has none). A game paired with the room before the change (a hand-over's ended game, listed a moment
-/// longer, or one claiming the room ahead) is never followed.
+/// game's room (its MCO room id paired with the listed public game's code) moves into that game once the room's host
+/// changes (the room taken back), joined by its code as JOIN GAME joins (its links, relays only as a listed game's, don't
+/// open on the stand-in, which has none). A game paired with the room before the change (a hand-over's ended game, listed
+/// a moment longer, or one claiming the room ahead) is never followed, nor a room another game (an unlisted or private
+/// one, its pair without a code) claims too.
 /// </summary>
 TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an internet game's moves into that game "
                    "once its host changes")
@@ -1744,18 +1755,25 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     MCInternetSpots::MCBobsGame bobs;
 
     // The list: an internet game "Solaris Night" carries that MCO room while its host is BOB, as when shown: it stays.
-    const auto listing = [](std::string_view code)
+    // With claimedToo, an unlisted game of the same name claims the room as well (its pair has no code).
+    const auto listing = [](std::string_view code, bool claimedToo = false)
     {
         Json listed = MCInternetSpots::Listing({MCServiceScript::ListedGame(code, "Solaris Night", {"CLANNER", "BOB"},
                                                                             6, nullptr, MCInternetSpots::Version)},
                                                3, 0);
-        listed["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}}});
+        listed["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}, {"code", code}}});
+
+        if (claimedToo)
+        {
+            listed["mcoRooms"].push_back(Json{{"id", SolarisId}, {"name", "Solaris Night"}});
+        }
+
         return listed;
     };
 
     const auto joinAsked = [&](std::string_view code)
     {
-        return std::ranges::any_of(standIns.Games.Paths, [&](const std::string& path)
+        return std::ranges::any_of(standIns.Games.PathsSeen(), [&](const std::string& path)
                                    { return path.starts_with(std::format("/join/{}?", code)); });
     };
 
@@ -1770,10 +1788,14 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     CHECK(!joinAsked(EarlyCode));
     CHECK(screen.Seen().InRoom);
 
-    // CLANNER takes the room: the game paired before is still not followed; CLANNER's game, listed after, is joined.
+    // CLANNER takes the room: the game paired before is still not followed, nor CLANNER's while another game claims the
+    // room too; listed alone, it is joined.
     standIns.Mco.MoveHost(SolarisId, "CLANNER");
     REQUIRE(hold());
     CHECK(!joinAsked(EarlyCode));
+    standIns.List.Send(listing(MCFakeGames::GameCode, true));
+    REQUIRE(hold());
+    CHECK(!joinAsked(MCFakeGames::GameCode));
     standIns.List.Send(listing(MCFakeGames::GameCode));
     REQUIRE(SettleUntil([&] { return joinAsked(MCFakeGames::GameCode); }));
     CHECK(!joinAsked(EarlyCode));

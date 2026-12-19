@@ -205,6 +205,19 @@ struct MCServiceComeback
 };
 
 /// <summary>The service's signals and a link's bytes, over its WebSockets. Thread-safe.</summary>
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the game hosting an MCO session's
+/// battle, as the service's /mco/ finds it: its code, and the port MCO's launcher gave it (0 when it said none: the
+/// game's own).
+/// </summary>
+struct MCServiceMcoGame
+{
+    std::string Code;
+    uint16_t Port = 0;
+
+    bool operator==(const MCServiceMcoGame&) const = default;
+};
+
 class MCServiceSignaling final : public MCIceSignaling
 {
 public:
@@ -225,17 +238,18 @@ public:
     /// <summary>
     /// Hosts a game on the service: its code comes with the service's answer (<see cref="HostedCode"/>). Port-only
     /// (Redux HD): with <paramref name="mcoSession"/> (MCMcoApi::SessionKeyOf's), the battle of that MCO session, which
-    /// the room's other games find by it (<see cref="McoGame"/>); the service lists it nowhere.
+    /// the room's other games find by it (<see cref="McoGame"/>), at <paramref name="mcoPort"/>, the port MCO's launcher
+    /// gave this game; the service lists it nowhere.
     /// </summary>
-    void Host(std::string_view mcoSession = {});
+    void Host(std::string_view mcoSession = {}, uint16_t mcoPort = 0);
     /// <summary>
-    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the code of the game hosting
-    /// MCO session <paramref name="mcoSession"/>'s battle on <paramref name="service"/>; none when the service has none,
-    /// or says nothing within <paramref name="wait"/>. Blocks while it asks.
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the game hosting MCO session
+    /// <paramref name="mcoSession"/>'s battle on <paramref name="service"/>, its code and port; none when the service has
+    /// none, or says nothing within <paramref name="wait"/>. Blocks while it asks.
     /// </summary>
-    static std::optional<std::string> McoGame(std::string_view service, const MCWebSocketOpener& open,
-                                              const MCServiceIdentity& identity, std::string_view mcoSession,
-                                              std::chrono::milliseconds wait);
+    static std::optional<MCServiceMcoGame> McoGame(std::string_view service, const MCWebSocketOpener& open,
+                                                   const MCServiceIdentity& identity, std::string_view mcoSession,
+                                                   std::chrono::milliseconds wait);
     /// <summary>
     /// Hosts the game <paramref name="code"/> again, back in the place its host's socket dropped from (a game restarting
     /// into an update) with the place's <paramref name="token"/>: <see cref="HostedCode"/> once the service takes it back,
@@ -408,7 +422,7 @@ private:
     void CloseAll();
     /// <summary>A socket to the service's <paramref name="path"/>, or one closed at once when the system can't open it.</summary>
     std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {},
-                                        std::string_view mcoSession = {});
+                                        std::string_view mcoSession = {}, uint16_t mcoPort = 0);
     /// <summary>A closed socket's end told once, and its coming back tried while its place waits.</summary>
     void Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
     /// <summary>Port-only (Redux HD): says each of the host's removals the service hasn't answered (under the lock).</summary>

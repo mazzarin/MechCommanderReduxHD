@@ -90,6 +90,9 @@ namespace
     constexpr std::string_view McoPath = "/mco/";
     /// <summary>Port-only (Redux HD): a host's MCO session, as its socket's URL says it.</summary>
     constexpr std::string_view McoSessionParam = "mco";
+    /// <summary>The port MCO's launcher gave the battle's host game: /host's parameter, and /mco/'s answer's field.</summary>
+    constexpr std::string_view McoPortParam = "mcoPort";
+    constexpr std::string_view McoPortField = "port";
     /// <summary>Port-only (Redux HD): the service's answer to an MCO session's lookup, the game's code with it.</summary>
     constexpr std::string_view McoGameType = "game";
     /// <summary>Port-only (Redux HD): how often a lookup's socket is read while it waits.</summary>
@@ -337,7 +340,7 @@ namespace
     /// </summary>
     std::unique_ptr<MCWebSocket> OpenedAt(std::string_view service, const MCWebSocketOpener& open,
                                           const MCServiceIdentity& identity, std::string_view path,
-                                          std::string_view token, std::string_view mcoSession)
+                                          std::string_view token, std::string_view mcoSession, uint16_t mcoPort = 0)
     {
         std::string url = std::format("{}{}?proto={}&copy={}&v={}", service, path, ProtocolVersion,
                                       Percent(identity.Copy), Percent(identity.Version));
@@ -350,6 +353,11 @@ namespace
         if (!mcoSession.empty())
         {
             url += std::format("&{}={}", McoSessionParam, Percent(mcoSession));
+
+            if (mcoPort != 0)
+            {
+                url += std::format("&{}={}", McoPortParam, mcoPort);
+            }
         }
 
         std::unique_ptr<MCWebSocket> ws = open ? open(url) : nullptr;
@@ -430,13 +438,13 @@ namespace
     }
 }
 
-void MCServiceSignaling::Host(std::string_view mcoSession)
+void MCServiceSignaling::Host(std::string_view mcoSession, uint16_t mcoPort)
 {
     const std::scoped_lock lock(_Lock);
 
     if (!_Host.has_value() || Over(*_Host))
     {
-        _Host = Socket{.Ws = Opened(HostPath, {}, mcoSession), .LastPing = Clock::now()};
+        _Host = Socket{.Ws = Opened(HostPath, {}, mcoSession, mcoPort), .LastPing = Clock::now()};
         _Guests.clear();
         _GuestSettings.clear();
         _NameRefused = false;
@@ -1050,14 +1058,14 @@ MCServiceSignaling::Socket& MCServiceSignaling::GameSocket(std::string_view game
 }
 
 std::unique_ptr<MCWebSocket> MCServiceSignaling::Opened(std::string_view path, std::string_view token,
-                                                        std::string_view mcoSession)
+                                                        std::string_view mcoSession, uint16_t mcoPort)
 {
-    return OpenedAt(_Service, _Open, _Identity, path, token, mcoSession);
+    return OpenedAt(_Service, _Open, _Identity, path, token, mcoSession, mcoPort);
 }
 
-std::optional<std::string> MCServiceSignaling::McoGame(std::string_view service, const MCWebSocketOpener& open,
-                                                       const MCServiceIdentity& identity, std::string_view mcoSession,
-                                                       std::chrono::milliseconds wait)
+std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view service, const MCWebSocketOpener& open,
+                                                            const MCServiceIdentity& identity,
+                                                            std::string_view mcoSession, std::chrono::milliseconds wait)
 {
     const std::unique_ptr<MCWebSocket> ws =
         OpenedAt(service, open, identity, std::format("{}{}", McoPath, mcoSession), {}, {});
@@ -1087,7 +1095,19 @@ std::optional<std::string> MCServiceSignaling::McoGame(std::string_view service,
 
             if (std::optional<std::string> code = TextField(parsed, "game", CodeLength); code && IsCode(*code))
             {
-                return code;
+                // The port MCO's launcher gave the host's game; none said, or one that's none, the game's own.
+                const auto port = parsed.find(McoPortField);
+                const bool hasPort = port != parsed.end() && port->is_number_unsigned() && port->get<uint64_t>() > 0 &&
+                                     port->get<uint64_t>() <= std::numeric_limits<uint16_t>::max();
+
+                if (port != parsed.end() && !hasPort)
+                {
+                    SDL_Log("MCServiceSignaling: MCO session %.*s's game named a port that isn't one; the game's own",
+                            static_cast<int>(mcoSession.size()), mcoSession.data());
+                }
+
+                return MCServiceMcoGame{.Code = std::move(*code),
+                                        .Port = hasPort ? static_cast<uint16_t>(port->get<uint64_t>()) : uint16_t{0}};
             }
 
             SDL_Log("MCServiceSignaling: MCO session %.*s's game named no code", static_cast<int>(mcoSession.size()),

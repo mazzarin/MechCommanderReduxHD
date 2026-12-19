@@ -1,5 +1,6 @@
 #pragma once
 
+#include "network/MCMcoApi.h"
 #include "network/MCMcoRelay.h"
 #include "platform/MCSocket.h"
 #include "platform/MCTlsLink.h"
@@ -205,6 +206,13 @@ namespace MCMcoBridge
 
         /// <summary>Stops: every connection closed, the link ended (waits for its thread).</summary>
         void Stop();
+
+        /// <summary>
+        /// The connections its one link takes at once: MCO's helper's for each of a full room's guests (a few each, as a
+        /// guest link's), past an ICE link's few.
+        /// </summary>
+        static constexpr size_t StreamsPerGuest = 4;
+        static constexpr size_t StreamsMost = StreamsPerGuest * (MCMcoApi::RoomMost - 1);
 
     private:
         struct MCState;

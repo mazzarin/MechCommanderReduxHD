@@ -2047,23 +2047,30 @@ void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
     // the room left), clears it for the next.
     if (!seen.Reclaim.has_value())
     {
+        // Dropped while its game is still being hosted (MCO gave the room to another first): that hosting called off,
+        // for a game of no room's.
+        if (_ReclaimJoin && _Join.Pending() && seen.Room.has_value() && !seen.Room->Hosting)
+        {
+            SDL_Log(
+                "%s: MechCommander Online gave room %s to another before this game's took it: its hosting called off",
+                Place().c_str(), _ReclaimHosted.c_str());
+            _ReclaimJoin = false;
+            CallOff();
+        }
+
         _ReclaimHosted.clear();
+        _ReclaimJoin = _ReclaimJoin && _Join.Pending();
         return;
     }
 
-    if (seen.Reclaim->RoomId == _ReclaimHosted || _Join.Pending())
+    // MCO's switch keeps it off our list for now: looked at again as it changes.
+    if (seen.Reclaim->RoomId == _ReclaimHosted || _Join.Pending() || !MCMcoSeats::HostsOn())
     {
         return;
     }
 
     _ReclaimHosted = seen.Reclaim->RoomId;
-
-    if (!MCMcoSeats::HostsOn())
-    {
-        SDL_Log("%s: MechCommander Online made this game the host of room %s, which MCO's switch keeps off our list",
-                Place().c_str(), seen.Reclaim->RoomId.c_str());
-        return;
-    }
+    _ReclaimJoin = true;
 
     SDL_Log("%s: MechCommander Online made this game the host of room %s: hosting it as an internet game",
             Place().c_str(), seen.Reclaim->RoomId.c_str());
@@ -2103,20 +2110,38 @@ void MCGamesScreen::MoveIntoCarryingGame()
         _HostMovedAt = now;
     }
 
-    const std::optional<MCListedGame> game = _List.GameCarrying(seen.Room->RoomId);
+    const std::vector<std::string> codes = _List.CodesCarrying(seen.Room->RoomId);
 
     if (!_HostMovedAt.has_value() || now - *_HostMovedAt > MoveWait)
     {
-        if (game.has_value())
+        for (const std::string& code : codes)
         {
-            _PairedBefore.insert(game->Key);
+            if (!code.empty())
+            {
+                _PairedBefore.insert(code);
+            }
         }
 
         return;
     }
 
-    if (!game.has_value() || _PairedBefore.contains(game->Key) || game->Key == _MovedInto || seen.Room->Hosting ||
-        seen.Busy || seen.Match != MCMcoMatchStage::None || _Join.Pending())
+    // One game claims the room, a listed public one: never one whose claim a private or unlisted game's shares.
+    if (codes.size() != 1 || codes.front().empty() || _PairedBefore.contains(codes.front()) ||
+        codes.front() == _MovedInto || seen.Room->Hosting || seen.Busy || seen.Match != MCMcoMatchStage::None ||
+        _Join.Pending())
+    {
+        return;
+    }
+
+    // A full room's places are all held for its MCO players: this one plays through MCO's relay at LET IN instead.
+    if (seen.Room->MaxPlayers > 0 && std::ssize(seen.Room->Players) >= seen.Room->MaxPlayers)
+    {
+        return;
+    }
+
+    const std::optional<MCListedGame> game = _List.Find(codes.front());
+
+    if (!game.has_value() || game->Private || game->InBattle || game->NeedsNewer || !game->McoRoom.empty())
     {
         return;
     }

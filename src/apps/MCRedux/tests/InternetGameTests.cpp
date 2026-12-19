@@ -262,7 +262,8 @@ TEST_CASE("internet game: a host's game made on the service, a guest's link open
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): an MCO session's battle hosted on
-/// the service says its session as it's made, and is found by it (in either case), never by another's.
+/// the service says its session and its launcher's port as it's made, and is found by it (in either case), with that
+/// port, never by another's.
 /// </summary>
 TEST_CASE("internet game: an MCO session's battle hosted on the service is found by its session, and only by it")
 {
@@ -272,13 +273,18 @@ TEST_CASE("internet game: an MCO session's battle hosted on the service is found
     const MCInternetSetupScope setup(service);
     CHECK(!MCInternetGame::McoGame(session, lookupWait).has_value());
     MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
-    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, true, session);
+    constexpr uint16_t launcherPort = 28806;
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, true, session, launcherPort);
     REQUIRE(host != nullptr);
     REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
-    CHECK(
-        std::ranges::any_of(service.Paths, [&](const std::string& path)
-                            { return path.starts_with("/host?") && path.contains(std::format("&mco={}", session)); }));
-    CHECK_EQ(MCInternetGame::McoGame("0123456789AB", lookupWait), std::optional<std::string>(std::string(Code)));
+    CHECK(std::ranges::any_of(service.PathsSeen(),
+                              [&](const std::string& path)
+                              {
+                                  return path.starts_with("/host?") &&
+                                         path.contains(std::format("&mco={}&mcoPort={}", session, launcherPort));
+                              }));
+    CHECK(MCInternetGame::McoGame("0123456789AB", lookupWait) ==
+          std::optional<MCServiceMcoGame>(MCServiceMcoGame{.Code = std::string(Code), .Port = launcherPort}));
     CHECK(!MCInternetGame::McoGame("ba9876543210", lookupWait).has_value());
 }
 
