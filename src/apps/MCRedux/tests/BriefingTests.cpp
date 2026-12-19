@@ -3655,6 +3655,37 @@ TEST_CASE_ISOLATED("game: LAUNCH ANYWAY on a full disk stops at the briefing, th
 }
 
 /// <summary>
+/// Port-only (Redux HD 0.9.1, the review of LAUNCH ANYWAY on a full disk): a vehicle's profile the disk doesn't take
+/// says so, as a mech's does, so a campaign's start with a vehicle in its drop stops too (MCLogistics::PrepareScenario).
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle's profile the disk doesn't take says so, as a mech's does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(logistics != nullptr);
+    const std::vector<std::shared_ptr<MCPurVehicle>>& sold = logistics->PurVehicleList->Vehicles;
+    REQUIRE(!sold.empty());
+    REQUIRE(logistics->ForceVehicleList->AddVehicle(sold.front()->Data->FileName, false, true, true) != nullptr);
+    REQUIRE(logistics->ForceMechList->GetMechCount() > 0);
+
+    constexpr std::string_view Profile = "mech0000";
+    MCSavesBlocked blocked;
+    blocked.Block(MCFileSystem::ResolveWrite(GamePath(SaveTempPath, Profile, ".fit")));
+    CHECK(logistics->ForceVehicleList->SaveVehicleText(Profile, 0) != 0);
+    CHECK(logistics->ForceMechList->SaveMechText(Profile, 0) != 0);
+    blocked.Clear();
+    CHECK_EQ(logistics->ForceVehicleList->SaveVehicleText(Profile, 0), 0);
+}
+
+/// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME's
 /// ALL does (every campaign's), then picks that one there and presses LOAD, and prints the briefing it opens on and the
 /// data in play: a fan campaign's save, made by the walk's <c>--campaign-save</c> in another run, loaded after a start

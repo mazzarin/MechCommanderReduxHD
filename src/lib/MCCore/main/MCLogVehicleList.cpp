@@ -263,6 +263,6 @@ auto MCLogVehicleList::SaveVehicleText(std::string_view fileName, int32_t index)
         return -1;
     }
 
-    MCMissionLogisticsBridge::LogisticsVehicleProfileWriter(fileName, *vehicle, false);
-    return 0;
+    // Port-only (Redux HD 0.9.1): its writer's result, as SaveMechText's, so a start the disk didn't take stops.
+    return MCMissionLogisticsBridge::LogisticsVehicleProfileWriter(fileName, *vehicle, false);
 }
