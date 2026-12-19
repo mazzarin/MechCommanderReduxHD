@@ -17,8 +17,9 @@ void UseHdByDefault();
 
 /// <summary>
 /// Personal build: PREFS.CFG's gameplay settings (<see cref="MCHdSettings::MCSetting::Gameplay"/>: BRAKING, MoreUnits, RepairWalkOut)
-/// read as their personal defaults when it lacks them, whether or not the looks do (<see cref="UseHdByDefault"/>, which
-/// follows the HD answer): they need nothing of the HD pack. The app calls it before the game starts; the tests don't.
+/// and RANGE RINGS (<see cref="MCHdSettings::MCSetting::NeedsNoHd"/>) read as their personal defaults when it lacks them,
+/// whether or not the looks do (<see cref="UseHdByDefault"/>, which follows the HD answer): they need nothing of the HD
+/// pack. The app calls it before the game starts; the tests don't.
 /// </summary>
 void UsePersonalGameplay();
 
@@ -47,6 +48,11 @@ namespace MCHdSettings
         /// </summary>
         bool Gameplay = false;
         /// <summary>
+        /// Port-only (Redux HD): a view of play, not a look (RANGE RINGS): as a gameplay setting's, its personal default
+        /// needs no HD (<see cref="UsePersonalGameplay"/>); unlike one, a saved game doesn't keep it.
+        /// </summary>
+        bool NeedsNoHd = false;
+        /// <summary>
         /// A PREFS of an older format (its PrefsVersion below this; main/MCSystemConfig.h) reads it as its default, the
         /// player's own choice too: a release that changed it for every player (BRAKING off, PrefsBrakingOff).
         /// </summary>
@@ -61,7 +67,7 @@ namespace MCHdSettings
 
     /// <summary>
     /// What <paramref name="setting"/> reads as when PREFS lacks it (personal after <see cref="UseHdByDefault"/>, and a
-    /// gameplay setting's after <see cref="UsePersonalGameplay"/> too).
+    /// gameplay setting's or one needing no HD after <see cref="UsePersonalGameplay"/> too).
     /// </summary>
     int32_t Default(const MCSetting& setting);
 

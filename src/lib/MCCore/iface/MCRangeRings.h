@@ -5,7 +5,7 @@
 // (1998's short, medium and long lists, which take a weapon by its long range: logistics/MCMechBay.h), at the farthest
 // long range among them, in the colour of the command palette's button for that range (S, M or L). Several units'
 // rings of a band are drawn as one outline, the edge of their reach together. A player option (PREFS "RangeRings",
-// main/MCHdSettings.h): off by default, on in the personal build.
+// main/MCHdSettings.h): off by default, on in the personal build, with HD or without (it needs none of the pack).
 
 #include "lib/MCVector2D.h"
 
@@ -17,7 +17,10 @@ namespace MCMechBay
     enum class MCFitList : uint8_t;
 }
 
-/// <summary>Port-only: PREFS "RangeRings": 1 lets RANGE RINGS show the selection's rings, 0 (the default) doesn't.</summary>
+/// <summary>
+/// Port-only: PREFS "RangeRings": 1 lets RANGE RINGS show the selection's rings, 0 doesn't (the original's default; the
+/// personal build's is 1, with HD or without).
+/// </summary>
 extern int GRangeRings;
 
 namespace MCRangeRings

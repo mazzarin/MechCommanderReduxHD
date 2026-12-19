@@ -93,8 +93,9 @@ namespace
         MCSetting{.Key = "CampaignAllTech", .Value = GCampaignAllTech, .Personal = 0, .Gameplay = true},
         // RepairWalkOut (gameplay) has a mech repaired at a repair bay walk out of it by itself (ai/MCRefit.h).
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
-        // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h).
-        MCSetting{.Key = "RangeRings", .Value = GRangeRings},
+        // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h); it
+        // needs none of the pack, so it's on in a copy without HD too.
+        MCSetting{.Key = "RangeRings", .Value = GRangeRings, .NeedsNoHd = true},
         // MenusStyle picks CLASSIC's menus (0.7.3's) or MODERN's for the room, briefing, PURCHASING and MECH BAY
         // (ui/MCMenusStyle.h): F7 there switches it, no row does.
         MCSetting{.Key = "MenusStyle",
@@ -158,7 +159,8 @@ auto MCHdSettings::Find(std::string_view key) -> const MCSetting&
 
 auto MCHdSettings::Default(const MCSetting& setting) -> int32_t
 {
-    return PersonalDefaults || (setting.Gameplay && PersonalGameplay) ? setting.Personal : setting.Original;
+    const bool needsNoHd = setting.Gameplay || setting.NeedsNoHd;
+    return PersonalDefaults || (needsNoHd && PersonalGameplay) ? setting.Personal : setting.Original;
 }
 
 auto MCHdSettings::Read(MCFitIniFile& file) -> void

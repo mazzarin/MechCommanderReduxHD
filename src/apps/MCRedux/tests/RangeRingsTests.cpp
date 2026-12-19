@@ -146,10 +146,11 @@ TEST_CASE("range rings: V holds them up, in the original's keys and the LAPTOP s
 }
 
 /// <summary>
-/// PREFS "RangeRings" is off in the original's game and on in the personal build, not a gameplay setting; DISPLAY's
-/// RANGE RINGS row sets it, its line naming the key, and ORIGINAL (HD's) leaves it.
+/// PREFS "RangeRings" is off in the original's game and on in the personal build, with HD or without (NeedsNoHd), not a
+/// gameplay setting; DISPLAY's RANGE RINGS row sets it, its line naming the key, and ORIGINAL (HD's) leaves it.
 /// </summary>
-TEST_CASE("range rings: the option is off by default, on in the personal build, and DISPLAY's row sets it")
+TEST_CASE("range rings: the option is off by default, on in the personal build with HD or without, and DISPLAY's row "
+          "sets it")
 {
     const MCHdSettings::MCSetting& setting = MCHdSettings::Find("RangeRings");
     CHECK(&setting.Value.get() == &GRangeRings);
@@ -157,6 +158,7 @@ TEST_CASE("range rings: the option is off by default, on in the personal build, 
     CHECK_EQ(setting.Personal, 1);
     CHECK(setting.Boolean);
     CHECK(!setting.Gameplay);
+    CHECK(setting.NeedsNoHd);
     CHECK(!setting.Player);
     CHECK_EQ(MCHdSettings::Default(setting), 0);
 

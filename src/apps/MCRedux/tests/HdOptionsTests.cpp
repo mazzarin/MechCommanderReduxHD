@@ -6,6 +6,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCSettingsModel.h"
@@ -120,6 +121,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
                                        setting.Key == "BetterPathfinding" || setting.Key == "RepairWalkOut" ||
                                        setting.Key == "CampaignAllTech");
+        CHECK_EQ(setting.NeedsNoHd, setting.Key == "RangeRings");
     }
 
     CHECK_EQ(keys.size(), size_t{24});
@@ -127,24 +129,27 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
 
 /// <summary>
 /// A copy without HD, its looks the original's: MoreUnits and RepairWalkOut, which play rather than look and need
-/// nothing of the pack, still read as on when PREFS lacks them (BRAKING, off by default since 7 Dec, as off); the HD
-/// answer then turns the looks on too.
+/// nothing of the pack, and the range rings, a view of play, still read as on when PREFS lacks them (BRAKING, off by
+/// default since 7 Dec, as off); the HD answer then turns the looks on too.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "hd settings: the gameplay settings take their personal defaults in a copy without HD, whose looks are the "
-    "original's")
+    "hd settings: the gameplay settings and the range rings take their personal defaults in a copy without HD, whose "
+    "looks are the original's")
 {
     UsePersonalGameplay();
 
     for (const MCHdSettings::MCSetting& setting : MCHdSettings::All())
     {
-        CHECK_EQ(MCHdSettings::Default(setting), setting.Gameplay ? setting.Personal : setting.Original);
+        CHECK_EQ(MCHdSettings::Default(setting),
+                 setting.Gameplay || setting.NeedsNoHd ? setting.Personal : setting.Original);
     }
 
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MoreUnits")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("BetterPathfinding")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RangeRings")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("HDArt")), 0);
 
     // PREFS without MoreUnits: the personal build's player may own 200 units, and the setting at its default isn't
     // written.
@@ -152,9 +157,11 @@ TEST_CASE_ISOLATED(
     WriteHdPrefs(path, [](MCFitIniFile&) {});
     ReadHdPrefs(path);
     CHECK_EQ(GMoreUnits, 1);
+    CHECK_EQ(GRangeRings, 1);
     CHECK_EQ(MaxUnits(), 200);
     WriteHdPrefs(path, [](MCFitIniFile& prefs) { MCHdSettings::Write(prefs); });
     CHECK(!SavedSetting(path, "MoreUnits").has_value());
+    CHECK(!SavedSetting(path, "RangeRings").has_value());
     std::filesystem::remove(path);
     UseHdByDefault();
 
