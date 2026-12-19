@@ -518,3 +518,33 @@ TEST_CASE("mco seats: a line of the host's MCO room reaches its guests whole, ne
     bad = MCMcoSeats::ChatMessage("%fc3CLANNER: hi");
     CHECK(!MCMcoSeats::ChatSaidIn(LinkupBytes(bad)).has_value());
 }
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the host's word that its MCO
+/// room went to an MCO player (McoHandedOn) reaches its guests whole, the name cut to MCO's most; nothing else is taken
+/// for one.
+/// </summary>
+TEST_CASE("mco seats: the host's word that its MCO room went to an MCO player reaches the guest whole, and nothing "
+          "else is taken for one")
+{
+    const MCMcoHandedOn handed{.RoomId = RoomId, .Host = "CLANNER"};
+    MCMPMcoHandedOnMessage message = MCMcoSeats::HandedOnMessage(handed);
+    CHECK(MCMcoSeats::HandedOnSaidIn(LinkupBytes(message)) == std::optional(handed));
+
+    MCMPMcoHandedOnMessage longer = MCMcoSeats::HandedOnMessage({.RoomId = RoomId, .Host = std::string(40, 'A')});
+    const std::optional<MCMcoHandedOn> cut = MCMcoSeats::HandedOnSaidIn(LinkupBytes(longer));
+    REQUIRE(cut.has_value());
+    CHECK_EQ(cut->Host, std::string(MCMcoApi::NameMost, 'A'));
+
+    // Not an MCO room's id, no name, a name without its end; too short.
+    MCMPMcoHandedOnMessage bad = message;
+    bad.RoomId[3] = 'x';
+    CHECK(!MCMcoSeats::HandedOnSaidIn(LinkupBytes(bad)).has_value());
+    bad = message;
+    bad.Host.fill('\0');
+    CHECK(!MCMcoSeats::HandedOnSaidIn(LinkupBytes(bad)).has_value());
+    bad = message;
+    bad.Host.fill('A');
+    CHECK(!MCMcoSeats::HandedOnSaidIn(LinkupBytes(bad)).has_value());
+    CHECK(!MCMcoSeats::HandedOnSaidIn(LinkupBytes(message, sizeof(message) - 1)).has_value());
+}

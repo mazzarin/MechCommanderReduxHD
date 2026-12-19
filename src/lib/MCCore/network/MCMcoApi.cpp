@@ -120,6 +120,16 @@ namespace
     constexpr size_t TicketMost = 3500;
     constexpr int32_t PortMost = 65535;
     constexpr std::string_view NoMatchCode = "invalid_match";
+    /// <summary>
+    /// Port-only (Redux HD), as MCO's launcher 4.0.6.9: a room poll's host request, its deadlines' field and MCO's clock
+    /// beside them, and the host's answers to one.
+    /// </summary>
+    constexpr std::string_view HostRequestField = "host_request";
+    constexpr std::string_view ExpiresField = "expires_at";
+    constexpr std::string_view ServerNowField = "server_now";
+    constexpr std::string_view CooldownField = "cooldown_until";
+    constexpr std::string_view RequestIdField = "id";
+    constexpr std::string_view HostNameField = "host_name";
 
     constexpr std::string_view RegisterAction = "register_peer";
     constexpr std::string_view RecoverAction = "recover_peer";
@@ -513,6 +523,57 @@ namespace
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), as MCO's launcher 4.0.6.9 (its UpdateHostDeadline): what's left of <paramref name="object"/>'s
+    /// deadline <paramref name="field"/> (a Unix time), against the same object's server_now (else this computer's
+    /// clock): none for no deadline, <see cref="MCMcoApi::HostWaitMost"/> at most.
+    /// </summary>
+    std::chrono::seconds DeadlineIn(const Json& object, std::string_view field)
+    {
+        const int64_t deadline = NumberOf(object, field, 0);
+
+        if (deadline <= 0)
+        {
+            return std::chrono::seconds(0);
+        }
+
+        const int64_t now = NumberOf(
+            object, ServerNowField,
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count());
+        return std::chrono::seconds(std::clamp<int64_t>(deadline - now, 0, MCMcoApi::HostWaitMost.count()));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), as MCO's launcher 4.0.6.9: the host request in a room's <paramref name="answer"/>
+    /// (host_request), each text cut to MCMcoApi::MessageFieldMost; none without one.
+    /// </summary>
+    std::optional<MCMcoApi::MCHostRequest> HostRequestFrom(const Json& answer)
+    {
+        const auto request = answer.find(HostRequestField);
+
+        if (request == answer.end() || !request->is_object())
+        {
+            return std::nullopt;
+        }
+
+        MCMcoApi::MCHostRequest read{.Id = TextCut(*request, RequestIdField, MCMcoApi::MessageFieldMost),
+                                     .Status = TextCut(*request, "status", MCMcoApi::MessageFieldMost),
+                                     .Incoming = FlagOf(*request, "incoming"),
+                                     .Name = TextCut(*request, "name", MCMcoApi::MessageFieldMost),
+                                     .ExpiresIn = DeadlineIn(*request, ExpiresField),
+                                     .CooldownIn = DeadlineIn(*request, CooldownField),
+                                     .HostName = TextCut(*request, HostNameField, MCMcoApi::MessageFieldMost)};
+
+        if (const auto rejection = request->find("rejection"); rejection != request->end() && rejection->is_object())
+        {
+            read.RejectionId = TextCut(*rejection, RequestIdField, MCMcoApi::MessageFieldMost);
+            read.RejectedBy = TextCut(*rejection, HostNameField, MCMcoApi::MessageFieldMost);
+        }
+
+        return read;
     }
 
     std::vector<MCRoomMessage> MessagesFrom(const Json& answer)
@@ -1250,6 +1311,7 @@ namespace MCMcoApi
         state.Players = PlayersFrom(object);
         state.Messages = MessagesFrom(object);
         state.Removed = RemovedFrom(object);
+        state.HostRequest = HostRequestFrom(object);
 
         if (const auto settings = object.find("room_settings"); settings != object.end() && settings->is_object())
         {
@@ -1455,6 +1517,31 @@ namespace MCMcoApi
     {
         const auto answer = AskChat("transfer_host", {{"target_client_id", std::string(clientId)}}, peer);
         return answer ? MCResult<void>() : std::unexpected(answer.error());
+    }
+
+    MCResult<void> MCService::RespondRoomHost(MCPeer& peer, std::string_view roomId, std::string_view requestId,
+                                              bool accepted)
+    {
+        const MCFields extra = {
+            {"room_id", std::string(roomId)},
+            {"request_id", std::string(requestId)},
+            {"decision", std::string(accepted ? MCMcoApi::HostRequestAccepted : MCMcoApi::HostRequestRejected)}};
+        const auto answer = AskChat("respond_room_host", extra, peer);
+        return answer ? MCResult<void>() : std::unexpected(answer.error());
+    }
+
+    MCResult<std::chrono::seconds> MCService::RequestRoomHost(MCPeer& peer, std::string_view roomId,
+                                                              std::string_view hostId)
+    {
+        const MCFields extra = {{"room_id", std::string(roomId)}, {"expected_host_id", std::string(hostId)}};
+        const auto answer = AskChat("request_room_host", extra, peer);
+
+        if (!answer)
+        {
+            return std::unexpected(answer.error());
+        }
+
+        return DeadlineIn(answer->Object, ExpiresField);
     }
 
     MCResult<MCLobby> MCService::Lobby(MCPeer& peer, const std::function<bool(const MCRoom&)>& keep)

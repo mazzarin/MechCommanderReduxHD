@@ -260,6 +260,41 @@ namespace MCMcoApi
         std::vector<std::string> Hd;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a host request's state
+    /// (host_request's status), as MCO's launcher 4.0.6.9 reads it.
+    /// </summary>
+    inline constexpr std::string_view HostRequestPending = "pending";
+    inline constexpr std::string_view HostRequestAccepted = "accepted";
+    inline constexpr std::string_view HostRequestRejected = "rejected";
+    /// <summary>The longest wait a host request's deadline is taken as (the launcher's: MCO's 5 minutes).</summary>
+    inline constexpr std::chrono::seconds HostWaitMost{300};
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a host request as a
+    /// room's poll gives it (host_request): one asked of this player as the room's host (incoming), or this player's own.
+    /// Its times are what's left of them, as the launcher takes them (MCO's deadline less its server_now, 0 to
+    /// <see cref="HostWaitMost"/>).
+    /// </summary>
+    struct MCHostRequest
+    {
+        /// <summary>The request's id (32 hex digits), its status (<see cref="HostRequestPending"/>...).</summary>
+        std::string Id;
+        std::string Status;
+        /// <summary>Asked of this player, the room's host, by the player <see cref="Name"/>.</summary>
+        bool Incoming = false;
+        std::string Name;
+        /// <summary>This player's own: how long it stays pending, and the wait before asking again.</summary>
+        std::chrono::seconds ExpiresIn{0};
+        std::chrono::seconds CooldownIn{0};
+        /// <summary>This player's own rejected: the rejection's id and who rejected it.</summary>
+        std::string RejectionId;
+        std::string RejectedBy;
+        /// <summary>The room's host as MCO names it with the request.</summary>
+        std::string HostName;
+        bool operator==(const MCHostRequest&) const = default;
+    };
+
     /// <summary>A room as one poll found it.</summary>
     struct MCRoomState
     {
@@ -286,6 +321,8 @@ namespace MCMcoApi
         /// the room, stale: the answer set aside whole (nothing else read, the seat's cursor kept).
         /// </summary>
         bool Stale = false;
+        /// <summary>Port-only (Redux HD), as MCO's launcher 4.0.6.9: the room's host request, when the poll gives one.</summary>
+        std::optional<MCHostRequest> HostRequest;
     };
 
     /// <summary>A form's fields, in order.</summary>
@@ -512,6 +549,21 @@ namespace MCMcoApi
 
         /// <summary>The host hands its room to the player <paramref name="clientId"/> in it (transfer_host).</summary>
         MCResult<void> TransferHost(MCPeer& peer, std::string_view clientId);
+
+        /// <summary>
+        /// Port-only (Redux HD), as MCO's launcher 4.0.6.9: the host's answer to the host request
+        /// <paramref name="requestId"/> in its room <paramref name="roomId"/> (respond_room_host): accepted, its asker
+        /// made MCO's host of the room, or rejected.
+        /// </summary>
+        MCResult<void> RespondRoomHost(MCPeer& peer, std::string_view roomId, std::string_view requestId,
+                                       bool accepted);
+
+        /// <summary>
+        /// Port-only (Redux HD), as MCO's launcher 4.0.6.9: a guest asks the room's host <paramref name="hostId"/> for
+        /// <paramref name="roomId"/> (request_room_host). How long the request stays pending (its answer's expires_at,
+        /// as the launcher takes it); the room's polls say how it went.
+        /// </summary>
+        MCResult<std::chrono::seconds> RequestRoomHost(MCPeer& peer, std::string_view roomId, std::string_view hostId);
 
     private:
         struct MCAnswer;

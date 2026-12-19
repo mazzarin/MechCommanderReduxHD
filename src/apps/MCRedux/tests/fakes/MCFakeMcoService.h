@@ -117,6 +117,22 @@ namespace MCFakeMcoService
             int64_t JoinOrder = 0;
         };
 
+        /// <summary>
+        /// Port-only (Redux HD), as MCO 4.0.6.9: a player's request for its room's host (request_room_host), as its
+        /// polls and the host's tell it; its times Unix seconds.
+        /// </summary>
+        struct MCHostAsk
+        {
+            std::string Id;
+            /// <summary>Who asked (its client id), and its state: pending, accepted or rejected.</summary>
+            std::string Asker;
+            std::string Status = std::string(MCMcoApi::HostRequestPending);
+            int64_t ExpiresAt = 0;
+            int64_t CooldownUntil = 0;
+            /// <summary>The host who rejected it, by name.</summary>
+            std::string RejectedBy;
+        };
+
         /// <summary>A room hosted.</summary>
         struct MCRoom
         {
@@ -138,6 +154,8 @@ namespace MCFakeMcoService
             std::vector<Json> Messages;
             /// <summary>Port-only (Redux HD): lines taken back (Unsay), each poll's deleted_message_ids.</summary>
             std::vector<int64_t> Unsaid;
+            /// <summary>Port-only (Redux HD), as MCO 4.0.6.9: the room's host request, one at a time.</summary>
+            std::optional<MCHostAsk> HostAsk;
         };
 
         /// <summary>Why a player is out of their room (room_poll's exit_reason).</summary>
@@ -243,6 +261,69 @@ namespace MCFakeMcoService
         {
             const std::scoped_lock lock(_Lock);
             CloseRoom(std::string(roomId), "host_connection_lost");
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD), as MCO 4.0.6.9: <paramref name="username"/> (a player <see cref="AddPlayer"/> made) asks
+        /// the host of <paramref name="roomId"/> for the room, as its launcher's Request Host does: the request's id.
+        /// </summary>
+        std::string AskForHost(std::string_view roomId, std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+            MCRoom& room = _Rooms.at(std::string(roomId));
+            room.HostAsk = MCHostAsk{
+                .Id = NextHex(), .Asker = ClientIn(roomId, username), .ExpiresAt = UnixNow() + HostWaitSeconds};
+            return room.HostAsk->Id;
+        }
+
+        /// <summary>Port-only (Redux HD): <paramref name="roomId"/>'s host request goes (its asker left, MCO's time ran out).</summary>
+        void DropHostAsk(std::string_view roomId)
+        {
+            const std::scoped_lock lock(_Lock);
+            _Rooms.at(std::string(roomId)).HostAsk.reset();
+        }
+
+        /// <summary>Port-only (Redux HD): <paramref name="roomId"/>'s host request as it stands.</summary>
+        std::optional<MCHostAsk> HostAskOf(std::string_view roomId) const
+        {
+            const std::scoped_lock lock(_Lock);
+            const auto room = _Rooms.find(std::string(roomId));
+            return room != _Rooms.end() ? room->second.HostAsk : std::nullopt;
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): the host of <paramref name="roomId"/> (a player <see cref="AddPlayer"/> made, in MCO's
+        /// launcher) answers its pending host request, as respond_room_host would.
+        /// </summary>
+        void AnswerHostAsk(std::string_view roomId, bool accept)
+        {
+            const std::scoped_lock lock(_Lock);
+            MCRoom& room = _Rooms.at(std::string(roomId));
+
+            if (room.HostAsk.has_value() && room.HostAsk->Status == MCMcoApi::HostRequestPending)
+            {
+                Answer(room, accept);
+            }
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): MCO's moderators make <paramref name="username"/> the host of <paramref name="roomId"/>
+        /// (its moderator_pass_host), as its chat says.
+        /// </summary>
+        void MoveHost(std::string_view roomId, std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+            MCRoom& room = _Rooms.at(std::string(roomId));
+            PassHost(room, ClientIn(roomId, username));
+        }
+
+        /// <summary>Port-only (Redux HD): <paramref name="roomId"/>'s host's name, as its players see it.</summary>
+        std::string HostNameOf(std::string_view roomId) const
+        {
+            const std::scoped_lock lock(_Lock);
+            const auto room = _Rooms.find(std::string(roomId));
+            const auto host = room != _Rooms.end() ? _Peers.find(room->second.HostClient) : _Peers.end();
+            return host != _Peers.end() ? host->second.Username : std::string();
         }
 
         /// <summary>MCO refuses the chat's lines (send_message), saying so.</summary>
@@ -775,6 +856,12 @@ namespace MCFakeMcoService
         /// </summary>
         void OutOfRoom(MCPeer& peer)
         {
+            if (const auto room = _Rooms.find(peer.RoomId); room != _Rooms.end() && room->second.HostAsk.has_value() &&
+                                                            room->second.HostAsk->Asker == peer.ClientId)
+            {
+                room->second.HostAsk.reset();
+            }
+
             if (peer.Host && !peer.RoomId.empty())
             {
                 peer.Host = false;
@@ -830,6 +917,109 @@ namespace MCFakeMcoService
             }
         }
 
+        /// <summary>This computer's clock as MCO's server_now, in Unix seconds.</summary>
+        static int64_t UnixNow()
+        {
+            return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <paramref name="room"/> handed to <paramref name="clientId"/> (under the lock): its host
+        /// flags moved, and its chat saying so.
+        /// </summary>
+        void PassHost(MCRoom& room, const std::string& clientId)
+        {
+            const auto target = _Peers.find(clientId);
+
+            if (target == _Peers.end() || target->second.RoomId != room.RoomId)
+            {
+                return;
+            }
+
+            if (const auto old = _Peers.find(room.HostClient); old != _Peers.end())
+            {
+                old->second.Host = false;
+            }
+
+            room.HostClient = clientId;
+            target->second.Host = true;
+            AppendLine(room.RoomId, Event("host_transferred", target->second.Username));
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <paramref name="room"/>'s pending host request answered (under the lock): accepted, its
+        /// asker the host; rejected, its asker waits before asking again.
+        /// </summary>
+        void Answer(MCRoom& room, bool accept)
+        {
+            MCHostAsk& ask = *room.HostAsk;
+
+            if (accept)
+            {
+                ask.Status = std::string(MCMcoApi::HostRequestAccepted);
+                PassHost(room, ask.Asker);
+                return;
+            }
+
+            const auto host = _Peers.find(room.HostClient);
+            ask.Status = std::string(MCMcoApi::HostRequestRejected);
+            ask.RejectedBy = host != _Peers.end() ? host->second.Username : std::string();
+            ask.CooldownUntil = UnixNow() + HostCooldownSeconds;
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD), as MCO 4.0.6.9: <paramref name="room"/>'s host request for <paramref name="peer"/>'s
+        /// poll: asked of it as the host while pending, or its own; none for the others.
+        /// </summary>
+        std::optional<Json> HostAskJson(const MCRoom& room, const MCPeer& peer) const
+        {
+            if (!room.HostAsk.has_value())
+            {
+                return std::nullopt;
+            }
+
+            const MCHostAsk& ask = *room.HostAsk;
+            const bool pending = ask.Status == MCMcoApi::HostRequestPending;
+
+            if (room.HostClient == peer.ClientId && ask.Asker != peer.ClientId)
+            {
+                const auto asker = _Peers.find(ask.Asker);
+
+                if (!pending || asker == _Peers.end())
+                {
+                    return std::nullopt;
+                }
+
+                return Json{{"id", ask.Id},
+                            {"status", ask.Status},
+                            {"incoming", true},
+                            {"name", asker->second.Username},
+                            {"expires_at", ask.ExpiresAt},
+                            {"server_now", UnixNow()}};
+            }
+
+            if (ask.Asker != peer.ClientId)
+            {
+                return std::nullopt;
+            }
+
+            Json own = {{"id", ask.Id},
+                        {"status", ask.Status},
+                        {"incoming", false},
+                        {"expires_at", pending ? ask.ExpiresAt : 0},
+                        {"cooldown_until", ask.CooldownUntil},
+                        {"server_now", UnixNow()}};
+
+            if (!pending && !ask.RejectedBy.empty())
+            {
+                own["rejection"] = {{"id", ask.Id}, {"host_name", ask.RejectedBy}};
+                own["host_name"] = ask.RejectedBy;
+            }
+
+            return own;
+        }
+
         /// <summary>update_room, kick_peer or transfer_host from <paramref name="peer"/>, which must host <paramref name="room"/>.</summary>
         MCAnswer HostCall(const std::string& action, MCFields& fields, MCPeer& peer, MCRoom& room)
         {
@@ -872,6 +1062,20 @@ namespace MCFakeMcoService
             target->second.Host = true;
             peer.Host = false;
             return {HttpOk, Success()};
+        }
+
+        /// <summary>Port-only (Redux HD): the client id of <paramref name="username"/> in <paramref name="roomId"/> (the lobby may name two alike).</summary>
+        std::string ClientIn(std::string_view roomId, std::string_view username) const
+        {
+            for (const auto& [id, peer] : _Peers)
+            {
+                if (peer.RoomId == roomId && peer.Username == username)
+                {
+                    return id;
+                }
+            }
+
+            return {};
         }
 
         std::string ClientOf(std::string_view username) const
@@ -1104,6 +1308,11 @@ namespace MCFakeMcoService
                 answer["messages"] = messages;
                 answer["last_id"] = _MessageId;
 
+                if (std::optional<Json> ask = HostAskJson(room->second, peer))
+                {
+                    answer["host_request"] = std::move(*ask);
+                }
+
                 if (!room->second.Unsaid.empty())
                 {
                     answer["identity_sequence"] = 1;
@@ -1138,6 +1347,51 @@ namespace MCFakeMcoService
                 }
 
                 return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
+            }
+
+            // Port-only (Redux HD), as MCO 4.0.6.9's host requests.
+            if (action == "respond_room_host")
+            {
+                MCRoom& asked = room->second;
+
+                if (asked.HostClient != client)
+                {
+                    return Error(HttpForbidden, "not_host", "Only the host can do that.");
+                }
+
+                if (fields["room_id"] != asked.RoomId || !asked.HostAsk.has_value() ||
+                    asked.HostAsk->Id != fields["request_id"] || asked.HostAsk->Status != MCMcoApi::HostRequestPending)
+                {
+                    return Error(HttpConflict, "host_request_missing", "That request is no longer pending.");
+                }
+
+                Answer(asked, fields["decision"] == MCMcoApi::HostRequestAccepted);
+                return {HttpOk, Success()};
+            }
+
+            if (action == "request_room_host")
+            {
+                MCRoom& asked = room->second;
+                const int64_t now = UnixNow();
+
+                if (fields["room_id"] != asked.RoomId || fields["expected_host_id"] != asked.HostClient ||
+                    asked.HostClient == client)
+                {
+                    return Error(HttpConflict, "host_changed", "The room's host has changed.");
+                }
+
+                if (asked.HostAsk.has_value() && asked.HostAsk->Asker == client && asked.HostAsk->CooldownUntil > now)
+                {
+                    return Error(HttpTooMany, "host_request_cooldown", "Please wait before asking again.");
+                }
+
+                if (asked.HostAsk.has_value() && asked.HostAsk->Status == MCMcoApi::HostRequestPending)
+                {
+                    return Error(HttpConflict, "host_request_pending", "A request is already pending.");
+                }
+
+                asked.HostAsk = MCHostAsk{.Id = NextHex(), .Asker = client, .ExpiresAt = now + HostWaitSeconds};
+                return {HttpOk, Success({{"expires_at", asked.HostAsk->ExpiresAt}, {"server_now", now}})};
             }
 
             if (action == "update_room" || action == "kick_peer" || action == "transfer_host")
@@ -1234,6 +1488,9 @@ namespace MCFakeMcoService
         std::map<std::string, int32_t> _StaleRemovals;
         /// <summary>How far on a stale removal's cursor points, past every line said (it must not be followed).</summary>
         static constexpr int64_t StaleCursorAhead = 1000;
+        /// <summary>Port-only (Redux HD), as MCO 4.0.6.9: a host request's 5 minutes, and the wait after a rejection.</summary>
+        static constexpr int64_t HostWaitSeconds = 300;
+        static constexpr int64_t HostCooldownSeconds = 60;
         /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
         std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;

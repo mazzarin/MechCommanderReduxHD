@@ -239,6 +239,15 @@ private:
     void ShowControls();
     /// <summary>Port-only (Redux HD): REMOVE's question for <paramref name="name"/>, its REMOVE running <paramref name="remove"/>.</summary>
     void AskRemove(std::string_view name, std::function<void()> remove);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "When an MCO player asks to host"): the host asked about an MCO player's
+    /// request for the room (MCMcoSeats::HostAsk), once a request; the question gone once MCO no longer names it pending.
+    /// </summary>
+    void TendHostAsk();
+    /// <summary>The host's answer to the request <paramref name="id"/>: ACCEPT, or DECLINE (and Escape).</summary>
+    void AnswerHostAsk(const std::string& id, bool accept);
+    /// <summary>The host's question about a request closed unanswered (the room hidden, or the request gone).</summary>
+    void CloseHostAsk();
     /// <summary>REMOVE on the card <paramref name="card"/> (a removable one: another player's, the host's room).</summary>
     void RemoveCard(const Rml::Element& card);
     /// <summary>The name on another player's card in the room, <paramref name="playerId"/>'s; none without one.</summary>
@@ -331,6 +340,13 @@ private:
     bool _StartOn = false;
     /// <summary>Port-only (Redux HD): REMOVE's question while it shows (closed with the room).</summary>
     MCGuiHandle<MCQuestionWindow> _Question;
+    /// <summary>
+    /// Port-only (Redux HD): the question about an MCO player's request for the room while it shows (closed with the
+    /// room), the request it's about, and the last request answered (never asked again).
+    /// </summary>
+    MCGuiHandle<MCQuestionWindow> _HostQuestion;
+    std::string _HostAskShown;
+    std::string _HostAskAnswered;
     /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op room's parts.</summary>
     MCCoopRoomView _Coop;
     /// <summary>

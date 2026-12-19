@@ -10,6 +10,7 @@
 #include "network/MCMcoRooms.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRemove.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
 #include <algorithm>
 #include <array>
@@ -19,6 +20,8 @@
 #include <utility>
 
 static_assert(std::tuple_size_v<decltype(MCMPMcoChatMessage::Line)> == MCLogChat::MaxLength + 1);
+static_assert(std::tuple_size_v<decltype(MCMPMcoHandedOnMessage::RoomId)> == MCMcoApi::ClientIdDigits + 1);
+static_assert(std::tuple_size_v<decltype(MCMPMcoHandedOnMessage::Host)> == MCMcoApi::NameMost + 1);
 
 namespace
 {
@@ -165,6 +168,9 @@ namespace
         bool Fails = false;
         bool Failed = false;
         int32_t LetIns = 0;
+        /// <summary>Port-only (Redux HD): the request the host is asked about, and its answers.</summary>
+        std::optional<MCMcoHostAsk> Ask;
+        std::vector<std::pair<std::string, bool>> Answers;
     };
 
     MCHostSide Host;
@@ -208,6 +214,13 @@ namespace
     std::vector<MCMcoSeats::MCKeptOut> KeptOut;
     bool HostsSwitch = false;
     std::optional<MCTestsMco> TestsMco;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a host's MCO room gone to
+    /// an MCO player, handed over once the game is in its room (past a REMATCH's end, MCMcoSeats::Ended); a guest's word
+    /// of its host's (McoHandedOn), for the room's end (MCMcoSeats::TakeHandedTo).
+    /// </summary>
+    std::optional<MCMcoHandedOn> HandingTo;
+    std::optional<std::string> HandedTo;
 
     /// <summary>Whether the game was started by a launcher (MCO's, or another's): its room is where it put it.</summary>
     bool LaunchersGame()
@@ -232,6 +245,16 @@ namespace
     bool InSession(MCSessionManager& manager, uint32_t id)
     {
         return manager.GetPlayer(id) != nullptr;
+    }
+
+    /// <summary>The game of which <paramref name="fromId"/> is the host's, a guest's in an internet game; none otherwise.</summary>
+    std::shared_ptr<MCMultiPlayer> HostsWord(uint32_t fromId)
+    {
+        std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->SessionManager != nullptr && game->SessionManager->Internet != nullptr &&
+                       !game->SessionManager->IsHost && fromId == game->SessionManager->ServerID
+                   ? game
+                   : nullptr;
     }
 
     /// <summary>The host's guests in the session (not itself).</summary>
@@ -306,6 +329,16 @@ namespace
         {
             Host.Revision = revision;
             const MCMcoSeen seen = mco.Seen();
+
+            // Port-only (Redux HD): the room went to an MCO player (the host's ACCEPT, or MCO's moderators): handed over
+            // once the game is in its room (TendHost).
+            if (seen.HandedOn.has_value() && Host.Asked && !HandingTo.has_value())
+            {
+                SDL_Log("MCO seats: the internet game's MCO room is %s's now; its players go on there",
+                        seen.HandedOn->Host.c_str());
+                HandingTo = seen.HandedOn;
+            }
+
             const bool ours = seen.Room.has_value() && seen.Room->Both && seen.Room->Hosting;
             std::string roomId = ours ? seen.Room->RoomId : std::string();
 
@@ -851,6 +884,32 @@ namespace
         MCMcoRooms::Now().RetieBoth(port, internet.Carrier());
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the room handed to the MCO
+    /// player HandingTo: each Redux HD guest told (McoHandedOn: its quiet seat there kept), then the game ends on our side
+    /// without a rollover (MCRoomEnd::HandToMco), its host's seat a guest's in that room.
+    /// </summary>
+    void HandOver(MCMultiPlayer& game, MCSessionManager& manager)
+    {
+        const MCMcoHandedOn handed = *std::exchange(HandingTo, std::nullopt);
+        MCMPMcoHandedOnMessage message = MCMcoSeats::HandedOnMessage(handed);
+
+        for (const uint32_t guest : GuestsOf(manager))
+        {
+            if (const auto rules = game.PlayerRules.find(guest);
+                rules != game.PlayerRules.end() && ReduxHd(rules->second))
+            {
+                manager.SendPlainMessage(guest, LinkupBytes(message));
+            }
+        }
+
+        SDL_Log("MCO seats: game %s ends, its MCO room handed to %s", manager.Internet->Code().c_str(),
+                handed.Host.c_str());
+        MCMcoRooms::Now().ClearHandedOn();
+        Host = {};
+        MCRoomEnd::HandToMco(MCMcoApi::Printable(handed.Host));
+    }
+
     void TendHost(MCMultiPlayer& game, MCSessionManager& manager)
     {
         MCInternetGame& internet = *manager.Internet;
@@ -885,6 +944,18 @@ namespace
         }
 
         HearRoom(manager);
+
+        // Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the room is an MCO
+        // player's now: the game ends on our side once it's in its room, its players carrying on in that room.
+        if (HandingTo.has_value())
+        {
+            if (!game.InMission && !game.PrepareScenarioReceived)
+            {
+                HandOver(game, manager);
+            }
+
+            return;
+        }
 
         // No room (not yet asked, or gone: off for a battle, refused, MCO not answering): asked for again in the room.
         if (Host.RoomId.empty())
@@ -1201,10 +1272,9 @@ std::vector<std::string> MCMcoSeats::RoomPlayers(std::vector<std::string> player
 
 void MCMcoSeats::HostSaidRoom(uint32_t fromId, std::span<const uint8_t> bytes)
 {
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const std::shared_ptr<MCMultiPlayer> game = HostsWord(fromId);
 
-    if (game == nullptr || game->SessionManager == nullptr || game->SessionManager->Internet == nullptr ||
-        game->SessionManager->IsHost || fromId != game->SessionManager->ServerID)
+    if (game == nullptr)
     {
         return;
     }
@@ -1274,9 +1344,11 @@ void MCMcoSeats::GuestSaidSeat(uint32_t fromId, std::span<const uint8_t> bytes)
 
 void MCMcoSeats::Ended()
 {
+    const bool rematch = std::exchange(KeepNext, false);
+
     // Port-only (Redux HD): the host's REMATCH keeps its MCO room for the room hosted again (TendHost ties it), MCO's
     // match ended. Left, MCO's players waiting in it couldn't be let into the rematch.
-    if (std::exchange(KeepNext, false) && MCMcoRooms::Available() && Host.For != nullptr && !Host.RoomId.empty())
+    if (rematch && MCMcoRooms::Available() && Host.For != nullptr && !Host.RoomId.empty())
     {
         SDL_Log("MCO seats: game %s's MechCommander Online room kept for its rematch", Host.For->Code().c_str());
         Kept = MCKeptRoom{.Code = Host.For->Code(), .Until = Clock::now() + RematchKeep};
@@ -1287,6 +1359,13 @@ void MCMcoSeats::Ended()
     }
 
     Kept.reset();
+    HandedTo.reset();
+
+    // Port-only (Redux HD): a room handed to an MCO player is handed over by the game's rematch, else forgotten.
+    if (!rematch)
+    {
+        HandingTo.reset();
+    }
 
     if (MCMcoRooms::Available())
     {
@@ -1348,6 +1427,132 @@ void MCMcoSeats::HandOn(uint32_t successor)
 
     SDL_Log("MCO seats: the game's MCO room goes with it to its new host (player %u)", successor);
     MCMcoRooms::Now().HandOnBoth(*seat);
+}
+
+std::optional<MCMcoHostAsk> MCMcoSeats::HostAsk()
+{
+    if (TestsMco.has_value())
+    {
+        return TestsMco->Ask;
+    }
+
+    // Asked only while the room waits: no LET IN going, no battle, the room not handed on already.
+    const std::shared_ptr<MCMultiPlayer> game = InternetGame();
+
+    if (game == nullptr || !game->SessionManager->IsHost || Host.RoomId.empty() || Host.Live || Host.LetInUnderWay ||
+        HandingTo.has_value() || game->InMission || game->PrepareScenarioReceived)
+    {
+        return std::nullopt;
+    }
+
+    return MCMcoRooms::Now().HostAsk();
+}
+
+void MCMcoSeats::AnswerHostAsk(std::string_view id, bool accept)
+{
+    if (TestsMco.has_value())
+    {
+        TestsMco->Answers.emplace_back(std::string(id), accept);
+        TestsMco->Ask.reset();
+        return;
+    }
+
+    if (!MCMcoRooms::Available() || Host.RoomId.empty())
+    {
+        SDL_Log("MCO seats: the host's answer to request %.*s: no MCO room of its own to answer for",
+                static_cast<int>(id.size()), id.data());
+        return;
+    }
+
+    SDL_Log("MCO seats: the host %s request %.*s for its MCO room", accept ? "accepts" : "declines",
+            static_cast<int>(id.size()), id.data());
+    MCMcoRooms::Now().AnswerHost(std::string(id), accept);
+}
+
+void MCMcoSeats::HostSaidHandedOn(uint32_t fromId, std::span<const uint8_t> bytes)
+{
+    const std::shared_ptr<MCMultiPlayer> game = HostsWord(fromId);
+
+    if (game == nullptr)
+    {
+        return;
+    }
+
+    std::optional<MCMcoHandedOn> handed = HandedOnSaidIn(bytes);
+
+    if (!handed.has_value())
+    {
+        SDL_Log("MCO seats: the host's word of its MCO room's new host isn't one; ignored");
+        return;
+    }
+
+    SDL_Log("MCO seats: the host handed its MCO room to %s", handed->Host.c_str());
+    HandedTo = handed->Host;
+
+    // The seat in that room kept, in place: the room INTERNET shows as the game ends (MCRoomEnd's ToMco).
+    if (MCMcoRooms::Available() && !Guest.RoomId.empty() && MCMcoApi::SameId(Guest.RoomId, handed->RoomId))
+    {
+        const std::shared_ptr<MCFidpSession> session = game->SessionManager->CurrentSession();
+        const int32_t most = session != nullptr ? static_cast<int32_t>(session->SessionDesc.dwMaxPlayers) : 0;
+        MCMcoRooms::Now().KeepSeat(Guest.RoomId, most, handed->Host);
+        // Kept, it's no longer this game's to let go as the game ends (Ended).
+        Guest = {};
+    }
+}
+
+std::optional<std::string> MCMcoSeats::TakeHandedTo()
+{
+    return std::exchange(HandedTo, std::nullopt);
+}
+
+MCMPMcoHandedOnMessage MCMcoSeats::HandedOnMessage(const MCMcoHandedOn& handed)
+{
+    MCMPMcoHandedOnMessage message{};
+    message.Header = PlainHeader(MCMPMessageType::McoHandedOn);
+    Put(message.RoomId, handed.RoomId);
+    Put(message.Host, handed.Host);
+    return message;
+}
+
+std::optional<MCMcoHandedOn> MCMcoSeats::HandedOnSaidIn(std::span<const uint8_t> bytes)
+{
+    if (bytes.size() < sizeof(MCMPMcoHandedOnMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto message = ReadLinkupMessage<MCMPMcoHandedOnMessage>(bytes);
+    std::optional<std::string> roomId = Got(message.RoomId);
+    std::optional<std::string> host = Got(message.Host);
+
+    if (!roomId || !MCMcoApi::IsHex(*roomId, MCMcoApi::ClientIdDigits) || !host)
+    {
+        return std::nullopt;
+    }
+
+    std::string shown = MCMcoApi::Printable(*host);
+
+    if (shown.empty())
+    {
+        return std::nullopt;
+    }
+
+    return MCMcoHandedOn{.RoomId = std::move(*roomId), .Host = std::move(shown)};
+}
+
+void MCMcoSeats::SetHostAskForTests(std::optional<MCMcoHostAsk> ask)
+{
+    if (!TestsMco.has_value())
+    {
+        TestsMco.emplace();
+    }
+
+    TestsMco->Ask = std::move(ask);
+}
+
+std::vector<std::pair<std::string, bool>> MCMcoSeats::HostAnswersForTests()
+{
+    return TestsMco.has_value() ? TestsMco->Answers : std::vector<std::pair<std::string, bool>>();
 }
 
 bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name, std::string_view seat)

@@ -15,6 +15,7 @@
 #include "logistics/MCLogChat.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
@@ -1288,4 +1289,164 @@ TEST_CASE_ISOLATED("game: a game MechCommander Online's relay carried, refused a
     game.SayRefusedInMco("Cal", MCJoinCard(MCMatchRule::Supported));
     Settle();
     CHECK_EQ(standIns.Mco.MessagesIn(roomId).size(), said);
+}
+
+namespace
+{
+    /// <summary>The question about an MCO player's request for the room, as it stands open; null with none.</summary>
+    std::shared_ptr<MCQuestionWindow> HostQuestion()
+    {
+        return MCRemadeTest::OnTop<MCQuestionWindow>();
+    }
+
+    /// <summary>Whether INTERNET's room view lists <paramref name="name"/> as its host.</summary>
+    bool HostedBy(MCGamesScreen& screen, std::string_view name)
+    {
+        const std::string host = std::format("{} | HOST", name);
+        return screen.Seen().InRoom && std::ranges::any_of(screen.Seen().RoomPlayers, [&](const std::string& row)
+                                                           { return row.starts_with(host); });
+    }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "When an MCO player asks to host": the host of an internet game on MCO too is asked while its
+/// room waits, "KERENSKY asks to host the room.", DECLINE and ACCEPT. Escape declines: MCO rejects it, the room stays the
+/// game's. ACCEPT ends the game on our side: INTERNET shows KERENSKY's room with the host in it, saying "KERENSKY is now
+/// the host.".
+/// </summary>
+TEST_CASE_ISOLATED("game: an MCO player's request to host is put to the internet game's host: Escape declines, ACCEPT "
+                   "hands the room on and INTERNET shows it under its new host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    screen.SetPlayerName("Hawkeye");
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", false);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK(HostQuestion() == nullptr);
+
+    standIns.Mco.AskForHost(roomId, "KERENSKY");
+    REQUIRE(SettleUntil([] { return HostQuestion() != nullptr; }));
+    CHECK_EQ(MCRemadeTest::Words(*HostQuestion(), "heading"), std::string("KERENSKY asks to host the room."));
+    CHECK_EQ(MCRemadeTest::Words(*HostQuestion(), "yes"), std::string("Accept"));
+    CHECK_EQ(MCRemadeTest::Words(*HostQuestion(), "no"), std::string("Decline"));
+    Shot("mco internet 15 host request");
+
+    // Escape: DECLINE's. MCO rejects it, and the room stays the game's.
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            const auto ask = standIns.Mco.HostAskOf(roomId);
+            return ask.has_value() && ask->Status == MCMcoApi::HostRequestRejected;
+        }));
+    Settle();
+    CHECK(HostQuestion() == nullptr);
+    CHECK(InRoom());
+    CHECK_EQ(standIns.Mco.HostNameOf(roomId), std::string("Hawkeye"));
+
+    // Asked again; gone unanswered as KERENSKY stops asking.
+    standIns.Mco.AskForHost(roomId, "KERENSKY");
+    REQUIRE(SettleUntil([] { return HostQuestion() != nullptr; }));
+    standIns.Mco.DropHostAsk(roomId);
+    REQUIRE(SettleUntil([] { return HostQuestion() == nullptr; }));
+    CHECK(InRoom());
+
+    // ACCEPT: the game ends on our side, and INTERNET shows KERENSKY's room with the player in it.
+    standIns.Mco.AskForHost(roomId, "KERENSKY");
+    REQUIRE(SettleUntil([] { return HostQuestion() != nullptr; }));
+    REQUIRE(MCRemadeTest::Press(*HostQuestion(), "yes"));
+    REQUIRE(SettleUntil([] { return !MCTestGuest::InSession() && OnInternet(); }));
+    REQUIRE(SettleUntil([] { return DialogText() == "KERENSKY is now the host."; }));
+    CHECK_EQ(standIns.Mco.HostNameOf(roomId), std::string("KERENSKY"));
+    CHECK(standIns.Mco.SeatOf(roomId, "Hawkeye").has_value());
+    MCGamesScreen& internet = Internet();
+    REQUIRE(SettleUntil([&] { return HostedBy(internet, "KERENSKY"); }));
+    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+    REQUIRE(seen.Room.has_value());
+    CHECK_EQ(seen.Room->RoomId, roomId);
+    CHECK(!seen.Room->Hosting);
+    CHECK(!seen.HandedOn.has_value());
+    Shot("mco internet 16 handed on");
+    PressDialogOk();
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Handing the room to an MCO player and back", a guest's side: BOB's internet game is an MCO room
+/// too, this game's quiet seat in it. BOB hands the room to CLANNER: his word (McoHandedOn, then the room's end, ToMco)
+/// takes this game to INTERNET, which shows CLANNER's room with this game's seat kept in it, saying "BOB handed the room
+/// to CLANNER.".
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet guest whose host hands its room to an MCO player lands in that room on INTERNET, "
+                   "its seat kept, saying so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29801";
+    const std::string bobsRoom(MCMcoApi::ClientIdDigits, '4');
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    MCInternetSpots::LinksOnLoopback();
+    standIns.Mco.AddRoom(MCFakeMcoService::OthersRoom(bobsRoom, "Steel Rain"));
+    standIns.Mco.AddPlayer(bobsRoom, "BOB", true, true);
+    standIns.Mco.AddPlayer(bobsRoom, "CLANNER", true);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCTestGuest::OpenLan();
+
+    // BOB's room, joined; his build Redux HD's, with the hand-over.
+    MCTestGuest::Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    MCTestGuest::JoinFromLan(Port, "ANN");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCMPPlayerRulesMessage rules{};
+    rules.Header = PlainHeader(MCMPMessageType::PlayerRules);
+    rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
+    rules.Features = MCMatchFeature::Supported;
+    bob.SendTo(manager.MyPlayerID, rules);
+    bob.SendNumbers(manager.MyPlayerID, {bob.Id(), manager.MyPlayerID});
+    REQUIRE(SettleUntil([&] { return !MultiPlayer()->PlayerFeatures.empty() && manager.ServerID == bob.Id(); }));
+
+    // The room's internet game: Bob's, joined. His word of its MCO room: this game sits in it quietly.
+    MCInternetSpots::MCBobsGame bobsGame;
+    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    bob.SendTo(manager.MyPlayerID,
+               MCMcoSeats::RoomMessage({.RoomId = bobsRoom, .Name = "Steel Rain", .Password = {}, .MaxPlayers = 6}));
+    REQUIRE(SettleUntil([&] { return standIns.Mco.SeatOf(bobsRoom, "ANN").has_value(); }));
+    CHECK(MCMcoRooms::Now().Seen().Seated);
+
+    // BOB hands it to CLANNER: his word, then the room's end.
+    standIns.Mco.MoveHost(bobsRoom, "CLANNER");
+    bob.SendTo(manager.MyPlayerID, MCMcoSeats::HandedOnMessage({.RoomId = bobsRoom, .Host = "CLANNER"}));
+    bob.SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::ToMco));
+    REQUIRE(SettleUntil([] { return !MCTestGuest::InSession() && OnInternet(); }));
+    REQUIRE(SettleUntil([] { return DialogText() == "BOB handed the room to CLANNER."; }));
+
+    // The seat kept, an ordinary one: INTERNET shows CLANNER's room with this game in it.
+    MCGamesScreen& internet = Internet();
+    REQUIRE(SettleUntil([&] { return HostedBy(internet, "CLANNER"); }));
+    CHECK_EQ(internet.Seen().RoomName, std::string("Steel Rain"));
+    CHECK(standIns.Mco.SeatOf(bobsRoom, "ANN").has_value());
+    CHECK(!MCMcoRooms::Now().Seen().Seated);
+    PressDialogOk();
+    bob.Close();
 }

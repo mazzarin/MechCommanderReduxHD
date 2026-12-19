@@ -128,13 +128,22 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopStates = 16384;
     /// <summary>
+    /// No map's need (Port-only, Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the build
+    /// takes its host's hand-over of the room to an MCO player (network/MCRoomEnd.h's ToMco), its seat there kept. A host
+    /// tells an earlier build its room closed.
+    /// </summary>
+    inline constexpr uint32_t McoHandOn = 32768;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
-    /// <summary>Every feature this build has: a map's needs, co-op, REMATCH for every player, and All tech.</summary>
-    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech;
+    /// <summary>
+    /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, and the MCO room's
+    /// hand-over.
+    /// </summary>
+    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

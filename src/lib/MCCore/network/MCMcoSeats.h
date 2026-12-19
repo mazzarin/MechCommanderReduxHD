@@ -170,6 +170,23 @@ namespace MCMcoSeats
     void SetHostsOn(bool on);
     bool HostsOn();
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "When an MCO player asks to host"): the MCO player's request for the
+    /// host's MCO room to put to its host: only while the room waits (no LET IN going, no battle), none otherwise.
+    /// </summary>
+    std::optional<MCMcoHostAsk> HostAsk();
+    /// <summary>The host's answer to the request <paramref name="id"/> (ACCEPT or DECLINE): MCMcoRooms::AnswerHost.</summary>
+    void AnswerHostAsk(std::string_view id, bool accept);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a guest: the host
+    /// <paramref name="fromId"/> says it handed its MCO room to an MCO player (McoHandedOn), just before the room ends
+    /// (MCRoomEnd's ToMco): the guest's quiet seat there becomes an ordinary one (MCMcoRooms::KeepSeat), the new host's
+    /// name kept for the room's end.
+    /// </summary>
+    void HostSaidHandedOn(uint32_t fromId, std::span<const uint8_t> bytes);
+    /// <summary>The MCO player a guest's host last said it handed its room to (<see cref="HostSaidHandedOn"/>), taken once.</summary>
+    std::optional<std::string> TakeHandedTo();
+
     // The parts the tests check.
 
     /// <summary>What a host's McoRoom says.</summary>
@@ -411,6 +428,12 @@ namespace MCMcoSeats
     MCMPMcoChatMessage ChatMessage(std::string_view line);
     std::optional<std::string> ChatSaidIn(std::span<const uint8_t> bytes);
 
+    /// <summary>
+    /// The McoHandedOn for <paramref name="handed"/> (texts cut to their fields), and what one says (none: it isn't one; its
+    /// name made printable).
+    /// </summary>
+    MCMPMcoHandedOnMessage HandedOnMessage(const MCMcoHandedOn& handed);
+    std::optional<MCMcoHandedOn> HandedOnSaidIn(std::span<const uint8_t> bytes);
     /// <summary>The McoWaiting for <paramref name="waiting"/> (its first six), and what one says (none: it isn't one).</summary>
     MCMPMcoWaitingMessage WaitingMessage(const std::vector<MCWaiting>& waiting);
     std::optional<std::vector<MCWaiting>> WaitingSaidIn(std::span<const uint8_t> bytes);
@@ -427,4 +450,11 @@ namespace MCMcoSeats
     void FailLetInForTests(bool fail);
     /// <summary>The tests': LET IN's presses since the tests' waiting players were first set.</summary>
     int32_t LetInsForTests();
+    /// <summary>
+    /// The tests': <see cref="HostAsk"/> gives <paramref name="ask"/> whatever the game (none: none asked), and
+    /// <see cref="AnswerHostAsk"/> only notes its answers (<see cref="HostAnswersForTests"/>), the ask gone with one.
+    /// SetWaitingForTests(none) ends both.
+    /// </summary>
+    void SetHostAskForTests(std::optional<MCMcoHostAsk> ask);
+    std::vector<std::pair<std::string, bool>> HostAnswersForTests();
 }

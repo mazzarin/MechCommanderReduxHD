@@ -1398,3 +1398,99 @@ TEST_CASE("mco api: a late leave, unregister or line from an earlier seat leaves
     REQUIRE(service.LeaveRoom(peer, *second));
     CHECK(!inRoom());
 }
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"), as MCO's launcher 4.0.6.9:
+/// a room's poll reads its host request, asked of the host or the player's own, its deadlines against MCO's clock (five
+/// minutes at most, none once passed) and a rejection with who made it; the host answers one (respond_room_host) and a
+/// guest asks for the room (request_room_host), its deadline read from MCO's answer.
+/// </summary>
+TEST_CASE(
+    "mco api: a room's poll reads its host request, its deadlines against MCO's clock; the host answers one and a "
+    "guest asks for the room")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{.Room = "Steel Rain", .RoomId = RoomId, .Host = true};
+    const std::string requestId = Hex('9', MCMcoApi::ClientIdDigits);
+    // MCO's clock, far from this computer's: deadlines are read against it.
+    constexpr int64_t ServerNow = 1'000'000'000;
+    constexpr int64_t AskedFor = 120;
+    constexpr int64_t LongWait = 9000;
+    constexpr int64_t PastBy = 5;
+
+    mco.AnswerJson(Success({{"host_request",
+                             {{"id", requestId},
+                              {"status", "pending"},
+                              {"incoming", true},
+                              {"name", "CLANNER"},
+                              {"expires_at", ServerNow + AskedFor},
+                              {"server_now", ServerNow}}}}));
+    const auto asked = service.RoomPoll(peer, seat);
+    REQUIRE(asked);
+    REQUIRE(asked->HostRequest.has_value());
+    CHECK(*asked->HostRequest == (MCMcoApi::MCHostRequest{.Id = requestId,
+                                                          .Status = std::string(MCMcoApi::HostRequestPending),
+                                                          .Incoming = true,
+                                                          .Name = "CLANNER",
+                                                          .ExpiresIn = std::chrono::seconds(AskedFor)}));
+
+    // The player's own, rejected: the wait before asking again held to MCO's five minutes, the rejection read.
+    mco.AnswerJson(Success({{"host_request",
+                             {{"id", requestId},
+                              {"status", "rejected"},
+                              {"incoming", false},
+                              {"expires_at", 0},
+                              {"cooldown_until", ServerNow + LongWait},
+                              {"server_now", ServerNow},
+                              {"rejection", {{"id", requestId}, {"host_name", "ANN"}}},
+                              {"host_name", "ANN"}}}}));
+    const auto rejected = service.RoomPoll(peer, seat);
+    REQUIRE(rejected);
+    REQUIRE(rejected->HostRequest.has_value());
+    CHECK(!rejected->HostRequest->Incoming);
+    CHECK_EQ(rejected->HostRequest->Status, std::string(MCMcoApi::HostRequestRejected));
+    CHECK_EQ(rejected->HostRequest->ExpiresIn, std::chrono::seconds(0));
+    CHECK_EQ(rejected->HostRequest->CooldownIn, MCMcoApi::HostWaitMost);
+    CHECK_EQ(rejected->HostRequest->RejectionId, requestId);
+    CHECK_EQ(rejected->HostRequest->RejectedBy, std::string("ANN"));
+    CHECK_EQ(rejected->HostRequest->HostName, std::string("ANN"));
+
+    // A deadline passed leaves none; no request, none read.
+    mco.AnswerJson(Success(
+        {{"host_request",
+          {{"id", requestId}, {"status", "pending"}, {"expires_at", ServerNow - PastBy}, {"server_now", ServerNow}}}}));
+    const auto late = service.RoomPoll(peer, seat);
+    REQUIRE(late);
+    REQUIRE(late->HostRequest.has_value());
+    CHECK_EQ(late->HostRequest->ExpiresIn, std::chrono::seconds(0));
+    mco.AnswerJson(Success());
+    const auto none = service.RoomPoll(peer, seat);
+    REQUIRE(none);
+    CHECK(!none->HostRequest.has_value());
+
+    // The host's answers.
+    mco.AnswerJson(Success());
+    REQUIRE(service.RespondRoomHost(peer, RoomId, requestId, true));
+    CHECK(Field(mco.Asked().back().Post.Body, "action") == std::optional<std::string>("respond_room_host"));
+    CHECK(FieldsFrom(mco.Asked().back().Post.Body, "room_id", 3) ==
+          (MCFormFields{{"room_id", RoomId}, {"request_id", requestId}, {"decision", "accepted"}}));
+    mco.AnswerJson(Success());
+    REQUIRE(service.RespondRoomHost(peer, RoomId, requestId, false));
+    CHECK(Field(mco.Asked().back().Post.Body, "decision") == std::optional<std::string>("rejected"));
+
+    // A guest's ask, its deadline from MCO's answer; MCO's refusal its own.
+    const std::string hostId = Hex('7', MCMcoApi::ClientIdDigits);
+    mco.AnswerJson(Success({{"expires_at", ServerNow + AskedFor}, {"server_now", ServerNow}}));
+    const auto requested = service.RequestRoomHost(peer, RoomId, hostId);
+    REQUIRE(requested);
+    CHECK_EQ(*requested, std::chrono::seconds(AskedFor));
+    CHECK(Field(mco.Asked().back().Post.Body, "action") == std::optional<std::string>("request_room_host"));
+    CHECK(FieldsFrom(mco.Asked().back().Post.Body, "room_id", 2) ==
+          (MCFormFields{{"room_id", RoomId}, {"expected_host_id", hostId}}));
+    mco.AnswerJson({{"success", false}, {"error", "Please wait."}, {"code", "host_request_cooldown"}}, HttpTooMany);
+    const auto refused = service.RequestRoomHost(peer, RoomId, hostId);
+    REQUIRE(!refused);
+    CHECK_EQ(refused.error().Code, std::string("host_request_cooldown"));
+}

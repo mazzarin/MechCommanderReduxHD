@@ -31,12 +31,36 @@ MCGuiHandle<MCQuestionWindow> MCQuestionWindow::Ask(MCRmlScreen& over, std::stri
                                                     std::function<void()> yes, std::function<void()> closed,
                                                     std::string eyebrow)
 {
+    return Opened(over, std::move(heading), std::move(act), std::move(yes),
+                  [&closed, &eyebrow](MCQuestionWindow& made)
+                  {
+                      made._Closed = std::move(closed);
+                      made._Eyebrow = std::move(eyebrow);
+                  });
+}
+
+MCGuiHandle<MCQuestionWindow> MCQuestionWindow::AskEither(MCRmlScreen& over, std::string heading, std::string act,
+                                                          std::function<void()> yes, std::string refuse,
+                                                          std::function<void()> no)
+{
+    return Opened(over, std::move(heading), std::move(act), std::move(yes),
+                  [&refuse, &no](MCQuestionWindow& made)
+                  {
+                      made.Keys = {{"Enter", made._Act}, {"Esc", refuse}};
+                      made._Refuse = std::move(refuse);
+                      made._No = std::move(no);
+                  });
+}
+
+MCGuiHandle<MCQuestionWindow> MCQuestionWindow::Opened(MCRmlScreen& over, std::string heading, std::string act,
+                                                       std::function<void()> yes,
+                                                       const std::function<void(MCQuestionWindow&)>& setUp)
+{
     const MCGuiHandle<MCQuestionWindow> window = over.Layer().CreateChild<MCQuestionWindow>(
-        [&closed, &eyebrow](MCQuestionWindow& made)
+        [&setUp](MCQuestionWindow& made)
         {
-            made._Closed = std::move(closed);
-            made._Eyebrow = std::move(eyebrow);
-            made.Back = [&made] { made.Answer({}); };
+            setUp(made);
+            made.Back = [&made] { made.Answer(made._No); };
         },
         std::move(heading), std::move(act), std::move(yes));
 
@@ -67,8 +91,13 @@ void MCQuestionWindow::OnLoaded(Rml::ElementDocument& document)
         yes->SetInnerRML(EncodeRml(_Act));
     }
 
+    if (Rml::Element* no = document.GetElementById(NoId); no != nullptr && !_Refuse.empty())
+    {
+        no->SetInnerRML(EncodeRml(_Refuse));
+    }
+
     OnClick(YesId, [this] { Answer(_Yes); });
-    OnClick(NoId, [this] { Answer({}); });
+    OnClick(NoId, [this] { Answer(_No); });
 }
 
 void MCQuestionWindow::Answer(const std::function<void()>& then)

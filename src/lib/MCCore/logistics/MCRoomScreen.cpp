@@ -86,6 +86,12 @@ namespace
     constexpr std::string_view RemoveQuestionFormat = "Remove {} from the game? They can't come back for {} minutes.";
     static_assert(MCRemove::KeptOutFor > std::chrono::minutes(1), "REMOVE's question says the minutes in the plural");
     constexpr std::string_view RemoveWord = "Remove";
+    /// <summary>Port-only (Redux HD; SPEC-mco-hosting.md): an MCO player's request for the room, put to its host.</summary>
+    constexpr std::string_view HostAskFormat = "{} asks to host the room.";
+    constexpr std::string_view AcceptWord = "Accept";
+    constexpr std::string_view DeclineWord = "Decline";
+    /// <summary>The asker when MCO's name for it has nothing printable.</summary>
+    constexpr std::string_view SomePlayer = "A player";
     /// <summary>RmlUi's mouse buttons' numbers: the right one's.</summary>
     constexpr int RightButton = 1;
     /// <summary>The hint line's keys: ENTER says the chat's line, or removes the player whose card has the keys.</summary>
@@ -611,6 +617,8 @@ void MCRoomScreen::OnHide()
     {
         question->Close();
     }
+
+    CloseHostAsk();
 }
 
 void MCRoomScreen::OnDestroy()
@@ -619,6 +627,8 @@ void MCRoomScreen::OnDestroy()
     {
         question->Close();
     }
+
+    CloseHostAsk();
 
     _Classic.reset();
     _ParkedClassic.reset();
@@ -638,6 +648,7 @@ void MCRoomScreen::OnFrame()
     ShowRoom();
     ShowControls();
     ShowCardKeys();
+    TendHostAsk();
 
     if (_Classic != nullptr && _Model != nullptr)
     {
@@ -752,7 +763,7 @@ void MCRoomScreen::PressRemoveWaiting(const std::string& name, const std::string
 
 void MCRoomScreen::AskRemove(std::string_view name, std::function<void()> remove)
 {
-    if (!_Hosting || _Question.Lock() != nullptr)
+    if (!_Hosting || _Question.Lock() != nullptr || _HostQuestion.Lock() != nullptr)
     {
         return;
     }
@@ -760,6 +771,49 @@ void MCRoomScreen::AskRemove(std::string_view name, std::function<void()> remove
     SDL_Log("Room: REMOVE asked of %.*s", static_cast<int>(name.size()), name.data());
     _Question = MCQuestionWindow::Ask(*this, std::format(RemoveQuestionFormat, name, MCRemove::KeptOutFor.count()),
                                       std::string(RemoveWord), std::move(remove), {});
+}
+
+void MCRoomScreen::TendHostAsk()
+{
+    const std::optional<MCMcoHostAsk> ask = _Hosting ? MCMcoSeats::HostAsk() : std::nullopt;
+
+    // The question goes by itself once MCO no longer names its request pending (its asker left, MCO's time ran out),
+    // or the room no longer waits; asked again should the room wait again with it still pending.
+    if (_HostQuestion.Lock() != nullptr && (!ask.has_value() || ask->Id != _HostAskShown))
+    {
+        SDL_Log("Room: the host request %s is no longer put to the host", _HostAskShown.c_str());
+        CloseHostAsk();
+    }
+
+    if (!ask.has_value() || ask->Id == _HostAskShown || ask->Id == _HostAskAnswered || _Question.Lock() != nullptr)
+    {
+        return;
+    }
+
+    const std::string named = MCMcoApi::Printable(ask->Name);
+    const std::string id = ask->Id;
+    SDL_Log("Room: %s asks to host the room (request %s)", named.c_str(), id.c_str());
+    _HostAskShown = id;
+    _HostQuestion = MCQuestionWindow::AskEither(
+        *this, std::format(HostAskFormat, named.empty() ? std::string(SomePlayer) : named), std::string(AcceptWord),
+        [this, id] { AnswerHostAsk(id, true); }, std::string(DeclineWord), [this, id] { AnswerHostAsk(id, false); });
+}
+
+void MCRoomScreen::AnswerHostAsk(const std::string& id, bool accept)
+{
+    _HostAskAnswered = id;
+    _HostAskShown.clear();
+    MCMcoSeats::AnswerHostAsk(id, accept);
+}
+
+void MCRoomScreen::CloseHostAsk()
+{
+    if (const std::shared_ptr<MCQuestionWindow> question = _HostQuestion.Lock(); question != nullptr)
+    {
+        question->Close();
+    }
+
+    _HostAskShown.clear();
 }
 
 void MCRoomScreen::RemoveCard(const Rml::Element& card)

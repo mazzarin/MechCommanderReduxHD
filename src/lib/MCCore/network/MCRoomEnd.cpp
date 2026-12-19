@@ -51,6 +51,9 @@ namespace
     constexpr std::string_view ClosedSentence = "{} closed the game.";
     constexpr std::string_view LostSentence = "Lost the connection to {}'s game.";
     constexpr std::string_view SomeHostSentence = "the host";
+    /// <summary>Port-only (Redux HD; SPEC-mco-hosting.md): the room handed to an MCO player, as its host and guests say it.</summary>
+    constexpr std::string_view NowHostSentence = "{} is now the host.";
+    constexpr std::string_view HandedOnSentence = "{} handed the room to {}.";
     /// <summary>
     /// What a guest says while it joins its host <paramref name="name"/>'s room again for a rematch, over the games list
     /// (remade: SPEC-menus.md's stage 3, a sentence with the name as typed).
@@ -227,6 +230,16 @@ namespace
     std::optional<std::string> ClosedBy;
     /// <summary>Port-only (Redux HD): the host said it removed this game's player (its name), the guest's leave coming.</summary>
     std::optional<std::string> RemovedBy;
+
+    /// <summary>Port-only (Redux HD): the host who handed its room to an MCO player, and that player.</summary>
+    struct MCHandedToMco
+    {
+        std::string From;
+        std::string To;
+    };
+
+    /// <summary>Port-only (Redux HD): the host said it handed its room to an MCO player (MCHow::ToMco), the guest's leave coming.</summary>
+    std::optional<MCHandedToMco> HandedToMco;
     std::optional<MCMatchRoom> MatchRoom;
     /// <summary>
     /// Port-only (Redux HD): where the room goes on once the match's mission has ended, one place, the first asked for
@@ -665,11 +678,17 @@ namespace
         MCRoomEnd::ShowGames(rejoin->From, {}, [room = rejoin->Room] { MCLobbyUpdate::WaitForRoom(room); });
     }
 
+    /// <summary>Whether player <paramref name="id"/>'s build has <paramref name="feature"/> (MCMatchFeature), as it said.</summary>
+    bool PlayerHas(const MCMultiPlayer& game, uint32_t id, uint32_t feature)
+    {
+        const auto said = game.PlayerFeatures.find(id);
+        return said != game.PlayerFeatures.end() && (said->second & feature) != 0;
+    }
+
     /// <summary>Port-only (SPEC-rematch.md): whether player <paramref name="id"/>'s build takes REMATCH for every player.</summary>
     bool TakesRematchAll(const MCMultiPlayer& game, uint32_t id)
     {
-        const auto said = game.PlayerFeatures.find(id);
-        return said != game.PlayerFeatures.end() && (said->second & MCMatchFeature::RematchAll) != 0;
+        return PlayerHas(game, id, MCMatchFeature::RematchAll);
     }
 
     /// <summary>Port-only (SPEC-rematch.md): whether this game's host's build takes REMATCH for every player.</summary>
@@ -1503,6 +1522,45 @@ auto MCRoomEnd::CloseRoom() -> bool
     return true;
 }
 
+auto MCRoomEnd::HandToMco(std::string_view host) -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const std::string to(host);
+
+    if (game == nullptr || !game->IsHost || game->SessionManager == nullptr ||
+        game->SessionManager->CurrentSession() == nullptr || GlobalLog() == nullptr)
+    {
+        SDL_Log("Room end: the room went to %s on MechCommander Online; this game hosts no room the menus opened",
+                to.c_str());
+        return false;
+    }
+
+    MCSessionManager& manager = *game->SessionManager;
+    std::vector<uint32_t> told;
+
+    for (const MCLobbyUpdate::MCPlace& guest : TakingGuests(*game))
+    {
+        SendRoomEnds(*game, PlayerHas(*game, guest.Id, MCMatchFeature::McoHandOn) ? MCHow::ToMco : MCHow::Closed,
+                     guest.Id);
+        told.push_back(guest.Id);
+    }
+
+    SDL_Log(
+        "Room end: the room is %s's on MechCommander Online now; the game ends, its goodbye to %zu guests behind it",
+        to.c_str(), told.size());
+    // No rollover: the game's players carry on in that room.
+    manager.HandsOn = false;
+
+    if (!told.empty())
+    {
+        manager.LeaveAfterGoodbye(std::move(told), LeaveWait);
+    }
+
+    LeaveRoomNow(*game);
+    ShowGames(MCGames::Internet, std::format(NowHostSentence, to));
+    return true;
+}
+
 auto MCRoomEnd::LeaveLauncherGame() -> void
 {
     CloseRoom();
@@ -1623,6 +1681,26 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
         return false;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the host handed its room
+    // to an MCO player: this game leaves, its seat in that room kept (MCMcoSeats::HostSaidHandedOn), saying so.
+    if (how == std::to_underlying(MCHow::ToMco))
+    {
+        const std::string from = HostName(*game, false);
+
+        if (std::optional<std::string> to = MCMcoSeats::TakeHandedTo(); to.has_value())
+        {
+            SDL_Log("Room end: %s handed the room to %s on MechCommander Online", from.c_str(), to->c_str());
+            HandedToMco = MCHandedToMco{.From = from, .To = std::move(*to)};
+        }
+        else
+        {
+            SDL_Log("Room end: %s handed the room on without naming its new host; taken as closed", from.c_str());
+            ClosedBy = from;
+        }
+
+        return true;
+    }
+
     // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host removed this game's player: it leaves as the host
     // closing the room would make it.
     if (how == std::to_underlying(MCHow::Removed))
@@ -1653,6 +1731,7 @@ auto MCRoomEnd::SessionLost() -> bool
                                                      ? RemovedByHost(*game, HostName(*game, false))
                                                      : std::nullopt;
     RemovedBy.reset();
+    const std::optional<MCHandedToMco> handedToMco = std::exchange(HandedToMco, std::nullopt);
 
     // Only the room's own screens need the logistics (below): a mission has none while it plays and through its results
     // (MCMission drops it as the scenario loads). Asked first, it sent every match's end the original's way, which ended
@@ -1716,10 +1795,11 @@ auto MCRoomEnd::SessionLost() -> bool
     // When MCO said why the player is out of its room (taken out, the room closed), INTERNET says that instead.
     const bool mcoMatch = games == MCGames::Mco && (game->PrepareScenarioReceived || game->InMission);
     const bool mcoSaid = games == MCGames::Mco && MCMcoRooms::Available() && !MCMcoRooms::Now().Seen().Left.empty();
-    std::string line = removedBy.has_value() ? MCRemove::RemovedLine(*removedBy)
-                       : mcoSaid             ? std::string()
-                       : mcoMatch            ? std::format(MCMcoRooms::MatchEndedFormat, HostName(*game, false))
-                                             : SentenceOf(closedBy, HostName(*game, false));
+    std::string line = removedBy.has_value()     ? MCRemove::RemovedLine(*removedBy)
+                       : handedToMco.has_value() ? std::format(HandedOnSentence, handedToMco->From, handedToMco->To)
+                       : mcoSaid                 ? std::string()
+                       : mcoMatch                ? std::format(MCMcoRooms::MatchEndedFormat, HostName(*game, false))
+                                                 : SentenceOf(closedBy, HostName(*game, false));
     SDL_Log("Room end: the room ended under this game (%s)", line.c_str());
 
     // A match: back to the games once its scenario has ended (MCRoomEnd::AfterMatch).

@@ -22,11 +22,26 @@ public:
     static MCGuiHandle<MCQuestionWindow> Ask(MCRmlScreen& over, std::string heading, std::string act,
                                              std::function<void()> yes, std::function<void()> closed,
                                              std::string eyebrow = {});
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "When an MCO player asks to host"): a question with two answers, its
+    /// CANCEL named <paramref name="refuse"/> ("Decline"), which, like Escape, runs <paramref name="no"/>. Closed by its
+    /// screen (MCRmlScreen::Close), it runs neither.
+    /// </summary>
+    static MCGuiHandle<MCQuestionWindow> AskEither(MCRmlScreen& over, std::string heading, std::string act,
+                                                   std::function<void()> yes, std::string refuse,
+                                                   std::function<void()> no);
 
 protected:
     void OnLoaded(Rml::ElementDocument& document) override;
 
 private:
+    /// <summary>
+    /// The question opened over <paramref name="over"/>, <paramref name="setUp"/> giving it its other parts first; Back
+    /// runs its refusal.
+    /// </summary>
+    static MCGuiHandle<MCQuestionWindow> Opened(MCRmlScreen& over, std::string heading, std::string act,
+                                                std::function<void()> yes,
+                                                const std::function<void(MCQuestionWindow&)>& setUp);
     /// <summary>Closes the window, then runs <paramref name="then"/> and the closed's.</summary>
     void Answer(const std::function<void()>& then);
 
@@ -35,4 +50,7 @@ private:
     std::string _Act;
     std::function<void()> _Yes;
     std::function<void()> _Closed;
+    /// <summary>Port-only (Redux HD): CANCEL's own name and work (<see cref="AskEither"/>); none: "Cancel", nothing.</summary>
+    std::string _Refuse;
+    std::function<void()> _No;
 };

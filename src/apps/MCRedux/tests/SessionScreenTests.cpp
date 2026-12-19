@@ -3304,14 +3304,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own. With 0xfff, before CoopNumbers,
     // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before AllTech, Ann's 0x8e794dc9adc7d489
     // and Cal's 0x69c99b01033b1e1f; with 0x3fff, before CoopStates, Ann's 0x181f5c28b0baf631 and Cal's
-    // 0xbf7b784d48a2aaf9: the same messages but for those bits.
+    // 0xbf7b784d48a2aaf9; with 0x7fff, before McoHandOn, Ann's 0x19bd9fee76b2d2a9 and Cal's 0x83ea353bd409297e: the same
+    // messages but for those bits.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x19bd9fee76b2d2a9ull;
+    constexpr uint64_t AnnDigest = 0x4e29914d75c46e6full;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x83ea353bd409297eull;
+    constexpr uint64_t CalDigest = 0xc15814a5e50dc9d9ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }

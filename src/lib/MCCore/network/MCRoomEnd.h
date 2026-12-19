@@ -81,6 +81,12 @@ namespace MCRoomEnd
         /// build ignores it.
         /// </summary>
         GoesOn = 4,
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the host handed its
+        /// MCO room to an MCO player: each guest leaves into that room (its seat there kept: MCMcoSeats::HostSaidHandedOn),
+        /// saying so. Sent only to a build with MCMatchFeature::McoHandOn; an earlier one is told Closed.
+        /// </summary>
+        ToMco = 5,
     };
 
     /// <summary>
@@ -115,6 +121,15 @@ namespace MCRoomEnd
     /// </summary>
     /// <returns>Whether it said goodbye (the session left); false: none to tell, or the room handed on, the leave the caller's.</returns>
     bool CloseRoom();
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the host's MCO room is
+    /// the MCO player <paramref name="host"/>'s now: the game ends on our side without a rollover, each guest told
+    /// (<see cref="MCHow::ToMco"/>), its goodbye behind it (<see cref="LeaveWait"/> at most), and INTERNET shows that
+    /// room, saying "CLANNER is now the host.".
+    /// </summary>
+    /// <returns>Whether it ended (false: this game hosts no room the menus opened).</returns>
+    bool HandToMco(std::string_view host);
 
     /// <summary>
     /// Port-only (SPEC-menus.md, "In the room"): a launcher's LEAVE ("Leave the game?" answered): the host's goodbye

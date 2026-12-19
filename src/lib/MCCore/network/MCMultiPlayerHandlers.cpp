@@ -2913,6 +2913,14 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             break;
         }
 
+        case MCMPMessageType::McoHandedOn:
+        {
+            // Port-only (Redux HD): the host handed its MCO room to an MCO player; the room's end follows
+            // (network/MCMcoSeats.h).
+            MCMcoSeats::HostSaidHandedOn(fromID, bytes);
+            break;
+        }
+
         case MCMPMessageType::McoSeat:
         {
             // Port-only (Redux HD): a guest's seat in the host's MCO room (network/MCMcoSeats.h).

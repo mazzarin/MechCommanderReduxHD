@@ -260,7 +260,13 @@ enum class MCMPMessageType : uint16_t
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
     /// </summary>
-    RematchChoice = 90
+    RematchChoice = 90,
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): the host's MCO room went
+    /// to an MCO player (<c>MCMPMcoHandedOnMessage</c>), to each Redux HD guest just before the room ends
+    /// (network/MCRoomEnd.h's ToMco): its quiet seat there is kept (network/MCMcoSeats.h). A build without it ignores it.
+    /// </summary>
+    McoHandedOn = 91
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -375,6 +381,19 @@ struct MCMPMcoSeatMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPMcoSeatMessage) == 0x2a);
+
+/// <summary>
+/// Port-only (Redux HD): MCMPMessageType::McoHandedOn: the MCO room's id and its new host's MCO name, each
+/// zero-terminated.
+/// </summary>
+/// <remarks>Fixed layout.</remarks>
+struct MCMPMcoHandedOnMessage : public MCFIGuaranteedMessageHeader
+{
+    std::array<char, 33> RoomId{};
+    std::array<char, 17> Host{};
+};
+
+static_assert(sizeof(MCMPMcoHandedOnMessage) == 0x3a);
 
 /// <summary>
 /// Port-only (Redux HD): MCMPMessageType::McoWaiting: how many of MCO's players wait, each its MCO name (zero-terminated)

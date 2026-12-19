@@ -1344,6 +1344,7 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
         {
             seen.ClientId = _Peer.ClientId;
             seen.BothUnreachable = false;
+            seen.HandedOn.reset();
             seen.Room = MCMcoRoomSeen{
                 .RoomId = _Seat->RoomId,
                 .Name = name,
@@ -1543,6 +1544,7 @@ void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
             seen.Seated = false;
             seen.ClientId = _Peer.ClientId;
             seen.BothUnreachable = false;
+            seen.HandedOn.reset();
             seen.Room = MCMcoRoomSeen{.RoomId = _Seat->RoomId,
                                       .Name = name,
                                       .Hosting = true,
@@ -1550,6 +1552,168 @@ void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
                                       .MaxPlayers = players,
                                       .Host = _Peer.Username,
                                       .Both = true};
+        });
+}
+
+void MCMcoRooms::AnswerHost(std::string requestId, bool accept)
+{
+    Post([this, requestId = std::move(requestId), accept] { DoAnswerHost(requestId, accept); });
+}
+
+void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
+{
+    if (!_Seat || !_Seat->Host || !_Both || _Seat->RoomId.empty())
+    {
+        SDL_Log("MechCommander Online: answering host request %s: this game doesn't host the internet game's room",
+                requestId.c_str());
+        return;
+    }
+
+    // MCO's seats back to the game's own count while this game may still edit the room: they're its new host's after.
+    if (accept && !_Match)
+    {
+        if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, _Described,
+                                                      MCMcoApi::MatchCapacity(_Both->MaxPlayers));
+            !updated)
+        {
+            SDL_Log("MechCommander Online: the internet game's room's seats before its hand-on: %s",
+                    MCMcoApi::Describe(updated.error()).c_str());
+        }
+    }
+
+    if (const auto answered = _Service->RespondRoomHost(_Peer, _Seat->RoomId, requestId, accept); answered)
+    {
+        SDL_Log("MechCommander Online: host request %s %s", requestId.c_str(), accept ? "accepted" : "rejected");
+    }
+    else if (!SignsOut(answered.error()))
+    {
+        SDL_Log("MechCommander Online: answering host request %s: %s", requestId.c_str(),
+                MCMcoApi::Describe(answered.error()).c_str());
+    }
+
+    Show([](MCMcoSeen& seen) { seen.HostAsk.reset(); });
+    _NextPoll = Clock::now();
+}
+
+std::optional<MCMcoHostAsk> MCMcoRooms::HostAsk() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.HostAsk;
+}
+
+void MCMcoRooms::ClearHandedOn()
+{
+    Show([](MCMcoSeen& seen) { seen.HandedOn.reset(); });
+}
+
+void MCMcoRooms::KeepSeat(std::string roomId, int32_t maxPlayers, std::string host)
+{
+    Post([this, roomId = std::move(roomId), maxPlayers, host = std::move(host)]
+         { DoKeepSeat(roomId, maxPlayers, host); });
+}
+
+void MCMcoRooms::DoKeepSeat(const std::string& roomId, int32_t maxPlayers, const std::string& host)
+{
+    if (!_Silent || !_Seat || !MCMcoApi::SameId(_Seat->RoomId, roomId))
+    {
+        SDL_Log("MechCommander Online: keeping the seat in room %s: this game has no quiet seat there", roomId.c_str());
+        return;
+    }
+
+    SDL_Log("MechCommander Online: the internet game's room was handed to %s; this game's quiet seat in it is kept",
+            host.c_str());
+
+    if (_Taking)
+    {
+        Wipe(_Taking->Both.Password);
+        _Taking.reset();
+    }
+
+    _Silent = false;
+    _SilentMatch.clear();
+    // The room's chat from its start, as a joined seat reads it: the first poll brings its latest lines.
+    _Seat->LastMessageId = 0;
+    _NextPoll = Clock::now();
+    Show(
+        [&](MCMcoSeen& seen)
+        {
+            seen.Seated = false;
+            seen.Room = MCMcoRoomSeen{.RoomId = _Seat->RoomId,
+                                      .Name = _Seat->Room,
+                                      .MaxPlayers = MCMcoApi::MatchCapacity(maxPlayers),
+                                      .Host = host};
+        });
+}
+
+void MCMcoRooms::FollowHost(const MCMcoApi::MCRoomState& state)
+{
+    const auto named =
+        std::ranges::find_if(state.Players, [](const MCMcoApi::MCRoomPlayer& player) { return player.Host; });
+
+    // A poll naming no host changes nothing: MCO names one while the room lives.
+    if (named == state.Players.end())
+    {
+        return;
+    }
+
+    const bool ours = MCMcoApi::SameId(named->ClientId, _Peer.ClientId);
+
+    if (_Seat->Host && !ours)
+    {
+        HandedAway(named->Username);
+    }
+    else if (!_Seat->Host && ours)
+    {
+        SDL_Log("MechCommander Online: MCO made this game the host of room %s", _Seat->RoomId.c_str());
+        _Seat->Host = true;
+        Show(
+            [](MCMcoSeen& seen)
+            {
+                if (seen.Room)
+                {
+                    seen.Room->Hosting = true;
+                }
+            });
+    }
+}
+
+void MCMcoRooms::HandedAway(const std::string& host)
+{
+    const bool both = _Both.has_value();
+    SDL_Log("MechCommander Online: MCO names %s the host of room %s; this game's seat is a guest's now%s", host.c_str(),
+            _Seat->RoomId.c_str(), both ? ", the internet game's room no longer its own" : "");
+    // The match closed while the seat is still the host's (MCO's players' links end with it).
+    EndMatch(MCMatchEnd::Interrupted);
+    _Seat->Host = false;
+
+    if (_Both)
+    {
+        Wipe(_Both->Password);
+        _Both.reset();
+    }
+
+    _Described.clear();
+    _DescribedMax = 0;
+    _HeldDescription.reset();
+    _DescribeFailed = 0;
+    _DescribeAt = {};
+    Show(
+        [&](MCMcoSeen& seen)
+        {
+            seen.HostAsk.reset();
+            seen.BothUnreachable = false;
+
+            if (seen.Room)
+            {
+                seen.Room->Hosting = false;
+                seen.Room->Both = false;
+                seen.Room->Host = host;
+            }
+
+            if (both)
+            {
+                seen.HandedOn = MCMcoHandedOn{.RoomId = _Seat->RoomId, .Host = host};
+            }
         });
 }
 
@@ -1689,6 +1853,7 @@ void MCMcoRooms::LetSeatGo(std::string left)
             seen.Room.reset();
             seen.Match = MCMcoMatchStage::None;
             seen.Seated = false;
+            seen.HostAsk.reset();
 
             if (!left.empty())
             {
@@ -2200,10 +2365,26 @@ void MCMcoRooms::PollRoom()
         return;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Following MCO's host"): the seat is the host MCO names, both ways.
+    FollowHost(*state);
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "When an MCO player asks to host"): a request for the internet game's
+    // room, asked of its host while MCO names it pending.
+    std::optional<MCMcoHostAsk> ask;
+
+    if (const auto& request = state->HostRequest; _Both && _Seat->Host && request && request->Incoming &&
+                                                  request->Status == MCMcoApi::HostRequestPending &&
+                                                  MCMcoApi::IsHex(request->Id, MCMcoApi::ClientIdDigits))
+    {
+        ask = MCMcoHostAsk{.Id = request->Id, .Name = request->Name};
+    }
+
     // The players first: a line's sayer, or the player MCO's own line is about, is in the room by the time it shows.
     Show(
         [&](MCMcoSeen& seen)
         {
+            seen.HostAsk = std::move(ask);
+
             if (!seen.Room)
             {
                 return;
