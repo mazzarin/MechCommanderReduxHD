@@ -401,7 +401,7 @@ namespace MCMcoApi
         /// The room as it is (room_poll), the seat's cursor carried on; while a match runs, its session and whether this
         /// player's game is in it (as MCO's launcher says, or the room drops the player). Port-only (Redux HD): the
         /// game in the match, <paramref name="relayRoundTrip"/> (its probe's) told as the player's ping, for MCO to
-        /// show; none out of a ping's range.
+        /// show (none slower than a ping's most).
         /// </summary>
         MCResult<MCRoomState> RoomPoll(MCPeer& peer, MCSeat& seat, std::string_view matchSession = {},
                                        bool matchRunning = false,

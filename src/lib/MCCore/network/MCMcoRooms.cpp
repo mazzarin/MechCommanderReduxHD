@@ -2298,6 +2298,7 @@ void MCMcoRooms::HostMatch(const MCMcoApi::MCMatch& match)
 
         _Hosted.reset();
         _Match.reset();
+        _Ping.reset();
         SDL_Log("MechCommander Online: the match couldn't start: %s", why.c_str());
         Show(
             [&](MCMcoSeen& seen)

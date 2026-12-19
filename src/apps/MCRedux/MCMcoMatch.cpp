@@ -692,7 +692,7 @@ namespace
 
             Say("done.");
             std::cout << "Asking MCO for the match's ticket... " << std::flush;
-            const auto ticket = _Service.Ticket(_Peer, match, *epoch, false);
+            const auto ticket = _Service.Ticket(_Peer, match, epoch->Epoch, false);
 
             if (!ticket)
             {
@@ -723,7 +723,7 @@ namespace
 
             Say("Type t and Enter for a second ticket for this match, j to join it again, q to leave.");
             _Ticket = ticket->Ticket;
-            _Epoch = *epoch;
+            _Epoch = epoch->Epoch;
             WhilePlaying(match, **guest, GameOf(game), typed);
             std::ranges::fill(_Ticket, '\0');
             _Ticket.clear();
@@ -798,7 +798,7 @@ namespace
 
             Say("hosting.");
             std::cout << "Asking MCO for the match's ticket... " << std::flush;
-            const auto ticket = _Service.Ticket(_Peer, *match, *epoch, true);
+            const auto ticket = _Service.Ticket(_Peer, *match, epoch->Epoch, true);
 
             if (!ticket)
             {

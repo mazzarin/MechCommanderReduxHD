@@ -962,10 +962,6 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
     CHECK(elsewhere->Gone);
 }
 
-/// <summary>
-/// Port-only (Redux HD): a room's poll gives its newest MCMcoApi::MessagesKept lines alone, oldest first, each field cut
-/// to whole characters, however many and however long the answer's are (an answer of MCO's, or one that isn't).
-/// </summary>
 TEST_CASE("mco api: a running match's poll tells the player's round trip to the relay as its ping; a match says "
           "whether MCO asks for it")
 {
@@ -990,7 +986,13 @@ TEST_CASE("mco api: a running match's poll tells the player's round trip to the 
     CHECK(Field(body, "latency_session") == std::optional<std::string>(SessionHex));
     CHECK(Field(body, "latency_ms") == std::optional<std::string>("42.250"));
 
-    // None told: the game not in the match yet, no round trip, or one out of a ping's range. A match not asking says so.
+    // A round trip quicker than a ping shows (a relay on the same computer): told as the least.
+    mco.AnswerJson(Success());
+    REQUIRE(service.RoomPoll(peer, seat, SessionHex, true, MCMcoApi::MCMilliseconds(0.02)));
+    CHECK(Field(mco.Asked().at(1).Post.Body, "latency_ms") == std::optional<std::string>("0.100"));
+
+    // None told: the game not in the match yet, no round trip, or one slower than a ping's most. A match not asking
+    // says so.
     mco.AnswerJson(Success({{"start_signal", MatchJson()}}));
     const auto notIn = service.RoomPoll(peer, seat, SessionHex, false, roundTrip);
     REQUIRE(notIn);
@@ -1001,12 +1003,16 @@ TEST_CASE("mco api: a running match's poll tells the player's round trip to the 
     mco.AnswerJson(Success());
     REQUIRE(service.RoomPoll(peer, seat, SessionHex, true, MCMcoApi::MCMilliseconds(5000.0)));
 
-    for (size_t asked = 1; asked < mco.Asked().size(); ++asked)
+    for (size_t asked = 2; asked < mco.Asked().size(); ++asked)
     {
         CHECK(!Field(mco.Asked().at(asked).Post.Body, "latency_ms").has_value());
     }
 }
 
+/// <summary>
+/// Port-only (Redux HD): a room's poll gives its newest MCMcoApi::MessagesKept lines alone, oldest first, each field cut
+/// to whole characters, however many and however long the answer's are (an answer of MCO's, or one that isn't).
+/// </summary>
 TEST_CASE("mco api: a room's poll keeps its newest hundred lines, each cut to its most, however many the answer holds")
 {
     constexpr int64_t Sent = 5000;

@@ -441,6 +441,11 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
     REQUIRE(Within(HeardMs, [&] { return mco.Pings("SHINOBI").size() == 1; }));
     REQUIRE(Within(HeardMs, [&] { return mco.Pings(MCFakeMcoService::AccountName).size() == 1; }));
     CHECK(std::stod(mco.Pings("SHINOBI")[0]) > 0.0);
+    // More polls with the games in the match tell no more.
+    const size_t polls = mco.Asked("room_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("room_poll") >= polls + 4; }));
+    CHECK_EQ(mco.Pings("SHINOBI").size(), size_t{1});
+    CHECK_EQ(mco.Pings(MCFakeMcoService::AccountName).size(), size_t{1});
 
     // The match over: each back in the room, the host's closed as played (with the room's engine).
     guest.GameEnded();
@@ -454,10 +459,6 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
     // The match isn't played again while its signal stays.
     std::this_thread::sleep_for(PollMost * 4);
     CHECK_EQ(guest.Seen().Match, MCMcoMatchStage::None);
-
-    // Each ping told once, however many polls the match had.
-    CHECK_EQ(mco.Pings("SHINOBI").size(), size_t{1});
-    CHECK_EQ(mco.Pings(MCFakeMcoService::AccountName).size(), size_t{1});
 
     // LEAVE: the guest is back in the lobby; the host's leaving closes the room.
     guest.Leave();
@@ -476,11 +477,26 @@ TEST_CASE("mco rooms: the lobby lists the HD rooms MCO's own client hosts, whate
     hd.Build = "hd-0.9.0.2891";
     mco.AddRoom(std::move(hd));
     mco.AddPlayer(roomId, "BOB", true, true);
+    // Beside it, the ordinary rooms as before: the stock build's listed, another build's and the original game's not.
+    mco.AddRoom(OthersRoom(std::string(32, '2'), "Solaris Night"));
+    mco.AddRoom(
+        {.RoomId = std::string(32, '3'), .Name = "Old build", .Build = "official-0.2.1.50", .Content = Content});
+    MCService::MCRoom gold = OthersRoom(std::string(32, '4'), "Gold game");
+    gold.Engine = "gold";
+    mco.AddRoom(std::move(gold));
     MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
 
     REQUIRE(SignedInWithLobby(rooms));
-    REQUIRE_EQ(rooms.Seen().Rooms.size(), size_t{1});
-    CHECK_EQ(rooms.Seen().Rooms[0].Name, std::string("Clan Field Base"));
+    std::vector<std::string> listed;
+
+    for (const auto& room : rooms.Seen().Rooms)
+    {
+        listed.push_back(room.Name);
+    }
+
+    std::ranges::sort(listed);
+    const std::vector<std::string> shown{"Clan Field Base", "Solaris Night"};
+    CHECK(listed == shown);
 
     rooms.Join(roomId, "");
     REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Room.has_value(); }));

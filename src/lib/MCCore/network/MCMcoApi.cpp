@@ -38,7 +38,8 @@ namespace
 
     constexpr std::string_view ReduxEngineProtocol = "2";
     // Port-only (Redux HD): room_poll's latency fields, as MCO's Redux HD work names them (19 Dec): the measure, the
-    // relay it was taken to, and the round trips MCO takes as a ping; and the match's field asking for them.
+    // relay it was taken to, and the round trips MCO takes as a ping (one quicker than the least, a relay on the same
+    // computer, told as the least; one slower than the most left out); and the match's field asking for them.
     constexpr std::string_view LatencyProtocol = "1";
     constexpr std::string_view LatencyMetric = "relay_rtt_ms";
     constexpr std::string_view LatencyRelay = "redux-stock";
@@ -1086,13 +1087,14 @@ namespace MCMcoApi
                           {"redux_process_running", matchRunning ? std::string(ReadyFlag) : std::string(Zero)}});
 
             // Port-only (Redux HD): the game in the match, its round trip to the relay told as its ping.
-            if (matchRunning && relayRoundTrip && *relayRoundTrip >= LatencyLeast && *relayRoundTrip <= LatencyMost)
+            if (matchRunning && relayRoundTrip && *relayRoundTrip <= LatencyMost)
             {
-                extra.insert(extra.end(), {{"latency_protocol", std::string(LatencyProtocol)},
-                                           {"latency_metric", std::string(LatencyMetric)},
-                                           {"latency_relay", std::string(LatencyRelay)},
-                                           {"latency_session", std::string(matchSession)},
-                                           {"latency_ms", std::format("{:.3f}", relayRoundTrip->count())}});
+                extra.insert(extra.end(),
+                             {{"latency_protocol", std::string(LatencyProtocol)},
+                              {"latency_metric", std::string(LatencyMetric)},
+                              {"latency_relay", std::string(LatencyRelay)},
+                              {"latency_session", std::string(matchSession)},
+                              {"latency_ms", std::format("{:.3f}", std::max(*relayRoundTrip, LatencyLeast).count())}});
             }
         }
 
