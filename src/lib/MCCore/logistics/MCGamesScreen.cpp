@@ -1605,13 +1605,14 @@ void MCGamesScreen::SayRefusal()
                 return;
             }
 
-            // A take-back's hosting again only while MCO still has this game taking that room back.
+            // A take-back's hosting again only while MCO still has this game taking that room back, and its switch
+            // lets internet games host MCO rooms.
             if (!reclaim.empty())
             {
                 const std::optional<MCMcoReclaim> now =
                     MCMcoRooms::Available() ? MCMcoRooms::Now().Seen().Reclaim : std::nullopt;
 
-                if (!now.has_value() || now->RoomId != reclaim)
+                if (!now.has_value() || now->RoomId != reclaim || !MCMcoSeats::HostsOn())
                 {
                     SDL_Log("%s: room %s no longer this game's to take back: not hosted again", screen->Place().c_str(),
                             reclaim.c_str());
@@ -2119,6 +2120,18 @@ void MCGamesScreen::MoveIntoCarryingGame()
 
     if (host == seen.Room->Players.end() || !MCMcoApi::IsHex(host->ClientId, MCMcoApi::ClientIdDigits))
     {
+        // No host to go by: the games claiming the room still kept, never taken for a later host change's.
+        if (_HostRoom == seen.Room->RoomId)
+        {
+            for (const std::string& code : _List.CodesCarrying(seen.Room->RoomId))
+            {
+                if (!code.empty())
+                {
+                    _WindowCodes.insert(code);
+                }
+            }
+        }
+
         return;
     }
 

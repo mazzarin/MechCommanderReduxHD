@@ -1523,8 +1523,9 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
         // or longer after each failure: FailureGap), so its room never takes more players than the game has room for
         // (MCMcoSeats asks each change once). A refusal of its own stands.
         const MCMcoApi::MCError& error = updated.error();
+        // A password still due is asked again whatever the failure: the room's guests wait on it (PasswordDue).
         const bool again = error.Unreachable || error.Status == 0 || error.Status == TooManyStatus ||
-                           error.Status >= ServerErrorStatus;
+                           error.Status >= ServerErrorStatus || !_PasswordDue.empty();
         SDL_Log("MechCommander Online: describing the internet game's room: %s%s", MCMcoApi::Describe(error).c_str(),
                 again ? "; asked again once it's due" : "");
 
@@ -1760,7 +1761,8 @@ void MCMcoRooms::DoAnswerHost(const std::string& requestId, bool accept)
         // (none said, they were never narrowed), as a description is: asked again while MCO doesn't take it.
         if (seatsWidened && askedLast.second > 0 && _Seat && _Seat->Host && _Both)
         {
-            _DescribedMax = MCMcoApi::MatchCapacity(_Both->MaxPlayers);
+            // What MCO has now unknown (the widening's answer may be lost): sent whatever it took last.
+            _DescribedMax = 0;
             SDL_Log("MechCommander Online: MCO didn't take the hand-on: the room's seats back to %d", askedLast.second);
             DoDescribe(askedLast.first, askedLast.second);
         }
@@ -3095,6 +3097,12 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
     // our games service too is joined over our links.
     if (std::optional<MCServiceMcoGame> ours = OurGame(match))
     {
+        // Left as it was found: not joined (the leave comes next).
+        if (_LeaveAsked)
+        {
+            return;
+        }
+
         _Match = match;
         _Ours = true;
         _GameIn = false;
@@ -3166,7 +3174,7 @@ std::optional<MCServiceMcoGame> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& mat
 
         while (Clock::now() < next && !stopped())
         {
-            std::this_thread::sleep_for(OursStopCheckEvery);
+            std::this_thread::sleep_for(std::min<Clock::duration>(OursStopCheckEvery, next - Clock::now()));
         }
     }
 }
