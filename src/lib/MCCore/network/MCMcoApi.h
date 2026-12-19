@@ -38,8 +38,8 @@ namespace MCMcoApi
     inline constexpr std::string_view ReduxEngine = "redux";
     /// <summary>
     /// Port-only (Redux HD): the engine of a room played with Redux HD (MCO's launcher 4.0.6.9's), which Redux HD hosts
-    /// its own rooms as while MCO lists an HD build (HdBuildToHost). Listed and joined whatever its build: Redux HD's
-    /// games settle versions as they join.
+    /// its own rooms as, on its own build. Listed and joined whatever its build: Redux HD's games settle versions as
+    /// they join (MCO approves no HD build one by one: Prashant, 19 Dec).
     /// </summary>
     inline constexpr std::string_view ReduxHdEngine = "redux_hd";
     /// <summary>
@@ -259,17 +259,6 @@ namespace MCMcoApi
     };
 
     /// <summary>
-    /// Port-only (Redux HD): what MCO's redux_stock_status says: the stock build its Redux rooms play (none named), and
-    /// the Redux HD builds it lets play (hd_builds' names, those its launcher takes: well formed, with both files'
-    /// values; all of them, the answer's size their bound).
-    /// </summary>
-    struct MCBuilds
-    {
-        std::optional<std::string> Stock;
-        std::vector<std::string> Hd;
-    };
-
-    /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a host request's state
     /// (host_request's status), as MCO's launcher 4.0.6.9 reads it.
     /// </summary>
@@ -373,14 +362,6 @@ namespace MCMcoApi
     /// <summary>A match's capacity as the host's game takes it (the launcher's: held to 2-6).</summary>
     int32_t MatchCapacity(int32_t capacity);
 
-    /// <summary>
-    /// Port-only (Redux HD): the HD build this copy hosts its rooms as, from MCO's <paramref name="listed"/>: its own
-    /// (<paramref name="ours"/>) when listed, else the newest listed (a release MCO hasn't approved yet: MCO's
-    /// launcher's players have approved ones only, and Redux HD's games settle versions as they join); none when
-    /// nothing is listed or this copy has no HD build, and its rooms play MCO's stock build.
-    /// </summary>
-    std::optional<std::string> HdBuildToHost(const std::vector<std::string>& listed, std::string_view ours);
-
     /// <summary>Whether <paramref name="text"/> is <paramref name="digits"/> hex digits (either case).</summary>
     bool IsHex(std::string_view text, size_t digits);
 
@@ -475,9 +456,6 @@ namespace MCMcoApi
 
         /// <summary>The build MCO's Redux rooms play (redux_stock_status), or none when it names none.</summary>
         MCResult<std::optional<std::string>> StockBuild(MCPeer& peer);
-
-        /// <summary>Port-only (Redux HD): the stock build and the HD builds MCO lets play (redux_stock_status).</summary>
-        MCResult<MCBuilds> Builds(MCPeer& peer);
 
         /// <summary>
         /// Takes <paramref name="peer"/> out of the lobby (unregister_peer). Port-only (Redux HD): with its seat

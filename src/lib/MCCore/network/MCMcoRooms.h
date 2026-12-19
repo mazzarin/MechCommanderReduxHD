@@ -41,7 +41,7 @@ struct MCMcoSetup
     std::function<std::expected<std::string, std::string>()> Content;
     /// <summary>
     /// Port-only (Redux HD): this copy as an HD build in MCO's terms (MCMcoApi::HdBuildPrefix and the game's version),
-    /// by which its rooms are hosted as HD rooms (MCMcoApi::HdBuildToHost); none, they play MCO's stock build.
+    /// which its rooms are hosted as, as HD rooms; none, they play MCO's stock build.
     /// </summary>
     std::string HdBuild;
     /// <summary>A free port for the host's game, TCP and UDP (0: none); none given, the computer's own.</summary>
@@ -81,6 +81,12 @@ struct MCMcoSetup
     /// </summary>
     static constexpr std::chrono::milliseconds DefaultOursWait{5000};
     std::chrono::milliseconds OursWait = DefaultOursWait;
+    /// <summary>
+    /// Port-only (Redux HD): how long a stock build MCO said is kept before it's asked again (the lobby's filter of
+    /// stock rooms following a build MCO changes), as MCO's launcher asks again after 2 minutes.
+    /// </summary>
+    static constexpr std::chrono::milliseconds DefaultStockRefresh{120000};
+    std::chrono::milliseconds StockRefresh = DefaultStockRefresh;
 };
 
 /// <summary>
@@ -595,18 +601,18 @@ private:
     /// <summary>The game's data read and the player registered; <paramref name="quiet"/>: the screens told nothing.</summary>
     bool Prepared(bool quiet = false);
     /// <summary>
-    /// Asks MCO for the build its Redux rooms play when none is known: at the retry time (the background's), or at once
-    /// (<paramref name="now"/>: a press's).
+    /// Asks MCO for the build its Redux rooms play: when due (the background's: its retry time, or StockRefresh after
+    /// one said), or at once (<paramref name="now"/>: a press's).
     /// </summary>
     void AskStock(bool now);
     /// <summary>
-    /// Whether this copy knows what to host its rooms as (MCO's stock build, or an HD build it lists), asked at once if
-    /// not (a press's: HOST GAME, a game hosted there too).
+    /// Whether this copy knows what to host its rooms as: its own HD build, else MCO's stock build, asked at once if not
+    /// known (a press's: HOST GAME, a game hosted there too).
     /// </summary>
     bool HostKnown();
     /// <summary>
-    /// Port-only (Redux HD): the engine and build this copy's rooms are hosted as: an HD room on _HdHosted while MCO
-    /// lists an HD build, else MCO's stock build.
+    /// Port-only (Redux HD): the engine and build this copy's rooms are hosted as: an HD room on its own HD build
+    /// (MCMcoSetup::HdBuild), else MCO's stock build.
     /// </summary>
     std::pair<std::string_view, std::string> HostedAs() const;
     /// <summary>
@@ -745,13 +751,9 @@ private:
     std::string _Content;
     std::string _Stock;
     /// <summary>
-    /// Port-only (Redux HD): the HD build this copy's rooms are hosted as (MCMcoApi::HdBuildToHost on MCO's list,
-    /// asked with the stock build); none, they play the stock build.
-    /// </summary>
-    std::string _HdHosted;
-    /// <summary>
-    /// Port-only (Redux HD; review WIP 15, MCO 5): when the stock build is asked again after MCO's answer failed or named
-    /// none (RetryGap after _StockFailed in a row, MCO's retry_after the least), never at each lobby poll.
+    /// Port-only (Redux HD; review WIP 15, MCO 5): when the stock build is asked again: after MCO's answer failed or
+    /// named none, RetryGap after _StockFailed in a row (MCO's retry_after the least); after one named it,
+    /// MCMcoSetup::StockRefresh. Never at each lobby poll.
     /// </summary>
     std::chrono::steady_clock::time_point _StockAt;
     int _StockFailed = 0;

@@ -56,10 +56,9 @@ namespace
         return true;
     }
 
-    /// <summary>Port-only (Redux HD): HD builds MCO lists (older, newer) and one it doesn't.</summary>
+    /// <summary>Port-only (Redux HD): two Redux HD builds, an older and a newer.</summary>
     constexpr std::string_view OlderHd = "hd-0.9.0.2891";
     constexpr std::string_view NewerHd = "hd-0.9.1.2950";
-    constexpr std::string_view UnlistedHd = "hd-0.9.2.3100";
 
     MCMcoSetup TestSetup(MCService& mco, std::shared_ptr<MCMcoKeys> keys,
                          MCOptionalRef<MCFakeMcoRelay::MCRelay> relay = std::nullopt, std::string content = Content,
@@ -380,11 +379,10 @@ TEST_CASE("mco rooms: INTERNET's lobby plays as MCO's guest under its player nam
 
 namespace
 {
-    /// <summary>Port-only (Redux HD): how a full match's room is hosted: the host's HD build, MCO's list, the result.</summary>
+    /// <summary>Port-only (Redux HD): how a full match's room is hosted: the host's HD build, and the result.</summary>
     struct MCHostedAs
     {
         std::string HdBuild;
-        std::vector<std::string> Listed;
         std::string Engine = std::string(MCMcoApi::ReduxEngine);
         std::string Build = std::string(MCFakeMcoService::StockBuild);
     };
@@ -397,7 +395,6 @@ namespace
     {
         MCService mco;
         mco.LatencyReporting = true;
-        mco.ListHdBuilds(as.Listed);
         MCFakeMcoRelay::MCRelay relay;
         REQUIRE(relay.Port() != 0);
         const MCFakeMcoRelay::MCAnsweringGame hostGame;
@@ -509,19 +506,10 @@ TEST_CASE("mco rooms: the host's START with every guest READY carries the match:
     PlayFullMatch({});
 }
 
-TEST_CASE("mco rooms: a game hosts as an HD room on its own build while MCO lists it; the guest joins, and the match "
-          "is started and closed as an HD room")
+TEST_CASE("mco rooms: a game hosts as an HD room on its own build, though MCO approves no HD build; the guest joins, "
+          "and the match is started and closed as an HD room")
 {
     PlayFullMatch({.HdBuild = std::string(NewerHd),
-                   .Listed = {std::string(OlderHd), std::string(NewerHd)},
-                   .Engine = std::string(MCMcoApi::ReduxHdEngine),
-                   .Build = std::string(NewerHd)});
-}
-
-TEST_CASE("mco rooms: a game whose build MCO doesn't list yet hosts as an HD room on the newest HD build MCO lists")
-{
-    PlayFullMatch({.HdBuild = std::string(UnlistedHd),
-                   .Listed = {std::string(OlderHd), std::string(NewerHd)},
                    .Engine = std::string(MCMcoApi::ReduxHdEngine),
                    .Build = std::string(NewerHd)});
 }
@@ -1105,7 +1093,6 @@ TEST_CASE("mco rooms: an internet game's guest sits in its host's HD room as MCO
           "whether or not the guest's lobby is open or MCO says its own builds; without MCO's list, no seat is guessed")
 {
     MCService mco;
-    mco.ListHdBuilds({std::string(OlderHd), std::string(NewerHd)});
     MCMcoSetup hostSetup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
     hostSetup.HdBuild = NewerHd;
     MCMcoSetup guestSetup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
@@ -1148,16 +1135,13 @@ TEST_CASE("mco rooms: an internet game's guest sits in its host's HD room as MCO
     CHECK_EQ(mco.Asked("register_peer"), registered);
 }
 
-TEST_CASE("mco rooms: each HOST asks again which build to host as: a build MCO lists after sign-in is hosted as an HD "
-          "room, and one it takes back as the stock build")
+TEST_CASE("mco rooms: a game with an HD build hosts on it while MCO's stock build can't be had; one without hosts "
+          "the stock build")
 {
     MCService mco;
-    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
-    setup.HdBuild = NewerHd;
-    MCMcoRooms host(std::move(setup));
-    REQUIRE(SignedInWithLobby(host));
-    const auto hostedAs = [&](std::string_view engine, std::string_view build)
+    const auto hostedAs = [&](MCMcoRooms& host, std::string_view engine, std::string_view build)
     {
+        REQUIRE(SignedInWithLobby(host));
         host.Host("Night Raid", 4, "");
         REQUIRE(Within(HeardMs, [&] { return host.Seen().Room.has_value(); }));
         CHECK_EQ(mco.LastFields("register_peer")["engine"], std::string(engine));
@@ -1166,11 +1150,51 @@ TEST_CASE("mco rooms: each HOST asks again which build to host as: a build MCO l
         REQUIRE(Within(HeardMs, [&] { return !host.Seen().Room.has_value(); }));
     };
 
-    hostedAs(MCMcoApi::ReduxEngine, MCFakeMcoService::StockBuild);
-    mco.ListHdBuilds({std::string(NewerHd)});
-    hostedAs(MCMcoApi::ReduxHdEngine, NewerHd);
-    mco.ListHdBuilds({});
-    hostedAs(MCMcoApi::ReduxEngine, MCFakeMcoService::StockBuild);
+    {
+        mco.StockFailing = true;
+        MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+        setup.HdBuild = NewerHd;
+        MCMcoRooms hd(std::move(setup));
+        hostedAs(hd, MCMcoApi::ReduxHdEngine, NewerHd);
+        mco.StockFailing = false;
+    }
+
+    MCMcoRooms stock(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    hostedAs(stock, MCMcoApi::ReduxEngine, MCFakeMcoService::StockBuild);
+}
+
+TEST_CASE("mco rooms: a game with an HD build hosts its internet game on MCO without asking the stock build; with "
+          "INTERNET open, a stock build MCO changes is heard at its refresh and its rooms listed")
+{
+    {
+        MCService mco;
+        MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+        setup.HdBuild = NewerHd;
+        MCMcoRooms host(std::move(setup));
+        MCMcoBoth both = SteelRain();
+        both.GuestName = "ANN";
+        host.HostBoth(std::move(both));
+        REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
+        CHECK_EQ(mco.LastFieldsFrom("register_peer", "ANN")["engine"], std::string(MCMcoApi::ReduxHdEngine));
+        CHECK_EQ(mco.Asked("redux_stock_status"), size_t{0});
+    }
+
+    constexpr std::string_view NewStock = "official-0.2.1.62";
+    constexpr std::chrono::milliseconds Refresh{50};
+    MCService mco;
+    const std::string roomId(MCMcoApi::ClientIdDigits, '1');
+    mco.AddRoom({.RoomId = roomId, .Name = "New stock", .Build = std::string(NewStock), .Content = Content});
+    mco.AddPlayer(roomId, "BOB", true, true);
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.HdBuild = NewerHd;
+    setup.StockRefresh = Refresh;
+    MCMcoRooms rooms(std::move(setup));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Listed; }));
+    CHECK(rooms.Seen().Rooms.empty());
+    mco.SayStockBuild(std::string(NewStock));
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 1; }));
+    CHECK_EQ(rooms.Seen().Rooms[0].Name, std::string("New stock"));
 }
 
 namespace

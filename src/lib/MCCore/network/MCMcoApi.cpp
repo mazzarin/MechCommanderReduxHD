@@ -33,7 +33,7 @@ namespace
     /// <summary>What every lobby request says of the Redux protocols it speaks (the launcher's 4.0.6.8).</summary>
     constexpr std::string_view ReduxProtocol = "1";
     constexpr std::string_view ReduxStockProtocol = "2";
-    // Port-only (Redux HD): that this game hosts and joins HD rooms (redux_hd, hd_builds), as 4.0.6.9's launcher says.
+    // Port-only (Redux HD): that this game hosts and joins HD rooms (redux_hd), as 4.0.6.9's launcher says.
     constexpr std::string_view ReduxHdProtocol = "1";
     constexpr std::string_view RoomEventVersion = "2";
     /// <summary>The players a lobby registration's room holds, as the launcher registers its lobby.</summary>
@@ -55,55 +55,6 @@ namespace
     constexpr MCMcoApi::MCMilliseconds LatencyLeast{0.1};
     constexpr MCMcoApi::MCMilliseconds LatencyMost{3000.0};
     constexpr std::string_view LatencyAskedField = "redux_latency_reporting";
-    // Port-only (Redux HD): redux_stock_status's Redux HD builds; an HD build's version, its four numbers.
-    constexpr std::string_view HdBuildsField = "hd_builds";
-    // Each build's files' values, as MCO's launcher takes them: SHA-256 in hex (a build without both, it doesn't).
-    constexpr std::string_view HdExeField = "exe";
-    constexpr std::string_view HdSdlField = "sdl";
-    constexpr size_t FileValueDigits = 64;
-    constexpr size_t HdVersionParts = 4;
-    using HdVersion = std::array<uint32_t, HdVersionParts>;
-
-    /// <summary>
-    /// Port-only (Redux HD): an HD build's version (MCMcoApi::HdBuildPrefix, then four whole numbers split by dots, as
-    /// MCO's launcher names one), or none for another name.
-    /// </summary>
-    std::optional<HdVersion> HdVersionOf(std::string_view build)
-    {
-        if (!build.starts_with(MCMcoApi::HdBuildPrefix))
-        {
-            return std::nullopt;
-        }
-
-        std::string_view rest = build.substr(MCMcoApi::HdBuildPrefix.size());
-        HdVersion version{};
-
-        for (size_t part = 0; part < HdVersionParts; ++part)
-        {
-            const size_t dot = rest.find('.');
-            const bool last = part + 1 == HdVersionParts;
-
-            if (last != (dot == std::string_view::npos))
-            {
-                return std::nullopt;
-            }
-
-            const std::string_view digits = rest.substr(0, dot);
-            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), version[part]);
-
-            // A number written with a leading 0 is no build's: MCO's launcher names an installed one without.
-            if (digits.empty() || (digits.size() > 1 && digits.front() == '0') || error != std::errc() ||
-                end != digits.data() + digits.size())
-            {
-                return std::nullopt;
-            }
-
-            rest = last ? std::string_view() : rest.substr(dot + 1);
-        }
-
-        return version;
-    }
-
     constexpr std::string_view HostFlag = "1";
     constexpr std::string_view ReadyFlag = "1";
     /// <summary>The room's messages a poll asks for at once, as the launcher asks.</summary>
@@ -955,33 +906,6 @@ namespace MCMcoApi
         return std::clamp(capacity, MatchFewest, RoomMost);
     }
 
-    std::optional<std::string> HdBuildToHost(const std::vector<std::string>& listed, std::string_view ours)
-    {
-        if (ours.empty())
-        {
-            return std::nullopt;
-        }
-
-        if (std::ranges::find(listed, ours) != listed.end())
-        {
-            return std::string(ours);
-        }
-
-        std::optional<std::string> newest;
-        HdVersion newestVersion{};
-
-        for (const std::string& build : listed)
-        {
-            if (const auto version = HdVersionOf(build); version && (!newest || *version > newestVersion))
-            {
-                newest = build;
-                newestVersion = *version;
-            }
-        }
-
-        return newest;
-    }
-
     MCService::MCService(MCHttpSource::MCGet& transfer, MCClient client)
         : _Transfer(transfer), _Client(std::move(client))
     {
@@ -1620,18 +1544,6 @@ namespace MCMcoApi
 
     MCResult<std::optional<std::string>> MCService::StockBuild(MCPeer& peer)
     {
-        auto builds = Builds(peer);
-
-        if (!builds)
-        {
-            return std::unexpected(builds.error());
-        }
-
-        return std::move(builds->Stock);
-    }
-
-    MCResult<MCBuilds> MCService::Builds(MCPeer& peer)
-    {
         const auto answer = AskChat("redux_stock_status", {}, peer);
 
         if (!answer)
@@ -1639,32 +1551,8 @@ namespace MCMcoApi
             return std::unexpected(answer.error());
         }
 
-        MCBuilds builds;
-
-        if (std::string stock = TextOf(answer->Object, "stock_pilot_build"); !stock.empty())
-        {
-            builds.Stock = std::move(stock);
-        }
-
-        // Port-only (Redux HD): the HD builds by name, each with its files' values (which MCO's launcher checks a
-        // player's own against; a host names the build alone).
-        const auto listed = answer->Object.is_object() ? answer->Object.find(HdBuildsField) : answer->Object.end();
-
-        if (listed == answer->Object.end() || !listed->is_object())
-        {
-            return builds;
-        }
-
-        for (const auto& [build, files] : listed->items())
-        {
-            if (HdVersionOf(build) && IsHex(TextOf(files, HdExeField), FileValueDigits) &&
-                IsHex(TextOf(files, HdSdlField), FileValueDigits))
-            {
-                builds.Hd.push_back(build);
-            }
-        }
-
-        return builds;
+        std::string stock = TextOf(answer->Object, "stock_pilot_build");
+        return stock.empty() ? std::nullopt : std::optional<std::string>(std::move(stock));
     }
 
     MCResult<void> MCService::Unregister(MCPeer& peer, MCOptionalRef<const MCSeat> expected)
