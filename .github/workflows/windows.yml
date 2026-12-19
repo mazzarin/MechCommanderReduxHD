@@ -189,7 +189,8 @@ jobs:
       # The setup's script compiled before the build, with no output (ISCC /O-: Inno checks the script for errors and
       # writes no setup), so a mistake in it fails the run in its first minute rather than after the build. Inno still
       # wants the files it would put in: empty ones stand in for the program's ([Files]' sources under BinDir, their
-      # #define'd names filled in; one file for a folder's) and the licences. Inno Setup 6 is on the runner's image.
+      # #define'd names filled in; one file for a folder's) and the licences. Inno Setup 6 is on the runner's image. A
+      # release's signing is compiled too (SignSetup, with a sign tool that would fail if run: /O- signs nothing).
       - name: Check the setup's script
         shell: pwsh
         run: |
@@ -209,7 +210,8 @@ jobs:
           }
           New-Item -ItemType File -Force -Path (Join-Path $standIns 'licences.txt') | Out-Null
           & $iscc /O- /Q "/DAppVersionNumber=0.0.0.0" "/DAppVersionShown=check" "/DBinDir=$standIns" "/DDocsDir=$pwd\src\docs" `
-            "/DLicencesFile=$standIns\licences.txt" "/DSetupLevel=$env:MCSetupLevel" src\installer\windows\MechCommanderRedux.iss
+            "/DLicencesFile=$standIns\licences.txt" "/DSetupLevel=$env:MCSetupLevel" '/DSignSetup' '/Ssigntool=cmd /c exit 1 $f' `
+            src\installer\windows\MechCommanderRedux.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC refused the setup's script (exit code $LASTEXITCODE)." }
           "MCIscc=$iscc" >> $env:GITHUB_ENV
 
@@ -340,10 +342,11 @@ jobs:
           }
 
       # A release's signing, after the build and before the setup takes the files: GitHub's token for the run signs it in
-      # to Azure as the signer (no subscription: it only signs).
+      # to Azure as the signer (no subscription: it only signs). The action is held to v2.3.1's commit, as it runs where
+      # the run can sign.
       - name: Sign in to sign
         if: inputs.commit
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
         with:
           client-id: ${{ env.SIGNING_CLIENT_ID }}
           tenant-id: ${{ env.SIGNING_TENANT_ID }}
