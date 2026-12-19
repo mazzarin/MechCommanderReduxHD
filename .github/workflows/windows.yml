@@ -24,6 +24,11 @@
 # (whole-program optimization, no cache), the game and the editor only (no tests: the commit's push run tested it), and
 # keeps the sizes it was given as dist/setup-sizes.txt. Where the release has the smaller (2x) HD art, its HD size too
 # (hd2x_bytes), and the setup offers it. Sizes given to a work build stand in for the live release's.
+#
+# A release's run also signs what players run (Azure's Artifact Signing): the program's files before the setup takes
+# them, then the setup and its uninstaller as Inno builds them, so the setup installs, and the release script hashes,
+# the signed files. It signs in the release-signing environment, the only place the signer (an app registration that
+# may only sign) takes GitHub's token from: no secret is kept, and no work build signs.
 name: Windows (personal)
 
 on:
@@ -103,10 +108,14 @@ jobs:
   build:
     # The release build's image and configuration (release.yml, checks.yml).
     runs-on: windows-2025-vs2026
-    # actions: write for dropping a branch's older builds (gh cache delete).
+    # A release's run signs in the environment the signer's federated credential names; a work build runs in none.
+    environment: ${{ inputs.commit && 'release-signing' || '' }}
+    # actions: write for dropping a branch's older builds (gh cache delete); id-token: write for a release's signing
+    # (azure/login signs in with GitHub's token for the run).
     permissions:
       contents: read
       actions: write
+      id-token: write
     env:
       RELEASE_COMMIT: ${{ inputs.commit }}
       CACHE_COMMIT: ${{ inputs.cache_commit }}
@@ -118,6 +127,17 @@ jobs:
       # The game's downloads host (Downloads in src/lib/MCCore/update/MCReleaseHosts.h), whose live release a work build's setup
       # takes its sizes from.
       CONTENT_HOST: https://mechcommander-redux-downloads.mazzarin.workers.dev
+      # A release's signing (Artifact Signing), none of it secret: the signer (the app registration
+      # reduxhd-github-signing, which may only sign with the profile) and its tenant, the account's endpoint (West US 2),
+      # the account and its certificate profile; Microsoft's timestamp server, as the certificates last three days and a
+      # timestamp keeps a signature valid after; and the program's files signed (MCX.EXE is MCRedux.exe by another name).
+      SIGNING_CLIENT_ID: d0002636-0739-449c-a77e-635e194b1756
+      SIGNING_TENANT_ID: c7e51a92-b07e-422c-8c3c-3fdbf9f0f61d
+      SIGNING_ENDPOINT: https://wus2.codesigning.azure.net
+      SIGNING_ACCOUNT: reduxhd-signing
+      SIGNING_PROFILE: reduxhd-public
+      SIGNING_TIMESTAMP: http://timestamp.acs.microsoft.com
+      SIGNED_PROGRAM: MCRedux.exe MCEditor.exe SDL3.dll
     steps:
       - name: Check the release's inputs
         if: inputs.commit
@@ -319,6 +339,69 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
           }
 
+      # A release's signing, after the build and before the setup takes the files: GitHub's token for the run signs it in
+      # to Azure as the signer (no subscription: it only signs).
+      - name: Sign in to sign
+        if: inputs.commit
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ env.SIGNING_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # Artifact Signing's SignTool plugin (Microsoft.ArtifactSigning.Client from NuGet, held to the SHA-512 NuGet
+      # publishes for it), run by the Windows SDK's SignTool (10.0.22621.755 or later, as the plugin needs) on .NET 8's
+      # runtime. Its metadata names the account and the profile, and leaves the plugin only Azure CLI's sign-in, the one
+      # just made, so it tries no other (a managed identity's would wait on the runner's network).
+      - name: Get the signing tools
+        if: inputs.commit
+        shell: pwsh
+        env:
+          CLIENT_VERSION: 1.0.151
+          CLIENT_SHA512: 06F3C0A43FC1C5BCE3DAE7FCA81609D303E8658BC0C921DFAEC20C6762643105F2ECD7536D0F351ACEF50349FFB4E60E216937C69298DD8559D55B47D2371985
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "microsoft.artifactsigning.client.$env:CLIENT_VERSION.zip"
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$env:CLIENT_VERSION/microsoft.artifactsigning.client.$env:CLIENT_VERSION.nupkg"
+          Invoke-WebRequest -Uri $url -OutFile $package -MaximumRetryCount 3 -RetryIntervalSec 10
+          $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA512).Hash
+          if ($hash -ne $env:CLIENT_SHA512) { throw "The signing plugin's package $env:CLIENT_VERSION has SHA-512 $hash, expected $env:CLIENT_SHA512." }
+          $client = Join-Path $env:RUNNER_TEMP 'artifact-signing-client'
+          Expand-Archive -LiteralPath $package -DestinationPath $client -Force
+          $dlib = Join-Path $client 'bin\x64\Azure.CodeSigning.Dlib.dll'
+          if (-not (Test-Path -LiteralPath $dlib)) { throw "The signing plugin's package $env:CLIENT_VERSION has no $dlib." }
+          $minimum = [version]'10.0.22621.755'
+          $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            ForEach-Object { $v = $_.VersionInfo; [pscustomobject]@{ Path = $_.FullName; Version = [version]::new($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart) } } |
+            Where-Object Version -ge $minimum | Sort-Object Version -Descending | Select-Object -First 1
+          if (-not $signTool) { throw "No SignTool $minimum or later in this runner's Windows SDK." }
+          "SignTool $($signTool.Version): $($signTool.Path)"
+          $runtimes = @(dotnet --list-runtimes)
+          if ($LASTEXITCODE -ne 0 -or -not ($runtimes -match '^Microsoft\.NETCore\.App 8\.')) {
+            throw "No .NET 8 runtime on this runner for the signing plugin; it has:`n$($runtimes -join "`n")"
+          }
+          $metadata = Join-Path $env:RUNNER_TEMP 'artifact-signing.json'
+          [ordered]@{
+            Endpoint = $env:SIGNING_ENDPOINT
+            CodeSigningAccountName = $env:SIGNING_ACCOUNT
+            CertificateProfileName = $env:SIGNING_PROFILE
+            CorrelationId = "$env:GITHUB_REPOSITORY run $env:GITHUB_RUN_ID"
+            ExcludeCredentials = @('EnvironmentCredential', 'WorkloadIdentityCredential', 'ManagedIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential', 'AzurePowerShellCredential',
+              'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding utf8NoBOM
+          "MCSignTool=$($signTool.Path)" >> $env:GITHUB_ENV
+          "MCSignDlib=$dlib" >> $env:GITHUB_ENV
+          "MCSignMetadata=$metadata" >> $env:GITHUB_ENV
+
+      # One signature for each of the program's files, timestamped, before the setup takes them.
+      - name: Sign the program
+        if: inputs.commit
+        shell: pwsh
+        run: |
+          $files = @(-split $env:SIGNED_PROGRAM | ForEach-Object { "src\build\bin\x64\Release\$_" })
+          & $env:MCSignTool sign /v /fd SHA256 /tr $env:SIGNING_TIMESTAMP /td SHA256 /dlib $env:MCSignDlib /dmdf $env:MCSignMetadata @files
+          if ($LASTEXITCODE -ne 0) { throw "SignTool couldn't sign $($files -join ', ') (exit code $LASTEXITCODE)." }
+
       # The solution built the installer's program; this is its library, for a 32-bit setup of Inno's to load. Their hashes
       # are for the release tools, which keep one build of it (the pin there).
       - name: Shared installer
@@ -395,13 +478,35 @@ jobs:
           }
           $defines = @($sizes.GetEnumerator() | ForEach-Object { "/D$($_.Key)=$($_.Value)" })
           "The setup's sizes: $(if ($defines) { $defines -join ' ' } else { 'none' })"
+          # A release's setup and its uninstaller signed as Inno builds them: Inno's sign tool "signtool" is SignTool's
+          # command, $q a quote and $f the file.
+          $signing = @()
+          if ($env:RELEASE_COMMIT) {
+            if (-not $env:MCSignTool -or -not $env:MCSignDlib -or -not $env:MCSignMetadata) { throw "A release's setup is signed, but the signing tools weren't set up." }
+            $signing = @('/DSignSetup', ('/Ssigntool=$q' + $env:MCSignTool + '$q sign /fd SHA256 /tr ' + $env:SIGNING_TIMESTAMP +
+              ' /td SHA256 /dlib $q' + $env:MCSignDlib + '$q /dmdf $q' + $env:MCSignMetadata + '$q $f'))
+          }
           & $env:MCIscc "/DAppVersionNumber=$number" "/DAppVersionShown=$shown" "/DBinDir=$pwd\src\build\bin\x64\Release" `
-            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$licences" "/DSetupLevel=$env:MCSetupLevel" @defines "/O$pwd\dist" src\installer\windows\MechCommanderRedux.iss
+            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$licences" "/DSetupLevel=$env:MCSetupLevel" @defines @signing "/O$pwd\dist" src\installer\windows\MechCommanderRedux.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE." }
           if ($env:RELEASE_COMMIT) {
             $record = "commit=$env:RELEASE_COMMIT GameBytes=$env:GAME_BYTES HdBytes=$env:HD_BYTES"
             if ($env:HD2X_BYTES) { $record += " Hd2xBytes=$env:HD2X_BYTES" }
             Set-Content -LiteralPath dist\setup-sizes.txt -NoNewline -Value $record
+          }
+
+      # A release's files as players get them: each signature valid by Windows' trusted roots and timestamped.
+      - name: Check the signatures
+        if: inputs.commit
+        shell: pwsh
+        run: |
+          $files = @(-split $env:SIGNED_PROGRAM | ForEach-Object { "src\build\bin\x64\Release\$_" }) + @('dist\MechCommander-Redux-Setup.exe')
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) {
+              throw "$file isn't validly signed and timestamped: $($signature.Status), $($signature.StatusMessage)"
+            }
+            "$($file): signed, certificate from $($signature.SignerCertificate.Issuer), timestamped $($signature.TimeStamperCertificate.Subject)"
           }
 
       - name: Keep the build
