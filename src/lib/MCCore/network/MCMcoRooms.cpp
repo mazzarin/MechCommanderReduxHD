@@ -40,6 +40,8 @@ namespace
     /// </summary>
     constexpr std::chrono::seconds AskAgainDrift{2};
     constexpr int ServerErrorStatus = 500;
+    /// <summary>The first of MCO's refusals (4xx): its own answer to a request, not a failure to answer.</summary>
+    constexpr int ClientErrorStatus = 400;
     /// <summary>HTTP's "unauthorized": MCO's word that a sign-in is no longer good.</summary>
     constexpr int UnauthorizedStatus = 401;
     /// <summary>How often a guest tries a match the relay or its host wasn't ready for (MCMcoSetup::MatchRetryEvery apart).</summary>
@@ -1442,9 +1444,11 @@ void MCMcoRooms::TieReclaimed(MCMcoBoth both)
         }
     }
 
+    // A password an earlier take-back left due is this one's or none.
+    Wipe(_PasswordDue);
+
     if (passwordDue)
     {
-        Wipe(_PasswordDue);
         _PasswordDue = both.Password;
     }
 
@@ -1523,9 +1527,28 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
         // or longer after each failure: FailureGap), so its room never takes more players than the game has room for
         // (MCMcoSeats asks each change once). A refusal of its own stands.
         const MCMcoApi::MCError& error = updated.error();
-        // A password still due is asked again whatever the failure: the room's guests wait on it (PasswordDue).
+        // A password still due is asked again whatever the failure but MCO's refusal of it (the room's guests wait on
+        // it: PasswordDue); refused, its guests are told the room as it is.
+        const bool refused = !error.Unreachable && error.Status >= ClientErrorStatus &&
+                             error.Status < ServerErrorStatus && error.Status != TooManyStatus;
         const bool again = error.Unreachable || error.Status == 0 || error.Status == TooManyStatus ||
-                           error.Status >= ServerErrorStatus || !_PasswordDue.empty();
+                           error.Status >= ServerErrorStatus || (!_PasswordDue.empty() && !refused);
+
+        if (refused && !_PasswordDue.empty())
+        {
+            SDL_Log("MechCommander Online: MCO refused room %s's password: its guests told the room without it",
+                    _Seat->RoomId.c_str());
+            Wipe(_PasswordDue);
+            Show(
+                [](MCMcoSeen& seen)
+                {
+                    if (seen.Room)
+                    {
+                        seen.Room->PasswordDue = false;
+                    }
+                });
+        }
+
         SDL_Log("MechCommander Online: describing the internet game's room: %s%s", MCMcoApi::Describe(error).c_str(),
                 again ? "; asked again once it's due" : "");
 
