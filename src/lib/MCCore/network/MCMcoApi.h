@@ -34,10 +34,18 @@ namespace MCMcoApi
     /// <summary>The engine a Redux room names (a room without one is the original game's, "gold").</summary>
     inline constexpr std::string_view ReduxEngine = "redux";
     /// <summary>
-    /// Port-only (Redux HD): the engine MCO's own client names a room it hosts with Redux HD (MCO's Redux HD work,
-    /// 19 Dec). Listed and joined as any Redux room, whatever its build: Redux HD's games settle versions as they join.
+    /// Port-only (Redux HD): the engine of a room played with Redux HD (MCO's launcher 4.0.6.9's), which Redux HD hosts
+    /// its own rooms as while MCO lists an HD build (HdBuildToHost). Listed and joined whatever its build: Redux HD's
+    /// games settle versions as they join.
     /// </summary>
     inline constexpr std::string_view ReduxHdEngine = "redux_hd";
+    /// <summary>
+    /// Port-only (Redux HD): how MCO names a Redux HD build: this, then the program's four version numbers (MCO's
+    /// launcher reads them from MCRedux.exe's version resource, the game's MC_VERSION).
+    /// </summary>
+    inline constexpr std::string_view HdBuildPrefix = "hd-";
+    /// <summary>Port-only (Redux HD): the most HD builds read from MCO's list of them (its launcher's).</summary>
+    inline constexpr size_t HdBuildsKept = 1100;
     /// <summary>The most characters a player's name has (MCO's PlayerNamePolicy).</summary>
     inline constexpr size_t NameMost = 16;
     /// <summary>The most bytes an answer may have: past it, it isn't MCO's.</summary>
@@ -235,6 +243,22 @@ namespace MCMcoApi
         /// late one can't touch a newer seat.
         /// </summary>
         int64_t JoinOrder = 0;
+        /// <summary>
+        /// Port-only (Redux HD): the game the room plays as MCO names it, as hosted or joined: the host starts and
+        /// closes its matches naming it.
+        /// </summary>
+        std::string Engine = std::string(ReduxEngine);
+        std::string Build;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): what MCO's redux_stock_status says: the stock build its Redux rooms play (none named), and
+    /// the Redux HD builds it lets play (hd_builds' names, the first HdBuildsKept well formed).
+    /// </summary>
+    struct MCBuilds
+    {
+        std::optional<std::string> Stock;
+        std::vector<std::string> Hd;
     };
 
     /// <summary>A room as one poll found it.</summary>
@@ -293,6 +317,14 @@ namespace MCMcoApi
 
     /// <summary>A match's capacity as the host's game takes it (the launcher's: held to 2-6).</summary>
     int32_t MatchCapacity(int32_t capacity);
+
+    /// <summary>
+    /// Port-only (Redux HD): the HD build this copy hosts its rooms as, from MCO's <paramref name="listed"/>: its own
+    /// (<paramref name="ours"/>) when listed, else the newest listed (a release MCO hasn't approved yet: MCO's
+    /// launcher's players have approved ones only, and Redux HD's games settle versions as they join); none when
+    /// nothing is listed or this copy has no HD build, and its rooms play MCO's stock build.
+    /// </summary>
+    std::optional<std::string> HdBuildToHost(const std::vector<std::string>& listed, std::string_view ours);
 
     /// <summary>Whether <paramref name="text"/> is <paramref name="digits"/> hex digits (either case).</summary>
     bool IsHex(std::string_view text, size_t digits);
@@ -377,6 +409,9 @@ namespace MCMcoApi
         /// <summary>The build MCO's Redux rooms play (redux_stock_status), or none when it names none.</summary>
         MCResult<std::optional<std::string>> StockBuild(MCPeer& peer);
 
+        /// <summary>Port-only (Redux HD): the stock build and the HD builds MCO lets play (redux_stock_status).</summary>
+        MCResult<MCBuilds> Builds(MCPeer& peer);
+
         /// <summary>
         /// Takes <paramref name="peer"/> out of the lobby (unregister_peer). Port-only (Redux HD): with its seat
         /// <paramref name="expected"/>, named as <see cref="Register"/> names it.
@@ -392,10 +427,12 @@ namespace MCMcoApi
 
         /// <summary>
         /// Hosts a room named <paramref name="name"/> for <paramref name="maxPlayers"/>, playing <paramref name="build"/>
-        /// (the stock build) with <paramref name="content"/>.
+        /// (the stock build) with <paramref name="content"/>. Port-only (Redux HD): on <paramref name="engine"/> (an HD
+        /// room's, its build an HD build).
         /// </summary>
         MCResult<MCSeat> HostRoom(MCPeer& peer, std::string_view name, int32_t maxPlayers, std::string_view password,
-                                  std::string_view build, std::string_view content);
+                                  std::string_view build, std::string_view content,
+                                  std::string_view engine = ReduxEngine);
 
         /// <summary>
         /// The room as it is (room_poll), the seat's cursor carried on; while a match runs, its session and whether this
@@ -418,18 +455,23 @@ namespace MCMcoApi
         /// <summary>READY, or not (heartbeat).</summary>
         MCResult<void> SetReady(MCPeer& peer, MCSeat& seat, bool ready);
 
-        /// <summary>The host's START (create_session): the match, for the room's build and content.</summary>
-        MCResult<MCMatch> CreateSession(MCPeer& peer, std::string_view build, std::string_view content);
+        /// <summary>
+        /// The host's START (create_session): the match, for the room's build and content. Port-only (Redux HD): and
+        /// its <paramref name="engine"/>.
+        /// </summary>
+        MCResult<MCMatch> CreateSession(MCPeer& peer, std::string_view build, std::string_view content,
+                                        std::string_view engine = ReduxEngine);
 
         /// <summary>The host's game is hosting through the relay (publish_ready).</summary>
         MCResult<void> PublishReady(MCPeer& peer, std::string_view session);
 
         /// <summary>
         /// The host's match is over (close_session): one whose game came back says the room's <paramref name="build"/>
-        /// and <paramref name="content"/>, as the launcher does; one called off before, none.
+        /// and <paramref name="content"/>, as the launcher does; one called off before, none. Port-only (Redux HD):
+        /// with the room's <paramref name="engine"/>.
         /// </summary>
         MCResult<void> CloseSession(MCPeer& peer, std::string_view session, std::string_view build = {},
-                                    std::string_view content = {});
+                                    std::string_view content = {}, std::string_view engine = ReduxEngine);
 
         /// <summary>A guest's match that's gone from the relay (report_session_missing).</summary>
         MCResult<void> ReportSessionMissing(MCPeer& peer, std::string_view session);

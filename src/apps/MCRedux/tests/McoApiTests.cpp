@@ -962,6 +962,64 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
     CHECK(elsewhere->Gone);
 }
 
+/// <summary>
+/// Port-only (Redux HD): MCO's stock ask also lists the Redux HD builds it lets play (the well formed ones, by name); a
+/// game hosts as its own HD build when listed, else the newest listed, else as stock; an HD room is hosted, started and
+/// closed naming its engine.
+/// </summary>
+TEST_CASE("mco api: the HD builds MCO lets play come with its stock build; a game hosts as its own HD build when "
+          "listed, else the newest listed; an HD room is hosted, started and closed as one")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    // Each build's files' values (SHA-256, in hex), which the game doesn't read.
+    constexpr size_t FileValueDigits = 64;
+    const Json files = {{"exe", Hex('a', FileValueDigits)}, {"sdl", Hex('b', FileValueDigits)}};
+    mco.AnswerJson(Success({{"stock_pilot_build", StockBuild},
+                            {"hd_builds",
+                             {{"hd-0.9.0.2891", files},
+                              {"hd-0.9.10.3000", files},
+                              {"hd-0.9.9.9999", files},
+                              {"hd-0.9.11.1", "not its files"},
+                              {"hd-1.0", files},
+                              {"hd-0.9.x.1", files},
+                              {"hd-0.9.0.2891.7", files},
+                              {"official-0.2.1.61", files}}}}));
+
+    const auto builds = service.Builds(peer);
+    REQUIRE(builds);
+    CHECK(builds->Stock == std::optional<std::string>(StockBuild));
+    std::vector<std::string> hd = builds->Hd;
+    std::ranges::sort(hd);
+    const std::vector<std::string> wellFormed{"hd-0.9.0.2891", "hd-0.9.10.3000", "hd-0.9.9.9999"};
+    CHECK(hd == wellFormed);
+
+    // The game's own build when listed; else the newest by its numbers (0.9.10 after 0.9.9); none with none listed, or
+    // for a game with no HD build.
+    CHECK(MCMcoApi::HdBuildToHost(hd, "hd-0.9.0.2891") == std::optional<std::string>("hd-0.9.0.2891"));
+    CHECK(MCMcoApi::HdBuildToHost(hd, "hd-0.9.12.4000") == std::optional<std::string>("hd-0.9.10.3000"));
+    CHECK(!MCMcoApi::HdBuildToHost({}, "hd-0.9.12.4000"));
+    CHECK(!MCMcoApi::HdBuildToHost(hd, ""));
+
+    constexpr std::string_view HdBuild = "hd-0.9.10.3000";
+    mco.AnswerJson(Success({{"peer_token", PeerToken}, {"peer", {{"client_id", ClientId}, {"room_id", RoomId}}}}));
+    const auto seat = service.HostRoom(peer, "Night Raid", 3, "", HdBuild, Content, MCMcoApi::ReduxHdEngine);
+    REQUIRE(seat);
+    CHECK_EQ(seat->Engine, std::string(MCMcoApi::ReduxHdEngine));
+    CHECK_EQ(seat->Build, std::string(HdBuild));
+    CHECK(Field(mco.Asked().at(1).Post.Body, "engine") == std::optional<std::string>(MCMcoApi::ReduxHdEngine));
+    CHECK(Field(mco.Asked().at(1).Post.Body, "engine_build") == std::optional<std::string>(HdBuild));
+
+    mco.AnswerJson(Success(MatchJson()));
+    REQUIRE(service.CreateSession(peer, HdBuild, Content, MCMcoApi::ReduxHdEngine));
+    CHECK(Field(mco.Asked().at(2).Post.Body, "engine") == std::optional<std::string>(MCMcoApi::ReduxHdEngine));
+    CHECK(Field(mco.Asked().at(2).Post.Body, "engine_build") == std::optional<std::string>(HdBuild));
+    mco.AnswerJson(Success());
+    REQUIRE(service.CloseSession(peer, SessionHex, HdBuild, Content, MCMcoApi::ReduxHdEngine));
+    CHECK(Field(mco.Asked().at(3).Post.Body, "engine") == std::optional<std::string>(MCMcoApi::ReduxHdEngine));
+}
+
 TEST_CASE("mco api: a running match's poll tells the player's round trip to the relay as its ping; a match says "
           "whether MCO asks for it")
 {

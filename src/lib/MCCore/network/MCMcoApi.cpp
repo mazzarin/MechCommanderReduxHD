@@ -46,6 +46,49 @@ namespace
     constexpr MCMcoApi::MCMilliseconds LatencyLeast{0.1};
     constexpr MCMcoApi::MCMilliseconds LatencyMost{3000.0};
     constexpr std::string_view LatencyAskedField = "redux_latency_reporting";
+    // Port-only (Redux HD): redux_stock_status's Redux HD builds; an HD build's version, its four numbers.
+    constexpr std::string_view HdBuildsField = "hd_builds";
+    constexpr size_t HdVersionParts = 4;
+    using HdVersion = std::array<uint32_t, HdVersionParts>;
+
+    /// <summary>
+    /// Port-only (Redux HD): an HD build's version (MCMcoApi::HdBuildPrefix, then four whole numbers split by dots, as
+    /// MCO's launcher names one), or none for another name.
+    /// </summary>
+    std::optional<HdVersion> HdVersionOf(std::string_view build)
+    {
+        if (!build.starts_with(MCMcoApi::HdBuildPrefix))
+        {
+            return std::nullopt;
+        }
+
+        std::string_view rest = build.substr(MCMcoApi::HdBuildPrefix.size());
+        HdVersion version{};
+
+        for (size_t part = 0; part < HdVersionParts; ++part)
+        {
+            const size_t dot = rest.find('.');
+            const bool last = part + 1 == HdVersionParts;
+
+            if (last != (dot == std::string_view::npos))
+            {
+                return std::nullopt;
+            }
+
+            const std::string_view digits = rest.substr(0, dot);
+            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), version[part]);
+
+            if (digits.empty() || error != std::errc() || end != digits.data() + digits.size())
+            {
+                return std::nullopt;
+            }
+
+            rest = last ? std::string_view() : rest.substr(dot + 1);
+        }
+
+        return version;
+    }
+
     constexpr std::string_view HostFlag = "1";
     constexpr std::string_view ReadyFlag = "1";
     /// <summary>The room's messages a poll asks for at once, as the launcher asks.</summary>
@@ -779,6 +822,33 @@ namespace MCMcoApi
         return std::clamp(capacity, MatchFewest, RoomMost);
     }
 
+    std::optional<std::string> HdBuildToHost(const std::vector<std::string>& listed, std::string_view ours)
+    {
+        if (ours.empty())
+        {
+            return std::nullopt;
+        }
+
+        if (std::ranges::find(listed, ours) != listed.end())
+        {
+            return std::string(ours);
+        }
+
+        std::optional<std::string> newest;
+        HdVersion newestVersion{};
+
+        for (const std::string& build : listed)
+        {
+            if (const auto version = HdVersionOf(build); version && (!newest || *version > newestVersion))
+            {
+                newest = build;
+                newestVersion = *version;
+            }
+        }
+
+        return newest;
+    }
+
     MCService::MCService(MCHttpSource::MCGet& transfer, MCClient client)
         : _Transfer(transfer), _Client(std::move(client))
     {
@@ -1007,8 +1077,9 @@ namespace MCMcoApi
             extra.emplace_back("room_id", room.RoomId);
         }
 
-        // Port-only (Redux HD): an HD room (MCO's client's) joined as one.
-        extra.insert(extra.end(), {{"engine", std::string(room.Engine == ReduxHdEngine ? ReduxHdEngine : ReduxEngine)},
+        // Port-only (Redux HD): an HD room joined as one.
+        const std::string_view engine = room.Engine == ReduxHdEngine ? ReduxHdEngine : ReduxEngine;
+        extra.insert(extra.end(), {{"engine", std::string(engine)},
                                    {"engine_protocol", std::string(ReduxEngineProtocol)},
                                    {"engine_build", room.EngineBuild},
                                    {"engine_content", std::string(content)}});
@@ -1024,11 +1095,14 @@ namespace MCMcoApi
                       .Host = false,
                       .Ready = ready,
                       .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0),
-                      .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0)};
+                      .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0),
+                      .Engine = std::string(engine),
+                      .Build = room.EngineBuild};
     }
 
     MCResult<MCSeat> MCService::HostRoom(MCPeer& peer, std::string_view name, int32_t maxPlayers,
-                                         std::string_view password, std::string_view build, std::string_view content)
+                                         std::string_view password, std::string_view build, std::string_view content,
+                                         std::string_view engine)
     {
         const MCFields extra = {{"username", peer.Username},
                                 {"room", std::string(name)},
@@ -1037,7 +1111,7 @@ namespace MCMcoApi
                                 {"description", ""},
                                 {"password", std::string(password)},
                                 {"is_ready", std::string(ReadyFlag)},
-                                {"engine", std::string(ReduxEngine)},
+                                {"engine", std::string(engine)},
                                 {"engine_protocol", std::string(ReduxEngineProtocol)},
                                 {"engine_build", std::string(build)},
                                 {"engine_content", std::string(content)}};
@@ -1052,7 +1126,9 @@ namespace MCMcoApi
                     .Host = true,
                     .Ready = true,
                     .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0),
-                    .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0)};
+                    .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0),
+                    .Engine = std::string(engine),
+                    .Build = std::string(build)};
 
         if (const auto named = answer->Object.find("peer"); named != answer->Object.end() && named->is_object())
         {
@@ -1188,10 +1264,11 @@ namespace MCMcoApi
         return {};
     }
 
-    MCResult<MCMatch> MCService::CreateSession(MCPeer& peer, std::string_view build, std::string_view content)
+    MCResult<MCMatch> MCService::CreateSession(MCPeer& peer, std::string_view build, std::string_view content,
+                                               std::string_view engine)
     {
         // The room's identity as the launcher adds it (AddReduxRoomIdentity), then no countdown.
-        const MCFields extra = {{"engine", std::string(ReduxEngine)},
+        const MCFields extra = {{"engine", std::string(engine)},
                                 {"engine_build", std::string(build)},
                                 {"engine_content", std::string(content)},
                                 {"launch_countdown", std::string(Zero)}};
@@ -1212,14 +1289,14 @@ namespace MCMcoApi
     }
 
     MCResult<void> MCService::CloseSession(MCPeer& peer, std::string_view session, std::string_view build,
-                                           std::string_view content)
+                                           std::string_view content, std::string_view engine)
     {
         // The session, then (a match played) the room's engine, as the launcher's AddReduxRoomIdentity adds it.
         MCFields extra = {{"session_hex", std::string(session)}};
 
         if (!build.empty())
         {
-            extra.insert(extra.end(), {{"engine", std::string(ReduxEngine)},
+            extra.insert(extra.end(), {{"engine", std::string(engine)},
                                        {"engine_build", std::string(build)},
                                        {"engine_content", std::string(content)}});
         }
@@ -1349,6 +1426,18 @@ namespace MCMcoApi
 
     MCResult<std::optional<std::string>> MCService::StockBuild(MCPeer& peer)
     {
+        auto builds = Builds(peer);
+
+        if (!builds)
+        {
+            return std::unexpected(builds.error());
+        }
+
+        return std::move(builds->Stock);
+    }
+
+    MCResult<MCBuilds> MCService::Builds(MCPeer& peer)
+    {
         const auto answer = AskChat("redux_stock_status", {}, peer);
 
         if (!answer)
@@ -1356,8 +1445,36 @@ namespace MCMcoApi
             return std::unexpected(answer.error());
         }
 
-        const std::string build = TextOf(answer->Object, "stock_pilot_build");
-        return build.empty() ? std::nullopt : std::optional<std::string>(build);
+        MCBuilds builds;
+
+        if (std::string stock = TextOf(answer->Object, "stock_pilot_build"); !stock.empty())
+        {
+            builds.Stock = std::move(stock);
+        }
+
+        // Port-only (Redux HD): the HD builds by name, each with its files' values (which MCO's launcher checks a
+        // player's own against; a host names the build alone).
+        const auto listed = answer->Object.is_object() ? answer->Object.find(HdBuildsField) : answer->Object.end();
+
+        if (listed == answer->Object.end() || !listed->is_object())
+        {
+            return builds;
+        }
+
+        for (const auto& [build, files] : listed->items())
+        {
+            if (builds.Hd.size() == HdBuildsKept)
+            {
+                break;
+            }
+
+            if (files.is_object() && HdVersionOf(build))
+            {
+                builds.Hd.push_back(build);
+            }
+        }
+
+        return builds;
     }
 
     MCResult<void> MCService::Unregister(MCPeer& peer, MCOptionalRef<const MCSeat> expected)

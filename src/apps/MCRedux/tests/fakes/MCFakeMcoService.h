@@ -74,6 +74,8 @@ namespace MCFakeMcoService
     inline constexpr std::string_view ChatUrl = "https://mco.test/chat_api.php";
     inline constexpr std::string_view AccountUrl = "https://mco.test/account_api.php";
     inline constexpr std::string_view StockBuild = "official-0.2.1.61";
+    /// <summary>Port-only (Redux HD): a file's value in MCO's list of HD builds (SHA-256, in hex).</summary>
+    inline constexpr size_t FileValueDigits = 64;
     inline constexpr std::string_view RelayHost = "relay.mco.test";
     inline constexpr int RelayPort = 8443;
     inline constexpr std::string_view Email = "pilot@example.com";
@@ -183,6 +185,14 @@ namespace MCFakeMcoService
         std::atomic<bool> StockFailing = false;
         /// <summary>Port-only (Redux HD): the matches made ask for each player's ping (redux_latency_reporting).</summary>
         std::atomic<bool> LatencyReporting = false;
+
+        /// <summary>Port-only (Redux HD): the Redux HD builds MCO lets play (redux_stock_status' hd_builds).</summary>
+        void ListHdBuilds(std::vector<std::string> builds)
+        {
+            const std::scoped_lock lock(_Lock);
+            _HdBuilds = std::move(builds);
+        }
+
         /// <summary>A kept sign-in's resume (the account service's session) answered as too busy (HTTP 429).</summary>
         std::atomic<bool> SessionBusy = false;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
@@ -927,7 +937,16 @@ namespace MCFakeMcoService
 
             if (action == "redux_stock_status")
             {
-                return {HttpOk, Success({{"stock_pilot_build", StockBuild}})};
+                // Port-only (Redux HD): each HD build with its files' values, as MCO lists them.
+                Json hd = Json::object();
+
+                for (const std::string& build : _HdBuilds)
+                {
+                    hd[build] = {{"exe", std::string(FileValueDigits, 'a')},
+                                 {"sdl", std::string(FileValueDigits, 'b')}};
+                }
+
+                return {HttpOk, Success({{"stock_pilot_build", StockBuild}, {"hd_builds", std::move(hd)}})};
             }
 
             if (action == "lobby_poll" || action == "get_rooms")
@@ -1142,6 +1161,7 @@ namespace MCFakeMcoService
         std::vector<std::pair<std::string, std::string>> _Closed;
         /// <summary>Port-only (Redux HD): each ping told (room_poll's latency_ms), by the client that told it.</summary>
         std::vector<std::pair<std::string, std::string>> _Pings;
+        std::vector<std::string> _HdBuilds;
     };
 
     /// <summary>The sign-in's store as the tests keep it: in memory.</summary>

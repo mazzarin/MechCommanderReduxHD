@@ -793,6 +793,7 @@ void MCMcoRooms::Forget()
     _Peer = {};
     _InLobby = false;
     _Stock.clear();
+    _HdHosted.clear();
     _StockAt = {};
     _StockFailed = 0;
     Show(
@@ -951,29 +952,69 @@ void MCMcoRooms::AskStock(bool now)
     // review) asks at once, once: HOST GAME was refused without asking while the background asks waited.
     if (_Stock.empty() && (now || Clock::now() >= _StockAt))
     {
-        const auto stock = _Service->StockBuild(_Peer);
+        const auto builds = _Service->Builds(_Peer);
 
-        if (stock && *stock)
+        // Port-only (Redux HD): an HD build MCO lists, its own or the newest, the rooms' (MCMcoApi::HdBuildToHost).
+        if (builds)
         {
-            _Stock = **stock;
+            _HdHosted = MCMcoApi::HdBuildToHost(builds->Hd, _Setup.HdBuild).value_or(std::string());
+
+            if (!_HdHosted.empty())
+            {
+                SDL_Log("MechCommander Online: this game's rooms are hosted as %s (this game: %s)", _HdHosted.c_str(),
+                        _Setup.HdBuild.c_str());
+            }
+        }
+
+        if (builds && builds->Stock)
+        {
+            _Stock = *builds->Stock;
             _StockFailed = 0;
         }
         else
         {
             _StockFailed++;
             const std::chrono::milliseconds wait =
-                RetryGap(_StockFailed, std::chrono::seconds(stock ? 0 : stock.error().RetryAfter));
+                RetryGap(_StockFailed, std::chrono::seconds(builds ? 0 : builds.error().RetryAfter));
             _StockAt = Clock::now() + wait;
             SDL_Log("MechCommander Online: the build its Redux rooms play: %s; asked again in %lld ms",
-                    stock ? "it names none" : MCMcoApi::Describe(stock.error()).c_str(), MsOf(wait));
+                    builds ? "it names none" : MCMcoApi::Describe(builds.error()).c_str(), MsOf(wait));
         }
     }
 }
 
-bool MCMcoRooms::StockKnown()
+bool MCMcoRooms::HostKnown()
 {
     AskStock(true);
-    return !_Stock.empty();
+    return !_Stock.empty() || !_HdHosted.empty();
+}
+
+std::pair<std::string_view, std::string> MCMcoRooms::HostedAs() const
+{
+    return _HdHosted.empty() ? std::pair<std::string_view, std::string>(MCMcoApi::ReduxEngine, _Stock)
+                             : std::pair<std::string_view, std::string>(MCMcoApi::ReduxHdEngine, _HdHosted);
+}
+
+std::optional<MCMcoApi::MCRoom> MCMcoRooms::ListedRoom(const std::string& roomId)
+{
+    {
+        const std::scoped_lock lock(_Lock);
+        const auto listed = std::ranges::find(_Seen.Rooms, roomId, &MCMcoApi::MCRoom::RoomId);
+
+        if (_Seen.Listed && listed != _Seen.Rooms.end())
+        {
+            return *listed;
+        }
+    }
+
+    const auto lobby = _Service->Lobby(_Peer, [&](const MCMcoApi::MCRoom& room) { return room.RoomId == roomId; });
+
+    if (!lobby || lobby->Rooms.empty())
+    {
+        return std::nullopt;
+    }
+
+    return lobby->Rooms.front();
 }
 
 void MCMcoRooms::PollLobby()
@@ -1190,7 +1231,7 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
         return;
     }
 
-    if (!StockKnown())
+    if (!HostKnown())
     {
         Wipe(password);
         Refused(std::string(NoBuildText));
@@ -1206,7 +1247,8 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
             seen.Refusal.clear();
             seen.Left.clear();
         });
-    auto seat = _Service->HostRoom(_Peer, name, players, password, _Stock, _Content);
+    const auto [engine, build] = HostedAs();
+    auto seat = _Service->HostRoom(_Peer, name, players, password, build, _Content, engine);
     Wipe(password);
 
     if (!seat)
@@ -1254,13 +1296,13 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
         Identified(both.GuestName, true);
     }
 
-    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !StockKnown())
+    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !HostKnown())
     {
         SDL_Log("MechCommander Online: the internet game isn't hosted there: %s",
-                _Seat                     ? "this game is in a room already"
-                : _Peer.PeerToken.empty() ? "this game has no player there"
-                : _Stock.empty()          ? "it names no build for its Redux rooms"
-                                          : "it can't be reached, or the game's data can't be read");
+                _Seat                                 ? "this game is in a room already"
+                : _Peer.PeerToken.empty()             ? "this game has no player there"
+                : _Stock.empty() && _HdHosted.empty() ? "it names no build for its Redux rooms"
+                                                      : "it can't be reached, or the game's data can't be read");
         Wipe(both.Password);
         return;
     }
@@ -1272,7 +1314,8 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
     }
 
     const int32_t players = MCMcoApi::MatchCapacity(both.MaxPlayers);
-    auto seat = _Service->HostRoom(_Peer, both.Name, players, both.Password, _Stock, _Content);
+    const auto [engine, build] = HostedAs();
+    auto seat = _Service->HostRoom(_Peer, both.Name, players, both.Password, build, _Content, engine);
     Wipe(both.Password);
 
     if (!seat)
@@ -1539,7 +1582,7 @@ void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, s
 
 void MCMcoRooms::DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password)
 {
-    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !StockKnown())
+    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !HostKnown())
     {
         SDL_Log("MechCommander Online: no seat in the host's room: %s",
                 _Seat ? "this game is in a room already" : "this game can't take one there now");
@@ -1548,11 +1591,23 @@ void MCMcoRooms::DoSit(const std::string& roomId, const std::string& name, int32
         return;
     }
 
+    // Port-only (Redux HD): the host's room as MCO lists it, an HD room on its host's build; one not listed, as this
+    // game would host it.
     MCMcoApi::MCRoom room;
+
+    if (auto listed = ListedRoom(roomId))
+    {
+        room = std::move(*listed);
+    }
+    else
+    {
+        const auto [engine, build] = HostedAs();
+        room.Engine = std::string(engine);
+        room.EngineBuild = build;
+    }
+
     room.RoomId = roomId;
     room.Name = name;
-    room.Engine = std::string(MCMcoApi::ReduxEngine);
-    room.EngineBuild = _Stock;
     room.MaxPlayers = MCMcoApi::MatchCapacity(maxPlayers);
     auto seat = _Service->JoinRoom(_Peer, room, password, _Content, true);
     Wipe(password);
@@ -2158,7 +2213,7 @@ void MCMcoRooms::DoStart()
             seen.Match = MCMcoMatchStage::Starting;
             seen.Refusal.clear();
         });
-    const auto match = _Service->CreateSession(_Peer, _Stock, _Content);
+    const auto match = _Service->CreateSession(_Peer, _Seat->Build, _Content, _Seat->Engine);
 
     if (!match)
     {
@@ -2216,7 +2271,7 @@ void MCMcoRooms::DoStartBoth(bool battle)
             seen.Match = MCMcoMatchStage::Starting;
             seen.Refusal.clear();
         });
-    const auto match = _Service->CreateSession(_Peer, _Stock, _Content);
+    const auto match = _Service->CreateSession(_Peer, _Seat->Build, _Content, _Seat->Engine);
 
     if (!match)
     {
@@ -2546,9 +2601,9 @@ void MCMcoRooms::EndMatch(bool played)
     // The host's match closed: one its game came back from with the room's engine, one called off without.
     if (_Match && _Seat && _Seat->Host)
     {
-        const auto closed =
-            played ? _Service->CloseSession(_Peer, _Match->SessionHex, _Match->EngineBuild, _Match->EngineContent)
-                   : _Service->CloseSession(_Peer, _Match->SessionHex);
+        const auto closed = played ? _Service->CloseSession(_Peer, _Match->SessionHex, _Match->EngineBuild,
+                                                            _Match->EngineContent, _Seat->Engine)
+                                   : _Service->CloseSession(_Peer, _Match->SessionHex);
 
         if (!closed)
         {

@@ -709,6 +709,7 @@ namespace
                            },
                            .Content = [game = options.DataFolder, user = options.UserFolder]
                            { return MCMcoContent::Fingerprint(game, user); },
+                           .HdBuild = std::string(MCMcoApi::HdBuildPrefix) + MC_VERSION,
                            .Quit = quit});
     }
 }

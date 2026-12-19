@@ -37,6 +37,11 @@ struct MCMcoSetup
     std::function<MCMcoBridge::MCDial(const MCMcoApi::MCMatch& match)> Dial;
     /// <summary>The game data's fingerprint as MCO takes it (network/MCMcoContent.h), or why it couldn't be made.</summary>
     std::function<std::expected<std::string, std::string>()> Content;
+    /// <summary>
+    /// Port-only (Redux HD): this copy as an HD build in MCO's terms (MCMcoApi::HdBuildPrefix and the game's version),
+    /// by which its rooms are hosted as HD rooms (MCMcoApi::HdBuildToHost); none, they play MCO's stock build.
+    /// </summary>
+    std::string HdBuild;
     /// <summary>A free port for the host's game, TCP and UDP (0: none); none given, the computer's own.</summary>
     std::function<uint16_t()> GamePort;
     /// <summary>How often the lobby and a room are polled: about once a second, as MCO's launcher (850-1150 ms).</summary>
@@ -480,8 +485,21 @@ private:
     /// (<paramref name="now"/>: a press's).
     /// </summary>
     void AskStock(bool now);
-    /// <summary>Whether MCO's build is known, asked at once if not (a press's: HOST GAME, a game hosted there too).</summary>
-    bool StockKnown();
+    /// <summary>
+    /// Whether this copy knows what to host its rooms as (MCO's stock build, or an HD build it lists), asked at once if
+    /// not (a press's: HOST GAME, a game hosted there too).
+    /// </summary>
+    bool HostKnown();
+    /// <summary>
+    /// Port-only (Redux HD): the engine and build this copy's rooms are hosted as: an HD room on _HdHosted while MCO
+    /// lists an HD build, else MCO's stock build.
+    /// </summary>
+    std::pair<std::string_view, std::string> HostedAs() const;
+    /// <summary>
+    /// Port-only (Redux HD): the room <paramref name="roomId"/> as MCO lists it (its engine and build), from the
+    /// lobby's last list or, the lobby not open, asked once; none when it isn't listed.
+    /// </summary>
+    std::optional<MCMcoApi::MCRoom> ListedRoom(const std::string& roomId);
     void DoJoin(const std::string& roomId, std::string password);
     void DoHost(const std::string& name, int32_t maxPlayers, std::string password);
     void DoHostBoth(MCMcoBoth both);
@@ -569,6 +587,11 @@ private:
     uint64_t _Seats = 0;
     std::string _Content;
     std::string _Stock;
+    /// <summary>
+    /// Port-only (Redux HD): the HD build this copy's rooms are hosted as (MCMcoApi::HdBuildToHost on MCO's list,
+    /// asked with the stock build); none, they play the stock build.
+    /// </summary>
+    std::string _HdHosted;
     /// <summary>
     /// Port-only (Redux HD; review WIP 15, MCO 5): when the stock build is asked again after MCO's answer failed or named
     /// none (RetryGap after _StockFailed in a row, MCO's retry_after the least), never at each lobby poll.
