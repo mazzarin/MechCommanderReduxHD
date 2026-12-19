@@ -281,6 +281,11 @@ namespace MCMcoApi
         bool Gone = false;
         std::string GoneWhy;
         std::string GoneBy;
+        /// <summary>
+        /// Port-only (Redux HD), as MCO's launcher 4.0.6.9: a removal while the player's own registration still names
+        /// the room, stale: the answer set aside whole (nothing else read, the seat's cursor kept).
+        /// </summary>
+        bool Stale = false;
     };
 
     /// <summary>A form's fields, in order.</summary>
@@ -453,8 +458,8 @@ namespace MCMcoApi
         /// <paramref name="requestId"/>, by which MCO's copy of it comes back. Port-only (Redux HD): from the seat
         /// <paramref name="expected"/>, named as <see cref="Register"/> names it.
         /// </summary>
-        MCResult<void> SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
-                                   MCOptionalRef<const MCSeat> expected = std::nullopt);
+        MCResult<int64_t> SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
+                                      MCOptionalRef<const MCSeat> expected = std::nullopt);
 
         /// <summary>READY, or not (heartbeat).</summary>
         MCResult<void> SetReady(MCPeer& peer, MCSeat& seat, bool ready);

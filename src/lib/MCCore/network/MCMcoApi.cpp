@@ -1225,6 +1225,26 @@ namespace MCMcoApi
         }
 
         const Json& object = answer->Object;
+        // Whether the player's own registration names the seat's room: by id when both have one, else by name (any
+        // case), as MCO's launcher compares them.
+        const auto names = [&](const Json& named)
+        {
+            const std::string roomId = TextOf(named, "room_id");
+            return IsHex(seat.RoomId, ClientIdDigits) && IsHex(roomId, ClientIdDigits)
+                       ? SameId(roomId, seat.RoomId)
+                       : SameId(TextOf(named, "room"), seat.Room);
+        };
+
+        const auto named = object.find("peer");
+        const bool registered = named != object.end() && named->is_object();
+
+        // Port-only (Redux HD), as MCO's launcher 4.0.6.9: a removal while it still names this room is stale, set
+        // aside whole.
+        if (FlagOf(object, "removed") && registered && names(*named))
+        {
+            return MCRoomState{.Stale = true};
+        }
+
         seat.LastMessageId = RoomCursorFrom(object, seat.LastMessageId);
         MCRoomState state;
         state.Players = PlayersFrom(object);
@@ -1238,12 +1258,10 @@ namespace MCMcoApi
             state.EngineContent = TextOf(*settings, "engine_content");
         }
 
-        // The player's own registration says which room it is in: another (or none) is the room gone for it. Port-only
-        // (Redux HD), as MCO's launcher 4.0.6.9: a removal while it still names this room is stale, and ignored.
+        // The player's own registration says which room it is in: another (or none) is the room gone for it.
         bool elsewhere = false;
-        bool here = false;
 
-        if (const auto named = object.find("peer"); named != object.end() && named->is_object())
+        if (registered)
         {
             const std::string roomId = TextOf(*named, "room_id");
 
@@ -1252,15 +1270,14 @@ namespace MCMcoApi
                 seat.RoomId = roomId;
             }
 
+            // Port-only (Redux HD): a registration naming no room by name is taken as this one (as before); the name
+            // compared in any case, as MCO's launcher compares it.
             elsewhere = IsHex(seat.RoomId, ClientIdDigits) && IsHex(roomId, ClientIdDigits)
                             ? !SameId(roomId, seat.RoomId)
-                            : TextOf(*named, "room", seat.Room) != seat.Room;
-            here = IsHex(seat.RoomId, ClientIdDigits) && IsHex(roomId, ClientIdDigits)
-                       ? SameId(roomId, seat.RoomId)
-                       : SameId(TextOf(*named, "room"), seat.Room);
+                            : !SameId(TextOf(*named, "room", seat.Room), seat.Room);
         }
 
-        if ((FlagOf(object, "removed") && !here) || elsewhere)
+        if (FlagOf(object, "removed") || elsewhere)
         {
             state.Gone = true;
 
@@ -1282,8 +1299,8 @@ namespace MCMcoApi
         return state;
     }
 
-    MCResult<void> MCService::SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
-                                          MCOptionalRef<const MCSeat> expected)
+    MCResult<int64_t> MCService::SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
+                                             MCOptionalRef<const MCSeat> expected)
     {
         MCFields extra = {{"message", std::string(text)},
                           {"request_id", std::string(requestId)},
@@ -1296,7 +1313,8 @@ namespace MCMcoApi
             return std::unexpected(answer.error());
         }
 
-        return {};
+        // Port-only (Redux HD): MCO's id for the line, as MCO's launcher takes it at once (0 when it names none).
+        return std::max<int64_t>(NumberOf(answer->Object, "message_id", 0), 0);
     }
 
     MCResult<void> MCService::SetReady(MCPeer& peer, MCSeat& seat, bool ready)

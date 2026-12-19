@@ -962,6 +962,35 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
     const auto elsewhere = service.RoomPoll(peer, seat);
     REQUIRE(elsewhere);
     CHECK(elsewhere->Gone);
+
+    // Port-only (Redux HD), as MCO's launcher 4.0.6.9: a removal while the player's own registration names the room
+    // (by id; by name in any case when either has no id) is stale, set aside whole, the cursor kept; one naming
+    // another room is the room gone. A room named in another case is this one.
+    mco.AnswerJson(Success({{"removed", true},
+                            {"peers", Json::array()},
+                            {"last_id", 99},
+                            {"peer", {{"client_id", ClientId}, {"room_id", RoomId}, {"room", "Solaris Night"}}}}));
+    const auto stale = service.RoomPoll(peer, seat);
+    REQUIRE(stale);
+    CHECK(stale->Stale);
+    CHECK(!stale->Gone);
+    CHECK_EQ(seat.LastMessageId, int64_t{31});
+    MCMcoApi::MCSeat named{.Room = "Solaris Night"};
+    mco.AnswerJson(Success({{"removed", true}, {"peer", {{"client_id", ClientId}, {"room", "SOLARIS NIGHT"}}}}));
+    const auto byName = service.RoomPoll(peer, named);
+    REQUIRE(byName);
+    CHECK(byName->Stale);
+    mco.AnswerJson(Success({{"peer", {{"client_id", ClientId}, {"room", "SOLARIS NIGHT"}}}}));
+    const auto sameRoom = service.RoomPoll(peer, named);
+    REQUIRE(sameRoom);
+    CHECK(!sameRoom->Gone);
+    mco.AnswerJson(
+        Success({{"removed", true},
+                 {"peer", {{"client_id", ClientId}, {"room_id", Hex('8', 32)}, {"room", "Solaris Night"}}}}));
+    const auto another = service.RoomPoll(peer, seat);
+    REQUIRE(another);
+    CHECK(another->Gone);
+    CHECK(!another->Stale);
 }
 
 /// <summary>

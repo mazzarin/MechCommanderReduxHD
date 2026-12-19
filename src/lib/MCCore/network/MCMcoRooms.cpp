@@ -1874,6 +1874,31 @@ void MCMcoRooms::DoSay(const std::string& text, const std::string& requestId)
 
     if (sent)
     {
+        // Port-only (Redux HD): MCO's id for the line at once, as its launcher takes it, so a taking back that comes
+        // before MCO's copy (MCO sends none of a line taken back) finds it.
+        if (*sent > 0)
+        {
+            Show(
+                [&](MCMcoSeen& seen)
+                {
+                    if (!seen.Room)
+                    {
+                        return;
+                    }
+
+                    const auto own = std::ranges::find_if(seen.Room->Chat, [&](const MCMcoChatLine& line)
+                                                          { return line.Id == 0 && line.RequestId == requestId; });
+
+                    if (own != seen.Room->Chat.end())
+                    {
+                        own->Id = *sent;
+                    }
+
+                    std::erase_if(seen.Room->Chat, [&](const MCMcoChatLine& line)
+                                  { return line.Id == *sent && _Unsaid.contains(line.Id); });
+                });
+        }
+
         // MCO's copy, with its id, at once.
         _NextPoll = Clock::now();
         return;
@@ -1910,7 +1935,8 @@ void MCMcoRooms::DoSay(const std::string& text, const std::string& requestId)
 
 void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages, const std::vector<int64_t>& removed)
 {
-    // Port-only (Redux HD), as MCO's launcher 4.0.6.9: lines MCO took back stay out, a copy coming with or after it too.
+    // Port-only (Redux HD), as MCO's launcher 4.0.6.9: lines MCO took back stay out, a copy coming with or after it too;
+    // those this answer takes back, whatever the kept ones' cap drops.
     _Unsaid.insert(removed.begin(), removed.end());
 
     while (_Unsaid.size() > RemovedKept)
@@ -1918,19 +1944,38 @@ void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messag
         _Unsaid.erase(_Unsaid.begin());
     }
 
+    const std::set<int64_t> takenNow(removed.begin(), removed.end());
+    const auto taken = [&](int64_t id) { return _Unsaid.contains(id) || takenNow.contains(id); };
+
     // Port-only (Redux HD): the lines made first, outside the lock (each through Printable), so the game's thread never
-    // waits on them; a poll gives MCMcoApi::MessagesKept at most (MessagesFrom).
+    // waits on them; a poll gives MCMcoApi::MessagesKept at most (MessagesFrom). The player's own lines taken back
+    // before MCO's id for them came: their places go by their request ids.
     std::vector<MCMcoChatLine> lines;
+    std::set<std::string> takenOwn;
 
     for (const MCMcoApi::MCRoomMessage& message : messages)
     {
-        if (std::optional<MCMcoChatLine> line = ChatLineOf(message); line && !_Unsaid.contains(line->Id))
+        std::optional<MCMcoChatLine> line = ChatLineOf(message);
+
+        if (!line)
         {
-            lines.push_back(std::move(*line));
+            continue;
         }
+
+        if (taken(line->Id))
+        {
+            if (!line->RequestId.empty())
+            {
+                takenOwn.insert(line->RequestId);
+            }
+
+            continue;
+        }
+
+        lines.push_back(std::move(*line));
     }
 
-    if (lines.empty() && removed.empty())
+    if (lines.empty() && removed.empty() && takenOwn.empty())
     {
         return;
     }
@@ -1944,7 +1989,12 @@ void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messag
             }
 
             std::vector<MCMcoChatLine>& chat = seen.Room->Chat;
-            std::erase_if(chat, [&](const MCMcoChatLine& line) { return line.Id > 0 && _Unsaid.contains(line.Id); });
+            std::erase_if(chat,
+                          [&](const MCMcoChatLine& line)
+                          {
+                              return line.Id > 0 ? taken(line.Id)
+                                                 : !line.RequestId.empty() && takenOwn.contains(line.RequestId);
+                          });
             std::set<int64_t> had;
 
             for (const MCMcoChatLine& line : chat)
@@ -1954,23 +2004,21 @@ void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messag
 
             for (MCMcoChatLine& line : lines)
             {
-                if (!had.insert(line.Id).second)
-                {
-                    continue;
-                }
-
-                // The player's own line, shown as it was said: MCO's copy takes its place.
+                // The player's own line, shown as it was said (with MCO's id once send_message answered): MCO's copy
+                // takes its place.
                 const auto own =
                     line.RequestId.empty()
                         ? chat.end()
-                        : std::ranges::find_if(chat, [&](const MCMcoChatLine& said)
-                                               { return said.Id == 0 && said.RequestId == line.RequestId; });
+                        : std::ranges::find_if(
+                              chat, [&](const MCMcoChatLine& said)
+                              { return said.RequestId == line.RequestId && (said.Id == 0 || said.Id == line.Id); });
 
                 if (own != chat.end())
                 {
+                    had.insert(line.Id);
                     *own = std::move(line);
                 }
-                else
+                else if (had.insert(line.Id).second)
                 {
                     chat.push_back(std::move(line));
                 }
@@ -2121,6 +2169,13 @@ void MCMcoRooms::PollRoom()
     }
 
     _RoomFailingSince.reset();
+
+    // Port-only (Redux HD), as MCO's launcher 4.0.6.9: a stale removal's answer is set aside whole.
+    if (state->Stale)
+    {
+        SDL_Log("MechCommander Online: a removal from the room while MCO still names it as this game's, set aside");
+        return;
+    }
 
     if (state->Gone)
     {
@@ -2322,7 +2377,9 @@ void MCMcoRooms::BothMatchOver()
         {
             if (_Both && _Match)
             {
-                EndMatch(MCMatchEnd::Played);
+                // Port-only (Redux HD): one whose relay link ended before the battle did was cut short for MCO's
+                // players, whatever the poll hasn't seen yet.
+                EndMatch(_Hosted && !_Hosted->Running() ? MCMatchEnd::Interrupted : MCMatchEnd::Played);
             }
         });
 }

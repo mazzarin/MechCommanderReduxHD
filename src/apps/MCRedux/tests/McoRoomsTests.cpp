@@ -662,6 +662,9 @@ TEST_CASE("mco rooms: a joined room's chat: what was said before joining, the pl
     CHECK(!Has(ChatOf(rooms.Seen()), "HAWKEYE: can anyone hear me"));
 }
 
+/// <summary>The stale removals a test answers with in a row.</summary>
+constexpr int32_t StaleAnswers = 3;
+
 TEST_CASE("mco rooms: a line MCO takes back leaves the room's chat, and a copy of it coming with or after the taking "
           "back never shows; a removal while MCO still seats the player in the room is ignored")
 {
@@ -684,16 +687,44 @@ TEST_CASE("mco rooms: a line MCO takes back leaves the room's chat, and a copy o
     REQUIRE(Within(HeardMs, [&] { return !Has(ChatOf(rooms.Seen()), "BOB: rude words"); }));
     CHECK(Has(ChatOf(rooms.Seen()), "BOB: gl hf"));
 
-    // Taken back before it was shown, its copy in the same answer: never shown.
-    mco.Say(roomId, "BOB", "more rude words");
-    mco.Unsay(roomId, mco.MessagesIn(roomId).back()["id"].get<int64_t>());
+    // Taken back before its copy came, the copy in a later answer that no longer says so: never shown.
+    const size_t polls = mco.Asked("room_poll");
+    mco.Unsay(roomId, mco.NextMessageId());
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("room_poll") >= polls + 2; }));
+    mco.ForgetUnsaid(roomId);
+    mco.Say(roomId, "BOB", "more rude words", true);
     mco.Say(roomId, "BOB", "sorry");
     REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "BOB: sorry"); }));
     CHECK(!Has(ChatOf(rooms.Seen()), "BOB: more rude words"));
 
-    // A removal whose own registration still names the room: stale, ignored (as MCO's launcher 4.0.6.9).
-    mco.RemoveStale("HAWKEYE");
-    REQUIRE(Within(HeardMs, [&] { return mco.StaleRemovalsLeft() == 0; }));
+    // The player's own line taken back before MCO's copy came (MCO sends no copy of a line taken back): its place,
+    // shown at once with the id send_message gave it, goes too.
+    mco.PollsFailing = true;
+    rooms.Say("delete me");
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const std::vector<MCMcoChatLine> chat = rooms.Seen().Room->Chat;
+                       return std::ranges::any_of(chat, [](const MCMcoChatLine& line)
+                                                  { return line.Id != 0 && line.Text == "delete me"; });
+                   }));
+    mco.Unsay(roomId, mco.MessagesIn(roomId).back()["id"].get<int64_t>());
+    mco.PollsFailing = false;
+    REQUIRE(Within(HeardMs, [&] { return !Has(ChatOf(rooms.Seen()), "HAWKEYE: delete me"); }));
+
+    // A removal whose own registration still names the room: stale, its answer (no players) set aside whole, as MCO's
+    // launcher 4.0.6.9 does: the room and its players stay through several.
+    const size_t players = rooms.Seen().Room->Players.size();
+    mco.RemoveStale("HAWKEYE", StaleAnswers);
+    bool kept = true;
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const MCMcoSeen seen = rooms.Seen();
+                       kept = kept && seen.Room.has_value() && seen.Room->Players.size() == players;
+                       return mco.StaleRemovalsLeft() == 0;
+                   }));
+    CHECK(kept);
     std::this_thread::sleep_for(PollMost * 2);
     CHECK(rooms.Seen().Room.has_value());
 }
@@ -1439,8 +1470,9 @@ TEST_CASE("mco rooms: an internet game's match ends as the relay drops its host'
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::None; }));
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Refusal == MCMcoRooms::LetInFailedText; }));
     CHECK_EQ(mco.Closed().size(), size_t{1});
-    // Cut short: said so, as MCO's launcher 4.0.6.9 does for its match history.
+    // Cut short: said so, with the room's engine, as MCO's launcher 4.0.6.9 does for its match history.
     CHECK_EQ(mco.LastFields("close_session")["session_interrupted"], std::string("1"));
+    CHECK_EQ(mco.LastFields("close_session")["engine"], std::string(MCMcoApi::ReduxEngine));
     CHECK(host.Seen().Room.has_value());
     CHECK(host.Seen().SessionName.empty());
 

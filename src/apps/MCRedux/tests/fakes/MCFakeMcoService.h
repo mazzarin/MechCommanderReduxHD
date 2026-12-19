@@ -276,14 +276,20 @@ namespace MCFakeMcoService
             _Held.clear();
         }
 
-        /// <summary><paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).</summary>
-        void Say(std::string_view roomId, std::string_view username, std::string text)
+        /// <summary>
+        /// <paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).
+        /// Port-only (Redux HD): <paramref name="late"/>, a copy of a line taken back coming after all (as MCO's
+        /// launcher guards against), kept in the chat though <see cref="Unsay"/> named it.
+        /// </summary>
+        void Say(std::string_view roomId, std::string_view username, std::string text, bool late = false)
         {
             const std::scoped_lock lock(_Lock);
-            AppendLine(std::string(roomId), {{"sender_client_id", ClientOf(username)},
-                                             {"username", username},
-                                             {"message", std::move(text)},
-                                             {"type", "text"}});
+            AppendLine(std::string(roomId),
+                       {{"sender_client_id", ClientOf(username)},
+                        {"username", username},
+                        {"message", std::move(text)},
+                        {"type", "text"}},
+                       late);
         }
 
         /// <summary>
@@ -293,17 +299,33 @@ namespace MCFakeMcoService
         void Unsay(std::string_view roomId, int64_t id)
         {
             const std::scoped_lock lock(_Lock);
-            _Rooms.at(std::string(roomId)).Unsaid.push_back(id);
+            MCRoom& room = _Rooms.at(std::string(roomId));
+            room.Unsaid.push_back(id);
+            std::erase_if(room.Messages, [&](const Json& message) { return message["id"].get<int64_t>() == id; });
+        }
+
+        /// <summary>Port-only (Redux HD): the room's polls no longer say which lines were taken back.</summary>
+        void ForgetUnsaid(std::string_view roomId)
+        {
+            const std::scoped_lock lock(_Lock);
+            _Rooms.at(std::string(roomId)).Unsaid.clear();
+        }
+
+        /// <summary>The id the next line said gets.</summary>
+        int64_t NextMessageId() const
+        {
+            const std::scoped_lock lock(_Lock);
+            return _MessageId + 1;
         }
 
         /// <summary>
         /// Port-only (Redux HD): <paramref name="username"/>'s next room_poll says it was removed while its own
         /// registration still names the room (a stale removal).
         /// </summary>
-        void RemoveStale(std::string_view username)
+        void RemoveStale(std::string_view username, int32_t answers = 1)
         {
             const std::scoped_lock lock(_Lock);
-            _StaleRemovals.insert(ClientOf(username));
+            _StaleRemovals[ClientOf(username)] = answers;
         }
 
         size_t StaleRemovalsLeft() const
@@ -794,12 +816,17 @@ namespace MCFakeMcoService
         }
 
         /// <summary>A line in the room's chat, numbered on from MCO's last (under the lock).</summary>
-        void AppendLine(const std::string& roomId, Json fields)
+        void AppendLine(const std::string& roomId, Json fields, bool late = false)
         {
             if (const auto room = _Rooms.find(roomId); room != _Rooms.end())
             {
                 fields["id"] = ++_MessageId;
-                room->second.Messages.push_back(std::move(fields));
+
+                // MCO keeps no line it took back (a late copy aside).
+                if (late || std::ranges::find(room->second.Unsaid, _MessageId) == room->second.Unsaid.end())
+                {
+                    room->second.Messages.push_back(std::move(fields));
+                }
             }
         }
 
@@ -1030,9 +1057,18 @@ namespace MCFakeMcoService
                     }
                 }
 
-                if (_StaleRemovals.erase(client) > 0)
+                // A stale removal: no players, no chat, a cursor far on, its registration still in the room.
+                if (const auto stale = _StaleRemovals.find(client); stale != _StaleRemovals.end())
                 {
-                    return {HttpOk, Success({{"removed", true}, {"peer", PeerJson(peer)}})};
+                    if (--stale->second <= 0)
+                    {
+                        _StaleRemovals.erase(stale);
+                    }
+
+                    return {HttpOk, Success({{"removed", true},
+                                             {"peers", Json::array()},
+                                             {"last_id", _MessageId + StaleCursorAhead},
+                                             {"peer", PeerJson(peer)}})};
                 }
 
                 Json answer = Success({{"peers", players},
@@ -1126,7 +1162,7 @@ namespace MCFakeMcoService
                                          {"message", fields["message"]},
                                          {"request_id", fields["request_id"]},
                                          {"type", "text"}});
-                return {HttpOk, Success()};
+                return {HttpOk, Success({{"message_id", _MessageId}})};
             }
 
             if (action == "create_session" && SessionRefused)
@@ -1194,7 +1230,10 @@ namespace MCFakeMcoService
         std::map<std::string, MCPeer> _Peers;
         std::map<std::string, MCRoom> _Rooms;
         std::map<std::string, MCExit> _Removed;
-        std::set<std::string> _StaleRemovals;
+        /// <summary>The stale removals each player's polls are yet to be answered with.</summary>
+        std::map<std::string, int32_t> _StaleRemovals;
+        /// <summary>How far on a stale removal's cursor points, past every line said (it must not be followed).</summary>
+        static constexpr int64_t StaleCursorAhead = 1000;
         /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
         std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;
