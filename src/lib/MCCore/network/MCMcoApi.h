@@ -44,8 +44,6 @@ namespace MCMcoApi
     /// launcher reads them from MCRedux.exe's version resource, the game's MC_VERSION).
     /// </summary>
     inline constexpr std::string_view HdBuildPrefix = "hd-";
-    /// <summary>Port-only (Redux HD): the most HD builds read from MCO's list of them (its launcher's).</summary>
-    inline constexpr size_t HdBuildsKept = 1100;
     /// <summary>The most characters a player's name has (MCO's PlayerNamePolicy).</summary>
     inline constexpr size_t NameMost = 16;
     /// <summary>The most bytes an answer may have: past it, it isn't MCO's.</summary>
@@ -253,7 +251,8 @@ namespace MCMcoApi
 
     /// <summary>
     /// Port-only (Redux HD): what MCO's redux_stock_status says: the stock build its Redux rooms play (none named), and
-    /// the Redux HD builds it lets play (hd_builds' names, the first HdBuildsKept well formed).
+    /// the Redux HD builds it lets play (hd_builds' names, those its launcher takes: well formed, with both files'
+    /// values; all of them, the answer's size their bound).
     /// </summary>
     struct MCBuilds
     {

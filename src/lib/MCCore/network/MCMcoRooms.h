@@ -497,9 +497,9 @@ private:
     std::pair<std::string_view, std::string> HostedAs() const;
     /// <summary>
     /// Port-only (Redux HD): the room <paramref name="roomId"/> as MCO lists it (its engine and build), from the
-    /// lobby's last list or, the lobby not open, asked once; none when it isn't listed.
+    /// lobby's last list or, the lobby not open, asked once; none when it isn't listed, MCO's error when unasked.
     /// </summary>
-    std::optional<MCMcoApi::MCRoom> ListedRoom(const std::string& roomId);
+    MCMcoApi::MCResult<std::optional<MCMcoApi::MCRoom>> ListedRoom(const std::string& roomId);
     void DoJoin(const std::string& roomId, std::string password);
     void DoHost(const std::string& name, int32_t maxPlayers, std::string password);
     void DoHostBoth(MCMcoBoth both);

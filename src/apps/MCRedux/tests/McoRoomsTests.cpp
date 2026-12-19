@@ -1032,8 +1032,8 @@ TEST_CASE("mco rooms: an internet game's guest sits quietly in its host's room, 
     CHECK(!guest.Seen().Room.has_value());
 }
 
-TEST_CASE("mco rooms: an internet game's guest sits in its host's HD room as an HD room on the host's build, not the "
-          "one it would host as itself")
+TEST_CASE("mco rooms: an internet game's guest sits in its host's HD room as MCO lists it, on the host's build, "
+          "whether or not the guest's lobby is open or MCO says its own builds; without MCO's list, no seat is guessed")
 {
     MCService mco;
     mco.ListHdBuilds({std::string(OlderHd), std::string(NewerHd)});
@@ -1044,22 +1044,64 @@ TEST_CASE("mco rooms: an internet game's guest sits in its host's HD room as an 
     MCMcoRooms host(std::move(hostSetup));
     MCMcoRooms guest(std::move(guestSetup));
     host.OpenLobby("ANN");
-    guest.OpenLobby("BOB");
-    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed && guest.Seen().Listed; }));
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
     host.HostBoth(SteelRain());
     REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
     CHECK_EQ(mco.LastFieldsFrom("register_peer", "ANN")["engine"], std::string(MCMcoApi::ReduxHdEngine));
     CHECK_EQ(mco.LastFieldsFrom("register_peer", "ANN")["engine_build"], std::string(NewerHd));
     const std::string roomId = OnlyRoom(mco);
-    // The lobby closed: the host's room is asked of MCO's list.
-    guest.CloseLobby();
+    // The guest never hears MCO's builds: its seat needs only the host's room as listed.
+    mco.StockFailing = true;
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Listed; }));
+    const auto sitsOnHostsBuild = [&]
+    {
+        guest.Sit(roomId, "Steel Rain", 6, "K7QF");
+        REQUIRE(Within(HeardMs, [&] { return guest.Seen().Seated; }));
+        CHECK_EQ(mco.LastFieldsFrom("register_peer", "BOB")["engine"], std::string(MCMcoApi::ReduxHdEngine));
+        CHECK_EQ(mco.LastFieldsFrom("register_peer", "BOB")["engine_build"], std::string(NewerHd));
+        guest.Unsit();
+        REQUIRE(Within(HeardMs, [&] { return !guest.Seen().Seated; }));
+    };
 
+    // The room from the guest's lobby, then (the lobby closed) asked of MCO's list.
+    sitsOnHostsBuild();
+    guest.CloseLobby();
+    sitsOnHostsBuild();
+
+    // MCO's list not had: no seat, rather than one on a guessed build.
+    const size_t registered = mco.Asked("register_peer");
+    mco.PollsFailing = true;
     guest.Sit(roomId, "Steel Rain", 6, "K7QF");
-    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Seated; }));
-    CHECK_EQ(mco.LastFieldsFrom("register_peer", "BOB")["engine"], std::string(MCMcoApi::ReduxHdEngine));
-    CHECK_EQ(mco.LastFieldsFrom("register_peer", "BOB")["engine_build"], std::string(NewerHd));
-    guest.Unsit();
-    REQUIRE(Within(HeardMs, [&] { return !guest.Seen().Seated; }));
+    std::this_thread::sleep_for(PollMost * 2);
+    mco.PollsFailing = false;
+    CHECK(!guest.Seen().Seated);
+    CHECK_EQ(mco.Asked("register_peer"), registered);
+}
+
+TEST_CASE("mco rooms: each HOST asks again which build to host as: a build MCO lists after sign-in is hosted as an HD "
+          "room, and one it takes back as the stock build")
+{
+    MCService mco;
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.HdBuild = NewerHd;
+    MCMcoRooms host(std::move(setup));
+    REQUIRE(SignedInWithLobby(host));
+    const auto hostedAs = [&](std::string_view engine, std::string_view build)
+    {
+        host.Host("Night Raid", 4, "");
+        REQUIRE(Within(HeardMs, [&] { return host.Seen().Room.has_value(); }));
+        CHECK_EQ(mco.LastFields("register_peer")["engine"], std::string(engine));
+        CHECK_EQ(mco.LastFields("register_peer")["engine_build"], std::string(build));
+        host.Leave();
+        REQUIRE(Within(HeardMs, [&] { return !host.Seen().Room.has_value(); }));
+    };
+
+    hostedAs(MCMcoApi::ReduxEngine, MCFakeMcoService::StockBuild);
+    mco.ListHdBuilds({std::string(NewerHd)});
+    hostedAs(MCMcoApi::ReduxHdEngine, NewerHd);
+    mco.ListHdBuilds({});
+    hostedAs(MCMcoApi::ReduxEngine, MCFakeMcoService::StockBuild);
 }
 
 namespace

@@ -48,6 +48,10 @@ namespace
     constexpr std::string_view LatencyAskedField = "redux_latency_reporting";
     // Port-only (Redux HD): redux_stock_status's Redux HD builds; an HD build's version, its four numbers.
     constexpr std::string_view HdBuildsField = "hd_builds";
+    // Each build's files' values, as MCO's launcher takes them: SHA-256 in hex (a build without both, it doesn't).
+    constexpr std::string_view HdExeField = "exe";
+    constexpr std::string_view HdSdlField = "sdl";
+    constexpr size_t FileValueDigits = 64;
     constexpr size_t HdVersionParts = 4;
     using HdVersion = std::array<uint32_t, HdVersionParts>;
 
@@ -78,7 +82,9 @@ namespace
             const std::string_view digits = rest.substr(0, dot);
             const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), version[part]);
 
-            if (digits.empty() || error != std::errc() || end != digits.data() + digits.size())
+            // A number written with a leading 0 is no build's: MCO's launcher names an installed one without.
+            if (digits.empty() || (digits.size() > 1 && digits.front() == '0') || error != std::errc() ||
+                end != digits.data() + digits.size())
             {
                 return std::nullopt;
             }
@@ -1463,12 +1469,8 @@ namespace MCMcoApi
 
         for (const auto& [build, files] : listed->items())
         {
-            if (builds.Hd.size() == HdBuildsKept)
-            {
-                break;
-            }
-
-            if (files.is_object() && HdVersionOf(build))
+            if (HdVersionOf(build) && IsHex(TextOf(files, HdExeField), FileValueDigits) &&
+                IsHex(TextOf(files, HdSdlField), FileValueDigits))
             {
                 builds.Hd.push_back(build);
             }
