@@ -191,6 +191,7 @@ TEST_CASE("mco api: a guest's registration in the lobby carries its player, the 
         {"device_id", DeviceId},
         {"redux_protocol", "1"},
         {"redux_stock_protocol", "2"},
+        {"redux_hd_protocol", "1"},
         {"client_os", std::string(TestOs)},
     };
 

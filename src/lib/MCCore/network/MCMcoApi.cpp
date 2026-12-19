@@ -26,6 +26,8 @@ namespace
     /// <summary>What every lobby request says of the Redux protocols it speaks (the launcher's 4.0.6.8).</summary>
     constexpr std::string_view ReduxProtocol = "1";
     constexpr std::string_view ReduxStockProtocol = "2";
+    // Port-only (Redux HD): that this game hosts and joins HD rooms (redux_hd, hd_builds), as 4.0.6.9's launcher says.
+    constexpr std::string_view ReduxHdProtocol = "1";
     constexpr std::string_view RoomEventVersion = "2";
     /// <summary>The players a lobby registration's room holds, as the launcher registers its lobby.</summary>
     constexpr std::string_view LobbyPlayers = "6";
@@ -1537,7 +1539,8 @@ namespace MCMcoApi
         fields.insert(fields.end(), extra.begin(), extra.end());
         fields.insert(fields.end(), {{"device_id", _Client.DeviceId},
                                      {"redux_protocol", std::string(ReduxProtocol)},
-                                     {"redux_stock_protocol", std::string(ReduxStockProtocol)}});
+                                     {"redux_stock_protocol", std::string(ReduxStockProtocol)},
+                                     {"redux_hd_protocol", std::string(ReduxHdProtocol)}});
 
         if (peer && !Among(action, NoIdentityActions))
         {
