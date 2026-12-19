@@ -1386,8 +1386,10 @@ namespace MCMcoBridge
             {
                 Note("the hosting game ended the loopback's link; its connections closed");
 
+                // Their streams went with the link: none closed on the next one, whose numbers start again.
                 for (MCConnection& connection : Open)
                 {
+                    connection.StreamOver = true;
                     connection.Done = true;
                 }
 
