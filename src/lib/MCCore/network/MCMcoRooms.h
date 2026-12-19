@@ -163,6 +163,8 @@ struct MCMcoRoomSeen
     std::vector<MCMcoChatLine> Chat;
     /// <summary>Port-only (Redux HD): the room is the internet game this game hosts (MCMcoRooms::HostBoth).</summary>
     bool Both = false;
+    /// <summary>Port-only (Redux HD): the room asks a password (joined with one).</summary>
+    bool Locked = false;
     bool operator==(const MCMcoRoomSeen&) const = default;
 };
 
@@ -187,6 +189,20 @@ struct MCMcoHandedOn
     std::string RoomId;
     std::string Host;
     bool operator==(const MCMcoHandedOn&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): a room this game joined as a guest that MCO made it the
+/// host of (its REQUEST HOST accepted, or MCO's moderators): INTERNET hosts it as an internet game named as it, for as
+/// many players, private when the room is locked; MCMcoRooms::HostBoth ties the two.
+/// </summary>
+struct MCMcoReclaim
+{
+    std::string RoomId;
+    std::string Name;
+    int32_t MaxPlayers = 0;
+    bool Locked = false;
+    bool operator==(const MCMcoReclaim&) const = default;
 };
 
 /// <summary>What the screens show of MCO: a copy, taken under the model's lock.</summary>
@@ -261,6 +277,14 @@ struct MCMcoSeen
     /// (network/MCMcoSeats.h) and clears it (<see cref="MCMcoRooms::ClearHandedOn"/>).
     /// </summary>
     std::optional<MCMcoHandedOn> HandedOn;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): this player's REQUEST HOST in the room it's a
+    /// guest in, as MCO has it: waiting for the host's answer, and when it may ask again after one rejected (none: now).
+    /// </summary>
+    bool HostAsked = false;
+    std::optional<std::chrono::steady_clock::time_point> AskAgainAt;
+    /// <summary>Port-only (Redux HD): the room this guest's seat was made the host of, to host on INTERNET; cleared once tied.</summary>
+    std::optional<MCMcoReclaim> Reclaim;
     /// <summary>Each change bumps it: a screen redraws only when it has moved on.</summary>
     uint64_t Revision = 0;
 };
@@ -358,6 +382,18 @@ public:
     std::optional<MCMcoHostAsk> HostAsk() const;
     /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::HandedOn"/> cleared, the game's players handed on.</summary>
     void ClearHandedOn();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): REQUEST HOST, the guest's ask for the room it's in
+    /// (request_room_host, naming the host it has now): the room's chat says so ("You asked CLANNER for the room."), and
+    /// its polls how it went (<see cref="MCMcoSeen::HostAsked"/>, a rejection's line and MCO's wait). Accepted, MCO names
+    /// this seat host (<see cref="MCMcoSeen::Reclaim"/>). Nothing while one waits, MCO's wait runs or a match is on;
+    /// MCO's refusal is said (<see cref="MCMcoSeen::Refusal"/>).
+    /// </summary>
+    void RequestHost();
+    static constexpr std::string_view AskedHostFormat = "You asked {} for the room.";
+    static constexpr std::string_view RejectedHostFormat = "{} rejected your host request.";
+    /// <summary>A host whose name has nothing printable.</summary>
+    static constexpr std::string_view SomeHostName = "The host";
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Handing the room to an MCO player and back"): a guest's quiet seat in
     /// <paramref name="roomId"/> becomes an ordinary one in place, its host having handed the room to
@@ -624,6 +660,17 @@ private:
     /// the game's (<see cref="MCMcoSeen::HandedOn"/> says so for the game to hand its players on).
     /// </summary>
     void HandedAway(const std::string& host);
+    void DoRequestHost();
+    /// <summary>
+    /// Port-only (Redux HD): the guest seat's own host request as a poll has it (<paramref name="request"/>, none once
+    /// MCO has let it go): pending, MCO's wait after a rejection, and the rejection said once in the room's chat.
+    /// </summary>
+    void FollowOwnAsk(const std::optional<MCMcoApi::MCHostRequest>& request);
+    /// <summary>
+    /// Port-only (Redux HD): the room MCO made this guest's seat the host of (<see cref="_Reclaiming"/>) is the internet
+    /// game <paramref name="both"/>'s now, as it is: described afresh, MCO's guests let in on its port.
+    /// </summary>
+    void TieReclaimed(MCMcoBoth both);
     /// <summary>The internet game's room off MCO for the battle (MCO won't start it): left quietly, with why.</summary>
     void OffForBattle(std::string_view why);
     /// <summary>How the host's match ended, as close_session tells MCO.</summary>
@@ -761,6 +808,14 @@ private:
     };
 
     std::optional<MCTaking> _Taking;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): the guest's seat MCO made host waits for INTERNET's
+    /// internet game, which HostBoth ties to it (TieReclaimed); and the last rejection of its host request said.
+    /// </summary>
+    bool _Reclaiming = false;
+    std::string _RejectionSaid;
+    /// <summary>Port-only (Redux HD): the guest seat's own host request is waiting for its host's answer, as MCO has it.</summary>
+    bool _OwnAskPending = false;
 
     std::thread _Thread;
 };

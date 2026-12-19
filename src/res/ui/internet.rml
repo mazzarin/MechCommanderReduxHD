@@ -52,7 +52,8 @@
                             <div class="cell grow">Player</div>
                             <div class="cell c-now">Now</div>
                         </div>
-                        <div class="list-row row" data-for="player : room_players">
+                        <div class="list-row row" data-for="player : room_players" data-class-askable="player.askable"
+                             data-attr-data-hint-right="player.ask">
                             <div class="cell grow">{{player.name}}</div>
                             <div class="cell host" data-if="player.host">HOST</div>
                             <div class="cell c-now" data-class-grey="!player.ready">{{player.now}}</div>

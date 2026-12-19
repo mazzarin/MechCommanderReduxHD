@@ -12,6 +12,7 @@
 #games > .empty { flex: 1 1 0; }  /* nothing in the list: its line in the list's room */
 #room-players { flex: 2 1 0; }  /* in MCO's room: its players where the games were */
 #room-players > * { flex: 0 0 auto; }
+#room-players > .list-row.askable { tab-index: auto; nav: auto; focus: auto; }  /* the host's card: REQUEST HOST */
 #pick { flex: 1 1 0; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); }
 #pick > * { flex: 0 0 auto; }
 #pick > #room-talk { flex: 1 1 0; margin-top: var(--s-12); }  /* MCO's room's chat: the column under whom it waits for */

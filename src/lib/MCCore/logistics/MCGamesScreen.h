@@ -147,6 +147,11 @@ public:
         std::vector<std::string> RoomPlayers;
         /// <summary>The room's chat: "BOB: gl hf", or MCO's own line ("CLANNER joined the room.").</summary>
         std::vector<std::string> RoomChat;
+        /// <summary>
+        /// Port-only (Redux HD): what the room's host's card offers a guest: "Request host", MCO's wait before it can
+        /// ask again ("Request host in 1:30"), or nothing.
+        /// </summary>
+        std::string HostCardAsk;
     };
 
     MCSeen Seen() const;
@@ -167,6 +172,12 @@ public:
     void PressUpdate();
     /// <summary>LEAVE in MCO's room (ESC does it too): back to the list.</summary>
     void PressLeave();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): REQUEST HOST on the host's card in MCO's room (its
+    /// right-click, or ENTER with the card's keys): MCO asked (MCMcoRooms::RequestHost), unless the card offers it not.
+    /// </summary>
+    void PressRequestHost();
+    static constexpr std::string_view RequestHostWord = "Request host";
 
     /// <summary>The locked room's password window (none before a locked room was first joined).</summary>
     MCGuiHandle<MCPasswordWindow> PasswordWindow() const { return _PasswordWindow; }
@@ -322,6 +333,26 @@ private:
     void ShowMcoWait(std::string text);
     /// <summary>MCO's match: the game joins it through the guest's bridge (its join's wait over the room).</summary>
     void TendMcoMatch(const MCMcoSeen& seen);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): what the host's card offers now (MCSeen's
+    /// HostCardAsk), and whether the card with the keys is the one offering REQUEST HOST.
+    /// </summary>
+    std::string HostCardAsk() const;
+    bool HostCardHasKeys() const;
+    /// <summary>Each frame in MCO's room: the host's card's count of MCO's wait, and ENTER's word, as they change.</summary>
+    void ShowHostCard();
+    /// <summary>
+    /// Port-only (Redux HD): the room MCO made this guest the host of (MCMcoSeen::Reclaim) hosted as an internet game,
+    /// once, named as the room, for as many players, private when it's locked.
+    /// </summary>
+    void HostReclaimed(const MCMcoSeen& seen);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): a guest in MCO's room that the service's list
+    /// shows is an internet game's room moves into that game (joined as JOIN GAME joins it), once, when the room's host
+    /// is no longer the one this screen first showed: the room taken back, never the game a hand-over just ended (the
+    /// list may show it a moment longer).
+    /// </summary>
+    void MoveIntoCarryingGame();
     MCGamesWhere _Where;
     MCGamesList _List;
     MCGameJoin _Join;
@@ -365,6 +396,9 @@ private:
         std::string Now;
         bool Ready = false;
         bool Host = false;
+        /// <summary>Port-only (Redux HD): the host's card's REQUEST HOST, offered now, and its words for the hint line.</summary>
+        bool Askable = false;
+        std::string Ask;
 
         bool operator==(const MCRoomRow&) const = default;
     };
@@ -387,6 +421,17 @@ private:
     uint16_t _McoMatchPort = 0;
     /// <summary>Port-only (Redux HD): the match's game on our games service the game joined (MCMcoSeen::GameCode).</summary>
     std::string _McoMatchCode;
+    /// <summary>
+    /// Port-only (Redux HD): REQUEST HOST's state as MCO's room last showed it (whether the room's guest can ask, one
+    /// waiting, MCO's wait), the room hosted again once MCO made this guest its host, and the game moved into.
+    /// </summary>
+    bool _CanAskHost = false;
+    bool _HostAsked = false;
+    std::optional<std::chrono::steady_clock::time_point> _AskAgainAt;
+    std::string _ReclaimHosted;
+    std::string _MovedInto;
+    std::string _FirstHostRoom;
+    std::string _FirstHost;
     std::string _McoRefusalSaid;
     std::string _McoLeftSaid;
 

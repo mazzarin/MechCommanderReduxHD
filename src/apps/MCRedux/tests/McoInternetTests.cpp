@@ -64,6 +64,8 @@ namespace
     constexpr std::string_view Service = MCFakeGames::ServiceUrl;
     constexpr auto PollLeast = std::chrono::milliseconds(20);
     constexpr auto PollMost = std::chrono::milliseconds(30);
+    /// <summary>Room polls enough to have heard what the room has to say.</summary>
+    constexpr int PollsHeld = 10;
     /// <summary>Past MCGamesList::McoListWait by this, the wait is surely over.</summary>
     constexpr auto PastWait = MCGamesList::McoListWait + std::chrono::milliseconds(500);
 
@@ -1586,4 +1588,178 @@ TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks 
     CHECK_EQ(bobs.Game.Joined().size(), size_t{1});
     CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
     CHECK(MultiPlayer()->SessionManager->McoMatch);
+}
+
+namespace
+{
+    /// <summary>The room's host's card in MCO's room on INTERNET, while it offers REQUEST HOST; none otherwise.</summary>
+    Rml::Element* AskableHostCard(MCGamesScreen& screen)
+    {
+        Rml::Element* players = MCTestGuest::ElementOf(screen, "room-players");
+        return players != nullptr ? players->QuerySelector(".list-row.askable") : nullptr;
+    }
+
+    /// <summary>The hint line's left (what the mouse does with what it points at), with the mouse on the room's first card.</summary>
+    std::string HintOnFirstCard(MCGamesScreen& screen)
+    {
+        Rml::Element* players = MCTestGuest::ElementOf(screen, "room-players");
+        Rml::Element* card = players != nullptr ? players->QuerySelector(".list-row") : nullptr;
+
+        if (card == nullptr || !screen.Document().has_value())
+        {
+            return {};
+        }
+
+        SDL_Window& window = MCInput::Display()->Window();
+        const float density = std::max(SDL_GetWindowPixelDensity(&window), 1.0f);
+        const Rml::Vector2f at = card->GetAbsoluteOffset(Rml::BoxArea::Border) + card->GetBox().GetSize() / 2.0f;
+        SDL_Event motion{};
+        motion.type = SDL_EVENT_MOUSE_MOTION;
+        motion.motion.windowID = SDL_GetWindowID(&window);
+        motion.motion.x = at.x / density;
+        motion.motion.y = at.y / density;
+        MCInput::HandleEvent(motion);
+        Settle();
+        const Rml::Element* hints = screen.Document()->get().QuerySelector(".hints .mouse-hints");
+        return hints != nullptr ? hints->GetInnerRML() : std::string();
+    }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": REQUEST HOST on the host's card in an MCO room, by its right-click: "You
+/// asked BOB for the room."; BOB rejects it: "BOB rejected your host request.", MCO's wait counted on the card. Asked
+/// again once it's over (ENTER with the card's keys), BOB accepts: the game hosts the room as an internet game named as
+/// it, its MCO room that room as it was (none hosted anew), which the game's room on the service names.
+/// </summary>
+TEST_CASE_ISOLATED("game: REQUEST HOST on an MCO room's host's card: asked, rejected with MCO's wait on the card, then "
+                   "accepted: the game hosts the room as an internet game, its MCO room that one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    standIns.Mco.HostCooldownSeconds = 2;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    screen.SetPlayerName("Hawkeye");
+    PickNamed(screen, "Solaris Night");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
+    REQUIRE(SettleUntil([&] { return AskableHostCard(screen) != nullptr; }));
+    CHECK_EQ(screen.Seen().HostCardAsk, std::string(MCGamesScreen::RequestHostWord));
+    CHECK_EQ(AskableHostCard(screen)->GetAttribute<Rml::String>("data-hint-right", ""), std::string("Request host"));
+    const size_t registered = standIns.Mco.Asked("register_peer");
+
+    // A left click asks nothing; the right-click asks.
+    MCTestGuest::RealClickOn(*AskableHostCard(screen));
+    Settle();
+    CHECK_EQ(standIns.Mco.Asked("request_room_host"), size_t{0});
+    MCTestGuest::RealClickOn(*AskableHostCard(screen), SDL_BUTTON_RIGHT);
+    REQUIRE(SettleUntil([&] { return Has(screen.Seen().RoomChat, "You asked BOB for the room."); }));
+    CHECK(screen.Seen().HostCardAsk.empty());
+    CHECK(AskableHostCard(screen) == nullptr);
+    CHECK_EQ(standIns.Mco.Asked("request_room_host"), size_t{1});
+    Shot("mco internet 17 host requested");
+
+    // Rejected: said, and MCO's wait counted on the card.
+    standIns.Mco.AnswerHostAsk(SolarisId, false);
+    REQUIRE(SettleUntil([&] { return Has(screen.Seen().RoomChat, "BOB rejected your host request."); }));
+    REQUIRE(SettleUntil([&] { return screen.Seen().HostCardAsk.starts_with("Request host in 0:0"); }));
+    CHECK(AskableHostCard(screen) == nullptr);
+    CHECK(HintOnFirstCard(screen).contains("Request host in 0:0"));
+    Shot("mco internet 18 host request rejected");
+
+    // The wait over, ENTER with the card's keys asks again (the hint line says so); BOB accepts.
+    REQUIRE(SettleUntil([&] { return AskableHostCard(screen) != nullptr; }));
+    AskableHostCard(screen)->Focus(true);
+    Settle();
+    REQUIRE(!screen.Keys.empty());
+    CHECK_EQ(screen.Keys.front().Does, std::string("Request host"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([&] { return standIns.Mco.Asked("request_room_host") == 2; }));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            const auto ask = standIns.Mco.HostAskOf(SolarisId);
+            return ask.has_value() && ask->Status == MCMcoApi::HostRequestPending;
+        }));
+    standIns.Mco.AnswerHostAsk(SolarisId, true);
+
+    // The game hosts the room: an internet game named as it, its MCO room the same one.
+    REQUIRE(SettleUntil([] { return MCTestGuest::InSession() && MultiPlayer()->SessionManager->IsHost; }));
+    REQUIRE(SettleUntil(
+        []
+        {
+            const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+            return seen.Room.has_value() && seen.Room->Both;
+        }));
+    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+    CHECK_EQ(seen.Room->RoomId, SolarisId);
+    CHECK(seen.Room->Hosting);
+    CHECK(!seen.Reclaim.has_value());
+    CHECK_EQ(standIns.Mco.HostNameOf(SolarisId), std::string("Hawkeye"));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            const std::optional<Json> room = standIns.Games.Room();
+            return room.has_value() && room->value("mco", "") == SolarisId;
+        }));
+    CHECK_EQ(standIns.Games.Room()->at("name"), "Solaris Night");
+    CHECK_EQ(standIns.Games.Room()->at("public"), true);
+    REQUIRE(SettleUntil([] { return InRoom(); }));
+    Shot("mco internet 19 room taken back");
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a Redux HD player in an MCO room that the service's list shows is an internet
+/// game's room (its MCO room id paired with the game's name) moves into that game once the room's host changes (the room
+/// taken back), joined by its code as JOIN GAME joins (its links, relays only as a listed game's, don't open on the
+/// stand-in, which has none). Paired with the host it had when shown (a hand-over's ended game, listed a moment longer),
+/// it stays.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an internet game's moves into that game "
+                   "once its host changes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    MCInternetSpots::LinksOnLoopback();
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    screen.SetPlayerName("Hawkeye");
+    PickNamed(screen, "Solaris Night");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
+    MCInternetSpots::MCBobsGame bobs;
+
+    // The list: an internet game "Solaris Night" carries that MCO room. Its host BOB as when shown: it stays.
+    Json listing = MCInternetSpots::Listing(
+        {MCServiceScript::ListedGame(std::string(MCFakeGames::GameCode), "Solaris Night", {"CLANNER", "BOB"}, 6,
+                                     nullptr, MCInternetSpots::Version)},
+        3, 0);
+    listing["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}}});
+    const auto joinAsked = [&]
+    {
+        return std::ranges::any_of(standIns.Games.Paths, [](const std::string& path)
+                                   { return path.starts_with(std::format("/join/{}?", MCFakeGames::GameCode)); });
+    };
+
+    standIns.List.Send(listing);
+    const std::chrono::steady_clock::time_point sent = std::chrono::steady_clock::now();
+    REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - sent >= PollMost * PollsHeld; }));
+    CHECK(!joinAsked());
+    CHECK(screen.Seen().InRoom);
+
+    // CLANNER takes the room back: the game joined.
+    standIns.Mco.MoveHost(SolarisId, "CLANNER");
+    REQUIRE(SettleUntil(joinAsked));
 }

@@ -2293,3 +2293,178 @@ TEST_CASE("mco rooms: a guest's quiet seat kept as its room is handed on is an o
     std::this_thread::sleep_for(PollMost * 4);
     CHECK(HostsBoth(host));
 }
+
+namespace
+{
+    /// <summary>
+    /// SPEC-mco-hosting.md's "Getting it back": MCO's own room <paramref name="roomId"/>, Solaris Night, CLANNER its host
+    /// (MCO's launcher), and <paramref name="guest"/> in it as SHINOBI, an ordinary seat; whether it got there.
+    /// </summary>
+    bool InClannersRoom(MCService& mco, MCMcoRooms& guest, const std::string& roomId)
+    {
+        mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+        mco.AddPlayer(roomId, "CLANNER", true, true);
+        guest.OpenLobby();
+        guest.PlayAsGuest("SHINOBI");
+
+        if (!Within(HeardMs, [&] { return guest.Seen().Rooms.size() == 1; }))
+        {
+            return false;
+        }
+
+        guest.Join(roomId, "");
+        return Within(HeardMs,
+                      [&]
+                      {
+                          const MCMcoSeen seen = guest.Seen();
+                          return seen.Room.has_value() && seen.Room->Players.size() == 2;
+                      });
+    }
+
+    /// <summary>How many times the game's own line <paramref name="text"/> is in <paramref name="guest"/>'s room's chat.</summary>
+    size_t SaidInRoom(const MCMcoRooms& guest, std::string_view text)
+    {
+        const MCMcoSeen seen = guest.Seen();
+        return seen.Room.has_value()
+                   ? static_cast<size_t>(std::ranges::count_if(seen.Room->Chat, [&](const MCMcoChatLine& line)
+                                                               { return line.Name.empty() && line.Text == text; }))
+                   : size_t{0};
+    }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a guest's REQUEST HOST asks MCO for the room, naming its host; the room's
+/// chat says so, then the host's rejection, once. Asked again while one waits, or in MCO's wait after a rejection, it asks
+/// nothing.
+/// </summary>
+TEST_CASE("mco rooms: a guest's REQUEST HOST asks MCO for the room, says so in its chat, and its rejection; MCO's wait "
+          "holds the next")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+
+    guest.RequestHost();
+    REQUIRE(Within(HeardMs, [&] { return SaidInRoom(guest, "You asked CLANNER for the room.") == 1; }));
+    CHECK(guest.Seen().HostAsked);
+    CHECK_EQ(mco.Asked("request_room_host"), size_t{1});
+    CHECK_EQ(mco.LastFields("request_room_host")["room_id"], roomId);
+    CHECK_EQ(mco.LastFields("request_room_host")["expected_host_id"], mco.ClientIdOf(roomId, "CLANNER"));
+    const std::optional<MCService::MCHostAsk> ask = mco.HostAskOf(roomId);
+    REQUIRE(ask.has_value());
+    CHECK_EQ(ask->Asker, mco.ClientIdOf(roomId, "SHINOBI"));
+
+    // Asked again while it waits: nothing more.
+    guest.RequestHost();
+    std::this_thread::sleep_for(PollMost * 4);
+    CHECK_EQ(mco.Asked("request_room_host"), size_t{1});
+    CHECK(guest.Seen().HostAsked);
+
+    // CLANNER rejects it: said once, and MCO's wait before the next.
+    mco.AnswerHostAsk(roomId, false);
+    REQUIRE(Within(HeardMs, [&] { return SaidInRoom(guest, "CLANNER rejected your host request.") == 1; }));
+    std::this_thread::sleep_for(PollMost * 4);
+    const MCMcoSeen seen = guest.Seen();
+    CHECK(!seen.HostAsked);
+    REQUIRE(seen.AskAgainAt.has_value());
+    CHECK(*seen.AskAgainAt > Clock::now() + std::chrono::seconds(30));
+    CHECK_EQ(SaidInRoom(guest, "CLANNER rejected your host request."), size_t{1});
+    CHECK(!seen.Room->Hosting);
+
+    guest.RequestHost();
+    std::this_thread::sleep_for(PollMost * 4);
+    CHECK_EQ(mco.Asked("request_room_host"), size_t{1});
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a guest MCO makes host (its REQUEST HOST accepted) takes the room as an
+/// internet game: the screens are told to host one named as the room, and the internet game's room, once hosted, is
+/// that room as it is (no room hosted anew), described for the game's players.
+/// </summary>
+TEST_CASE("mco rooms: a guest MCO makes host takes its room as an internet game, the game's room tied to it as it is")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+    guest.RequestHost();
+    REQUIRE(Within(HeardMs, [&] { return mco.HostAskOf(roomId).has_value(); }));
+    const size_t registered = mco.Asked("register_peer");
+
+    mco.AnswerHostAsk(roomId, true);
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Reclaim.has_value(); }));
+    MCMcoSeen seen = guest.Seen();
+    CHECK_EQ(seen.Reclaim->RoomId, roomId);
+    CHECK_EQ(seen.Reclaim->Name, std::string("Solaris Night"));
+    CHECK_EQ(seen.Reclaim->MaxPlayers, MCMcoApi::RoomMost);
+    CHECK(!seen.Reclaim->Locked);
+    CHECK(seen.Room->Hosting);
+    CHECK(!seen.Room->Both);
+    CHECK(!seen.HostAsked);
+
+    guest.HostBoth(MCMcoBoth{.Name = "Solaris Night", .MaxPlayers = 4, .GamePort = 28890});
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const MCMcoSeen now = guest.Seen();
+                       return now.Room.has_value() && now.Room->Both && !now.Reclaim.has_value();
+                   }));
+    seen = guest.Seen();
+    CHECK_EQ(seen.Room->RoomId, roomId);
+    CHECK(seen.Room->Hosting);
+    CHECK_EQ(mco.Asked("register_peer"), registered);
+
+    guest.Describe("Ice Station", 4);
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("update_room") > 0; }));
+    CHECK_EQ(mco.LastFields("update_room")["room_id"], roomId);
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": MCO's moderators' host moves are followed both ways: the guest's seat made
+/// host takes the room as REQUEST HOST's acceptance does; moved back before its game hosts it, it's a guest again, the
+/// room not taken (no hand-over said: the internet game never had it).
+/// </summary>
+TEST_CASE("mco rooms: MCO's moderators' host moves are followed both ways by a guest's seat")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+
+    mco.MoveHost(roomId, "SHINOBI");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Reclaim.has_value(); }));
+    CHECK(guest.Seen().Room->Hosting);
+
+    mco.MoveHost(roomId, "CLANNER");
+    REQUIRE(Within(HeardMs, [&] { return !guest.Seen().Reclaim.has_value(); }));
+    const MCMcoSeen seen = guest.Seen();
+    REQUIRE(seen.Room.has_value());
+    CHECK(!seen.Room->Hosting);
+    CHECK_EQ(seen.Room->Host, std::string("CLANNER"));
+    CHECK(!seen.HandedOn.has_value());
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Getting it back": a guest of the internet game that took an MCO room over, already in that
+/// room as an ordinary seat, sits quietly there in place: no seat taken anew.
+/// </summary>
+TEST_CASE("mco rooms: a guest already in its internet game's MCO room as an ordinary seat sits quietly there in place")
+{
+    MCService mco;
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId(MCMcoApi::ClientIdDigits, '5');
+    REQUIRE(InClannersRoom(mco, guest, roomId));
+    const size_t registered = mco.Asked("register_peer");
+
+    guest.Sit(roomId, "Solaris Night", 6, "");
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const MCMcoSeen seen = guest.Seen();
+                       return seen.Seated && !seen.Room.has_value();
+                   }));
+    CHECK_EQ(guest.Seen().SeatRoom, roomId);
+    CHECK_EQ(mco.Asked("register_peer"), registered);
+    CHECK(mco.SeatOf(roomId, "SHINOBI").has_value());
+}

@@ -175,6 +175,12 @@ public:
     std::span<const MCListedGame> Games() const { return _Games; }
     /// <summary>The game with <paramref name="key"/>, while listed.</summary>
     std::optional<MCListedGame> Find(std::string_view key) const;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): the service's game whose MCO room
+    /// <paramref name="mcoRoom"/> is (its list pairs the room's id with the game's name), when one such game is listed to
+    /// join now (public, waiting, on this build); none otherwise.
+    /// </summary>
+    std::optional<MCListedGame> GameCarrying(std::string_view mcoRoom) const;
 
     /// <summary>The service's counts, once it has sent them: every copy online, and those in games.</summary>
     std::optional<std::pair<int32_t, int32_t>> Counts() const;

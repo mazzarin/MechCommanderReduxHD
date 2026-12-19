@@ -501,6 +501,56 @@ bool MCGamesList::ReadInternetGames()
     return true;
 }
 
+std::optional<MCListedGame> MCGamesList::GameCarrying(std::string_view mcoRoom) const
+{
+    if (_List == nullptr || !_List->Listing().has_value() || mcoRoom.empty())
+    {
+        return std::nullopt;
+    }
+
+    std::optional<std::string_view> name;
+
+    for (const MCInternetListing::McoRoom& our : _List->Listing()->McoRooms)
+    {
+        if (MCMcoApi::SameId(our.Id, mcoRoom))
+        {
+            // Two games naming the room: neither is known to be its own.
+            if (name.has_value() && *name != our.Name)
+            {
+                return std::nullopt;
+            }
+
+            name = our.Name;
+        }
+    }
+
+    if (!name.has_value())
+    {
+        return std::nullopt;
+    }
+
+    std::optional<MCListedGame> found;
+
+    for (const MCListedGame& game : _Games)
+    {
+        if (!game.McoRoom.empty() || game.Name != *name)
+        {
+            continue;
+        }
+
+        if (found.has_value())
+        {
+            return std::nullopt;
+        }
+
+        found = game;
+    }
+
+    return found.has_value() && !found->Private && !found->InBattle && !found->NeedsNewer && !found->Key.empty()
+               ? found
+               : std::nullopt;
+}
+
 std::vector<MCListedGame> MCGamesList::McoGames() const
 {
     std::vector<MCListedGame> games;

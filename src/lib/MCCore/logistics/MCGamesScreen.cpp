@@ -67,6 +67,15 @@ namespace
     constexpr std::string_view WaitingFormat = "Waiting for {} to start.";
     /// <summary>MCO's room's chat box (INTERNET's only).</summary>
     constexpr const char* RoomSayId = "room-say";
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): the room's players' list, its host's card offering
+    /// REQUEST HOST (internet.rml's askable row) by RmlUi's right mouse button, and MCO's wait on it ("Request host in
+    /// 1:30").
+    /// </summary>
+    constexpr const char* RoomPlayersId = "room-players";
+    constexpr const char* AskableClass = "askable";
+    constexpr int RightButton = 1;
+    constexpr std::string_view AskAgainFormat = "{} in {}:{:02}";
     constexpr std::string_view SomeHost = "the host";
     constexpr std::string_view LanLine = "On this network";
     constexpr std::string_view OnMissionFormat = "{}, on {}";
@@ -482,7 +491,8 @@ void MCGamesScreen::MakeModels(Rml::Context& context)
     model.List("pick_lines", _PickLines, std::pair{"text", &MCLine::Text});
     model.List("pick_players", _PickPlayers, std::pair{"text", &MCPlayer::Text});
     model.List("room_players", _RoomPlayers, std::pair{"name", &MCRoomRow::Name}, std::pair{"now", &MCRoomRow::Now},
-               std::pair{"ready", &MCRoomRow::Ready}, std::pair{"host", &MCRoomRow::Host});
+               std::pair{"ready", &MCRoomRow::Ready}, std::pair{"host", &MCRoomRow::Host},
+               std::pair{"askable", &MCRoomRow::Askable}, std::pair{"ask", &MCRoomRow::Ask});
     model.List("room_chat", _RoomChat, std::pair{"name", &MCRoomChatLine::Name},
                std::pair{"text", &MCRoomChatLine::Text}, std::pair{"event", &MCRoomChatLine::Event});
     model.Value("in_room", _InRoom);
@@ -542,6 +552,44 @@ void MCGamesScreen::OnLoaded(Rml::ElementDocument& document)
     if (document.GetElementById("leave") != nullptr)
     {
         OnClick("leave", [this] { PressLeave(); });
+    }
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): REQUEST HOST on the host's card, by its right-click
+    // or ENTER with its keys (before the kit's, which takes ENTER on a list's row as its pick and the screen's main button).
+    if (document.GetElementById(RoomPlayersId) != nullptr)
+    {
+        Listen(RoomPlayersId, Rml::EventId::Keydown,
+               [this](Rml::Event& event)
+               {
+                   const auto key = event.GetParameter<int>("key_identifier", 0);
+                   const Rml::Element* card = event.GetTargetElement();
+
+                   if ((key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER) && card != nullptr &&
+                       card->IsClassSet(AskableClass))
+                   {
+                       PressRequestHost();
+                       event.StopPropagation();
+                   }
+               });
+
+        Listen(RoomPlayersId, Rml::EventId::Mousedown,
+               [this](Rml::Event& event)
+               {
+                   if (event.GetParameter<int>("button", 0) != RightButton)
+                   {
+                       return;
+                   }
+
+                   for (const Rml::Element* card = event.GetTargetElement(); card != nullptr;
+                        card = card->GetParentNode())
+                   {
+                       if (card->IsClassSet(AskableClass))
+                       {
+                           PressRequestHost();
+                           return;
+                       }
+                   }
+               });
     }
 
     if (document.GetElementById(RoomSayId) != nullptr)
@@ -694,6 +742,7 @@ void MCGamesScreen::OnFrame()
     if (_List.Update())
     {
         ShowList();
+        MoveIntoCarryingGame();
     }
 
     // The maps looked at again, a changed one (a map added) naming the picked game's anew.
@@ -730,6 +779,7 @@ void MCGamesScreen::OnFrame()
     }
 
     TendMco();
+    ShowHostCard();
 
     if (_FocusFirstRow)
     {
@@ -897,7 +947,7 @@ void MCGamesScreen::ShowList()
 
     if (_InRoom)
     {
-        keys.push_back({"ENTER", "Say"});
+        keys.push_back({"ENTER", HostCardHasKeys() ? std::string(RequestHostWord) : std::string("Say")});
         keys.push_back({"ESC", "Leave"});
     }
     else
@@ -1166,6 +1216,7 @@ MCGamesScreen::MCSeen MCGamesScreen::Seen() const
         shown.RoomChat.push_back(line.Event ? line.Text : std::format("{}: {}", line.Name, line.Text));
     }
 
+    shown.HostCardAsk = _InRoom ? HostCardAsk() : std::string();
     return shown;
 }
 
@@ -1785,6 +1836,8 @@ void MCGamesScreen::TendMco()
 
     ShowMcoRoom(seen);
     TendMcoMatch(seen);
+    HostReclaimed(seen);
+    MoveIntoCarryingGame();
 
     // A join's or a match's wait ends with the room, or with why not.
     if (_McoWaiting && !seen.Busy && (seen.Match == MCMcoMatchStage::None || !seen.Room.has_value()))
@@ -1851,13 +1904,28 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
         const std::string host = MCMcoApi::Printable(seen.Room->Host);
         line = std::format(WaitingFormat, host.empty() ? SomeHost : std::string_view(host));
 
+        // Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): a guest's REQUEST HOST, with no match on and
+        // the internet game able to take the room (MCO's switch lets the game host there).
+        _CanAskHost = !seen.Room->Hosting && seen.Match == MCMcoMatchStage::None && MCMcoSeats::HostsOn();
+        _HostAsked = seen.HostAsked;
+        _AskAgainAt = seen.AskAgainAt;
+        const std::string ask = HostCardAsk();
+
         for (const MCMcoApi::MCRoomPlayer& player : seen.Room->Players)
         {
             players.push_back(MCRoomRow{.Name = MCMcoApi::Printable(player.Username),
                                         .Now = std::string(player.Ready ? ReadyText : NotReadyText),
                                         .Ready = player.Ready,
-                                        .Host = player.Host});
+                                        .Host = player.Host,
+                                        .Askable = player.Host && ask == RequestHostWord,
+                                        .Ask = player.Host ? ask : std::string()});
         }
+    }
+    else
+    {
+        _CanAskHost = false;
+        _HostAsked = false;
+        _AskAgainAt.reset();
     }
 
     // Port-only (the WIP 15 review): a line typed in MCO's room and not sent stays in that room: its box (hidden while
@@ -1896,6 +1964,145 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
         _FocusFirstRow = true;
         ShowList();
     }
+}
+
+std::string MCGamesScreen::HostCardAsk() const
+{
+    if (!_CanAskHost || _HostAsked)
+    {
+        return {};
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+
+    if (_AskAgainAt.has_value() && now < *_AskAgainAt)
+    {
+        const auto left = std::chrono::ceil<std::chrono::seconds>(*_AskAgainAt - now);
+        const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(left);
+        return std::format(AskAgainFormat, RequestHostWord, minutes.count(), (left - minutes).count());
+    }
+
+    return std::string(RequestHostWord);
+}
+
+bool MCGamesScreen::HostCardHasKeys() const
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    const Rml::Element* focused = document.has_value() && document->get().GetContext() != nullptr
+                                      ? document->get().GetContext()->GetFocusElement()
+                                      : nullptr;
+    return focused != nullptr && focused->IsClassSet(AskableClass);
+}
+
+void MCGamesScreen::ShowHostCard()
+{
+    if (!_InRoom)
+    {
+        return;
+    }
+
+    const std::string ask = HostCardAsk();
+    bool changed = false;
+
+    for (MCRoomRow& row : _RoomPlayers)
+    {
+        if (row.Host && row.Ask != ask)
+        {
+            row.Ask = ask;
+            row.Askable = ask == RequestHostWord;
+            changed = true;
+        }
+    }
+
+    if (changed && _Model != nullptr)
+    {
+        _Model->Changed("room_players");
+    }
+
+    // ENTER's word follows the keys: REQUEST HOST on the host's card, the chat's line elsewhere.
+    if (const std::string_view enter = HostCardHasKeys() ? RequestHostWord : std::string_view("Say");
+        Keys.empty() || Keys.front().Does != enter)
+    {
+        ShowList();
+    }
+}
+
+void MCGamesScreen::PressRequestHost()
+{
+    if (!_InRoom || !MCMcoRooms::Available() || HostCardAsk() != RequestHostWord)
+    {
+        SDL_Log("%s: REQUEST HOST: the host's card doesn't offer it now", Place().c_str());
+        return;
+    }
+
+    SDL_Log("%s: REQUEST HOST", Place().c_str());
+    _HostAsked = true;
+    ShowHostCard();
+    MCMcoRooms::Now().RequestHost();
+}
+
+void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
+{
+    if (!seen.Reclaim.has_value() || seen.Reclaim->RoomId == _ReclaimHosted || _Join.Pending())
+    {
+        return;
+    }
+
+    _ReclaimHosted = seen.Reclaim->RoomId;
+
+    if (!MCMcoSeats::HostsOn())
+    {
+        SDL_Log("%s: MechCommander Online made this game the host of room %s, which MCO's switch keeps off our list",
+                Place().c_str(), seen.Reclaim->RoomId.c_str());
+        return;
+    }
+
+    SDL_Log("%s: MechCommander Online made this game the host of room %s: hosting it as an internet game",
+            Place().c_str(), seen.Reclaim->RoomId.c_str());
+    BeginHost(MCHostWindow::MCHost{
+        .GameName = MCMcoApi::Printable(seen.Reclaim->Name),
+        .MaxPlayers = std::clamp(seen.Reclaim->MaxPlayers, MCHostWindow::FewestPlayers, MCHostWindow::MostPlayers),
+        .Public = !seen.Reclaim->Locked});
+}
+
+void MCGamesScreen::MoveIntoCarryingGame()
+{
+    if (_Where != MCGamesWhere::Internet || !_InRoom || !MCMcoRooms::Available())
+    {
+        return;
+    }
+
+    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+
+    if (!ShowsMcoRoom(seen) || seen.Room->Host.empty())
+    {
+        return;
+    }
+
+    if (_FirstHostRoom != seen.Room->RoomId || _FirstHost.empty())
+    {
+        _FirstHostRoom = seen.Room->RoomId;
+        _FirstHost = seen.Room->Host;
+    }
+
+    if (seen.Room->Host == _FirstHost || seen.Room->Hosting || seen.Busy || seen.Match != MCMcoMatchStage::None ||
+        _Join.Pending())
+    {
+        return;
+    }
+
+    const std::optional<MCListedGame> game = _List.GameCarrying(seen.Room->RoomId);
+
+    if (!game.has_value() || game->Key == _MovedInto)
+    {
+        return;
+    }
+
+    _MovedInto = game->Key;
+    SDL_Log("%s: MechCommander Online's room %s is internet game %s's now: moving into it", Place().c_str(),
+            seen.Room->RoomId.c_str(), game->Key.c_str());
+    SaveUserName(_PlayerName);
+    Begin(MCGameJoin::MCAsk{.Where = _Where, .Shown = game->Name, .Key = game->Key, .PlayerName = _PlayerName});
 }
 
 void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)

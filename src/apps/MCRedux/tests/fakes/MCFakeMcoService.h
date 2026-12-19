@@ -323,6 +323,18 @@ namespace MCFakeMcoService
             PassHost(room, ClientIn(roomId, username));
         }
 
+        /// <summary>
+        /// Port-only (Redux HD), as MCO 4.0.6.9: the wait after a host request is rejected (a minute; a test shortens it).
+        /// </summary>
+        std::atomic<int64_t> HostCooldownSeconds = 60;
+
+        /// <summary>Port-only (Redux HD): the client id of <paramref name="username"/> in <paramref name="roomId"/>.</summary>
+        std::string ClientIdOf(std::string_view roomId, std::string_view username) const
+        {
+            const std::scoped_lock lock(_Lock);
+            return ClientIn(roomId, username);
+        }
+
         /// <summary>Port-only (Redux HD): <paramref name="roomId"/>'s host's name, as its players see it.</summary>
         std::string HostNameOf(std::string_view roomId) const
         {
@@ -971,7 +983,7 @@ namespace MCFakeMcoService
             const auto host = _Peers.find(room.HostClient);
             ask.Status = std::string(MCMcoApi::HostRequestRejected);
             ask.RejectedBy = host != _Peers.end() ? host->second.Username : std::string();
-            ask.CooldownUntil = UnixNow() + HostCooldownSeconds;
+            ask.CooldownUntil = UnixNow() + HostCooldownSeconds.load();
         }
 
         /// <summary>
@@ -1494,9 +1506,8 @@ namespace MCFakeMcoService
         std::map<std::string, int32_t> _StaleRemovals;
         /// <summary>How far on a stale removal's cursor points, past every line said (it must not be followed).</summary>
         static constexpr int64_t StaleCursorAhead = 1000;
-        /// <summary>Port-only (Redux HD), as MCO 4.0.6.9: a host request's 5 minutes, and the wait after a rejection.</summary>
+        /// <summary>Port-only (Redux HD), as MCO 4.0.6.9: a host request's 5 minutes.</summary>
         static constexpr int64_t HostWaitSeconds = 300;
-        static constexpr int64_t HostCooldownSeconds = 60;
         /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
         std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;
