@@ -66,6 +66,8 @@ namespace
     constexpr auto PollMost = std::chrono::milliseconds(30);
     /// <summary>Room polls enough to have heard what the room has to say.</summary>
     constexpr int PollsHeld = 10;
+    /// <summary>A game's code the list pairs with an MCO room before its host changes.</summary>
+    constexpr std::string_view EarlyCode = "QQ2Q";
     /// <summary>Past MCGamesList::McoListWait by this, the wait is surely over.</summary>
     constexpr auto PastWait = MCGamesList::McoListWait + std::chrono::milliseconds(500);
 
@@ -1719,8 +1721,8 @@ TEST_CASE_ISOLATED("game: REQUEST HOST on an MCO room's host's card: asked, reje
 /// SPEC-mco-hosting.md's "Getting it back": a Redux HD player in an MCO room that the service's list shows is an internet
 /// game's room (its MCO room id paired with the game's name) moves into that game once the room's host changes (the room
 /// taken back), joined by its code as JOIN GAME joins (its links, relays only as a listed game's, don't open on the
-/// stand-in, which has none). Paired with the host it had when shown (a hand-over's ended game, listed a moment longer),
-/// it stays.
+/// stand-in, which has none). A game paired with the room before the change (a hand-over's ended game, listed a moment
+/// longer, or one claiming the room ahead) is never followed.
 /// </summary>
 TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an internet game's moves into that game "
                    "once its host changes")
@@ -1741,25 +1743,38 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
     MCInternetSpots::MCBobsGame bobs;
 
-    // The list: an internet game "Solaris Night" carries that MCO room. Its host BOB as when shown: it stays.
-    Json listing = MCInternetSpots::Listing(
-        {MCServiceScript::ListedGame(std::string(MCFakeGames::GameCode), "Solaris Night", {"CLANNER", "BOB"}, 6,
-                                     nullptr, MCInternetSpots::Version)},
-        3, 0);
-    listing["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}}});
-    const auto joinAsked = [&]
+    // The list: an internet game "Solaris Night" carries that MCO room while its host is BOB, as when shown: it stays.
+    const auto listing = [](std::string_view code)
     {
-        return std::ranges::any_of(standIns.Games.Paths, [](const std::string& path)
-                                   { return path.starts_with(std::format("/join/{}?", MCFakeGames::GameCode)); });
+        Json listed = MCInternetSpots::Listing({MCServiceScript::ListedGame(code, "Solaris Night", {"CLANNER", "BOB"},
+                                                                            6, nullptr, MCInternetSpots::Version)},
+                                               3, 0);
+        listed["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}}});
+        return listed;
     };
 
-    standIns.List.Send(listing);
-    const std::chrono::steady_clock::time_point sent = std::chrono::steady_clock::now();
-    REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - sent >= PollMost * PollsHeld; }));
-    CHECK(!joinAsked());
+    const auto joinAsked = [&](std::string_view code)
+    {
+        return std::ranges::any_of(standIns.Games.Paths, [&](const std::string& path)
+                                   { return path.starts_with(std::format("/join/{}?", code)); });
+    };
+
+    const auto hold = []
+    {
+        const std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+        return SettleUntil([&] { return std::chrono::steady_clock::now() - from >= PollMost * PollsHeld; });
+    };
+
+    standIns.List.Send(listing(EarlyCode));
+    REQUIRE(hold());
+    CHECK(!joinAsked(EarlyCode));
     CHECK(screen.Seen().InRoom);
 
-    // CLANNER takes the room back: the game joined.
+    // CLANNER takes the room: the game paired before is still not followed; CLANNER's game, listed after, is joined.
     standIns.Mco.MoveHost(SolarisId, "CLANNER");
-    REQUIRE(SettleUntil(joinAsked));
+    REQUIRE(hold());
+    CHECK(!joinAsked(EarlyCode));
+    standIns.List.Send(listing(MCFakeGames::GameCode));
+    REQUIRE(SettleUntil([&] { return joinAsked(MCFakeGames::GameCode); }));
+    CHECK(!joinAsked(EarlyCode));
 }

@@ -348,11 +348,13 @@ private:
     void HostReclaimed(const MCMcoSeen& seen);
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Getting it back"): a guest in MCO's room that the service's list
-    /// shows is an internet game's room moves into that game (joined as JOIN GAME joins it), once, when the room's host
-    /// is no longer the one this screen first showed: the room taken back, never the game a hand-over just ended (the
-    /// list may show it a moment longer).
+    /// shows is an internet game's room moves into that game (joined as JOIN GAME joins it), once, within MoveWait of the
+    /// room's host changing (the room taken back). A game the list paired with the room before that is never followed:
+    /// the game a hand-over just ended (listed a moment longer), or one claiming the room ahead (the list's pairs are
+    /// its hosts' word).
     /// </summary>
     void MoveIntoCarryingGame();
+    static constexpr std::chrono::seconds MoveWait{30};
     MCGamesWhere _Where;
     MCGamesList _List;
     MCGameJoin _Join;
@@ -430,8 +432,10 @@ private:
     std::optional<std::chrono::steady_clock::time_point> _AskAgainAt;
     std::string _ReclaimHosted;
     std::string _MovedInto;
-    std::string _FirstHostRoom;
-    std::string _FirstHost;
+    std::string _HostRoom;
+    std::string _RoomHostLast;
+    std::optional<std::chrono::steady_clock::time_point> _HostMovedAt;
+    std::set<std::string> _PairedBefore;
     std::string _McoRefusalSaid;
     std::string _McoLeftSaid;
 

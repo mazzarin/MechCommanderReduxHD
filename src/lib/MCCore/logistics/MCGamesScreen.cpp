@@ -2043,7 +2043,15 @@ void MCGamesScreen::PressRequestHost()
 
 void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
 {
-    if (!seen.Reclaim.has_value() || seen.Reclaim->RoomId == _ReclaimHosted || _Join.Pending())
+    // Each time MCO makes this guest a room's host: the room taken back, or the take-back dropped (handed away again,
+    // the room left), clears it for the next.
+    if (!seen.Reclaim.has_value())
+    {
+        _ReclaimHosted.clear();
+        return;
+    }
+
+    if (seen.Reclaim->RoomId == _ReclaimHosted || _Join.Pending())
     {
         return;
     }
@@ -2079,21 +2087,36 @@ void MCGamesScreen::MoveIntoCarryingGame()
         return;
     }
 
-    if (_FirstHostRoom != seen.Room->RoomId || _FirstHost.empty())
-    {
-        _FirstHostRoom = seen.Room->RoomId;
-        _FirstHost = seen.Room->Host;
-    }
+    const auto now = std::chrono::steady_clock::now();
 
-    if (seen.Room->Host == _FirstHost || seen.Room->Hosting || seen.Busy || seen.Match != MCMcoMatchStage::None ||
-        _Join.Pending())
+    if (_HostRoom != seen.Room->RoomId)
     {
-        return;
+        _HostRoom = seen.Room->RoomId;
+        _RoomHostLast = seen.Room->Host;
+        _HostMovedAt.reset();
+        _PairedBefore.clear();
+        _MovedInto.clear();
+    }
+    else if (seen.Room->Host != _RoomHostLast)
+    {
+        _RoomHostLast = seen.Room->Host;
+        _HostMovedAt = now;
     }
 
     const std::optional<MCListedGame> game = _List.GameCarrying(seen.Room->RoomId);
 
-    if (!game.has_value() || game->Key == _MovedInto)
+    if (!_HostMovedAt.has_value() || now - *_HostMovedAt > MoveWait)
+    {
+        if (game.has_value())
+        {
+            _PairedBefore.insert(game->Key);
+        }
+
+        return;
+    }
+
+    if (!game.has_value() || _PairedBefore.contains(game->Key) || game->Key == _MovedInto || seen.Room->Hosting ||
+        seen.Busy || seen.Match != MCMcoMatchStage::None || _Join.Pending())
     {
         return;
     }
