@@ -189,6 +189,7 @@ TEST_CASE("mco api: a guest's registration in the lobby carries its player, the 
         {"stream_url", ""},
         {"away_message", ""},
         {"device_id", DeviceId},
+        {"chat_deletion_protocol", "2"},
         {"redux_protocol", "1"},
         {"redux_stock_protocol", "2"},
         {"redux_hd_protocol", "1"},

@@ -1456,7 +1456,7 @@ void MCMcoRooms::DoHandOnBoth(const std::string& clientId)
 
     // The host's match first: its MCO players' links end with this game (their games close, as MCO's do when the host
     // goes), and the room's next host starts its own.
-    EndMatch(false);
+    EndMatch(MCMatchEnd::Interrupted);
 
     if (const auto handed = _Service->TransferHost(_Peer, clientId); handed)
     {
@@ -1670,6 +1670,7 @@ void MCMcoRooms::TakeSeat(MCMcoApi::MCSeat seat)
 void MCMcoRooms::LetSeatGo(std::string left)
 {
     _Seat.reset();
+    _Unsaid.clear();
     _Both.reset();
     _Described.clear();
     _DescribedMax = 0;
@@ -1730,7 +1731,7 @@ void MCMcoRooms::DoLeave()
         return;
     }
 
-    EndMatch(false);
+    EndMatch(MCMatchEnd::Interrupted);
 
     if (const auto left = _Service->LeaveRoom(_Peer, *_Seat); left)
     {
@@ -1907,21 +1908,29 @@ void MCMcoRooms::DoSay(const std::string& text, const std::string& requestId)
         });
 }
 
-void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages)
+void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages, const std::vector<int64_t>& removed)
 {
+    // Port-only (Redux HD), as MCO's launcher 4.0.6.9: lines MCO took back stay out, a copy coming with or after it too.
+    _Unsaid.insert(removed.begin(), removed.end());
+
+    while (_Unsaid.size() > RemovedKept)
+    {
+        _Unsaid.erase(_Unsaid.begin());
+    }
+
     // Port-only (Redux HD): the lines made first, outside the lock (each through Printable), so the game's thread never
     // waits on them; a poll gives MCMcoApi::MessagesKept at most (MessagesFrom).
     std::vector<MCMcoChatLine> lines;
 
     for (const MCMcoApi::MCRoomMessage& message : messages)
     {
-        if (std::optional<MCMcoChatLine> line = ChatLineOf(message))
+        if (std::optional<MCMcoChatLine> line = ChatLineOf(message); line && !_Unsaid.contains(line->Id))
         {
             lines.push_back(std::move(*line));
         }
     }
 
-    if (lines.empty())
+    if (lines.empty() && removed.empty())
     {
         return;
     }
@@ -1935,6 +1944,7 @@ void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messag
             }
 
             std::vector<MCMcoChatLine>& chat = seen.Room->Chat;
+            std::erase_if(chat, [&](const MCMcoChatLine& line) { return line.Id > 0 && _Unsaid.contains(line.Id); });
             std::set<int64_t> had;
 
             for (const MCMcoChatLine& line : chat)
@@ -2037,7 +2047,7 @@ void MCMcoRooms::LeftRoom(std::string why)
             Show([&](MCMcoSeen& seen) { seen.BothUnreachable = why == UnreachableText; });
         }
 
-        EndMatch(false);
+        EndMatch(MCMatchEnd::Interrupted);
         _InLobby = false;
         LetSeatGo();
         // A room being taken over gone (its host crashed: MCO closed it): the game's own, new.
@@ -2045,7 +2055,7 @@ void MCMcoRooms::LeftRoom(std::string why)
         return;
     }
 
-    EndMatch(false);
+    EndMatch(MCMatchEnd::Interrupted);
     _InLobby = false;
     LetSeatGo(std::move(why));
 }
@@ -2058,7 +2068,7 @@ void MCMcoRooms::PollRoom()
     {
         SDL_Log("MechCommander Online: the internet game's relay link ended (%s); its match %s is over",
                 _Hosted->Ended().c_str(), _Match->SessionHex.c_str());
-        EndMatch(false);
+        EndMatch(MCMatchEnd::Interrupted);
         Refused(std::string(LetInFailedText));
     }
 
@@ -2161,7 +2171,7 @@ void MCMcoRooms::PollRoom()
                 seen.Room->Host = named;
             }
         });
-    TakeMessages(state->Messages);
+    TakeMessages(state->Messages, state->Removed);
 
     // A guest plays the host's match once (its start signal stays while the match runs), trying again a few times
     // when the relay or the host wasn't ready for it; its last try failed, that's said (the host's next START is tried
@@ -2312,7 +2322,7 @@ void MCMcoRooms::BothMatchOver()
         {
             if (_Both && _Match)
             {
-                EndMatch(true);
+                EndMatch(MCMatchEnd::Played);
             }
         });
 }
@@ -2326,7 +2336,7 @@ void MCMcoRooms::CallOffBoth(bool failed)
             {
                 SDL_Log("MechCommander Online: no player let in joined the internet game%s; match %s called off",
                         failed ? "" : " (all left MCO's room)", _Match->SessionHex.c_str());
-                EndMatch(false);
+                EndMatch(MCMatchEnd::CalledOff);
 
                 if (failed)
                 {
@@ -2537,7 +2547,7 @@ void MCMcoRooms::GameFailed()
                 _Played = _Match->SessionHex;
             }
 
-            EndMatch(false);
+            EndMatch(MCMatchEnd::CalledOff);
             Refused(std::string(NoMatchText));
         });
 }
@@ -2567,7 +2577,7 @@ void MCMcoRooms::GameEnded()
                 _Played = _Match->SessionHex;
             }
 
-            EndMatch(_GameIn);
+            EndMatch(_GameIn ? MCMatchEnd::Played : MCMatchEnd::CalledOff);
         });
 }
 
@@ -2600,17 +2610,19 @@ void MCMcoRooms::MatchGone()
         });
 }
 
-void MCMcoRooms::EndMatch(bool played)
+void MCMcoRooms::EndMatch(MCMatchEnd how)
 {
     StopBridges();
 
-    // The host's match closed: one its game came back from with the room's engine, one called off without.
+    // The host's match closed: one its game came back from with the room's engine, one called off without. Port-only
+    // (Redux HD), as MCO's launcher 4.0.6.9: one cut short says so, with the room's engine, for MCO's match history.
     if (_Match && _Seat && _Seat->Host)
     {
         // Port-only (Redux HD): the room's identity, as the seat played it (not MCO's echo, which may lack it).
-        const auto closed =
-            played ? _Service->CloseSession(_Peer, _Match->SessionHex, _Seat->Build, _Content, _Seat->Engine)
-                   : _Service->CloseSession(_Peer, _Match->SessionHex);
+        const auto closed = how == MCMatchEnd::CalledOff
+                                ? _Service->CloseSession(_Peer, _Match->SessionHex)
+                                : _Service->CloseSession(_Peer, _Match->SessionHex, _Seat->Build, _Content,
+                                                         _Seat->Engine, how == MCMatchEnd::Interrupted);
 
         if (!closed)
         {
@@ -2619,7 +2631,9 @@ void MCMcoRooms::EndMatch(bool played)
         else
         {
             SDL_Log("MechCommander Online: match %s closed%s", _Match->SessionHex.c_str(),
-                    played ? " after its battle" : ", called off");
+                    how == MCMatchEnd::Played      ? " after its battle"
+                    : how == MCMatchEnd::CalledOff ? ", called off"
+                                                   : ", cut short");
         }
     }
 

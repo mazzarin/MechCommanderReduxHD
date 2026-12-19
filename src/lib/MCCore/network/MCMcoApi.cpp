@@ -23,6 +23,13 @@ namespace
     /// <summary>Our device ids' prefix: MCO's launcher hashes "MechCommanderOnline.Device.v1:" and its seed.</summary>
     constexpr std::string_view DevicePrefix = "MechCommanderReduxHD.Device.v1:";
 
+    /// <summary>
+    /// Port-only (Redux HD): that this game takes taken-back lines out of the room's chat (deleted_message_ids), as
+    /// MCO's launcher 4.0.6.9 says on every lobby request.
+    /// </summary>
+    constexpr std::string_view ChatDeletionProtocol = "2";
+    /// <summary>Port-only (Redux HD): a match cut short, as close_session's session_interrupted says it.</summary>
+    constexpr std::string_view InterruptedFlag = "1";
     /// <summary>What every lobby request says of the Redux protocols it speaks (the launcher's 4.0.6.8).</summary>
     constexpr std::string_view ReduxProtocol = "1";
     constexpr std::string_view ReduxStockProtocol = "2";
@@ -480,6 +487,34 @@ namespace
     /// A room's chat lines in <paramref name="answer"/> (room_poll's messages), oldest first; none without an id. Port-only
     /// (Redux HD): its newest MCMcoApi::MessagesKept alone, each field cut (MessageTextMost, MessageFieldMost).
     /// </summary>
+    /// <summary>
+    /// Port-only (Redux HD): the room's lines MCO took back in <paramref name="answer"/> (deleted_message_ids), read as
+    /// MCO's launcher reads them: only beside its authors' list (identity_sequence, author_identities).
+    /// </summary>
+    std::vector<int64_t> RemovedFrom(const Json& answer)
+    {
+        std::vector<int64_t> removed;
+        const auto sequence = answer.find("identity_sequence");
+        const auto authors = answer.find("author_identities");
+        const auto ids = answer.find("deleted_message_ids");
+
+        if (sequence == answer.end() || !sequence->is_number_integer() || authors == answer.end() ||
+            !authors->is_array() || ids == answer.end() || !ids->is_array())
+        {
+            return removed;
+        }
+
+        for (const Json& id : *ids)
+        {
+            if (id.is_number_integer() && id.get<int64_t>() > 0)
+            {
+                removed.push_back(id.get<int64_t>());
+            }
+        }
+
+        return removed;
+    }
+
     std::vector<MCRoomMessage> MessagesFrom(const Json& answer)
     {
         std::vector<MCRoomMessage> messages;
@@ -1194,6 +1229,7 @@ namespace MCMcoApi
         MCRoomState state;
         state.Players = PlayersFrom(object);
         state.Messages = MessagesFrom(object);
+        state.Removed = RemovedFrom(object);
 
         if (const auto settings = object.find("room_settings"); settings != object.end() && settings->is_object())
         {
@@ -1202,8 +1238,10 @@ namespace MCMcoApi
             state.EngineContent = TextOf(*settings, "engine_content");
         }
 
-        // The player's own registration says which room it is in: another (or none) is the room gone for it.
+        // The player's own registration says which room it is in: another (or none) is the room gone for it. Port-only
+        // (Redux HD), as MCO's launcher 4.0.6.9: a removal while it still names this room is stale, and ignored.
         bool elsewhere = false;
+        bool here = false;
 
         if (const auto named = object.find("peer"); named != object.end() && named->is_object())
         {
@@ -1217,9 +1255,12 @@ namespace MCMcoApi
             elsewhere = IsHex(seat.RoomId, ClientIdDigits) && IsHex(roomId, ClientIdDigits)
                             ? !SameId(roomId, seat.RoomId)
                             : TextOf(*named, "room", seat.Room) != seat.Room;
+            here = IsHex(seat.RoomId, ClientIdDigits) && IsHex(roomId, ClientIdDigits)
+                       ? SameId(roomId, seat.RoomId)
+                       : SameId(TextOf(*named, "room"), seat.Room);
         }
 
-        if (FlagOf(object, "removed") || elsewhere)
+        if ((FlagOf(object, "removed") && !here) || elsewhere)
         {
             state.Gone = true;
 
@@ -1297,7 +1338,7 @@ namespace MCMcoApi
     }
 
     MCResult<void> MCService::CloseSession(MCPeer& peer, std::string_view session, std::string_view build,
-                                           std::string_view content, std::string_view engine)
+                                           std::string_view content, std::string_view engine, bool interrupted)
     {
         // The session, then (a match played) the room's engine, as the launcher's AddReduxRoomIdentity adds it.
         MCFields extra = {{"session_hex", std::string(session)}};
@@ -1307,6 +1348,11 @@ namespace MCMcoApi
             extra.insert(extra.end(), {{"engine", std::string(engine)},
                                        {"engine_build", std::string(build)},
                                        {"engine_content", std::string(content)}});
+        }
+
+        if (interrupted)
+        {
+            extra.emplace_back("session_interrupted", std::string(InterruptedFlag));
         }
 
         const auto answer = AskChat("close_session", extra, peer);
@@ -1538,6 +1584,7 @@ namespace MCMcoApi
 
         fields.insert(fields.end(), extra.begin(), extra.end());
         fields.insert(fields.end(), {{"device_id", _Client.DeviceId},
+                                     {"chat_deletion_protocol", std::string(ChatDeletionProtocol)},
                                      {"redux_protocol", std::string(ReduxProtocol)},
                                      {"redux_stock_protocol", std::string(ReduxStockProtocol)},
                                      {"redux_hd_protocol", std::string(ReduxHdProtocol)}});

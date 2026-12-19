@@ -489,6 +489,7 @@ namespace
         CHECK_EQ(mco.Closed()[0].second, as.Build);
         CHECK(host.Seen().Room.has_value());
         CHECK_EQ(mco.LastFields("close_session")["engine"], as.Engine);
+        CHECK(!mco.LastFields("close_session").contains("session_interrupted"));
         CHECK(guest.Seen().Room.has_value());
         // The match isn't played again while its signal stays.
         std::this_thread::sleep_for(PollMost * 4);
@@ -582,6 +583,7 @@ TEST_CASE("mco rooms: a match the host's game couldn't host is called off, and t
     CHECK_EQ(host.Seen().Refusal, std::string(MCMcoRooms::NoMatchText));
     REQUIRE(Within(HeardMs, [&] { return mco.Closed().size() == 1; }));
     CHECK(mco.Closed()[0].second.empty());
+    CHECK(!mco.LastFields("close_session").contains("session_interrupted"));
     CHECK(host.Seen().Room.has_value());
 }
 
@@ -658,6 +660,42 @@ TEST_CASE("mco rooms: a joined room's chat: what was said before joining, the pl
     rooms.Say("can anyone hear me");
     REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "You can't chat in this room."); }));
     CHECK(!Has(ChatOf(rooms.Seen()), "HAWKEYE: can anyone hear me"));
+}
+
+TEST_CASE("mco rooms: a line MCO takes back leaves the room's chat, and a copy of it coming with or after the taking "
+          "back never shows; a removal while MCO still seats the player in the room is ignored")
+{
+    MCService mco;
+    const std::string roomId(32, '1');
+    mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    mco.Say(roomId, "BOB", "gl hf");
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 1; }));
+    rooms.Join(roomId, "");
+    REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "HAWKEYE joined the room."); }));
+    CHECK_EQ(mco.LastFields("room_poll")["chat_deletion_protocol"], std::string("2"));
+
+    // Shown, then taken back (its sayer's or a moderator's): gone from the chat.
+    mco.Say(roomId, "BOB", "rude words");
+    REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "BOB: rude words"); }));
+    mco.Unsay(roomId, mco.MessagesIn(roomId).back()["id"].get<int64_t>());
+    REQUIRE(Within(HeardMs, [&] { return !Has(ChatOf(rooms.Seen()), "BOB: rude words"); }));
+    CHECK(Has(ChatOf(rooms.Seen()), "BOB: gl hf"));
+
+    // Taken back before it was shown, its copy in the same answer: never shown.
+    mco.Say(roomId, "BOB", "more rude words");
+    mco.Unsay(roomId, mco.MessagesIn(roomId).back()["id"].get<int64_t>());
+    mco.Say(roomId, "BOB", "sorry");
+    REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "BOB: sorry"); }));
+    CHECK(!Has(ChatOf(rooms.Seen()), "BOB: more rude words"));
+
+    // A removal whose own registration still names the room: stale, ignored (as MCO's launcher 4.0.6.9).
+    mco.RemoveStale("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return mco.StaleRemovalsLeft() == 0; }));
+    std::this_thread::sleep_for(PollMost * 2);
+    CHECK(rooms.Seen().Room.has_value());
 }
 
 /// <summary>
@@ -1360,6 +1398,7 @@ TEST_CASE("mco rooms: an internet game's room starts on MCO at LET IN, its bridg
     CHECK_EQ(mco.RoomOf(roomId)->MaxPlayers, 4);
     CHECK_EQ(mco.Asked("update_room"), described + 1);
     CHECK_EQ(mco.Closed()[0].second, std::string(MCFakeMcoService::StockBuild));
+    CHECK(!mco.LastFields("close_session").contains("session_interrupted"));
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::None; }));
     CHECK(host.Seen().Room.has_value());
     CHECK(host.Seen().SessionName.empty());
@@ -1400,6 +1439,8 @@ TEST_CASE("mco rooms: an internet game's match ends as the relay drops its host'
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::None; }));
     REQUIRE(Within(HeardMs, [&] { return host.Seen().Refusal == MCMcoRooms::LetInFailedText; }));
     CHECK_EQ(mco.Closed().size(), size_t{1});
+    // Cut short: said so, as MCO's launcher 4.0.6.9 does for its match history.
+    CHECK_EQ(mco.LastFields("close_session")["session_interrupted"], std::string("1"));
     CHECK(host.Seen().Room.has_value());
     CHECK(host.Seen().SessionName.empty());
 

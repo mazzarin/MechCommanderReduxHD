@@ -272,6 +272,11 @@ namespace MCMcoApi
         std::optional<MCMatch> Start;
         /// <summary>The room's chat since the seat's cursor, oldest first.</summary>
         std::vector<MCRoomMessage> Messages;
+        /// <summary>
+        /// Port-only (Redux HD): lines MCO took back (their sayer's or a moderator's), by id, as its launcher reads them
+        /// (deleted_message_ids, with its authors' list).
+        /// </summary>
+        std::vector<int64_t> Removed;
         /// <summary>The player is no longer in the room, and why (MCO's exit_reason: its kind, and by whom).</summary>
         bool Gone = false;
         std::string GoneWhy;
@@ -467,10 +472,12 @@ namespace MCMcoApi
         /// <summary>
         /// The host's match is over (close_session): one whose game came back says the room's <paramref name="build"/>
         /// and <paramref name="content"/>, as the launcher does; one called off before, none. Port-only (Redux HD):
-        /// with the room's <paramref name="engine"/>.
+        /// with the room's <paramref name="engine"/>; one cut short, <paramref name="interrupted"/>
+        /// (session_interrupted, as MCO's launcher 4.0.6.9 says for its match history).
         /// </summary>
         MCResult<void> CloseSession(MCPeer& peer, std::string_view session, std::string_view build = {},
-                                    std::string_view content = {}, std::string_view engine = ReduxEngine);
+                                    std::string_view content = {}, std::string_view engine = ReduxEngine,
+                                    bool interrupted = false);
 
         /// <summary>A guest's match that's gone from the relay (report_session_missing).</summary>
         MCResult<void> ReportSessionMissing(MCPeer& peer, std::string_view session);

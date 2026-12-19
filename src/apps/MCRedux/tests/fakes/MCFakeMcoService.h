@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -135,6 +136,8 @@ namespace MCFakeMcoService
             bool Published = false;
             /// <summary>The room's chat, oldest first, each line as room_poll gives it.</summary>
             std::vector<Json> Messages;
+            /// <summary>Port-only (Redux HD): lines taken back (Unsay), each poll's deleted_message_ids.</summary>
+            std::vector<int64_t> Unsaid;
         };
 
         /// <summary>Why a player is out of their room (room_poll's exit_reason).</summary>
@@ -281,6 +284,32 @@ namespace MCFakeMcoService
                                              {"username", username},
                                              {"message", std::move(text)},
                                              {"type", "text"}});
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): line <paramref name="id"/> in <paramref name="roomId"/> taken back: each room_poll
+        /// says so (with its authors' list, as MCO does); the line itself stays, as a copy coming late.
+        /// </summary>
+        void Unsay(std::string_view roomId, int64_t id)
+        {
+            const std::scoped_lock lock(_Lock);
+            _Rooms.at(std::string(roomId)).Unsaid.push_back(id);
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <paramref name="username"/>'s next room_poll says it was removed while its own
+        /// registration still names the room (a stale removal).
+        /// </summary>
+        void RemoveStale(std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+            _StaleRemovals.insert(ClientOf(username));
+        }
+
+        size_t StaleRemovalsLeft() const
+        {
+            const std::scoped_lock lock(_Lock);
+            return _StaleRemovals.size();
         }
 
         /// <summary>A line of <paramref name="fields"/> in <paramref name="roomId"/>'s chat (a picture's, MCO's own).</summary>
@@ -1001,6 +1030,11 @@ namespace MCFakeMcoService
                     }
                 }
 
+                if (_StaleRemovals.erase(client) > 0)
+                {
+                    return {HttpOk, Success({{"removed", true}, {"peer", PeerJson(peer)}})};
+                }
+
                 Json answer = Success({{"peers", players},
                                        {"room_settings",
                                         {{"name", room->second.Name},
@@ -1033,6 +1067,14 @@ namespace MCFakeMcoService
 
                 answer["messages"] = messages;
                 answer["last_id"] = _MessageId;
+
+                if (!room->second.Unsaid.empty())
+                {
+                    answer["identity_sequence"] = 1;
+                    answer["author_identities"] = Json::array();
+                    answer["deleted_message_ids"] = room->second.Unsaid;
+                }
+
                 return {HttpOk, answer};
             }
 
@@ -1152,6 +1194,7 @@ namespace MCFakeMcoService
         std::map<std::string, MCPeer> _Peers;
         std::map<std::string, MCRoom> _Rooms;
         std::map<std::string, MCExit> _Removed;
+        std::set<std::string> _StaleRemovals;
         /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
         std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;

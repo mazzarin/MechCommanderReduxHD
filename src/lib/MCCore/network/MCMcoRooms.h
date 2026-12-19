@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -391,6 +392,8 @@ public:
 
     /// <summary>The room's chat lines kept, and the longest line said (the room's chat box's, as the room screen's).</summary>
     static constexpr size_t ChatLinesKept = 100;
+    /// <summary>Port-only (Redux HD): the taken-back lines kept out of a room's chat, as MCO's launcher keeps them.</summary>
+    static constexpr size_t RemovedKept = 50000;
     static constexpr size_t SayMost = 255;
     /// <summary>
     /// How long a quitting game waits for its seat's letting go (<see cref="LetSeatGoAtQuit"/>); a request still under
@@ -518,7 +521,7 @@ private:
     void DoStart();
     void DoSay(const std::string& text, const std::string& requestId);
     /// <summary>A poll's chat lines into the room's, the player's own taking their places.</summary>
-    void TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages);
+    void TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages, const std::vector<int64_t>& removed);
     void PlayAsGuest(const MCMcoApi::MCMatch& match);
     void HostMatch(const MCMcoApi::MCMatch& match);
     void DoStartBoth(bool battle);
@@ -533,7 +536,18 @@ private:
     void HostTaken();
     /// <summary>The internet game's room off MCO for the battle (MCO won't start it): left quietly, with why.</summary>
     void OffForBattle(std::string_view why);
-    void EndMatch(bool played);
+    /// <summary>How the host's match ended, as close_session tells MCO.</summary>
+    enum class MCMatchEnd
+    {
+        /// <summary>Its game came back from the battle.</summary>
+        Played,
+        /// <summary>Called off before its battle (no game hosted, no player let in joined).</summary>
+        CalledOff,
+        /// <summary>Port-only (Redux HD), as MCO's launcher 4.0.6.9: cut short (the host or room gone, the relay lost).</summary>
+        Interrupted,
+    };
+
+    void EndMatch(MCMatchEnd how);
     /// <summary>The match's bridges stopped, their links with them.</summary>
     void StopBridges();
     /// <summary>The match let go here, MCO not asked (its bridges stopped first): none shown.</summary>
@@ -615,6 +629,8 @@ private:
     std::unique_ptr<MCMcoBridge::MCGuest> _Guest;
     std::unique_ptr<MCMcoBridge::MCHost> _Hosted;
     bool _GameIn = false;
+    /// <summary>The seat's room's lines MCO took back, kept out should a copy come late (the worker's).</summary>
+    std::set<int64_t> _Unsaid;
     /// <summary>
     /// Since when the room's polls have failed in a row (none: its last was answered); a guest's tries at the match the
     /// room started, and the last's time.
