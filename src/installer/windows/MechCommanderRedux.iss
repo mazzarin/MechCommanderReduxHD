@@ -1072,20 +1072,18 @@ begin
   Result := (Folder <> '') and (FileExists(Update + '{#ChosenFile}') or FileExists(Update + '{#InstalledFile}'));
 end;
 
-// Whether Folder holds Redux's update folder, which an install or a start of the game leaves and no copy of the original
-// has: what's there by the program's names is Redux's, not the folder's own.
-function HoldsReduxFolder(const Folder: String): Boolean;
+// Whether Folder holds the setup's record of its level (SetupFile), which every install of the setup's since 0.6.2 leaves
+// and nothing else writes (the game only reads it; a Redux copied in by hand and run leaves its update folder alone).
+function HoldsSetupRecord(const Folder: String): Boolean;
 begin
-  Result := DirExists(AddBackslash(Folder) + '{#ChosenFolder}');
+  Result := FileExists(AddBackslash(Folder) + '{#ChosenFolder}\{#SetupFile}');
 end;
 
 // Whether Folder is what's left of the earlier install: its folder, however it's spelled, still holding the setup's
-// record of its level (SetupFile), which every install of the setup's leaves (a folder emptied and used for something
-// else doesn't).
+// record (a folder emptied and used for something else doesn't).
 function IsEarlierLeftover(const Folder: String): Boolean;
 begin
-  Result := (WizardForm.PrevAppDir <> '') and SameFolder(Folder, WizardForm.PrevAppDir) and
-            FileExists(AddBackslash(Folder) + '{#ChosenFolder}\{#SetupFile}');
+  Result := (WizardForm.PrevAppDir <> '') and SameFolder(Folder, WizardForm.PrevAppDir) and HoldsSetupRecord(Folder);
 end;
 
 // Whether the setup updates the install in Folder in place, keeping its answers: the game's folder in an update it runs,
@@ -1997,10 +1995,11 @@ begin
     Exit;
   end;
 
-  // The files an earlier install in this folder put there aren't the folder's own while Redux's update folder is left;
-  // in a folder emptied and filled again (the game unpacked there anew), files by those names are. MCX.EXE is the
-  // folder's own whenever it isn't the game (OriginalIsOwn: the original's unpacked there again).
-  if (WizardForm.PrevAppDir <> '') and SameFolder(WizardForm.PrevAppDir, Folder) and HoldsReduxFolder(Folder) then
+  // The files an earlier install in this folder put there aren't the folder's own while the setup's record is left; in a
+  // folder emptied and filled again (the game unpacked there anew, a Redux copied in by hand or not), files by those
+  // names are. MCX.EXE is the folder's own whenever it isn't the game (OriginalIsOwn: the original's unpacked over the
+  // install).
+  if (WizardForm.PrevAppDir <> '') and SameFolder(WizardForm.PrevAppDir, Folder) and HoldsSetupRecord(Folder) then
   begin
     PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}');
     OwnOriginal := OriginalIsOwn(Folder);
