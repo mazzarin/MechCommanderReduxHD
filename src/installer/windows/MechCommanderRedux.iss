@@ -1061,22 +1061,29 @@ begin
   Result := RemoveBackslashUnlessRoot(Result);
 end;
 
-// Whether Folder still holds an install of the setup's: the game's program, with the game's answers (ChosenFile) or the
-// content the game installed (InstalledFile). A folder deleted, emptied, or left with the program alone (the setup's
-// questions skipped, as 0.9.0's setup did over a deleted folder) doesn't.
+// Whether Folder still holds an install of the setup's: the game's answers (ChosenFile) or the content the game
+// installed (InstalledFile), its program there or not (an antivirus may have taken it). A folder deleted, emptied, or
+// left with the program alone (the setup's questions skipped, as 0.9.0's setup did over a deleted folder) doesn't.
 function HoldsInstall(const Folder: String): Boolean;
 var
   Update: String;
 begin
   Update := AddBackslash(Folder) + '{#ChosenFolder}\';
-  Result := (Folder <> '') and FileExists(AddBackslash(Folder) + '{#GameExe}') and
-            (FileExists(Update + '{#ChosenFile}') or FileExists(Update + '{#InstalledFile}'));
+  Result := (Folder <> '') and (FileExists(Update + '{#ChosenFile}') or FileExists(Update + '{#InstalledFile}'));
 end;
 
-// Whether Folder is the earlier install's, however it's spelled.
-function IsEarlierFolder(const Folder: String): Boolean;
+// Whether Folder holds Redux's update folder, which an install or a start of the game leaves and no copy of the original
+// has: what's there by the program's names is Redux's, not the folder's own.
+function HoldsReduxFolder(const Folder: String): Boolean;
 begin
-  Result := (WizardForm.PrevAppDir <> '') and (ComparablePath(Folder) = ComparablePath(WizardForm.PrevAppDir));
+  Result := DirExists(AddBackslash(Folder) + '{#ChosenFolder}');
+end;
+
+// Whether Folder is what's left of the earlier install: its folder, however it's spelled, still holding Redux's update
+// folder (a folder emptied and used for something else isn't).
+function IsEarlierLeftover(const Folder: String): Boolean;
+begin
+  Result := (WizardForm.PrevAppDir <> '') and SameFolder(Folder, WizardForm.PrevAppDir) and HoldsReduxFolder(Folder);
 end;
 
 // Works out, as the wizard is made, whether the setup updates an install of its own in its folder, keeping its answers
@@ -1096,7 +1103,7 @@ begin
     InPlace := True
   else if (Earlier = '') or EarlierElsewhere then
     InPlace := False
-  else if (Given <> '') and not IsEarlierFolder(Given) then
+  else if (Given <> '') and not SameFolder(Given, Earlier) then
   begin
     InPlace := False;
     Log(Format('Another folder than the earlier install''s (%s) named, %s: installed there as the first time', [
@@ -1109,8 +1116,8 @@ begin
     if InPlace then
       Log(Format('The earlier install, %s, is updated in place', [Earlier]))
     else
-      Log(Format('The earlier install''s folder, %s, no longer holds it (no program, or neither answers nor content): ' +
-                 'installed as the first time', [Earlier]));
+      Log(Format('The earlier install''s folder, %s, no longer holds it (neither answers nor content): installed as ' +
+                 'the first time', [Earlier]));
   end;
 end;
 
@@ -1196,6 +1203,7 @@ end;
 procedure InitializeWizard;
 var
   Given, Answer, Hd, Earlier: String;
+  Recovering, Copied: Boolean;
 begin
   KnowInPlace;
   VulkanLacks := VulkanLack;
@@ -1220,11 +1228,12 @@ begin
   if CopyFolder = '' then
     CopyFolder := RecordedGameFolder('{#LobbyKey}');
 
-  // An earlier install installed again: its folder is offered, as the player's copy when it's one (the game unpacked
-  // there anew), else for the download.
+  // An earlier install installed again (Recovering): its folder is offered, as the player's copy when it's one (the
+  // game unpacked there anew), else for the download.
   Earlier := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+  Recovering := not InPlace and not EarlierElsewhere and (Earlier <> '');
 
-  if not InPlace and not EarlierElsewhere and (Earlier <> '') then
+  if Recovering then
   begin
     if IsGameFolder(Earlier) then
       CopyFolder := Earlier
@@ -1232,8 +1241,9 @@ begin
       DownloadFolder := Earlier;
   end;
 
-  // /DIR= names the folder, for the answer /GAME= gives, or by default the one the folder fits. Otherwise the player's
-  // copy when one was found, else the download. (An update in place keeps its folder: its folder page is skipped.)
+  // /DIR= names the folder, for the answer /GAME= gives, or by default the one the folder fits. Otherwise the earlier
+  // install's folder again, as the one it fits, or the player's copy when one was found, else the download. (An update
+  // in place keeps its folder: its folder page is skipped.)
   Given := ExpandConstant('{param:DIR|}');
   Answer := Uppercase(ExpandConstant('{param:GAME|}'));
 
@@ -1244,7 +1254,14 @@ begin
   end
   else if Answer = '' then
   begin
-    if ((Given <> '') and IsGameFolder(Given)) or ((Given = '') and (CopyFolder <> '')) then
+    if Given <> '' then
+      Copied := IsGameFolder(Given)
+    else if Recovering then
+      Copied := IsGameFolder(Earlier)
+    else
+      Copied := CopyFolder <> '';
+
+    if Copied then
       Answer := CopyAnswer
     else
       Answer := DownloadAnswer;
@@ -1280,8 +1297,9 @@ begin
   Hd2xButton.OnClick := @SizeChosen;
   HdChosen(HdBox);
 
-  // An update of a copy the setup didn't install goes into that copy, whatever install the setup made before.
-  if FilesOnly then
+  // An update the game runs goes into the game's folder, whatever install the setup made before: a copy it didn't install,
+  // or its own (an earlier game names none, and an install for every user isn't the one Inno reads here).
+  if UpdateGameFolder <> '' then
     WizardForm.DirEdit.Text := UpdateGameFolder;
 end;
 
@@ -1568,7 +1586,7 @@ end;
 // the game's folder and everything in it, so it must be the game's own: never a whole drive, nor in Windows' folder or
 // another account's, nor one of the programs' or accounts' folders or one holding them (a folder of the game's in
 // Program Files, an original install, is its own). Downloaded into (Download), a folder there already holds nothing or
-// the game, or is the earlier install's, installed again (what's left there is the setup's). And Windows' command line
+// the game, or is what's left of the earlier install, installed again (IsEarlierLeftover). And Windows' command line
 // must read its name as it is (Grant).
 function FolderRefusal(const Folder: String; Download: Boolean): String;
 var
@@ -1602,7 +1620,7 @@ begin
   if Shares then
     Result := FmtMessage(CustomMessage('SharedFolder'), [Folder])
   else if Download and DirExists(Folder) and not IsGameFolder(Folder) and not IsEmptyFolder(Folder) and
-          not IsEarlierFolder(Folder) then
+          not IsEarlierLeftover(Folder) then
     Result := FmtMessage(CustomMessage('FolderNotEmpty'), [Folder]);
 end;
 
@@ -1914,10 +1932,37 @@ end;
 // Before the files go in: the ones they replace are copied into the backup, unless an earlier install put them there.
 // Copied, not moved: the originals stay where Windows' Restart Manager finds a running game by them, and Setup's
 // rollback puts them back if the install fails.
+// Whether MCX.EXE in Folder is the folder's own though an earlier install there listed it: it isn't the game (its bytes
+// aren't the MCRedux.exe beside it), as when the original is unpacked over the install. Without that MCRedux.exe, or
+// either unread, the list is taken.
+function OriginalIsOwn(const Folder: String): Boolean;
+var
+  Game, Original: String;
+begin
+  Result := False;
+  Game := AddBackslash(Folder) + '{#GameExe}';
+  Original := AddBackslash(Folder) + '{#OriginalExe}';
+
+  if not FileExists(Game) or not FileExists(Original) then
+    Exit;
+
+  try
+    Result := GetSHA256OfFile(Original) <> GetSHA256OfFile(Game);
+  except
+    Log(Format('Couldn''t compare %s with %s: taken as the earlier install''s (%s)', [Original, Game,
+               GetExceptionMessage]));
+    Exit;
+  end;
+
+  if Result then
+    Log(Format('%s isn''t the game: the folder''s own, kept in its backup', [Original]));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Names: TArrayOfString;
   Folder, Source, Target, PutThereBefore: String;
+  OwnOriginal: Boolean;
   I: Integer;
 begin
   Result := '';
@@ -1933,14 +1978,19 @@ begin
     Exit;
   end;
 
-  // The files an earlier install in this folder put there aren't the folder's own while anything of that install is
-  // left (its program, or its update folder); in a folder emptied and filled again (the game unpacked there anew),
-  // files by those names are.
-  if (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0) and
-     (FileExists(AddBackslash(Folder) + '{#GameExe}') or DirExists(AddBackslash(Folder) + '{#ChosenFolder}')) then
-    PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}')
+  // The files an earlier install in this folder put there aren't the folder's own while Redux's update folder is left;
+  // in a folder emptied and filled again (the game unpacked there anew), files by those names are. MCX.EXE is the
+  // folder's own whenever it isn't the game (OriginalIsOwn: the original's unpacked there again).
+  if (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0) and HoldsReduxFolder(Folder) then
+  begin
+    PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}');
+    OwnOriginal := OriginalIsOwn(Folder);
+  end
   else
+  begin
     PutThereBefore := '';
+    OwnOriginal := False;
+  end;
 
   CopiedFolder := Folder;
   Names := ProgramFileNames;
@@ -1951,7 +2001,8 @@ begin
     Target := AddBackslash(BackupFolder(Folder)) + Names[I];
 
     // A backup already there is the folder's from before an earlier install, so it stays the one put back.
-    if FileExists(Source) and not FileExists(Target) and not IsListed(PutThereBefore, Names[I]) then
+    if FileExists(Source) and not FileExists(Target) and
+       (not IsListed(PutThereBefore, Names[I]) or (OwnOriginal and (Names[I] = '{#OriginalExe}'))) then
     begin
       if not ForceDirectories(BackupFolder(Folder)) or not FileCopy(Source, Target, True) then
       begin
