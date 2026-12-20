@@ -15,6 +15,7 @@
 #include "main/MCLogisticsShared.h"
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCSharpLines.h"
 #include "platform/MCSharpPictures.h"
@@ -3120,6 +3121,8 @@ namespace
 
         if (here)
         {
+            const MCFrameLog::Scope perf092("p.art.here");
+            MCFrameLog::Count("p.art read here");
             // MCShapeFile tells the guard of its own reads; a first use, one of the menus' pictures.
             MCFirstUseScope use(
                 MCFirstUseKind::Read, [&part] { return std::format("a menus' picture: {}", part->Source); }, 0);
