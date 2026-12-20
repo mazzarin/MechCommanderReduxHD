@@ -38,6 +38,12 @@ namespace MCFilesAhead
     {
         bool Found = false;
         std::vector<uint8_t> Bytes;
+        /// <summary>
+        /// Port-only (0.9.2's menus' delays): MCReleaseData::Switches as it was looked for: a match reads the release's
+        /// copy of a file the copy holds, other games the game folder's, so one looked for before a switch isn't taken
+        /// after it.
+        /// </summary>
+        uint32_t Switches = 0;
     };
 
     /// <summary>
@@ -79,8 +85,10 @@ namespace MCFilesAhead
     /// Port-only (SPEC-menus.md: a screen's pictures read off the game's thread): <paramref name="gamePath"/> read now
     /// on the calling thread (any) as MCFile::Open would read it: a loose file in the user folder or the install,
     /// whole, else the first of <paramref name="archives"/>' entries of that name (the game's, open until the call
-    /// returns), unpacked, through a handle of the call's own; not found when none has it; none when MCFile::Open must
-    /// read it itself (a file the game put, a match's release copy, a test's in memory, an entry past MostFileBytes).
+    /// returns), unpacked, through a handle of the call's own; in a match, a file the release's copy holds from the
+    /// copy (port-only, 0.9.2's menus' delays: its art read on the game's thread held up the menus); not found when
+    /// none has it; none when MCFile::Open must read it itself (a file the game put, a test's in memory, an entry past
+    /// MostFileBytes).
     /// </summary>
     std::optional<MCAheadFile> ReadOnAnyThread(std::string_view gamePath, MCFastFileSet& archives);
 

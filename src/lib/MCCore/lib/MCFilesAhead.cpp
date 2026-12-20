@@ -89,19 +89,72 @@ namespace
     /// each archive, opened as needed), not found, or none when MCFile::Open must look itself (a file put, loose or in
     /// memory; an entry larger than MostFileBytes, or than <paramref name="room"/> leaves).
     /// </summary>
+    std::optional<MCFilesAhead::MCAheadFile> ReadFromArchives(const std::string& gamePath,
+                                                              const MCFastFileSet& archives,
+                                                              std::vector<std::optional<MCDiskFile>>& handles,
+                                                              std::atomic<size_t>& room);
+
     std::optional<MCFilesAhead::MCAheadFile> LookFor(const std::string& gamePath, MCFastFileSet& archives,
                                                      std::vector<std::optional<MCDiskFile>>& handles,
+                                                     std::vector<std::optional<MCDiskFile>>& copyHandles,
                                                      std::atomic<size_t>& room)
     {
-        // A file a match reads from the release's own copy (lib/MCReleaseData.h): MCFile::Open reads it there.
-        if (MCFileSystem::PutsImage(gamePath) || MCReleaseData::Find(gamePath) ||
-            MCDiskFile::Open(MCFileSystem::Resolve(gamePath), MCDiskFileMode::Read, MCDiskFileReads::Buffered)
-                .has_value() ||
-            MCFileSystem::FindImage(gamePath).has_value())
+        const uint32_t switches = MCReleaseData::Switches();
+
+        if (MCFileSystem::PutsImage(gamePath))
         {
             return std::nullopt;
         }
 
+        std::optional<MCFilesAhead::MCAheadFile> found;
+
+        // A file a match reads from the release's own copy (lib/MCReleaseData.h), where MCFile::Open reads it.
+        // Port-only (0.9.2's menus' delays): from the copy's archives here; a loose one left to its open, as the game
+        // folder's are.
+        if (const MCReleaseData::MCHeld held = MCReleaseData::Find(gamePath); held)
+        {
+            if (!held.InArchive)
+            {
+                return std::nullopt;
+            }
+
+            found = ReadFromArchives(gamePath, MCReleaseData::Archives(), copyHandles, room);
+
+            // The copy said it holds it: not found there is MCFile::Open's to say.
+            if (found.has_value() && !found->Found)
+            {
+                return std::nullopt;
+            }
+        }
+        else if (MCDiskFile::Open(MCFileSystem::Resolve(gamePath), MCDiskFileMode::Read, MCDiskFileReads::Buffered)
+                     .has_value() ||
+                 MCFileSystem::FindImage(gamePath).has_value())
+        {
+            return std::nullopt;
+        }
+        else
+        {
+            found = ReadFromArchives(gamePath, archives, handles, room);
+        }
+
+        if (found.has_value())
+        {
+            found->Switches = switches;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// <paramref name="gamePath"/>'s entry in the first of <paramref name="archives"/> holding it, read through
+    /// <paramref name="handles"/> (this thread's own, opened as needed) and unpacked; not found when none holds it;
+    /// none when it's past MostFileBytes or what <paramref name="room"/> leaves, or its archive can't be opened.
+    /// </summary>
+    std::optional<MCFilesAhead::MCAheadFile> ReadFromArchives(const std::string& gamePath,
+                                                              const MCFastFileSet& archives,
+                                                              std::vector<std::optional<MCDiskFile>>& handles,
+                                                              std::atomic<size_t>& room)
+    {
         const std::vector<std::unique_ptr<MCFastFile>>& files = archives.Files();
         handles.resize(files.size());
 
@@ -349,6 +402,7 @@ namespace
     {
         State& state = TheState();
         std::vector<std::optional<MCDiskFile>> handles;
+        std::vector<std::optional<MCDiskFile>> copyHandles;
         const size_t end = std::min(gamePaths.size(), (part + 1) * FilesAPart);
 
         for (size_t file = part * FilesAPart; file < end; ++file)
@@ -359,7 +413,7 @@ namespace
             {
                 try
                 {
-                    found = LookFor(gamePaths[file], archives, handles, room);
+                    found = LookFor(gamePaths[file], archives, handles, copyHandles, room);
                 }
                 catch (const std::exception& error)
                 {
@@ -385,18 +439,24 @@ std::optional<MCFilesAhead::MCAheadFile> MCFilesAhead::ReadOnAnyThread(std::stri
                                                                        MCFastFileSet& archives)
 {
     const std::string path(gamePath);
+    const uint32_t switches = MCReleaseData::Switches();
+    // Port-only (0.9.2's menus' delays): in a match, a file the release's copy holds read from it (MCFile::Open's
+    // place for it), as the files read ahead are.
+    const MCReleaseData::MCHeld held = MCReleaseData::Find(path);
 
-    // What LookFor leaves to MCFile::Open but the loose file, which is read here.
-    if (MCFileSystem::PutsImage(path) || MCReleaseData::Find(path) || MCFileSystem::FindImage(path).has_value())
+    // What LookFor leaves to MCFile::Open but a loose file, which is read here.
+    if (MCFileSystem::PutsImage(path) || (!held && MCFileSystem::FindImage(path).has_value()))
     {
         return std::nullopt;
     }
 
-    if (std::optional<MCDiskFile> loose =
-            MCDiskFile::Open(MCFileSystem::Resolve(path), MCDiskFileMode::Read, MCDiskFileReads::Direct);
+    if (std::optional<MCDiskFile> loose = held.InArchive
+                                              ? std::nullopt
+                                              : MCDiskFile::Open(held.Loose.value_or(MCFileSystem::Resolve(path)),
+                                                                 MCDiskFileMode::Read, MCDiskFileReads::Direct);
         loose.has_value())
     {
-        MCAheadFile file{.Found = true, .Bytes = std::vector<uint8_t>(loose->Length())};
+        MCAheadFile file{.Found = true, .Bytes = std::vector<uint8_t>(loose->Length()), .Switches = switches};
 
         if (loose->ReadAt(0, file.Bytes) != file.Bytes.size())
         {
@@ -408,8 +468,9 @@ std::optional<MCFilesAhead::MCAheadFile> MCFilesAhead::ReadOnAnyThread(std::stri
     }
 
     std::vector<std::optional<MCDiskFile>> handles;
+    std::vector<std::optional<MCDiskFile>> copyHandles;
     std::atomic<size_t> room = MostFileBytes;
-    return LookFor(path, archives, handles, room);
+    return LookFor(path, archives, handles, copyHandles, room);
 }
 
 void MCFilesAhead::StartNoting()
@@ -507,7 +568,9 @@ std::optional<MCFilesAhead::MCAheadFile> MCFilesAhead::Take(std::string_view gam
     state.Read.wait(lock, [&] { return !state.Pending.contains(key); });
     const auto found = state.Held.find(key);
 
-    if (found == state.Held.end())
+    // Port-only (0.9.2's menus' delays): looked for before a match began or ended (MCAheadFile::Switches), when it
+    // was another file: MCFile::Open looks for it again.
+    if (found == state.Held.end() || found->second.Switches != MCReleaseData::Switches())
     {
         return std::nullopt;
     }
