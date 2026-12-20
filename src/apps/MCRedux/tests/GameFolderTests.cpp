@@ -223,6 +223,51 @@ TEST_CASE("launcher: a setup's install with no game is offered the game's downlo
     const std::filesystem::path unreadable = scratch.Path() / "unreadable record";
     WriteIn(unreadable, MCInstalled::RecordPath, "not a record");
     CHECK(!MCGameFolder::OffersDownload(*disk, unreadable, ownsAny));
+
+    // The setup's record alone (0.9.0's setup over a deleted folder): offered too.
+    const std::filesystem::path unasked = scratch.Path() / "unasked";
+    WriteIn(unasked, MCProgramSwap::SetupFile, R"({"level": 3})");
+    CHECK(MCGameFolder::OffersDownload(*disk, unasked, ownsAny));
+}
+
+/// <summary>
+/// The rule the Windows setup and the game share for what a folder holds of a setup's install
+/// (MCContentUpdater::SetupInstallOf; the setup's HoldsInstall and HoldsSetupRecord): kept with the player's answers or
+/// the installed content, the program there or not; unasked with the setup's record alone; else nothing. The setup's
+/// own test on Windows (setup_test.ps1) makes each of these folders and checks the setup's way with it.
+/// </summary>
+TEST_CASE("launcher: a setup's install is kept by its answers or content, unasked by its record alone")
+{
+    using MCContentUpdater::MCSetupInstall;
+    const ScratchFolder scratch("setup-install-of");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const auto of = [&](const std::filesystem::path& folder)
+    { return MCContentUpdater::SetupInstallOf(*disk, folder); };
+
+    CHECK(of(scratch.Path() / "gone") == MCSetupInstall::None);
+    const std::filesystem::path empty = scratch.Path() / "emptied";
+    std::filesystem::create_directories(empty);
+    CHECK(of(empty) == MCSetupInstall::None);
+    const std::filesystem::path programAlone = scratch.Path() / "program alone";
+    WriteIn(programAlone, "MCRedux.exe", "a program");
+    CHECK(of(programAlone) == MCSetupInstall::None);
+
+    const std::filesystem::path unasked = scratch.Path() / "unasked";
+    WriteIn(unasked, MCProgramSwap::SetupFile, R"({"level": 3})");
+    WriteIn(unasked, "MCRedux.exe", "a program");
+    CHECK(of(unasked) == MCSetupInstall::Unasked);
+
+    const std::filesystem::path answered = scratch.Path() / "answered";
+    WriteIn(answered, MCProgramSwap::SetupFile, R"({"level": 3})");
+    REQUIRE(MCContentUpdater::Choose(*disk, answered, {}));
+    CHECK(of(answered) == MCSetupInstall::Kept);
+
+    // Content installed, the program taken (an antivirus): still kept.
+    const std::filesystem::path installed = scratch.Path() / "installed";
+    MCInstalled::MCRecord record;
+    record.Release = 1;
+    WriteIn(installed, MCInstalled::RecordPath, MCInstalled::Text(record));
+    CHECK(of(installed) == MCSetupInstall::Kept);
 }
 
 /// <summary>The chosen folder is remembered in the user folder, accented letters and all; none is empty.</summary>

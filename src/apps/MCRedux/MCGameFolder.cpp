@@ -567,21 +567,10 @@ std::filesystem::path MCGameFolder::InstallFolder()
 bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install,
                                   const MCProgramSwap::MCSetupOwns& setupOwns)
 {
-    if (install.empty() || HasGameData(install) || disk.Stat(install / FromUtf8(MCContentUpdater::ChosenFile)).Exists ||
-        !setupOwns(install))
-    {
-        return false;
-    }
-
-    const auto installed = MCInstalled::Read(disk, install);
-
-    if (!installed)
-    {
-        SDL_Log("The install's record (%s) can't be read: %s", ToUtf8(install).c_str(), installed.error().c_str());
-        return false;
-    }
-
-    return installed->Release == 0;
+    // Kept (answers or content): the first start's install or the updater's REPAIR gets the game, not this.
+    return !install.empty() && !HasGameData(install) &&
+           MCContentUpdater::SetupInstallOf(disk, install) != MCContentUpdater::MCSetupInstall::Kept &&
+           setupOwns(install);
 }
 
 MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named,
@@ -601,11 +590,12 @@ MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::files
         return {.Game = install, .Launcher = found};
     }
 
-    // An installer's install whose first start never finished, or (port-only, Redux HD) whose setup never asked its
-    // questions (0.9.0's over a deleted folder: the program and the setup's record alone): nothing of it to play, and
-    // nothing to write into the launcher's copy, which plays as it is.
+    // An installer's install with no game (its first start never finished, or, port-only (Redux HD), its setup never
+    // asked its questions, as 0.9.0's over a deleted folder left it, or its game deleted since: any install the setup
+    // made, MCContentUpdater::SetupInstallOf): nothing of it to play, and nothing to write into the launcher's copy,
+    // which plays as it is.
     if (MCContentUpdater::AwaitsInstall(disk, install) ||
-        disk.Stat(install / FromUtf8(MCProgramSwap::SetupFile)).Exists)
+        MCContentUpdater::SetupInstallOf(disk, install) != MCContentUpdater::MCSetupInstall::None)
     {
         SDL_Log("A launcher's match: the install (%s) has no game yet; %s plays as it is, without updates",
                 ToUtf8(install).c_str(), ToUtf8(found).c_str());

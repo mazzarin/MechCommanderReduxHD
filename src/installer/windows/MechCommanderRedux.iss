@@ -1061,9 +1061,11 @@ begin
   Result := RemoveBackslashUnlessRoot(Result);
 end;
 
-// Whether Folder still holds an install of the setup's: the game's answers (ChosenFile) or the content the game
+// Whether Folder still holds an install of the setup's (kept): the game's answers (ChosenFile) or the content the game
 // installed (InstalledFile), its program there or not (an antivirus may have taken it). A folder deleted, emptied, or
-// left with the program alone (the setup's questions skipped, as 0.9.0's setup did over a deleted folder) doesn't.
+// left with the program alone (the setup's questions skipped, as 0.9.0's setup did over a deleted folder) doesn't. The
+// game's rule, the same files: MCContentUpdater::SetupInstallOf's Kept (SPEC-install-and-updates.md's "Installed
+// before").
 function HoldsInstall(const Folder: String): Boolean;
 var
   Update: String;
@@ -1074,6 +1076,7 @@ end;
 
 // Whether Folder holds the setup's record of its level (SetupFile), which every install of the setup's since 0.6.2 leaves
 // and nothing else writes (the game only reads it; a Redux copied in by hand and run leaves its update folder alone).
+// With neither answers nor content, the game's MCContentUpdater::SetupInstallOf calls it Unasked.
 function HoldsSetupRecord(const Folder: String): Boolean;
 begin
   Result := FileExists(AddBackslash(Folder) + '{#ChosenFolder}\{#SetupFile}');
@@ -1122,10 +1125,13 @@ begin
     InPlace := HoldsInstall(Earlier);
 
     if InPlace then
-      Log(Format('The earlier install, %s, is updated in place', [Earlier]))
+      Log(Format('The earlier install, %s, is updated in place (kept: its answers or content)', [Earlier]))
+    else if HoldsSetupRecord(Earlier) then
+      Log(Format('The earlier install''s folder, %s, no longer holds it (unasked: the setup''s record alone): ' +
+                 'installed as the first time', [Earlier]))
     else
-      Log(Format('The earlier install''s folder, %s, no longer holds it (neither answers nor content): installed as ' +
-                 'the first time', [Earlier]));
+      Log(Format('The earlier install''s folder, %s, no longer holds it (none: no answers, content or setup''s ' +
+                 'record): installed as the first time', [Earlier]));
   end;
 end;
 

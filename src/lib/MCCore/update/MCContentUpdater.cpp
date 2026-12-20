@@ -1270,6 +1270,19 @@ bool MCContentUpdater::AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::
     return installed->Release == 0;
 }
 
+MCContentUpdater::MCSetupInstall MCContentUpdater::SetupInstallOf(MCUpdateDisk& disk,
+                                                                  const std::filesystem::path& gameFolder)
+{
+    if (disk.Stat(ChosenPath(gameFolder)).Exists ||
+        disk.Stat(gameFolder / MCFileSystem::FromUtf8(MCInstalled::RecordPath)).Exists)
+    {
+        return MCSetupInstall::Kept;
+    }
+
+    return disk.Stat(gameFolder / MCFileSystem::FromUtf8(MCProgramSwap::SetupFile)).Exists ? MCSetupInstall::Unasked
+                                                                                           : MCSetupInstall::None;
+}
+
 std::expected<void, std::string> MCContentUpdater::Writable(const std::filesystem::path& gameFolder)
 {
     const std::filesystem::path update = gameFolder / MCFileSystem::FromUtf8(MCContentSwap::UpdateFolder);
