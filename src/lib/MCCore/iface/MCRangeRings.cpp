@@ -298,8 +298,9 @@ namespace
         const float across = ring.Radius * std::numbers::sqrt2_v<float> * inputs.CosAngle;
         const float down = ring.Radius * std::numbers::sqrt2_v<float> * inputs.SinAngle;
         const float length = 2.0f * std::numbers::pi_v<float> * std::max(across, down) * inputs.Scale;
-        const int32_t count =
-            std::clamp(static_cast<int32_t>(std::ceil(length / PointSpacing)), FewestPoints, MostPoints);
+        // Clamped before it's a whole number: a huge ring's (a mission's tiny scale) would overflow one.
+        const auto count = static_cast<int32_t>(std::clamp(
+            std::ceil(length / PointSpacing), static_cast<float>(FewestPoints), static_cast<float>(MostPoints)));
         const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(count);
         const std::span<const size_t> others = work.Others;
         const auto outside = [&](float angle) { return !InsideAnother(rings, others, EdgePoint(ring, angle)); };
@@ -502,6 +503,12 @@ auto MCRangeRings::RingsOf(MCMover& mover) -> std::vector<MCRing>
     }
 
     std::vector<MCRing> rings;
+
+    // A mission without its scale (a fan mission's zero) draws none rather than rings without end.
+    if (!(MetersPerWorldUnit > 0.0f))
+    {
+        return rings;
+    }
 
     for (size_t band = 0; band < RingBands.size(); band++)
     {

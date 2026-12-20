@@ -511,6 +511,12 @@ public:
     int32_t NextTacOrderId = 1;
     /// <summary>The id of the last order the server executed.</summary>
     int32_t LastTacOrderId = 0;
+    /// <summary>
+    /// Port fix (OB-307): the id of a player's order the server refused as it started (MCMover::RefuseJumpOutOfReach),
+    /// sent once in the next update in place of no order, so the other games take it off their queues as one it ran
+    /// (UpdateClientOrderQueue); started and ended between two updates, it stayed on the ordering player's queue.
+    /// </summary>
+    int32_t RefusedTacOrderId = 0;
     /// <summary>Movement orders.</summary>
     MCMoveOrders MoveOrders;
     /// <summary>Attack orders.</summary>

@@ -42,7 +42,6 @@
 #include "object/MCTreeBuilding.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
-#include "camera/MCViewWindow.h"
 #include "object/MCObjectList.h"
 #include "object/MCTreeBuildingType.h"
 #include "object/MCForces.h"
@@ -1766,6 +1765,9 @@ namespace
         constexpr int32_t LineRows = 16;
         constexpr int32_t ShowStats = 2;
         constexpr int32_t SettleFrames = 3;
+        // The interface's cyan (#00b4e0 in both battle palettes), written here rather than read from the game, so a
+        // line drawn in another entry fails.
+        constexpr uint8_t InterfaceCyan = 0xe4;
 
         const auto cyanPixels = []
         {
@@ -1782,7 +1784,7 @@ namespace
             {
                 for (int32_t x = LineLeft; x < across; x++)
                 {
-                    count += screen.at(static_cast<size_t>(y * across + x)) == LatencyLineColor ? 1 : 0;
+                    count += screen.at(static_cast<size_t>(y * across + x)) == InterfaceCyan ? 1 : 0;
                 }
             }
 

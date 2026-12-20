@@ -177,7 +177,9 @@ auto MCBusyBattle::AttackNearest(bool jumps, bool falls) -> MCJumps
         {
             const MCVector3D at = nearest->GetPosition();
             const float away = std::sqrt(distance(nearest));
-            const float reach = std::min(mover->GetJumpRange() / MetersPerWorldUnit, away) * JumpShare;
+            // GetJumpRange is world units already (its reach in metres is that times MetersPerWorldUnit): over it
+            // again, the jump went 3 to 5 times its reach, which OB-307 now refuses.
+            const float reach = std::min(mover->GetJumpRange(), away) * JumpShare;
 
             if (away > 0.0f && reach > 0.0f)
             {

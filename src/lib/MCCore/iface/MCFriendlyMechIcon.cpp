@@ -165,11 +165,12 @@ auto MCFriendlyMechIcon::DrawIcon(MCGuiPort& target) -> void
     MCMechIcon::DrawIcon(target);
     FillPortBox(target, 2, 2, PlateRight, 9, LanceColors[Unit->Lance]);
 
-    // A vehicle with a name shows it instead of its pilot. OB-308 (fixed): a name too long for the plate shortened; the
-    // original wrote 14 of them past the plate's end, cut off at the card's (Ammo Truc).
+    // A vehicle with a name shows it instead of its pilot. OB-308 (fixed): a name too long for the plate shortened, and
+    // one the table doesn't know (a mod's) cut at the plate's end; the original wrote 14 of them past it, cut off at the
+    // card's (Ammo Truc).
     if (shown->ObjectClass == MCObjectClass::GroundVehicle)
     {
-        WhiteFont->WriteString(target.Frame(), NameX, NameY, CardName(shown->GetIfaceName()), -1);
+        WhiteFont->WriteString(target.Frame(), NameX, NameY, CardName(shown->GetIfaceName()), NameRoom);
         return;
     }
 

@@ -113,6 +113,7 @@ auto MCMover::RefuseJumpOutOfReach(MCVector3D& goal) -> bool
 
     // As a move that gives up (MCMechWarrior::MovementDecisionTree): the pilot says so, and the order ends.
     pilot->RadioMessage(MCRadioMessageType::IllegalOrder, 1);
+    pilot->RefusedTacOrderId = pilot->CurTacOrder.Id;
     pilot->ClearCurTacOrder(1, 0);
     return true;
 }

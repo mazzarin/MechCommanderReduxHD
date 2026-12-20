@@ -671,6 +671,19 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
         CHECK(MCFontGlyphs::Draws(font, character));
     }
 
+    // And the 10- and 12-line fonts (8 rows to the capitals), from their own pictures.
+    for (const char* tall : {"data\\fonts\\WHITE10.FNT", "data\\fonts\\WHITE12.FNT"})
+    {
+        const auto [tallLoaded, tallFont] = FontBeforeAndAfter(tall);
+
+        for (const uint8_t character : Made)
+        {
+            MCTest::Scope scope(std::format("{} character {:#x}", tall, character));
+            CHECK(!MCFontGlyphs::Draws(tallLoaded, character));
+            CHECK(MCFontGlyphs::Draws(tallFont, character));
+        }
+    }
+
     CHECK(!MCFontGlyphs::Draws(font, Undefined));
     CHECK(GlyphOf(font, NoBreakSpace) == GlyphOf(font, ' '));
 
