@@ -40,6 +40,14 @@ public:
     /// </summary>
     void DrawIcon(MCGuiPort& target) override;
 
+    /// <summary>The width of the plate's room for a vehicle's name, in the font's pixels.</summary>
+    static constexpr int32_t NameRoom = 45;
+    /// <summary>
+    /// The name a vehicle's card writes for a vehicle named <paramref name="name"/>: a shorter one where its own
+    /// overruns the plate (OB-308 (fixed)), else its own.
+    /// </summary>
+    static std::string_view CardName(std::string_view name);
+
     /// <summary>
     /// Port-only (Redux HD): the card's unit in the battle model (its lance, point and whether it is in play), set
     /// before the card's Init.

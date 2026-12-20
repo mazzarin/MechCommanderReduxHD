@@ -545,6 +545,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A 'Mech's jump lands no farther than its jump jets reach (OB-307). The original checked only a jump ordered for a
   single 'Mech, so a lance's jump or a queued one went clear across the map: the "jump cheat", which its 1999 patch
   only reported to the other players. In a match, the host's game decides for everyone.
+- A vehicle's card shortens a name too long for its lance's plate (Ammo Trk, Artlry Ldr), as the game's own Mbl Artlry
+  (OB-308). The original wrote 14 of them past the plate, cut off at the card's edge (Ammo Truc).
 - **Redux HD.** The game that takes a match over from a host that dropped out no longer sends every battle update it
   hadn't sent since the match began, one a frame, before settling into the usual few a second: ten minutes in, that
   was an update every frame for up to 12 seconds (OB-194).

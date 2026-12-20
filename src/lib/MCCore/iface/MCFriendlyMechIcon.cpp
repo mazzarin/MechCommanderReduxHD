@@ -35,6 +35,28 @@ namespace
     /// <summary>Where a card writes its callsign or vehicle's name on its lance's plate.</summary>
     constexpr int32_t NameX = 5;
     constexpr int32_t NameY = 3;
+    /// <summary>The plate's last column, its colour filled from column 2.</summary>
+    constexpr int16_t PlateRight = 0x31;
+    static_assert(PlateRight + 1 - NameX == MCFriendlyMechIcon::NameRoom);
+
+    /// <summary>
+    /// OB-308 (fixed): shorter names for the vehicles whose own overrun their card's plate, as the game's own Mbl Artlry
+    /// and Elem. Carrier are shortened.
+    /// </summary>
+    constexpr std::pair<std::string_view, std::string_view> ShortNames[] = {
+        {"Armored Car", "Armd Car"},        {"LRM Carrier", "LRM Carr."},       {"SRM Carrier", "SRM Carr."},
+        {"Elem. Carrier", "Elem. Carr."},   {"Artillery Loader", "Artlry Ldr"}, {"Towed Turret", "Towed Trt"},
+        {"AeroSpace Spotter", "Aero Sptr"}, {"Ordnance Truck", "Ord. Truck"},   {"Lt. Transport", "Lt. Transp."},
+        {"Semi-Tractor", "Semi-Trctr"},     {"Armed Flatbed", "Armd Fltbd"},    {"Armed Farm Truck", "Armd Farm"},
+        {"Salvage Truck", "Salv. Truck"},   {"Ammo Truck", "Ammo Trk"},
+    };
+}
+
+auto MCFriendlyMechIcon::CardName(std::string_view name) -> std::string_view
+{
+    const auto* const shorter =
+        std::ranges::find(ShortNames, name, &std::pair<std::string_view, std::string_view>::first);
+    return shorter != std::ranges::end(ShortNames) ? shorter->second : name;
 }
 
 auto MCFriendlyMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view bitmapName)
@@ -141,12 +163,13 @@ auto MCFriendlyMechIcon::DrawIcon(MCGuiPort& target) -> void
     const auto shown = std::static_pointer_cast<MCMover>(LockObject(Mover));
     DrawWeapon(target);
     MCMechIcon::DrawIcon(target);
-    FillPortBox(target, 2, 2, 0x31, 9, LanceColors[Unit->Lance]);
+    FillPortBox(target, 2, 2, PlateRight, 9, LanceColors[Unit->Lance]);
 
-    // A vehicle with a name shows it instead of its pilot.
+    // A vehicle with a name shows it instead of its pilot. OB-308 (fixed): a name too long for the plate shortened; the
+    // original wrote 14 of them past the plate's end, cut off at the card's (Ammo Truc).
     if (shown->ObjectClass == MCObjectClass::GroundVehicle)
     {
-        WhiteFont->WriteString(target.Frame(), NameX, NameY, shown->GetIfaceName(), -1);
+        WhiteFont->WriteString(target.Frame(), NameX, NameY, CardName(shown->GetIfaceName()), -1);
         return;
     }
 

@@ -16,6 +16,7 @@
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
@@ -1647,4 +1648,36 @@ TEST_CASE_ISOLATED("game: MODERN's DATA centres its six health pips under the po
     }
 
     MCScreenInput::SaveWindowShot("modern_data_pips");
+}
+
+/// <summary>
+/// OB-308 (fixed): every vehicle's name (the game strings a vehicle's DescIndex + 700 reads) fits the plate on its
+/// CLASSIC card, as the card writes it; 14 of them overran it, as the original wrote them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle card's name fits its lance's plate, the 14 too long for it shortened")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr uint32_t FirstVehicleName = 1200;
+    constexpr uint32_t LastVehicleName = 1255;
+    constexpr int NameBuffer = 0xfe;
+    constexpr int32_t Overrunning = 14;
+    int32_t overran = 0;
+
+    for (uint32_t id = FirstVehicleName; id <= LastVehicleName; id++)
+    {
+        const std::string name = LoadGameString(id, NameBuffer);
+        overran += WhiteFont->Width(name) > MCFriendlyMechIcon::NameRoom ? 1 : 0;
+
+        if (WhiteFont->Width(MCFriendlyMechIcon::CardName(name)) > MCFriendlyMechIcon::NameRoom)
+        {
+            FAIL_CHECK(std::format("{} overruns its plate", MCFriendlyMechIcon::CardName(name)));
+        }
+    }
+
+    CHECK_EQ(overran, Overrunning);
 }
