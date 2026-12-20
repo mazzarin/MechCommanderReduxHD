@@ -114,6 +114,10 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
         return {};
     }
 
+    // perf-092 probe (scratch).
+    MCFrameLog::Scope probePart("present.frame.textures");
+    MCFrameLog::Note(std::format("perf092: the presenter's textures {}x{} (were {}x{}), linear {}", width, height, _Width,
+                                 _Height, _Presentation.Linear));
     _Target.reset();
     _Texture.reset();
 
@@ -190,6 +194,7 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 
     if (frame.ColorsChanged || frame.Fade != _Fade || frame.FadeScales != _FadeScales)
     {
+        MCFrameLog::Scope probePart("present.frame.palette");
         // The screen fade, on the colours: every pixel is a palette index here.
         std::array<SDL_Color, 256> colors;
 
@@ -209,6 +214,7 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     if (frame.ScaledOutput())
     {
         // The view at the window's pixels: the UI taken nearest, the underlays at their own resolution.
+        MCFrameLog::Scope probePart("present.frame.compose");
         MCComposeScaled(frame, _Composed, _ComposeWorkers);
         pixels = _Composed;
     }
@@ -220,7 +226,11 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
         pixels = _Composed;
     }
 
-    if (!SDL_UpdateTexture(_Texture.get(), nullptr, pixels.data(), width))
+    MCFrameLog::Scope probeUpdate("present.frame.update");
+    const bool probeUpdated = SDL_UpdateTexture(_Texture.get(), nullptr, pixels.data(), width);
+    RunQueueForLog();
+
+    if (!probeUpdated)
     {
         return std::unexpected(SdlError("SDL_UpdateTexture"));
     }
@@ -256,6 +266,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     // Its drawing and show, timed: the renderer waits for the screen's image as it starts drawing into it.
     const uint64_t drawStart = SDL_GetPerformanceCounter();
+    std::optional<MCFrameLog::Scope> probeDraw(std::in_place, "present.frame.draw");
 
     // Port-only: the window around the view in the frame's surround (the menus' stone colour), faded with the picture.
     const SDL_Color surround = MCFadedSurround(frame);
@@ -281,6 +292,8 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         SDL_RenderTexture(_Renderer.get(), _Texture.get(), &view, nullptr);
     }
 
+    probeDraw.reset();
+    MCFrameLog::Scope probeFlush("present.frame.flush");
     RunQueueForLog();
     // Port-only (the WIP 14 review): menus that can't be drawn are the presenter's failure, said once while it lasts;
     // the frame is still shown (it stopped at them before: the window froze). A frame without them ends it, as the
@@ -410,6 +423,7 @@ std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_p
         }
 
         _OverlayStale.insert(_OverlayStale.end(), _Ui.Changed().begin(), _Ui.Changed().end());
+        MCFrameLog::Scope probeUpload("present.menus.upload");
 
         if (auto uploaded = UploadOverlay(); !uploaded)
         {
