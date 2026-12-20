@@ -4,6 +4,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "abl/MCAblEffects.h"
+#include "ai/MCMoveSystem.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
@@ -21,6 +22,9 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectType.h"
 #include "platform/MCDisplay.h"
+#include "terrain/MCTerrain.h"
+
+#include <numbers>
 
 // The tactical interface (iface/): the command parser's subject limits, the mover ranking, and, on a booted mission,
 // the key bindings, the click orders, the selection and the cursor the mouse state picks.
@@ -1223,4 +1227,102 @@ TEST_CASE_ISOLATED("interface: a 'Mech still to be found takes none of its lance
     run(TenSeconds);
     const MCVector3D moved = hidden->GetPosition();
     CHECK(moved.X != found.X || moved.Y != found.Y);
+}
+
+/// <summary>
+/// OB-307: a player's jump order out of a 'Mech's reach is refused as the jump would start, whichever way it was given:
+/// a queued jump and a lance's jump, three times the reach away, leave the 'Mech where it stands (the original's flew
+/// clear across the map); a lance's jump within the reach still lands there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a queued or a lance's jump past a 'Mech's reach is refused, one within it lands (OB-307)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCBusyBattle::PlayerPart);
+    std::shared_ptr<MCMover> wing = GetMoverFromPartId(MCBusyBattle::PlayerPart + 1);
+    REQUIRE(mech != nullptr);
+    REQUIRE(wing != nullptr);
+    REQUIRE(mech->CanJump() != 0);
+    // The reach in world units, as the jump cursor measures it, and in meters.
+    const float reach = mech->GetJumpRange();
+    const double reachMeters = mech->JumpReachMeters();
+    constexpr float PastReach = 3.0f;
+    constexpr float WithinReach = 0.75f;
+    constexpr int32_t Bearings = 72;
+    constexpr int32_t TwentySeconds = 300;
+
+    // An open cell away world units from the 'Mech, round the compass.
+    const auto openPointAway = [&](float away)
+    {
+        const MCVector3D from = mech->GetPosition();
+
+        for (int32_t turn = 0; turn < Bearings; turn++)
+        {
+            const double angle = 2.0 * std::numbers::pi * turn / Bearings;
+            MCVector3D point(static_cast<float>(from.X + std::cos(angle) * away),
+                             static_cast<float>(from.Y + std::sin(angle) * away), 0.0f);
+            point.Z = MCTerrain::GetTerrainElevation(point);
+
+            if (GameMap().CellPassable(point) != 0)
+            {
+                return point;
+            }
+        }
+
+        FAIL_CHECK(std::format("no open cell {} world units from the 'Mech", away));
+        return from;
+    };
+
+    const auto jumpTo = [](const MCVector3D& goal)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::JumpToPoint, 0);
+        const MCWayPathPoint point{goal, true};
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        return order;
+    };
+
+    // The farthest the 'Mech goes from where it stood, in meters, over twenty seconds.
+    const auto farthestMove = [&]
+    {
+        MCVector3D start = mech->GetPosition();
+        double farthest = 0.0;
+
+        for (int32_t frame = 0; frame < TwentySeconds; frame++)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+            farthest = std::max(farthest, mech->DistanceFrom(start));
+        }
+
+        return farthest;
+    };
+
+    // A queued jump: run from the queue, from where the 'Mech stands.
+    MCTacticalOrder queued = jumpTo(openPointAway(PastReach * reach));
+    queued.Pack();
+    REQUIRE_EQ(mech->GetPilot()->AddQueuedTacOrder(queued), 0);
+    mech->GetPilot()->TacOrderQueueExecuting = true;
+    CHECK(farthestMove() < reachMeters);
+    CHECK_EQ(mech->GetPilot()->CurTacOrder.IsJumpOrder(), 0);
+
+    // A lance's jump: each member's own goal round the point.
+    std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(3);
+    REQUIRE(lance != nullptr);
+    lance->Disband();
+    lance->Add(mech);
+    lance->Add(wing);
+    MCTacticalOrder far = jumpTo(openPointAway(PastReach * reach));
+    lance->HandleTacticalOrder(far, 1, {}, 0);
+    CHECK(farthestMove() < reachMeters);
+    CHECK_EQ(mech->GetPilot()->CurTacOrder.IsJumpOrder(), 0);
+
+    // Within the reach, the lance's jump lands there.
+    MCTacticalOrder near = jumpTo(openPointAway(WithinReach * reach));
+    lance->HandleTacticalOrder(near, 1, {}, 0);
+    CHECK(farthestMove() > WithinReach * reachMeters / 2.0);
 }

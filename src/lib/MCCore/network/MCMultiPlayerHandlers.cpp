@@ -772,6 +772,9 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
     order.Data[0] = message.PackedOrder[0];
     order.Data[1] = message.PackedOrder[1];
     order.Unpack();
+    // OB-307 (fixed): an order another player's game sends is that player's, whatever origin it packs, so the checks on
+    // a player's orders (a jump's reach, MCMover::RefuseJumpOutOfReach) can't be stepped round.
+    order.Origin = MCOrderOrigin::Player;
     MCVector3D wayPoint;
     wayPoint.X = std::bit_cast<float>(message.OrderParam1);
     wayPoint.Y = std::bit_cast<float>(message.OrderParam2);

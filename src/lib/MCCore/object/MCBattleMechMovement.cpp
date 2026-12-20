@@ -1756,9 +1756,19 @@ auto MCBattleMech::SetControlSettings(char& newRotate, char& newThrottleSetting,
         if (warrior->CurTacOrder.IsJumpOrder() != 0 && InJump == 0)
         {
             const auto& point = warrior->CurTacOrder.MoveParams.WayPath.Points;
-            JumpGoal = MCVector3D(point[0], point[1], point[2]);
-            newGestureStateGoal = 6;
-            startJump = true;
+            MCVector3D goal(point[0], point[1], point[2]);
+
+            // OB-307 (fixed): a player's jump out of the 'Mech's reach is refused here, where every way of ordering
+            // one comes to start it: a lance's order, a queued jump, an order another player's game sent. The original
+            // checked only a single 'Mech's own order, and that in meters against a range in world units (three to
+            // five times too far), so a lance's or a queued jump went clear across the map; its 1999 patch
+            // (02.99.10.0602) only told the other players who did it, with this same reach.
+            if (!RefuseJumpOutOfReach(goal))
+            {
+                JumpGoal = goal;
+                newGestureStateGoal = 6;
+                startJump = true;
+            }
         }
     }
     else if (StatusChunk.JumpOrder != 0 && InJump == 0)
@@ -2142,6 +2152,11 @@ auto MCBattleMech::GetJumpRange(int32_t& numOffsets, int32_t& jumpCost) -> float
     jumpCost = NumJumpJets != 0 ? DefaultMechJumpCost : 0;
 
     return static_cast<float>(static_cast<double>(NumJumpJets) * MCTerrain::MetersPerVertex * (2.0 / 3.0));
+}
+
+auto MCBattleMech::JumpReachMeters() -> double
+{
+    return static_cast<double>(GetJumpRange()) * MetersPerWorldUnit;
 }
 
 auto MCBattleMech::CalcMaxSpeed() -> float
