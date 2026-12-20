@@ -353,18 +353,12 @@ auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
     return std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0')));
 }
 
-auto MCGuiChatWindow::HistoryWidth() -> int32_t
-{
-    // Port-only: the lines wrap short of the box's left inset (CLASSIC's, where Draw puts them in by it).
-    return Port().Width() - MCClassicTokens::Campaign::ChatInset;
-}
-
 auto MCGuiChatWindow::AddLine(std::string line) -> void
 {
     // The original scrolled its picture up by the new text's height, wiped the bottom and wrote the text there; the
     // line is kept and Draw shows the lines that way. Lines scrolled wholly off the top are dropped.
     MCSmuti& formatter = GuiSystem().TextFormatter;
-    const int32_t textHeight = formatter.Process(line, std::nullopt, HistoryWidth(), 0);
+    const int32_t textHeight = formatter.Process(line, std::nullopt, Port().Width(), 0);
     ChatLines.push_back(ChatLine{std::move(line), textHeight});
     int32_t below = 0;
 
@@ -393,22 +387,12 @@ auto MCGuiChatWindow::Draw() -> void
         lineY -= chatLine.Height;
     }
 
-    // Port-only (the user's, 9 Dec): the briefing chat history's inset in from the box's left (MCClassicTokens), so the
-    // lines are laid out without a port, then written.
-    std::vector<MCSmuti::MCRun> runs;
-    formatter.Runs = runs;
-
+    // The lines start at the window's left edge, as 1998's and 0.7.3's: 9 Dec's inset (the briefing chat's) left a
+    // gap before each name.
     for (const ChatLine& chatLine : ChatLines)
     {
-        formatter.Process(chatLine.Text, std::nullopt, HistoryWidth(), lineY);
+        formatter.Process(chatLine.Text, Port(), 0, lineY);
         lineY += chatLine.Height;
-    }
-
-    formatter.Runs.reset();
-
-    for (const MCSmuti::MCRun& run : runs)
-    {
-        run.Font->WriteString(Port().Frame(), run.X + MCClassicTokens::Campaign::ChatInset, run.Y, run.Text);
     }
 
     MCGuiObject::Draw();

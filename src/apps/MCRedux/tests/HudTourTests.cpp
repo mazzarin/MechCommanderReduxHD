@@ -1515,10 +1515,12 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the user's, 11 Dec: CLASSIC's battle in 1998's letters): the game writes its own words, so the
 /// tour's recording above is what CLASSIC shows. Here what it doesn't reach: the longest callsign, FIRESTORM, fits its
-/// card; a match's chat box as the briefing's (the user's, 9 Dec): the history in from the box's left, the typed line 3
-/// pixels under its top, its caret there at once when the line is given the keys, and gone in its blink's other phase.
+/// card; a match's chat box: the history at the box's left edge, as 1998's and 0.7.3's (the briefing's inset, 9 Dec,
+/// left a gap before each name); the typed line 3 pixels under its top as the briefing's (the user's, 9 Dec), its caret
+/// there at once when the line is given the keys, and gone in its blink's other phase.
 /// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card, and its chat sits as the briefing's")
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's battle fits the longest callsign on its card, and places its chat's history and line")
 {
     if (!MCTestGame::Available())
     {
@@ -1553,8 +1555,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card
 
     const auto history = FirstDrawn(*chat, 0, White);
     REQUIRE(history.has_value());
-    // 1998's glyphs leave their first column blank.
-    CHECK_EQ(history->first, MCClassicTokens::Campaign::ChatInset + 1);
+    // At the window's left edge, as 1998's and 0.7.3's: 1998's glyphs leave their first column blank.
+    CHECK_EQ(history->first, 1);
 
     // The caret of an empty line, then the line's letters a pixel under it.
     const auto caret = FirstDrawn(input, TypedLeft, White);
