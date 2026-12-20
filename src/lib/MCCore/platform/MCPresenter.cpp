@@ -177,6 +177,9 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
             view.y + std::min(static_cast<int32_t>(std::floor((y + 0.5) * stepY)), view.h - 1);
     }
 
+    // perf-soft probe (scratch): the compose's two passes timed apart.
+    std::optional<MCFrameLog::Scope> probePass(std::in_place, "present.frame.compose.screen");
+
     for (int y = 0; y < outputHeight; ++y)
     {
         const auto row = static_cast<size_t>(rows[static_cast<size_t>(y)]) * static_cast<size_t>(frame.Width);
@@ -190,6 +193,8 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
     }
 
     const std::span<const uint8_t> tables = MCRenderer::OpTables();
+    probePass.emplace("present.frame.compose.underlays");
+    MCFrameLog::Count("perfsoft underlays composed", static_cast<int64_t>(frame.Underlays.size()));
 
     for (const MCUnderlay& underlay : frame.Underlays)
     {

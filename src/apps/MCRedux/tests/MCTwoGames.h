@@ -40,7 +40,8 @@ namespace MCTwoGames
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     inline constexpr std::chrono::seconds PeerWait{90};
     /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
-    inline constexpr float MatchSpeed = 4.0f;
+    // perf-soft probe (scratch): MC_PERFSOFT_MATCH plays the match at its real pace.
+    inline const float MatchSpeed = std::getenv("MC_PERFSOFT_MATCH") != nullptr ? 1.0f : 4.0f;
     inline constexpr std::chrono::milliseconds LeastFrame{16};
 
     /// <summary>The guest's: the host's word that its test has ended (none in the host's own game).</summary>

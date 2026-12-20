@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include <cstdio>
+#include <cstdlib>
+#include <format>
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiPort.h"
 #include "camera/MCMainWindow.h"
@@ -11,6 +14,7 @@
 #include "vfx/MCVfxFunctions.h"
 #include "platform/MCCursor.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include "sprite/MCShapeFile.h"
 
@@ -136,6 +140,26 @@ auto MCGuiSystem::OpenDisplay() -> void
     MCInput::Attach(_Display);
     ShowPalette(0, 256);
     _DisplayReady = true;
+
+    // perf-soft probe (scratch, never to merge): MC_PERFSOFT_WINDOW=<w>x<h> sizes a window (not full screen) that many
+    // pixels at the desktop's top-left, as a player's resized one; the screen follows it as it does a player's.
+    if (const char* size = std::getenv("MC_PERFSOFT_WINDOW"); size != nullptr && GFullScreen == 0 && GHiddenWindow == 0)
+    {
+        int width = 0;
+        int height = 0;
+
+        if (std::sscanf(size, "%dx%d", &width, &height) == 2 && width > 0 && height > 0)
+        {
+            SDL_SetWindowPosition(&_Display->Window(), 0, 0);
+            SDL_SetWindowSize(&_Display->Window(), width, height);
+            SDL_SyncWindow(&_Display->Window());
+            int shownWidth = 0;
+            int shownHeight = 0;
+            SDL_GetWindowSizeInPixels(&_Display->Window(), &shownWidth, &shownHeight);
+            SDL_Log("perfsoft: window asked %dx%d, has %dx%d", width, height, shownWidth, shownHeight);
+            MCFrameLog::Note(std::format("perfsoft: window asked {}x{}, has {}x{}", width, height, shownWidth, shownHeight));
+        }
+    }
 }
 
 auto MCGuiSystem::ResetDisplay(int32_t width, int32_t height, int32_t bitDepth) -> void
