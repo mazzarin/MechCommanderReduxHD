@@ -82,6 +82,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMechWarrior& o) -> void
     MC_SAVED(QueuedOrders);
     MC_SAVED(NextTacOrderId);
     MC_SAVED(LastTacOrderId);
+    MC_NOT_NEEDED(RefusedTacOrderId, "only a match's next status update sends it");
     MC_SAVED(MoveOrders);
     MC_SAVED(AttackOrders);
     MC_SAVED(OrderFireRange);

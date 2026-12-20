@@ -861,9 +861,13 @@ TEST_CASE_ISOLATED("game: alt+= and alt+- step the interface size in a mission a
     REQUIRE(map != nullptr);
     const int32_t mapHidden = map->IsHidden();
 
-    // A size the keys land on is kept as AUTO when it is AUTO's pick for this window (200% at 1080 lines).
-    const auto autoSize = static_cast<int>(
-        std::lround(MCDisplay::AutoInterfaceScale(LargeWindowLines) * static_cast<float>(OriginalInterfaceSize)));
+    // A size the keys land on is kept as AUTO when it is AUTO's pick for this window: 200% of 1080 lines, or in the
+    // screen's own pixels (no HD art) 600 lines, two of this 1200-line window's each, so 180%.
+    constexpr int SharpAutoSize = 200;
+    constexpr int WholeAutoSize = 180;
+    constexpr int BelowAutoSize = 175;
+    constexpr int AboveWholeAutoSize = 200;
+    const int autoSize = display->SharpScreen() ? SharpAutoSize : WholeAutoSize;
     const auto kept = [autoSize](int size) { return size == autoSize ? AutoInterfaceSize : size; };
 
     MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_EQUALS);
@@ -898,11 +902,23 @@ TEST_CASE_ISOLATED("game: alt+= and alt+- step the interface size in a mission a
     REQUIRE(autoSize > OriginalInterfaceSize);
     MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_MINUS);
     MCTestGame::RunFrame(1.0f / 15.0f);
-    CHECK_EQ(GInterfaceSize, SteppedInterfaceSize(autoSize, -1));
-    CHECK_EQ(SavedInterfaceSize(), MCFitResult<int32_t>(SteppedInterfaceSize(autoSize, -1)));
+    CHECK_EQ(GInterfaceSize, BelowAutoSize);
+    CHECK_EQ(SavedInterfaceSize(), MCFitResult<int32_t>(BelowAutoSize));
     MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_EQUALS);
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
+
+    // AUTO's 180%, between two choices, is a stop of its own: up from it to 200%, and back down to it.
+    if (autoSize == WholeAutoSize)
+    {
+        MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_EQUALS);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        CHECK_EQ(GInterfaceSize, AboveWholeAutoSize);
+        MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_MINUS);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
+    }
+
     // AUTO, the default, isn't written: PREFS without the key reads as AUTO.
     CHECK(!SavedInterfaceSize().has_value());
     GInterfaceSize = OriginalInterfaceSize;
@@ -955,12 +971,13 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     const std::string resolutionId = "ui-resolution";
     const auto sizeSteps = static_cast<int32_t>(InterfaceSizes.size());
 
-    // AUTO says the size it picks at the UI RESOLUTION chosen: 200% at 1080P.
-    const auto autoLabel = [](int lines)
-    {
-        return std::format("Auto ({}%)", std::lround(MCDisplay::AutoInterfaceScale(lines) *
-                                                     static_cast<float>(OriginalInterfaceSize)));
-    };
+    // AUTO says the size it shows at the UI RESOLUTION chosen: at 1080P 200%, or in the screen's own pixels (no HD
+    // art) 180% (600 lines, two of this 1200-line window's each); at 720P 150%.
+    constexpr int SharpAutoSize = 200;
+    constexpr int WholeAutoSize = 180;
+    constexpr int OtherAutoSize = 150;
+    const int largeAutoSize = GuiSystem().Display()->SharpScreen() ? SharpAutoSize : WholeAutoSize;
+    const auto autoLabel = [](int size) { return std::format("Auto ({}%)", size); };
 
     // The stepper shows the size as it is; AUTO comes first, then each size; Left and Right step through them.
     std::shared_ptr<MCPrefsScreen> prefs = MCRemadeTest::OpenPreferences(MCSettingsModel::MCSection::Display);
@@ -968,7 +985,7 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), std::format("{}%", OriginalInterfaceSize));
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_LEFT));
     CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
-    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(LargeWindowLines));
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(largeAutoSize));
 
     for (const int size : InterfaceSizes)
     {
@@ -984,7 +1001,7 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     REQUIRE(MCRemadeTest::KeyOn(*prefs, resolutionId, SDL_SCANCODE_LEFT, resolutionSteps));
     CHECK_EQ(GUiResolution, OtherLines);
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_LEFT, sizeSteps));
-    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(OtherLines));
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(OtherAutoSize));
 
     // The size chosen, then CANCEL: both as they were.
     const auto chosenSteps = static_cast<int32_t>(
@@ -1001,7 +1018,7 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     REQUIRE(prefs != nullptr);
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), std::format("{}%", OriginalInterfaceSize));
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_LEFT));
-    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(LargeWindowLines));
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(largeAutoSize));
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_RIGHT, chosenSteps));
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(SavedInterfaceSize(), MCFitResult<int32_t>(ChosenSize));

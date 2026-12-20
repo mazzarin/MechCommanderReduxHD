@@ -317,20 +317,42 @@ void SetPrefsDisk(std::function<std::unique_ptr<MCUpdateDisk>()> make)
     PrefsDisk() = std::move(make);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only: the size <paramref name="steps"/> of <paramref name="stops"/> (smallest first) on from
+    /// <paramref name="size"/>, within them; a size not among them counts as the first.
+    /// </summary>
+    int SteppedAmong(std::span<const int> stops, int size, int steps)
+    {
+        const auto found = std::ranges::find(stops, size);
+        const ptrdiff_t index = found != stops.end() ? std::distance(stops.begin(), found) : 0;
+        const ptrdiff_t last = std::ssize(stops) - 1;
+        return stops[static_cast<size_t>(std::clamp<ptrdiff_t>(index + steps, 0, last))];
+    }
+}
+
 int SteppedInterfaceSize(int size, int steps)
 {
-    const auto found = std::ranges::find(InterfaceSizes, size);
-    const ptrdiff_t index = found != InterfaceSizes.end() ? std::distance(InterfaceSizes.begin(), found) : 0;
-    const ptrdiff_t last = std::ssize(InterfaceSizes) - 1;
-    return InterfaceSizes[static_cast<size_t>(std::clamp<ptrdiff_t>(index + steps, 0, last))];
+    return SteppedAmong(InterfaceSizes, size, steps);
 }
 
 bool StepInterfaceSize(int steps)
 {
-    // AUTO steps on from the size it picks for the display, and a step back onto that size is AUTO again.
+    // AUTO steps on from the size it picks for the display, and a step back onto that size is AUTO again. Port fix: in
+    // the screen's own pixels AUTO takes a whole number of window lines a line (MCScreenFit::WholeStretch), which can
+    // put its size between the choices (180% in a 1200-line window) or past them (225% at 1440 lines): a stop of its
+    // own among them, where the keys had stepped from it as from the original's.
     const int autoSize = GuiSystem().AutoInterfaceSizeNow();
+    std::vector<int> stops(InterfaceSizes.begin(), InterfaceSizes.end());
+
+    if (!std::ranges::binary_search(stops, autoSize))
+    {
+        stops.insert(std::ranges::upper_bound(stops, autoSize), autoSize);
+    }
+
     const int size = GInterfaceSize == AutoInterfaceSize ? autoSize : GInterfaceSize;
-    const int stepped = SteppedInterfaceSize(size, steps);
+    const int stepped = SteppedAmong(stops, size, steps);
 
     if (stepped == size)
     {
