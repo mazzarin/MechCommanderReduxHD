@@ -30,8 +30,10 @@ bool AssertTest(int32_t errorCode, std::string_view text)
         std::exit(1);
     }
 
+    // Continue is Return's default too: on Windows the box is Windows' TaskDialog, which otherwise defaults to its first
+    // button, Exit.
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Continue"},
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Continue"},
         {0, 1, "Debug"},
         {0, 2, "Exit"},
     };
