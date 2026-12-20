@@ -540,6 +540,8 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                 if (found == _Textures.end())
                 {
                     MCFrameLog::Scope part("present.menus.upload");
+                    MCFrameLog::Count("p.gpu textures made");
+                    MCFrameLog::Count("p.gpu texture KB", static_cast<int64_t>(picture.Width) * picture.Height * 4 / 1024);
                     auto made = UploadPicture(*pass, picture);
 
                     if (!made)

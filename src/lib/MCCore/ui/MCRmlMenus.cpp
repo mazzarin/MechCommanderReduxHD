@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlMenus.h"
+#include "platform/MCFrameLog.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlGameFonts.h"
 #include "platform/MCDisplay.h"
@@ -460,9 +461,12 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
         return nullptr;
     }
 
+    std::optional<MCFrameLog::Scope> perf092(std::in_place, "p.rml.update");
     _Deck->Update();
     _Mission->Update();
     _Menus->Update();
+    perf092.reset();
+    perf092.emplace("p.rml.render");
     _Recorder->Begin(_Width, _Height);
 
     if (_Deck->Showing())
@@ -480,7 +484,10 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
         _Menus->Context().Render();
     }
 
+    perf092.reset();
+    perf092.emplace("p.rml.finish");
     std::shared_ptr<const MCUiDraws> frame = _Recorder->Finish();
+    perf092.reset();
 
     // Nothing changed: the last frame's draws again, so the presenters see the same picture and keep theirs.
     if (_Last != nullptr && MCUiSameDraws(*_Last, *frame))

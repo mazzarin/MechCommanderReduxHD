@@ -2618,6 +2618,9 @@ namespace
     constexpr std::string_view HdKey = "hd|";
     constexpr std::string_view OriginalKey = "1998|";
 
+    std::atomic<int64_t> Perf092ReaderUs = 0;
+    std::atomic<int64_t> Perf092ReaderJobs = 0;
+
     /// <summary>Threads running work in turn: the menus' readers.</summary>
     class MCArtReaders
     {
@@ -3002,7 +3005,17 @@ namespace
             {
                 if (!part->Claimed.exchange(true))
                 {
+                    const auto perf092 = std::chrono::steady_clock::now();
                     Work(*part);
+                    const double ms =
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - perf092).count();
+                    Perf092ReaderUs.fetch_add(static_cast<int64_t>(ms * 1000.0));
+                    Perf092ReaderJobs.fetch_add(1);
+
+                    if (std::getenv("MC_PERF092_READS") != nullptr)
+                    {
+                        SDL_Log("perf092 reader: %.2f ms %s", ms, part->Source.c_str());
+                    }
                 }
             });
     }
@@ -4134,4 +4147,15 @@ namespace MCRmlArt
 
         return picture->Colors;
     }
+}
+
+// perf-092 probe: the menus' readers' work in all (microseconds) and its count.
+int64_t MCRmlArtPerf092ReaderUs()
+{
+    return Perf092ReaderUs.load();
+}
+
+int64_t MCRmlArtPerf092ReaderJobs()
+{
+    return Perf092ReaderJobs.load();
 }
