@@ -15,6 +15,7 @@
 #include "MCVersion.h"
 #include "MCWebSocketOpen.h"
 #include "abl/MCAblRuntime.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
@@ -1058,6 +1059,7 @@ int main(int argc, char** argv)
     MCTelemetry::SetContent(MCTelemetry::ContentOf(*MakeDisk(), options->DataFolder, record, MC_VERSION_BUILD));
     MCBenchmark::SetBuild(MC_VERSION_SHOWN ", commit " MC_VERSION_COMMIT);
     MCMissionSave::SetBuild(MC_VERSION_SHOWN, MC_VERSION_COMMIT);
+    AppVersion = MC_VERSION_SHOWN;
     // The HD art frames kept, in memory and on the GPU, by what this machine says it can spare.
     MCMemoryRoom::SetSystem(MCMakeMemorySystem());
 #ifdef _WIN32

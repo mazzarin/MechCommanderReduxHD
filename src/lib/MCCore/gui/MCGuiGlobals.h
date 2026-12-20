@@ -144,6 +144,11 @@ extern int32_t LastY;
 /// <summary>The window's title: <see cref="AppName"/>, and the screen's name after it.</summary>
 extern std::string AppName;
 extern std::string WindowTitle;
+/// <summary>
+/// Port-only (Redux HD): this build's version as the program shows it ("0.9.2 (2950)", its MC_VERSION_SHOWN), told as
+/// it starts; empty until then (the tests).
+/// </summary>
+extern std::string AppVersion;
 /// <summary>The palette's file name.</summary>
 extern std::string PaletteName;
 /// <summary>The command line's <c>-load</c> file (empty without one).</summary>

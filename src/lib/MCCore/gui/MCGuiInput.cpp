@@ -10,9 +10,9 @@
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
+#include "lib/MCFatal.h"
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
-#include "main/MCGameStrings.h"
 #include "main/MCErrorReport.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
@@ -100,10 +100,12 @@ namespace
     constexpr bool AllowMagicWindowSwitching = true;
 
     /// <summary>
-    /// Port-only (SPEC-menus.md's stage 9): the version box's words in the remade dialog (the 1998 box's
-    /// "Release Version: ..." in sentence case).
+    /// Port-only (Redux HD): the version box's words in the remade dialog: this build's version, where the 1998 box said
+    /// the string table's release (string 0x282, 02.99.07.2601, which the registry's version check still reads).
     /// </summary>
-    constexpr std::string_view ReleaseVersionFormat = "Release version: {}";
+    constexpr std::string_view VersionFormat = "Version {}";
+    /// <summary>Port-only (Redux HD): the version box's version when the program never told it (the tests).</summary>
+    constexpr std::string_view VersionUnknown = "unknown";
 
     /// <summary>Whether <paramref name="target"/> is the modal object or one of its children (or there is none).</summary>
     bool UnderModal(std::shared_ptr<MCGuiObject> target)
@@ -259,12 +261,13 @@ namespace
             {
                 if (CheatsOn && CtrlAltHeld())
                 {
-                    const std::string release = LoadGameString(0x282, 0xfe);
-
                     // Port-only (SPEC-menus.md's stage 9): the remade dialog says it, over the battlefield in a
-                    // mission, at its interface size (the 1998 box went).
-                    MCRmlDialogs::Show({.Eyebrow = AppName, .Text = std::format(ReleaseVersionFormat, release)},
-                                       Scenario() != nullptr ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus);
+                    // mission, at its interface size (the 1998 box went). Port-only (Redux HD): the game's name and
+                    // this build's version, as the main menu shows them.
+                    const std::string_view version = AppVersion.empty() ? VersionUnknown : AppVersion;
+                    MCRmlDialogs::Show(
+                        {.Eyebrow = std::string(MCReportTitle), .Text = std::format(VersionFormat, version)},
+                        Scenario() != nullptr ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus);
                 }
                 break;
             }
