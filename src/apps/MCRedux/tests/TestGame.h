@@ -300,6 +300,8 @@ namespace MCTestGame
     /// lasting <paramref name="seconds"/> instead of the measured time.
     /// </summary>
     void RunFrame(float seconds);
+    /// <summary>perf-092 probe: each RunFrame's time in ms appended here while set.</summary>
+    extern std::vector<double>* Perf092FrameMs;
 
     /// <summary>
     /// What's wrong with the CLASSIC screens <paramref name="context"/> shows (MCRmlChecks::ClassicProblems), but what's

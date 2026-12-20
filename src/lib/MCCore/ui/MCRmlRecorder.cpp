@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ui/MCRmlRecorder.h"
 #include "lib/MCFirstUse.h"
+#include "platform/MCFrameLog.h"
 
 #include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/Vertex.h>
@@ -145,6 +146,8 @@ Rml::TextureHandle MCRmlRecorder::LoadTexture(Rml::Vector2i& textureDimensions, 
         return handle;
     }
 
+    const MCFrameLog::Scope perf092("p.rml.loadtexture");
+    MCFrameLog::Count("p.rml pictures loaded");
     std::expected<MCLoaded, std::string> loaded = _Loader ? _Loader(source) : std::unexpected("no picture loader");
 
     if (!loaded)
