@@ -8771,3 +8771,456 @@ TEST_CASE_ISOLATED("game: the remade menus walked from the start, through a camp
     MCTestGame::RunFrame(FlowFrame);
     CheckMenusShown("the match's BRIEFING again");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// perf-092 probe (scratch, never merged): the first and second times of a match's planning's tabs and the room's team
+// moves, in ms of the game's thread, with MC_PERF092=<file> (lines appended there). Nothing runs without it.
+// ---------------------------------------------------------------------------------------------------------------------
+#include "lib/MCFirstUse.h"
+#include "platform/MCFrameLog.h"
+
+#include <fstream>
+#include <unistd.h>
+#include "logistics/MCPlanningActions.h"
+#include "logistics/MCPurPilotList.h"
+
+int64_t MCRmlArtPerf092ReaderUs();
+int64_t MCRmlArtPerf092ReaderJobs();
+
+namespace
+{
+    namespace Perf092
+    {
+        using Clock = std::chrono::steady_clock;
+        constexpr int32_t MostFrames = 900;
+        int32_t AfterFrames = 30;
+        constexpr int32_t QuietFrames = 90;
+        constexpr int32_t TopUses = 14;
+        constexpr int32_t TopParts = 16;
+        constexpr int ProbeWidth = 1920;
+        constexpr int ProbeHeight = 1080;
+
+        const char* OutPath()
+        {
+            return std::getenv("MC_PERF092");
+        }
+
+        bool On()
+        {
+            return OutPath() != nullptr && MCTestGame::Available();
+        }
+
+        void Say(const std::string& line)
+        {
+            static std::ofstream out(OutPath(), std::ios::app);
+            out << line << '\n' << std::flush;
+        }
+
+        double MsSince(Clock::time_point start)
+        {
+            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
+
+        double Frame()
+        {
+            const Clock::time_point start = Clock::now();
+            MCFrameLog::NextFrame();
+            MCFirstUses::NextFrame();
+            MCTestGame::RunFrame(FlowFrame);
+            return MsSince(start);
+        }
+
+        /// <summary>Frames run with the network given a moment each (outside the times), until things are still.</summary>
+        void Quiet(int32_t frames = QuietFrames)
+        {
+            for (int32_t frame = 0; frame < frames; ++frame)
+            {
+                SDL_Delay(2);
+                Frame();
+            }
+        }
+
+        void Boot(MCInterfaceStyle style)
+        {
+            MCTestGame::BootOptions.MenusStyle = style;
+            MCTestGame::BootOptions.PicturesAtOnce = false;
+            MCTestGame::BootOptions.WindowWidth = ProbeWidth;
+            MCTestGame::BootOptions.WindowHeight = ProbeHeight;
+            MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+            MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+        }
+
+        void OpenLog(std::string_view run)
+        {
+            const std::string path = std::format("{}.{}.framelog", OutPath(), run);
+            REQUIRE(MCFrameLog::Open(MCFileSystem::FromUtf8(path)));
+            Say(std::format("== {} (window {}x{}, GPU drawing {})", run, ProbeWidth, ProbeHeight,
+                            MCRenderer::GpuDrawing() == MCGpuDrawing::On ? "on" : "off"));
+        }
+
+        /// <summary>
+        /// <paramref name="act"/> done, then frames until <paramref name="done"/> and AfterFrames more: the call's time,
+        /// the frames to the one that shows it, each frame's, the parts' and the game's thread's first uses.
+        /// </summary>
+        void Measure(std::string_view name, const std::function<void()>& act, const std::function<bool()>& done,
+                     const std::function<bool()>& later = {})
+        {
+            const int64_t readerUs = MCRmlArtPerf092ReaderUs();
+            const int64_t readerJobs = MCRmlArtPerf092ReaderJobs();
+            double laterMs = -1.0;
+            // MC_PERF092_SAMPLE=<name>: the act waits for `sample` to attach (<out>.ready holds the pid, <out>.go
+            // lets it go), and sleeps after its frames while the sampler runs on.
+            const char* const sampled = std::getenv("MC_PERF092_SAMPLE");
+            const bool sampling = sampled != nullptr && name == sampled;
+
+            if (sampling)
+            {
+                std::ofstream(std::format("{}.ready", OutPath())) << getpid() << '\n';
+                const Clock::time_point waited = Clock::now();
+
+                while (!std::filesystem::exists(std::format("{}.go", OutPath())) && MsSince(waited) < 30000.0)
+                {
+                    SDL_Delay(10);
+                }
+
+                SDL_Delay(200);
+            }
+
+            MCFirstUses::Take();
+            MCFirstUses::PlayStarted();
+            MCFrameLog::StartTally();
+            MCFrameLog::Note(std::format("perf092: {}", name));
+            const Clock::time_point start = Clock::now();
+            act();
+            const double call = MsSince(start);
+            std::vector<double> frames;
+            int32_t shownAt = -1;
+            double shownMs = 0.0;
+
+            for (int32_t frame = 0; frame < MostFrames; ++frame)
+            {
+                frames.push_back(Frame());
+
+                if (shownAt < 0 && done())
+                {
+                    shownAt = frame;
+                    shownMs = MsSince(start);
+                }
+
+                if (later && laterMs < 0.0 && shownAt >= 0 && later())
+                {
+                    laterMs = MsSince(start);
+                }
+
+                if (shownAt >= 0 && frame >= shownAt + AfterFrames && (!later || laterMs >= 0.0))
+                {
+                    break;
+                }
+            }
+
+            if (sampling)
+            {
+                std::ofstream(std::format("{}.done", OutPath())) << "done\n";
+                SDL_Delay(5000);
+            }
+
+            const MCFrameLog::MCTally tally = MCFrameLog::TakeTally();
+            MCFirstUses::PlayEnded();
+            const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+            std::vector<double> tail(frames.end() - std::min<ptrdiff_t>(10, std::ssize(frames)), frames.end());
+            std::ranges::sort(tail);
+            const double usual = tail.empty() ? 0.0 : tail[tail.size() / 2];
+            double extra = 0.0;
+
+            for (const double ms : frames)
+            {
+                extra += std::max(0.0, ms - usual);
+            }
+
+            std::string firstFrames;
+
+            for (size_t frame = 0; frame < std::min<size_t>(frames.size(), 12); ++frame)
+            {
+                firstFrames += std::format("{}{:.1f}", frame == 0 ? "" : " ", frames[frame]);
+            }
+
+            Say(std::format("{}: call {:.1f} ms; shown at frame {} ({:.1f} ms from the act); worst frame {:.1f} ms; "
+                            "over the usual {:.1f} ms frame: {:.1f} ms; first frames [{}]",
+                            name, call, shownAt, shownMs, std::ranges::max(frames), usual, extra + call, firstFrames));
+
+            std::vector<std::pair<std::string, double>> parts = tally.PartsMs;
+            std::ranges::sort(parts, std::greater{}, &std::pair<std::string, double>::second);
+            std::string partsText;
+
+            for (size_t part = 0; part < std::min<size_t>(parts.size(), TopParts); ++part)
+            {
+                partsText += std::format("{}{} {:.1f}", part == 0 ? "" : ", ", parts[part].first, parts[part].second);
+            }
+
+            Say(std::format("   readers: {} jobs, {:.1f} ms of work{}", MCRmlArtPerf092ReaderJobs() - readerJobs,
+                            static_cast<double>(MCRmlArtPerf092ReaderUs() - readerUs) / 1000.0,
+                            later ? std::format("; hidden pictures in {:.1f} ms from the act", laterMs) : ""));
+            Say(std::format("   parts (all {} frames): {}", frames.size(), partsText));
+            std::string countsText;
+
+            for (const auto& [count, amount] : tally.Counts)
+            {
+                countsText += std::format(" {} {};", count, amount);
+            }
+
+            Say(std::format("   counts:{}", countsText));
+            std::string shownParts;
+
+            for (const auto& [part, ms] : tally.PartsMs)
+            {
+                if (part.starts_with("p.") || part.starts_with("menus.") || part.starts_with("campaign") ||
+                    part.starts_with("change"))
+                {
+                    shownParts += std::format(" {} {:.2f};", part, ms);
+                }
+            }
+
+            Say(std::format("   probe parts:{}", shownParts));
+            std::map<std::string, std::pair<int32_t, double>> kinds;
+            double usesMs = 0.0;
+
+            for (const MCFirstUse& use : uses)
+            {
+                auto& [count, ms] = kinds[std::string(MCFirstUses::KindName(use.Kind))];
+                ++count;
+                ms += use.Ms;
+                usesMs += use.Ms;
+            }
+
+            std::string kindsText;
+
+            for (const auto& [kind, counted] : kinds)
+            {
+                kindsText += std::format(" {} x{} {:.1f} ms;", kind, counted.first, counted.second);
+            }
+
+            Say(std::format("   first uses: {} in all, {:.1f} ms:{}", uses.size(), usesMs, kindsText));
+            std::vector<MCFirstUse> sorted = uses;
+            std::ranges::sort(sorted, std::greater{}, &MCFirstUse::Ms);
+
+            const size_t listed = std::getenv("MC_PERF092_ALL") != nullptr ? sorted.size() : TopUses;
+
+            for (size_t use = 0; use < std::min<size_t>(sorted.size(), listed); ++use)
+            {
+                Say(std::format("     {:.2f} ms {} frame {}: {}", sorted[use].Ms,
+                                MCFirstUses::KindName(sorted[use].Kind), sorted[use].Frame, sorted[use].What));
+            }
+        }
+
+        void Tab(MCCampaignScreen& screen, std::string_view name, MCCampaignScreen::MCTab tab)
+        {
+            Measure(name, [&screen, tab] { screen.ChooseTab(tab); },
+                    [&screen, tab] { return screen.Tab() == tab && !screen.WantedTab().has_value(); });
+            Quiet();
+        }
+
+        /// <summary>Three 'Mechs bought and two MechWarriors hired, as PURCHASING's deals do (the model's actions).</summary>
+        void BuySome()
+        {
+            const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+            REQUIRE(logistics != nullptr);
+            ResourcePoints = std::max(ResourcePoints, 2000000);
+            int32_t bought = 0;
+
+            for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+            {
+                MCPurMechData& data = *purMech->Variants[static_cast<size_t>(purMech->CurVariant)];
+
+                if (bought < 3 && data.NumAvailable != 0 && data.Cost <= ResourcePoints &&
+                    MCPlanningActions::BuyMechs(*purMech, 1, data.Cost).has_value())
+                {
+                    ++bought;
+                }
+            }
+
+            logistics->NumberMechs();
+            int32_t hired = 0;
+
+            for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
+            {
+                if (hired < 2 && pilot->Status == MCPurPilotData::ForHire && pilot->Cost <= ResourcePoints &&
+                    MCPlanningActions::HirePilot(*pilot, pilot->Cost).has_value())
+                {
+                    ++hired;
+                }
+            }
+
+            logistics->NumberPilots();
+            Say(std::format("   bought {} 'Mechs, hired {} MechWarriors", bought, hired));
+        }
+
+        /// <summary>A 'Mech from READY AREA put in the drop (MODERN's BRIEFING card's send).</summary>
+        void Deploy(MCCampaignScreen& screen, std::string_view name)
+        {
+            if (screen.Classic().has_value())
+            {
+                return;
+            }
+
+            const size_t before = screen.ReadyCards().size();
+            Measure(name, [&screen] { screen.SendReady(0, std::nullopt); },
+                    [&screen, before] { return screen.ReadyCards().size() != before; });
+            Quiet();
+        }
+
+        /// <summary>The planning's tabs, each twice, as the tester went: PURCHASING, BRIEFING, MECH BAY, ...</summary>
+        void Tabs(MCCampaignScreen& screen)
+        {
+            using MCTab = MCCampaignScreen::MCTab;
+            Quiet();
+            Tab(screen, "BRIEFING to PURCHASING, 1st", MCTab::Purchasing);
+            Measure("PURCHASING: three 'Mechs bought, two MechWarriors hired", [] { BuySome(); }, [] { return true; });
+            Quiet();
+            Tab(screen, "PURCHASING to BRIEFING, 1st", MCTab::Briefing);
+            Deploy(screen, "BRIEFING: a 'Mech put in the drop, 1st");
+            Tab(screen, "BRIEFING to MECH BAY, 1st", MCTab::MechBay);
+            Tab(screen, "MECH BAY to BRIEFING, 1st", MCTab::Briefing);
+            Deploy(screen, "BRIEFING: a 'Mech put in the drop, 2nd");
+            Tab(screen, "BRIEFING to PURCHASING, 2nd", MCTab::Purchasing);
+            Tab(screen, "PURCHASING to MECH BAY, 1st", MCTab::MechBay);
+            Tab(screen, "MECH BAY to PURCHASING, 1st", MCTab::Purchasing);
+            Tab(screen, "PURCHASING to BRIEFING, 2nd", MCTab::Briefing);
+            Tab(screen, "BRIEFING to MECH BAY, 2nd", MCTab::MechBay);
+            Tab(screen, "MECH BAY to BRIEFING, 2nd", MCTab::Briefing);
+            Tab(screen, "BRIEFING to PURCHASING, 3rd", MCTab::Purchasing);
+            Tab(screen, "PURCHASING to BRIEFING, 3rd", MCTab::Briefing);
+            Tab(screen, "BRIEFING to MECH BAY, 3rd", MCTab::MechBay);
+            Tab(screen, "MECH BAY to BRIEFING, 3rd", MCTab::Briefing);
+        }
+
+        /// <summary>A match hosted in <paramref name="style"/>: the room's team moves, then the planning's tabs.</summary>
+        void Match(MCInterfaceStyle style, std::string_view port, std::string_view run)
+        {
+            Boot(style);
+            REQUIRE(MCTestGame::StartLogistics());
+            OpenLog(run);
+            MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+            MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+            MCTestGuest::OpenLan();
+            const std::string address = std::format("127.0.0.1:{}", port);
+            MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
+            MCTestGuest::Settle();
+            MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk"));
+            REQUIRE(sameData != 0);
+
+            for (MCTestGuest::Guest* guest : {&ann, &bob})
+            {
+                REQUIRE(guest->Join(*manager.DirectPlay, address));
+                REQUIRE(MCTestGuest::SettleUntil(
+                    [&] { return MCTestGuest::RoomShows(guest->Id()) && guest->SessionScreens() == 1; }));
+                REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+                guest->AnswerFiles(sameData);
+            }
+
+            Quiet();
+            const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+            REQUIRE(room);
+            const uint32_t me = manager.MyPlayerID;
+            MCRoomModel& model = GlobalLog()->Room;
+            const auto onTeam = [&model](uint32_t id, int8_t team)
+            {
+                const auto& players = team == MCRoomModel::Team1 ? model.Team1Players : model.Team2Players;
+                return std::ranges::contains(players, id);
+            };
+            const auto move = [&](std::string_view name, uint32_t id, int8_t team, int8_t slot)
+            {
+                Measure(name, [&room, id, team, slot] { room->Drop(id, team, slot); },
+                        [&onTeam, id, team] { return team == MCRoomModel::NoTeam || onTeam(id, team); });
+                Quiet();
+            };
+
+            move("room: COMMANDER dropped on TEAM 1, 1st", me, MCRoomModel::Team1, 0);
+            move("room: ANN dropped on TEAM 2, 1st", ann.Id(), MCRoomModel::Team2, 0);
+            move("room: BOB dropped on TEAM 1, 1st", bob.Id(), MCRoomModel::Team1, 1);
+            move("room: BOB back to no team", bob.Id(), MCRoomModel::NoTeam, 0);
+            move("room: BOB dropped on TEAM 2, 2nd", bob.Id(), MCRoomModel::Team2, 1);
+            move("room: BOB back to no team, 2nd", bob.Id(), MCRoomModel::NoTeam, 0);
+            move("room: BOB dropped on TEAM 1, 3rd", bob.Id(), MCRoomModel::Team1, 1);
+            Measure("room: BOB by JOIN to TEAM 2", [&room, &bob] { room->PressJoin(bob.Id(), MCRoomModel::Team2); },
+                    [&onTeam, &bob] { return onTeam(bob.Id(), MCRoomModel::Team2); });
+            Quiet();
+            Measure("room: BOB by JOIN to TEAM 1", [&room, &bob] { room->PressJoin(bob.Id(), MCRoomModel::Team1); },
+                    [&onTeam, &bob] { return onTeam(bob.Id(), MCRoomModel::Team1); });
+            Quiet();
+
+            model.LoadMission(MatchMission);
+            REQUIRE(MCTestGuest::SettleUntil(
+                [&]
+                {
+                    return ann.MissionsLoaded() == 1 && bob.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty();
+                }));
+            Quiet();
+            REQUIRE(room->Seen().CanBegin);
+            const bool eager = std::getenv("MC_PERF092_EAGER") != nullptr;
+            AfterFrames = eager ? 0 : 30;
+            Measure(
+                "room: BEGIN PLANNING to the briefing", [&room] { room->PressBegin(); },
+                [] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); },
+                eager ? std::function<bool()>()
+                      : [] { return MCCampaignMenu::Screen().has_value() &&
+                                    MCCampaignMenu::Screen()->get().HiddenPicturesIn(); });
+            AfterFrames = 30;
+            if (eager)
+            {
+                Tab(Shown(), "BRIEFING to PURCHASING at once, 1st", MCCampaignScreen::MCTab::Purchasing);
+            }
+
+            Quiet();
+            Tabs(Shown());
+            MCFrameLog::Close();
+        }
+
+        void Solo(MCInterfaceStyle style, std::string_view run)
+        {
+            Boot(style);
+            REQUIRE(MCTestGame::StartLogistics());
+            OpenLog(run);
+            RunWhileChanging();
+            Measure(
+                "NEW CAMPAIGN to the briefing", [] { NewCampaign(); },
+                [] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); },
+                [] { return MCCampaignMenu::Screen().has_value() && MCCampaignMenu::Screen()->get().HiddenPicturesIn(); });
+            Quiet();
+            Tabs(Shown());
+            MCFrameLog::Close();
+        }
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: a match's room and planning, MODERN")
+{
+    if (Perf092::On())
+    {
+        Perf092::Match(MCInterfaceStyle::Modern, "29611", "match-modern");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: a match's room and planning, CLASSIC")
+{
+    if (Perf092::On())
+    {
+        Perf092::Match(MCInterfaceStyle::Classic, "29613", "match-classic");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: a campaign's planning, MODERN")
+{
+    if (Perf092::On())
+    {
+        Perf092::Solo(MCInterfaceStyle::Modern, "solo-modern");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: a campaign's planning, CLASSIC")
+{
+    if (Perf092::On())
+    {
+        Perf092::Solo(MCInterfaceStyle::Classic, "solo-classic");
+    }
+}
