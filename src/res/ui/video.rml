@@ -9,7 +9,8 @@
      briefing around it as it was (the user's, 26 Nov: "a really small pop-out that downplays"; logistics/
      MCOperationVideo): the picture 1998's own size, under 1998's scan lines when HD; beside it the operation, how far
      along, PAUSE and CLOSE; the operation's picture while Betty says "incoming transmission". SPACE pauses, ESC closes;
-     the briefing under it still takes the mouse and the other keys. -->
+     the briefing under it still takes the mouse and the other keys. No key line: BRIEFING has none, and one across the
+     window's foot hid the briefing's lowest row. -->
 <body class="window-body video" data-model="video">
     <div class="stage16">
         <div class="content player-place">
@@ -27,13 +28,6 @@
                         <div class="button small" id="close" data-hint="Close" data-first>Close</div>
                     </div>
                 </div>
-            </div>
-        </div>
-    </div>
-    <div id="hintbar">
-        <div class="stage16">
-            <div class="content">
-                <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
             </div>
         </div>
     </div>

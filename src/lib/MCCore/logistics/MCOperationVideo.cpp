@@ -514,7 +514,6 @@ void MCOperationVideoWindow::Fill(bool all)
                                  ? std::format(MCVideoMenu::AlongFormat, MCVideoMenu::TimeText(_Video->SecondsShown()),
                                                MCVideoMenu::TimeText(std::round(_Video->Seconds())))
                                  : std::string();
-    const bool keys = all || paused != _Paused;
     const auto keep = [this, all](auto& value, auto made, const char* name)
     {
         if (all || value != made)
@@ -536,12 +535,6 @@ void MCOperationVideoWindow::Fill(bool all)
     if (all && _Model != nullptr)
     {
         _Model->Changed();
-    }
-
-    if (keys)
-    {
-        Keys = {{"Space", _Paused ? "Play" : "Pause"}, {"Esc", "Close"}};
-        ShowKeys();
     }
 }
 

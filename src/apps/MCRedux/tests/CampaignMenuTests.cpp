@@ -381,6 +381,45 @@ namespace
     /// The first briefing's operation video opened by V, run until it has shown <paramref name="frames"/> frames
     /// (Betty's line first); the window.
     /// </summary>
+    /// <summary>
+    /// The elements of <paramref name="screen"/> shown with a ground (a background colour) past <paramref name="inside"/>'s
+    /// box, by more than <paramref name="slack"/> units: their tags and ids, or nothing.
+    /// </summary>
+    std::string GroundsOutside(const MCRmlScreen& screen, Rml::Element& inside, float slack)
+    {
+        REQUIRE(screen.Document().has_value());
+        const Rml::Vector2f low = inside.GetAbsoluteOffset(Rml::BoxArea::Border);
+        const Rml::Vector2f high = low + inside.GetBox().GetSize(Rml::BoxArea::Border);
+        std::vector<Rml::Element*> left = {&screen.Document()->get()};
+        std::string outside;
+
+        while (!left.empty())
+        {
+            Rml::Element* element = left.back();
+            left.pop_back();
+
+            for (int child = 0; child < element->GetNumChildren(); child++)
+            {
+                left.push_back(element->GetChild(child));
+            }
+
+            if (!element->IsVisible(true) || element->GetComputedValues().background_color().alpha == 0)
+            {
+                continue;
+            }
+
+            const Rml::Vector2f at = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+            const Rml::Vector2f end = at + element->GetBox().GetSize(Rml::BoxArea::Border);
+
+            if (at.x < low.x - slack || at.y < low.y - slack || end.x > high.x + slack || end.y > high.y + slack)
+            {
+                outside += std::format(" {}#{}", element->GetTagName(), element->GetId());
+            }
+        }
+
+        return outside;
+    }
+
     MCOperationVideoWindow& PlayVideoTo(uint32_t frames)
     {
         constexpr int32_t MostFrames = 2400;
@@ -1994,7 +2033,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xe17fd679, 0x13c0adaa, 0x5c41254b};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xe2b3e0ab, 0x52c1a514, 0xec8ea82e};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -2031,6 +2070,9 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
                  where + std::format("{:.0f}", ordersAt.x + orders.GetBox().GetSize(Rml::BoxArea::Border).x));
         CHECK(box->GetAbsoluteOffset(Rml::BoxArea::Border).y + box->GetBox().GetSize(Rml::BoxArea::Border).y <=
               playerAt.y + Slack);
+        // Nothing of the video's window but its strip draws over the briefing (0.9.1's key line across the window's
+        // foot hid BRIEFING's lowest row: the 'Mech's card and its payload).
+        CHECK_EQ(where + GroundsOutside(window, player, Slack), where);
     }
 
     window.Close();

@@ -3,14 +3,15 @@
    placing the strip there, MCOperationVideoWindow::DockAt): a strip across the orders' column over a rule; the
    picture 1998's own size (176x128 units) at its left, beside it the operation, the time, how far along, PAUSE and
    CLOSE; the orders end above it (loadout.rcss, #bf-left.docked);
-   nothing dimmed. The window passes the mouse through to the briefing everywhere but the strip and the hint line. */
+   nothing dimmed, nothing else drawn (no key line: BRIEFING has none). The window passes the mouse through to the
+   briefing everywhere but the strip. */
 .video { pointer-events: none; }
-.video #player, .video #hintbar { pointer-events: auto; }
+.video #player { pointer-events: auto; }
 .video .player-place { position: relative; }
 @media (min-aspect-ratio: 2/1) {
     .video .content { flex: 0 1 1115dp; }
 }
-#player { position: absolute; left: 420dp; right: 0; bottom: 34dp; padding-top: var(--s-8); background-color: var(--c-night); border-top: var(--line) var(--c-rule); align-items: stretch; }
+#player { position: absolute; left: 420dp; right: 0; bottom: 0; padding-top: var(--s-8); background-color: var(--c-night); border-top: var(--line) var(--c-rule); align-items: stretch; }
 #player > * { flex: 0 0 auto; }
 #player > .movie { position: relative; width: 176dp; background-color: var(--c-movie); }
 #player > .movie > .frame { position: absolute; left: 0; top: 0; right: 0; bottom: 0; decorator: image(live:video fill); }
@@ -22,7 +23,6 @@
 #player .controls { margin-top: var(--gap); align-items: center; }
 #player .controls > * { flex: 0 0 auto; }
 #player .controls > .grow { flex: 1 1 0; }
-.video #hintbar { background-color: var(--c-night); }
 /* 16:10: the operation's line left out (the orders' column 300 units: its words beside the picture past their room). */
 @media (max-aspect-ratio: 17/10) {
     #player .label { display: none; }
