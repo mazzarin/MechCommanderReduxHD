@@ -44,6 +44,10 @@
       <SubSystem>Windows</SubSystem>
       <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <!-- Windows' common controls 6, so SDL's message boxes are Windows' TaskDialog, each button as wide as its words;
+           without it SDL draws its own box, every button one fixed width, too narrow for Choose Folder... and a copy's
+           folder. -->
+      <AdditionalManifestDependencies>type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*';%(AdditionalManifestDependencies)</AdditionalManifestDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

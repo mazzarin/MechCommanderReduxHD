@@ -69,8 +69,8 @@ namespace
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
     constexpr const char* ChooseFolderText = "Choose Folder\xE2\x80\xA6";
     /// <summary>
-    /// Port-only (Redux HD): the button that downloads the game into a setup's install (OffersDownload). One word: SDL's
-    /// Windows box gives every button the same fixed width, which "Download Game" overflowed.
+    /// Port-only (Redux HD): the button that downloads the game into a setup's install (OffersDownload). One word, so it
+    /// fits SDL's own Windows box too, every button one fixed width (where Windows' TaskDialog isn't there).
     /// </summary>
     constexpr const char* DownloadText = "Download";
 #if defined(_WIN32)
