@@ -19,6 +19,54 @@ namespace
 
     // The Windows-1252 characters made, and those they are made from.
     constexpr uint8_t TradeMark = 0x99;
+    constexpr uint8_t Euro = 0x80;
+    constexpr uint8_t LowSingleQuote = 0x82;
+    constexpr uint8_t Florin = 0x83;
+    constexpr uint8_t LowDoubleQuote = 0x84;
+    constexpr uint8_t Ellipsis = 0x85;
+    constexpr uint8_t Dagger = 0x86;
+    constexpr uint8_t DoubleDagger = 0x87;
+    constexpr uint8_t Circumflex = 0x88;
+    constexpr uint8_t PerMille = 0x89;
+    constexpr uint8_t CaronS = 0x8a;
+    constexpr uint8_t LeftAngleQuote = 0x8b;
+    constexpr uint8_t CapitalOE = 0x8c;
+    constexpr uint8_t CaronZ = 0x8e;
+    constexpr uint8_t LeftSingleQuote = 0x91;
+    constexpr uint8_t RightSingleQuote = 0x92;
+    constexpr uint8_t LeftDoubleQuote = 0x93;
+    constexpr uint8_t RightDoubleQuote = 0x94;
+    constexpr uint8_t Bullet = 0x95;
+    constexpr uint8_t EnDash = 0x96;
+    constexpr uint8_t EmDash = 0x97;
+    constexpr uint8_t Tilde = 0x98;
+    constexpr uint8_t CaronSmallS = 0x9a;
+    constexpr uint8_t RightAngleQuote = 0x9b;
+    constexpr uint8_t SmallOE = 0x9c;
+    constexpr uint8_t CaronSmallZ = 0x9e;
+    constexpr uint8_t DiaeresisY = 0x9f;
+    constexpr uint8_t Cent = 0xa2;
+    constexpr uint8_t Pound = 0xa3;
+    constexpr uint8_t Currency = 0xa4;
+    constexpr uint8_t Yen = 0xa5;
+    constexpr uint8_t BrokenBar = 0xa6;
+    constexpr uint8_t Copyright = 0xa9;
+    constexpr uint8_t FeminineOrdinal = 0xaa;
+    constexpr uint8_t Not = 0xac;
+    constexpr uint8_t Registered = 0xae;
+    constexpr uint8_t Macron = 0xaf;
+    constexpr uint8_t PlusMinus = 0xb1;
+    constexpr uint8_t Cubed = 0xb3;
+    constexpr uint8_t Micro = 0xb5;
+    constexpr uint8_t Pilcrow = 0xb6;
+    constexpr uint8_t MiddleDot = 0xb7;
+    constexpr uint8_t Cedilla = 0xb8;
+    constexpr uint8_t Superscript1 = 0xb9;
+    constexpr uint8_t Quarter = 0xbc;
+    constexpr uint8_t ThreeQuarters = 0xbe;
+    /// <summary>Two the fonts list blank that are their space and hyphen.</summary>
+    constexpr uint8_t NoBreakSpace = 0xa0;
+    constexpr uint8_t SoftHyphen = 0xad;
     constexpr uint8_t Section = 0xa7;
     constexpr uint8_t Diaeresis = 0xa8;
     constexpr uint8_t LeftQuotes = 0xab;
@@ -47,7 +95,8 @@ namespace
         std::string_view Picture;
     };
 
-    // In the fonts' manner: one-pixel strokes, corners left open, superscripts on the cap line.
+    // In the fonts' manner: one-pixel strokes, corners left open, superscripts on the cap line, an accented letter's mark on
+    // its two top rows over a shorter letter (the fonts' own Ü and ê).
     constexpr MCDrawnGlyph DrawnGlyphs[] = {
         // The 8-line fonts.
         {6, Section,
@@ -123,6 +172,637 @@ namespace
          ".#..##.##/"
          ".#..#.#.#/"
          ".#..#...#/"},
+        // Windows-1252's other characters the fonts list blank: the 8-line fonts.
+        {6, Euro,
+         "..###/"
+         ".#.../"
+         "####./"
+         ".#.../"
+         "####./"
+         "..###/"},
+        {6, LowSingleQuote,
+         "../"
+         "../"
+         "../"
+         "../"
+         ".#/"
+         "#./"},
+        {6, Florin,
+         "..##/"
+         ".#../"
+         "###./"
+         ".#../"
+         ".#../"
+         ".#../"
+         "#.../"},
+        {6, LowDoubleQuote,
+         "..../"
+         "..../"
+         "..../"
+         "..../"
+         ".#.#/"
+         "#.#./"},
+        {6, Ellipsis,
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "#.#.#/"},
+        {6, Dagger,
+         ".#./"
+         "###/"
+         ".#./"
+         ".#./"
+         ".#./"
+         ".#./"},
+        {6, DoubleDagger,
+         ".#./"
+         "###/"
+         ".#./"
+         ".#./"
+         "###/"
+         ".#./"},
+        {6, Circumflex,
+         ".#./"
+         "#.#/"},
+        {6, PerMille,
+         "##..#.../"
+         "##.#..../"
+         "..#...../"
+         "..#...../"
+         ".#.##.##/"
+         "#..##.##/"},
+        {6, CaronS,
+         "#.#/"
+         ".#./"
+         "###/"
+         "#../"
+         "..#/"
+         "###/"},
+        {6, LeftAngleQuote,
+         ".../"
+         ".../"
+         ".#./"
+         "#../"
+         ".#./"},
+        {6, CapitalOE,
+         ".#####/"
+         "#..#../"
+         "#..##./"
+         "#..#../"
+         "#..#../"
+         ".#####/"},
+        {6, CaronZ,
+         "#.#/"
+         ".#./"
+         "###/"
+         "..#/"
+         ".#./"
+         "###/"},
+        {6, LeftSingleQuote,
+         "#./"
+         ".#/"},
+        {6, RightSingleQuote,
+         ".#/"
+         "#./"},
+        {6, LeftDoubleQuote,
+         "#.#./"
+         ".#.#/"},
+        {6, RightDoubleQuote,
+         ".#.#/"
+         "#.#./"},
+        {6, Bullet,
+         "../"
+         "../"
+         "##/"
+         "##/"},
+        {6, EnDash,
+         "...../"
+         "...../"
+         "...../"
+         "#####/"},
+        {6, EmDash,
+         "......./"
+         "......./"
+         "......./"
+         "#######/"},
+        {6, Tilde,
+         ".#.#/"
+         "#.#./"},
+        {6, CaronSmallS,
+         "#.#/"
+         ".#./"
+         ".##/"
+         "#../"
+         "..#/"
+         "##./"},
+        {6, RightAngleQuote,
+         ".../"
+         ".../"
+         ".#./"
+         "..#/"
+         ".#./"},
+        {6, SmallOE,
+         "....../"
+         ".#..#./"
+         "#.##.#/"
+         "#.####/"
+         "#.##../"
+         ".#..##/"},
+        {6, CaronSmallZ,
+         "#.#/"
+         ".#./"
+         "###/"
+         "..#/"
+         ".#./"
+         "###/"},
+        {6, DiaeresisY,
+         ".#.#./"
+         "...../"
+         "#...#/"
+         ".#.#./"
+         "..#../"
+         "..#../"},
+        {6, Cent,
+         "..#./"
+         ".###/"
+         "#.#./"
+         "#.#./"
+         ".###/"
+         "..#./"},
+        {6, Pound,
+         "..##/"
+         ".#../"
+         "###./"
+         ".#../"
+         ".#../"
+         "####/"},
+        {6, Currency,
+         "...../"
+         "#...#/"
+         ".###./"
+         ".#.#./"
+         ".###./"
+         "#...#/"},
+        {6, Yen,
+         "#...#/"
+         ".#.#./"
+         "#####/"
+         "..#../"
+         "#####/"
+         "..#../"},
+        {6, BrokenBar,
+         "#/"
+         "#/"
+         "./"
+         "#/"
+         "#/"
+         "#/"},
+        {6, Copyright,
+         ".#####./"
+         "#.....#/"
+         "#..##.#/"
+         "#.#...#/"
+         "#.#...#/"
+         "#..##.#/"
+         ".#####./"},
+        {6, FeminineOrdinal,
+         ".##/"
+         "#.#/"
+         ".##/"
+         ".../"
+         "###/"},
+        {6, Not,
+         "..../"
+         "..../"
+         "####/"
+         "...#/"},
+        {6, Registered,
+         ".#####./"
+         "#.....#/"
+         "#.##..#/"
+         "#.#.#.#/"
+         "#.##..#/"
+         "#.#.#.#/"
+         ".#####./"},
+        {6, Macron, "###/"},
+        {6, PlusMinus,
+         ".../"
+         ".#./"
+         "###/"
+         ".#./"
+         ".../"
+         "###/"},
+        {6, Cubed,
+         "##./"
+         "..#/"
+         ".#./"
+         "..#/"
+         "##./"},
+        {6, Micro,
+         ".../"
+         "#.#/"
+         "#.#/"
+         "#.#/"
+         "#.#/"
+         "###/"
+         "#../"},
+        {6, Pilcrow,
+         ".####/"
+         "###.#/"
+         "###.#/"
+         ".##.#/"
+         "..#.#/"
+         "..#.#/"},
+        {6, MiddleDot,
+         "./"
+         "./"
+         "./"
+         "#/"},
+        {6, Cedilla,
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         ".#/"
+         "#./"},
+        {6, Superscript1,
+         ".#/"
+         "##/"
+         ".#/"
+         ".#/"},
+        {6, Quarter,
+         "#...#./"
+         "#..#../"
+         "#.#.../"
+         ".#.#.#/"
+         "#..#.#/"
+         "...###/"
+         ".....#/"},
+        {6, ThreeQuarters,
+         "##...#./"
+         ".#..#../"
+         "##.#.../"
+         "..#.#.#/"
+         ".#..#.#/"
+         "#...###/"
+         "......#/"},
+        // And the 10- and 12-line fonts.
+        {8, Euro,
+         "...###/"
+         "..#.../"
+         ".#..../"
+         "#####./"
+         ".#..../"
+         "#####./"
+         "..#.../"
+         "...###/"},
+        {8, LowSingleQuote,
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         ".#/"
+         ".#/"
+         "#./"},
+        {8, Florin,
+         "...##/"
+         "..#../"
+         ".###./"
+         "..#../"
+         "..#../"
+         "..#../"
+         "..#../"
+         "..#../"
+         "##.../"},
+        {8, LowDoubleQuote,
+         "..../"
+         "..../"
+         "..../"
+         "..../"
+         "..../"
+         "..../"
+         ".#.#/"
+         ".#.#/"
+         "#.#./"},
+        {8, Ellipsis,
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "#.#.#/"},
+        {8, Dagger,
+         "..#../"
+         "..#../"
+         "#####/"
+         "..#../"
+         "..#../"
+         "..#../"
+         "..#../"
+         "..#../"},
+        {8, DoubleDagger,
+         "..#../"
+         "#####/"
+         "..#../"
+         "..#../"
+         "..#../"
+         "..#../"
+         "#####/"
+         "..#../"},
+        {8, Circumflex,
+         ".#./"
+         "#.#/"},
+        {8, PerMille,
+         ".#...#...../"
+         "#.#.#....../"
+         ".#..#....../"
+         "...#......./"
+         "..#..#...#./"
+         "..#.#.#.#.#/"
+         ".#...#...#./"},
+        {8, CaronS,
+         ".#.#./"
+         "..#../"
+         "...../"
+         ".####/"
+         "#..../"
+         ".###./"
+         "....#/"
+         "####./"},
+        {8, LeftAngleQuote,
+         ".../"
+         ".../"
+         "..#/"
+         ".#./"
+         "#../"
+         ".#./"
+         "..#/"},
+        {8, CapitalOE,
+         ".######/"
+         "#..#.../"
+         "#..#.../"
+         "#..###./"
+         "#..#.../"
+         "#..#.../"
+         "#..#.../"
+         ".######/"},
+        {8, CaronZ,
+         ".#.#./"
+         "..#../"
+         "...../"
+         "#####/"
+         "...#./"
+         "..#../"
+         ".#.../"
+         "#####/"},
+        {8, LeftSingleQuote,
+         ".#/"
+         "#./"
+         "#./"},
+        {8, RightSingleQuote,
+         ".#/"
+         ".#/"
+         "#./"},
+        {8, LeftDoubleQuote,
+         ".#.#/"
+         "#.#./"
+         "#.#./"},
+        {8, RightDoubleQuote,
+         ".#.#/"
+         ".#.#/"
+         "#.#./"},
+        {8, Bullet,
+         ".../"
+         ".../"
+         ".../"
+         "###/"
+         "###/"
+         "###/"},
+        {8, EnDash,
+         "....../"
+         "....../"
+         "....../"
+         "....../"
+         "######/"},
+        {8, EmDash,
+         "........./"
+         "........./"
+         "........./"
+         "........./"
+         "#########/"},
+        {8, Tilde,
+         ".#.#/"
+         "#.#./"},
+        {8, CaronSmallS,
+         ".#.#/"
+         "..#./"
+         "..../"
+         ".###/"
+         "#.../"
+         ".##./"
+         "...#/"
+         "###./"},
+        {8, RightAngleQuote,
+         ".../"
+         ".../"
+         "#../"
+         ".#./"
+         "..#/"
+         ".#./"
+         "#../"},
+        {8, SmallOE,
+         "......./"
+         "......./"
+         ".##.##./"
+         "#..#..#/"
+         "#..####/"
+         "#..#.../"
+         "#..#.../"
+         ".##.###/"},
+        {8, CaronSmallZ,
+         ".#.#/"
+         "..#./"
+         "..../"
+         "####/"
+         "..#./"
+         ".#../"
+         "#.../"
+         "####/"},
+        {8, DiaeresisY,
+         ".#.#./"
+         "...../"
+         "#...#/"
+         "#...#/"
+         ".#.#./"
+         "..#../"
+         "..#../"
+         "..#../"},
+        {8, Cent,
+         "..#../"
+         "..#../"
+         ".###./"
+         "#.#.#/"
+         "#.#../"
+         "#.#../"
+         "#.#.#/"
+         ".###./"
+         "..#../"},
+        {8, Pound,
+         "..###/"
+         ".#.../"
+         ".#.../"
+         "####./"
+         ".#.../"
+         ".#.../"
+         ".#.../"
+         "#####/"},
+        {8, Currency,
+         "...../"
+         "...../"
+         "#...#/"
+         ".###./"
+         ".#.#./"
+         ".#.#./"
+         ".###./"
+         "#...#/"},
+        {8, Yen,
+         "#...#/"
+         "#...#/"
+         ".#.#./"
+         "#####/"
+         "..#../"
+         "#####/"
+         "..#../"
+         "..#../"},
+        {8, BrokenBar,
+         "#/"
+         "#/"
+         "#/"
+         "./"
+         "./"
+         "#/"
+         "#/"
+         "#/"},
+        {8, Copyright,
+         "..####../"
+         ".#....#./"
+         "#..###.#/"
+         "#.#....#/"
+         "#.#....#/"
+         "#..###.#/"
+         ".#....#./"
+         "..####../"},
+        {8, FeminineOrdinal,
+         ".###/"
+         "#..#/"
+         "#..#/"
+         ".###/"
+         "..../"
+         "####/"},
+        {8, Not,
+         "...../"
+         "...../"
+         "...../"
+         "...../"
+         "#####/"
+         "....#/"},
+        {8, Registered,
+         "..####../"
+         ".#....#./"
+         "#.###..#/"
+         "#.#..#.#/"
+         "#.###..#/"
+         "#.#..#.#/"
+         ".#....#./"
+         "..####../"},
+        {8, Macron, "#####/"},
+        {8, PlusMinus,
+         "...../"
+         "..#../"
+         "..#../"
+         "#####/"
+         "..#../"
+         "..#../"
+         "...../"
+         "#####/"},
+        {8, Cubed,
+         "###./"
+         "...#/"
+         ".##./"
+         "...#/"
+         "###./"},
+        {8, Micro,
+         "..../"
+         "..../"
+         "#..#/"
+         "#..#/"
+         "#..#/"
+         "#..#/"
+         "#..#/"
+         "####/"
+         "#.../"
+         "#.../"},
+        {8, Pilcrow,
+         ".#####/"
+         "####.#/"
+         "####.#/"
+         ".###.#/"
+         "...#.#/"
+         "...#.#/"
+         "...#.#/"
+         "...#.#/"},
+        {8, MiddleDot,
+         "../"
+         "../"
+         "../"
+         "../"
+         "##/"
+         "##/"},
+        {8, Cedilla,
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         "../"
+         ".#/"
+         "#./"},
+        {8, Superscript1,
+         "..#./"
+         ".##./"
+         "..#./"
+         "..#./"
+         ".###/"},
+        {8, Quarter,
+         ".#....#/"
+         "##...#./"
+         ".#..#../"
+         ".#.#.../"
+         "..#.#.#/"
+         ".#..#.#/"
+         "#...###/"
+         "......#/"
+         "......#/"},
+        {8, ThreeQuarters,
+         "###.....#/"
+         "..#....#./"
+         ".##...#../"
+         "..#..#.../"
+         "###.#..../"
+         "...#..#.#/"
+         "..#...#.#/"
+         ".#....###/"
+         "#.......#/"},
     };
 
     /// <summary>A glyph's pixels, row by row.</summary>
@@ -412,6 +1092,8 @@ void MCFontGlyphs::AddMissing(std::vector<uint8_t>& font)
     add(Degree, [&] { return Mark(loaded, RingA, DiaeresisA); });
     add(InvertedQuestion, [&] { return Turned(loaded, '?'); });
     add(LeftQuotes, [&] { return Doubled(loaded, '<'); });
+    add(NoBreakSpace, [&] { return GlyphOf(loaded, ' '); });
+    add(SoftHyphen, [&] { return GlyphOf(loaded, '-'); });
     add(RightQuotes, [&] { return Doubled(loaded, '>'); });
 
     for (const auto& [character, glyph] : made)

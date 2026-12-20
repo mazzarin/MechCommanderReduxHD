@@ -626,8 +626,9 @@ namespace
 /// <summary>
 /// Port-only (MCFontGlyphs): WHITE.FNT gets glyphs for the characters it lists blank: ´ is é's mark alone (its rows
 /// above the e it shares with ë), ¿ is ? turned half round, and § is drawn in the font's ink from its capitals' top
-/// row, with a clear column on its left. Its own glyphs stay as they were (¡ among them, the one character of
-/// 0x80-0xBF it draws) and a character nothing makes (£) stays blank;
+/// row, with a clear column on its left; the rest of Windows-1252's drawn too, a name's ’ or ™ (the user's, 20 Dec), the
+/// no-break space its space. Its own glyphs stay as they were (¡ and œ among them, the two characters of 0x80-0xBF it
+/// draws) and a character nothing makes (0x81, undefined) stays blank;
 /// the drop-shadow font gets the cut glyphs but not the drawn ones (it has two inks), and a font listing nothing past
 /// 0x8B is left alone.
 /// </summary>
@@ -640,7 +641,8 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
 
     MCTestGame::OpenFastFiles();
     constexpr uint8_t Clear = 0xff;
-    constexpr uint8_t Pound = 0xa3;
+    constexpr uint8_t Undefined = 0x81;
+    constexpr uint8_t NoBreakSpace = 0xa0;
     constexpr uint8_t Section = 0xa7;
     constexpr uint8_t Acute = 0xb4;
     constexpr uint8_t InvertedQuestion = 0xbf;
@@ -655,14 +657,22 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
     int32_t count = 0;
     std::memcpy(&count, font.data() + 4, 4);
 
-    for (const uint8_t character : {0x99, 0xa7, 0xa8, 0xab, 0xb0, 0xb2, 0xb4, 0xba, 0xbb, 0xbd, 0xbf})
+    // Every Windows-1252 character it lists blank but the no-break space (its space) and œ (drawn already).
+    constexpr std::array<uint8_t, 56> Made = {0x80, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c,
+                                              0x8e, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b,
+                                              0x9e, 0x9f, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
+                                              0xac, 0xad, 0xae, 0xaf, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7,
+                                              0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf};
+
+    for (const uint8_t character : Made)
     {
         MCTest::Scope scope(std::format("character {:#x}", character));
         CHECK(!MCFontGlyphs::Draws(loaded, character));
         CHECK(MCFontGlyphs::Draws(font, character));
     }
 
-    CHECK(!MCFontGlyphs::Draws(font, Pound));
+    CHECK(!MCFontGlyphs::Draws(font, Undefined));
+    CHECK(GlyphOf(font, NoBreakSpace) == GlyphOf(font, ' '));
 
     for (int32_t character = 0; character < std::min(count, 256); character++)
     {
