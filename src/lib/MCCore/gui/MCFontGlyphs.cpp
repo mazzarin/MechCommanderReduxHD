@@ -18,6 +18,7 @@ namespace
     constexpr char RowEnd = '/';
 
     // The Windows-1252 characters made, and those they are made from.
+    constexpr uint8_t TradeMark = 0x99;
     constexpr uint8_t Section = 0xa7;
     constexpr uint8_t Diaeresis = 0xa8;
     constexpr uint8_t LeftQuotes = 0xab;
@@ -80,6 +81,10 @@ namespace
          "#....#/"
          "....#./"
          "...###/"},
+        {6, TradeMark,
+         "###.#...#/"
+         ".#..##.##/"
+         ".#..#.#.#/"},
         // The 10- and 12-line fonts.
         {8, Section,
          ".##./"
@@ -113,6 +118,11 @@ namespace
          "#....#./"
          "....#../"
          "...####/"},
+        {8, TradeMark,
+         "###.#...#/"
+         ".#..##.##/"
+         ".#..#.#.#/"
+         ".#..#...#/"},
     };
 
     /// <summary>A glyph's pixels, row by row.</summary>

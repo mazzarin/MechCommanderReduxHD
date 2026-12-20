@@ -10,7 +10,7 @@ namespace MCFontGlyphs
     /// <summary>
     /// Adds glyphs to VFX font <paramref name="font"/> (the layout in vfx/MCVfxFunctions.h), already checked to fit
     /// (VfxFontFits), for those of its blank characters it can make: ´ ¨ ° cut from its é, ë and å, ¿ its ? turned
-    /// round, « and » its &lt; and &gt; doubled, and § ² º ° ½ drawn in its ink (fonts of one ink, 6 or 8 lines to the
+    /// round, « and » its &lt; and &gt; doubled, and § ² º ° ½ ™ drawn in its ink (fonts of one ink, 6 or 8 lines to the
     /// capitals: the 8- and the 10- and 12-line ones). A font without the letters to make a glyph from keeps it
     /// blank.
     /// </summary>

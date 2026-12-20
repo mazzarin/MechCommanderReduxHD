@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gui/MCFontGlyphs.h"
+#include "ui/MCRmlGameFonts.h"
 #include "lib/MCFile.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -654,7 +655,7 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
     int32_t count = 0;
     std::memcpy(&count, font.data() + 4, 4);
 
-    for (const uint8_t character : {0xa7, 0xa8, 0xab, 0xb0, 0xb2, 0xb4, 0xba, 0xbb, 0xbd, 0xbf})
+    for (const uint8_t character : {0x99, 0xa7, 0xa8, 0xab, 0xb0, 0xb2, 0xb4, 0xba, 0xbb, 0xbd, 0xbf})
     {
         MCTest::Scope scope(std::format("character {:#x}", character));
         CHECK(!MCFontGlyphs::Draws(loaded, character));
@@ -719,4 +720,31 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
 
     const auto [dimLoaded, dim] = FontBeforeAndAfter("data\\fonts\\DIM.FNT");
     CHECK(dim == dimLoaded);
+}
+
+/// <summary>
+/// Port fix: CLASSIC's screens draw a player's name (UTF-8 from the network) in the game's fonts by the game's code page,
+/// Windows-1252: its ™ the fonts' 0x99, which WHITE.FNT draws (MCFontGlyphs), not '?'. The 1998 bytes the screens pass
+/// as code points (MCChatView::AsUtf8) keep their bytes; a character the code page lacks is '?'.
+/// </summary>
+TEST_CASE("game: a name's trademark sign is the game fonts' 0x99, drawn; a character past the code page '?'")
+{
+    constexpr uint8_t TradeMark = 0x99;
+    constexpr uint8_t Euro = 0x80;
+    const std::vector<uint8_t> name = {'A', 'c', 'e', TradeMark};
+    const std::vector<uint8_t> bytes = {TradeMark, 0xe9, Euro};
+    const std::vector<uint8_t> unknown = {'?'};
+    CHECK(MCRmlGameFonts::Characters("Ace\xe2\x84\xa2") == name);
+    CHECK(MCRmlGameFonts::Characters("\xc2\x99\xc3\xa9\xe2\x82\xac") == bytes);
+    CHECK(MCRmlGameFonts::Characters("\xe3\x81\x82") == unknown);
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const auto [loaded, font] = FontBeforeAndAfter("data\\fonts\\WHITE.FNT");
+    CHECK(!MCFontGlyphs::Draws(loaded, TradeMark));
+    CHECK(MCFontGlyphs::Draws(font, TradeMark));
 }
