@@ -8613,7 +8613,12 @@ TEST_CASE_ISOLATED("game: the remade menus walked from the start, through a camp
 #include "platform/MCFrameLog.h"
 
 #include <fstream>
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
 #include <unistd.h>
+#endif
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCPurPilotList.h"
 
