@@ -8,7 +8,9 @@
 #
 # The shared installer (src/apps/MCInstaller), which installs whatever release is current, is built by work builds in its
 # two shapes: the program, and the 32-bit library. No release builds it: the one players have is a run's artifact kept by
-# the workspace's release tools, and stays until its code changes.
+# the workspace's release tools, and stays until its code changes. A run by hand with installer_run and installer_sha256
+# (the sign-installer job, which builds nothing) signs that build of the program as it is, so its code stays the one
+# tested, and keeps the signed file as its artifact.
 #
 # A run can restore only its own branch's builds and the default branch's (HD's), so a new windows-* branch's first
 # run starts from HD's, which each push of HD builds: a branch cut from personal compiles only its own changes. (Until 5
@@ -56,15 +58,33 @@ on:
         description: "On HD: a commit (all 40 characters) to build as the build new windows-* branches start from"
         required: false
         default: ''
+      installer_run:
+        description: "To sign the shared installer: the run whose artifact holds the build to sign (its id)"
+        required: false
+        default: ''
+      installer_sha256:
+        description: "To sign the shared installer: that build's SHA-256 (MechCommander-Redux-HD-Setup.exe, unsigned)"
+        required: false
+        default: ''
 
-# A newer run on the same ref cancels the older; a run of a cache_commit cancels only an older one of a cache_commit.
+# A newer run on the same ref cancels the older; a run of a cache_commit cancels only an older one of a cache_commit, and
+# a run signing the shared installer only an older one signing it.
 concurrency:
-  group: windows-${{ github.ref }}-${{ inputs.commit }}${{ inputs.cache_commit && '-cache' || '' }}
+  group: windows-${{ github.ref }}-${{ inputs.commit }}${{ inputs.cache_commit && '-cache' || '' }}${{ inputs.installer_sha256 && '-installer' || '' }}
   cancel-in-progress: true
 
 env:
   # The commit this run builds and checks: a release's, a cache's or the one pushed.
   BUILT_COMMIT: ${{ inputs.commit || inputs.cache_commit || github.sha }}
+  # Signing (Artifact Signing), none of it secret: the signer (the app registration reduxhd-github-signing, which may only
+  # sign with the profile) and its tenant, the account's endpoint (West US 2), the account and its certificate profile;
+  # Microsoft's timestamp server, as the certificates last three days and a timestamp keeps a signature valid after.
+  SIGNING_CLIENT_ID: d0002636-0739-449c-a77e-635e194b1756
+  SIGNING_TENANT_ID: c7e51a92-b07e-422c-8c3c-3fdbf9f0f61d
+  SIGNING_ENDPOINT: https://wus2.codesigning.azure.net
+  SIGNING_ACCOUNT: reduxhd-signing
+  SIGNING_PROFILE: reduxhd-public
+  SIGNING_TIMESTAMP: http://timestamp.acs.microsoft.com
 
 jobs:
   checks:
@@ -72,8 +92,9 @@ jobs:
     # files listing every source file (scripts/ci/sync_projects.py), so a miss shows on the push that made it rather
     # than on an upstream pull request; then the port's conventions (scripts/ci/conventions.py). A job of its own beside
     # the build: a miss turns the run red, and the build and its artifact still come. Not on a release's run, which runs
-    # no tests either: the commit's push run checked it, and the release script fails on a red run.
-    if: ${{ !inputs.commit }}
+    # no tests either: the commit's push run checked it, and the release script fails on a red run. Nor on a run signing
+    # the shared installer, which builds nothing.
+    if: ${{ !inputs.commit && !inputs.installer_sha256 }}
     runs-on: windows-2025-vs2026
     permissions:
       contents: read
@@ -106,7 +127,9 @@ jobs:
         run: python scripts/ci/conventions.py
 
   build:
-    # The release build's image and configuration (release.yml, checks.yml).
+    # The release build's image and configuration (release.yml, checks.yml). Every run but one signing the shared
+    # installer.
+    if: ${{ !inputs.installer_sha256 }}
     runs-on: windows-2025-vs2026
     # A release's run signs in the environment the signer's federated credential names; a work build runs in none.
     environment: ${{ inputs.commit && 'release-signing' || '' }}
@@ -127,16 +150,7 @@ jobs:
       # The game's downloads host (Downloads in src/lib/MCCore/update/MCReleaseHosts.h), whose live release a work build's setup
       # takes its sizes from.
       CONTENT_HOST: https://mechcommander-redux-downloads.mazzarin.workers.dev
-      # A release's signing (Artifact Signing), none of it secret: the signer (the app registration
-      # reduxhd-github-signing, which may only sign with the profile) and its tenant, the account's endpoint (West US 2),
-      # the account and its certificate profile; Microsoft's timestamp server, as the certificates last three days and a
-      # timestamp keeps a signature valid after; and the program's files signed (MCX.EXE is MCRedux.exe by another name).
-      SIGNING_CLIENT_ID: d0002636-0739-449c-a77e-635e194b1756
-      SIGNING_TENANT_ID: c7e51a92-b07e-422c-8c3c-3fdbf9f0f61d
-      SIGNING_ENDPOINT: https://wus2.codesigning.azure.net
-      SIGNING_ACCOUNT: reduxhd-signing
-      SIGNING_PROFILE: reduxhd-public
-      SIGNING_TIMESTAMP: http://timestamp.acs.microsoft.com
+      # The program's files a release signs (MCX.EXE is MCRedux.exe by another name).
       SIGNED_PROGRAM: MCRedux.exe MCEditor.exe SDL3.dll
     steps:
       - name: Check the release's inputs
@@ -343,9 +357,11 @@ jobs:
 
       # A release's signing, after the build and before the setup takes the files: GitHub's token for the run signs it in
       # to Azure as the signer (no subscription: it only signs). The action is held to v2.3.1's commit, as it runs where
-      # the run can sign.
-      - name: Sign in to sign
-        if: inputs.commit
+      # the run can sign. This step and the next are the sign-installer job's too (YAML anchors, whole steps: GitHub takes
+      # no merge keys), hence their condition; this job never runs with installer_sha256.
+      - &sign-in
+        name: Sign in to sign
+        if: inputs.commit || inputs.installer_sha256
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6
         with:
           client-id: ${{ env.SIGNING_CLIENT_ID }}
@@ -356,8 +372,9 @@ jobs:
       # publishes for it), run by the Windows SDK's SignTool (10.0.22621.755 or later, as the plugin needs) on .NET 8's
       # runtime. Its metadata names the account and the profile, and leaves the plugin only Azure CLI's sign-in, the one
       # just made, so it tries no other (a managed identity's would wait on the runner's network).
-      - name: Get the signing tools
-        if: inputs.commit
+      - &signing-tools
+        name: Get the signing tools
+        if: inputs.commit || inputs.installer_sha256
         shell: pwsh
         env:
           CLIENT_VERSION: 1.0.151
@@ -541,3 +558,88 @@ jobs:
             msbuild-again.log
             msbuild-editor.log
             msbuild-installer.log
+
+  # The shared installer signed: a work build's MechCommander-Redux-HD-Setup.exe, the one the workspace's release tools
+  # keep, taken from its run's artifact by its SHA-256 and signed as it is (a signature added, its code unchanged), so
+  # players run the build that was tested. Run by hand with installer_run and installer_sha256; nothing is built.
+  sign-installer:
+    if: ${{ inputs.installer_sha256 }}
+    runs-on: windows-2025-vs2026
+    # Signs in the environment the signer's federated credential names, as a release's run does.
+    environment: release-signing
+    # actions: read for the other run's artifact; id-token: write for signing.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      INSTALLER_RUN: ${{ inputs.installer_run }}
+      INSTALLER_SHA256: ${{ inputs.installer_sha256 }}
+      RELEASE_COMMIT: ${{ inputs.commit }}
+      CACHE_COMMIT: ${{ inputs.cache_commit }}
+      # The shared installer's file, as work builds name it and players get it.
+      INSTALLER_NAME: MechCommander-Redux-HD-Setup.exe
+    steps:
+      # The build job doesn't run beside this one, so a release's or a cache's commit given too would build nothing.
+      - name: Check the inputs
+        shell: pwsh
+        run: |
+          if ($env:INSTALLER_RUN -notmatch '^[1-9][0-9]*\z') { throw "The installer's run isn't a run id: $env:INSTALLER_RUN" }
+          if ($env:INSTALLER_SHA256 -notmatch '^[0-9a-fA-F]{64}\z') { throw "The installer's SHA-256 isn't 64 hex characters: $env:INSTALLER_SHA256" }
+          if ($env:RELEASE_COMMIT -or $env:CACHE_COMMIT) {
+            throw "A run signing the shared installer builds nothing: give it no release commit ($env:RELEASE_COMMIT) or cache commit ($env:CACHE_COMMIT)."
+          }
+
+      # That run's whole artifact, from this repository (a work build keeps it 7 days).
+      - name: Get the build
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.installer_run }}
+          github-token: ${{ github.token }}
+          pattern: windows-*
+          path: ${{ runner.temp }}/installer-run
+
+      # The file with that SHA-256, still unsigned, copied out to be signed.
+      - name: Find the installer
+        shell: pwsh
+        run: |
+          $artifact = Join-Path $env:RUNNER_TEMP 'installer-run'
+          $found = @(Get-ChildItem -LiteralPath $artifact -Recurse -File -Filter $env:INSTALLER_NAME |
+            Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -eq $env:INSTALLER_SHA256 })
+          if (-not $found) { throw "Run $env:INSTALLER_RUN's artifact has no $env:INSTALLER_NAME with SHA-256 $env:INSTALLER_SHA256." }
+          $signature = Get-AuthenticodeSignature -LiteralPath $found[0].FullName
+          if ($signature.Status -ne 'NotSigned') { throw "Run $env:INSTALLER_RUN's $env:INSTALLER_NAME is already signed ($($signature.Status))." }
+          $signed = Join-Path $env:GITHUB_WORKSPACE 'signed'
+          New-Item -ItemType Directory -Force -Path $signed | Out-Null
+          $file = Join-Path $signed $env:INSTALLER_NAME
+          Copy-Item -LiteralPath $found[0].FullName -Destination $file
+          "MCInstallerFile=$file" >> $env:GITHUB_ENV
+
+      - *sign-in
+      - *signing-tools
+
+      - name: Sign the installer
+        shell: pwsh
+        run: |
+          & $env:MCSignTool sign /v /fd SHA256 /tr $env:SIGNING_TIMESTAMP /td SHA256 /dlib $env:MCSignDlib /dmdf $env:MCSignMetadata $env:MCInstallerFile
+          if ($LASTEXITCODE -ne 0) { throw "SignTool couldn't sign $env:MCInstallerFile (exit code $LASTEXITCODE)." }
+
+      # As players get it: valid by Windows' trusted roots and timestamped; its size and SHA-256 for the release tools' pin.
+      - name: Check the signature
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath $env:MCInstallerFile
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) {
+            throw "$env:MCInstallerFile isn't validly signed and timestamped: $($signature.Status), $($signature.StatusMessage)"
+          }
+          "Signed, certificate from $($signature.SignerCertificate.Issuer), timestamped $($signature.TimeStamperCertificate.Subject)"
+          $file = Get-Item -LiteralPath $env:MCInstallerFile
+          "$($file.Length) bytes, SHA-256 $((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)"
+
+      - name: Keep the signed installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-installer-signed-${{ inputs.installer_sha256 }}
+          retention-days: 7
+          if-no-files-found: error
+          path: signed/${{ env.INSTALLER_NAME }}
