@@ -25,7 +25,11 @@ extern int GRangeRings;
 
 namespace MCRangeRings
 {
-    /// <summary>A ring: the range band it stands for, and how far its weapons reach (world units, as a weapon's ranges).</summary>
+    /// <summary>
+    /// A ring: the range band it stands for, and how far its weapons reach on the ground, in world units: their long
+    /// range (metres) over the mission's MetersPerWorldUnit, the distance at which the game (MCGameObject::DistanceFrom)
+    /// measures a target at that range.
+    /// </summary>
     struct MCRing
     {
         MCMechBay::MCFitList Band{};

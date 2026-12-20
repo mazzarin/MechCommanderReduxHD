@@ -12,6 +12,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCSettingsModel.h"
+#include "main/MCMissionGlobals.h"
 #include "main/MCHdSettings.h"
 #include "object/MCBattleMech.h"
 #include "object/MCMasterComponent.h"
@@ -36,7 +37,7 @@ namespace
 
     /// <summary>
     /// <paramref name="mover"/>'s rings worked out from its weapons as the payload screen lists them: each list's
-    /// farthest long range (a weapon that can't fire left out), short first.
+    /// farthest long range (a weapon that can't fire left out) in world units, short first.
     /// </summary>
     std::vector<MCRing> PayloadRings(MCMover& mover)
     {
@@ -57,7 +58,7 @@ namespace
 
         for (const auto& [list, radius] : farthest)
         {
-            rings.push_back(MCRing{.Band = list, .Radius = radius});
+            rings.push_back(MCRing{.Band = list, .Radius = radius / MetersPerWorldUnit});
         }
 
         return rings;
@@ -208,9 +209,15 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     CHECK(rings == PayloadRings(*lead));
     CHECK(std::ranges::is_sorted(rings, {}, &MCRing::Band));
 
-    // Its Commando's weapons are all in the short list, the farthest of them reaching 75.
-    const std::vector<MCRing> leads = {MCRing{.Band = MCFitList::ShortRange, .Radius = 75.0f}};
+    // Its Commando's weapons are all in the short list, the farthest of them reaching 75 metres: its ring's edge is
+    // that far from it as the game measures a target (MCGameObject::DistanceFrom), not 75 world units.
+    constexpr float LeadReachMeters = 75.0f;
+    constexpr double MeasureSlack = 0.01;
+    const std::vector<MCRing> leads = {
+        MCRing{.Band = MCFitList::ShortRange, .Radius = LeadReachMeters / MetersPerWorldUnit}};
     CHECK(rings == leads);
+    MCVector3D edge = RoundPoint(lead->Position, rings.front().Radius, 0.0f);
+    CHECK(std::abs(lead->DistanceFrom(edge) - LeadReachMeters) < MeasureSlack);
 
     // Every unit's on the map, both sides: some in two bands or more.
     size_t mostRings = 0;
@@ -287,7 +294,8 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
 
         if (energyReach > 0.0f)
         {
-            const std::vector<MCRing> energyOnly = {MCRing{.Band = MCFitList::ShortRange, .Radius = energyReach}};
+            const std::vector<MCRing> energyOnly = {
+                MCRing{.Band = MCFitList::ShortRange, .Radius = energyReach / MetersPerWorldUnit}};
             CHECK(outOfAmmo == energyOnly);
         }
         else
@@ -311,6 +319,9 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     Eye()->ChangeTarget(lead, true);
     const float frame = 1.0f / 15.0f;
     GRangeRings = 1;
+    // The furthest zoom: the rings, at their weapons' reach, whole on the world's picture.
+    const float zoomWas = MCFixedZoomHeight;
+    MCFixedZoomHeight = MCViewWindow::ZoomFurthest;
 
     for (int32_t settle = 0; settle < 4; settle++)
     {
@@ -474,6 +485,7 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     CHECK(!iface->RangeRingsHeld);
     CHECK(showing(rings.front()) < Samples / 4);
     DebugOn = debugWas;
+    MCFixedZoomHeight = zoomWas;
     MCInput::SetCapture();
     GRangeRings = 0;
 }
