@@ -1681,3 +1681,75 @@ TEST_CASE_ISOLATED("game: a vehicle card's name fits its lance's plate, the 14 t
 
     CHECK_EQ(overran, Overrunning);
 }
+
+/// <summary>
+/// Port fix: CLASSIC's battle at AUTO's interface size in a 1440-line window, its screen shown in its own pixels (the
+/// software renderer, or HD art off), takes 480 lines, three of the window's each, so every pixel of a battle card (its
+/// health pips, its letters) shows as the same three by three; at AUTO's 540 lines, 2.67 each, they took 2 or 3. In a
+/// 1200-line one, 600 lines, two by two (2.22 each before).
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's battle cards at AUTO in a 1440-line window show each pixel three by three")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = []
+    {
+        GInterfaceSize = AutoInterfaceSize;
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    };
+
+    REQUIRE(MCTestGame::StartMission(1));
+    Frames(2);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+
+    /// <summary>A window, the screen's lines it gets, and the window pixels each screen pixel takes across and down.</summary>
+    struct MCWholeWindow
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Lines = 0;
+        int32_t Each = 0;
+    };
+
+    constexpr MCWholeWindow Windows[] = {{2560, 1440, 480, 3}, {1920, 1200, 600, 2}};
+
+    for (const MCWholeWindow& window : Windows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        Frames(2);
+        const std::string where = std::format("{}x{}", window.Width, window.Height);
+        CHECK_EQ(where + std::format(" lines {}", ScreenWindow()->Height()),
+                 where + std::format(" lines {}", window.Lines));
+        const auto shown = display->ReadShownScreen();
+        REQUIRE(shown.has_value());
+        const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButton(0);
+        REQUIRE(card != nullptr);
+        int32_t mixed = 0;
+
+        for (int32_t y = card->GlobalY(); y < card->GlobalY() + card->Height(); y++)
+        {
+            for (int32_t x = card->GlobalX(); x < card->GlobalX() + card->Width(); x++)
+            {
+                const auto at = [&](int32_t across, int32_t down)
+                {
+                    const SDL_Color color = shown->Pixels[static_cast<size_t>((y * window.Each + down) * shown->Width +
+                                                                              x * window.Each + across)];
+                    return std::array<uint8_t, 3>{color.r, color.g, color.b};
+                };
+
+                for (int32_t i = 1; i < window.Each * window.Each; i++)
+                {
+                    mixed += at(i % window.Each, i / window.Each) != at(0, 0) ? 1 : 0;
+                }
+            }
+        }
+
+        CHECK_EQ(where + std::format(" mixed {}", mixed), where + " mixed 0");
+    }
+
+    MCScreenInput::SaveWindowShot("classic_cards_whole");
+}

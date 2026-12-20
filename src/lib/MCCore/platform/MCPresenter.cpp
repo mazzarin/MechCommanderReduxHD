@@ -311,6 +311,18 @@ MCViewport MCPresentViewport(int outputWidth, int outputHeight, int viewWidth, i
         view.X = (outW - view.W) / 2.0f;
         view.Y = (outH - view.H) / 2.0f;
     }
+    else if (const int whole = std::min(outputWidth / viewWidth, outputHeight / viewHeight);
+             whole > 1 && outputWidth - whole * viewWidth < whole && outputHeight - whole * viewHeight < whole)
+    {
+        // Port fix: a view that fits a whole number of times, with less than one of its pixels' worth to spare either way
+        // (a screen AUTO gives the window: MCDisplay::FollowingScreenSize), shown that many times its size, centred,
+        // so each of its pixels takes as many of the window's; letterboxed, the pixel or two it falls short were spread
+        // over it, one of its columns or rows a window pixel wider.
+        view.W = logW * static_cast<float>(whole);
+        view.H = logH * static_cast<float>(whole);
+        view.X = (outW - view.W) / 2.0f;
+        view.Y = (outH - view.H) / 2.0f;
+    }
     else if (std::fabs(wantAspect - realAspect) < 0.0001f)
     {
         view = {0.0f, 0.0f, outW, outH};

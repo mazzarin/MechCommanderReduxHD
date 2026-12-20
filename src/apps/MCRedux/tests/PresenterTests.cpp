@@ -610,6 +610,64 @@ TEST_CASE("presenter: a bigger interface gives the screen that many times fewer 
 }
 
 /// <summary>
+/// Port fix: AUTO's screen shown in its own pixels (not drawn at the size it is shown: HD art) takes a whole number of
+/// the window's pixels each, the nearest to its stretch (1440 lines: 480, three each, not 540 at 2.67); a screen drawn at
+/// the size it is shown, a size chosen, or a window the nearest whole number can't fit keeps its lines. The view is then
+/// shown at that whole number, centred, rather than stretched over the pixel or two it falls short.
+/// </summary>
+TEST_CASE("presenter: AUTO's screen in its own pixels takes a whole number of the window's pixels each")
+{
+    /// <summary>A window, its interface size, whether it shows the screen in its own pixels, and the screen it gets.</summary>
+    struct MCWholeCase
+    {
+        int WindowWidth = 0;
+        int WindowHeight = 0;
+        float InterfaceScale = MCDisplay::AutoInterface;
+        bool WholeStretch = true;
+        int ScreenWidth = 0;
+        int ScreenHeight = 0;
+    };
+
+    const MCWholeCase cases[] = {
+        // 1440 lines, and as wide again: three each.
+        {2560, 1440, MCDisplay::AutoInterface, true, 853, 480},
+        {3440, 1440, MCDisplay::AutoInterface, true, 1146, 480},
+        // 1200 and 1600 lines: two and three each.
+        {1920, 1200, MCDisplay::AutoInterface, true, 960, 600},
+        {2560, 1600, MCDisplay::AutoInterface, true, 853, 533},
+        // 1080P and 4K: two and four each already.
+        {1920, 1080, MCDisplay::AutoInterface, true, 960, 540},
+        {3840, 2160, MCDisplay::AutoInterface, true, 960, 540},
+        // 900 lines: two each would leave 450, under the smallest screen's 480; AUTO's 480 kept. 1440 in a window's
+        // frame (1369): three each would leave 456; AUTO's 540 kept.
+        {1600, 900, MCDisplay::AutoInterface, true, 853, 480},
+        {2560, 1369, MCDisplay::AutoInterface, true, 1010, 540},
+        // Drawn at the size it's shown, and a size chosen: as before.
+        {2560, 1440, MCDisplay::AutoInterface, false, 960, 540},
+        {2560, 1440, 1.5f, true, 1280, 720},
+    };
+
+    for (const MCWholeCase& wholeCase : cases)
+    {
+        MCTest::Scope scope(std::format("{}x{}, interface {}, whole {}", wholeCase.WindowWidth, wholeCase.WindowHeight,
+                                        wholeCase.InterfaceScale, wholeCase.WholeStretch));
+        const MCScreenFit fit{.MaxHeight = MaxUiResolution,
+                              .InterfaceScale = wholeCase.InterfaceScale,
+                              .WholeStretch = wholeCase.WholeStretch};
+        const SDL_Point screen =
+            MCDisplay::FollowingScreenSize(wholeCase.WindowWidth, wholeCase.WindowHeight, 1.0f, fit);
+        CHECK_EQ(screen.x, wholeCase.ScreenWidth);
+        CHECK_EQ(screen.y, wholeCase.ScreenHeight);
+    }
+
+    // Shown three times its size, centred: a column (and a row) of the window to spare.
+    CHECK(SameViewport(MCPresentViewport(2560, 1440, 853, 480, {}), MCViewport{0.5f, 0.0f, 2559.0f, 1440.0f}));
+    CHECK(SameViewport(MCPresentViewport(2561, 1201, 1280, 600, {}), MCViewport{0.5f, 0.5f, 2560.0f, 1200.0f}));
+    // A screen that doesn't fit a whole number of times is letterboxed as before.
+    CHECK(SameViewport(MCPresentViewport(2560, 1440, 960, 540, {}), MCViewport{0.0f, 0.0f, 2560.0f, 1440.0f}));
+}
+
+/// <summary>
 /// AUTO's interface scale keeps the original's proportions: the screen's lines over 480, in quarter steps from 1 to 2.
 /// </summary>
 TEST_CASE("presenter: AUTO's interface scale keeps the original's proportions")

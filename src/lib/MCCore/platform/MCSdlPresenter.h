@@ -49,8 +49,11 @@ private:
     std::expected<void, std::string> Upload(const MCFrame& frame);
     /// <summary>The part of the uploaded texture that is shown: the view, or the whole composite at the output's size.</summary>
     static SDL_Rect ShownRect(const MCFrame& frame);
-    /// <summary>Fits <paramref name="view"/> into the window (SDL's logical presentation).</summary>
-    void ApplyPresentation(const SDL_Rect& view);
+    /// <summary>
+    /// Fits <paramref name="view"/> into the window (SDL's logical presentation); port fix: one to one when it is a
+    /// frame <paramref name="composited"/> at the window's pixels (<see cref="MCFrame::ScaledOutput"/>).
+    /// </summary>
+    void ApplyPresentation(const SDL_Rect& view, bool composited);
     /// <summary>
     /// Port-only: draws the menus' <paramref name="overlay"/> over the whole window, its colours times
     /// <paramref name="shown"/> (the fade): drawn by the CPU when it isn't the overlay drawn last, the boxes it
@@ -74,6 +77,8 @@ private:
     int _Height = 0;
     /// <summary>The view the logical presentation was set for.</summary>
     SDL_Rect _View{};
+    /// <summary>Port fix: whether <see cref="_View"/> is a frame composited at the window's pixels.</summary>
+    bool _ViewComposited = false;
     MCPresentation _Presentation;
     /// <summary>Port-only: whether vsync is on (SetVSync), for MCScreenPacing.</summary>
     bool _VSync = true;

@@ -59,7 +59,7 @@ void MCSdlPresenter::SetPresentation(const MCPresentation& presentation)
 
     if (_View.w > 0 && _View.h > 0)
     {
-        ApplyPresentation(_View);
+        ApplyPresentation(_View, _ViewComposited);
     }
 }
 
@@ -115,17 +115,20 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
     return {};
 }
 
-void MCSdlPresenter::ApplyPresentation(const SDL_Rect& view)
+void MCSdlPresenter::ApplyPresentation(const SDL_Rect& view, bool composited)
 {
     _View = view;
+    _ViewComposited = composited;
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_LETTERBOX;
 
     if (_Presentation.Stretch)
     {
         mode = SDL_LOGICAL_PRESENTATION_STRETCH;
     }
-    else if (_Presentation.IntegerScale)
+    else if (_Presentation.IntegerScale || composited)
     {
+        // Port fix: a frame composited at the window's pixels is shown one to one, centred: letterboxed, SDL stretched
+        // it over the pixel or two a whole-multiple view leaves (MCPresentViewport), one column or row twice.
         mode = SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
     }
 
@@ -184,10 +187,10 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
         return std::unexpected(SdlError("SDL_UpdateTexture"));
     }
 
-    if (const SDL_Rect shown = ShownRect(frame);
-        shown.x != _View.x || shown.y != _View.y || shown.w != _View.w || shown.h != _View.h)
+    if (const SDL_Rect shown = ShownRect(frame); shown.x != _View.x || shown.y != _View.y || shown.w != _View.w ||
+                                                 shown.h != _View.h || frame.ScaledOutput() != _ViewComposited)
     {
-        ApplyPresentation(shown);
+        ApplyPresentation(shown, frame.ScaledOutput());
     }
 
     return {};
@@ -229,7 +232,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         SDL_SetRenderTarget(_Renderer.get(), _Target.get());
         SDL_RenderTexture(_Renderer.get(), _Texture.get(), nullptr, nullptr);
         SDL_SetRenderTarget(_Renderer.get(), nullptr);
-        ApplyPresentation(shown);
+        ApplyPresentation(shown, frame.ScaledOutput());
         SDL_RenderClear(_Renderer.get());
         SDL_RenderTexture(_Renderer.get(), _Target.get(), &view, nullptr);
     }
@@ -303,7 +306,7 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadFrame(con
     SDL_Surface* read = SDL_RenderReadPixels(_Renderer.get(), nullptr);
     SDL_SetRenderTarget(_Renderer.get(), nullptr);
     SDL_DestroyTexture(target);
-    ApplyPresentation(ShownRect(frame));
+    ApplyPresentation(ShownRect(frame), frame.ScaledOutput());
 
     if (read == nullptr)
     {
@@ -363,7 +366,7 @@ std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_p
     SDL_SetRenderLogicalPresentation(_Renderer.get(), 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     const SDL_FRect whole{0.0f, 0.0f, static_cast<float>(_Overlay->w), static_cast<float>(_Overlay->h)};
     SDL_RenderTexture(_Renderer.get(), _Overlay.get(), nullptr, &whole);
-    ApplyPresentation(_View);
+    ApplyPresentation(_View, _ViewComposited);
     return {};
 }
 
