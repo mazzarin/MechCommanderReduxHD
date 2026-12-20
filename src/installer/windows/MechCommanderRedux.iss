@@ -1946,9 +1946,6 @@ begin
   end;
 end;
 
-// Before the files go in: the ones they replace are copied into the backup, unless an earlier install put them there.
-// Copied, not moved: the originals stay where Windows' Restart Manager finds a running game by them, and Setup's
-// rollback puts them back if the install fails.
 // Whether MCX.EXE in Folder is the folder's own though an earlier install there listed it: it isn't the game (its bytes
 // aren't the MCRedux.exe beside it), as when the original is unpacked over the install. Without that MCRedux.exe, or
 // either unread, the list is taken.
@@ -1975,6 +1972,9 @@ begin
     Log(Format('%s isn''t the game: the folder''s own, kept in its backup', [Original]));
 end;
 
+// Before the files go in: the ones they replace are copied into the backup, unless an earlier install put them there.
+// Copied, not moved: the originals stay where Windows' Restart Manager finds a running game by them, and Setup's
+// rollback puts them back if the install fails.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Names: TArrayOfString;
