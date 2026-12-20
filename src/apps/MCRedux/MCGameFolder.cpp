@@ -5,6 +5,7 @@
 #include "update/MCContentList.h"
 #include "update/MCContentSwap.h"
 #include "update/MCContentUpdater.h"
+#include "update/MCProgramSwap.h"
 #include "update/MCUpdateDisk.h"
 
 #include <SDL3/SDL.h>
@@ -68,6 +69,8 @@ namespace
     constexpr const char* QuitText = "Quit";
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
     constexpr const char* ChooseFolderText = "Choose Folder\xE2\x80\xA6";
+    /// <summary>Port-only (Redux HD): the button that downloads the game into a setup's install (OffersDownload).</summary>
+    constexpr const char* DownloadText = "Download Game";
 #if defined(_WIN32)
     /// <summary>
     /// Where the original's installer (32-bit, so in the registry's 32-bit view) recorded the game folder: its own
@@ -86,6 +89,7 @@ namespace
     {
         OtherFolderButton = -1,
         QuitButton = -2,
+        DownloadButton = -3,
     };
 
     using MCFileSystem::FromUtf8;
@@ -342,9 +346,19 @@ namespace
     }
 #endif
 
-    /// <summary>What the question says, naming the <paramref name="listed"/> copies.</summary>
-    std::string QuestionText(std::span<const std::filesystem::path> listed)
+    /// <summary>
+    /// What the question says, naming the <paramref name="listed"/> copies, and the download when it's offered
+    /// (<paramref name="offersDownload"/>) with none.
+    /// </summary>
+    std::string QuestionText(std::span<const std::filesystem::path> listed, bool offersDownload)
     {
+        if (listed.empty() && offersDownload)
+        {
+            return "MechCommander Redux plays your copy of MechCommander Gold, and couldn't find it.\n\nDownload the "
+                   "game, or choose the folder MechCommander Gold is installed in (the one with SYSTEM.CFG and "
+                   "MCX.EXE), or a folder that holds it.";
+        }
+
         if (listed.empty())
         {
             return "MechCommander Redux plays your copy of MechCommander Gold, and couldn't find it.\n\nChoose the "
@@ -365,8 +379,11 @@ namespace
         return text;
     }
 
-    /// <summary>Asks which of <paramref name="listed"/> to play: its index, OtherFolderButton or QuitButton.</summary>
-    std::expected<int, std::string> AskWhich(std::span<const std::filesystem::path> listed)
+    /// <summary>
+    /// Asks which of <paramref name="listed"/> to play: its index, OtherFolderButton or QuitButton, or DownloadButton
+    /// where the download is offered (<paramref name="offersDownload"/>), the default when no copy is listed.
+    /// </summary>
+    std::expected<int, std::string> AskWhich(std::span<const std::filesystem::path> listed, bool offersDownload)
     {
         std::vector<std::string> labels;
         std::vector<SDL_MessageBoxButtonData> buttons;
@@ -382,11 +399,19 @@ namespace
             buttons.push_back({flags, static_cast<int>(i), labels[i].c_str()});
         }
 
-        buttons.push_back({listed.empty() ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u, OtherFolderButton,
-                           listed.empty() ? ChooseFolderText : OtherFolderText});
+        const bool downloadDefault = listed.empty() && offersDownload;
+
+        if (offersDownload)
+        {
+            buttons.push_back(
+                {downloadDefault ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u, DownloadButton, DownloadText});
+        }
+
+        buttons.push_back({listed.empty() && !downloadDefault ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u,
+                           OtherFolderButton, listed.empty() ? ChooseFolderText : OtherFolderText});
         buttons.push_back({SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, QuitButton, QuitText});
 
-        const std::string text = QuestionText(listed);
+        const std::string text = QuestionText(listed, offersDownload);
         SDL_MessageBoxData box{};
         box.flags = SDL_MESSAGEBOX_INFORMATION;
         box.title = DialogTitle;
@@ -535,6 +560,25 @@ std::filesystem::path MCGameFolder::InstallFolder()
     const char* basePath = SDL_GetBasePath();
     return basePath != nullptr ? FromUtf8(basePath) : std::filesystem::path();
 #endif
+}
+
+bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install)
+{
+    if (install.empty() || HasGameData(install) || !disk.Stat(install / FromUtf8(MCProgramSwap::SetupFile)).Exists ||
+        disk.Stat(install / FromUtf8(MCContentUpdater::ChosenFile)).Exists)
+    {
+        return false;
+    }
+
+    const auto installed = MCInstalled::Read(disk, install);
+
+    if (!installed)
+    {
+        SDL_Log("The install's record (%s) can't be read: %s", ToUtf8(install).c_str(), installed.error().c_str());
+        return false;
+    }
+
+    return installed->Release == 0;
 }
 
 MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named,
@@ -785,14 +829,15 @@ bool MCGameFolder::ChoiceRequested()
 #endif
 }
 
-std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<const std::filesystem::path> found)
+std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<const std::filesystem::path> found,
+                                                                    MCOptionalRef<const std::filesystem::path> download)
 {
     std::vector<std::filesystem::path> listed(found.begin(), found.end());
     listed.resize(std::min(listed.size(), MaxListed));
 
     for (;;)
     {
-        const auto pressed = AskWhich(listed);
+        const auto pressed = AskWhich(listed, download.has_value());
 
         if (!pressed)
         {
@@ -802,6 +847,11 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
         if (*pressed == QuitButton)
         {
             return std::filesystem::path();
+        }
+
+        if (*pressed == DownloadButton && download)
+        {
+            return download->get();
         }
 
         if (*pressed >= 0 && static_cast<size_t>(*pressed) < listed.size())

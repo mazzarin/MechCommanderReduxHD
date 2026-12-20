@@ -122,6 +122,8 @@
 ; The sets the player chose, for the game (update/MCContentUpdater.h's ChosenFile), in the install folder.
 #define ChosenFolder "Redux update"
 #define ChosenFile "sets.json"
+; The game's record of the content it installed (update/MCInstalled.h's RecordPath), in the same folder.
+#define InstalledFile "installed.json"
 ; The setup's record of its level, and the game's own program updates' folder and journal (update/MCProgramSwap.h).
 #define SetupFile "setup.json"
 #define SwapFolder "swap"
@@ -142,6 +144,8 @@
 ; its braces are the GUID's, not a constant's.
 #define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\{" + AppIdGuid + "}_is1"
 #define SizeValue "EstimatedSize"
+; The entry's value naming the install's folder, which Inno reads for the earlier install (WizardForm.PrevAppDir).
+#define AppPathValue "Inno Setup: App Path"
 ; The setup's own mutex, so only one runs at a time.
 #define AppSetupMutex "MechCommanderReduxHDSetup-" + AppIdGuid
 
@@ -165,8 +169,9 @@ DefaultDirName={sd}\{#GamesFolderName}\{#AppName}
 AppendDefaultDirName=no
 DirExistsWarning=no
 EnableDirDoesntExistWarning=no
-; Installed already: the setup updates that install in its folder, without asking for one.
-DisableDirPage=auto
+; Installed already, the setup updates that install in its folder without asking for one while the folder still holds
+; it (ShouldSkipPage, InPlace); otherwise it asks as the first time.
+DisableDirPage=no
 UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
@@ -241,6 +246,7 @@ ReadyHd=Redux HD art, sound and movies (%1 GB)
 ReadyHdSmaller=Redux HD's smaller art, sound and movies (%1 GB)
 GettingGame=Downloading the game...
 DownloadLeft=Setup has installed {#AppName}, but the game's download isn't finished yet. It carries on when you start {#AppName}.
+EarlierUnreachable={#AppName} is installed in %1, on a drive that isn't connected.%n%nInstall it again somewhere else? To update that install instead, connect the drive and run Setup again.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -410,6 +416,10 @@ var
   // before the update), made again as the new one, and whether they've been looked for.
   GameNamesInCopy: TArrayOfString;
   GameNamesFound: Boolean;
+  // Whether the setup updates an install of its own in its folder, keeping its answers and asking nothing (InPlace;
+  // worked out as the wizard is made), and whether the player chose to install again elsewhere as the earlier install's
+  // drive isn't there (EarlierElsewhere; asked at the start).
+  InPlace, EarlierElsewhere: Boolean;
 
 function OpenProcess(Access: Cardinal; Inherit: Integer; ProcessId: Cardinal): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
@@ -1041,6 +1051,86 @@ begin
   Result := UpdatesOwnCopy;
 end;
 
+// The earlier install's folder, as Windows' record of it names it (the value Inno reads for WizardForm.PrevAppDir),
+// before the wizard is made; '' with none.
+function RecordedInstallFolder: String;
+begin
+  if not RegQueryStringValue(HKA, '{#UninstallKey}', '{#AppPathValue}', Result) then
+    Result := '';
+
+  Result := RemoveBackslashUnlessRoot(Result);
+end;
+
+// Whether Folder still holds an install of the setup's: the game's program, with the game's answers (ChosenFile) or the
+// content the game installed (InstalledFile). A folder deleted, emptied, or left with the program alone (the setup's
+// questions skipped, as 0.9.0's setup did over a deleted folder) doesn't.
+function HoldsInstall(const Folder: String): Boolean;
+var
+  Update: String;
+begin
+  Update := AddBackslash(Folder) + '{#ChosenFolder}\';
+  Result := (Folder <> '') and FileExists(AddBackslash(Folder) + '{#GameExe}') and
+            (FileExists(Update + '{#ChosenFile}') or FileExists(Update + '{#InstalledFile}'));
+end;
+
+// Works out, as the wizard is made, whether the setup updates an install of its own in its folder, keeping its answers
+// and asking nothing (InPlace): the one the game runs it as an update for, or the earlier install Windows records
+// (WizardForm.PrevAppDir) while its folder still holds it (HoldsInstall). One whose folder is gone, emptied or never
+// filled installs again as the first time: the folder page asks its questions, that folder offered.
+procedure KnowInPlace;
+var
+  Earlier: String;
+begin
+  KnowUpdate;
+  Earlier := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+
+  if UpdateGameFolder <> '' then
+    InPlace := True
+  else if (Earlier = '') or EarlierElsewhere then
+    InPlace := False
+  else
+  begin
+    InPlace := HoldsInstall(Earlier);
+
+    if InPlace then
+      Log(Format('The earlier install, %s, is updated in place', [Earlier]))
+    else
+      Log(Format('The earlier install''s folder, %s, no longer holds it (no program, or neither answers nor content): ' +
+                 'installed as the first time', [Earlier]));
+  end;
+end;
+
+// Whether Folder is the earlier install's, however it's spelled.
+function IsEarlierFolder(const Folder: String): Boolean;
+begin
+  Result := (WizardForm.PrevAppDir <> '') and (ComparablePath(Folder) = ComparablePath(WizardForm.PrevAppDir));
+end;
+
+// An earlier install on a drive that isn't there (an external drive unplugged, a network drive offline) isn't taken for
+// one deleted: the player says whether to install again elsewhere, or to end Setup and connect the drive. Not asked when
+// a folder is named (/DIR=: a script's, or the game's update).
+function InitializeSetup: Boolean;
+var
+  Folder, Drive: String;
+begin
+  Result := True;
+  Folder := RecordedInstallFolder;
+  Drive := ExtractFileDrive(Folder);
+
+  if (ExpandConstant('{param:DIR|}') <> '') or (Drive = '') or DirExists(AddBackslash(Drive)) then
+    Exit;
+
+  Log(Format('The earlier install, %s, is on %s, which isn''t there', [Folder, Drive]));
+  EarlierElsewhere := SuppressibleMsgBox(FmtMessage(CustomMessage('EarlierUnreachable'), [Folder]), mbConfirmation,
+                                         MB_YESNO, IDNO) = IDYES;
+  Result := EarlierElsewhere;
+
+  if Result then
+    Log('Installed again elsewhere, as the player chose')
+  else
+    Log('Setup ends, for the player to connect the drive');
+end;
+
 // Whether a shortcut at Name (no extension) is made: always by an install, by an update only where it is already.
 function KeepsShortcut(const Name: String): Boolean;
 begin
@@ -1096,8 +1186,9 @@ end;
 
 procedure InitializeWizard;
 var
-  Given, Answer, Hd: String;
+  Given, Answer, Hd, Earlier: String;
 begin
+  KnowInPlace;
   VulkanLacks := VulkanLack;
 
   if VulkanLacks = '' then
@@ -1120,8 +1211,20 @@ begin
   if CopyFolder = '' then
     CopyFolder := RecordedGameFolder('{#LobbyKey}');
 
+  // An earlier install installed again: its folder is offered, as the player's copy when it's one (the game unpacked
+  // there anew), else for the download.
+  Earlier := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+
+  if not InPlace and not EarlierElsewhere and (Earlier <> '') then
+  begin
+    if IsGameFolder(Earlier) then
+      CopyFolder := Earlier
+    else
+      DownloadFolder := Earlier;
+  end;
+
   // /DIR= names the folder, for the answer /GAME= gives, or by default the one the folder fits. Otherwise the player's
-  // copy when one was found, else the download. (An install keeps its folder: its folder page is skipped.)
+  // copy when one was found, else the download. (An update in place keeps its folder: its folder page is skipped.)
   Given := ExpandConstant('{param:DIR|}');
   Answer := Uppercase(ExpandConstant('{param:GAME|}'));
 
@@ -1152,7 +1255,7 @@ begin
   GameDownload.Checked := not CopyShown;
   TakeoverNote.Visible := CopyShown;
 
-  if WizardForm.PrevAppDir = '' then
+  if not InPlace then
   begin
     if CopyShown then
       WizardForm.DirEdit.Text := CopyFolder
@@ -1171,6 +1274,13 @@ begin
   // An update of a copy the setup didn't install goes into that copy, whatever install the setup made before.
   if FilesOnly then
     WizardForm.DirEdit.Text := UpdateGameFolder;
+end;
+
+// The folder page, with the game's and HD's questions, isn't shown to an update in place: its install keeps its folder
+// and answers.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectDir) and (InPlace or FilesOnly);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -1449,7 +1559,8 @@ end;
 // the game's folder and everything in it, so it must be the game's own: never a whole drive, nor in Windows' folder or
 // another account's, nor one of the programs' or accounts' folders or one holding them (a folder of the game's in
 // Program Files, an original install, is its own). Downloaded into (Download), a folder there already holds nothing or
-// the game. And Windows' command line must read its name as it is (Grant).
+// the game, or is the earlier install's, installed again (what's left there is the setup's). And Windows' command line
+// must read its name as it is (Grant).
 function FolderRefusal(const Folder: String; Download: Boolean): String;
 var
   Path: String;
@@ -1481,7 +1592,8 @@ begin
 
   if Shares then
     Result := FmtMessage(CustomMessage('SharedFolder'), [Folder])
-  else if Download and DirExists(Folder) and not IsGameFolder(Folder) and not IsEmptyFolder(Folder) then
+  else if Download and DirExists(Folder) and not IsGameFolder(Folder) and not IsEmptyFolder(Folder) and
+          not IsEarlierFolder(Folder) then
     Result := FmtMessage(CustomMessage('FolderNotEmpty'), [Folder]);
 end;
 
@@ -1552,8 +1664,8 @@ var
 begin
   Result := True;
 
-  // An install keeps its folder, whatever it holds by now, and an update the folder of the game that ran it.
-  if (CurPageID <> wpSelectDir) or (WizardForm.PrevAppDir <> '') or FilesOnly then
+  // An update in place keeps its folder, whatever it holds by now, and an update the folder of the game that ran it.
+  if (CurPageID <> wpSelectDir) or InPlace or FilesOnly then
     Exit;
 
   Folder := RemoveBackslashUnlessRoot(WizardDirValue);
@@ -1812,7 +1924,10 @@ begin
     Exit;
   end;
 
-  if CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0 then
+  // The files an earlier install in this folder put there aren't the folder's own while it still holds that install's
+  // program; in a folder emptied and filled again (the game unpacked there anew), files by those names are.
+  if (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0) and
+     FileExists(AddBackslash(Folder) + '{#GameExe}') then
     PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}')
   else
     PutThereBefore := '';
@@ -2257,7 +2372,7 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 begin
   Result := MemoDirInfo;
 
-  if AsksDownloads and SizesKnown and (WizardForm.PrevAppDir = '') then
+  if AsksDownloads and SizesKnown and not InPlace then
   begin
     Result := Result + NewLine + NewLine + CustomMessage('ReadyDownload') + NewLine + Space;
 
@@ -2276,7 +2391,7 @@ begin
     Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
 
-// A new install leaves the player's answers for the game (update/MCContentUpdater.h's ChosenFile): the game's data
+// An install that isn't an update in place leaves the player's answers for the game (update/MCContentUpdater.h's ChosenFile): the game's data
 // always, HD when ticked; where the setup offers the smaller (2x) art, HD's size too: "hd2x" with "hd" for the
 // smaller, and who picked it ("picked": the machine's default, or the player's). The game's first start downloads
 // them; HD OPTIONS changes them later.
@@ -2330,7 +2445,7 @@ begin
 end;
 
 // Once the program is in: the original's MCX.EXE, now the game under its name, and its resolutions' copies taken over;
-// the setup's level noted and a new install's answers left; then, shown, the game's download; and the Apps list's
+// the setup's level noted and the answers left (not by an update in place); then, shown, the game's download; and the Apps list's
 // size, the folder's with all that.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
@@ -2358,7 +2473,7 @@ begin
     TakeOverResolutionCopies(Folder);
     NoteLevel(Folder);
 
-    if WizardForm.PrevAppDir = '' then
+    if not InPlace then
       LeaveAnswers(Folder);
 
     // Silently, the setup is an update the game ran, or a script's: the game gets its own content.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
 #include "update/MCInstalled.h"
 #include "update/MCUpdateLock.h"
 
@@ -52,6 +53,14 @@ namespace MCGameFolder
     /// <c>MechCommander Gold</c> folder beside the app; empty when there's none (an app run from a translocated copy).
     /// </summary>
     std::filesystem::path InstallFolder();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the question offers the game's download into <paramref name="install"/>
+    /// (<see cref="InstallFolder"/>): a setup's install (its update folder holds the setup's record,
+    /// update/MCProgramSwap.h's SetupFile) with no game, no answers and no content installed, as 0.9.0's setup left an
+    /// earlier install whose folder had been deleted, its questions skipped.
+    /// </summary>
+    bool OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install);
 
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
@@ -136,8 +145,14 @@ namespace MCGameFolder
 
     /// <summary>
     /// Asks the player which copy to play: one of <paramref name="found"/>, or another folder from a folder dialog
-    /// (searched like <see cref="FindInstalls"/> when it isn't an install itself). Needs SDL's video subsystem.
+    /// (searched like <see cref="FindInstalls"/> when it isn't an install itself), or, given <paramref name="download"/>
+    /// (an install <see cref="OffersDownload"/> names), the game downloaded into it. Needs SDL's video subsystem.
     /// </summary>
-    /// <returns>The chosen folder, empty when the player quits, or why they couldn't be asked.</returns>
-    std::expected<std::filesystem::path, std::string> Ask(std::span<const std::filesystem::path> found);
+    /// <returns>
+    /// The chosen folder (<paramref name="download"/> when the download is chosen), empty when the player quits, or why
+    /// they couldn't be asked.
+    /// </returns>
+    std::expected<std::filesystem::path, std::string> Ask(
+        std::span<const std::filesystem::path> found,
+        MCOptionalRef<const std::filesystem::path> download = std::nullopt);
 }

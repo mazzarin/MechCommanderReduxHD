@@ -310,11 +310,26 @@ namespace
         }
         else
         {
-            auto asked = MCGameFolder::Ask(found);
+            // Port-only (Redux HD): a setup's install with no game (0.9.0's setup over a deleted folder skipped its
+            // questions) is offered the game's download too.
+            const std::filesystem::path install = MCGameFolder::InstallFolder();
+            const bool offersDownload = contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install);
+            auto asked = MCGameFolder::Ask(found, offersDownload ? MCOptionalRef<const std::filesystem::path>(install)
+                                                                 : std::nullopt);
 
             if (!asked || asked->empty())
             {
                 return asked;
+            }
+
+            // The download chosen: the game's data, the setup's answer without HD (HD OPTIONS gets it), which the
+            // start then downloads as a first start does.
+            if (offersDownload && *asked == install)
+            {
+                if (const auto answered = MCContentUpdater::Choose(*MakeDisk(), install, {}); !answered)
+                {
+                    return std::unexpected(std::format("The game's download can't start: {}", answered.error()));
+                }
             }
 
             chosen = std::move(*asked);
