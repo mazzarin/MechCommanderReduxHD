@@ -590,6 +590,29 @@ jobs:
             throw "A run signing the shared installer builds nothing: give it no release commit ($env:RELEASE_COMMIT) or cache commit ($env:CACHE_COMMIT)."
           }
 
+      # The run is a push run of this workflow in this repository whose build job passed, a work build of one of the
+      # fork's branches; its branch and commit go in the log. The SHA-256 then picks the one file signed.
+      - name: Check the build's run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Read-Api([string] $path) {
+            $text = gh api $path
+            if ($LASTEXITCODE -ne 0) { throw "Couldn't read $path (gh exit code $LASTEXITCODE)." }
+            ($text -join "`n") | ConvertFrom-Json
+          }
+          $runPath = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:INSTALLER_RUN"
+          $run = Read-Api $runPath
+          if ($run.path -ne '.github/workflows/windows.yml' -or $run.event -ne 'push' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) {
+            throw "Run $env:INSTALLER_RUN isn't a push run of windows.yml in $($env:GITHUB_REPOSITORY): $($run.path), $($run.event), $($run.head_repository.full_name)."
+          }
+          $build = @((Read-Api "$runPath/jobs").jobs | Where-Object name -eq 'build')
+          if ($build.Count -ne 1 -or $build[0].conclusion -ne 'success') {
+            throw "Run $env:INSTALLER_RUN's build job didn't pass: $(($build | ForEach-Object conclusion) -join ', ')"
+          }
+          "Run $($env:INSTALLER_RUN): $($run.head_branch) at $($run.head_sha), attempt $($run.run_attempt), build job passed"
+
       # That run's whole artifact, from this repository (a work build keeps it 7 days).
       - name: Get the build
         uses: actions/download-artifact@v4
