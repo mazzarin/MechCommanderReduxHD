@@ -1073,21 +1073,35 @@ begin
             (FileExists(Update + '{#ChosenFile}') or FileExists(Update + '{#InstalledFile}'));
 end;
 
+// Whether Folder is the earlier install's, however it's spelled.
+function IsEarlierFolder(const Folder: String): Boolean;
+begin
+  Result := (WizardForm.PrevAppDir <> '') and (ComparablePath(Folder) = ComparablePath(WizardForm.PrevAppDir));
+end;
+
 // Works out, as the wizard is made, whether the setup updates an install of its own in its folder, keeping its answers
 // and asking nothing (InPlace): the one the game runs it as an update for, or the earlier install Windows records
-// (WizardForm.PrevAppDir) while its folder still holds it (HoldsInstall). One whose folder is gone, emptied or never
-// filled installs again as the first time: the folder page asks its questions, that folder offered.
+// (WizardForm.PrevAppDir) while its folder still holds it (HoldsInstall), unless another folder is named (/DIR=). One
+// whose folder is gone, emptied or never filled installs again as the first time: the folder page asks its questions,
+// that folder offered.
 procedure KnowInPlace;
 var
-  Earlier: String;
+  Earlier, Given: String;
 begin
   KnowUpdate;
   Earlier := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+  Given := ExpandConstant('{param:DIR|}');
 
   if UpdateGameFolder <> '' then
     InPlace := True
   else if (Earlier = '') or EarlierElsewhere then
     InPlace := False
+  else if (Given <> '') and not IsEarlierFolder(Given) then
+  begin
+    InPlace := False;
+    Log(Format('Another folder than the earlier install''s (%s) named, %s: installed there as the first time', [
+               Earlier, Given]));
+  end
   else
   begin
     InPlace := HoldsInstall(Earlier);
@@ -1100,15 +1114,9 @@ begin
   end;
 end;
 
-// Whether Folder is the earlier install's, however it's spelled.
-function IsEarlierFolder(const Folder: String): Boolean;
-begin
-  Result := (WizardForm.PrevAppDir <> '') and (ComparablePath(Folder) = ComparablePath(WizardForm.PrevAppDir));
-end;
-
 // An earlier install on a drive that isn't there (an external drive unplugged, a network drive offline) isn't taken for
 // one deleted: the player says whether to install again elsewhere, or to end Setup and connect the drive. Not asked when
-// a folder is named (/DIR=: a script's, or the game's update).
+// a folder is named (/DIR=: a script's), nor in an update the game runs (from its own drive).
 function InitializeSetup: Boolean;
 var
   Folder, Drive: String;
@@ -1117,7 +1125,8 @@ begin
   Folder := RecordedInstallFolder;
   Drive := ExtractFileDrive(Folder);
 
-  if (ExpandConstant('{param:DIR|}') <> '') or (Drive = '') or DirExists(AddBackslash(Drive)) then
+  if (ExpandConstant('{param:DIR|}') <> '') or (UpdateFolder <> '') or (Drive = '') or
+     DirExists(AddBackslash(Drive)) then
     Exit;
 
   Log(Format('The earlier install, %s, is on %s, which isn''t there', [Folder, Drive]));
@@ -1924,10 +1933,11 @@ begin
     Exit;
   end;
 
-  // The files an earlier install in this folder put there aren't the folder's own while it still holds that install's
-  // program; in a folder emptied and filled again (the game unpacked there anew), files by those names are.
+  // The files an earlier install in this folder put there aren't the folder's own while anything of that install is
+  // left (its program, or its update folder); in a folder emptied and filled again (the game unpacked there anew),
+  // files by those names are.
   if (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0) and
-     FileExists(AddBackslash(Folder) + '{#GameExe}') then
+     (FileExists(AddBackslash(Folder) + '{#GameExe}') or DirExists(AddBackslash(Folder) + '{#ChosenFolder}')) then
     PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}')
   else
     PutThereBefore := '';

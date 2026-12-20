@@ -310,10 +310,15 @@ namespace
         }
         else
         {
-            // Port-only (Redux HD): a setup's install with no game (0.9.0's setup over a deleted folder skipped its
+            // Port-only (Redux HD): the setup's install with no game (0.9.0's setup over a deleted folder skipped its
             // questions) is offered the game's download too.
             const std::filesystem::path install = MCGameFolder::InstallFolder();
-            const bool offersDownload = contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install);
+#ifdef _WIN32
+            const bool offersDownload =
+                contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install, MCSetupOwns);
+#else
+            const bool offersDownload = false;
+#endif
             auto asked = MCGameFolder::Ask(found, offersDownload ? MCOptionalRef<const std::filesystem::path>(install)
                                                                  : std::nullopt);
 

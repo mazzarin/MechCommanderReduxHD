@@ -5,7 +5,6 @@
 #include "update/MCContentList.h"
 #include "update/MCContentSwap.h"
 #include "update/MCContentUpdater.h"
-#include "update/MCProgramSwap.h"
 #include "update/MCUpdateDisk.h"
 
 #include <SDL3/SDL.h>
@@ -562,10 +561,11 @@ std::filesystem::path MCGameFolder::InstallFolder()
 #endif
 }
 
-bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install)
+bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install,
+                                  const MCProgramSwap::MCSetupOwns& setupOwns)
 {
-    if (install.empty() || HasGameData(install) || !disk.Stat(install / FromUtf8(MCProgramSwap::SetupFile)).Exists ||
-        disk.Stat(install / FromUtf8(MCContentUpdater::ChosenFile)).Exists)
+    if (install.empty() || HasGameData(install) || disk.Stat(install / FromUtf8(MCContentUpdater::ChosenFile)).Exists ||
+        !setupOwns(install))
     {
         return false;
     }

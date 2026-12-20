@@ -2,6 +2,7 @@
 
 #include "lib/MCOptionalRef.h"
 #include "update/MCInstalled.h"
+#include "update/MCProgramSwap.h"
 #include "update/MCUpdateLock.h"
 
 #include <expected>
@@ -56,11 +57,12 @@ namespace MCGameFolder
 
     /// <summary>
     /// Port-only (Redux HD): whether the question offers the game's download into <paramref name="install"/>
-    /// (<see cref="InstallFolder"/>): a setup's install (its update folder holds the setup's record,
-    /// update/MCProgramSwap.h's SetupFile) with no game, no answers and no content installed, as 0.9.0's setup left an
-    /// earlier install whose folder had been deleted, its questions skipped.
+    /// (<see cref="InstallFolder"/>): the setup's install (<paramref name="setupOwns"/>: its uninstall entry names it)
+    /// with no game, no answers and no content installed, as 0.9.0's setup left an earlier install whose folder had been
+    /// deleted, its questions skipped. Never a copy of the player's own, whose folder is theirs.
     /// </summary>
-    bool OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install);
+    bool OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install,
+                        const MCProgramSwap::MCSetupOwns& setupOwns);
 
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
