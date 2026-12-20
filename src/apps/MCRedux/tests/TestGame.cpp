@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "platform/MCFrameLog.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlArt.h"
@@ -1269,8 +1270,24 @@ namespace MCTestGame
         return left;
     }
 
+    // perf-092 probe: each frame's time, while a probe holds a list.
+    std::vector<double>* Perf092FrameMs = nullptr;
+
     void RunFrame(float seconds)
     {
+        const auto perf092 = std::chrono::steady_clock::now();
+        const struct Perf092Timed
+        {
+            std::chrono::steady_clock::time_point Start;
+            ~Perf092Timed()
+            {
+                if (Perf092FrameMs != nullptr)
+                {
+                    Perf092FrameMs->push_back(
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count());
+                }
+            }
+        } perf092Timed{perf092};
         FollowBattleStyle();
         BootClock().Advance(static_cast<uint64_t>(static_cast<double>(seconds) * 1e9));
         FrameLength = seconds;
@@ -1279,6 +1296,7 @@ namespace MCTestGame
 
         if (GuiSystem().SmackerWindow == nullptr)
         {
+            const MCFrameLog::Scope perf092("p.t.callbacks");
             GuiSystem().RunFrameCallbacks(true);
         }
 
@@ -1294,6 +1312,7 @@ namespace MCTestGame
         // Port-only: as the game's frame loop, the frame may be shown after UpdateDisplay returns (MCFramesAhead).
         if (const MCFramesAhead ahead; true)
         {
+            const MCFrameLog::Scope perf092("p.t.display");
             UpdateDisplay(0, staticNoise, noiseChance, 0, 0);
         }
 
