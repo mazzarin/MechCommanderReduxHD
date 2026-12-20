@@ -413,10 +413,14 @@ MCInstallerWindow::~MCInstallerWindow()
     }
 }
 
-void MCInstallerWindow::ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel)
+void MCInstallerWindow::ShowProgress(const std::function<MCInstallerStep()>& step, const std::function<bool()>& cancel,
+                                     const std::function<bool()>& open, std::chrono::steady_clock::duration least)
 {
     _Step = step;
     _Cancel = cancel;
+    _Open = open;
+    _Least = least;
+    _Opening = false;
     Say(Part(HeadingPart), Finding);
     Say(Part(AmountPart), {});
     SendMessageW(Part(BarPart), PBM_SETPOS, 0, 0);
@@ -435,6 +439,7 @@ void MCInstallerWindow::ShowProgress(const std::function<MCInstallerStep()>& ste
 
     _Step = nullptr;
     _Cancel = nullptr;
+    _Open = nullptr;
 }
 
 bool MCInstallerWindow::ShowFailure(const std::wstring& line, const std::function<bool()>& openPage)
@@ -466,7 +471,8 @@ void MCInstallerWindow::Switch(bool failed)
     _Again = false;
     _Focused = Part(failed ? AgainPart : CancelPart);
     _Hovered = nullptr;
-    _Switched = GetTickCount64();
+    // A double click's second can land on the button that was there before, only where the window showed one.
+    _Switched = IsWindowVisible(_Window) ? GetTickCount64() : 0;
     const auto show = [this, failed](bool failure)
     {
         for (const int id : failure ? std::span<const int>(FailureParts) : std::span<const int>(ProgressParts))
@@ -482,6 +488,12 @@ void MCInstallerWindow::Switch(bool failed)
     {
         Show(_Window, true);
         SetForegroundWindow(_Window);
+
+        // Its first showing only: a failure bringing it back (hidden as its timer was refused) doesn't start again.
+        if (_ShownAt == std::chrono::steady_clock::time_point{})
+        {
+            _ShownAt = std::chrono::steady_clock::now();
+        }
     }
 
     // Behind other programs' windows too, where it's still this thread's active one: left there, the keys would be on a
@@ -581,22 +593,31 @@ void MCInstallerWindow::Update()
     const MCInstallerStep step = _Step();
     _Over = step.Ended;
 
+    // Opened here, where CANCEL is pressed, so a CANCEL still shown always cancels.
+    if (!_Opening && step.Ready && _Open && std::chrono::steady_clock::now() - _ShownAt >= _Least)
+    {
+        _Opening = _Open();
+    }
+
+    // Gone at once, whatever the step says of the download.
+    const bool opening = step.Opening || _Opening;
+
+    if (opening && IsWindowVisible(Part(CancelPart)))
+    {
+        Show(Part(CancelPart), false);
+    }
+
     if (step.Total == 0)
     {
         return;
     }
 
     const uint64_t done = std::min(step.Done, step.Total);
-    Say(Part(HeadingPart), step.Opening ? Opening : step.Ready ? GettingReady : Downloading);
+    Say(Part(HeadingPart), opening ? Opening : step.Ready ? GettingReady : Downloading);
     Say(Part(AmountPart), std::format(L"{:.1f} of {:.1f} MB", static_cast<double>(done) / BytesPerMegabyte,
                                       static_cast<double>(step.Total) / BytesPerMegabyte));
     SendMessageW(Part(BarPart), PBM_SETPOS, static_cast<WPARAM>(done * BarSteps / step.Total), 0);
     InvalidateRect(Part(BarPart), nullptr, FALSE);
-
-    if (step.Opening && IsWindowVisible(Part(CancelPart)))
-    {
-        Show(Part(CancelPart), false);
-    }
 }
 
 HWND MCInstallerWindow::MakePart(const wchar_t* kind, const wchar_t* text, DWORD style, int id)

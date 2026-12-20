@@ -158,8 +158,8 @@ namespace
     }
 
     /// <summary>
-    /// The download behind the window, on a thread of its own: only it can be cancelled, and it can be until it ends, which
-    /// is no sooner than <c>shownUntil</c> (ShownAtLeast after the window came up).
+    /// The download behind the window, on a thread of its own: only it can be cancelled, and it can be until it ends. A
+    /// failure ends it there; a package that's in waits for the window to end it (<see cref="Finish"/>).
     /// </summary>
     class MCWork
     {
@@ -171,10 +171,10 @@ namespace
             Ended,
         };
 
-        MCWork(const MCFrom& from, std::chrono::steady_clock::time_point shownUntil) : _Get(MCMakeHttpGet())
+        explicit MCWork(const MCFrom& from) : _Get(MCMakeHttpGet())
         {
             _Thread = std::thread(
-                [this, from, shownUntil]
+                [this, from]
                 {
                     // The transfer is Foundation's: a thread of our own drains what it leaves.
                     @autoreleasepool
@@ -195,15 +195,17 @@ namespace
                         _Result.emplace(std::move(result));
                     }
 
-                    // A package checked waits out the window's least time; a failure is said at once.
+                    // A failure is said at once; a package checked waits for the window (Finish).
                     if (*_Result)
                     {
                         _Ready = true;
-                        HoldUntil(shownUntil, [this] { return _Stage == MCStage::Downloading; });
+                    }
+                    else
+                    {
+                        MCStage downloading = MCStage::Downloading;
+                        _Stage.compare_exchange_strong(downloading, MCStage::Ended);
                     }
 
-                    MCStage downloading = MCStage::Downloading;
-                    _Stage.compare_exchange_strong(downloading, MCStage::Ended);
                     _Over = true;
                 });
         }
@@ -231,12 +233,22 @@ namespace
             return true;
         }
 
+        /// <summary>
+        /// Ends a package that's in, from the window's thread, where CANCEL is pressed: so a CANCEL still shown always
+        /// cancels. False if it was cancelled first.
+        /// </summary>
+        bool Finish()
+        {
+            MCStage downloading = MCStage::Downloading;
+            return _Ready && _Stage.compare_exchange_strong(downloading, MCStage::Ended);
+        }
+
         /// <summary>Whether the thread is done (its result is in).</summary>
         bool Over() const { return _Over; }
 
         MCStage Stage() const { return _Stage; }
 
-        /// <summary>Whether the package is in and checked, waiting for the window's least time.</summary>
+        /// <summary>Whether the package is in and checked, waiting for the window to end it.</summary>
         bool Ready() const { return _Ready; }
 
         /// <summary>The package held and checked, or what went wrong; once <see cref="Over"/>.</summary>
@@ -578,7 +590,7 @@ namespace
     pid_t _InstallerProcess;
     /// <summary>When the package's folder was last marked in use, while Installer has it.</summary>
     std::chrono::steady_clock::time_point _Freshened;
-    /// <summary>When the window first came up: the first try opens Installer no sooner than ShownAtLeast after.</summary>
+    /// <summary>When the window first came up: Installer opens no sooner than ShownAtLeast after, on any try.</summary>
     std::chrono::steady_clock::time_point _Shown;
     BOOL _Failed;
     BOOL _HandingOver;
@@ -688,6 +700,12 @@ namespace
     {
         [_Window makeKeyAndOrderFront:nil];
         [NSApp activate];
+
+        // Its first showing only: a failure bringing it back (minimised, the app hidden) doesn't start again.
+        if (_Shown == std::chrono::steady_clock::time_point{})
+        {
+            _Shown = std::chrono::steady_clock::now();
+        }
     }
 }
 
@@ -714,14 +732,13 @@ namespace
     _Bar.done = 0;
     _Cancel.hidden = NO;
     [self show:NO];
-    _Work = std::make_unique<MCWork>(BuiltIn(MCSystem::Mac), _Shown + ShownAtLeast);
+    _Work = std::make_unique<MCWork>(BuiltIn(MCSystem::Mac));
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification*)notification
 {
     [self makeMenus];
     [self makeWindow];
-    _Shown = std::chrono::steady_clock::now();
     _Timer = [NSTimer scheduledTimerWithTimeInterval:StepSeconds target:self selector:@selector(step:) userInfo:nil
                                              repeats:YES];
     [self start];
@@ -772,7 +789,9 @@ namespace
         _Bar.done = static_cast<double>(done) / static_cast<double>(total);
     }
 
-    if (_Work->Over() && _Work->Stage() == MCWork::MCStage::Ended)
+    // A failure is said at once; a package that's in, once the window has been up its least time.
+    if (_Work->Over() && (_Work->Stage() == MCWork::MCStage::Ended ||
+                          (std::chrono::steady_clock::now() - _Shown >= ShownAtLeast && _Work->Finish())))
     {
         [self ended];
     }
