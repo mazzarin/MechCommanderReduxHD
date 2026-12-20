@@ -91,10 +91,14 @@ private:
 	DataViewList views;
 
 	DataViewList views_to_add;
-	DataViewList views_to_remove;
 
-	using NameViewMap = UnorderedMultimap<String, DataView*>;
+	// Redux HD: each variable name's views, and each element's, so that adding a view and removing an element's views
+	// don't walk every view (a long list's rows share their list's name: adding or removing its rows went quadratic).
+	// Removed views are taken out of 'views' and the names' lists together, once an update is through with them.
+	using NameViewMap = UnorderedMap<String, Vector<DataView*>>;
 	NameViewMap name_view_map;
+	UnorderedMap<Element*, Vector<DataView*>> element_view_map;
+	Vector<DataView*> views_removed;
 };
 
 } // namespace Rml
