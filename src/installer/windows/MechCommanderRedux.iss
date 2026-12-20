@@ -1079,11 +1079,21 @@ begin
   Result := DirExists(AddBackslash(Folder) + '{#ChosenFolder}');
 end;
 
-// Whether Folder is what's left of the earlier install: its folder, however it's spelled, still holding Redux's update
-// folder (a folder emptied and used for something else isn't).
+// Whether Folder is what's left of the earlier install: its folder, however it's spelled, still holding the setup's
+// record of its level (SetupFile), which every install of the setup's leaves (a folder emptied and used for something
+// else doesn't).
 function IsEarlierLeftover(const Folder: String): Boolean;
 begin
-  Result := (WizardForm.PrevAppDir <> '') and SameFolder(Folder, WizardForm.PrevAppDir) and HoldsReduxFolder(Folder);
+  Result := (WizardForm.PrevAppDir <> '') and SameFolder(Folder, WizardForm.PrevAppDir) and
+            FileExists(AddBackslash(Folder) + '{#ChosenFolder}\{#SetupFile}');
+end;
+
+// Whether the setup updates the install in Folder in place, keeping its answers: the game's folder in an update it runs,
+// or the earlier install's while it's kept (InPlace), however it's spelled. Any other folder, chosen or named, is
+// installed as the first time.
+function UpdatesHere(const Folder: String): Boolean;
+begin
+  Result := InPlace and ((UpdateGameFolder <> '') or SameFolder(Folder, WizardForm.PrevAppDir));
 end;
 
 // Works out, as the wizard is made, whether the setup updates an install of its own in its folder, keeping its answers
@@ -1123,7 +1133,8 @@ end;
 
 // An earlier install on a drive that isn't there (an external drive unplugged, a network drive offline) isn't taken for
 // one deleted: the player says whether to install again elsewhere, or to end Setup and connect the drive. Not asked when
-// a folder is named (/DIR=: a script's), nor in an update the game runs (from its own drive).
+// a folder is named (/DIR=: a script's), nor in an update the game runs (from its own drive); a silent install with
+// neither ends, as nobody can answer.
 function InitializeSetup: Boolean;
 var
   Folder, Drive: String;
@@ -1137,6 +1148,14 @@ begin
     Exit;
 
   Log(Format('The earlier install, %s, is on %s, which isn''t there', [Folder, Drive]));
+
+  if WizardSilent then
+  begin
+    Log('Setup ends: silent, it can''t ask whether to install again elsewhere');
+    Result := False;
+    Exit;
+  end;
+
   EarlierElsewhere := SuppressibleMsgBox(FmtMessage(CustomMessage('EarlierUnreachable'), [Folder]), mbConfirmation,
                                          MB_YESNO, IDNO) = IDYES;
   Result := EarlierElsewhere;
@@ -1692,7 +1711,7 @@ begin
   Result := True;
 
   // An update in place keeps its folder, whatever it holds by now, and an update the folder of the game that ran it.
-  if (CurPageID <> wpSelectDir) or InPlace or FilesOnly then
+  if (CurPageID <> wpSelectDir) or UpdatesHere(WizardDirValue) or FilesOnly then
     Exit;
 
   Folder := RemoveBackslashUnlessRoot(WizardDirValue);
@@ -1981,7 +2000,7 @@ begin
   // The files an earlier install in this folder put there aren't the folder's own while Redux's update folder is left;
   // in a folder emptied and filled again (the game unpacked there anew), files by those names are. MCX.EXE is the
   // folder's own whenever it isn't the game (OriginalIsOwn: the original's unpacked there again).
-  if (CompareText(RemoveBackslashUnlessRoot(WizardForm.PrevAppDir), Folder) = 0) and HoldsReduxFolder(Folder) then
+  if (WizardForm.PrevAppDir <> '') and SameFolder(WizardForm.PrevAppDir, Folder) and HoldsReduxFolder(Folder) then
   begin
     PutThereBefore := GetPreviousData('{#ProgramFilesData}', '{#FirstProgramFiles}');
     OwnOriginal := OriginalIsOwn(Folder);
@@ -2433,7 +2452,7 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 begin
   Result := MemoDirInfo;
 
-  if AsksDownloads and SizesKnown and not InPlace then
+  if AsksDownloads and SizesKnown and not UpdatesHere(WizardDirValue) then
   begin
     Result := Result + NewLine + NewLine + CustomMessage('ReadyDownload') + NewLine + Space;
 
@@ -2534,7 +2553,7 @@ begin
     TakeOverResolutionCopies(Folder);
     NoteLevel(Folder);
 
-    if not InPlace then
+    if not UpdatesHere(Folder) then
       LeaveAnswers(Folder);
 
     // Silently, the setup is an update the game ran, or a script's: the game gets its own content.

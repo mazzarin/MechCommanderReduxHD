@@ -598,9 +598,11 @@ MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::files
         return {.Game = install, .Launcher = found};
     }
 
-    // An installer's install whose first start never finished: nothing of it to play, and nothing to write into the
-    // launcher's copy, which plays as it is.
-    if (MCContentUpdater::AwaitsInstall(disk, install))
+    // An installer's install whose first start never finished, or (port-only, Redux HD) whose setup never asked its
+    // questions (0.9.0's over a deleted folder: the program and the setup's record alone): nothing of it to play, and
+    // nothing to write into the launcher's copy, which plays as it is.
+    if (MCContentUpdater::AwaitsInstall(disk, install) ||
+        disk.Stat(install / FromUtf8(MCProgramSwap::SetupFile)).Exists)
     {
         SDL_Log("A launcher's match: the install (%s) has no game yet; %s plays as it is, without updates",
                 ToUtf8(install).c_str(), ToUtf8(found).c_str());

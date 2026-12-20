@@ -207,6 +207,12 @@ bool MCSetupOwns(const std::filesystem::path& gameFolder)
     return player.value_or(true) || everyone.value_or(true);
 }
 
+bool MCSetupNames(const std::filesystem::path& gameFolder)
+{
+    return EntryNames(HKEY_CURRENT_USER, 0, gameFolder).value_or(false) ||
+           EntryNames(HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, gameFolder).value_or(false);
+}
+
 MCOutlives MCStartedOutlive()
 {
     static const MCOutlives outlives = AskOutlive();

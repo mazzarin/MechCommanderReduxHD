@@ -315,7 +315,7 @@ namespace
             const std::filesystem::path install = MCGameFolder::InstallFolder();
 #ifdef _WIN32
             const bool offersDownload =
-                contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install, MCSetupOwns);
+                contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install, MCSetupNames);
 #else
             const bool offersDownload = false;
 #endif

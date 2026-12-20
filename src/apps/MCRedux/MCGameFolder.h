@@ -57,7 +57,8 @@ namespace MCGameFolder
 
     /// <summary>
     /// Port-only (Redux HD): whether the question offers the game's download into <paramref name="install"/>
-    /// (<see cref="InstallFolder"/>): the setup's install (<paramref name="setupOwns"/>: its uninstall entry names it)
+    /// (<see cref="InstallFolder"/>): the setup's install (<paramref name="setupOwns"/>: its uninstall entry names it, as
+    /// read)
     /// with no game, no answers and no content installed, as 0.9.0's setup left an earlier install whose folder had been
     /// deleted, its questions skipped. Never a copy of the player's own, whose folder is theirs.
     /// </summary>
@@ -86,8 +87,8 @@ namespace MCGameFolder
     /// game folder the start found, unless a launcher started a match with it (<paramref name="named"/>: --data named
     /// it, and <paramref name="commandLine"/> hosts or joins from the start) while the program is another folder's,
     /// <paramref name="install"/> (InstallFolder). The install that holds the game is then played, the launcher's folder
-    /// adding its maps and mods; an install with no game yet (its first start never finished) leaves the launcher's copy
-    /// to play as it is, without updates.
+    /// adding its maps and mods; an install with no game yet (its first start never finished, or its setup never asked
+    /// its questions) leaves the launcher's copy to play as it is, without updates.
     /// </summary>
     MCPlayed Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named, std::string_view commandLine,
                     const std::filesystem::path& install);
