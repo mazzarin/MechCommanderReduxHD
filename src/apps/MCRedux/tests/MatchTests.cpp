@@ -10,6 +10,7 @@
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCGuiChatWindow.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
@@ -41,6 +42,7 @@
 #include "object/MCTreeBuilding.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "camera/MCViewWindow.h"
 #include "object/MCObjectList.h"
 #include "object/MCTreeBuildingType.h"
 #include "object/MCForces.h"
@@ -1752,6 +1754,48 @@ namespace
     /// as a player does: Enter opens the chat line, the text, Enter sends it. Both games' windows then hold the same last
     /// lines, in order (<see cref="RecordedChat"/>).
     /// </summary>
+    /// <summary>
+    /// Port fix: this game's latency line (Ctrl+Alt+P twice: the host's latencies to each player, a guest's to the host)
+    /// is drawn in the interface's cyan, where 1998's showed Windows' own (the port's entry was black, or a movie's).
+    /// </summary>
+    void CheckLatencyLine()
+    {
+        // The line's place on the screen (MCViewWindow), past the interface's column; its letters' rows.
+        constexpr int32_t LineLeft = 180;
+        constexpr int32_t LineTop = 72;
+        constexpr int32_t LineRows = 16;
+        constexpr int32_t ShowStats = 2;
+        constexpr int32_t SettleFrames = 3;
+
+        const auto cyanPixels = []
+        {
+            for (int32_t frame = 0; frame < SettleFrames; frame++)
+            {
+                MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+            }
+
+            const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+            const int32_t across = ScreenWindow()->Width();
+            int32_t count = 0;
+
+            for (int32_t y = LineTop; y < LineTop + LineRows; y++)
+            {
+                for (int32_t x = LineLeft; x < across; x++)
+                {
+                    count += screen.at(static_cast<size_t>(y * across + x)) == LatencyLineColor ? 1 : 0;
+                }
+            }
+
+            return count;
+        };
+
+        const int32_t without = cyanPixels();
+        DisplayProfileData = ShowStats;
+        const int32_t with = cyanPixels();
+        DisplayProfileData = 0;
+        CHECK(with > without);
+    }
+
     void ChatLeg(const std::filesystem::path& folder)
     {
         const std::filesystem::path guestInBattle = folder / GuestInBattleSignal;
@@ -2563,6 +2607,7 @@ namespace
     {
         ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
+        CheckLatencyLine();
 
         if (!Over())
         {
@@ -2628,6 +2673,7 @@ namespace
 
         ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
+        CheckLatencyLine();
 
         // Port-only (Redux HD): what it saw of the computer units and the third side, however the battle ended (they
         // may end it); the computer units' first, for the host waits on the third side's.
