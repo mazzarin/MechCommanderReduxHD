@@ -331,6 +331,30 @@ namespace MCContentUpdater
     /// </summary>
     bool AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
 
+    /// <summary>
+    /// Port-only (Redux HD): what a folder holds of a setup's install, by the files the Windows setup and the game both
+    /// read. The setup's script follows the same rule (MechCommanderRedux.iss' HoldsInstall and HoldsSetupRecord;
+    /// SPEC-install-and-updates.md's "Installed before").
+    /// </summary>
+    enum class MCSetupInstall
+    {
+        /// <summary>Nothing of one: no answers, no content, no setup's record (deleted, emptied, never installed).</summary>
+        None,
+        /// <summary>The setup's record alone (MCProgramSwap::SetupFile): the setup ran, its questions not answered.</summary>
+        Unasked,
+        /// <summary>
+        /// The player's answers (<see cref="ChosenFile"/>) or the content the game installed (MCInstalled::RecordPath),
+        /// the program there or not (an antivirus may have taken it): the setup updates it in place.
+        /// </summary>
+        Kept,
+    };
+
+    /// <summary>
+    /// What <paramref name="gameFolder"/> holds of a setup's install (<see cref="MCSetupInstall"/>), files only (as the
+    /// setup's FileExists). Kept when a file that would keep it can't be looked at.
+    /// </summary>
+    MCSetupInstall SetupInstallOf(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
+
     /// <summary>Whether this account can write the game folder and its update folder (another account's can't).</summary>
     std::expected<void, std::string> Writable(const std::filesystem::path& gameFolder);
 }

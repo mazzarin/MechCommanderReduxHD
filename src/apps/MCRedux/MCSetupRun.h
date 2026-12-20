@@ -44,6 +44,12 @@ std::string MCShowInstalledVersion(const std::filesystem::path& gameFolder, std:
 /// </summary>
 bool MCSetupOwns(const std::filesystem::path& gameFolder);
 
+/// <summary>
+/// Port-only (Redux HD): whether the setup's uninstall entry (the player's own or one for every user) names
+/// <paramref name="gameFolder"/>, as read: unlike <see cref="MCSetupOwns"/>, an entry that can't be read doesn't.
+/// </summary>
+bool MCSetupNames(const std::filesystem::path& gameFolder);
+
 /// <summary>Whether Windows will run <paramref name="setup"/> (Smart App Control, a policy): empty, or why not.</summary>
 std::string MCSetupRunnable(const std::filesystem::path& setup);
 

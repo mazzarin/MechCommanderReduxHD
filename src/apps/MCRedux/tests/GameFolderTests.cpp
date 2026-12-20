@@ -5,8 +5,11 @@
 #include "MCTest.h"
 #include "platform/MCUtf8Path.h"
 #include "sprite/MCHdArt.h"
+#include "update/MCContentList.h"
 #include "update/MCContentSwap.h"
+#include "update/MCContentUpdater.h"
 #include "update/MCInstalled.h"
+#include "update/MCProgramSwap.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateLock.h"
 
@@ -169,6 +172,117 @@ TEST_CASE("launcher: a game folder without HD takes the Redux HD install's, when
     std::filesystem::create_directories(record.parent_path());
     std::ofstream(record) << "not a record";
     CHECK(!MCGameFolder::HdInstall(*disk, lobbyCopy, none, install));
+}
+
+namespace
+{
+    /// <summary>Writes <paramref name="text"/> to <paramref name="file"/> in <paramref name="folder"/>, its folders made.</summary>
+    void WriteIn(const std::filesystem::path& folder, std::string_view file, std::string_view text)
+    {
+        const std::filesystem::path path = folder / std::filesystem::path(file);
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << text;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the setup's install with no game, no answers and no content (0.9.0's setup over a deleted
+/// folder, its questions skipped) is offered the game's download; once the download is chosen it awaits its first
+/// start's, as a setup's install with its answers does. Not a copy the setup doesn't own (the player's own, its program
+/// updated by the game), nor one with the game, answers or content.
+/// </summary>
+TEST_CASE("launcher: a setup's install with no game is offered the game's download")
+{
+    const ScratchFolder scratch("offers-download");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const std::filesystem::path install = scratch.Path() / "Redux HD";
+    const MCProgramSwap::MCSetupOwns ownsInstall = [&](const std::filesystem::path& folder)
+    { return folder == install; };
+    const MCProgramSwap::MCSetupOwns ownsAny = [](const std::filesystem::path&) { return true; };
+    std::filesystem::create_directories(install);
+    CHECK(MCGameFolder::OffersDownload(*disk, install, ownsInstall));
+    CHECK(!MCGameFolder::OffersDownload(*disk, install, [](const std::filesystem::path&) { return false; }));
+    CHECK(!MCGameFolder::OffersDownload(*disk, std::filesystem::path(), ownsAny));
+
+    REQUIRE(MCContentUpdater::Choose(*disk, install, {}));
+    CHECK(MCContentUpdater::Chosen(*disk, install) == MCContentUpdater::MCSets{std::string(MCContentList::GameSet)});
+    CHECK(MCContentUpdater::AwaitsInstall(*disk, install));
+    CHECK(!MCGameFolder::OffersDownload(*disk, install, ownsInstall));
+
+    // The player's copy taken over, the game in it: it plays.
+    CHECK(!MCGameFolder::OffersDownload(*disk, MakeInstall(scratch.Path() / "with the game"), ownsAny));
+
+    // Content installed (its game deleted since): the updater's REPAIR, not a first install.
+    const std::filesystem::path withContent = scratch.Path() / "with content";
+    MCInstalled::MCRecord record;
+    record.Release = 1;
+    WriteIn(withContent, MCInstalled::RecordPath, MCInstalled::Text(record));
+    CHECK(!MCGameFolder::OffersDownload(*disk, withContent, ownsAny));
+
+    // A record that can't be read: nothing is known of it.
+    const std::filesystem::path unreadable = scratch.Path() / "unreadable record";
+    WriteIn(unreadable, MCInstalled::RecordPath, "not a record");
+    CHECK(!MCGameFolder::OffersDownload(*disk, unreadable, ownsAny));
+
+    // The setup's record alone (0.9.0's setup over a deleted folder): offered too.
+    const std::filesystem::path unasked = scratch.Path() / "unasked";
+    WriteIn(unasked, MCProgramSwap::SetupFile, R"({"level": 3})");
+    CHECK(MCGameFolder::OffersDownload(*disk, unasked, ownsAny));
+}
+
+/// <summary>
+/// The rule the Windows setup and the game share for what a folder holds of a setup's install
+/// (MCContentUpdater::SetupInstallOf; the setup's HoldsInstall and HoldsSetupRecord): kept with the player's answers or
+/// the installed content, the program there or not; unasked with the setup's record alone; else nothing. The setup's
+/// own test on Windows (setup_test.ps1) makes each of these folders and checks the setup's way with it.
+/// </summary>
+TEST_CASE("launcher: a setup's install is kept by its answers or content, unasked by its record alone")
+{
+    using MCContentUpdater::MCSetupInstall;
+    const ScratchFolder scratch("setup-install-of");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const auto of = [&](const std::filesystem::path& folder)
+    { return MCContentUpdater::SetupInstallOf(*disk, folder); };
+
+    CHECK(of(scratch.Path() / "gone") == MCSetupInstall::None);
+    const std::filesystem::path empty = scratch.Path() / "emptied";
+    std::filesystem::create_directories(empty);
+    CHECK(of(empty) == MCSetupInstall::None);
+    const std::filesystem::path programAlone = scratch.Path() / "program alone";
+    WriteIn(programAlone, "MCRedux.exe", "a program");
+    CHECK(of(programAlone) == MCSetupInstall::None);
+
+    const std::filesystem::path unasked = scratch.Path() / "unasked";
+    WriteIn(unasked, MCProgramSwap::SetupFile, R"({"level": 3})");
+    WriteIn(unasked, "MCRedux.exe", "a program");
+    CHECK(of(unasked) == MCSetupInstall::Unasked);
+
+    const std::filesystem::path answered = scratch.Path() / "answered";
+    WriteIn(answered, MCProgramSwap::SetupFile, R"({"level": 3})");
+    REQUIRE(MCContentUpdater::Choose(*disk, answered, {}));
+    CHECK(of(answered) == MCSetupInstall::Kept);
+
+    // Content installed, the program taken (an antivirus): still kept.
+    const std::filesystem::path installed = scratch.Path() / "installed";
+    MCInstalled::MCRecord record;
+    record.Release = 1;
+    WriteIn(installed, MCInstalled::RecordPath, MCInstalled::Text(record));
+    CHECK(of(installed) == MCSetupInstall::Kept);
+
+    // A folder by a file's name isn't the file (the setup's FileExists says the same).
+    const std::filesystem::path folderNamed = scratch.Path() / "folder named";
+    std::filesystem::create_directories(folderNamed / std::filesystem::path(MCContentUpdater::ChosenFile));
+    CHECK(of(folderNamed) == MCSetupInstall::None);
+
+    // An install with content but its game deleted is kept: not offered the download, and a launcher's match plays the
+    // launcher's copy as it is, without updates.
+    CHECK(!MCGameFolder::OffersDownload(*disk, installed, [](const std::filesystem::path&) { return true; }));
+    const std::filesystem::path launcher = scratch.Path() / "launcher";
+    WriteIn(launcher, "SYSTEM.CFG", "FITini\nFITend\n");
+    const MCGameFolder::MCPlayed played =
+        MCGameFolder::Played(*disk, launcher, true, "-player ANN -join 127.0.0.1:28800", installed);
+    CHECK(played.Game == launcher);
+    CHECK(!played.Updates);
 }
 
 /// <summary>The chosen folder is remembered in the user folder, accented letters and all; none is empty.</summary>

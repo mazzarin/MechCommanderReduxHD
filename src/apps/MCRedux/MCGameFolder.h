@@ -1,6 +1,8 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
 #include "update/MCInstalled.h"
+#include "update/MCProgramSwap.h"
 #include "update/MCUpdateLock.h"
 
 #include <expected>
@@ -53,6 +55,16 @@ namespace MCGameFolder
     /// </summary>
     std::filesystem::path InstallFolder();
 
+    /// <summary>
+    /// Port-only (Redux HD): whether the question offers the game's download into <paramref name="install"/>
+    /// (<see cref="InstallFolder"/>): the setup's install (<paramref name="setupOwns"/>: its uninstall entry names it, as
+    /// read)
+    /// with no game, no answers and no content installed, as 0.9.0's setup left an earlier install whose folder had been
+    /// deleted, its questions skipped. Never a copy of the player's own, whose folder is theirs.
+    /// </summary>
+    bool OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install,
+                        const MCProgramSwap::MCSetupOwns& setupOwns);
+
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
     {
@@ -75,8 +87,8 @@ namespace MCGameFolder
     /// game folder the start found, unless a launcher started a match with it (<paramref name="named"/>: --data named
     /// it, and <paramref name="commandLine"/> hosts or joins from the start) while the program is another folder's,
     /// <paramref name="install"/> (InstallFolder). The install that holds the game is then played, the launcher's folder
-    /// adding its maps and mods; an install with no game yet (its first start never finished) leaves the launcher's copy
-    /// to play as it is, without updates.
+    /// adding its maps and mods; an install with no game yet (its first start never finished, or its setup never asked
+    /// its questions) leaves the launcher's copy to play as it is, without updates.
     /// </summary>
     MCPlayed Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named, std::string_view commandLine,
                     const std::filesystem::path& install);
@@ -136,8 +148,14 @@ namespace MCGameFolder
 
     /// <summary>
     /// Asks the player which copy to play: one of <paramref name="found"/>, or another folder from a folder dialog
-    /// (searched like <see cref="FindInstalls"/> when it isn't an install itself). Needs SDL's video subsystem.
+    /// (searched like <see cref="FindInstalls"/> when it isn't an install itself), or, given <paramref name="download"/>
+    /// (an install <see cref="OffersDownload"/> names), the game downloaded into it. Needs SDL's video subsystem.
     /// </summary>
-    /// <returns>The chosen folder, empty when the player quits, or why they couldn't be asked.</returns>
-    std::expected<std::filesystem::path, std::string> Ask(std::span<const std::filesystem::path> found);
+    /// <returns>
+    /// The chosen folder (<paramref name="download"/> when the download is chosen), empty when the player quits, or why
+    /// they couldn't be asked.
+    /// </returns>
+    std::expected<std::filesystem::path, std::string> Ask(
+        std::span<const std::filesystem::path> found,
+        MCOptionalRef<const std::filesystem::path> download = std::nullopt);
 }

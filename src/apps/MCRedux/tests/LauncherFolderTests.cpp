@@ -194,7 +194,8 @@ namespace
 /// A launcher's match plays the install: --data named the launcher's own copy, the command line hosts or joins, and
 /// the program is an install's that holds the game. Any other start plays the folder it found: a --data copy outside
 /// a match, a start without --data, the install itself named, a program with no install. An installer's install whose
-/// first start never finished leaves the launcher's copy to play as it is, without updates.
+/// first start never finished, or whose setup never asked its questions, leaves the launcher's copy to play as it is,
+/// without updates.
 /// </summary>
 TEST_CASE("launcher's match: a match a launcher starts with its own copy plays the program's install")
 {
@@ -240,6 +241,16 @@ TEST_CASE("launcher's match: a match a launcher starts with its own copy plays t
     CHECK(waiting.Game == launcher.Path());
     CHECK(waiting.Launcher.empty());
     CHECK(!waiting.Updates);
+
+    // A setup's install whose questions were never asked (0.9.0's setup over a deleted folder: the program and the
+    // setup's record alone): the same.
+    const MCScratchFolder unasked(Group, "played-unasked");
+    Write(unasked.Path() / std::filesystem::path(MCProgramSwap::SetupFile), R"({"level": 3})");
+    const MCGameFolder::MCPlayed unaskedPlayed =
+        MCGameFolder::Played(*disk, launcher.Path(), true, LauncherJoin, unasked.Path());
+    CHECK(unaskedPlayed.Game == launcher.Path());
+    CHECK(unaskedPlayed.Launcher.empty());
+    CHECK(!unaskedPlayed.Updates);
 }
 
 /// <summary>
