@@ -349,7 +349,10 @@ namespace MCContentUpdater
         Kept,
     };
 
-    /// <summary>What <paramref name="gameFolder"/> holds of a setup's install (<see cref="MCSetupInstall"/>).</summary>
+    /// <summary>
+    /// What <paramref name="gameFolder"/> holds of a setup's install (<see cref="MCSetupInstall"/>), files only (as the
+    /// setup's FileExists). Kept when a file that would keep it can't be looked at.
+    /// </summary>
     MCSetupInstall SetupInstallOf(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
 
     /// <summary>Whether this account can write the game folder and its update folder (another account's can't).</summary>

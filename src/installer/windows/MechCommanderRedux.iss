@@ -90,6 +90,9 @@
 #define UiFolder "ui"
 ; The original's program, which becomes the game under its name (MakeGameName), not one of [Files].
 #define OriginalExe "MCX.EXE"
+; The 1998 program's file version, MCX.EXE's in every copy known (the CD's, MechCommander Online's MCX.7z): Redux's
+; program is never it.
+#define OriginalVersion "2.99.7.2601"
 ; The original under another name: MechCommander Online's copy has its MCX.EXE patched for wider screens as
 ; MCX<width>x<height>.EXE (MCX1920x1080.EXE). Each becomes the game too, its original kept in the backup.
 #define ResolutionPrefix "MCX"
@@ -1952,18 +1955,29 @@ begin
   end;
 end;
 
-// Whether MCX.EXE in Folder is the folder's own though an earlier install there listed it: it isn't the game (its bytes
-// aren't the MCRedux.exe beside it), as when the original is unpacked over the install. Without that MCRedux.exe, or
-// either unread, the list is taken.
+// Whether MCX.EXE in Folder is the folder's own though an earlier install there listed it, as when the original is
+// unpacked over the install: it's the 1998 program by its version (OriginalVersion; WinRAR writes it through the hard
+// link, into MCRedux.exe too, and an antivirus may have taken MCRedux.exe), or it isn't the game (its bytes aren't the
+// MCRedux.exe beside it). Without that MCRedux.exe, or either unread, the list is taken.
 function OriginalIsOwn(const Folder: String): Boolean;
 var
-  Game, Original: String;
+  Game, Original, Version: String;
 begin
   Result := False;
   Game := AddBackslash(Folder) + '{#GameExe}';
   Original := AddBackslash(Folder) + '{#OriginalExe}';
 
-  if not FileExists(Game) or not FileExists(Original) then
+  if not FileExists(Original) then
+    Exit;
+
+  if GetVersionNumbersString(Original, Version) and (Version = '{#OriginalVersion}') then
+  begin
+    Log(Format('%s is the 1998 program (%s): the folder''s own, kept in its backup', [Original, Version]));
+    Result := True;
+    Exit;
+  end;
+
+  if not FileExists(Game) then
     Exit;
 
   try

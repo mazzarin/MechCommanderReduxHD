@@ -594,8 +594,7 @@ MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::files
     // asked its questions, as 0.9.0's over a deleted folder left it, or its game deleted since: any install the setup
     // made, MCContentUpdater::SetupInstallOf): nothing of it to play, and nothing to write into the launcher's copy,
     // which plays as it is.
-    if (MCContentUpdater::AwaitsInstall(disk, install) ||
-        MCContentUpdater::SetupInstallOf(disk, install) != MCContentUpdater::MCSetupInstall::None)
+    if (MCContentUpdater::SetupInstallOf(disk, install) != MCContentUpdater::MCSetupInstall::None)
     {
         SDL_Log("A launcher's match: the install (%s) has no game yet; %s plays as it is, without updates",
                 ToUtf8(install).c_str(), ToUtf8(found).c_str());

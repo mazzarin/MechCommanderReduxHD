@@ -10,6 +10,7 @@
 #include "update/MCUpdateLock.h"
 #include "update/MCUpdatePlace.h"
 
+#include <array>
 #include <random>
 
 namespace
@@ -1273,14 +1274,29 @@ bool MCContentUpdater::AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::
 MCContentUpdater::MCSetupInstall MCContentUpdater::SetupInstallOf(MCUpdateDisk& disk,
                                                                   const std::filesystem::path& gameFolder)
 {
-    if (disk.Stat(ChosenPath(gameFolder)).Exists ||
-        disk.Stat(gameFolder / MCFileSystem::FromUtf8(MCInstalled::RecordPath)).Exists)
+    const std::array<std::filesystem::path, 2> keptBy = {ChosenPath(gameFolder),
+                                                         gameFolder / MCFileSystem::FromUtf8(MCInstalled::RecordPath)};
+
+    for (const std::filesystem::path& path : keptBy)
     {
-        return MCSetupInstall::Kept;
+        const MCUpdateDisk::MCStat stat = disk.Stat(path);
+
+        // What can't be looked at may be there: kept, so nothing is offered over it.
+        if (!stat.Error.empty())
+        {
+            SDL_Log("Updates: %s", stat.Error.c_str());
+            return MCSetupInstall::Kept;
+        }
+
+        // A file, as the setup's FileExists takes it.
+        if (stat.Exists && !stat.Folder)
+        {
+            return MCSetupInstall::Kept;
+        }
     }
 
-    return disk.Stat(gameFolder / MCFileSystem::FromUtf8(MCProgramSwap::SetupFile)).Exists ? MCSetupInstall::Unasked
-                                                                                           : MCSetupInstall::None;
+    const MCUpdateDisk::MCStat record = disk.Stat(gameFolder / MCFileSystem::FromUtf8(MCProgramSwap::SetupFile));
+    return record.Exists && !record.Folder ? MCSetupInstall::Unasked : MCSetupInstall::None;
 }
 
 std::expected<void, std::string> MCContentUpdater::Writable(const std::filesystem::path& gameFolder)

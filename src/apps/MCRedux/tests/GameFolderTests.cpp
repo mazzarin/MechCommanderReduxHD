@@ -268,6 +268,21 @@ TEST_CASE("launcher: a setup's install is kept by its answers or content, unaske
     record.Release = 1;
     WriteIn(installed, MCInstalled::RecordPath, MCInstalled::Text(record));
     CHECK(of(installed) == MCSetupInstall::Kept);
+
+    // A folder by a file's name isn't the file (the setup's FileExists says the same).
+    const std::filesystem::path folderNamed = scratch.Path() / "folder named";
+    std::filesystem::create_directories(folderNamed / std::filesystem::path(MCContentUpdater::ChosenFile));
+    CHECK(of(folderNamed) == MCSetupInstall::None);
+
+    // An install with content but its game deleted is kept: not offered the download, and a launcher's match plays the
+    // launcher's copy as it is, without updates.
+    CHECK(!MCGameFolder::OffersDownload(*disk, installed, [](const std::filesystem::path&) { return true; }));
+    const std::filesystem::path launcher = scratch.Path() / "launcher";
+    WriteIn(launcher, "SYSTEM.CFG", "FITini\nFITend\n");
+    const MCGameFolder::MCPlayed played =
+        MCGameFolder::Played(*disk, launcher, true, "-player ANN -join 127.0.0.1:28800", installed);
+    CHECK(played.Game == launcher);
+    CHECK(!played.Updates);
 }
 
 /// <summary>The chosen folder is remembered in the user folder, accented letters and all; none is empty.</summary>
