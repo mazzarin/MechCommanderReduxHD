@@ -30,8 +30,8 @@
 ; Built by .github/workflows/windows.yml with Inno Setup 6.7:
 ;   ISCC /DAppVersionNumber=0.2.1.548 "/DAppVersionShown=0.2.1 (548)" /DBinDir=<the exes' folder>
 ;        /DDocsDir=<src\docs> /DLicencesFile=<make_licences.ps1's file> /DSetupLevel=<setup_level.py --check>
-;        [/DGameBytes=<n> /DHdBytes=<n> [/DHd2xBytes=<n>]] /O<output folder>
-;        src\installer\windows\MechCommanderRedux.iss
+;        [/DGameBytes=<n> /DHdBytes=<n> [/DHd2xBytes=<n>]] [/DSignSetup "/Ssigntool=<SignTool's command> $f"]
+;        /O<output folder> src\installer\windows\MechCommanderRedux.iss
 ; SetupLevel is the setup's level (setup-level.txt), which every install records in the game folder: a later release
 ; whose setup is at the same level puts its program in by the game itself (update/MCProgramSwap.h), without this setup.
 ; GameBytes and HdBytes are the release's sets' sizes, which make_release.py's setup-sizes prints from its content
@@ -42,6 +42,10 @@
 ; Silently: /DIR=<folder>, /GAME=DOWNLOAD or COPY (by default COPY for a folder holding the game, else DOWNLOAD),
 ; /HD=NO to leave HD out, /HD=YES to have it where the computer can't run Vulkan (which leaves it out by default), and
 ; /HDSIZE=2X or FULL for the smaller or the full HD art (by default the machine's).
+;
+; SignSetup, which only a release's build defines, has Inno sign the uninstaller as it builds it and then the setup,
+; with the sign tool named signtool (the workflow's SignTool command for Artifact Signing, $f the file); a work build's
+; setup stays unsigned.
 
 #ifndef AppVersionNumber
   #error Pass /DAppVersionNumber=<major.minor.patch.build> (MC_VERSION in MCVersion.h)
@@ -183,6 +187,9 @@ Compression=lzma2/max
 SolidCompression=yes
 SetupLogging=yes
 OutputBaseFilename=MechCommander-Redux-Setup
+#ifdef SignSetup
+SignTool=signtool
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
