@@ -734,8 +734,11 @@ std::expected<void, std::string> MCDisplay::Present(bool ahead)
     // Port-only: the menus' draws for this frame, at the window's pixels now.
     if (int pixelWidth = 0, pixelHeight = 0; _OverlaySource && WindowPixelSize(pixelWidth, pixelHeight))
     {
-        MCFrameLog::Scope part("present.overlay");
-        _Overlay = _OverlaySource(pixelWidth, pixelHeight);
+        std::optional<MCFrameLog::Scope> part(std::in_place, "present.overlay");
+        std::shared_ptr<const MCUiDraws> next = _OverlaySource(pixelWidth, pixelHeight);
+        part.reset();
+        const MCFrameLog::Scope perf092("present.overlay.release");
+        _Overlay = std::move(next);
     }
 
     MCFrame frame = BuildFrame(false);
