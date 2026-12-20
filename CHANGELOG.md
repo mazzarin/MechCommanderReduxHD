@@ -10,6 +10,16 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.1
+
+- Maximize the window to play full screen (or FULL SCREEN in Preferences).
+- Quick load (F8) asks first when the save is from another mission.
+- Range rings (V) now work without HD art.
+- Other bugfixes.
+- Multiplayer cleanup: ping and HD rooms with MechCommander Online.
+- From 0.9.0: Quick save/Quick load in-mission (F6/F8/Pause menu).
+- From 0.9.0: Better pathfinding (toggleable in prefs).
+
 ## 0.9.0
 
 - Quick save/Quick load in-mission now available (F6/F8/Pause menu)
