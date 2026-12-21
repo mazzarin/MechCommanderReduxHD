@@ -139,10 +139,11 @@ public:
     }
 
     /// <summary>
-    /// <paramref name="fits"/>, or a save being read is in error: "doesn't fit" its battle. One being written is only
-    /// noted (<see cref="Misfits"/>): the game got there by itself, so the limit is the one that's wrong.
+    /// <paramref name="fits"/>, or a save being read is in error: "doesn't fit" its battle (<paramref name="fault"/>).
+    /// One being written is only noted (<see cref="Misfits"/>): the game got there by itself, so the limit is the one
+    /// that's wrong.
     /// </summary>
-    void Expect(std::string_view name, bool fits)
+    void Expect(std::string_view name, bool fits, MCSaveFault fault = MCSaveFault::DoesntFit)
     {
         if (fits)
         {
@@ -151,13 +152,19 @@ public:
 
         if (Reading())
         {
-            Fail(MCSaveFault::DoesntFit, name, "doesn't fit");
+            Fail(fault, name, fault == MCSaveFault::DoesntAgree ? "doesn't agree" : "doesn't fit");
         }
         else if (Writing())
         {
             _Misfits.push_back(std::format("[{}] {}{}", _Section, _Prefix, name));
         }
     }
+
+    /// <summary>
+    /// <see cref="Expect"/> for what two parts of the battle say of each other once both are read (MCSaveCheck): named
+    /// by where the check looks, which may be either part.
+    /// </summary>
+    void Agrees(std::string_view name, bool agree) { Expect(name, agree, MCSaveFault::DoesntAgree); }
 
     /// <summary>What was written that a load of it would refuse.</summary>
     const std::vector<std::string>& Misfits() const { return _Misfits; }

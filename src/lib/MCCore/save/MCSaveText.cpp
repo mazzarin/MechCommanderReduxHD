@@ -137,6 +137,8 @@ auto MCSaveFaultName(MCSaveFault fault) -> std::string_view
             return "unread";
         case MCSaveFault::DoesntFit:
             return "doesntFit";
+        case MCSaveFault::DoesntAgree:
+            return "doesntAgree";
         case MCSaveFault::TooMany:
             return "tooMany";
         case MCSaveFault::OtherType:
@@ -181,24 +183,47 @@ auto MCSaveReportSection(std::string_view section) -> std::string
 
 auto MCSaveReportVersion(std::string_view version) -> std::string
 {
-    constexpr size_t MostVersionChars = 24;
-    const auto versionChar = [](char c)
-    {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' ||
-               c == '+';
-    };
+    // A release's three numbers, then its build's in brackets as a build shows it (MC_VERSION_SHOWN, "0.9.2 (2950)").
+    constexpr size_t MostReleaseDigits = 4;
+    constexpr size_t MostBuildDigits = 7;
+    constexpr size_t ReleaseNumbers = 3;
+    constexpr std::string_view BuildOpen = " (";
+    constexpr std::string_view BuildClose = ")";
 
     if (version.empty())
     {
         return {};
     }
 
-    return version.size() <= MostVersionChars && std::ranges::all_of(version, versionChar) ? std::string(version)
-                                                                                           : std::string(OtherSection);
+    const size_t open = version.find(BuildOpen);
+    const std::string_view build = open != std::string_view::npos ? version.substr(open + BuildOpen.size()) : "";
+    const bool built =
+        open == std::string_view::npos ||
+        (build.ends_with(BuildClose) && IsDigits(build.substr(0, build.size() - BuildClose.size()), MostBuildDigits));
+    size_t numbers = 0;
+    bool release = true;
+
+    for (std::string_view rest = version.substr(0, open); release; numbers++)
+    {
+        const size_t dot = rest.find('.');
+        release = IsDigits(rest.substr(0, dot), MostReleaseDigits);
+
+        if (dot == std::string_view::npos)
+        {
+            numbers++;
+            break;
+        }
+
+        rest = rest.substr(dot + 1);
+    }
+
+    return built && release && numbers == ReleaseNumbers ? std::string(version) : std::string(OtherSection);
 }
 
 auto MCSaveReportCommit(std::string_view commit) -> std::string
 {
+    // A commit's hash, as short as git shows one and no longer than whole: fewer hex letters could spell a word.
+    constexpr size_t LeastCommitChars = 7;
     constexpr size_t MostCommitChars = 40;
 
     if (commit.empty())
@@ -206,7 +231,8 @@ auto MCSaveReportCommit(std::string_view commit) -> std::string
         return {};
     }
 
-    return IsHex(commit, MostCommitChars) ? std::string(commit) : std::string(OtherSection);
+    return commit.size() >= LeastCommitChars && IsHex(commit, MostCommitChars) ? std::string(commit)
+                                                                               : std::string(OtherSection);
 }
 
 auto MCSaveReportField(std::string_view field) -> std::string

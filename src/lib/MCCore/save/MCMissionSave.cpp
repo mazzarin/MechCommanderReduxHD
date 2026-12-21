@@ -159,9 +159,17 @@ namespace
         return std::unexpected(MCMissionSave::MCRefused{.Refusal = refusal, .Why = std::move(why), .Reason = reason});
     }
 
-    /// <summary>The reports' account of the build that made <paramref name="header"/>'s save.</summary>
+    /// <summary>
+    /// The reports' account of the build that made <paramref name="header"/>'s save; none for a campaign's save, which
+    /// has no header (format 0: <see cref="KindOf"/>).
+    /// </summary>
     MCTelemetry::MCSaveDetail MadeBy(const MCMissionSave::MCHeader& header)
     {
+        if (header.Format <= 0)
+        {
+            return {};
+        }
+
         return {.Format = header.Format,
                 .MadeVersion = MCSaveReportVersion(header.Version),
                 .MadeCommit = MCSaveReportCommit(header.Commit),
@@ -495,10 +503,11 @@ namespace
                            }
                        }},
                       MCFanCampaign::ChangePiece(save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
-                                                 [refused](const std::string& why)
+                                                 [refused, save](const std::string& why)
                                                  {
-                                                     *refused = Refuse(MCMissionSave::MCRefusal::Unreadable,
-                                                                       MCLoadRefusal::NeedsPackage, why)
+                                                     *refused = Of(Refuse(MCMissionSave::MCRefusal::Unreadable,
+                                                                          MCLoadRefusal::NeedsPackage, why),
+                                                                   *save)
                                                                     .error();
                                                  })},
              .Then = [save, briefing, refused, left, enter, pauses, back, tell]
@@ -658,7 +667,9 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
 
     if (!launch.has_value())
     {
-        return Refuse(MCRefusal::Unreadable, MCLoadRefusal::Unreadable, launch.error());
+        MCRefused refused = Refuse(MCRefusal::Unreadable, MCLoadRefusal::Unreadable, launch.error()).error();
+        refused.Detail = MadeBy(*header);
+        return std::unexpected(std::move(refused));
     }
 
     if (launch->Package.has_value() && launch->Package != MCFanCampaign::InPlayId() &&

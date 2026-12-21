@@ -23,6 +23,11 @@ enum class MCSaveFault : uint8_t
     Unread,
     /// <summary>A value read outside what its battle allows, or a list of another length (MCSaveArchive::Expect).</summary>
     DoesntFit,
+    /// <summary>
+    /// Two parts of the battle, each read, that don't agree (MCSaveArchive::Agrees, MCSaveCheck): a contact on a list
+    /// that isn't its, a sensor not at its number. Named by where the check looks, which may be either part.
+    /// </summary>
+    DoesntAgree,
     /// <summary>A count past its most, or past the records the rest of the save has room for (MCSaveArchive::Count).</summary>
     TooMany,
     /// <summary>A script's variable of another type than the script has now (MCSaveScripts).</summary>
@@ -72,12 +77,14 @@ std::string MCSaveReportSection(std::string_view section);
 std::string MCSaveReportField(std::string_view field);
 
 /// <summary>
-/// The version a save's header says made it, as the reports carry it: a version's characters ("0.9.2",
-/// "0.9.3-trial.2+5"), else "other"; empty if it says none.
+/// The version a save's header says made it, as the reports carry it: as a build shows its version ("0.9.2 (2950)",
+/// or a release alone), else "other"; empty if it says none.
 /// </summary>
 std::string MCSaveReportVersion(std::string_view version);
 
-/// <summary>The commit a save's header says made it, as the reports carry it: hex, else "other"; empty if none.</summary>
+/// <summary>
+/// The commit a save's header says made it, as the reports carry it: 7 to 40 hex digits, else "other"; empty if none.
+/// </summary>
 std::string MCSaveReportCommit(std::string_view commit);
 
 /// <summary>The battle as text while it is written.</summary>

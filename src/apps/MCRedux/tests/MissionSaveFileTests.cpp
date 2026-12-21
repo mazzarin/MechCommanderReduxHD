@@ -308,13 +308,24 @@ TEST_CASE("mission save: a refused battle's report names its part only in the sa
     CHECK(reported.ends_with(".Part"));
     CHECK(MCSaveReportField(std::string(200, 'a')).size() == 1);
 
-    // The build that made it, as its header says.
-    CHECK_EQ(MCSaveReportVersion("0.9.2"), std::string("0.9.2"));
-    CHECK_EQ(MCSaveReportVersion("0.9.3-trial.2+5"), std::string("0.9.3-trial.2+5"));
+    // The build that made it, as its header says: a release and its build, as a build shows its version.
+    for (const std::string_view version : {"0.9.2 (2950)", "0.9.2", "10.0.12 (1234567)"})
+    {
+        CHECK_EQ(MCSaveReportVersion(version), std::string(version));
+    }
+
     CHECK_EQ(MCSaveReportVersion(""), std::string());
-    CHECK_EQ(MCSaveReportVersion("0.9.2 john"), std::string("other"));
-    CHECK_EQ(MCSaveReportVersion(std::string(25, '1')), std::string("other"));
+
+    for (const std::string_view version : {"JohnSmith", "0.9.2 john", "0.9.2 (2950) john", "0.9.2 ()", "0.9.2 (29a)",
+                                           "0.9", "0.9.2.1", "0..2", "12345.0.0", "0.9.2 (12345678)", "0.9.3-trial.1"})
+    {
+        CHECK_EQ(MCSaveReportVersion(version), std::string("other"));
+    }
+
     CHECK_EQ(MCSaveReportCommit("46967488a"), std::string("46967488a"));
+    CHECK_EQ(MCSaveReportCommit("4696748"), std::string("4696748"));
+    CHECK_EQ(MCSaveReportCommit("face"), std::string("other"));
+    CHECK_EQ(MCSaveReportCommit("unknown"), std::string("other"));
     CHECK_EQ(MCSaveReportCommit(""), std::string());
     CHECK_EQ(MCSaveReportCommit("4696748G"), std::string("other"));
     CHECK_EQ(MCSaveReportCommit(std::string(41, 'a')), std::string("other"));
@@ -326,6 +337,7 @@ TEST_CASE("mission save: a refused battle's report names its part only in the sa
                                                                   {MCSaveFault::NoObject, "noObject"},
                                                                   {MCSaveFault::Unread, "unread"},
                                                                   {MCSaveFault::DoesntFit, "doesntFit"},
+                                                                  {MCSaveFault::DoesntAgree, "doesntAgree"},
                                                                   {MCSaveFault::TooMany, "tooMany"},
                                                                   {MCSaveFault::OtherType, "otherType"},
                                                                   {MCSaveFault::OtherSize, "otherSize"},
@@ -921,17 +933,17 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
     MCReportsTest::MCFakeReports reports;
     MCReportsTest::StartReporting(reports);
     // (A build of the game says its own; the tests' none.)
-    MCMissionSave::SetBuild("0.9.3-trial.1", "92809fda7");
+    MCMissionSave::SetBuild("0.9.3 (3100)", "92809fda");
     // What the reports say of the save refused, once: never its name; the build that made it, and for a battle that
     // didn't read, where.
     const auto isReported = [&reports](std::string_view reason, std::string_view failed = {})
     {
         const auto loads = std::ranges::count_if(reports.Log->Requests, [](const auto& request)
                                                  { return request.second.contains(R"("kind":"load")"); });
-        CHECK_EQ(loads, 1);
+        REQUIRE_EQ(loads, 1);
         const std::string expected =
-            std::format(R"("load":{{"reason":"{}","file":"battle","player":true,"format":{},"made":"0.9.3-trial.1",)"
-                        R"("commit":"92809fda7","quick":false{}}}}})",
+            std::format(R"j("load":{{"reason":"{}","file":"battle","player":true,"format":{},"made":"0.9.3 (3100)",)j"
+                        R"("commit":"92809fda","quick":false{}}}}})",
                         reason, MCMissionSave::FormatVersion, failed);
         const std::string& sent = reports.Log->Requests.back().second;
 

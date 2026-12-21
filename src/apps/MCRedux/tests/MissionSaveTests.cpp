@@ -2061,24 +2061,27 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
             {MCSaveFault::DoesntFit, "craters", "CraterShapeId"});
     refused(changed("craters]", "_Craters.0.CraterShapeId=", With("-2")), "CraterShapeId",
             {MCSaveFault::DoesntFit, "craters", "CraterShapeId"});
-    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't fit",
-            {MCSaveFault::DoesntFit, "contacts", "TeamSlot"});
-    refused(changed("team 0]", "Id=", With("7")), "Id", {MCSaveFault::DoesntFit, "team 0", "Id"});
+    // What two parts say of each other is checked once both are read, named by where the check looks.
+    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't agree",
+            {MCSaveFault::DoesntAgree, "contacts", "TeamSlot"});
+    refused(changed("team 0]", "Id=", With("7")), "Id", {MCSaveFault::DoesntAgree, "team 0", "Id"});
+    // A sensor not at its own number: named by the sensor's section, as each check is by where it looks.
+    refused(changed("sensor 0]", "Id=", With("1")), "sensor", {MCSaveFault::DoesntAgree, "sensor 0", "sensor"});
     // A unit of no side: it is taken down again with the battle, its ECM with it.
     const size_t walks = save.Saved.find("\nAppearance.CurrentGesture=");
     REQUIRE(walks != std::string::npos);
     const size_t unit = save.Saved.rfind("\n[", walks) + 2;
     const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
     const std::string_view key = std::string_view(mech).substr(0, mech.size() - 1);
-    refused(changed(mech, "Team=", With("-")), "Team", {MCSaveFault::DoesntFit, key, "Team"});
+    refused(changed(mech, "Team=", With("-")), "Team", {MCSaveFault::DoesntAgree, key, "Team"});
     // Another's contact: one thing on the sensors can't be two.
     const std::string_view contact = "\nPotentialContact=";
     const size_t own = save.Saved.find(contact, walks) + contact.size();
     const size_t other = save.Saved.find(contact, own) + contact.size();
     REQUIRE(own < other);
     const std::string others = save.Saved.substr(other, save.Saved.find('\n', other) - other);
-    refused(changed(mech, "PotentialContact=", With(others)), "doesn't fit",
-            {MCSaveFault::DoesntFit, "contacts", "_Lists"});
+    refused(changed(mech, "PotentialContact=", With(others)), "doesn't agree",
+            {MCSaveFault::DoesntAgree, "contacts", "_Lists"});
     refused(changed(mech, "Appearance.CurrentFrame=", With("30000 30000 30000 30000")), "CurrentFrame",
             {MCSaveFault::DoesntFit, key, "Appearance.CurrentFrame"});
     refused(changed("page]", "Force.0.Lance=", With("-2")), "Lance", {MCSaveFault::DoesntFit, "page", "Force.0.Lance"});
@@ -2149,7 +2152,7 @@ TEST_CASE_ISOLATED(
     const size_t head = saved.rfind("\n[", routed) + 2;
     const std::string pilot = saved.substr(head, saved.find(']', head) + 1 - head);
     Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor",
-            {MCSaveFault::DoesntFit, std::string_view(pilot).substr(0, pilot.size() - 1), "GoalDoor"});
+            {MCSaveFault::DoesntAgree, std::string_view(pilot).substr(0, pilot.size() - 1), "GoalDoor"});
     REQUIRE(RestoreInTheDark(mission, Changed(saved, pilot, "MoveOrders.Path.0.GlobalStep=", With("-1"))).has_value());
 
     for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
