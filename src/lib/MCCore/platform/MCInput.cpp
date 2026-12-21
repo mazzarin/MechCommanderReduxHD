@@ -3,6 +3,9 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 
+/// <summary>Scratch probe: when the game last read its input (defined in MCSdlDirect3D.cpp).</summary>
+extern std::atomic<uint64_t> MCProbeInputCounter;
+
 namespace
 {
     /// <summary>A message waiting in the posted queue.</summary>
@@ -806,7 +809,6 @@ namespace MCInput
         }
 
         // Scratch probe (present-waitable-probe): when the input is read.
-        extern std::atomic<uint64_t> MCProbeInputCounter;
         MCProbeInputCounter.store(SDL_GetPerformanceCounter(), std::memory_order_relaxed);
 
         MCInputState& input = state();
