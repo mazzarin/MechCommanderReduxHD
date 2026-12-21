@@ -3,8 +3,11 @@
 
 #include "platform/MCSdlDirect3D.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <stop_token>
 #include <thread>
 
@@ -23,10 +26,11 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
     /// <summary>
-    /// How often the keeping-awake thread looks at when a frame was last shown. SDL sets Windows' timer to 1 ms
-    /// (SDL_HINT_TIMER_RESOLUTION's default), so its sleep ends on time, not at the default 15.6 ms.
+    /// How often the keeping-awake thread looks for a frame shown while it has nothing to keep awake (none shown yet, or
+    /// none for <see cref="MCSdlDirect3D::KeepAwakeLongest"/>); otherwise it sleeps until its next work is due. SDL
+    /// sets Windows' timer to 1 ms (SDL_HINT_TIMER_RESOLUTION's default), so its sleeps end near on time.
     /// </summary>
-    constexpr std::chrono::milliseconds LookEvery{5};
+    constexpr std::chrono::milliseconds IdleLookEvery{100};
 
     uint64_t NsOf(std::chrono::nanoseconds time)
     {
@@ -52,7 +56,8 @@ namespace
     /// game's thread's alone) given work while no frame has been shown for a while: its 1x1 picture cleared to the other
     /// of two colours, copied to a picture the processor could read, and an event's fence after them, then flushed. A
     /// clear to the colour the picture already had, flushed, sent the HP's chip no work; these together did (20 Dec).
-    /// A device that is lost ends the thread.
+    /// It sleeps until that work is due (a frame shown meanwhile moves it), and a stop wakes it. A device that is lost
+    /// ends the thread.
     /// </summary>
     void KeepAwake(std::stop_token stop, ComPtr<IDXGIAdapter> adapter, std::atomic<uint64_t>& presentedNs,
                    std::atomic<uint32_t>& wakes)
@@ -128,33 +133,45 @@ namespace
         constexpr std::array<std::array<float, 4>, 2> Colours{{{0.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}}};
         size_t colour = 0;
         uint64_t wokeNs = 0;
+        // Only a stop wakes the waits early: a frame shown moves the next work's time, read when the wait ends.
+        std::mutex sleeping;
+        std::condition_variable_any stopped;
+        std::unique_lock held(sleeping);
 
         while (!stop.stop_requested())
         {
-            std::this_thread::sleep_for(LookEvery);
             const uint64_t shown = presentedNs.load(std::memory_order_relaxed);
             const uint64_t now = SDL_GetTicksNS();
-            const uint64_t since = now - shown;
+            uint64_t dueNs = now + NsOf(IdleLookEvery);
 
-            if (shown != 0 && since >= NsOf(MCSdlDirect3D::KeepAwakeEvery) &&
-                since < NsOf(MCSdlDirect3D::KeepAwakeLongest) && now - wokeNs >= NsOf(MCSdlDirect3D::KeepAwakeEvery))
+            if (shown != 0 && now - shown < NsOf(MCSdlDirect3D::KeepAwakeLongest))
             {
-                context->ClearRenderTargetView(target.Get(), Colours[colour].data());
-                colour = (colour + 1) % Colours.size();
-                context->CopyResource(copy.Get(), texture.Get());
-                context->End(fence.Get());
-                context->Flush();
-
-                if (const HRESULT lost = device->GetDeviceRemovedReason(); FAILED(lost))
-                {
-                    SDL_Log("MCSdlDirect3D: the device that keeps the graphics chip awake was lost (0x%08lx); it stops",
-                            static_cast<unsigned long>(lost));
-                    return;
-                }
-
-                wokeNs = now;
-                wakes.fetch_add(1, std::memory_order_relaxed);
+                dueNs =
+                    std::max(shown + NsOf(MCSdlDirect3D::KeepAwakeAfter), wokeNs + NsOf(MCSdlDirect3D::KeepAwakeEvery));
             }
+
+            if (now < dueNs)
+            {
+                static_cast<void>(stopped.wait_for(
+                    held, stop, std::chrono::nanoseconds(static_cast<int64_t>(dueNs - now)), [] { return false; }));
+                continue;
+            }
+
+            context->ClearRenderTargetView(target.Get(), Colours[colour].data());
+            colour = (colour + 1) % Colours.size();
+            context->CopyResource(copy.Get(), texture.Get());
+            context->End(fence.Get());
+            context->Flush();
+
+            if (const HRESULT lost = device->GetDeviceRemovedReason(); FAILED(lost))
+            {
+                SDL_Log("MCSdlDirect3D: the device that keeps the graphics chip awake was lost (0x%08lx); it stops",
+                        static_cast<unsigned long>(lost));
+                return;
+            }
+
+            wokeNs = now;
+            wakes.fetch_add(1, std::memory_order_relaxed);
         }
     }
 }

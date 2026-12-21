@@ -10,10 +10,12 @@ struct SDL_Renderer;
 /// Port-only, Windows: what the software renderer asks of SDL's Direct3D 11 renderer beyond SDL's own calls, through
 /// the device SDL gives out: how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>), and the graphics
 /// chip kept awake while the game's thread works for long without showing a frame (a mission's load, a long frame).
-/// Windows 10 may suspend an Intel chip given no work for some 47 ms, and a frame shown then waits about half a second
-/// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a little work on a device of its own, on
-/// SDL's adapter, every <see cref="KeepAwakeEvery"/> while no frame has been shown for that long (for at most
-/// <see cref="KeepAwakeLongest"/>). The work is a 1x1 picture cleared to the other of two colours, copied out and
+/// Windows 10 may suspend an Intel chip given no work for some 47 ms (17 Dec; 107-137 ms on 20 Dec), and a frame shown
+/// then waits about half a second for it to wake (HISTORY, 17 and 20 Dec); a thread of its own gives the chip a little
+/// work on a device of its own, on SDL's adapter, once no frame has been shown for <see cref="KeepAwakeAfter"/> and
+/// every <see cref="KeepAwakeEvery"/> after (for at most <see cref="KeepAwakeLongest"/>), and otherwise sleeps: a
+/// game showing frames, even at 30 a second, gives it nothing to do. The work is a 1x1 picture cleared to the other of
+/// two colours, copied out and
 /// fenced: a clear to the same colour, flushed, gave the HP's Intel chip no work at all, and these together did (traced,
 /// 20 Dec). On another of SDL's renderers, or elsewhere, it does nothing.
 /// </summary>
@@ -37,7 +39,12 @@ public:
     /// <summary>How many times the chip was given work since the last call.</summary>
     uint32_t TakeWakes();
 
-    /// <summary>How long without a frame shown before the chip is given work, and how often then.</summary>
+    /// <summary>
+    /// How long without a frame shown before the chip is given work: past a frame at 30 a second (33 ms), short of the
+    /// 47 ms after which the chip was seen suspended.
+    /// </summary>
+    static constexpr std::chrono::milliseconds KeepAwakeAfter{35};
+    /// <summary>How often the chip is given work after that, while still no frame is shown.</summary>
     static constexpr std::chrono::milliseconds KeepAwakeEvery{20};
     /// <summary>How long without a frame shown the chip is kept awake at most (a game stopped, its window gone).</summary>
     static constexpr std::chrono::seconds KeepAwakeLongest{10};
