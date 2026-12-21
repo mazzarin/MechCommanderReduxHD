@@ -1248,9 +1248,11 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Value("storeCount", _StoreCount);
     model.Value("stockCount", _StockCount);
     model.Value("stockKind", _StockKind);
-    // The cards' type is the campaign's (its "ready" list registered it first).
+    // The cards' type is the campaign's (its "ready" list registered it first). Port-only (Redux HD): the lists the
+    // tabs show compared as they're told of (MCRmlModel::ComparedList), so a tab's switch, which fills them again,
+    // runs none of their rows' views when nothing in them changed.
     model.List("force", _Force, std::pair{"kind", &MCCampaignScreen::MCCard::Kind});
-    model.List("stored", _Stored, std::pair{"kind", &MCCampaignScreen::MCCard::Kind});
+    model.ComparedList("stored", _Stored, std::pair{"kind", &MCCampaignScreen::MCCard::Kind});
     // The goods' nested lists' rows first (RmlUi registers a member's type before its owner's): a store 'Mech's
     // variants, its fields (a MechWarrior's skills), its payload.
     model.Declare<MCVariantRow>(std::pair{"variant", &MCVariantRow::Variant},
@@ -1259,20 +1261,20 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Declare<MCStat>(std::pair{"label", &MCStat::Label}, std::pair{"value", &MCStat::Value});
     model.Declare<MCKitRow>(std::pair{"count", &MCKitRow::Count}, std::pair{"name", &MCKitRow::Name},
                             std::pair{"state", &MCKitRow::State}, std::pair{"range", &MCKitRow::Range});
-    model.List("store", _Store, std::pair{"picture", &MCGood::Picture}, std::pair{"who", &MCGood::Who},
-               std::pair{"what", &MCGood::What}, std::pair{"letter", &MCGood::Letter},
-               std::pair{"variants", &MCGood::Variants}, std::pair{"price", &MCGood::Price},
-               std::pair{"note", &MCGood::Note}, std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off},
-               std::pair{"picked", &MCGood::Picked}, std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long},
-               std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health},
-               std::pair{"skills", &MCGood::Skills}, std::pair{"range", &MCGood::Range},
-               std::pair{"avail", &MCGood::Avail}, std::pair{"stats", &MCGood::Stats},
-               std::pair{"description", &MCGood::Description}, std::pair{"rated", &MCGood::Rated},
-               std::pair{"rating", &MCGood::Rating}, std::pair{"diagram", &MCGood::Diagram},
-               std::pair{"height", &MCGood::Height}, std::pair{"kit", &MCGood::Kit},
-               std::pair{"blueprint", &MCGood::Blueprint}, std::pair{"canBuy", &MCGood::CanBuy});
+    model.ComparedList(
+        "store", _Store, std::pair{"picture", &MCGood::Picture}, std::pair{"who", &MCGood::Who},
+        std::pair{"what", &MCGood::What}, std::pair{"letter", &MCGood::Letter},
+        std::pair{"variants", &MCGood::Variants}, std::pair{"price", &MCGood::Price}, std::pair{"note", &MCGood::Note},
+        std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off}, std::pair{"picked", &MCGood::Picked},
+        std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long}, std::pair{"warrior", &MCGood::Warrior},
+        std::pair{"health", &MCGood::Health}, std::pair{"skills", &MCGood::Skills}, std::pair{"range", &MCGood::Range},
+        std::pair{"avail", &MCGood::Avail}, std::pair{"stats", &MCGood::Stats},
+        std::pair{"description", &MCGood::Description}, std::pair{"rated", &MCGood::Rated},
+        std::pair{"rating", &MCGood::Rating}, std::pair{"diagram", &MCGood::Diagram},
+        std::pair{"height", &MCGood::Height}, std::pair{"kit", &MCGood::Kit},
+        std::pair{"blueprint", &MCGood::Blueprint}, std::pair{"canBuy", &MCGood::CanBuy});
     // The 'MECH BAY's force, a row each (their type declared with BRIEFING's foot row: DeclareUnitRow).
-    model.List("rows", _Rows, std::pair{"name", &MCCampaignScreen::MCUnitRow::Name});
+    model.ComparedList("rows", _Rows, std::pair{"name", &MCCampaignScreen::MCUnitRow::Name});
     model.Value("invShown", _InvShown);
     model.Value("invName", _InvName);
     model.Value("invLetter", _InvLetter);
@@ -1284,7 +1286,7 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Value("invNote", _InvNote);
     model.Value("sellPrice", _SellPrice);
     model.Value("canSell", _CanSell);
-    model.List("stock", _StockGoods, std::pair{"picture", &MCGood::Picture});
+    model.ComparedList("stock", _StockGoods, std::pair{"picture", &MCGood::Picture});
     model.List(LiftedName, _Lifted, std::pair{"picture", &MCGood::Picture});
     model.Value(LiftedLeftName, _LiftedLeft);
     model.Value(LiftedTopName, _LiftedTop);
@@ -1483,6 +1485,7 @@ void MCLogisticsTabs::Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab)
 void MCLogisticsTabs::Show(MCTab tab)
 {
     Leave();
+    FocusOffHidden(tab);
 
     // The 'MECH BAY opens on the force's first 'Mech, as 1998's did; PURCHASING on nothing picked.
     if (tab == MCTab::MechBay && _LabPart.expired())
@@ -1771,11 +1774,18 @@ void MCLogisticsTabs::MarkSwitches() const
 void MCLogisticsTabs::FillUnits()
 {
     const MCLogistics& logistics = *GlobalLog();
+    // Port-only (Redux HD): the 'MECH BAY's force rows made while it shows; kept as they stand, hidden, on the others.
+    const bool rows = FillsOwn(MCTab::MechBay);
     _Force.clear();
     _Stored.clear();
-    _Rows.clear();
     _ForceThings.clear();
     _StoredThings.clear();
+
+    if (rows)
+    {
+        _Rows.clear();
+    }
+
     const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
 
     const auto add = [&](const std::shared_ptr<MCLogPart>& part, MCPlace place)
@@ -1802,7 +1812,7 @@ void MCLogisticsTabs::FillUnits()
         // The FORCE card a held MechWarrior would board, edged cyan; the 'MECH BAY's force a row each.
         card.Target = place == MCPlace::Force && _Landing == _Force.size();
 
-        if (place == MCPlace::Force && _Screen.Tab() == MCTab::MechBay)
+        if (place == MCPlace::Force && rows)
         {
             MCCampaignScreen::MCUnitRow row = UnitRow(*part);
             row.Picked = card.Picked;
@@ -1848,6 +1858,32 @@ void MCLogisticsTabs::FillUnits()
     }
 }
 
+bool MCLogisticsTabs::FillsOwn(MCTab tab) const
+{
+    return _FillingAll || _Screen.Tab() == tab;
+}
+
+void MCLogisticsTabs::FocusOffHidden(MCTab tab) const
+{
+    if (tab != MCTab::Purchasing && tab != MCTab::MechBay)
+    {
+        return;
+    }
+
+    // The rows hidden as the tab shows: the 'MECH BAY's force rows on PURCHASING, the store's on the 'MECH BAY.
+    const std::string_view hidden = tab == MCTab::MechBay ? StorePrefix : ForcePrefix;
+
+    for (Rml::Element* at = _Screen.Layer().Context().GetFocusElement(); at != nullptr; at = at->GetParentNode())
+    {
+        if (Rml::Element* list = at->GetParentNode();
+            list != nullptr && MCCampaignMenu::NumberAfter(at->GetId(), hidden).has_value())
+        {
+            list->Focus();
+            return;
+        }
+    }
+}
+
 MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
 {
     switch (Kind())
@@ -1867,15 +1903,15 @@ MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
 
 void MCLogisticsTabs::FillStore()
 {
-    _Store.clear();
-    _StoreThings.clear();
-
-    if (!Purchasing())
+    // Port-only (Redux HD): the store's rows made while PURCHASING shows; kept as they stand, hidden, on the others
+    // (with their things, the rows' indexes the same).
+    if (!FillsOwn(MCTab::Purchasing))
     {
-        _StoreCount.clear();
         return;
     }
 
+    _Store.clear();
+    _StoreThings.clear();
     const MCLogistics& logistics = *GlobalLog();
     const auto add = [this](MCGood good, MCThing thing)
     {

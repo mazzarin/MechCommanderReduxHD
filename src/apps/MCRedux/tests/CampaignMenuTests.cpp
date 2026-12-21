@@ -5471,6 +5471,116 @@ namespace
 }
 
 /// <summary>
+/// Port-only (Redux HD): MODERN keeps each tab's rows while another shows (each switch made them again before: 20-40 ms of
+/// RmlUi's work a click on the Mac's M4 Pro). PURCHASING's store rows and the 'MECH BAY's force rows stay the same
+/// elements, hidden, over BRIEFING and the other tab; what changes in them still shows (the store's stock changed while
+/// it hides, as PURCHASING shows again; a repair on its force row); the keys' focus leaves a row its tab hides, as it did
+/// when the row went, and Enter there acts on nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's tabs keep their rows across switches, what changes in them shown")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    // The frames a tab may wait for its pictures (ChooseTab) at most, and the store's stock of each 'Mech.
+    constexpr int32_t MostFrames = 600;
+    constexpr int32_t Stock = 3;
+    constexpr int32_t Points = 100000;
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const auto show = [&screen](MCTab tab)
+    {
+        screen.ChooseTab(tab);
+
+        for (int32_t frame = 0; frame < MostFrames && (screen.Tab() != tab || screen.WantedTab().has_value()); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(screen.Tab() == tab);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    const auto shown = [&screen](const std::string& row, const std::string& selector)
+    { return OnRow(screen, row, selector).GetInnerRML(); };
+    const auto focus = [&screen] { return screen.Layer().Context().GetFocusElement(); };
+
+    // Each tab's rows made as it first shows.
+    MCTestGame::StockStore(Stock);
+    show(MCTab::Purchasing);
+    REQUIRE(!tabs.StoreGoods().empty());
+    const Rml::ObserverPtr<Rml::Element> storeRow = ElementOf(screen, "store0").GetObserverPtr();
+    CHECK_EQ(shown("store0", ".avail .value"), std::to_string(Stock));
+    show(MCTab::MechBay);
+    REQUIRE(!tabs.Rows().empty());
+    const Rml::ObserverPtr<Rml::Element> forceRow = ElementOf(screen, "force0").GetObserverPtr();
+
+    // The store's kept, hidden, over the 'MECH BAY and BRIEFING; the force's over BRIEFING.
+    REQUIRE(storeRow);
+    CHECK(!storeRow->IsVisible(true));
+    show(MCTab::Briefing);
+    REQUIRE(storeRow);
+    REQUIRE(forceRow);
+    CHECK(!storeRow->IsVisible(true));
+    CHECK(!forceRow->IsVisible(true));
+
+    // The store's stock changed while it hides (a teammate's buy, say): shown on its row as PURCHASING shows, the same
+    // row; the force's kept, hidden.
+    MCTestGame::StockStore(Stock - 1);
+    show(MCTab::Purchasing);
+    REQUIRE(storeRow);
+    CHECK(storeRow.get() == &ElementOf(screen, "store0"));
+    CHECK(storeRow->IsVisible(true));
+    CHECK_EQ(shown("store0", ".avail .value"), std::to_string(Stock - 1));
+    REQUIRE(forceRow);
+    CHECK(!forceRow->IsVisible(true));
+
+    // The keys on a store row, then the 'MECH BAY: the focus off the hidden row to its list; Enter opens no deal.
+    ElementOf(screen, "store0").Focus(true);
+    show(MCTab::MechBay);
+    REQUIRE(storeRow);
+    CHECK(focus() == storeRow->GetParentNode());
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!tabs.DealOpen());
+    REQUIRE(forceRow);
+    CHECK(forceRow.get() == &ElementOf(screen, "force0"));
+    CHECK(forceRow->IsVisible(true));
+
+    // A repair on the force's first 'Mech: its row shows it, the same row.
+    const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+    ArriveDamaged(*mech);
+    ResourcePoints = Points;
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    const size_t row = ForceCardOf(tabs, mech);
+    const std::string rowId = std::format("force{}", row);
+    const std::string damaged = shown(rowId, ".rep .uline .cost");
+    CHECK_EQ(damaged, tabs.Rows()[row].ArmorCost);
+    tabs.RepairAll();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(tabs.Rows()[row].ArmorCost != damaged);
+    CHECK_EQ(shown(rowId, ".rep .uline .cost"), tabs.Rows()[row].ArmorCost);
+    REQUIRE(forceRow);
+    CHECK(forceRow.get() == &ElementOf(screen, "force0"));
+
+    // The keys on a force row, then PURCHASING: the focus off it to its list.
+    ElementOf(screen, "force0").Focus(true);
+    show(MCTab::Purchasing);
+    REQUIRE(forceRow);
+    CHECK(focus() == forceRow->GetParentNode());
+    CHECK(!forceRow->IsVisible(true));
+    REQUIRE(storeRow);
+    CHECK(storeRow.get() == &ElementOf(screen, "store0"));
+}
+
+/// <summary>
 /// A 'Mech picked in PURCHASING's INVENTORY that the 'MECH BAY then puts back in the force (its MechWarrior aboard again)
 /// and BRIEFING in the drop is the force's when DEAL is pressed: no sale opens, and it keeps its slot and the drop its tons
 /// (WIP 13 sold it as stored, its slot left naming a 'Mech gone, and the next frame's tons read a null one). The

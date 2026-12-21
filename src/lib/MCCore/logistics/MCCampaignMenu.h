@@ -194,6 +194,9 @@ public:
         /// </summary>
         std::string Owner;
         std::string OwnerColour;
+
+        /// <summary>Port-only (Redux HD): the same as it shows (the model's compared lists: MCRmlModel::ComparedList).</summary>
+        bool operator==(const MCCard&) const = default;
     };
 
     /// <summary>A mini bar of a unit's row (a skill's, 1998's skill line): its name, its fill ("55%"), its value.</summary>
@@ -202,6 +205,8 @@ public:
         std::string Label;
         std::string Width;
         std::string Value;
+
+        bool operator==(const MCBar&) const = default;
     };
 
     /// <summary>
@@ -215,6 +220,8 @@ public:
         std::string State;
         int Fit = -1;
         bool Picked = false;
+
+        bool operator==(const MCPayLine&) const = default;
     };
 
     /// <summary>A payload's range: its class (r-short, r-medium, r-long, r-equipment) and head, its parts.</summary>
@@ -223,6 +230,8 @@ public:
         std::string Range;
         std::string Name;
         std::vector<MCPayLine> Lines;
+
+        bool operator==(const MCPayGroup&) const = default;
     };
 
     /// <summary>
@@ -285,6 +294,9 @@ public:
         bool Picked = false;
         /// <summary>The row a MechWarrior or a part held would go into, edged cyan.</summary>
         bool Target = false;
+
+        /// <summary>Port-only (Redux HD): the same as it shows (the model's compared lists: MCRmlModel::ComparedList).</summary>
+        bool operator==(const MCUnitRow&) const = default;
     };
 
     /// <summary>A drop group: its head, and its four slots.</summary>
