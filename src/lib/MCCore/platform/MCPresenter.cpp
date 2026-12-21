@@ -29,6 +29,12 @@ std::string_view MCRendererKindName(MCRendererKind kind)
     return kind == MCRendererKind::Software ? "software" : "vulkan";
 }
 
+std::expected<void, std::string> MCPresenter::DiscardMinimised(const MCFrame& frame)
+{
+    _Pacing.Reaches(SDL_WINDOW_MINIMIZED, SDL_GetTicksNS());
+    return Discard(frame);
+}
+
 bool MCScreenPacing::Reaches(SDL_Window& window)
 {
     _RefreshHz = RefreshOf(window);

@@ -1834,6 +1834,48 @@ TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game throu
     CHECK(std::chrono::steady_clock::now() - start >= MCMenusFailure::LastingTime);
 }
 
+/// <summary>
+/// Port-only (Astra's soft-frame review, 21 Dec): a minimised window's frames, which the display doesn't show, are each
+/// held to a refresh as frames that can't reach the screen, so a multiplayer game kept running behind neither waits nor
+/// spins; shown again once the window is back, none is held. Through MCDisplay::Present, on the software renderer.
+/// </summary>
+TEST_CASE_ISOLATED("game: a minimised window's frames are each held to a refresh, and none once it's back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(display->RendererKind() == MCRendererKind::Software);
+    constexpr int32_t Frames = 5;
+    constexpr double ShortestRefreshMs = 1000.0 / 500.0;
+    constexpr double LongestRefreshMs = 1000.0 / 23.0;
+    const auto run = [](int32_t frames)
+    {
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / 15.0f);
+        }
+    };
+
+    run(Frames);
+    CHECK_EQ(display->Presenter().HoldFrameMs(), 0.0);
+
+    display->TakenAsMinimised = true;
+    run(Frames);
+    const double heldMs = display->Presenter().HoldFrameMs();
+    CHECK(heldMs >= ShortestRefreshMs);
+    CHECK(heldMs <= LongestRefreshMs);
+
+    display->TakenAsMinimised = false;
+    run(Frames);
+    CHECK_EQ(display->Presenter().HoldFrameMs(), 0.0);
+}
+
 namespace
 {
     /// <summary>A nanosecond clock reading, for MCScreenPacing's tests.</summary>

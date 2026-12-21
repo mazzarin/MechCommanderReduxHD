@@ -76,6 +76,13 @@ void MCSdlPresenter::SetVSync(bool on)
     _Direct3D->SetVSync(on);
 }
 
+std::expected<void, std::string> MCSdlPresenter::Discard(const MCFrame&)
+{
+    _ShownEndNs = 0;
+    _ScreenWaitMs = 0.0;
+    return {};
+}
+
 void MCSdlPresenter::ShowBeforeInput()
 {
     if (!_Direct3D->ScreenDue())

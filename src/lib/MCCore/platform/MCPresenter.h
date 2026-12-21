@@ -427,6 +427,13 @@ public:
     virtual std::expected<void, std::string> Discard(const MCFrame&) { return {}; }
 
     /// <summary>
+    /// Port-only: a frame not shown as its window is minimised (MCDisplay::Present): held to a refresh as one that can't
+    /// reach the screen (<see cref="MCScreenPacing"/>), so a game that keeps running behind (a multiplayer game) neither
+    /// waits nor spins, then given to <see cref="Discard"/>.
+    /// </summary>
+    std::expected<void, std::string> DiscardMinimised(const MCFrame& frame);
+
+    /// <summary>
     /// Port-only: what a GPU renderer has recorded since the last frame run now, showing nothing and taking no frame
     /// (a rehearsal's uploads: gui/MCUpdateDisplay.h's RehearseScreen), <paramref name="underlays"/> the last frame's;
     /// waited for. Nothing without one, or when nothing was recorded.

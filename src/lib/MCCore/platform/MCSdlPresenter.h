@@ -36,6 +36,8 @@ public:
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
     std::expected<void, std::string> Present(const MCFrame& frame) override;
+    /// <summary>Port-only: a frame not shown (its window minimised): the frames' work measured again from the next shown.</summary>
+    std::expected<void, std::string> Discard(const MCFrame& frame) override;
     /// <summary>
     /// Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen), so the
     /// input read next is no older when its frame is shown.

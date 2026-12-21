@@ -767,7 +767,7 @@ std::expected<void, std::string> MCDisplay::Present(bool ahead)
 
     if (Minimised())
     {
-        return _Presenter->Discard(BuildFrame(false));
+        return _Presenter->DiscardMinimised(BuildFrame(false));
     }
 
     // Port-only: the menus' draws for this frame, at the window's pixels now.
