@@ -523,5 +523,6 @@ void UpdateMouseStateCallback();
 /// The cursor's owner line for <paramref name="unit"/> in a match (its tag's last line): the name of the network player
 /// whose mover roster holds it, or an empty string; Port-only (Redux HD): the map's third side's name for one of its
 /// units (MCMatchFeature::Renegades), by its commander (MCForces::RenegadesCommander), whichever team it fights alongside.
+/// The player's name is in the game fonts' characters (MCFontGlyphs::TextOf).
 /// </summary>
 std::string MCOwnerLineName(MCMover& unit);

@@ -7,6 +7,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCInput.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlModel.h"
 
@@ -37,6 +38,15 @@ namespace
     constexpr Uint32 LastPrintable = 0x7e;
     constexpr Uint32 FirstAccented = 0xbf;
     constexpr Uint32 LastAccented = 0xfd;
+    /// <summary>
+    /// Port fix: the Windows-1252 characters past the 1998 box's a name keeps (0x80-0xbe: ™ 0x99, € ’ © and the rest),
+    /// which the 1998 fonts draw (MCFontGlyphs), as the 1998 game's names held them; a typed line's are left out still.
+    /// The name's ™ was left out (the user's 21 Dec: CLASSIC's screens showed it, the battle's chat not).
+    /// </summary>
+    constexpr int FirstNameExtra = 0x80;
+    constexpr int LastNameExtra = 0xbe;
+    /// <summary>Latin-1's first character after its C1 controls (0x80-0x9f, none a name's).</summary>
+    constexpr Uint32 FirstLatin1Character = 0xa0;
     /// <summary>The chat formatter's code character, which the 1998 box never took.</summary>
     constexpr Uint32 ChatCode = '%';
     constexpr unsigned char FirstNonAscii = 0x80;
@@ -128,6 +138,26 @@ namespace
     {
         return (point >= FirstPrintable && point <= LastPrintable && point != ChatCode) ||
                (point >= FirstAccented && point <= LastAccented);
+    }
+
+    /// <summary>
+    /// The byte <paramref name="point"/> is in the chat's 1998 bytes: its own for a character the 1998 box takes, and for
+    /// a <paramref name="name"/>'s its Windows-1252 byte past those (<see cref="FirstNameExtra"/>); -1 for one left out.
+    /// </summary>
+    int ChatByteOf(Uint32 point, bool name)
+    {
+        if (IsChatCharacter(point))
+        {
+            return static_cast<int>(point);
+        }
+
+        if (!name || (point >= FirstNonAscii && point < FirstLatin1Character))
+        {
+            return -1;
+        }
+
+        const int windows = MCInput::CodePointToWindows1252(point);
+        return windows >= FirstNameExtra && windows <= LastNameExtra ? windows : -1;
     }
 
     bool InAny(std::span<const MCPointRange> ranges, Uint32 point)
@@ -675,7 +705,8 @@ std::string MCChatView::ChatBytesOf(std::string_view typed, bool name)
                 break;
             }
         }
-        else if (IsChatCharacter(points[at]) && !line.AddCharacter(points[at]))
+        else if (const int shown = ChatByteOf(points[at], name);
+                 shown >= 0 && !line.AddCharacter(static_cast<Uint32>(shown)))
         {
             break;
         }
@@ -700,8 +731,9 @@ std::string MCChatView::AsUtf8(std::string_view bytes)
             continue;
         }
 
+        // Port fix: a name's Windows-1252 character as its own (0x99 a ™, not U+0099), for the remade screens' fonts.
         std::array<char, Utf8Most> utf8{};
-        const char* end = SDL_UCS4ToUTF8(byte, utf8.data());
+        const char* end = SDL_UCS4ToUTF8(MCInput::Windows1252ToCodePoint(byte), utf8.data());
         text.append(utf8.data(), static_cast<size_t>(end - utf8.data()));
     }
 
