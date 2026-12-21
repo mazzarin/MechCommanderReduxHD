@@ -78,6 +78,9 @@ namespace
     /// <summary>The first printable character: WM_CHAR below it is a control character.</summary>
     constexpr int FirstPrintable = 0x20;
 
+    /// <summary>The mouse's buttons' VKs (buttonMessages').</summary>
+    constexpr std::array<int, 3> MouseButtons = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON};
+
     /// <summary>The bit a binding's scan code has for an extended key (Windows' E0 prefix).</summary>
     constexpr uint16_t ExtendedScanCode = 0x100;
     /// <summary>How many scan codes there are, the extended ones included.</summary>
@@ -1418,6 +1421,19 @@ namespace MCInput
         for (std::atomic<bool>& down : state().Down)
         {
             down = false;
+        }
+    }
+
+    void LetGoOfKeyboard()
+    {
+        auto& down = state().Down;
+
+        for (size_t vk = 0; vk < down.size(); vk++)
+        {
+            if (!std::ranges::contains(MouseButtons, static_cast<int>(vk)))
+            {
+                down[vk] = false;
+            }
         }
     }
 

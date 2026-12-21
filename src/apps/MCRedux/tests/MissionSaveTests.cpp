@@ -1308,7 +1308,8 @@ TEST_CASE_ISOLATED(
 /// <summary>
 /// A scroll key held as F8 loads this mission's quick save, its release lost with the screen the load leaves: the view
 /// doesn't scroll on after it. The load let go of the keys the platform holds, not the battle's own, and the view
-/// scrolled on till the key was pressed and let go again.
+/// scrolled on till the key was pressed and let go again. An order's mode held by its key ends with it (EJECT's held
+/// over a refusal ejected the pilot of the card clicked next); the palette's one-shot mode stays.
 /// </summary>
 TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't scroll the view on after it")
 {
@@ -1324,16 +1325,41 @@ TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't sc
     MCQuickSave::Save();
     REQUIRE(MCQuickSave::Finish());
 
-    // Held, as a scroll key's press leaves it.
-    TacticalInterface()->ScrollKeysHeld[0] = true;
-    TacticalInterface()->ScrollDirection = 0;
+    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+    REQUIRE(tactical != nullptr);
+
+    // The palette's mode, chosen by a click, stays as the keys are let go.
+    tactical->SetOneShotMode(MCInterfaceMode::Run);
+    tactical->ReleaseHeldKeys();
+    CHECK(tactical->CurrentMode() == MCInterfaceMode::Run);
+    tactical->SetMode(MCInterfaceMode::None);
+
+    // Held, as a scroll key's press and EJECT's key's leave them.
+    const auto hold = [](MCTacticalInterface& held)
+    {
+        held.ScrollKeysHeld[0] = true;
+        held.ScrollDirection = 0;
+        held.SetMode(MCInterfaceMode::Eject);
+    };
+
+    const auto letGo = [](std::string_view when)
+    {
+        MCTest::Scope scope{std::string(when)};
+        const std::shared_ptr<MCTacticalInterface> now = TacticalInterface();
+        REQUIRE(now != nullptr);
+        CHECK_EQ(now->ScrollDirection, -1);
+        CHECK(std::ranges::none_of(now->ScrollKeysHeld, std::identity()));
+        CHECK(now->CurrentMode() == MCInterfaceMode::None);
+    };
+
+    hold(*tactical);
     MCQuickSave::Load();
-    // Let go as F8 is pressed, before the load's fade.
-    CHECK_EQ(TacticalInterface()->ScrollDirection, -1);
+    letGo("as F8 is pressed, before the load's fade");
     REQUIRE(MCScreenChange::Running());
+    // Held again in the fade: the load lets go of them too.
+    hold(*tactical);
     REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
-    CHECK_EQ(TacticalInterface()->ScrollDirection, -1);
-    CHECK(std::ranges::none_of(TacticalInterface()->ScrollKeysHeld, std::identity()));
+    letGo("after the load");
 }
 
 namespace
