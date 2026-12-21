@@ -1402,6 +1402,9 @@
     <ClCompile Include="platform\MCRenderer.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCSdlDirect3D.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCSdlPresenter.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3148,6 +3151,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCRenderer.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSdlDirect3D.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSdlHandle.h">
