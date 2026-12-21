@@ -31,6 +31,13 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
+
+    // Port-only: the menus drawn by the renderer's graphics chip where it has one, as the GPU renderer's are.
+    if (MCUiSdl::DrawsOnChip(*presenter->_Renderer))
+    {
+        presenter->_UiChip = std::make_unique<MCUiSdl>(*presenter->_Renderer);
+    }
+
     presenter->_Direct3D->SetVSync(vsync);
     presenter->_Palette.reset(SDL_CreatePalette(256));
 
@@ -398,6 +405,32 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadFrame(con
 std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay,
                                                              float shown)
 {
+    if (_UiChip != nullptr)
+    {
+        MCFrameLog::Scope part("present.menus.chip");
+
+        if (overlay != _OverlayDrawn)
+        {
+            _OverlayDrawn = overlay;
+            ++_OverlayUploads;
+        }
+
+        SDL_SetRenderLogicalPresentation(_Renderer.get(), 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+        auto drawn = _UiChip->Draw(overlay, shown);
+        ApplyPresentation(_View, _ViewComposited);
+
+        if (drawn)
+        {
+            return {};
+        }
+
+        // Drawn by the CPU from now on, the whole picture: said once, the frame's menus still shown.
+        SDL_Log("MCSdlPresenter: %s; the menus are drawn by the CPU from now on", drawn.error().c_str());
+        _UiChip.reset();
+        _OverlayDrawn.reset();
+        _OverlayWhole = true;
+    }
+
     // The menus' picture is drawn by the CPU where it changed (a tall change's rows shared with the composite's
     // threads) and uploaded there; else the one kept is shown again.
     if (overlay != _OverlayDrawn || _Overlay == nullptr)
@@ -528,12 +561,16 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadOverlay(c
         return std::unexpected(drawn.error());
     }
 
-    // What it drew is uploaded with the next frame's menus (the overlay drawn last is drawn again then).
-    _OverlayStale.insert(_OverlayStale.end(), _Ui.Changed().begin(), _Ui.Changed().end());
-
-    if (!_Ui.Changed().empty())
+    // What it drew is uploaded with the next frame's menus drawn by the CPU (the overlay drawn last is drawn again
+    // then); the chip's draw their own.
+    if (_UiChip == nullptr)
     {
-        _OverlayDrawn.reset();
+        _OverlayStale.insert(_OverlayStale.end(), _Ui.Changed().begin(), _Ui.Changed().end());
+
+        if (!_Ui.Changed().empty())
+        {
+            _OverlayDrawn.reset();
+        }
     }
 
     const SDL_Surface& picture = *_Ui.Picture();

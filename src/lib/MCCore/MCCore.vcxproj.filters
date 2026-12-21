@@ -1459,6 +1459,9 @@
     <ClCompile Include="platform\MCUiGpu.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCUiSdl.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCUiSoftware.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3205,6 +3208,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCUiGpu.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCUiSdl.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCUiSoftware.h">
