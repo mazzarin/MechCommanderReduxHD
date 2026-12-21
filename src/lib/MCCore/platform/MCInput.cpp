@@ -189,7 +189,7 @@ namespace
 
         if (display != nullptr)
         {
-            display->WindowToLogical(windowX, windowY, x, y);
+            display->PixelToLogical(windowX, windowY, x, y);
         }
 
         const MCClipRect area = screenArea();
@@ -307,7 +307,7 @@ namespace
 
         float logicalX = 0.0f;
         float logicalY = 0.0f;
-        const bool outside = !display->WindowToLogical(x, y, logicalX, logicalY);
+        const bool outside = !display->PixelToLogical(x, y, logicalX, logicalY);
 
         if (outside != input.OutsidePicture)
         {
