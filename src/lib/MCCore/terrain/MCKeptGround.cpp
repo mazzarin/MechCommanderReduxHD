@@ -3,6 +3,8 @@
 #include "camera/MCCamera.h"
 #include "color/MCPalette.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCRenderer.h"
+#include "platform/MCSavedUnder.h"
 #include "terrain/MCMapBlockManager.h"
 #include "vfx/MCVfx.h"
 #include "vfx/MCVfxFunctions.h"
@@ -22,6 +24,8 @@ namespace
     constexpr std::string_view WholeCount = "ground whole";
     constexpr std::string_view BoxesCount = "ground boxes";
     constexpr std::string_view BoxPixelsCount = "ground box pixels";
+    /// <summary>... and the pixels of ground put back where the last frame's units and effects were drawn.</summary>
+    constexpr std::string_view UnderPixelsCount = "ground under pixels";
 
     MCKeptGroundCounts& Tally()
     {
@@ -225,22 +229,24 @@ namespace
 
 struct MCKeptGround::MCState
 {
-    /// <summary>The kept ground.</summary>
-    MCPicture Kept;
-    /// <summary>A view onto the kept ground cut to a box (its scissor), and a pane over all of it.</summary>
+    /// <summary>What the units and effects drew over on the world surface since the ground was drawn (MCSavedUnder).</summary>
+    std::shared_ptr<MCSavedUnder> Under = std::make_shared<MCSavedUnder>();
+    /// <summary>A view onto the world surface cut to a box (its scissor), and a pane over all of it.</summary>
     std::shared_ptr<MCWindow> Cut;
     std::shared_ptr<MCPane> CutPane;
     /// <summary>The ground drawn whole, to compare with (CheckEveryFrame).</summary>
     MCPicture Checked;
 
     /// <summary>
-    /// Whether the kept ground holds the last frame's ground, drawn as the fields below say (the pointers among them only
-    /// compared with the next frame's, never read through).
+    /// Whether the world surface holds the last frame's ground (under what's saved in Under), drawn as the fields below
+    /// say (the pointers among them only compared with the next frame's, never read through).
     /// </summary>
     bool Valid = false;
-    /// <summary>The world surface it was laid onto, and its pixels.</summary>
+    /// <summary>The world surface the ground is kept on, its pixels and its size.</summary>
     const MCWindow* Target = nullptr;
     const uint8_t* TargetPixels = nullptr;
+    int32_t Width = 0;
+    int32_t Height = 0;
     /// <summary>What the haze palettes came from: the camera's haze factor, the main camera's step, the palette's tables.</summary>
     int32_t HazeFactor = 0;
     int32_t HazeInc = 0;
@@ -260,7 +266,7 @@ struct MCKeptGround::MCState
     std::vector<MCRect> Boxes;
     MCQuadCells Cells;
     std::vector<uint32_t> Near;
-    /// <summary>A column of the kept ground beside a box, as it was before the box was drawn.</summary>
+    /// <summary>A column of the world surface beside a box, as it was before the box was drawn.</summary>
     std::vector<uint8_t> Column;
 };
 
@@ -273,6 +279,8 @@ MCKeptGround::~MCKeptGround() = default;
 auto MCKeptGround::Forget() -> void
 {
     _State->Valid = false;
+    _State->Under->On = false;
+    _State->Under->Drop();
 }
 
 auto MCKeptGround::Counts() -> const MCKeptGroundCounts&
@@ -657,23 +665,36 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         pane->X1 != target->XMax || pane->Y1 != target->YMax || target->XMax < 0 || target->YMax < 0 ||
         ground.Blocks.size() != quads || ground.Grid.empty())
     {
+        Forget();
         return false;
     }
 
     MCState& state = *_State;
+    MCSavedUnder& under = *state.Under;
     const int32_t width = target->XMax + 1;
     const int32_t height = target->YMax + 1;
+    // The ground's own draws save nothing.
+    under.On = false;
 
-    if (!state.Kept.Is(width, height))
+    if (state.Target != target.get() || state.Width != width || state.Height != height)
     {
-        state.Kept.Make(width, height);
+        under.Size(width, height);
+        MCRenderer::SaveUnder(*target, state.Under);
         state.Cut = std::make_shared<MCWindow>();
         state.Cut->XMax = target->XMax;
         state.Cut->YMax = target->YMax;
-        state.Cut->View = MCView{.Target = state.Kept.Window};
+        state.Cut->View = MCView{.Target = target};
         state.CutPane = std::make_shared<MCPane>(MCPane{state.Cut, 0, 0, target->XMax, target->YMax});
+        state.Width = width;
+        state.Height = height;
         state.Valid = false;
     }
+
+    // What the last frame's units and effects drew over: the ground put back, unless they covered too much to save.
+    const bool covered = under.Lost();
+    const int64_t putBack =
+        state.Valid && !covered && state.TargetPixels == target->Pixels.get() ? under.PutBack(*target) : 0;
+    under.Drop();
 
     // This frame's looks, of the quads on the pane.
     state.Now.resize(quads);
@@ -685,9 +706,11 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     const auto [row, col] = MapPlace(ground.Grid.front());
     const int32_t hazeInc = Eye() != nullptr ? Eye()->HazeInc : 0;
     const uint8_t* hazeTables = GamePalette().FadePalettes.data();
-    bool whole = !state.Valid || state.Target != target.get() || state.TargetPixels != target->Pixels.get() ||
-                 state.HazeFactor != ground.HazeFactor || state.HazeInc != hazeInc || state.HazeTables != hazeTables ||
-                 state.Cache != &ground.Cache || state.QuadsSide != ground.QuadsSide;
+    const bool fresh = !state.Valid || state.Target != target.get() || state.TargetPixels != target->Pixels.get() ||
+                       state.HazeFactor != ground.HazeFactor || state.HazeInc != hazeInc ||
+                       state.HazeTables != hazeTables || state.Cache != &ground.Cache ||
+                       state.QuadsSide != ground.QuadsSide;
+    bool whole = fresh || covered;
     int32_t dx = 0;
     int32_t dy = 0;
     const int32_t rowStep = row - state.Row;
@@ -697,7 +720,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     if (whole)
     {
-        counts.WholeNew++;
+        (fresh ? counts.WholeNew : counts.WholeCovered)++;
         state.Boxes.clear();
     }
     else
@@ -715,8 +738,8 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     if (whole)
     {
-        const MCGlobalPaneScope drawing(state.Kept.Pane);
-        VfxPaneWipe(*state.Kept.Pane, Uncovered);
+        const MCGlobalPaneScope drawing(pane);
+        VfxPaneWipe(*pane, Uncovered);
         DrawQuads(ground);
         counts.Whole++;
         MCFrameLog::Count(WholeCount);
@@ -725,7 +748,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     {
         if (dx != 0 || dy != 0)
         {
-            VfxPaneCopy(*state.Kept.Pane, 0, 0, *state.Kept.Pane, dx, dy, VfxNoColor);
+            VfxPaneCopy(*pane, 0, 0, *pane, dx, dy, VfxNoColor);
         }
 
         const MCGlobalPaneScope drawing(state.CutPane);
@@ -751,7 +774,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
             if (widened)
             {
                 state.Column.resize(static_cast<size_t>(box.Y1 - box.Y0 + 1));
-                EachColumnPixel(*state.Kept.Window, box.X0 - 1, box.Y0, box.Y1,
+                EachColumnPixel(*target, box.X0 - 1, box.Y0, box.Y1,
                                 [&](uint8_t& pixel, size_t i) { state.Column[i] = pixel; });
                 state.Cut->View->Scissor = MCRect{box.X0 - 1, box.Y0, box.X1, box.Y1};
             }
@@ -760,7 +783,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
             if (widened)
             {
-                EachColumnPixel(*state.Kept.Window, box.X0 - 1, box.Y0, box.Y1,
+                EachColumnPixel(*target, box.X0 - 1, box.Y0, box.Y1,
                                 [&](uint8_t& pixel, size_t i) { pixel = state.Column[i]; });
             }
 
@@ -776,7 +799,8 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         MCFrameLog::Count(BoxPixelsCount, pixels);
     }
 
-    VfxPaneCopy(*state.Kept.Pane, 0, 0, *pane, 0, 0, VfxNoColor);
+    counts.UnderPixels += putBack;
+    MCFrameLog::Count(UnderPixelsCount, putBack);
 
     if (Checking())
     {
@@ -793,13 +817,14 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
         counts.Checked++;
 
-        if (const std::optional<MCDifference> difference = FirstDifference(*state.Kept.Window, *state.Checked.Window);
+        if (const std::optional<MCDifference> difference = FirstDifference(*target, *state.Checked.Window);
             difference.has_value() && counts.Different++ == 0)
         {
             counts.First = std::format(
-                "frame {} ({}, {} x {}, moved {}, {}; {} boxes): pixel ({}, {}) kept {:#04x}, whole {:#04x}{}",
-                counts.Checked, whole ? "whole" : "kept", width, height, dx, dy, state.Boxes.size(), difference->X,
-                difference->Y, difference->Kept, difference->Whole,
+                "frame {} ({}, {} x {}, moved {}, {}; {} boxes; {} pixels put back): pixel ({}, {}) kept {:#04x}, "
+                "whole {:#04x}{}",
+                counts.Checked, whole ? "whole" : "kept", width, height, dx, dy, state.Boxes.size(), putBack,
+                difference->X, difference->Y, difference->Kept, difference->Whole,
                 QuadsAt(ground, state.Then, state.OnPane, state.Now, rowStep, colStep, dx, dy, state.Boxes,
                         difference->X, difference->Y) +
                     WritersAt(ground, state.Checked, difference->X, difference->Y));
@@ -818,5 +843,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     state.Col = col;
     state.OnPane = ground.OnPane;
     std::swap(state.Then, state.Now);
+    // From here to the next frame's ground, what's drawn over it is saved.
+    under.On = true;
     return true;
 }

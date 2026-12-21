@@ -101,18 +101,20 @@ namespace
                                           .WholeNew = ground.WholeNew - _Ground.WholeNew,
                                           .WholeUnalike = ground.WholeUnalike - _Ground.WholeUnalike,
                                           .WholeBusy = ground.WholeBusy - _Ground.WholeBusy,
+                                          .WholeCovered = ground.WholeCovered - _Ground.WholeCovered,
                                           .Boxes = ground.Boxes - _Ground.Boxes,
                                           .BoxPixels = ground.BoxPixels - _Ground.BoxPixels,
+                                          .UnderPixels = ground.UnderPixels - _Ground.UnderPixels,
                                           .Checked = ground.Checked - _Ground.Checked,
                                           .Different = ground.Different - _Ground.Different};
             std::cout << std::format(
-                "  {}: the ground {} kept, {} moved, {} whole ({} new, {} unalike, {} busy); "
-                "{} boxes, {} pixels; {} checked, {} different; the minimap {} kept, {} fog drawn, "
+                "  {}: the ground {} kept, {} moved, {} whole ({} new, {} unalike, {} busy, {} covered); "
+                "{} boxes, {} pixels; {} pixels put back; {} checked, {} different; the minimap {} kept, {} fog drawn, "
                 "{} drawn, {} checked, {} different\n",
                 _Name, made.Still, made.Shifted, made.Whole, made.WholeNew, made.WholeUnalike, made.WholeBusy,
-                made.Boxes, made.BoxPixels, made.Checked, made.Different, square.Kept - _Square.Kept,
-                square.FogDrawn - _Square.FogDrawn, square.Drawn - _Square.Drawn, square.Checked - _Square.Checked,
-                square.Different - _Square.Different);
+                made.WholeCovered, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked, made.Different,
+                square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn, square.Drawn - _Square.Drawn,
+                square.Checked - _Square.Checked, square.Different - _Square.Different);
 
             if (made.Different != 0 && !ground.First.empty())
             {
@@ -278,8 +280,9 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     }
 
     const MCKeptGroundCounts counts = battle.End();
-    // The fog moved as they walked: boxes drawn into the kept ground.
+    // The fog moved as they walked: boxes drawn into the kept ground; the ground under them put back.
     CHECK(counts.Boxes > 0);
+    CHECK(counts.UnderPixels > 0);
     const MCKeptSquareCounts& square = MCMinimap::KeptCounts();
     CHECK(square.Kept > 0);
     CHECK(square.FogDrawn > 0);
@@ -315,6 +318,7 @@ TEST_CASE_ISOLATED(
     const MCKeptGroundCounts counts = battle.End();
     CHECK(counts.Shifted > 0);
     CHECK(counts.Boxes > 0);
+    CHECK(counts.UnderPixels > 0);
 }
 
 /// <summary>Mission 8's ground (another map, its water and roads) through the same tour, every frame as drawn whole.</summary>

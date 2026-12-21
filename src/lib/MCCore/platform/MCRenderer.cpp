@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCNeverDestroyed.h"
+#include "platform/MCSavedUnder.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "vfx/MCVfxView.h"
 
@@ -419,6 +420,194 @@ namespace
         int32_t _Y = 0;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): the software renderer of a window whose draws save what they cover (MCRenderer::SaveUnder):
+    /// each command first saves the cells it can reach (a box round what it writes, a pixel or a run at a time for
+    /// lines and ellipses), then is drawn by the software renderer.
+    /// </summary>
+    class MCSavingRenderer final : public MCRenderer
+    {
+    public:
+        /// <summary>Saves into <paramref name="under"/> until the next call.</summary>
+        MCSavingRenderer& Bind(MCSavedUnder& under)
+        {
+            _Under = &under;
+            return *this;
+        }
+
+        void Clear(MCWindow& target, const MCRect& rect, uint8_t color) override
+        {
+            Save(target, rect);
+            Software().Clear(target, rect, color);
+        }
+
+        void Hash(MCWindow& target, const MCRect& rect, uint8_t color) override
+        {
+            Save(target, rect);
+            Software().Hash(target, rect, color);
+        }
+
+        void Translate(MCWindow& target, const MCRect& rect, MCColorTable table) override
+        {
+            Save(target, rect);
+            Software().Translate(target, rect, table);
+        }
+
+        void Copy(MCWindow& target, const MCCopyCommand& command) override
+        {
+            const MCRect& from = command.SourceRect;
+            Save(target, MCRect{command.X, command.Y, command.X + from.X1 - from.X0, command.Y + from.Y1 - from.Y0});
+            Software().Copy(target, command);
+        }
+
+        void AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& command) override
+        {
+            Save(target, BlitBox(command));
+            Software().AlphaBlit(target, command);
+        }
+
+        void ShapeBlit(MCWindow& target, const MCShapeBlitCommand& command) override
+        {
+            Save(target, BlitBox(command.Blit));
+            Software().ShapeBlit(target, command);
+        }
+
+        void Write(MCWindow& target, int32_t x, int32_t y, std::span<const uint8_t> pixels) override
+        {
+            Save(target, MCRect{x, y, x + static_cast<int32_t>(pixels.size()) - 1, y});
+            Software().Write(target, x, y, pixels);
+        }
+
+        void Noise(MCWindow& target, int32_t x, int32_t y, std::span<const uint8_t> pixels) override
+        {
+            Save(target, MCRect{x, y, x + static_cast<int32_t>(pixels.size()) - 1, y});
+            Software().Noise(target, x, y, pixels);
+        }
+
+        void Pixel(MCWindow& target, int32_t x, int32_t y, uint8_t color) override
+        {
+            Save(target, MCRect{x, y, x, y});
+            Software().Pixel(target, x, y, color);
+        }
+
+        void Shape(MCWindow& target, const MCShapeCommand& command) override
+        {
+            Save(target, MCShapeReach(command));
+            Software().Shape(target, command);
+        }
+
+        void FastShape(MCWindow& target, const MCFastShapeCommand& command) override
+        {
+            // Each row writes at most Limit pixels from the shape's left or, clipped on the left, the clip's.
+            const int32_t left = command.LeftSkip > 0 ? command.ClipX0 : command.StartX;
+            Save(target, MCRect{left, command.Top, left + command.Limit - 1,
+                                command.Top + command.EndRow - command.FirstRow - 1});
+            Software().FastShape(target, command);
+        }
+
+        void Tile(MCWindow& target, const MCTileCommand& command) override
+        {
+            Save(target, MCTileReach(command));
+            Software().Tile(target, command);
+        }
+
+        void Polygon(MCWindow& target, const MCPolygonCommand& command) override
+        {
+            if (!command.Vertices.empty())
+            {
+                const auto [left, right] =
+                    std::ranges::minmax(command.Vertices | std::views::transform(&MCScreenVertex::X));
+                const auto [top, bottom] =
+                    std::ranges::minmax(command.Vertices | std::views::transform(&MCScreenVertex::Y));
+                Save(target, MCRect{command.OriginX + left, command.OriginY + top, command.OriginX + right,
+                                    command.OriginY + bottom});
+            }
+
+            Software().Polygon(target, command);
+        }
+
+        void MapQuad(MCWindow& target, const MCMapQuadCommand& command) override
+        {
+            const auto [left, right] =
+                std::ranges::minmax(command.Corners | std::views::transform(&MCMapQuadVertex::X));
+            const auto [top, bottom] =
+                std::ranges::minmax(command.Corners | std::views::transform(&MCMapQuadVertex::Y));
+            const MCRect& clip = command.Clip;
+            Save(target, MCRect{std::max(left, clip.X0), std::max(top, clip.Y0), std::min(right, clip.X1),
+                                std::min(bottom, clip.Y1)});
+            Software().MapQuad(target, command);
+        }
+
+        void Line(MCWindow& target, const MCLineCommand& command) override
+        {
+            MCLinePixels(command, [&](int32_t x, int32_t y) { Save(target, MCRect{x, y, x, y}); });
+            Software().Line(target, command);
+        }
+
+        void Ellipse(MCWindow& target, const MCEllipseCommand& command) override
+        {
+            MCEllipseRuns(command, [&](int32_t y, int32_t x0, int32_t x1) { Save(target, MCRect{x0, y, x1, y}); });
+            Software().Ellipse(target, command);
+        }
+
+        void StatusBar(MCWindow& target, const MCStatusBarCommand& command) override
+        {
+            Save(target, command.Box);
+            Software().StatusBar(target, command);
+        }
+
+        void Glyph(MCWindow& target, const MCGlyphCommand& command) override
+        {
+            Save(target, MCRect{command.X, command.Y, command.X + command.Columns - 1, command.Y + command.Rows - 1});
+            Software().Glyph(target, command);
+        }
+
+        // The software renderer draws no shadows or particles (the hardware renderer's alone): nothing to save.
+        void Shadow(MCWindow& target, const MCShadowCommand& command) override { Software().Shadow(target, command); }
+
+        void Particle(MCWindow& target, const MCParticleCommand& command) override
+        {
+            Software().Particle(target, command);
+        }
+
+        void Particles(MCWindow& target, std::span<const MCParticleCommand> commands) override
+        {
+            Software().Particles(target, commands);
+        }
+
+    protected:
+        void OnAlphaTableChanged() override {}
+
+    private:
+        /// <summary>Each box saved a pixel wider all round than the command says it writes (rounding, quirks).</summary>
+        static constexpr int32_t Margin = 1;
+
+        static MCRenderer& Software() { return MCSoftwareRenderer::Instance(); }
+
+        /// <summary>Where a blit writes: Columns x Rows from its corner (a half-size blit writes a quarter of it).</summary>
+        static MCRect BlitBox(const MCAlphaBlitCommand& blit)
+        {
+            return MCRect{blit.Left, blit.Top, blit.Left + blit.Columns - 1, blit.Top + blit.Rows - 1};
+        }
+
+        void Save(const MCWindow& target, const MCRect& box) const
+        {
+            if (box.X1 >= box.X0 && box.Y1 >= box.Y0)
+            {
+                _Under->Save(target, MCRect{box.X0 - Margin, box.Y0 - Margin, box.X1 + Margin, box.Y1 + Margin});
+            }
+        }
+
+        MCSavedUnder* _Under = nullptr;
+    };
+
+    /// <summary>The windows whose software draws save what they cover (MCRenderer::SaveUnder), and their savers.</summary>
+    std::vector<std::pair<const MCWindow*, std::weak_ptr<MCSavedUnder>>>& SavedUnders()
+    {
+        static MCNeverDestroyed<std::vector<std::pair<const MCWindow*, std::weak_ptr<MCSavedUnder>>>> savers;
+        return *savers;
+    }
+
     /// <summary>Mirror mode's renderer of the frame surfaces: each command goes to the hardware renderer, then the
     /// software one.</summary>
     class MCMirrorRenderer final : public MCRenderer
@@ -615,7 +804,35 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
         }
     }
 
+    // Port-only (Redux HD): a window whose draws save what they cover (the kept ground's world surface).
+    for (const auto& [saved, under] : SavedUnders())
+    {
+        if (saved == &window)
+        {
+            if (const std::shared_ptr<MCSavedUnder> saver = under.lock(); saver != nullptr && saver->On)
+            {
+                static MCSavingRenderer saving;
+                return saving.Bind(*saver);
+            }
+
+            break;
+        }
+    }
+
     return MCSoftwareRenderer::Instance();
+}
+
+void MCRenderer::SaveUnder(const MCWindow& window, std::weak_ptr<MCSavedUnder> under)
+{
+    // One saver a window and one window a saver (a saver moved to another window stops saving for the last one).
+    std::vector<std::pair<const MCWindow*, std::weak_ptr<MCSavedUnder>>>& savers = SavedUnders();
+    std::erase_if(savers,
+                  [&](const auto& entry)
+                  {
+                      return entry.first == &window || entry.second.expired() ||
+                             (!entry.second.owner_before(under) && !under.owner_before(entry.second));
+                  });
+    savers.emplace_back(&window, std::move(under));
 }
 
 namespace

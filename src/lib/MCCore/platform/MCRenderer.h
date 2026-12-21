@@ -20,6 +20,8 @@
 #include "sprite/MCSpriteTurn.h"
 #include "vfx/MCVfx.h"
 
+class MCSavedUnder;
+
 namespace MCHdArt
 {
     struct Frame;
@@ -681,6 +683,14 @@ public:
     /// each command by the view's origin and hands it to its target's renderer (valid until the next call).
     /// </summary>
     static MCRenderer& For(const MCWindow& window);
+
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): while <paramref name="under"/> is on, each software draw into
+    /// <paramref name="window"/> (itself or through a view onto it) first saves into it the cells it reaches
+    /// (MCSavedUnder). Replaces the window's saver, and the saver's window; the window is known by its address, the
+    /// saver held weakly (gone, it saves nothing).
+    /// </summary>
+    static void SaveUnder(const MCWindow& window, std::weak_ptr<MCSavedUnder> under);
 
     // Textures ----------------------------------------------------------------------------------------------------
 

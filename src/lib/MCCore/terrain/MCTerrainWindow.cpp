@@ -637,9 +637,9 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
         }
     }
 
-    // Port-only (Redux HD): on the software renderer the ground is laid from the one kept since the last frame, only what
-    // the pan uncovered or what changed drawn (terrain/MCKeptGround.h); the same pixels as the tiles and overlays drawn
-    // whole below.
+    // Port-only (Redux HD): on the software renderer the ground is kept on the world surface between frames, what the
+    // units and effects drew over it put back, only what the pan uncovered or what changed drawn (terrain/MCKeptGround.h);
+    // the same pixels as the tiles and overlays drawn whole below.
     bool kept = false;
 
     if (layer)
