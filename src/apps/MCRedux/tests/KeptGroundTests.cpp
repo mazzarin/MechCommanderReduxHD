@@ -4,6 +4,7 @@
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "camera/MCKeptWipe.h"
 #include "camera/MCViewWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "iface/MCTacticalInterface.h"
@@ -11,6 +12,7 @@
 #include "mission/MCStagedBattle.h"
 #include "mission/MCTrailerMission.h"
 #include "object/MCMover.h"
+#include "platform/MCFrameComposer.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
@@ -40,12 +42,16 @@ namespace
         MCCheckKept()
         {
             MCKeptGround::CheckEveryFrame(true);
+            MCFrameComposer::CheckEveryFrame(true);
+            MCKeptWipe::CheckEveryWipe(true);
             MCMinimap::CheckEveryFrame(true);
         }
 
         ~MCCheckKept()
         {
             MCKeptGround::CheckEveryFrame(false);
+            MCFrameComposer::CheckEveryFrame(false);
+            MCKeptWipe::CheckEveryWipe(false);
             MCMinimap::CheckEveryFrame(false);
         }
 
@@ -100,7 +106,12 @@ namespace
     {
     public:
         explicit MCKeptStretch(std::string_view name, MCMinimapShown minimap = MCMinimapShown::Yes)
-            : _Name(name), _Minimap(minimap), _Ground(MCKeptGround::Counts()), _Square(MCMinimap::KeptCounts())
+            : _Name(name)
+            , _Minimap(minimap)
+            , _Ground(MCKeptGround::Counts())
+            , _Square(MCMinimap::KeptCounts())
+            , _Picture(MCFrameComposer::Counts())
+            , _Wipes(MCKeptWipe::Counts())
         {
         }
 
@@ -163,14 +174,63 @@ namespace
             }
 
             CHECK_EQ(square.Different - _Square.Different, 0);
+            EndPicture();
+            EndWipes();
             return made;
         }
 
     private:
+        /// <summary>The view's wipes over the stretch: each checked pixel by pixel, nothing left behind.</summary>
+        void EndWipes() const
+        {
+            const MCKeptWipeCounts& now = MCKeptWipe::Counts();
+            const int64_t whole = now.Whole - _Wipes.Whole;
+            const int64_t part = now.Part - _Wipes.Part;
+            const int64_t checked = now.Checked - _Wipes.Checked;
+            const int64_t different = now.Different - _Wipes.Different;
+            const double pixels = static_cast<double>(std::max<int64_t>(now.PartPixels - _Wipes.PartPixels, 1));
+            std::cout << std::format(
+                "    the view's wipe: {} in part ({:.0f}% of it), {} whole, {} checked, {} different\n", part,
+                100.0 * static_cast<double>(now.Wiped - _Wipes.Wiped) / pixels, whole, checked, different);
+            CHECK(checked > 0);
+            CHECK_EQ(checked, whole + part);
+            CHECK_EQ(different, 0);
+            CHECK(part > whole);
+        }
+
+        /// <summary>The window's pictures over the stretch: each checked against one composited whole, none different.</summary>
+        void EndPicture() const
+        {
+            const MCFrameComposerCounts& now = MCFrameComposer::Counts();
+            const int64_t whole = now.Whole - _Picture.Whole;
+            const int64_t part = now.Part - _Picture.Part;
+            const int64_t checked = now.Checked - _Picture.Checked;
+            const double pixels = static_cast<double>(std::max<int64_t>(now.PartPixels - _Picture.PartPixels, 1));
+            std::cout << std::format("    the picture: {} composited in part ({:.0f}% of it, {:.0f}% uploaded), {} "
+                                     "whole ({} new, {} moved, {} "
+                                     "after a move, {} busy), {} checked, {} different\n",
+                                     part, 100.0 * static_cast<double>(now.Composited - _Picture.Composited) / pixels,
+                                     100.0 * static_cast<double>(now.Uploaded - _Picture.Uploaded) / pixels, whole,
+                                     now.WholeNew - _Picture.WholeNew, now.WholeUnderlay - _Picture.WholeUnderlay,
+                                     now.WholeUnkept - _Picture.WholeUnkept, now.WholeBusy - _Picture.WholeBusy,
+                                     checked, now.Different - _Picture.Different);
+
+            if (now.Different != _Picture.Different)
+            {
+                std::cout << "    the first difference: " << now.First << "\n";
+            }
+
+            CHECK(checked > 0);
+            CHECK_EQ(checked, whole + part);
+            CHECK_EQ(now.Different - _Picture.Different, 0);
+        }
+
         std::string _Name;
         MCMinimapShown _Minimap;
         MCKeptGroundCounts _Ground;
         MCKeptSquareCounts _Square;
+        MCFrameComposerCounts _Picture;
+        MCKeptWipeCounts _Wipes;
     };
 
     /// <summary>

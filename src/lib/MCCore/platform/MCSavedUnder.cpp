@@ -22,6 +22,7 @@ auto MCSavedUnder::Size(int32_t width, int32_t height) -> void
     _SavedCount = 0;
     _Lost = false;
     _Zeroed = false;
+    Changes.Size(_Width, _Height);
 }
 
 auto MCSavedUnder::CopyBox(const uint8_t* from, uint8_t* to, const MCRect& box) const -> void
@@ -68,6 +69,7 @@ auto MCSavedUnder::Save(const MCWindow& window, std::span<const MCRect> boxes) -
 
     if (_Lost)
     {
+        Changes.MarkAll();
         return;
     }
 
@@ -75,14 +77,18 @@ auto MCSavedUnder::Save(const MCWindow& window, std::span<const MCRect> boxes) -
     {
         _Lost = true;
         On = false;
+        Changes.MarkAll();
         return;
     }
 
     // The cells the boxes would add, first (marked as taken: one two boxes reach counted once).
     size_t adding = 0;
     EachCellRow(boxes,
-                [&](int32_t, uint8_t* saved, int32_t first, int32_t last)
+                [&](int32_t cellRow, uint8_t* saved, int32_t first, int32_t last)
                 {
+                    // Drawn into, whether saved before or not.
+                    Changes.MarkCells(cellRow, first, last);
+
                     for (int32_t col = first; col <= last; col++)
                     {
                         if (saved[col] == Unsaved)
@@ -105,6 +111,7 @@ auto MCSavedUnder::Save(const MCWindow& window, std::span<const MCRect> boxes) -
                     { std::replace(saved + first, saved + last + 1, Taking, Unsaved); });
         _Lost = true;
         On = false;
+        Changes.MarkAll();
         return;
     }
 
@@ -143,6 +150,7 @@ auto MCSavedUnder::Cleared() -> void
     _SavedCount = 0;
     _Lost = true;
     _Zeroed = true;
+    Changes.MarkAll();
     // On, so that a draw before the window is drawn again is seen (it's no longer zeros); nothing is saved, as lost.
     On = true;
 }
@@ -186,6 +194,7 @@ auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t
             const MCRect box{first << CellShiftX, cellRow << CellShiftY, std::min((col << CellShiftX) - 1, _Width - 1),
                              std::min(((cellRow + 1) << CellShiftY) - 1, _Height - 1)};
             CopyBox(_Pixels.data(), pixels, box);
+            Changes.MarkCells(cellRow, first, col - 1);
             written += static_cast<int64_t>(box.X1 - box.X0 + 1) * static_cast<int64_t>(box.Y1 - box.Y0 + 1);
         }
     }

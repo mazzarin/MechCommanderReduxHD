@@ -116,6 +116,7 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
 
     _Target.reset();
     _Texture.reset();
+    _Composer.Forget();
 
     _Width = 0;
     _Height = 0;
@@ -204,25 +205,20 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
         _FadeScales = frame.FadeScales;
     }
 
-    std::span<const uint8_t> pixels = frame.Pixels;
+    // The view at the window's pixels when it's scaled (the UI taken nearest, the underlays at their own resolution),
+    // else the screen at its size; uploaded where it changed.
+    const MCFrameComposer::MCPicture picture = _Composer.Compose(frame, _ComposeWorkers);
+    SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
-    if (frame.ScaledOutput())
+    for (const SDL_Rect& box : picture.Changed)
     {
-        // The view at the window's pixels: the UI taken nearest, the underlays at their own resolution.
-        MCComposeScaled(frame, _Composed, _ComposeWorkers);
-        pixels = _Composed;
-    }
-    else if (!frame.Underlays.empty())
-    {
-        _Composed.assign(frame.Pixels.begin(),
-                         frame.Pixels.begin() + static_cast<ptrdiff_t>(frame.Width) * frame.Height);
-        MCRenderer::ComposeUnderlays(frame.Screen.get(), _Composed, MCRect{0, 0, frame.Width - 1, frame.Height - 1});
-        pixels = _Composed;
-    }
+        const size_t at = static_cast<size_t>(box.y) * static_cast<size_t>(picture.Width) + static_cast<size_t>(box.x);
 
-    if (!SDL_UpdateTexture(_Texture.get(), nullptr, pixels.data(), width))
-    {
-        return std::unexpected(SdlError("SDL_UpdateTexture"));
+        if (!SDL_UpdateTexture(_Texture.get(), &box, picture.Pixels.subspan(at).data(), picture.Width))
+        {
+            _Composer.Forget();
+            return std::unexpected(SdlError(std::format("SDL_UpdateTexture({},{} {}x{})", box.x, box.y, box.w, box.h)));
+        }
     }
 
     if (const SDL_Rect shown = ShownRect(frame); shown.x != _View.x || shown.y != _View.y || shown.w != _View.w ||
@@ -312,6 +308,8 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     if (!SDL_RenderPresent(_Renderer.get()))
     {
+        // Port-only: a lost graphics device may have lost the texture's pixels: all of them uploaded next.
+        _Composer.Forget();
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
 
