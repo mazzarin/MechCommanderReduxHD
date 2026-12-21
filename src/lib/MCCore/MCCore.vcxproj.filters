@@ -1432,6 +1432,9 @@
     <ClCompile Include="platform\MCSharpText.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCSlidingPixels.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCSmacker.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3193,6 +3196,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSharpText.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSlidingPixels.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSmacker.h">

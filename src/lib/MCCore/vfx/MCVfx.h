@@ -73,6 +73,16 @@ struct MCWindow
     /// </summary>
     std::weak_ptr<MCTexture> Texture;
 
+    /// <summary>The bytes the pixels' memory holds before the first pixel and after the last.</summary>
+    struct MCRoom
+    {
+        size_t Before = 0;
+        size_t After = 0;
+    };
+
+    /// <summary>Port: the room a picture that moves by its first pixel's place has (platform/MCSlidingPixels.h); none for others.</summary>
+    MCRoom Room;
+
     /// <summary>The number of pixels, <c>(x_max + 1) * (y_max + 1)</c> (0 for an empty window).</summary>
     size_t Size() const
     {

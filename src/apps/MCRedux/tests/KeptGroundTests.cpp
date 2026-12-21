@@ -14,11 +14,13 @@
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCSlidingPixels.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
+#include <random>
 
 // Port-only (Redux HD; the software renderer): the ground kept between frames (terrain/MCKeptGround.h) and the minimap's
 // kept square (MCMinimap::LayKeptSquare), each checked every frame against the original's drawing: the ground drawn
@@ -83,6 +85,9 @@ namespace
         MCTestGame::RunFrame(FrameSeconds);
     }
 
+    /// <summary>A stretch's pans run out of room to move the ground in at most once in this many of their frames, and once more.</summary>
+    constexpr int64_t MostOutOfRoomOf = 8;
+
     /// <summary>Whether a stretch shows the minimap (the CLASSIC map page): then it's laid, and checked, every frame.</summary>
     enum class MCMinimapShown
     {
@@ -114,17 +119,19 @@ namespace
                                           .Boxes = ground.Boxes - _Ground.Boxes,
                                           .BoxPixels = ground.BoxPixels - _Ground.BoxPixels,
                                           .UnderPixels = ground.UnderPixels - _Ground.UnderPixels,
+                                          .OutOfRoom = ground.OutOfRoom - _Ground.OutOfRoom,
                                           .Renders = ground.Renders - _Ground.Renders,
                                           .Checked = ground.Checked - _Ground.Checked,
                                           .Different = ground.Different - _Ground.Different};
             std::cout << std::format(
-                "  {}: the ground {} kept, {} moved, {} whole ({} new, {} unalike, {} busy, {} covered); "
+                "  {}: the ground {} kept, {} moved ({} out of room), {} whole ({} new, {} unalike, {} busy, {} "
+                "covered); "
                 "{} boxes, {} pixels; {} pixels put back; {} checked, {} different; the minimap {} kept, {} fog drawn, "
                 "{} drawn, {} checked, {} different\n",
-                _Name, made.Still, made.Shifted, made.Whole, made.WholeNew, made.WholeUnalike, made.WholeBusy,
-                made.WholeCovered, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked, made.Different,
-                square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn, square.Drawn - _Square.Drawn,
-                square.Checked - _Square.Checked, square.Different - _Square.Different);
+                _Name, made.Still, made.Shifted, made.OutOfRoom, made.Whole, made.WholeNew, made.WholeUnalike,
+                made.WholeBusy, made.WholeCovered, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked,
+                made.Different, square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn,
+                square.Drawn - _Square.Drawn, square.Checked - _Square.Checked, square.Different - _Square.Different);
 
             if (made.Different != 0 && !ground.First.empty())
             {
@@ -141,6 +148,8 @@ namespace
             CHECK_EQ(made.Checked, made.Renders);
             CHECK_EQ(made.Checked, made.Still + made.Shifted + made.Whole);
             CHECK_EQ(made.Different, 0);
+            // A pan moves where the ground starts, its pixels only when the room for that runs out: rarely.
+            CHECK(made.OutOfRoom * MostOutOfRoomOf <= made.Shifted + MostOutOfRoomOf);
             // Every minimap laid (kept, its fog drawn again or all of it) was checked; shown, it was laid every frame the
             // ground was drawn (never drawn directly instead), most of them from the kept square.
             const int64_t kept = square.Kept - _Square.Kept;
@@ -735,6 +744,80 @@ TEST_CASE("platform: software draws save every pixel they write, and the put-bac
     w.Check("a status bar", [&] { AGStatusBar(w.Pane(), 60, 100, 130, 106, 9, 40); });
     w.Check("pixels", [&] { VfxPixelWrite(w.Pane(), 31, 31, 9), VfxPixelWrite(w.Pane(), 199, 119, 9); });
     w.Check("a copy", [&] { VfxPaneCopy(w.Pane(0, 0, 40, 40), 0, 0, w.Pane(), 63, 63, VfxNoColor); });
+}
+
+/// A window that moves by its first pixel's place against one whose pixels are moved: moves each way, small and large,
+/// far enough one way to run out of room, and new sizes between; what a move uncovers is left to the caller, drawn alike.
+TEST_CASE("platform: a picture moved in its room is the picture moved by its pixels")
+{
+    constexpr int32_t Moves = 400;
+    constexpr uint32_t Seed = 21;
+    std::mt19937 random(Seed);
+    const auto between = [&random](int32_t least, int32_t most)
+    { return least + static_cast<int32_t>(random() % static_cast<uint32_t>(most - least + 1)); };
+
+    for (const bool withRoom : {true, false})
+    {
+        const auto window = std::make_shared<MCWindow>();
+        std::vector<uint8_t> expected;
+        int32_t width = 0;
+        int32_t height = 0;
+        int32_t inRoom = 0;
+        int32_t outOfRoom = 0;
+
+        for (int32_t move = 0; move < Moves; move++)
+        {
+            // A new size every so often: zeros, whatever was there.
+            constexpr int32_t MovesPerSize = 80;
+
+            if (move % MovesPerSize == 0)
+            {
+                width = between(3, 90);
+                height = between(3, 70);
+                MCSlidingPixels::Make(*window, width, height, withRoom);
+                REQUIRE_EQ(window->Size(), static_cast<size_t>(width) * static_cast<size_t>(height));
+                CHECK(std::ranges::all_of(window->Bytes(), [](uint8_t pixel) { return pixel == 0; }));
+                std::ranges::generate(window->Bytes(), [&random] { return static_cast<uint8_t>(random()); });
+                expected.assign(window->Bytes().begin(), window->Bytes().end());
+            }
+
+            // Down for a while (out of room), then any way.
+            const bool down = move % MovesPerSize < MovesPerSize / 2;
+            const int32_t dx = down ? 0 : between(1 - width, width - 1);
+            const int32_t dy = down ? between(0, height / 4) : between(1 - height, height - 1);
+            (MCSlidingPixels::Move(*window, dx, dy) ? inRoom : outOfRoom)++;
+            std::vector<uint8_t> moved(expected.size());
+
+            for (int32_t y = 0; y < height; y++)
+            {
+                for (int32_t x = 0; x < width; x++)
+                {
+                    const auto at = static_cast<size_t>(y * width + x);
+                    const bool uncovered = x - dx < 0 || x - dx >= width || y - dy < 0 || y - dy >= height;
+
+                    if (uncovered)
+                    {
+                        window->Bytes()[at] = static_cast<uint8_t>(move);
+                    }
+
+                    moved[at] = uncovered ? static_cast<uint8_t>(move)
+                                          : expected[static_cast<size_t>((y - dy) * width + x - dx)];
+                }
+            }
+
+            expected = std::move(moved);
+
+            if (!std::ranges::equal(window->Bytes(), expected))
+            {
+                FAIL_CHECK(std::format("move {} by ({}, {}) of {} x {}, {} room", move, dx, dy, width, height,
+                                       withRoom ? "with" : "without"));
+                break;
+            }
+        }
+
+        // With room most moves move no pixels; without any, all of them do.
+        CHECK(withRoom ? inRoom > outOfRoom && outOfRoom > 0 : outOfRoom > inRoom);
+    }
 }
 
 /// <summary>

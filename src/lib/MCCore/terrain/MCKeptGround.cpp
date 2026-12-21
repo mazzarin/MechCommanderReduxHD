@@ -5,6 +5,7 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCSlidingPixels.h"
 #include "terrain/MCMapBlockManager.h"
 #include "vfx/MCVfx.h"
 #include "vfx/MCVfxFunctions.h"
@@ -27,6 +28,8 @@ namespace
     constexpr std::string_view BoxPixelsCount = "ground box pixels";
     /// <summary>... and the pixels of ground put back where the last frame's units and effects were drawn.</summary>
     constexpr std::string_view UnderPixelsCount = "ground under pixels";
+    /// <summary>... and the moved frames that had to move the pixels themselves, out of room.</summary>
+    constexpr std::string_view OutOfRoomCount = "ground out of room";
 
     MCKeptGroundCounts& Tally()
     {
@@ -754,6 +757,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         // A cleared surface holds Uncovered (zeros) already.
         if (!zeroed)
         {
+            MCSlidingPixels::Centre(*target);
             VfxPaneWipe(*pane, Uncovered);
         }
 
@@ -763,9 +767,10 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     }
     else
     {
-        if (dx != 0 || dy != 0)
+        if ((dx != 0 || dy != 0) && !MCSlidingPixels::Move(*target, dx, dy))
         {
-            VfxPaneCopy(*pane, 0, 0, *pane, dx, dy, VfxNoColor);
+            counts.OutOfRoom++;
+            MCFrameLog::Count(OutOfRoomCount);
         }
 
         const MCGlobalPaneScope drawing(state.CutPane);
