@@ -10,6 +10,17 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.2
+
+- Fixed a crash when loading a save made with the minimap on DATA.
+- Performance improvements for those not running HD art.
+- Improved installer.
+- Range rings (V) show each weapon's real reach.
+- Removed JJ glitch.
+- Other bugfixes.
+- From 0.9.1: Maximize the window to play full screen (or FULL SCREEN in Preferences).
+- From 0.9.1: Quick load (F8) asks first when the save is from another mission.
+
 ## 0.9.1
 
 - Maximize the window to play full screen (or FULL SCREEN in Preferences).
