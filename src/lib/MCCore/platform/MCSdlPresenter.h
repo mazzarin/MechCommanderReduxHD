@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lib/MCWorkers.h"
+#include "platform/MCFrameComposer.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlHandle.h"
@@ -52,8 +53,8 @@ private:
     /// <summary>Remakes the textures for a screen of <paramref name="width"/> x <paramref name="height"/>.</summary>
     std::expected<void, std::string> EnsureTextures(int width, int height);
     /// <summary>
-    /// Uploads the frame's palette and pixels (composited by the CPU when it has underlays, at the window's pixels
-    /// when <see cref="MCFrame::ScaledOutput"/>).
+    /// Uploads the frame's palette and pixels (composited by the CPU, at the window's pixels when
+    /// <see cref="MCFrame::ScaledOutput"/>); port-only: only the pixels that changed since the last upload.
     /// </summary>
     std::expected<void, std::string> Upload(const MCFrame& frame);
     /// <summary>The part of the uploaded texture that is shown: the view, or the whole composite at the output's size.</summary>
@@ -120,8 +121,8 @@ private:
     int _Fade = 0;
     /// <summary>Port-only: whether that fade scaled the colours (<see cref="MCFrame::FadeScales"/>).</summary>
     bool _FadeScales = false;
-    /// <summary>The CPU's composite of the screen.</summary>
-    std::vector<uint8_t> _Composed;
+    /// <summary>Port-only: the CPU's composite of the screen, kept: only what changed is composited and uploaded.</summary>
+    MCFrameComposer _Composer;
     /// <summary>The most threads beside the game's that composite a scaled frame's rows.</summary>
     static constexpr size_t MostComposeHelpers = 3;
     /// <summary>Port-only: the threads that share a scaled frame's composite with the game's (MCComposeScaled).</summary>

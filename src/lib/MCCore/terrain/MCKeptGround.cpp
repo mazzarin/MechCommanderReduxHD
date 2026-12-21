@@ -685,6 +685,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     // The ground's own draws save nothing. Whether the surface holds only zeros (cleared since, nothing drawn): read
     // before a new size resets the saver, as a resize clears it.
     under.On = false;
+    under.Keeping = true;
     const bool zeroed = MCRenderer::SavesUnder(*target, under) && under.Zeroed();
 
     // Another keeper's saver on the target (it drew its ground there) is replaced, and this ground drawn whole.
@@ -761,16 +762,22 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
             VfxPaneWipe(*pane, Uncovered);
         }
 
+        under.Changes.MarkAll();
         DrawQuads(ground);
         counts.Whole++;
         MCFrameLog::Count(WholeCount);
     }
     else
     {
-        if ((dx != 0 || dy != 0) && !MCSlidingPixels::Move(*target, dx, dy))
+        if (dx != 0 || dy != 0)
         {
-            counts.OutOfRoom++;
-            MCFrameLog::Count(OutOfRoomCount);
+            under.Changes.MarkAll();
+
+            if (!MCSlidingPixels::Move(*target, dx, dy))
+            {
+                counts.OutOfRoom++;
+                MCFrameLog::Count(OutOfRoomCount);
+            }
         }
 
         const MCGlobalPaneScope drawing(state.CutPane);
@@ -785,6 +792,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
         for (const MCRect& box : state.Boxes)
         {
+            under.Changes.Mark(box);
             state.Cut->View->Scissor = box;
             VfxPaneWipe(*state.CutPane, Uncovered);
             state.Cells.Near(box, state.Near);
@@ -866,6 +874,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     state.OnPane = ground.OnPane;
     std::swap(state.Then, state.Now);
     // From here to the next frame's ground, what's drawn over it is saved.
+    under.Keeping = false;
     under.On = true;
     return true;
 }

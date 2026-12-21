@@ -275,7 +275,7 @@ auto MCViewWindow::Display() -> void
                                            ? MCAddressKey::Of(shownWindow->Pixels[0])
                                            : MCAddressKey(),
                                        MCRect{shown.X0, shown.Y0, shown.X1, shown.Y1}, WorldWindow});
-    VfxPaneWipe(Frame(), MCRenderer::UnderlayKey);
+    ShownWipe.Wipe(Frame(), MCRenderer::UnderlayKey);
 
     if (Scenario() != nullptr && (ScenarioEndTurn == -1 || Turn < ScenarioEndTurn))
     {
