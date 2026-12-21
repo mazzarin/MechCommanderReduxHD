@@ -220,6 +220,13 @@ public:
     void StatusBar(MCWindow& target, const MCStatusBarCommand& command) override;
     void Glyph(MCWindow& target, const MCGlyphCommand& command) override;
 
+    /// <summary>
+    /// A shape transform's shape filled into <paramref name="picture"/> (its <c>Width</c> x <c>Height</c> pixels), as
+    /// <see cref="ShapeBlit"/> fills it before it blends it (as AG_shape_fill draws it at its bounds' corner into a pane
+    /// of the bounds): Port-only, for MCDrawBands, which fills it as the draw is recorded.
+    /// </summary>
+    static void FillShapeBlit(const MCShapeBlitCommand& command, std::span<uint8_t> picture);
+
 protected:
     /// <summary>Nothing to do: every draw reads AlphaTable as it goes.</summary>
     void OnAlphaTableChanged() override {}

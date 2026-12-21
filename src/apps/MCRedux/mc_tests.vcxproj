@@ -898,6 +898,7 @@
     <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
+    <ClCompile Include="tests\DrawBandsTests.cpp" />
     <ClCompile Include="tests\EffectTests.cpp" />
     <ClCompile Include="tests\ElementalTests.cpp" />
     <ClCompile Include="tests\EngineTests.cpp" />

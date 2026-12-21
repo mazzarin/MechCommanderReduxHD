@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCDrawBands.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "vfx/MCVfxView.h"
@@ -615,6 +616,12 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
         }
     }
 
+    // Port-only: while the world's draws are recorded for bands (MCDrawBands), the recorder takes the software draws.
+    if (MCRenderer* recorder = MCDrawBands::Taking(window); recorder != nullptr)
+    {
+        return *recorder;
+    }
+
     return MCSoftwareRenderer::Instance();
 }
 
@@ -897,6 +904,16 @@ MCRenderer::SunShadowScope::~SunShadowScope()
 bool MCRenderer::DrawingSunShadow()
 {
     return SunShadowDrawn;
+}
+
+MCRenderer::NoSunShadowScope::NoSunShadowScope() : _Was(SunShadowDrawn)
+{
+    SunShadowDrawn = false;
+}
+
+MCRenderer::NoSunShadowScope::~NoSunShadowScope()
+{
+    SunShadowDrawn = _Was;
 }
 
 MCRenderer::StandingTreeScope::StandingTreeScope(bool tree) : _Was(StandingTreeDrawn)
@@ -1241,6 +1258,8 @@ int64_t MCRenderer::StaleCpuReads()
 
 void MCRenderer::AlphaTableChanged()
 {
+    // Port-only: draws recorded for bands are drawn before anything else reads the new table.
+    MCDrawBands::DataChanged();
     ForEachRenderer([](MCRenderer& renderer) { renderer.OnAlphaTableChanged(); });
 }
 
@@ -1300,6 +1319,9 @@ void MCRenderer::DataChanged(std::span<const uint8_t> bytes)
 
 void MCRenderer::DataChanged(MCAddressKey begin, size_t size)
 {
+    // Port-only: draws recorded for bands are drawn now (a block freed: before its memory is used again).
+    MCDrawBands::DataChanged();
+
     // The frame's op rows taken from the bytes keep the old ones (draws made before used them); a new use takes the
     // new bytes.
     auto& byTable = Tables().ByTable;

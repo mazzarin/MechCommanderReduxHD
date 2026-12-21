@@ -865,6 +865,25 @@ public:
     static bool DrawingSunShadow();
 
     /// <summary>
+    /// Port-only (MCDrawBands): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
+    /// outside one, drawn while a unit's shadow is being made.
+    /// </summary>
+    class NoSunShadowScope
+    {
+    public:
+        NoSunShadowScope();
+
+        /// <summary>Draws as before the scope.</summary>
+        ~NoSunShadowScope();
+
+        NoSunShadowScope(const NoSunShadowScope&) = delete;
+        NoSunShadowScope& operator=(const NoSunShadowScope&) = delete;
+
+    private:
+        bool _Was = false;
+    };
+
+    /// <summary>
     /// Port-only (SPEC-kept-forest.md, part 2): while one made with <c>true</c> lives, the elements made and the draws
     /// made are a standing tree's (a forest's edges, a tree, a tree building), which the hardware renderer keeps with
     /// the ground. One made with <c>false</c> changes nothing.

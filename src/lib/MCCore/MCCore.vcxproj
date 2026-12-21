@@ -490,6 +490,7 @@
     <ClCompile Include="platform\MCCursor.cpp" />
     <ClCompile Include="platform\MCDirectPlay.cpp" />
     <ClCompile Include="platform\MCDisplay.cpp" />
+    <ClCompile Include="platform\MCDrawBands.cpp" />
     <ClCompile Include="platform\MCFileSystem.cpp" />
     <ClCompile Include="platform\MCFlac.cpp" />
     <ClCompile Include="platform\MCFrameLog.cpp" />
@@ -1129,6 +1130,7 @@
     <ClInclude Include="platform\MCCursor.h" />
     <ClInclude Include="platform\MCDirectPlay.h" />
     <ClInclude Include="platform\MCDisplay.h" />
+    <ClInclude Include="platform\MCDrawBands.h" />
     <ClInclude Include="platform\MCFileSystem.h" />
     <ClInclude Include="platform\MCFlac.h" />
     <ClInclude Include="platform\MCFrameLog.h" />

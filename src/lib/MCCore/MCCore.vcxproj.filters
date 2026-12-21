@@ -1357,6 +1357,9 @@
     <ClCompile Include="platform\MCDisplay.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCDrawBands.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCFileSystem.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3106,6 +3109,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCDisplay.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCDrawBands.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCFileSystem.h">

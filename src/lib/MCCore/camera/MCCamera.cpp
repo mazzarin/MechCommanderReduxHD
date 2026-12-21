@@ -21,6 +21,7 @@
 #include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
+#include "platform/MCDrawBands.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCNeverDestroyed.h"
 #include "object/MCBattleMechType.h"
@@ -822,7 +823,15 @@ auto MCCamera::Render() -> void
         MCFrameLog::Scope part("draw.elements");
         MCSceneLights::AddShadows();
         ElementList().Sort();
-        ElementList().Draw();
+
+        {
+            // Port-only: where the software renderer draws the world, its draws split into bands of rows on the game's
+            // helpers (MCDrawBands), drawn as the elements end.
+            const std::shared_ptr<MCWindow> world = GlobalPane->Window.lock();
+            const MCDrawBands bands(world);
+            ElementList().Draw();
+        }
+
         MCSceneLights::Finish();
     }
 

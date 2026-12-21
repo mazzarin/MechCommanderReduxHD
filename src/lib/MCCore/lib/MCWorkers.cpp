@@ -14,6 +14,34 @@ auto MCWorkers::HelpersFor(size_t most) -> size_t
     return threads / 2 > 1 ? std::min(threads / 2 - 1, most) : 0;
 }
 
+auto MCWorkers::Shared() -> MCWorkers&
+{
+    static MCWorkers shared(
+        []
+        {
+            constexpr std::string_view Switch = "MC_GAME_HELPERS";
+
+            if (const char* asked = std::getenv(Switch.data()); asked != nullptr)
+            {
+                const std::string_view text(asked);
+                size_t helpers = 0;
+
+                if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), helpers);
+                    error == std::errc() && end == text.data() + text.size())
+                {
+                    SDL_Log("MCWorkers: the game's thread has %zu helpers (%s)", helpers, Switch.data());
+                    return helpers;
+                }
+
+                SDL_Log("MCWorkers: %s=\"%s\" isn't a number of helpers; going on with the machine's", Switch.data(),
+                        asked);
+            }
+
+            return HelpersFor(MostShared);
+        }());
+    return shared;
+}
+
 auto MCWorkers::Run(size_t parts, const std::function<void(size_t)>& work) -> void
 {
     if (parts == 0)

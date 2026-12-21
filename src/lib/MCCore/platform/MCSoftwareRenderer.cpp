@@ -334,7 +334,19 @@ void MCSoftwareRenderer::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& c
 
     _ShapeScratch.XMax = command.Width - 1;
     _ShapeScratch.YMax = command.Height - 1;
-    std::ranges::fill(_ShapeScratch.Bytes(), uint8_t{0});
+    FillShapeBlit(command, _ShapeScratch.Bytes());
+    MCAlphaBlitCommand blit = command.Blit;
+    blit.Sprite = _ShapeScratch.Bytes();
+    AlphaBlit(target, blit);
+}
+
+void MCSoftwareRenderer::FillShapeBlit(const MCShapeBlitCommand& command, std::span<uint8_t> picture)
+{
+    MCWindow window;
+    window.Pixels = std::shared_ptr<uint8_t[]>(std::shared_ptr<void>(), picture.data());
+    window.XMax = command.Width - 1;
+    window.YMax = command.Height - 1;
+    std::ranges::fill(picture, uint8_t{0});
     MCShapeCommand fill;
     fill.ShapeTable = command.ShapeTable;
     fill.ShapeNum = command.ShapeNum;
@@ -346,10 +358,7 @@ void MCSoftwareRenderer::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& c
     fill.Hi = command.Width - 1;
     fill.Op = command.Table.has_value() ? MCShapeOp::XlatFill : MCShapeOp::Fill;
     fill.Table = command.Table;
-    Shape(_ShapeScratch, fill);
-    MCAlphaBlitCommand blit = command.Blit;
-    blit.Sprite = _ShapeScratch.Bytes();
-    AlphaBlit(target, blit);
+    Instance().Shape(window, fill);
 }
 
 void MCSoftwareRenderer::Write(MCWindow& target, int32_t x, int32_t y, std::span<const uint8_t> pixels)

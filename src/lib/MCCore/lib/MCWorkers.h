@@ -67,6 +67,16 @@ public:
     static size_t HelpersFor(size_t most);
 
     /// <summary>
+    /// Port-only: the game's thread's helpers, shared by the work it splits as it makes a frame (the software renderer's
+    /// draw in bands, MCDrawBands): <see cref="HelpersFor"/>(<see cref="MostShared"/>) threads at its priority, made on
+    /// first use. <c>MC_GAME_HELPERS</c>=n gives n instead, for the measurements alone.
+    /// </summary>
+    static MCWorkers& Shared();
+
+    /// <summary>The most helpers <see cref="Shared"/> has, as the software renderer's composite has (MCSdlPresenter).</summary>
+    static constexpr size_t MostShared = 3;
+
+    /// <summary>
     /// Runs the calling thread a step below <paramref name="like"/> (the game's thread's priority), for work done ahead,
     /// as HD art's readers run: MCSetCurrentThreadPriority's step below, on macOS the default class and on Windows the
     /// next priority down; not SDL's low priority, which on Windows is the lowest, two steps down. Logged when the system
