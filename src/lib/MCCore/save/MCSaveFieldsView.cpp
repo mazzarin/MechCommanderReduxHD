@@ -135,6 +135,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMinimap& o) -> void
     MC_SAVED(ShowRanges);
     MC_REBUILT(MapPort, MadeByLoad);
     MC_REBUILT(MapPane, MadeByLoad);
+    MC_NOT_NEEDED(_Kept, "the square as last drawn, drawn again at the first frame");
 
     // The objectives' blink, the same for every map.
     if (!a.Noting())

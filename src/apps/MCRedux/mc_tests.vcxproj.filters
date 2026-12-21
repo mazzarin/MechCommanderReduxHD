@@ -251,6 +251,9 @@
     <ClCompile Include="tests\InternetScreenTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\KeptGroundTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\LauncherFolderTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

@@ -230,7 +230,67 @@ namespace
 
 }
 
-MCMinimap::MCMinimap() = default;
+/// <summary>
+/// Port-only (Redux HD; the software renderer): the minimap's map picture and fog as last drawn on their square
+/// (MCMinimap::LayKeptSquare), on pictures of the square's part of the frame, filled with 0xff before: the colour both
+/// leave out (VfxMapTransparent), so a pixel still 0xff is one they leave as it was. Laid on the frame with 0xff left
+/// out, they make the pixels drawing them makes, whatever lay there.
+/// </summary>
+struct MCKeptSquare
+{
+    /// <summary>What the pictures were drawn from (bar the fog's pixels, kept below).</summary>
+    struct MCFrom
+    {
+        /// <summary>
+        /// The frame's window's size (the pictures'), the part of it the picture can reach, inclusive, and the frame's
+        /// pane on it.
+        /// </summary>
+        int32_t WindowWidth = 0;
+        int32_t WindowHeight = 0;
+        int32_t RegionX0 = 0;
+        int32_t RegionY0 = 0;
+        int32_t RegionX1 = -1;
+        int32_t RegionY1 = -1;
+        int32_t PaneX0 = 0;
+        int32_t PaneY0 = 0;
+        int32_t PaneX1 = 0;
+        int32_t PaneY1 = 0;
+        /// <summary>The map's projection and look.</summary>
+        int32_t Left = 0;
+        int32_t Top = 0;
+        int32_t Side = 0;
+        int32_t Zoom = 0;
+        int32_t ScrollX = 0;
+        int32_t ScrollY = 0;
+        int32_t MapWidth = 0;
+        int32_t MapHeight = 0;
+        float MetersPerPixel = 0.0f;
+        int32_t Revealed = 0;
+        float MapLeft = 0.0f;
+        float MapTop = 0.0f;
+        float PerVertex = 0.0f;
+        /// <summary>The map picture (never drawn on once read) and the fog's picture: compared, never read through.</summary>
+        const MCWindow* Picture = nullptr;
+        const uint8_t* PicturePixels = nullptr;
+        const uint8_t* Fog = nullptr;
+        size_t FogBytes = 0;
+
+        bool operator==(const MCFrom&) const = default;
+    };
+
+    /// <summary>Whether <see cref="Picture"/> holds the map picture drawn from <see cref="From"/>.</summary>
+    bool Valid = false;
+    MCFrom From;
+    /// <summary>The map picture drawn, and the fog drawn over it.</summary>
+    std::shared_ptr<MCWindow> Picture;
+    std::shared_ptr<MCWindow> Drawn;
+    /// <summary>The fog's pixels <see cref="Drawn"/> was drawn with.</summary>
+    std::vector<uint8_t> Fog;
+};
+
+MCMinimap::MCMinimap() : _Kept(std::make_unique<MCKeptSquare>())
+{
+}
 
 MCMinimap::~MCMinimap() = default;
 
@@ -479,14 +539,285 @@ auto MCMinimap::SetScrollMapPosition(int32_t x, int32_t y) -> void
     }
 }
 
-auto MCMinimap::Draw(MCPane& frame) -> void
+namespace
 {
-    // The square, as corners and as a pane on the frame's window.
+    /// <summary>How far past the square a polygon's edge pixels are looked for.</summary>
+    constexpr int32_t SquareMargin = 2;
+    /// <summary>The colour the map's polygons leave out (VfxMapTransparent), and a pane copy that leaves it out.</summary>
+    constexpr int32_t LeftOut = 0xff;
+    constexpr int32_t CopyLeavingOut = 0x100 | LeftOut;
+
+    MCKeptSquareCounts& KeptSquareTally()
+    {
+        static MCKeptSquareCounts counts;
+        return counts;
+    }
+
+    bool& CheckingKeptSquare()
+    {
+        static bool on = false;
+        return on;
+    }
+
+    /// <summary>
+    /// Where a window's draws land: its own pixels, or a view's target's (moved by its origin, cut to its scissor);
+    /// none for a view that is shut.
+    /// </summary>
+    struct MCLanding
+    {
+        /// <summary>The window holding the pixels.</summary>
+        std::shared_ptr<MCWindow> Pixels;
+        /// <summary>Where the window's pixel (0, 0) lies on it.</summary>
+        int32_t OriginX = 0;
+        int32_t OriginY = 0;
+        /// <summary>The part of it the window draws on, inclusive.</summary>
+        MCRect Clip{0, 0, -1, -1};
+    };
+
+    std::optional<MCLanding> LandingOf(const std::shared_ptr<MCWindow>& window)
+    {
+        if (window == nullptr)
+        {
+            return std::nullopt;
+        }
+
+        if (!window->View.has_value())
+        {
+            return MCLanding{.Pixels = window, .Clip = MCRect{0, 0, window->XMax, window->YMax}};
+        }
+
+        const MCView& view = *window->View;
+
+        if (!view.Open() || view.Target == nullptr)
+        {
+            return std::nullopt;
+        }
+
+        return MCLanding{.Pixels = view.Target,
+                         .OriginX = view.OriginX,
+                         .OriginY = view.OriginY,
+                         .Clip = MCRect{std::max(view.Scissor.X0, 0), std::max(view.Scissor.Y0, 0),
+                                        std::min(view.Scissor.X1, view.Target->XMax),
+                                        std::min(view.Scissor.Y1, view.Target->YMax)}};
+    }
+
+    /// <summary>
+    /// Calls <paramref name="each"/>(row's pixels) for each row of the box <paramref name="box"/> of the window's
+    /// pixels (window coordinates, inclusive), cut to its clip.
+    /// </summary>
+    template <typename Each> void EachLandedRow(const MCLanding& landing, const MCRect& box, Each&& each)
+    {
+        const int32_t x0 = std::max(box.X0 + landing.OriginX, landing.Clip.X0);
+        const int32_t x1 = std::min(box.X1 + landing.OriginX, landing.Clip.X1);
+        const int32_t y0 = std::max(box.Y0 + landing.OriginY, landing.Clip.Y0);
+        const int32_t y1 = std::min(box.Y1 + landing.OriginY, landing.Clip.Y1);
+        const std::span<uint8_t> pixels = landing.Pixels->Bytes();
+        const auto stride = static_cast<size_t>(landing.Pixels->XMax + 1);
+
+        for (int32_t y = y0; y <= y1 && x0 <= x1; y++)
+        {
+            each(pixels.subspan(static_cast<size_t>(y) * stride + static_cast<size_t>(x0),
+                                static_cast<size_t>(x1 - x0 + 1)));
+        }
+    }
+
+    /// <summary>The pixels of a box of a window's landing, row after row.</summary>
+    std::vector<uint8_t> ReadLanded(const MCLanding& landing, const MCRect& box)
+    {
+        std::vector<uint8_t> bytes;
+        EachLandedRow(landing, box,
+                      [&bytes](std::span<uint8_t> row) { bytes.insert(bytes.end(), row.begin(), row.end()); });
+        return bytes;
+    }
+
+    /// <summary>Puts back pixels <see cref="ReadLanded"/> read.</summary>
+    void WriteLanded(const MCLanding& landing, const MCRect& box, std::span<const uint8_t> bytes)
+    {
+        size_t at = 0;
+        EachLandedRow(landing, box,
+                      [&](std::span<uint8_t> row)
+                      {
+                          std::ranges::copy(bytes.subspan(at, row.size()), row.begin());
+                          at += row.size();
+                      });
+    }
+}
+
+auto MCMinimap::KeptCounts() -> const MCKeptSquareCounts&
+{
+    return KeptSquareTally();
+}
+
+auto MCMinimap::CheckEveryFrame(bool on) -> void
+{
+    CheckingKeptSquare() = on;
+}
+
+auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
+{
+    const std::shared_ptr<MCWindow> window = frame.Window.lock();
+    const std::optional<MCLanding> landing = LandingOf(window);
+    const MCWindow* fogPicture = DrawRevealedTacMap == 0 && TacticalInterface()->Battle().FogPort != nullptr
+                                     ? &TacticalInterface()->Battle().FogPort->Bitmap()
+                                     : nullptr;
+
+    // The software renderer's pixels only (the frame's own, or a view's target's): a GPU's frame surface is drawn on the
+    // GPU, the window's pixels not what shows.
+    if (!landing.has_value() || landing->Pixels->Pixels == nullptr || MapPort == nullptr ||
+        (MCRenderer::Hardware() != nullptr && MCRenderer::GpuDrawing() != MCGpuDrawing::Off &&
+         MCRenderer::FrameSurfaceOf(*landing->Pixels) != nullptr) ||
+        (DrawRevealedTacMap == 0 && fogPicture == nullptr))
+    {
+        _Kept->Valid = false;
+        return false;
+    }
+
+    // The part of the window the picture can reach: the square and a margin, within the frame and the window. The
+    // polygons place their vertices from the frame's corner cut to the window's (MCVfxPolygon's DrawPolygon).
+    const int32_t cornerX = std::max(frame.X0, 0);
+    const int32_t cornerY = std::max(frame.Y0, 0);
+    const int32_t x0 = std::max(cornerX + Square.Left - SquareMargin, cornerX);
+    const int32_t y0 = std::max(cornerY + Square.Top - SquareMargin, cornerY);
+    const int32_t x1 = std::min({cornerX + Square.Left + Square.Side + SquareMargin, frame.X1, window->XMax});
+    const int32_t y1 = std::min({cornerY + Square.Top + Square.Side + SquareMargin, frame.Y1, window->YMax});
+
+    // A view's clip cutting into the square (as the frame and the view's own size leave it) is drawn directly: the
+    // polygons drawn through it step over the edges it cuts, which the kept picture, drawn whole, doesn't.
+    const MCRect square{std::max(cornerX + Square.Left, cornerX) + landing->OriginX,
+                        std::max(cornerY + Square.Top, cornerY) + landing->OriginY,
+                        std::min({cornerX + Square.Left + Square.Side, frame.X1, window->XMax}) + landing->OriginX,
+                        std::min({cornerY + Square.Top + Square.Side, frame.Y1, window->YMax}) + landing->OriginY};
+    const bool cut = square.X0 < landing->Clip.X0 || square.Y0 < landing->Clip.Y0 || square.X1 > landing->Clip.X1 ||
+                     square.Y1 > landing->Clip.Y1;
+
+    if (x1 < x0 || y1 < y0 || (window->View.has_value() && cut))
+    {
+        _Kept->Valid = false;
+        return false;
+    }
+
+    const std::span<const uint8_t> fog = fogPicture != nullptr ? fogPicture->Bytes() : std::span<const uint8_t>();
+    const MCKeptSquare::MCFrom from{.WindowWidth = window->XMax + 1,
+                                    .WindowHeight = window->YMax + 1,
+                                    .RegionX0 = x0,
+                                    .RegionY0 = y0,
+                                    .RegionX1 = x1,
+                                    .RegionY1 = y1,
+                                    .PaneX0 = frame.X0,
+                                    .PaneY0 = frame.Y0,
+                                    .PaneX1 = frame.X1,
+                                    .PaneY1 = frame.Y1,
+                                    .Left = Square.Left,
+                                    .Top = Square.Top,
+                                    .Side = Square.Side,
+                                    .Zoom = Zoom,
+                                    .ScrollX = ScrollX,
+                                    .ScrollY = ScrollY,
+                                    .MapWidth = MapWidth,
+                                    .MapHeight = MapHeight,
+                                    .MetersPerPixel = MetersPerPixel,
+                                    .Revealed = DrawRevealedTacMap,
+                                    .MapLeft = MCTerrain::MapTopLeft3d100.X,
+                                    .MapTop = MCTerrain::MapTopLeft3d100.Y,
+                                    .PerVertex = MCTerrain::OneOvermetersPerVertex,
+                                    .Picture = &MapPort->Bitmap(),
+                                    .PicturePixels = MapPort->Bitmap().Pixels.get(),
+                                    .Fog = fog.data(),
+                                    .FogBytes = fog.size()};
+    MCKeptSquare& kept = *_Kept;
+    MCKeptSquareCounts& counts = KeptSquareTally();
+    // The pictures are the frame's window's size, the frame's pane on them: the polygons take their vertices from the
+    // pane's corner as cut to its window, so they're drawn there as on the frame.
+    const int32_t width = window->XMax + 1;
+    const int32_t height = window->YMax + 1;
+    const auto paneOn = [&](const std::shared_ptr<MCWindow>& picture)
+    { return MCPane{picture, frame.X0, frame.Y0, frame.X1, frame.Y1}; };
+    const auto make = [width, height](std::shared_ptr<MCWindow>& picture)
+    {
+        if (picture == nullptr || picture->XMax != width - 1 || picture->YMax != height - 1)
+        {
+            picture = MCWindow::Make(width, height);
+        }
+    };
+
+    const bool pictureKept = kept.Valid && kept.From == from;
+    const bool fogKept = pictureKept && std::ranges::equal(fog, kept.Fog);
+    const MCRect region{x0, y0, x1, y1};
+    // With the check on (every frame laid, kept or drawn again): the region as it lies now, to draw the picture and fog
+    // on as the original does.
+    const bool checking = CheckingKeptSquare();
+    const std::vector<uint8_t> under = checking ? ReadLanded(*landing, region) : std::vector<uint8_t>();
+
+    if (!pictureKept)
+    {
+        make(kept.Picture);
+        VfxPaneWipe(MCPane::Over(kept.Picture), LeftOut);
+        DrawPicture(paneOn(kept.Picture));
+        counts.Drawn++;
+    }
+
+    if (!fogKept)
+    {
+        make(kept.Drawn);
+        std::ranges::copy(kept.Picture->Bytes(), kept.Drawn->Bytes().begin());
+        DrawFog(paneOn(kept.Drawn));
+        kept.Fog.assign(fog.begin(), fog.end());
+        counts.FogDrawn += pictureKept ? 1 : 0;
+    }
+    else
+    {
+        counts.Kept++;
+    }
+
+    VfxPaneCopy(MCPane{kept.Drawn, x0, y0, x1, y1}, 0, 0, MCPane{window, x0, y0, x1, y1}, 0, 0, CopyLeavingOut);
+    kept.From = from;
+    kept.Valid = true;
+
+    if (checking)
+    {
+        // What was laid, against the picture and fog drawn as the original draws them over what lay there.
+        const std::vector<uint8_t> laid = ReadLanded(*landing, region);
+        WriteLanded(*landing, region, under);
+        DrawPicture(frame);
+        DrawFog(frame);
+        const std::vector<uint8_t> drawn = ReadLanded(*landing, region);
+        counts.Checked++;
+
+        if (const auto [at, other] = std::ranges::mismatch(laid, drawn); at != laid.end() && counts.Different++ == 0)
+        {
+            // The region as it landed: its rows cut to the landing's clip.
+            const int32_t landedX0 = std::max(x0 + landing->OriginX, landing->Clip.X0);
+            const int32_t landedX1 = std::min(x1 + landing->OriginX, landing->Clip.X1);
+            const int32_t landedY0 = std::max(y0 + landing->OriginY, landing->Clip.Y0);
+            const auto index = static_cast<int32_t>(at - laid.begin());
+            size_t differing = 0;
+
+            for (size_t i = 0; i < laid.size(); i++)
+            {
+                differing += laid[i] != drawn[i] ? 1 : 0;
+            }
+
+            const int32_t across = std::max(landedX1 - landedX0 + 1, 1);
+            counts.First =
+                std::format("square ({}, {}) side {} on the pane ({}, {})..({}, {}); region ({}, {})..({}, {}), "
+                            "landed at origin ({}, {}) clip {}..{} x {}..{}; {} of {} bytes; the first at "
+                            "the target's ({}, {}): laid {:#04x}, drawn {:#04x}, under {:#04x}",
+                            Square.Left, Square.Top, Square.Side, frame.X0, frame.Y0, frame.X1, frame.Y1, x0, y0, x1,
+                            y1, landing->OriginX, landing->OriginY, landing->Clip.X0, landing->Clip.X1,
+                            landing->Clip.Y0, landing->Clip.Y1, differing, laid.size(), landedX0 + index % across,
+                            landedY0 + index / across, *at, *other, under[static_cast<size_t>(index)]);
+        }
+    }
+
+    return true;
+}
+
+auto MCMinimap::DrawPicture(const MCPane& pane) -> void
+{
     const int32_t squareLeft = Square.Left;
     const int32_t squareTop = Square.Top;
     const int32_t squareRight = squareLeft + Square.Side;
     const int32_t squareBottom = squareTop + Square.Side;
-    MapPane = MCPane{frame.Window, squareLeft, squareTop, squareRight - 1, squareBottom - 1};
 
     // The map picture, scrolled and zoomed, mapped onto the map area.
     const int32_t halfWidth = MapWidth >> 1;
@@ -502,7 +833,16 @@ auto MCMinimap::Draw(MCPane& frame) -> void
     vertices[1] = {squareRight, squareTop, 0, right, top, 0};
     vertices[2] = {squareRight, squareBottom, 0, right, bottom, 0};
     vertices[3] = {squareLeft, squareBottom, 0, left, bottom, 0};
-    VfxMapPolygon(frame, vertices, MapPort->Bitmap(), VfxMapTransparent);
+    VfxMapPolygon(pane, vertices, MapPort->Bitmap(), VfxMapTransparent);
+}
+
+auto MCMinimap::DrawFog(const MCPane& pane) -> void
+{
+    const int32_t squareLeft = Square.Left;
+    const int32_t squareTop = Square.Top;
+    const int32_t squareRight = squareLeft + Square.Side;
+    const int32_t squareBottom = squareTop + Square.Side;
+    std::array<MCScreenVertex, 4> vertices{};
 
     if (DrawRevealedTacMap == 0)
     {
@@ -530,7 +870,22 @@ auto MCMinimap::Draw(MCPane& frame) -> void
         vertices[1] = {squareRight, squareTop, 0, u[1] - 0x10000, v[1] + 0x10000, 0};
         vertices[2] = {squareRight, squareBottom, 0, u[2] - 0x10000, v[2] - 0x10000, 0};
         vertices[3] = {squareLeft, squareBottom, 0, u[3] + 0x10000, v[3] - 0x20000, 0};
-        VfxMapPolygon(frame, vertices, TacticalInterface()->Battle().FogPort->Bitmap(), VfxMapTransparent);
+        VfxMapPolygon(pane, vertices, TacticalInterface()->Battle().FogPort->Bitmap(), VfxMapTransparent);
+    }
+}
+
+auto MCMinimap::Draw(MCPane& frame) -> void
+{
+    // The square, as a pane on the frame's window.
+    MapPane =
+        MCPane{frame.Window, Square.Left, Square.Top, Square.Left + Square.Side - 1, Square.Top + Square.Side - 1};
+
+    // Port-only (Redux HD; the software renderer): the picture and its fog laid from the kept square while what they're
+    // drawn from is as it was (KeepSquare); drawn, and kept, otherwise.
+    if (!LayKeptSquare(frame))
+    {
+        DrawPicture(frame);
+        DrawFog(frame);
     }
 
     // What each camera window sees, as a rectangle in its colour.
