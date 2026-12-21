@@ -3308,81 +3308,6 @@ TEST_CASE_ISOLATED("menus: a finger dragged on a list scrolls it and a tap picks
     CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
 }
 
-namespace
-{
-    /// <summary>
-    /// <paramref name="draws"/> drawn by <paramref name="ui"/> on <paramref name="renderer"/>'s graphics chip over a
-    /// transparent picture of their window's size, their colours times <paramref name="shown"/>, read back (RGBA32).
-    /// </summary>
-    std::expected<MCSdlHandle<SDL_Surface>, std::string> ChipDrawn(SDL_Renderer& renderer, MCUiSdl& ui,
-                                                                   const std::shared_ptr<const MCUiDraws>& draws,
-                                                                   float shown = 1.0f)
-    {
-        MCSdlHandle<SDL_Texture> target(SDL_CreateTexture(&renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
-                                                          draws->Width, draws->Height));
-
-        if (target == nullptr)
-        {
-            return std::unexpected(std::format("the chip's target: {}", SDL_GetError()));
-        }
-
-        SDL_SetRenderTarget(&renderer, target.get());
-        SDL_SetRenderDrawBlendMode(&renderer, SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 0);
-        SDL_RenderClear(&renderer);
-        const auto drawn = ui.Draw(draws, shown);
-        MCSdlHandle<SDL_Surface> read(SDL_RenderReadPixels(&renderer, nullptr));
-        SDL_SetRenderTarget(&renderer, nullptr);
-
-        if (!drawn)
-        {
-            return std::unexpected(drawn.error().What);
-        }
-
-        if (read == nullptr)
-        {
-            return std::unexpected(std::format("the chip's picture read: {}", SDL_GetError()));
-        }
-
-        MCSdlHandle<SDL_Surface> rgba(SDL_ConvertSurface(read.get(), SDL_PIXELFORMAT_RGBA32));
-
-        if (rgba == nullptr)
-        {
-            return std::unexpected(std::format("the chip's picture converted: {}", SDL_GetError()));
-        }
-
-        return rgba;
-    }
-
-    /// <summary>How many pixels of two pictures the same size differ by more than <paramref name="levels"/> in any byte.</summary>
-    int64_t PixelsOff(const SDL_Surface& first, const SDL_Surface& second, int levels)
-    {
-        int64_t off = 0;
-
-        for (int y = 0; y < first.h && y < second.h; ++y)
-        {
-            const auto* a = static_cast<const uint8_t*>(first.pixels) + static_cast<ptrdiff_t>(y) * first.pitch;
-            const auto* b = static_cast<const uint8_t*>(second.pixels) + static_cast<ptrdiff_t>(y) * second.pitch;
-
-            for (int x = 0; x < first.w && x < second.w; ++x)
-            {
-                const size_t at = static_cast<size_t>(x) * PixelBytes;
-                bool differs = false;
-
-                for (size_t byte = 0; byte < PixelBytes; ++byte)
-                {
-                    differs =
-                        differs || std::abs(static_cast<int>(a[at + byte]) - static_cast<int>(b[at + byte])) > levels;
-                }
-
-                off += differs ? 1 : 0;
-            }
-        }
-
-        return off;
-    }
-}
-
 /// <summary>
 /// Port-only: on a machine without Vulkan whose SDL renderer draws on a graphics chip (Direct3D, Metal, OpenGL), the
 /// menus are drawn by that chip (MCUiSdl), as the GPU renderer's are, not by the CPU: the probe screen, over a hover, a
@@ -3393,13 +3318,7 @@ namespace
 TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics chip, as the CPU draws them")
 {
     constexpr MCWindowSize Window = FrameWindows[1];
-    constexpr int64_t WindowArea = static_cast<int64_t>(Window.Width) * Window.Height;
-    // A byte off by four levels is rounding: the chip blends in floats, SDL's software renderer in bytes, rounding down
-    // (letters' edges, on this Mac: 4 levels at most, every other pixel the same).
-    constexpr int RoundingLevels = 4;
-    // The pixels past rounding: where the chip's rule for a triangle's edge pixels differs from SDL's software one, a
-    // thousandth of the window at most (none in the probe screen on this Mac).
-    constexpr int64_t EdgePixelsMost = WindowArea / 1000;
+    constexpr int64_t EdgePixelsMost = ChipEdgePixelsMost(Window.Width, Window.Height);
     constexpr float Half = 0.5f;
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
@@ -3460,7 +3379,7 @@ TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics c
                 }
 
                 const SDL_Surface& cpuPicture = faded != nullptr ? *faded : picture;
-                const int64_t off = PixelsOff(**onChip, cpuPicture, RoundingLevels);
+                const int64_t off = PixelsOff(**onChip, cpuPicture, ChipRoundingLevels);
                 std::cout << std::format("  {}: {} pixels past rounding\n", step, off);
 
                 if (off > EdgePixelsMost)
@@ -3519,8 +3438,6 @@ TEST_CASE_ISOLATED(
 {
     constexpr int32_t Width = 32;
     constexpr int32_t Height = 16;
-    // Within rounding, as the probe screen's comparison; none past it.
-    constexpr int RoundingLevels = 4;
     constexpr float HalfPixel = 0.5f;
     constexpr uint8_t Opaque = 255;
 
@@ -3551,7 +3468,7 @@ TEST_CASE_ISOLATED(
                 REQUIRE_EQ(WhyNot(onChip), "");
                 MCUiSoftware cpu;
                 REQUIRE_EQ(WhyNot(cpu.Draw(*draws)), "");
-                const int64_t count = PixelsOff(**onChip, *cpu.Picture(), RoundingLevels);
+                const int64_t count = PixelsOff(**onChip, *cpu.Picture(), ChipRoundingLevels);
 
                 if (count > 0)
                 {

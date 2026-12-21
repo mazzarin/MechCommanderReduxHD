@@ -487,6 +487,8 @@ public:
     uint64_t OverlayRedraws() const { return _Presenter->OverlayRedraws(); }
     /// <summary>Port-only, for the tests: the presenter's <see cref="MCPresenter::MenusOnChip"/>.</summary>
     bool MenusOnChip() const { return _Presenter->MenusOnChip(); }
+    /// <summary>Port-only, for the tests: the menus' draws last asked of the overlay's source (the cursor not among them).</summary>
+    std::shared_ptr<const MCUiDraws> MenusDraws() const { return _Overlay; }
 
     /// <summary>Port-only: writes <see cref="ReadWindow"/>'s picture as an RGBA PNG.</summary>
     std::expected<void, std::string> SaveWindowScreenshot(const std::filesystem::path& path);
