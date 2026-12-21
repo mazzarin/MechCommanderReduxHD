@@ -1634,6 +1634,9 @@
     <ClCompile Include="terrain\MCGroundNames.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCKeptGround.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCMapBlockManager.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -3402,6 +3405,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCKeptGround.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapBlockManager.h">

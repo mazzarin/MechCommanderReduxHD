@@ -268,9 +268,12 @@ namespace
 
                     if (count > leftSkip)
                     {
-                        const int32_t rem = count - leftSkip;
+                        // Port fix: and stops at the clip's right edge, as the rows after it do (a packet crossing both
+                        // edges of a narrow pane ran on past its right).
+                        const int32_t crossing = count - leftSkip;
+                        const int32_t rem = std::min(crossing, limit);
                         count = rem;
-                        data += n - rem;
+                        data += n - crossing;
                         dst = static_cast<size_t>(clipX0);
 
                         switch (mode)
@@ -332,7 +335,7 @@ namespace
 
                     if (count > leftSkip)
                     {
-                        const int32_t rem = count - leftSkip;
+                        const int32_t rem = std::min(count - leftSkip, limit);
                         count = rem;
                         uint8_t color = bytes[data++];
 

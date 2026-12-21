@@ -1,6 +1,8 @@
 #pragma once
 
+class MCByteFlag;
 class MCMapBlockManager;
+class MCTerrainTiles;
 
 /// <summary>
 /// One vertex of a map block as stored in the terrain's <c>.elv</c> packet file: an elevation level and the terrain
@@ -62,6 +64,71 @@ public:
     bool EdgeRedraw = false;
 };
 
+/// <summary>
+/// Port-only (Redux HD; the software renderer's kept ground, terrain/MCKeptGround.h): what a quad draws on the ground
+/// this frame, as <see cref="MCTerrainBlock::Draw"/> and <see cref="MCTerrainBlock::DrawOverlay"/> draw it: whether
+/// it draws at all, what its pixels are made from, where its top-left corner stands, and the boxes its pixels fall in.
+/// Two quads standing in the same place with the same <see cref="Shows"/> draw the same pixels.
+/// </summary>
+struct MCQuadLook
+{
+    /// <summary>The visible corners' count that stands for the all-black haze factor (every quad filled black).</summary>
+    static constexpr uint8_t AllBlack = 0xff;
+    /// <summary>The mines it shows (<see cref="MCShown::Mines"/>'s bits): the Inner Sphere's, the Clans', a crater.</summary>
+    static constexpr uint8_t InnerSphereMine = 1;
+    static constexpr uint8_t ClanMine = 2;
+    static constexpr uint8_t Crater = 4;
+
+    /// <summary>What a quad's pixels are made from.</summary>
+    struct MCShown
+    {
+        /// <summary>The terrain tile and the overlay tile (negative: none).</summary>
+        int16_t Texture = -1;
+        int16_t Overlay = -1;
+        /// <summary>How many corners the home team sees (the haze it is drawn through), or <see cref="AllBlack"/>.</summary>
+        uint8_t Visible = 0;
+        /// <summary>The mines it shows.</summary>
+        uint8_t Mines = 0;
+        /// <summary>
+        /// Whether its terrain tile is passed over at the pane's left edge: VfxNTileDraw draws none of a tile whose last
+        /// column (one past its stated box) is the pane's first, so that column comes onto the pane when a pan moves it.
+        /// </summary>
+        bool PassedOver = false;
+
+        bool operator==(const MCShown&) const = default;
+    };
+
+    /// <summary>Whether it draws: a corner on the pane.</summary>
+    bool Drawn = false;
+    /// <summary>Its top-left corner's screen point, where its tiles are drawn.</summary>
+    int32_t X = 0;
+    int32_t Y = 0;
+    /// <summary>What its pixels are made from.</summary>
+    MCShown Shows;
+    /// <summary>The box its terrain tile's pixels fall in, inclusive (empty: none).</summary>
+    MCRect Tile{0, 0, -1, -1};
+    /// <summary>The box its overlay's and mines' pixels fall in, inclusive (empty: none).</summary>
+    MCRect Overlays{0, 0, -1, -1};
+};
+
+/// <summary>
+/// Port-only (Redux HD): what <see cref="MCTerrainBlock::Look"/> reads of the terrain and the battle, fetched once for a
+/// frame's quads.
+/// </summary>
+struct MCQuadScene
+{
+    /// <summary>The home team's visible bits.</summary>
+    const MCByteFlag* VisibleBits = nullptr;
+    /// <summary>The tiles' set.</summary>
+    MCTerrainTiles* Tiles = nullptr;
+    /// <summary>Whether the home team is the Inner Sphere, and whether god mode is on (which mines show).</summary>
+    bool PlayingInnerSphere = false;
+    bool GodMode = false;
+
+    /// <summary>The terrain and battle as they stand.</summary>
+    static MCQuadScene Now();
+};
+
 /// <summary>One quad of a terrain window: its four corners in the window's grid and the tiles last drawn on it.</summary>
 class MCTerrainBlock
 {
@@ -81,6 +148,15 @@ public:
 
     /// <summary>Draws the block's outline in <paramref name="color"/> (the debug terrain grid).</summary>
     void DrawLine(std::span<const MCVertex> grid, int32_t color) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): what <see cref="Draw"/> and <see cref="DrawOverlay"/> would draw of the block now, with the
+    /// same <paramref name="grid"/>, <paramref name="cache"/> and <paramref name="hazeFactor"/>, drawing nothing, into a
+    /// pane at its window's corner; the terrain and battle as <paramref name="scene"/> holds them
+    /// (<see cref="MCQuadScene::Now"/>).
+    /// </summary>
+    MCQuadLook Look(std::span<const MCVertex> grid, const MCMapBlockManager& cache, int32_t hazeFactor,
+                    const MCQuadScene& scene) const;
 
     /// <summary>The corners in the window's grid: top-left, top-right, bottom-right, bottom-left.</summary>
     std::array<uint32_t, 4> Vertices{};
