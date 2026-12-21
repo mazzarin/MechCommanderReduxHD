@@ -13,11 +13,13 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCFakeReports.h"
+#include "camera/MCMainWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
+#include "iface/MCBattleModel.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -36,6 +38,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -50,6 +53,8 @@
 #include "save/MCPlayedSettings.h"
 #include "save/MCQuickSave.h"
 #include "terrain/MCMinimap.h"
+#include "terrain/MCTacticalMap.h"
+#include "ui/MCRmlDialog.h"
 
 #include <filesystem>
 #include <fstream>
@@ -64,6 +69,8 @@ namespace
     /// <summary>The battle saved after this many turns, and played this many more.</summary>
     constexpr int32_t SavedAfter = 200;
     constexpr int32_t PlayedOn = 200;
+    /// <summary>Frames a support strike takes to land.</summary>
+    constexpr int32_t StrikeFrames = 45;
     /// <summary>Twenty seconds: a mission's end and its results' fade in, or a way out of them.</summary>
     constexpr int32_t MostFrames = 300;
     /// <summary>The second game's: the folder the first left its save in, and the result it ends the battle with.</summary>
@@ -592,6 +599,74 @@ TEST_CASE_ISOLATED("game: a quick load's way out shows no pause box")
     CHECK(!MCPauseScreen::Shows());
     CHECK(boxPlace() == battle);
     ComesInPlayingOn();
+}
+
+/// <summary>
+/// A support strike aimed, its click held as F8 finds this mission's quick save's battle damaged: the strike waits under
+/// the words, and goes where it was aimed as the player lets go after CANCEL. F8 let go of the mouse's buttons with the
+/// keys, and the battle took that as the click's end: the strike went off under the words.
+/// </summary>
+TEST_CASE_ISOLATED("game: a strike's click held as F8's quick load is refused doesn't go off under its words")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    // Its battle damaged (a byte of it changed; the battle is most of the file), which F8 finds at once.
+    std::vector<uint8_t> bytes = BytesOf(QuickSaveFile());
+    bytes[bytes.size() / 2] ^= 0xff;
+    Put(QuickSaveFile(), bytes);
+    MCSaves::Game().Look();
+
+    // The sensor strike armed by its button, and its click held in the view's middle.
+    constexpr size_t sensorButton = 2;
+    constexpr int32_t strikes = 2;
+    constexpr int32_t sensor = MCBattleModel::SupportCommands[sensorButton];
+    const MCBattleModel& battle = TacticalInterface()->Battle();
+    HomeCommander()->SetNumSensorStrikes(strikes);
+    // (A frame for the support buttons to take their count.)
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    MCArtilleryButton& button = *map->ArtilleryButtons[sensorButton];
+    MCScreenInput::RealClick(button.GlobalX() + (button.Width() / 2), button.GlobalY() + (button.Height() / 2));
+    REQUIRE(battle.IsArmed(sensor));
+    const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+    REQUIRE(pane != nullptr);
+    MCScreenInput::RealMove(pane->GlobalX() + (pane->Width() / 2), pane->GlobalY() + (pane->Height() / 2));
+    MCScreenInput::RealButton(true);
+
+    Press(SDL_SCANCODE_F8);
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    CHECK(!MCScreenChange::Running());
+    const std::shared_ptr<MCRmlDialog> refused = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+    REQUIRE(refused != nullptr);
+    CHECK_EQ(MCRemadeTest::Words(*refused, "say"), std::string("This battle can't be restored."));
+    CHECK(battle.IsArmed(sensor));
+    CHECK_EQ(HomeCommander()->NumSensorStrikes, strikes);
+
+    // CANCEL, then the click let go: the strike goes.
+    REQUIRE_EQ(MCRemadeTest::Words(*refused, "other"), std::string("Cancel"));
+    refused->PressOther();
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    CHECK(!GamePaused);
+    CHECK(battle.IsArmed(sensor));
+    MCScreenInput::RealButton(false);
+    CHECK(!battle.IsArmed(sensor));
+
+    for (int32_t frame = 0; frame < StrikeFrames; frame++)
+    {
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    }
+
+    CHECK_EQ(HomeCommander()->NumSensorStrikes, strikes - 1);
 }
 
 /// <summary>

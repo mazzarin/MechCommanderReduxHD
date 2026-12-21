@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "lib/MCOptionalRef.h"
+#include "update/MCHttpTransfer.h"
 
 // Port-only: a piece of an update's work on a thread of its own (the updater's check, staging and arming, the first
 // start's download, a repair). Its progress and end are read from the main thread; asked to stop, its transfer to the
@@ -45,23 +46,31 @@ namespace MCUpdateWork
     /// <summary>
     /// What the content's steps tell as they go (MCContentStage::Stage and the like): the bytes in hand and expected (0:
     /// not known yet), and whether they're checking what an earlier attempt left (the bytes already downloaded, which
-    /// count as in hand) rather than downloading.
+    /// count as in hand) rather than downloading. While an install plans (<see cref="Planning"/>), the bytes are those
+    /// of the files already here it has looked at, of all it looks at (MCContentPlan::Make's).
     /// </summary>
     struct MCProgressReport
     {
         uint64_t Received = 0;
         uint64_t Expected = 0;
         bool Checking = false;
+        bool Planning = false;
 
         bool operator==(const MCProgressReport&) const = default;
     };
+
+    /// <summary>
+    /// Told, from the transfer's thread, whether a file that failed is being tried again (update/MCHttpSource.h's
+    /// rounds): true at each failure tried again, false once bytes come, the file comes, or it's given up.
+    /// </summary>
+    using MCRetryWatch = std::function<void(bool retrying)>;
 
     /// <summary>A step's progress callback: told each report, it returns false to stop.</summary>
     using MCProgressCallback = std::function<bool(const MCProgressReport&)>;
 
     /// <summary>
-    /// The work's progress (its last report) and the bytes that have come over the network for it so far, which only
-    /// grow. From any thread.
+    /// The work's progress (its last report), the bytes that have come over the network for it so far, which only
+    /// grow, and whether any of its transfers is trying a file again. From any thread.
     /// </summary>
     class MCProgress
     {
@@ -74,10 +83,16 @@ namespace MCUpdateWork
         void AddNetwork(uint64_t bytes) { _Network += bytes; }
         uint64_t Network() const { return _Network; }
 
+        /// <summary>A transfer started (true) or stopped (false) trying a file again: each start ended by a stop.</summary>
+        void CountRetrying(bool started) { started ? ++_Retrying : --_Retrying; }
+        bool Retrying() const { return _Retrying > 0; }
+
     private:
         mutable std::mutex _Mutex;
         MCProgressReport _Report;
         std::atomic<uint64_t> _Network = 0;
+        /// <summary>How many of the work's transfers are trying a file again.</summary>
+        std::atomic<int> _Retrying = 0;
     };
 
     /// <summary>What kind of failure ended a piece of work, as the player is told it (the detail goes to the log).</summary>
@@ -104,6 +119,8 @@ namespace MCUpdateWork
         uint64_t BytesShort = 0;
         /// <summary>DiskFull: how many bytes free the work needs on the game's disk in all.</summary>
         uint64_t BytesNeeded = 0;
+        /// <summary>Unreachable: why, as far as this computer can tell.</summary>
+        MCHttpSource::MCUnreached Why = MCHttpSource::MCUnreached::Network;
     };
 
     /// <summary>
@@ -222,7 +239,8 @@ namespace MCUpdateWork
 
     /// <summary>
     /// The transfers <paramref name="maker"/> makes, each byte they fetch or read (theirs and those of the transfers made
-    /// from them) added to <paramref name="progress"/>'s network bytes, from whichever thread it comes on.
+    /// from them) added to <paramref name="progress"/>'s network bytes, from whichever thread it comes on; each one
+    /// trying a file again counted in its <see cref="MCProgress::Retrying"/> until it's over or its bytes come.
     /// </summary>
     MCSourceMaker Counted(MCSourceMaker maker, MCProgress& progress);
 

@@ -125,11 +125,19 @@ namespace MCContentPlan
     };
 
     /// <summary>
+    /// A plan's progress as it looks at the listed files (<see cref="Make"/>): the bytes of those looked at, of all it
+    /// looks at, a file's counting as it's hashed.
+    /// </summary>
+    using MCLooked = std::function<void(uint64_t looked, uint64_t whole)>;
+
+    /// <summary>
     /// The plan to bring <paramref name="folder"/> from <paramref name="installed"/> to <paramref name="list"/>'s
     /// files of <paramref name="sets"/>; <paramref name="listHash"/> is the list's own hash, for the record;
     /// <paramref name="hashes"/> those the last plan kept. The program's own files on <paramref name="platform"/> are
     /// left out, listed or recorded (<see cref="LeftToProgram"/>). <paramref name="goOn"/>, when given, is asked
-    /// before each file and between a hash's reads, and returns false to stop (a copy's first plan may read gigabytes).
+    /// before each file and between a hash's reads, and returns false to stop (a copy's first plan may read gigabytes);
+    /// <paramref name="looked"/>, when given, is told the listed files' bytes looked at as it goes, by their sizes in the
+    /// list, from none to all of them.
     /// </summary>
     /// <returns>
     /// The plan, or why there's none (a file can't be read, a folder can't be listed, a link or folder in a file's
@@ -138,7 +146,8 @@ namespace MCContentPlan
     std::expected<MCPlan, std::string> Make(MCContentFolder& folder, const MCInstalled::MCRecord& installed,
                                             const MCContentList::MCList& list, const MCSha256::MCDigest& listHash,
                                             const std::set<std::string, std::less<>>& sets, const MCHashes& hashes = {},
-                                            std::string_view platform = {}, const std::function<bool()>& goOn = {});
+                                            std::string_view platform = {}, const std::function<bool()>& goOn = {},
+                                            const MCLooked& looked = {});
 
     /// <summary>
     /// The plan taking out of <paramref name="folder"/> every set <paramref name="installed"/> records but

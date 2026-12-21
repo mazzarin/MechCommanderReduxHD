@@ -685,6 +685,14 @@ auto MCTacticalInterface::ReleaseHeldKeys() -> void
         StopForcing(*this);
     }
 
+    // Port fix: an order's mode held by its key (EJECT's, RUN's...), ended as the key's release ends it: the next click
+    // gave the order (a 'Mech's card clicked ejected its pilot). The palette's one-shot mode, chosen by a click, and a
+    // lance link's wait for its point stay.
+    if (!_Battle->OneShot && !IsLanceLink(_Battle->Mode) && _Battle->Mode != MCInterfaceMode::None)
+    {
+        SetMode(MCInterfaceMode::None);
+    }
+
     RangeRingsHeld = false;
     ScrollKeysHeld = {};
     TacScrollKeysHeld = {};

@@ -10,8 +10,6 @@
 
 namespace
 {
-    /// <summary>How much of a file is read at once.</summary>
-    constexpr size_t ReadBytes = size_t{1} << 20;
     constexpr std::string_view HexDigits = "0123456789abcdef";
     constexpr int BitsPerHexDigit = 4;
     constexpr uint8_t LowHexDigit = 0x0f;
@@ -81,7 +79,7 @@ std::expected<uint64_t, std::string> MCSha256::MCHasher::AddFile(const std::file
         return std::unexpected(std::format("{} can't be opened", MCFileSystem::ToUtf8(path)));
     }
 
-    std::vector<char> buffer(static_cast<size_t>(std::min<uint64_t>(ReadBytes, count)));
+    std::vector<char> buffer(static_cast<size_t>(std::min<uint64_t>(MCSha256::FileReadBytes, count)));
     uint64_t added = 0;
 
     while (added < count && file)

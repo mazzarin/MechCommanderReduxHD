@@ -296,6 +296,13 @@ namespace MCInput
     void LetGoOfKeys();
 
     /// <summary>
+    /// Port-only (Redux HD): the keyboard's keys down taken as let go, the mouse's buttons left as they are, before a
+    /// question over the battle that may hand it back (F8's refusal): the battle took a button let go here as its click's
+    /// end, under the question.
+    /// </summary>
+    void LetGoOfKeyboard();
+
+    /// <summary>
     /// Port-only (SPEC-menus.md): a layer over the game that sees the mouse's and keys' events first (the remade menus,
     /// while they show): when it takes one (returns true), the game doesn't see it, but its cursor still follows a taken
     /// mouse event (<see cref="GetCursorPos"/>). None: the game sees them all. Window events (closing, resizing, focus)

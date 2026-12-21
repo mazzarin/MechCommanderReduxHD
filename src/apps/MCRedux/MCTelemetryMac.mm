@@ -291,7 +291,6 @@ namespace
 
         MCTelemetry::MCMachine Machine() override
         {
-            const NSOperatingSystemVersion system = NSProcessInfo.processInfo.operatingSystemVersion;
             MCTelemetry::MCMachine machine;
             machine.Platform = "mac";
             // As shown, "0.2.1 (528)", as Windows' is: version.cmake writes it with the Info.plist's version and build.
@@ -309,7 +308,7 @@ namespace
             machine.GpuCores = GpuCores();
             machine.MemoryGb =
                 static_cast<int32_t>(std::lround(static_cast<double>(SysctlNumber<uint64_t>("hw.memsize")) / BytesPerGb));
-            machine.System = std::format("{}.{}", system.majorVersion, system.minorVersion);
+            machine.System = MCSystemVersion();
             return machine;
         }
 
@@ -456,6 +455,12 @@ namespace
         void* _Map = MAP_FAILED;
         size_t _MapSize = 0;
     };
+}
+
+std::string MCSystemVersion()
+{
+    const NSOperatingSystemVersion system = NSProcessInfo.processInfo.operatingSystemVersion;
+    return std::format("{}.{}", system.majorVersion, system.minorVersion);
 }
 
 std::unique_ptr<MCTelemetry::MCBackend> MCMakeTelemetryBackend(const std::filesystem::path& userFolder)
