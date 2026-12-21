@@ -10,12 +10,18 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
 #include "engine/MCCraterManager.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
+#include "logistics/MCPauseScreen.h"
+#include "logistics/MCSaves.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -41,14 +47,19 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 #include "save/MCBattleSave.h"
+#include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
+#include "save/MCQuickSave.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
+#include "terrain/MCTacticalMapLayout.h"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <random>
 #include <set>
 
@@ -63,6 +74,7 @@ namespace
     using MCSavedPlay::MCListings;
     using MCSavedPlay::MoveClockTo;
     using MCSavedPlay::ShowDifferences;
+    using MCSavedPlay::WaitFor;
 
     /// <summary>Each turn's state after a save, a hash a part.</summary>
     using MCPlayed = std::vector<MCTestGame::MCPartHashes>;
@@ -1006,25 +1018,32 @@ namespace
         }
     }
 
-    /// <summary>The tactical map's part of the screen as shown now, row by row (what of it is on the screen).</summary>
-    std::vector<uint8_t> MapShown()
+    /// <summary><paramref name="object"/>'s part of the screen as shown now, row by row (what of it is on the screen).</summary>
+    std::vector<uint8_t> PartShown(MCGuiObject& object)
     {
-        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-        REQUIRE(map != nullptr);
         const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
         const int32_t across = ScreenWindow()->Width();
         const int32_t down = ScreenWindow()->Height();
         std::vector<uint8_t> shown;
 
-        for (int32_t y = std::max(map->GlobalY(), 0); y < std::min(map->GlobalY() + map->Height(), down); y++)
+        for (int32_t y = std::max(object.GlobalY(), 0); y < std::min(object.GlobalY() + object.Height(), down); y++)
         {
-            for (int32_t x = std::max(map->GlobalX(), 0); x < std::min(map->GlobalX() + map->Width(), across); x++)
+            for (int32_t x = std::max(object.GlobalX(), 0); x < std::min(object.GlobalX() + object.Width(), across);
+                 x++)
             {
                 shown.push_back(screen[static_cast<size_t>(y) * static_cast<size_t>(across) + static_cast<size_t>(x)]);
             }
         }
 
         return shown;
+    }
+
+    /// <summary>The tactical map's part of the screen as shown now.</summary>
+    std::vector<uint8_t> MapShown()
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        return PartShown(*map);
     }
 
     /// <summary>The DATA page's pictures as loaded, by seat (none where a port has none).</summary>
@@ -1050,10 +1069,31 @@ namespace
         return pictures;
     }
 
-    /// <summary>The first ground vehicle up, given passengers in seats 0 and 2 of 3: the pilots of the player's second and third 'Mechs.</summary>
+    /// <summary>The part ids of the player's units with a card, in the bar's order.</summary>
+    std::vector<int32_t> ForceParts()
+    {
+        std::vector<int32_t> parts;
+
+        for (const std::shared_ptr<MCForceUnit>& unit : TacticalInterface()->Battle().Force)
+        {
+            if (GetMoverFromPartId(unit->PartId) != nullptr)
+            {
+                parts.push_back(unit->PartId);
+            }
+        }
+
+        REQUIRE(!parts.empty());
+        return parts;
+    }
+
+    /// <summary>
+    /// The first ground vehicle up, given passengers in seats 0 and 2 of 3: the pilots of the player's second and last
+    /// units (the first's, if it's alone).
+    /// </summary>
     std::shared_ptr<MCGroundVehicle> VehicleWithPassengers()
     {
         constexpr uint8_t Seats = 3;
+        const std::vector<int32_t> force = ForceParts();
         std::shared_ptr<MCGroundVehicle> vehicle;
 
         for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && vehicle == nullptr; partId++)
@@ -1063,11 +1103,31 @@ namespace
 
         REQUIRE(vehicle != nullptr);
         vehicle->Seats = Seats;
-        vehicle->Passengers[0] = GetMoverFromPartId(PlayerPart + 1)->GetPilot();
-        vehicle->Passengers[2] = GetMoverFromPartId(PlayerPart + 2)->GetPilot();
+        vehicle->Passengers[0] = GetMoverFromPartId(force.size() > 1 ? force[1] : force[0])->GetPilot();
+        vehicle->Passengers[2] = GetMoverFromPartId(force.back())->GetPilot();
         REQUIRE(!vehicle->Passengers[0].expired());
         REQUIRE(!vehicle->Passengers[2].expired());
         return vehicle;
+    }
+
+    /// <summary>INTERFACE STYLE switched to MODERN and back mid-battle: CLASSIC's deck made again from the model.</summary>
+    void StyleThereAndBack()
+    {
+        for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+        {
+            GInterfaceStyle = std::to_underlying(style);
+            TacticalInterface()->FollowStyleSetting();
+            REQUIRE(TacticalInterface()->Style() == style);
+            DeckFrames();
+        }
+    }
+
+    /// <summary>The tactical map's place on the screen.</summary>
+    std::pair<int32_t, int32_t> MapPlace()
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        return {map->GlobalX(), map->GlobalY()};
     }
 }
 
@@ -1113,6 +1173,124 @@ TEST_CASE_ISOLATED("mission save: a battle saved on DATA showing a 'Mech or a ve
         DeckFrames();
         CHECK(MapShown() == shown);
     }
+}
+
+/// <summary>
+/// The deck put away, then made again from the battle model, by a save's load or by INTERFACE STYLE switched to MODERN
+/// and back: it lies away, but for its tabs, and comes back out to where it was. It was placed away before it was put on
+/// the screen, which took the place away for its home: it never came back out for the rest of the mission.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a deck saved away loads away and comes back out, and so after the style's switch")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The right edge of the deck away: only its tabs, past it, show.
+    static constexpr int32_t AwayRight = 2;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::string mission = MissionUp();
+    DeckFrames();
+    const std::pair<int32_t, int32_t> out = MapPlace();
+
+    const auto awayThenOut = [&out](std::string_view how, const std::function<void()>& remake)
+    {
+        MCTest::Scope scope{std::string(how)};
+        TacticalMap()->HideMe(true);
+        DeckFrames();
+        REQUIRE(TacticalInterface()->Battle().DeckHidden);
+        remake();
+        REQUIRE(TacticalInterface()->Battle().DeckHidden);
+        CHECK_EQ(MapPlace().first + TacticalMap()->Width(), AwayRight);
+        TacticalInterface()->ShowPage(MCTacmapPage::Map);
+        DeckFrames();
+        CHECK(!TacticalInterface()->Battle().DeckHidden);
+        CHECK(MapPlace() == out);
+    };
+
+    awayThenOut("loaded", [&mission] { REQUIRE(RestoreInTheDark(mission, MCBattleSave::Write()).has_value()); });
+    awayThenOut("the style switched there and back", StyleThereAndBack);
+}
+
+/// <summary>
+/// The view zoomed out, then the deck made again from the battle model, by a save's load or by INTERFACE STYLE switched
+/// to MODERN and back: the palette's zoom button shows it pushed, as it does whenever the view is zoomed out. It was
+/// made unpushed, and was the wrong way round till the next zoom.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "mission save: the palette's zoom button shows the view zoomed out after a load and the style's switch")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The zoom as in play, not fixed.
+    MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::string mission = MissionUp();
+    DeckFrames();
+
+    if (!TacticalInterface()->Battle().PaletteShown)
+    {
+        ::TogglePalette();
+    }
+
+    REQUIRE(TacticalInterface()->Battle().PaletteShown);
+
+    const auto zoomedOutThen = [](std::string_view how, const std::function<void()>& remake)
+    {
+        MCTest::Scope scope{std::string(how)};
+
+        if (!MCMainView()->ZoomedOut())
+        {
+            MCMainView()->ToggleZoom();
+        }
+
+        DeckFrames();
+        REQUIRE(MCMainView()->ZoomedOut());
+        REQUIRE(TacticalMap()->ToolButtons[7]->Pushed != 0);
+        remake();
+        REQUIRE(MCMainView()->ZoomedOut());
+        CHECK(TacticalMap()->ToolButtons[7]->Pushed != 0);
+    };
+
+    zoomedOutThen("loaded", [&mission] { REQUIRE(RestoreInTheDark(mission, MCBattleSave::Write()).has_value()); });
+    zoomedOutThen("the style switched there and back", StyleThereAndBack);
+}
+
+/// <summary>
+/// The palette's arrow as the palette stands, pushed while it's open, as closing and opening it leave it: at a mission's
+/// start that opens it (windows.fit's ShowPalette, OB-310), after a save's load and after INTERFACE STYLE switched to
+/// MODERN and back. It was made up over the open palette, and stayed so till the palette was closed and opened again.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "mission save: the palette's arrow shows it open at a mission's start, after a load and the style's switch")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::string mission = MissionUp();
+    DeckFrames();
+    // (Open at the start, as windows.fit has it.)
+    REQUIRE(TacticalInterface()->Battle().PaletteShown);
+
+    const auto arrowShowsPalette = [](std::string_view when)
+    {
+        MCTest::Scope scope{std::string(when)};
+        CHECK_EQ(TacticalMap()->PaletteButton->Pushed != 0, TacticalInterface()->Battle().PaletteShown);
+    };
+
+    arrowShowsPalette("the mission's start");
+    REQUIRE(RestoreInTheDark(mission, MCBattleSave::Write()).has_value());
+    DeckFrames();
+    arrowShowsPalette("loaded");
+    StyleThereAndBack();
+    arrowShowsPalette("the style switched there and back");
 }
 
 /// <summary>

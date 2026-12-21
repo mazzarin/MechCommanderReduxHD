@@ -2,6 +2,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
 #include "engine/MCByteFlag.h"
 #include "engine/MCFont.h"
 #include "gui/MCGuiFont.h"
@@ -534,6 +535,9 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         return result;
     }
 
+    _OutX = xPos;
+    _OutY = yPos;
+
     if (MultiPlayer() == nullptr)
     {
     }
@@ -732,6 +736,9 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             button.Framed = false;
             button.Callback().SetExec(::TogglePalette);
         });
+    // Port fix: the arrow as the palette stands, pushed while it's open, as closing and opening it leave it. A map made
+    // again (a save's load, the style's switch) may find it open.
+    PaletteButton->Pushed = TacticalInterface()->Battle().PaletteShown;
 
     const auto makeMarker = [this](std::string_view picture)
     {
@@ -798,6 +805,15 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             buttonX = 6;
             buttonY = 0x19;
         }
+    }
+
+    // Port fix: the zoom button as the main view's zoom stands, pushed when zoomed out (MCViewWindow keeps it in step
+    // from then on). A map made again (a save's load, the style's switch) may find the view zoomed out; a mission's
+    // start finds its zoom not yet begun, which its zoom toggle begins.
+    if (const std::shared_ptr<MCViewWindow> view = MCMainView();
+        view != nullptr && view->ZoomHeight > 0.0f && view->ZoomedOut())
+    {
+        ToggleZoom();
     }
 
     VideoWindow = CreateChild<MCVideoWindow>(
@@ -1231,12 +1247,11 @@ auto MCTacticalMap::Display() -> void
         }
         else
         {
-            const bool home = HideOffset < 0 ? (HomeX >= GlobalX() && HomeY >= GlobalY())
-                                             : (HomeX <= GlobalX() && HomeY <= GlobalY());
+            const bool home = HideOffset < 0 ? (_OutX >= X() && _OutY >= Y()) : (_OutX <= X() && _OutY <= Y());
 
             if (home)
             {
-                MoveTo(HomeX - ParentObject()->GlobalX(), HomeY - ParentObject()->GlobalY(), true);
+                MoveTo(_OutX, _OutY, true);
                 HideOffset = 0;
             }
         }
@@ -1354,8 +1369,8 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     if (hide != 0)
     {
         // Slide off the left edge, from here.
-        HomeX = GlobalX();
-        HomeY = GlobalY();
+        _OutX = X();
+        _OutY = Y();
         HideOffset = (2 - GlobalX()) - Width();
         Hidden = hide;
         TacticalInterface()->Battle().DeckHidden = Hidden;
@@ -1365,14 +1380,14 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     // Slide back home.
     Hidden = false;
     TacticalInterface()->Battle().DeckHidden = false;
-    HideOffset = HomeX != GlobalX() ? HomeX - GlobalX() : HomeY - GlobalY();
+    HideOffset = _OutX != X() ? _OutX - X() : _OutY - Y();
 }
 
 auto MCTacticalMap::PlaceHidden() -> void
 {
     // Where HideMe's slide comes to rest, at once and without its sound.
-    HomeX = GlobalX();
-    HomeY = GlobalY();
+    _OutX = X();
+    _OutY = Y();
     Hidden = true;
     HideOffset = 0;
     MoveTo(X() + (2 - GlobalX()) - Width(), Y(), true);

@@ -2680,6 +2680,9 @@ auto MCMission::LoadWindowStatus() -> void
         if (map != nullptr)
         {
             map->PaletteFrame->ShowGuiWindow(showPalette);
+            // OB-310 (fixed): its arrow as closing and opening it leave it, pushed while it's open. The original left it
+            // up over the open palette till the palette was closed and opened again.
+            map->PaletteButton->Pushed = showPalette;
         }
     }
 
