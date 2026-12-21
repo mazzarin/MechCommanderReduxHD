@@ -13,7 +13,7 @@
      logistics/MCLogisticsTabs. A match's chat stands in the left column, open or two lines small.
      A list's own element (the one with data-for) reads its item only behind "i < list.size ?": RmlUi updates a list
      and its copies' own bindings in either order, so a list grown shorter would have its copies past the end read. -->
-<body class="night" data-model="campaign" data-class-mp="mp" data-class-keyscarry="keysCarry" data-class-tips="tab == 0"
+<body class="night" data-model="campaign" data-class-mp="mp" data-class-keyscarry="keysCarry"
       data-class-chatB="mp &amp;&amp; chatOpen" data-class-chatBmin="mp &amp;&amp; !chatOpen">
     <div id="topbar" class="bar" data-page-top="">
         <div class="stage16">
@@ -38,7 +38,9 @@
     <div class="stage16">
         <div id="page" class="content">
             <!-- BRIEFING -->
-            <div id="bf" data-if="tab == 0">
+            <!-- Port-only (Redux HD): BRIEFING's .tips (loadout.rcss) its own, never changed: a class changed on the body
+                 had RmlUi match every element of the document again (every tab's kept rows) on each switch. -->
+            <div id="bf" class="tips" data-if="tab == 0">
                 <div id="bf-top">
                     <div id="bf-left" data-class-docked="videoDocked">
                         <div class="eyebrow" data-if="eyebrow != ''">{{eyebrow}}</div>

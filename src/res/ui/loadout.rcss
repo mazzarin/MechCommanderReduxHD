@@ -73,7 +73,7 @@
 #topbar { height: 28dp; }
 #topbar .content { padding-top: 0dp; }
 .mp #topbar { height: 47dp; }
-#page { padding-top: 33dp /* place */; padding-bottom: 23dp /* place */; }
+#page { padding-top: 33dp /* place */; padding-bottom: var(--s-8); }
 .mp #page { padding-top: 52dp /* place */; }
 
 /* 1998's places: at the top the orders (the left column), the groups (as narrow as two cards), the map (1998's 284,
@@ -110,18 +110,19 @@
 #bf-foot { flex: 0 0 386dp; margin-left: var(--gap); }  /* 103 + 16 + 267, from the groups' left edge */
 .mp #bf-foot { flex-basis: 361dp; }         /* 97 + 16 + 248 */
 .tips #bf-foot { flex-basis: 401dp; }       /* 103 + 16 + 282 */
-.tips.mp #bf-foot { flex-basis: 376dp; }    /* 97 + 16 + 263 */
+.mp .tips #bf-foot { flex-basis: 376dp; }   /* 97 + 16 + 263 */
 .chatB #bf-bl { border-top-width: 0dp; }  /* the chat stands there (below) */
 #bf-bl > .chat-bar { flex: 0 0 auto; align-self: flex-start; width: 256dp; }  /* small: under READY AREA, chat B's width */
 
-/* Without the hint line (.tips): the page to 8 over the window's foot (the hint line's 15 freed), all of it to the
-   map: 282 (634 px at 1080), 263 in a match. The keys in a tooltip by the focused or hovered thing; ? lists the
-   screen's keys, its hint in the bar before RP. */
-.tips #page { padding-bottom: var(--s-8); }
+/* Without the hint line (BRIEFING's .tips): the page to 8 over the window's foot (the hint line's 15 freed), all of it
+   to the map: 282 (634 px at 1080), 263 in a match. The keys in a tooltip by the focused or hovered thing; ? lists the
+   screen's keys, its hint in the bar before RP. Port-only (Redux HD): the hint line's 15 kept by PURCHASING and the
+   MECH BAY under their own part (#lg), the page's foot the same 8 on all three, so no class changes as the tabs do. */
+#lg { margin-bottom: 15dp /* place */; }
 .tips #bf-mapcol { flex-basis: 282dp; }
 .tips #bf-map { width: 282dp; height: 282dp; }
-.tips.mp #bf-mapcol { flex-basis: 263dp; }
-.tips.mp #bf-map { width: 263dp; height: 263dp; }
+.mp .tips #bf-mapcol { flex-basis: 263dp; }
+.mp .tips #bf-map { width: 263dp; height: 263dp; }
 /* The cards 1998's 50x44 (a match 47x41), in the wells and READY AREA alike: the groups spread down the band's room,
    group 1's head at its top, group 3's wells' foot at the weight's. */
 /* The keys' focus ring on a card. */
