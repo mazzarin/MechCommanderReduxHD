@@ -20,6 +20,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpGroup.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
@@ -84,6 +85,9 @@ namespace
     constexpr std::string_view HostName = "BOB";
     constexpr std::string_view GuestName = "ANN";
     constexpr std::string_view GameName = "Two games";
+    /// <summary>A name's trade mark sign as the network gives it (UTF-8), and as the game fonts list it.</summary>
+    constexpr std::string_view TradeMarkUtf8 = "\xe2\x84\xa2";
+    constexpr std::string_view TradeMarkByte = "\x99";
 
     /// <summary>The files the two games signal by: the host's room is open; its test has ended; where the guest's game has
     /// the units after the battle; its results' players by kills.</summary>
@@ -1054,6 +1058,18 @@ namespace
     {
         CHECK_EQ(MCOwnerLineName(*Side(true).front()), PlayerName());
 
+        // Port fix (the user's 21 Dec): the owner line has a name's ™ in the game fonts' characters, as the hover tag
+        // draws it, not its UTF-8 bytes (which showed as "â„¢").
+        {
+            const std::shared_ptr<MCFidpPlayer> me = MultiPlayer()->SessionManager->MyPlayer();
+            REQUIRE(me != nullptr);
+            const std::string name = me->Name;
+            me->Name = std::format("{}{}", PlayerName(), TradeMarkUtf8);
+            const std::string shown = MCOwnerLineName(*Side(true).front());
+            me->Name = name;
+            CHECK_EQ(shown, std::format("{}{}", PlayerName(), TradeMarkByte));
+        }
+
         if (!MCMatchHas(MCMatchFeature::Renegades))
         {
             ThirdSideShown.reset();
@@ -1790,6 +1806,20 @@ namespace
 
             return count;
         };
+
+        // Port fix (the user's 21 Dec): the line names the other player with their name's ™ in the font's characters,
+        // not its UTF-8 bytes (which showed as "â„¢").
+        MCSessionManager& session = *MultiPlayer()->SessionManager;
+        const std::shared_ptr<MCFidpPlayer> me = session.MyPlayer();
+        const auto other = std::ranges::find_if(session.Players, [&me](const auto& player) { return player != me; });
+        REQUIRE(other != session.Players.end());
+        const std::string name = (*other)->Name;
+        (*other)->Name = std::format("{}{}", name, TradeMarkUtf8);
+        const std::optional<std::string> stats = session.GetStats();
+        (*other)->Name = name;
+        REQUIRE(stats.has_value());
+        CHECK(stats->find(std::format("{}{}", name, TradeMarkByte)) != std::string::npos);
+        CHECK(stats->find(TradeMarkUtf8) == std::string::npos);
 
         const int32_t without = cyanPixels();
         DisplayProfileData = ShowStats;

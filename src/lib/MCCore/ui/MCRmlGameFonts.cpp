@@ -1,11 +1,11 @@
 #include "stdafx.h"
 #include "ui/MCRmlGameFonts.h"
 
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "platform/MCDisplay.h"
-#include "platform/MCInput.h"
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSharpText.h"
 #include "platform/MCUiDraws.h"
@@ -58,8 +58,6 @@ namespace
     /// <summary>A redraw's texel: its font byte (red) and coverage (green), MCSharpText::Redraw's.</summary>
     constexpr size_t ByteChannel = 0;
     constexpr size_t CoverageChannel = 1;
-    /// <summary>The character drawn for one a font's table can't hold.</summary>
-    constexpr uint8_t Unknown = '?';
     /// <summary>The fields of a glyph picture's source after the scheme: font, drawing, colours.</summary>
     constexpr size_t SourceFields = 3;
     constexpr std::string_view SharpWord = "sharp";
@@ -637,23 +635,6 @@ void MCRmlGameFonts::Forget()
 
 std::vector<uint8_t> MCRmlGameFonts::Characters(std::string_view utf8)
 {
-    std::vector<uint8_t> characters;
-    const Rml::StringView string(utf8.data(), utf8.data() + utf8.size());
-
-    for (Rml::StringIteratorU8 it(string.begin(), string.begin(), string.end()); it; ++it)
-    {
-        const auto code = static_cast<uint32_t>(*it);
-
-        if (code < static_cast<uint32_t>(::Characters))
-        {
-            characters.push_back(static_cast<uint8_t>(code));
-            continue;
-        }
-
-        // Port fix: a character past Latin-1 by the game's code page (a name's ™ was '?').
-        const int windows = MCInput::CodePointToWindows1252(code);
-        characters.push_back(windows >= 0 ? static_cast<uint8_t>(windows) : Unknown);
-    }
-
-    return characters;
+    const std::string text = MCFontGlyphs::TextOf(utf8);
+    return {text.begin(), text.end()};
 }

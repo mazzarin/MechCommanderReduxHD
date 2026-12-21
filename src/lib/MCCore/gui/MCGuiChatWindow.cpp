@@ -331,11 +331,12 @@ auto MCGuiChatWindow::PlayerLine(uint32_t playerId, std::string_view text, int32
 
     // Port fix: a sender no longer in the session shows as "?" in player 0's colour, as OB-162 has it in the lobby's
     // chat (the original read its name and number through null). Port-only (Redux HD): the name boxes take any letter
-    // (UTF-8); the name drawn in the 1998 font's bytes, as the lobby's chat holds it (MCChatView::AsChatBytes).
+    // (UTF-8); the name drawn in the 1998 font's bytes, as the lobby's chat holds it (MCChatView::AsNameBytes: its ™
+    // kept, the user's 21 Dec).
     if (const auto player = playerId != 0 ? MultiPlayer()->SessionManager->GetPlayer(playerId) : nullptr;
         player != nullptr)
     {
-        name = MCChatView::AsChatBytes(player->Name);
+        name = MCChatView::AsNameBytes(player->Name);
         playerNumber = player->PlayerNumber;
     }
 

@@ -1867,10 +1867,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // (MCLogistics::HandleLostPlayer).
     if (InLogistics && !InMission && playerID == hostId && !LaunchedFromLobby && MCCoopSession::Playing())
     {
-        const std::string line = leaving != nullptr
-                                     ? MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
-                                                      MCChatView::AsNameBytes(leaving->Name).c_str())
-                                     : MCRoomEnd::GuestLine();
+        // Port fix: the line said over the remade screens (the games screen, or a dialog) in UTF-8, as GuestLine's: the
+        // name as typed, not in the chat's bytes (a ™ there wasn't UTF-8).
+        const std::string line =
+            leaving != nullptr
+                ? MCFormatPrintf(MCChatView::AsUtf8(LoadGameString(PlayerLeftString, PlayerLeftStringLength)).c_str(),
+                                 leaving->Name.c_str())
+                : MCRoomEnd::GuestLine();
         SDL_Log("Co-op: player %u, the planning's host, has left: the planning ends here", playerID);
         LeaveUnloadedMatch(line);
         return;

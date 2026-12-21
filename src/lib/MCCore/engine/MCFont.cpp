@@ -18,6 +18,96 @@ namespace
 
         return stroke + 1;
     }
+
+    /// <summary>A stroke in the letter's pixels (scaled with it), and the end of a letter's strokes.</summary>
+    constexpr uint8_t PixelStroke = 1;
+    constexpr uint8_t StrokesEnd = 0;
+    /// <summary>The font's '|', which the game's font lists for the characters it never drew (0x81-0x9F but ’).</summary>
+    constexpr uint8_t Bar = '|';
+    /// <summary>Windows-1252's trade mark sign.</summary>
+    constexpr uint8_t TradeMark = 0x99;
+    /// <summary>™'s cell: its strokes to column 8 and a column apart, as high as the font's capitals' cells.</summary>
+    constexpr uint8_t TradeMarkWidth = 10;
+    constexpr uint8_t TradeMarkHeight = 8;
+
+    /// <summary>A pixel stroke's ends in its letter's cell.</summary>
+    struct MCStroke
+    {
+        uint8_t X0 = 0;
+        uint8_t Y0 = 0;
+        uint8_t X1 = 0;
+        uint8_t Y1 = 0;
+    };
+
+    /// <summary>
+    /// Port fix: ™ in the font's strokes, a small T and M on its capitals' top line (row 1), 3 rows high, the pixels the
+    /// 1998 bitmap fonts' 8-line ™ has (MCFontGlyphs): "###.#...#", ".#..##.##", ".#..#.#.#".
+    /// </summary>
+    constexpr std::array<MCStroke, 6> TradeMarkStrokes = {{
+        {.X0 = 0, .Y0 = 1, .X1 = 2, .Y1 = 1}, // T's bar
+        {.X0 = 1, .Y0 = 1, .X1 = 1, .Y1 = 3}, // its stem
+        {.X0 = 4, .Y0 = 3, .X1 = 4, .Y1 = 1}, // M's left side
+        {.X0 = 4, .Y0 = 1, .X1 = 6, .Y1 = 3}, // its V, down
+        {.X0 = 6, .Y0 = 3, .X1 = 8, .Y1 = 1}, // and up
+        {.X0 = 8, .Y0 = 1, .X1 = 8, .Y1 = 3}, // its right side
+    }};
+
+    /// <summary>™'s entry in the font's layout: its letter, cell, strokes and their end.</summary>
+    std::vector<uint8_t> TradeMarkLetter()
+    {
+        std::vector<uint8_t> letter = {TradeMark, TradeMarkWidth, TradeMarkHeight};
+
+        for (const MCStroke& stroke : TradeMarkStrokes)
+        {
+            letter.insert(letter.end(), {PixelStroke, stroke.X0, stroke.Y0, stroke.X1, stroke.Y1});
+        }
+
+        letter.push_back(StrokesEnd);
+        return letter;
+    }
+
+    /// <summary>The entry at <paramref name="entry"/> past its letter: its width, height, strokes and their end.</summary>
+    std::span<const uint8_t> LetterBody(std::span<const uint8_t> data, size_t entry)
+    {
+        return data.subspan(entry + 1, NextLetter(data, entry) - entry - 1);
+    }
+
+    /// <summary>
+    /// Port fix: <paramref name="data"/> with ™ drawn (<see cref="TradeMarkStrokes"/>) where the font lists it as its '|',
+    /// as the game's font.bin does: a player's name's ™ showed as a bar in the battle's hover tags and latencies line. A
+    /// font with a ™ of its own, or without a '|' to tell, is kept as it is.
+    /// </summary>
+    std::vector<uint8_t> WithTradeMark(std::vector<uint8_t> data)
+    {
+        std::optional<size_t> bar;
+        std::optional<size_t> mark;
+
+        // The first of each, as Find looks letters up.
+        for (size_t entry = 0; data[entry] != 0; entry = NextLetter(data, entry))
+        {
+            if (data[entry] == Bar && !bar.has_value())
+            {
+                bar = entry;
+            }
+            else if (data[entry] == TradeMark && !mark.has_value())
+            {
+                mark = entry;
+            }
+        }
+
+        if (!bar.has_value() || !mark.has_value() ||
+            !std::ranges::equal(LetterBody(data, *bar), LetterBody(data, *mark)))
+        {
+            return data;
+        }
+
+        const size_t after = NextLetter(data, *mark);
+        std::vector<uint8_t> drawn(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(*mark));
+        const std::vector<uint8_t> letter = TradeMarkLetter();
+        drawn.insert(drawn.end(), letter.begin(), letter.end());
+        drawn.insert(drawn.end(), data.begin() + static_cast<std::ptrdiff_t>(after), data.end());
+        return drawn;
+    }
 }
 
 MCFont::MCFont(std::vector<uint8_t> data) : _Data(std::move(data))
@@ -26,6 +116,8 @@ MCFont::MCFont(std::vector<uint8_t> data) : _Data(std::move(data))
     {
         return;
     }
+
+    _Data = WithTradeMark(std::move(_Data));
 
     // The tallest letter, 0xFF not counted.
     for (size_t letter = 0; _Data[letter] != 0; letter = NextLetter(_Data, letter))

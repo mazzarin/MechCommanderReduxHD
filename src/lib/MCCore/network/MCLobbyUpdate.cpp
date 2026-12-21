@@ -202,16 +202,31 @@ namespace
         return MCUpperText(text);
     }
 
+    /// <summary>What the room's other games say of a player restarting into an update: over the remade screens, and in
+    /// 1998's capitals.</summary>
+    constexpr std::string_view UpdatingSentence = "{} is updating.";
+    constexpr std::string_view UpdatingCapitals = "{} IS UPDATING.";
+
     /// <summary>What the room's other games say of player <paramref name="name"/> restarting into an update.</summary>
     std::string UpdatingText(std::string_view name)
     {
         // Port-only (SPEC-menus.md's stage 4): over the remade screens, a sentence with the name as typed.
         if (MCRmlFlow::Showing())
         {
-            return std::format("{} is updating.", name);
+            return std::format(UpdatingSentence, name);
         }
 
-        return std::format("{} IS UPDATING.", Upper(name));
+        return std::format(UpdatingCapitals, Upper(name));
+    }
+
+    /// <summary>
+    /// <see cref="UpdatingText"/> for the chat: the name alone in the chat's 1998 bytes (as typed, or in capitals while
+    /// UTF-8), so the sentence's words are never cut by a long name's conversion.
+    /// </summary>
+    std::string UpdatingBytes(std::string_view name)
+    {
+        return MCRmlFlow::Showing() ? std::format(UpdatingSentence, MCChatView::AsNameBytes(name))
+                                    : std::format(UpdatingCapitals, MCChatView::AsUpperNameBytes(name));
     }
 
     /// <summary>
@@ -738,7 +753,7 @@ namespace
             // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
             if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
             {
-                chat->AddLine(std::format(NotBackFormat, Upper(MCChatView::AsNameBytes(gone.Name))));
+                chat->AddLine(std::format(NotBackFormat, MCChatView::AsUpperNameBytes(gone.Name)));
             }
         }
     }
@@ -1146,7 +1161,7 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(UpdatingText(MCChatView::AsNameBytes(player->Name)));
+        chat->AddLine(UpdatingBytes(player->Name));
     }
 }
 
@@ -1174,7 +1189,7 @@ auto MCLobbyUpdate::RestartOff(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(std::format(UpdateOffFormat, Upper(MCChatView::AsNameBytes(name))));
+        chat->AddLine(std::format(UpdateOffFormat, MCChatView::AsUpperNameBytes(name)));
     }
 }
 
