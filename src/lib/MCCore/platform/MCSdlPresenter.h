@@ -36,6 +36,8 @@ public:
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
     std::expected<void, std::string> Present(const MCFrame& frame) override;
+    /// <summary>Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen).</summary>
+    void ShowBeforeInput() override;
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
     uint64_t OverlayRedraws() const override { return _OverlayUploads; }
@@ -80,8 +82,13 @@ private:
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
     MCFrameQueuePacing _QueuePacing;
     uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
-    /// <summary>Port-only: when the last frame shown was handed over (SDL_GetTicksNS; 0: not since one was held back).</summary>
+    /// <summary>
+    /// Port-only: when the last frame shown was handed over, or the wait for the screen after it ended (SDL_GetTicksNS;
+    /// 0: not since one was held back): the next frame's work starts then.
+    /// </summary>
     uint64_t _ShownEndNs = 0;
+    /// <summary>Port-only: how long the waits for the screen since the last frame shown took (ms), the screen's hold.</summary>
+    double _ScreenWaitMs = 0.0;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;

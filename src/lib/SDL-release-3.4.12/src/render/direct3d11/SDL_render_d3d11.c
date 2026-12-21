@@ -39,6 +39,16 @@
 
 #include "SDL_shaders_d3d11.h"
 
+/* MechCommander Redux (tools/vendor/README.md, "Patched: SDL's Direct3D 11 swap chain"): with this hint set before the
+ * renderer is made, its swap chain has three buffers and a frame latency waitable object
+ * (IDXGISwapChain2::GetFrameLatencyWaitableObject), which the application waits on before each frame. With two buffers
+ * a frame that misses the compositor's refresh holds up the next as well (half the refresh rate); the waitable keeps
+ * the third buffer from letting frames queue ahead of the screen.
+ */
+#ifndef SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE
+#define SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE "SDL_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE"
+#endif
+
 #define SAFE_RELEASE(X)                                   \
     if ((X)) {                                            \
         IUnknown_Release(SDL_static_cast(IUnknown *, X)); \
@@ -637,6 +647,10 @@ static HRESULT D3D11_CreateDeviceResources(SDL_Renderer *renderer)
     }
 #endif // HAVE_DXGI1_5_H
 
+    if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE, false)) {
+        data->swapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    }
+
     if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_WARP, false)) {
         driverType = D3D_DRIVER_TYPE_WARP;
         dxgiAdapter = NULL;
@@ -879,6 +893,9 @@ static HRESULT D3D11_CreateSwapChain(SDL_Renderer *renderer, int w, int h)
     swapChainDesc.SampleDesc.Quality = 0;
     swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     swapChainDesc.BufferCount = 2; // Use double-buffering to minimize latency.
+    if (data->swapChainFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+        swapChainDesc.BufferCount = 3; // The application's waits on the waitable object keep the latency down.
+    }
     if (WIN_IsWindows8OrGreater()) {
         swapChainDesc.Scaling = DXGI_SCALING_NONE;
     } else {

@@ -10,12 +10,54 @@
 
 #include <SDL3/SDL.h>
 
+void MCScreenWaits::Begin()
+{
+    _Owed = 1;
+    _TimeoutsInRow = 0;
+    _Stopped = false;
+}
+
+void MCScreenWaits::Drained()
+{
+    _Owed = 0;
+    _TimeoutsInRow = 0;
+    _Stopped = false;
+}
+
+void MCScreenWaits::Presented()
+{
+    if (!_Stopped)
+    {
+        ++_Owed;
+    }
+}
+
+uint32_t MCScreenWaits::Run(const std::function<bool()>& wait)
+{
+    uint32_t came = 0;
+
+    while (!_Stopped && _Owed > 0)
+    {
+        if (!wait())
+        {
+            _Stopped = ++_TimeoutsInRow >= TimeoutsToStop;
+            break;
+        }
+
+        --_Owed;
+        _TimeoutsInRow = 0;
+        ++came;
+    }
+
+    return came;
+}
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi.h>
+#include <dxgi1_3.h>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -40,6 +82,33 @@ struct MCSdlDirect3D::State
     std::atomic<uint32_t> Wakes{0};
     /// <summary>The keeping-awake thread; stopped and joined first, as it reads the rest.</summary>
     std::jthread Awake;
+    /// <summary>The renderer, whose swap chain is read as it's needed (SDL makes a new one if its device is lost).</summary>
+    SDL_Renderer* Renderer = nullptr;
+    /// <summary>
+    /// SDL's swap chain as last read (not held: a second reference would keep it alive, and a window takes one flip
+    /// swap chain at a time), its frame latency waitable (null: none, or not one of SDL's waitable swap chains), and the
+    /// waits on it.
+    /// </summary>
+    IDXGISwapChain* SwapChain = nullptr;
+    HANDLE Waitable = nullptr;
+    MCScreenWaits Waits;
+    /// <summary>The frames the screen may queue (SetFrameLatency's), given to each new swap chain.</summary>
+    uint32_t Frames = 1;
+    bool VSync = false;
+    /// <summary>Whether the waits' stop was logged (once a swap chain).</summary>
+    bool StopLogged = false;
+    /// <summary>Whether a frame was shown with vsync off since it was last on (the waitable's count then unknown).</summary>
+    bool ShownWithoutVSync = false;
+
+    void ReadSwapChain();
+
+    ~State()
+    {
+        if (Waitable != nullptr)
+        {
+            CloseHandle(Waitable);
+        }
+    }
 };
 
 namespace
@@ -121,8 +190,75 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>SDL's swap chain now, as SDL gives it out (no reference taken).</summary>
+    IDXGISwapChain* SwapChainOf(SDL_Renderer& renderer)
+    {
+        return static_cast<IDXGISwapChain*>(SDL_GetPointerProperty(SDL_GetRendererProperties(&renderer),
+                                                                   SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER, nullptr));
+    }
+
+    /// <summary>One wait on the waitable, at most <paramref name="longest"/>: whether it came.</summary>
+    bool WaitFor(HANDLE waitable, std::chrono::milliseconds longest)
+    {
+        return WaitForSingleObjectEx(waitable, static_cast<DWORD>(longest.count()), FALSE) == WAIT_OBJECT_0;
+    }
+}
+
+/// <summary>
+/// Takes SDL's swap chain anew if it isn't the one read last (the first, or one made after a lost device): its
+/// waitable, if SDL made it with one, given the frames asked, the wait for its first count owed.
+/// </summary>
+void MCSdlDirect3D::State::ReadSwapChain()
+{
+    IDXGISwapChain* const swapChain = Renderer != nullptr ? SwapChainOf(*Renderer) : nullptr;
+
+    if (swapChain == SwapChain)
+    {
+        return;
+    }
+
+    SwapChain = swapChain;
+
+    if (Waitable != nullptr)
+    {
+        CloseHandle(Waitable);
+        Waitable = nullptr;
+    }
+
+    StopLogged = false;
+    DXGI_SWAP_CHAIN_DESC description{};
+    ComPtr<IDXGISwapChain2> waitable;
+
+    if (swapChain == nullptr || FAILED(swapChain->GetDesc(&description)) ||
+        (description.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) == 0 ||
+        FAILED(swapChain->QueryInterface(IID_PPV_ARGS(&waitable))))
+    {
+        return;
+    }
+
+    if (const HRESULT set = waitable->SetMaximumFrameLatency(Frames); FAILED(set))
+    {
+        SDL_Log("MCSdlDirect3D: the swap chain refused a queue of %u frames (0x%08lx)", static_cast<unsigned>(Frames),
+                static_cast<unsigned long>(set));
+    }
+
+    Waitable = waitable->GetFrameLatencyWaitableObject();
+
+    if (Waitable == nullptr)
+    {
+        SDL_Log("MCSdlDirect3D: the swap chain gave no frame latency waitable; frames aren't paced by it");
+        return;
+    }
+
+    Waits.Begin();
+}
+
 MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<State>())
 {
+    _State->Renderer = &renderer;
+
     auto* device = static_cast<ID3D11Device*>(
         SDL_GetPointerProperty(SDL_GetRendererProperties(&renderer), SDL_PROP_RENDERER_D3D11_DEVICE_POINTER, nullptr));
 
@@ -153,9 +289,21 @@ bool MCSdlDirect3D::Has() const
 
 bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
 {
+    State& state = *_State;
+    state.Frames = frames;
+    state.ReadSwapChain();
+
+    // A waitable swap chain keeps its own latency (the device's isn't its).
+    if (state.Waitable != nullptr)
+    {
+        ComPtr<IDXGISwapChain2> waitable;
+        return SUCCEEDED(state.SwapChain->QueryInterface(IID_PPV_ARGS(&waitable))) &&
+               SUCCEEDED(waitable->SetMaximumFrameLatency(frames));
+    }
+
     ComPtr<IDXGIDevice1> dxgi;
 
-    if (_State->Device == nullptr || FAILED(_State->Device.As(&dxgi)))
+    if (state.Device == nullptr || FAILED(state.Device.As(&dxgi)))
     {
         return false;
     }
@@ -163,9 +311,85 @@ bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
     return SUCCEEDED(dxgi->SetMaximumFrameLatency(frames));
 }
 
+void MCSdlDirect3D::SetVSync(bool on)
+{
+    State& state = *_State;
+
+    if (on == state.VSync)
+    {
+        return;
+    }
+
+    state.VSync = on;
+    state.ReadSwapChain();
+
+    if (!on || state.Waitable == nullptr || !state.ShownWithoutVSync)
+    {
+        return;
+    }
+
+    // Without vsync no frame was waited for, so the waitable's count is the frames shown since: spent here, the frames
+    // still queued let go as they leave (each within a refresh or two), until none is left to.
+    state.ShownWithoutVSync = false;
+
+    while (WaitFor(state.Waitable, DrainWait))
+    {
+    }
+
+    state.Waits.Drained();
+}
+
+bool MCSdlDirect3D::ScreenOwed()
+{
+    State& state = *_State;
+
+    if (!state.VSync)
+    {
+        return false;
+    }
+
+    state.ReadSwapChain();
+    return state.Waitable != nullptr && !state.Waits.Stopped() && state.Waits.Owed() > 0;
+}
+
+bool MCSdlDirect3D::WaitForScreen()
+{
+    if (!ScreenOwed())
+    {
+        return false;
+    }
+
+    State& state = *_State;
+    state.Waits.Run([&state] { return WaitFor(state.Waitable, ScreenWaitLongest); });
+
+    if (state.Waits.Stopped() && !state.StopLogged)
+    {
+        state.StopLogged = true;
+        SDL_Log("MCSdlDirect3D: the screen's frame latency waitable timed out %u times in a row; frames are shown "
+                "without waiting for it",
+                static_cast<unsigned>(MCScreenWaits::TimeoutsToStop));
+    }
+
+    return true;
+}
+
 void MCSdlDirect3D::Presented()
 {
-    _State->PresentedNs.store(SDL_GetTicksNS(), std::memory_order_relaxed);
+    State& state = *_State;
+    state.PresentedNs.store(SDL_GetTicksNS(), std::memory_order_relaxed);
+
+    if (!state.VSync)
+    {
+        state.ShownWithoutVSync = true;
+        return;
+    }
+
+    state.ReadSwapChain();
+
+    if (state.Waitable != nullptr)
+    {
+        state.Waits.Presented();
+    }
 }
 
 uint32_t MCSdlDirect3D::TakeWakes()
@@ -191,6 +415,20 @@ bool MCSdlDirect3D::Has() const
 }
 
 bool MCSdlDirect3D::SetFrameLatency(uint32_t)
+{
+    return false;
+}
+
+void MCSdlDirect3D::SetVSync(bool)
+{
+}
+
+bool MCSdlDirect3D::ScreenOwed()
+{
+    return false;
+}
+
+bool MCSdlDirect3D::WaitForScreen()
 {
     return false;
 }

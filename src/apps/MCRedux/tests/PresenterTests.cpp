@@ -23,6 +23,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCSdlDirect3D.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
@@ -399,6 +400,88 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
     CHECK_EQ(work(0.75, MCFrameQueuePacing::ClearFor * 2), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, 1), MCFrameQueuePacing::Fewest);
+}
+
+/// <summary>
+/// Port-only (20 Dec): the waits on the screen's frame latency waitable: one for the count a new swap chain starts with,
+/// one for each frame shown, run before the next frame's input; a wait that times out stays owed, a few in a row stop
+/// them for the swap chain; a drain (vsync back on) leaves none owed.
+/// </summary>
+TEST_CASE("presenter: the screen is waited for once a frame shown, and once for a new swap chain's first count")
+{
+    MCScreenWaits waits;
+    uint32_t asked = 0;
+    const auto comes = [&asked]
+    {
+        ++asked;
+        return true;
+    };
+
+    const auto timesOut = [&asked]
+    {
+        ++asked;
+        return false;
+    };
+
+    CHECK_EQ(waits.Owed(), 0u);
+    CHECK_EQ(waits.Run(comes), 0u);
+    CHECK_EQ(asked, 0u);
+
+    // A new swap chain: its first count, then one a frame shown.
+    waits.Begin();
+    CHECK_EQ(waits.Owed(), 1u);
+    CHECK_EQ(waits.Run(comes), 1u);
+    CHECK_EQ(waits.Owed(), 0u);
+    waits.Presented();
+    CHECK_EQ(waits.Owed(), 1u);
+    CHECK_EQ(waits.Run(comes), 1u);
+
+    // Frames shown without a read of the input between (a load's) are all waited for at the next.
+    waits.Presented();
+    waits.Presented();
+    waits.Presented();
+    CHECK_EQ(waits.Run(comes), 3u);
+    CHECK_EQ(waits.Owed(), 0u);
+
+    // A time-out stays owed and stops the run; a wait that comes clears the time-outs.
+    waits.Presented();
+    waits.Presented();
+    asked = 0;
+    CHECK_EQ(waits.Run(timesOut), 0u);
+    CHECK_EQ(asked, 1u);
+    CHECK_EQ(waits.Owed(), 2u);
+    CHECK_FALSE(waits.Stopped());
+    CHECK_EQ(waits.Run(comes), 2u);
+
+    for (uint32_t i = 0; i + 1 < MCScreenWaits::TimeoutsToStop; ++i)
+    {
+        waits.Presented();
+        CHECK_EQ(waits.Run(timesOut), 0u);
+        CHECK_FALSE(waits.Stopped());
+        CHECK_EQ(waits.Run(comes), 1u);
+    }
+
+    // Time-outs in a row stop the waits: nothing more is owed or asked.
+    for (uint32_t i = 0; i < MCScreenWaits::TimeoutsToStop; ++i)
+    {
+        waits.Presented();
+        waits.Run(timesOut);
+    }
+
+    CHECK(waits.Stopped());
+    waits.Presented();
+    asked = 0;
+    CHECK_EQ(waits.Run(comes), 0u);
+    CHECK_EQ(asked, 0u);
+
+    // Drained (vsync back on) or a new swap chain: waited for again.
+    waits.Drained();
+    CHECK_FALSE(waits.Stopped());
+    CHECK_EQ(waits.Owed(), 0u);
+    waits.Presented();
+    CHECK_EQ(waits.Run(comes), 1u);
+    waits.Begin();
+    CHECK_EQ(waits.Owed(), 1u);
 }
 
 namespace
