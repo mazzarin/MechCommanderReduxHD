@@ -1117,6 +1117,19 @@ namespace
         const float density = SDL_GetWindowPixelDensity(&window);
         return density > 0.0f ? density : 1.0f;
     }
+
+    /// <summary>
+    /// <paramref name="value"/> as a float on the same whole number: the nearest float, or the last one before the next
+    /// whole number where the nearest would round onto it.
+    /// </summary>
+    float OnSameWholeNumber(double value)
+    {
+        const auto narrowed = static_cast<float>(value);
+        const double next = std::floor(value) + 1.0;
+        return static_cast<double>(narrowed) < next
+                   ? narrowed
+                   : std::nextafter(static_cast<float>(next), -std::numeric_limits<float>::infinity());
+    }
 }
 
 bool MCDisplay::WindowToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const
@@ -1222,12 +1235,14 @@ bool MCDisplay::MapToLogical(const MCViewport& viewport, int logicalWidth, int l
         return false;
     }
 
-    // Port fix: as the composite picks the screen pixel an output pixel's middle falls on (composite.pshader, the GPU's
-    // composite): times the screen's pixels per output pixel, in floats, so a pixel's middle picks the one it shows. The
-    // screen's pixels times first, a big window's product lost its middle's .5 (3196.5 x 2743 is past 2^23): the mouse
-    // took column 2740 where the picture shows 2739.
-    logicalX = (x - viewport.X) * (static_cast<float>(logicalWidth) / viewport.W);
-    logicalY = (y - viewport.Y) * (static_cast<float>(logicalHeight) / viewport.H);
+    // Port fix: exactly where the point falls on the screen, so a window pixel's middle picks the screen pixel the sharp
+    // screen (HD's: pixels.hlsli's WindowPixel, in whole numbers) shows there: in doubles, times the screen's pixels and
+    // then over the output's (exact for any window), narrowed to a float on the same whole pixel. In floats, a big
+    // window's product lost a middle's .5 (3196.5 x 2743 is past 2^23: 2740 picked where 2739 shows), and a quotient
+    // just under a whole number could round onto it (or, times the screen's pixels per output pixel, as the plain
+    // composite takes them, a third of a pixel off at 2626 x 1259: 2248 where 2247 shows).
+    logicalX = OnSameWholeNumber((static_cast<double>(x) - viewport.X) * logicalWidth / viewport.W);
+    logicalY = OnSameWholeNumber((static_cast<double>(y) - viewport.Y) * logicalHeight / viewport.H);
     return logicalX >= 0.0f && logicalY >= 0.0f && logicalX < static_cast<float>(logicalWidth) &&
            logicalY < static_cast<float>(logicalHeight);
 }

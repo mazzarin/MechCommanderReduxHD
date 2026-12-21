@@ -1091,21 +1091,25 @@ TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and
 }
 
 /// <summary>
-/// Port fix (Astra's third review of softframe-review-092): the mouse at a window pixel's middle picks the screen pixel
-/// the GPU's composite shows there (composite.pshader: the pixel's middle times the screen's pixels per window pixel, in
-/// floats), at every pixel of big and odd windows; where the CPU's composite (in doubles) shows the same one, at a
-/// column of a 3200-wide window where a product past 2^23 lost the middle's .5 (2740 picked, 2739 shown) and at an
-/// exact tie both composites round down (225 picked, 224 shown).
+/// Port fix (Astra's reviews of softframe-review-092): the mouse at a window pixel's middle picks exactly the screen
+/// pixel it falls on, the one the sharp screen (HD's: pixels.hlsli's WindowPixel, in whole numbers) shows there, at every
+/// pixel of big and odd windows, across and down; the CPU's composite (MCComposeScaled, in doubles) shows the same one but
+/// at an exact tie, where it rounds down. In floats, the mouse took 2740 where 2739 shows in a 3200-wide window (a
+/// product past 2^23 lost the middle's .5); times the screen's pixels per window pixel, as the plain GPU composite takes
+/// them, 2248 where 2247 shows at 2626, and 5 where 6 shows at row 18 of 1480 lines (a tie).
 /// </summary>
-TEST_CASE("presenter: the mouse picks the screen pixel the composite shows at a window pixel's middle")
+TEST_CASE("presenter: the mouse picks exactly the screen pixel a window pixel's middle falls on")
 {
-    /// <summary>The screen pixel the GPU's composite shows at output pixel <paramref name="pixel"/>.</summary>
-    const auto gpuShown = [](int pixel, int screen, int output)
+    /// <summary>The screen pixel the sharp screen shows at output pixel <paramref name="pixel"/> (WindowPixel).</summary>
+    const auto sharpShown = [](int pixel, int screen, int output)
     {
-        const float map = static_cast<float>(screen) / static_cast<float>(output);
-        return static_cast<int>(std::floor((static_cast<float>(pixel) + 0.5f) * map));
+        return static_cast<int>((((2 * static_cast<int64_t>(pixel)) + 1) * screen) /
+                                (2 * static_cast<int64_t>(output)));
     };
 
+    /// <summary>Whether output pixel <paramref name="pixel"/>'s middle falls exactly on a screen pixel's edge.</summary>
+    const auto onEdge = [](int pixel, int screen, int output)
+    { return ((((2 * static_cast<int64_t>(pixel)) + 1) * screen) % (2 * static_cast<int64_t>(output))) == 0; };
     /// <summary>The screen pixel the CPU's composite (MCComposeScaled) shows at output pixel <paramref name="pixel"/>.</summary>
     const auto cpuShown = [](int pixel, int screen, int output)
     {
@@ -1113,7 +1117,10 @@ TEST_CASE("presenter: the mouse picks the screen pixel the composite shows at a 
         return std::min(static_cast<int>(std::floor((pixel + 0.5) * step)), screen - 1);
     };
 
-    /// <summary>The screen pixel the mouse picks at output pixel <paramref name="pixel"/>, across.</summary>
+    /// <summary>
+    /// The screen pixels the mouse picks at output pixel <paramref name="pixel"/>, across and down, on a screen
+    /// <paramref name="screen"/> pixels square shown over <paramref name="output"/>.
+    /// </summary>
     const auto picked = [](int pixel, int screen, int output)
     {
         const MCViewport viewport{0.0f, 0.0f, static_cast<float>(output), static_cast<float>(output)};
@@ -1121,38 +1128,45 @@ TEST_CASE("presenter: the mouse picks the screen pixel the composite shows at a 
         float logicalY = 0.0f;
         const float middle = MCDisplay::PixelMiddle(static_cast<float>(pixel));
         MCDisplay::MapToLogical(viewport, screen, screen, middle, middle, logicalX, logicalY);
-        return static_cast<int>(std::floor(logicalX));
+        return std::pair{static_cast<int>(std::floor(logicalX)), static_cast<int>(std::floor(logicalY))};
     };
 
-    // The two Astra found, both composites agreeing.
-    constexpr int BigOutput = 3200;
-    constexpr int BigScreen = 2743;
-    constexpr int BigColumn = 3196;
-    constexpr int BigShown = 2739;
-    CHECK_EQ(cpuShown(BigColumn, BigScreen, BigOutput), BigShown);
-    CHECK_EQ(gpuShown(BigColumn, BigScreen, BigOutput), BigShown);
-    CHECK_EQ(picked(BigColumn, BigScreen, BigOutput), BigShown);
-    constexpr int TieOutput = 1036;
-    constexpr int TieScreen = 600;
-    constexpr int TieRow = 388;
-    constexpr int TieShown = 224;
-    CHECK_EQ(cpuShown(TieRow, TieScreen, TieOutput), TieShown);
-    CHECK_EQ(gpuShown(TieRow, TieScreen, TieOutput), TieShown);
-    CHECK_EQ(picked(TieRow, TieScreen, TieOutput), TieShown);
+    // Astra's: a big window's product, a quotient just under a whole number, a tie the plain composite rounds down.
+    struct MCFoundPick
+    {
+        int Output = 0;
+        int Screen = 0;
+        int Pixel = 0;
+        int Shown = 0;
+    };
+
+    for (const MCFoundPick& found :
+         {MCFoundPick{3200, 2743, 3196, 2739}, MCFoundPick{2626, 2251, 2622, 2247}, MCFoundPick{1480, 480, 18, 6}})
+    {
+        MCTest::Scope scope(std::format("pixel {} of {} over {}", found.Pixel, found.Screen, found.Output));
+        CHECK_EQ(sharpShown(found.Pixel, found.Screen, found.Output), found.Shown);
+        CHECK_EQ(cpuShown(found.Pixel, found.Screen, found.Output), found.Shown);
+        CHECK((picked(found.Pixel, found.Screen, found.Output) == std::pair{found.Shown, found.Shown}));
+    }
 
     for (const auto& [output, screen] :
-         {std::pair{BigOutput, BigScreen}, std::pair{TieOutput, TieScreen}, std::pair{880, 480}, std::pair{848, 480},
-          std::pair{1600, 853}, std::pair{5120, 2743}, std::pair{1281, 641}})
+         {std::pair{3200, 2743}, std::pair{2626, 2251}, std::pair{1480, 480}, std::pair{1036, 600}, std::pair{880, 480},
+          std::pair{848, 480}, std::pair{1600, 853}, std::pair{5120, 2743}, std::pair{1281, 641},
+          std::pair{4725, 4719}})
     {
         MCTest::Scope scope(std::format("{} screen pixels over {}", screen, output));
         int missed = 0;
+        int cpuMissed = 0;
 
         for (int pixel = 0; pixel < output; ++pixel)
         {
-            missed += picked(pixel, screen, output) != gpuShown(pixel, screen, output) ? 1 : 0;
+            const int sharp = sharpShown(pixel, screen, output);
+            missed += picked(pixel, screen, output) != std::pair{sharp, sharp} ? 1 : 0;
+            cpuMissed += !onEdge(pixel, screen, output) && cpuShown(pixel, screen, output) != sharp ? 1 : 0;
         }
 
         CHECK_EQ(missed, 0);
+        CHECK_EQ(cpuMissed, 0);
     }
 }
 
