@@ -1202,6 +1202,13 @@ void MCDisplay::LogicalToWindow(float logicalX, float logicalY, float& windowX, 
     windowY = (viewport.Y + logicalY * viewport.H / static_cast<float>(_View.h)) / density;
 }
 
+bool MCDisplay::PixelToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const
+{
+    const float density = PixelDensity(*_Window);
+    return WindowToLogical(PixelMiddle(windowX * density) / density, PixelMiddle(windowY * density) / density, logicalX,
+                           logicalY);
+}
+
 bool MCDisplay::MapToLogical(const MCViewport& viewport, int logicalWidth, int logicalHeight, float x, float y,
                              float& logicalX, float& logicalY)
 {

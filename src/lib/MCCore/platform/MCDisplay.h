@@ -517,6 +517,19 @@ public:
     /// <returns>Whether the point is on the shown view (not on a border). The mapped point is set either way.</returns>
     bool WindowToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const;
 
+    /// <summary>
+    /// Port fix: <see cref="WindowToLogical"/> for the window pixel a point is in, at its middle, where the picture shown
+    /// in it is sampled (<see cref="PixelMiddle"/>): the screen pixel the mouse is over, as shown.
+    /// </summary>
+    bool PixelToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const;
+
+    /// <summary>
+    /// Port fix: the middle of the output pixel <paramref name="x"/> is in. SDL and the GPU show in a pixel what its middle
+    /// falls on; the mouse's point, its left edge as a rule, could fall in the screen pixel before at a scale that isn't
+    /// whole (AUTO's 1600x900 window, 1.875 each).
+    /// </summary>
+    static float PixelMiddle(float x) { return std::floor(x) + 0.5f; }
+
     /// <summary>Maps a point of the logical screen to window coordinates (for warping and clipping the mouse).</summary>
     void LogicalToWindow(float logicalX, float logicalY, float& windowX, float& windowY) const;
 

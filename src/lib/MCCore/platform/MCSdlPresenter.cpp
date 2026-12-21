@@ -496,7 +496,9 @@ MCViewport MCSdlPresenter::Viewport(int viewWidth, int viewHeight) const
     if (viewWidth == _View.w && viewHeight == _View.h && SDL_GetRenderLogicalPresentationRect(_Renderer.get(), &rect) &&
         rect.w > 0.0f && rect.h > 0.0f)
     {
-        return MCViewport{rect.x, rect.y, rect.w, rect.h};
+        // Port fix: from the whole pixel SDL draws it from (it floors the offset), as MCPresentViewport gives it; a .5
+        // offset (an odd pixel to spare) set the mouse and a screenshot half a pixel off.
+        return MCViewport{std::floor(rect.x), std::floor(rect.y), rect.w, rect.h};
     }
 
     int width = 0;

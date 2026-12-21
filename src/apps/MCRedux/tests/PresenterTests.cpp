@@ -906,26 +906,30 @@ namespace
 
 /// <summary>
 /// Port fix (Astra's review of 0.9.2's soft-frame, #6): a view with an odd window pixel to spare (AUTO's 853 lines across
-/// 2560, three each) is shown, pointed at and read from one whole window pixel. SDL's logical presentation (the software
-/// renderer's) draws a coded picture; at the view's first and last pixels and just outside them, each window pixel, at
-/// its left edge, middle and right, maps the mouse to the view pixel SDL shows there (none outside), and the viewport the
-/// GPU blits to and a screenshot reads (rounded) starts on that pixel. The view's origin was .5: SDL drew from 0, the
-/// GPU and a screenshot from 1, and the mouse took a pixel's left third as the view pixel before.
+/// 2560, three each; at 1600x900, 1.875 each) is shown, pointed at and read from one whole window pixel. SDL's logical
+/// presentation (the software renderer's) draws a coded picture; at the view's first and last pixels and just outside
+/// them, each window pixel, at its left edge, middle and right, picks the view pixel SDL shows there (none outside), and
+/// the viewport the GPU blits to and a screenshot reads (rounded) starts on that pixel. The view's origin was .5: SDL
+/// drew from 0, the GPU and a screenshot from 1, and the mouse took a pixel's left third as the view pixel before; and
+/// at 1.875 each the mouse's point, not the pixel's middle, picked the view pixel before at some.
 /// </summary>
 TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and read from one whole window pixel")
 {
-    /// <summary>A window's pixels and the view shown in it.</summary>
+    /// <summary>A window's pixels, the view shown in it, and how MCSdlPresenter presents it.</summary>
     struct MCOddCase
     {
         int OutputWidth = 0;
         int OutputHeight = 0;
         int ViewWidth = 0;
         int ViewHeight = 0;
+        SDL_RendererLogicalPresentation Presentation = SDL_LOGICAL_PRESENTATION_INTEGER_SCALE;
     };
 
-    // A column to spare (AUTO at 1440 lines), three (four each), a column and a row.
+    // A column to spare (AUTO at 1440 lines), three (four each), a column and a row: composited at the window's pixels,
+    // whole (SDL's integer scale). A column at 1.875 each (AUTO at 900 lines), letterboxed.
     for (const MCOddCase& odd :
-         {MCOddCase{2560, 1440, 853, 480}, MCOddCase{2563, 1920, 640, 480}, MCOddCase{2561, 1201, 1280, 600}})
+         {MCOddCase{2560, 1440, 853, 480}, MCOddCase{2563, 1920, 640, 480}, MCOddCase{2561, 1201, 1280, 600},
+          MCOddCase{1600, 900, 853, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX}})
     {
         const MCViewport viewport =
             MCPresentViewport(odd.OutputWidth, odd.OutputHeight, odd.ViewWidth, odd.ViewHeight, {});
@@ -961,9 +965,7 @@ TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and
         REQUIRE(SDL_SetTextureBlendMode(picture.get(), SDL_BLENDMODE_NONE));
         REQUIRE(SDL_SetTextureScaleMode(picture.get(), SDL_SCALEMODE_NEAREST));
 
-        // As MCSdlPresenter shows a frame composited at the window's pixels: whole, SDL's integer scale.
-        REQUIRE(SDL_SetRenderLogicalPresentation(renderer.get(), odd.ViewWidth, odd.ViewHeight,
-                                                 SDL_LOGICAL_PRESENTATION_INTEGER_SCALE));
+        REQUIRE(SDL_SetRenderLogicalPresentation(renderer.get(), odd.ViewWidth, odd.ViewHeight, odd.Presentation));
         REQUIRE(SDL_SetRenderDrawColor(renderer.get(), OutsideView.r, OutsideView.g, OutsideView.b, OutsideView.a));
         REQUIRE(SDL_RenderClear(renderer.get()));
         REQUIRE(SDL_RenderTexture(renderer.get(), picture.get(), nullptr, nullptr));
@@ -1012,8 +1014,9 @@ TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and
                     const float pointY = static_cast<float>(windowY) + (across ? 0.5f : within);
                     float logicalX = 0.0f;
                     float logicalY = 0.0f;
-                    const bool inside = MCDisplay::MapToLogical(viewport, odd.ViewWidth, odd.ViewHeight, pointX, pointY,
-                                                                logicalX, logicalY);
+                    const bool inside =
+                        MCDisplay::MapToLogical(viewport, odd.ViewWidth, odd.ViewHeight, MCDisplay::PixelMiddle(pointX),
+                                                MCDisplay::PixelMiddle(pointY), logicalX, logicalY);
                     REQUIRE_EQ(inside, shown.has_value());
 
                     if (shown.has_value())
@@ -1435,6 +1438,62 @@ TEST_CASE_ISOLATED("game: the software renderer shows the CPU's composite")
     CheckReadFrame(*display);
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+}
+
+/// <summary>
+/// Port fix (Astra's review of 0.9.2's soft-frame, #6): the software renderer at an interface size of 200% (AUTO's at
+/// 961 lines) in windows that leave its view an odd pixel to spare: where SDL puts the view half a pixel in (the screen
+/// at its own size, letterboxed down a 640-wide window; a frame composited 1280 across, in a window 1281 across), the
+/// view is shown, pointed at and read from the whole pixel SDL draws it from. Its viewport was SDL's own, .5 in, for
+/// the screen at its own size.
+/// </summary>
+TEST_CASE_ISOLATED("game: the software renderer's view starts on the whole pixel SDL draws it from")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(display->RendererKind() == MCRendererKind::Software);
+    SDL_Renderer* const renderer = SDL_GetRenderer(&display->Window());
+    REQUIRE(renderer != nullptr);
+    // (Twice the original's size: AUTO's at 961 lines.)
+    constexpr int32_t TwiceInterfaceSize = 200;
+    GInterfaceSize = TwiceInterfaceSize;
+    int halfwayOwnSize = 0;
+    int halfwayComposited = 0;
+
+    for (const auto& [width, height] :
+         {std::pair{640, 961}, std::pair{640, 963}, std::pair{640, 965}, std::pair{640, 967}, std::pair{1281, 961},
+          std::pair{1283, 963}, std::pair{1301, 977}, std::pair{1280, 960}})
+    {
+        REQUIRE(SDL_SetWindowSize(&display->Window(), width, height));
+        SDL_SyncWindow(&display->Window());
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        SDL_FRect shown{};
+        REQUIRE(SDL_GetRenderLogicalPresentationRect(renderer, &shown));
+        const MCViewport viewport = display->ShownViewport();
+        MCTest::Scope scope(std::format("{}x{}: SDL's {},{}, the view's {},{}", width, height, shown.x, shown.y,
+                                        viewport.X, viewport.Y));
+        int logicalWidth = 0;
+        int logicalHeight = 0;
+        SDL_RendererLogicalPresentation mode{};
+        REQUIRE(SDL_GetRenderLogicalPresentation(renderer, &logicalWidth, &logicalHeight, &mode));
+        const bool ownSize = logicalWidth == display->View().w && logicalHeight == display->View().h;
+        const int halfway = shown.x != std::floor(shown.x) || shown.y != std::floor(shown.y) ? 1 : 0;
+        (ownSize ? halfwayOwnSize : halfwayComposited) += halfway;
+        CHECK_EQ(viewport.X, std::floor(shown.x));
+        CHECK_EQ(viewport.Y, std::floor(shown.y));
+        CheckMouseRoundTrip(*display);
+    }
+
+    // (Some window put SDL's view half a pixel in, each way.)
+    CHECK(halfwayOwnSize > 0);
+    CHECK(halfwayComposited > 0);
 }
 
 /// <summary>
