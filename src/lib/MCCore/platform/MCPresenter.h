@@ -367,6 +367,16 @@ private:
 };
 
 /// <summary>
+/// Port-only (the reports' display, main/MCTelemetry.h): a renderer SDL passed over before the one it made, and SDL's
+/// error making it, as SDL said it (the reports shorten it).
+/// </summary>
+struct MCRendererMiss
+{
+    std::string Driver;
+    std::string Error;
+};
+
+/// <summary>
 /// Shows frames in the display's window. Every call is made from the thread that created the display.
 /// </summary>
 class MCPresenter
@@ -392,6 +402,12 @@ public:
 
     /// <summary>A name for logs ("vulkan", "software (direct3d11)", ...).</summary>
     virtual std::string Name() const = 0;
+
+    /// <summary>
+    /// Port-only (the reports' display): the renderers SDL passed over before this one's, in SDL's order; none when it
+    /// made its first.
+    /// </summary>
+    virtual std::span<const MCRendererMiss> PassedOver() const { return {}; }
 
     /// <summary>Whether the screen's underlays are composited on the GPU (else on the CPU).</summary>
     virtual bool CompositesOnGpu() const = 0;

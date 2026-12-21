@@ -14,6 +14,7 @@
 #include <vector>
 
 class MCUpdateDisk;
+struct MCRendererMiss;
 
 namespace MCInstalled
 {
@@ -30,7 +31,9 @@ namespace MCInstalled
 //
 // Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
 // load refused, as it does (why, and what was read of it: never its name); single-player
-// missions at the end of each qualifying play, with any pending tally under the build it came from; an open report
+// missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
+// a match's or missions' report also has the menus' frame times since the last one, and its display says why the GPU
+// or SDL's first renderer couldn't start); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
 // crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
 // by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path or address is in
@@ -377,6 +380,25 @@ namespace MCTelemetry
 
     /// <summary>The frame times' percentile <paramref name="share"/> (0.5, 0.95...) of a histogram, in milliseconds.</summary>
     double Percentile(std::span<const uint32_t> histogram, double share);
+
+    /// <summary>
+    /// Port-only (Redux HD): what a report's display ("passedOver") says of the renderers SDL passed over: "direct3d11:
+    /// its error; direct3d12: ...", in SDL's order, each error at most <see cref="MaxMissLength"/> characters (<see
+    /// cref="ErrorText"/>), the whole at most <see cref="MaxPassedOverLength"/>.
+    /// </summary>
+    std::string PassedOverText(std::span<const MCRendererMiss> missed);
+
+    /// <summary>
+    /// Port-only (Redux HD): an error from the system or SDL as a report says it: on one line, ASCII (each other
+    /// character '?'), a word that looks like a path or an address on the web "(path)", at most
+    /// <paramref name="most"/> characters.
+    /// </summary>
+    std::string ErrorText(std::string_view error, size_t most);
+
+    /// <summary>The most a report says of each renderer's error, and of them all, and of Vulkan's (display's "gpuError").</summary>
+    inline constexpr size_t MaxMissLength = 96;
+    inline constexpr size_t MaxPassedOverLength = 200;
+    inline constexpr size_t MaxGpuErrorLength = 160;
 
     /// <summary>Whether the law where <paramref name="country"/> is wants consent first, on day <paramref name="day"/>.</summary>
     bool AskFirst(std::string_view country, int64_t day);

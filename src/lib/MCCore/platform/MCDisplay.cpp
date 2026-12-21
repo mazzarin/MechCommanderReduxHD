@@ -50,10 +50,14 @@ namespace
         }
     }
 
-    /// <summary>The presenter for <paramref name="kind"/>; Vulkan falls back to software when it can't start.</summary>
+    /// <summary>
+    /// The presenter for <paramref name="kind"/>; Vulkan falls back to software when it can't start, its error in
+    /// <paramref name="gpuError"/> (port-only, for the reports).
+    /// </summary>
     std::expected<std::unique_ptr<MCPresenter>, std::string> CreatePresenter(std::shared_ptr<SDL_Window> window,
                                                                              MCRendererKind kind, bool vsync,
-                                                                             const MCPresentation& presentation)
+                                                                             const MCPresentation& presentation,
+                                                                             std::string& gpuError)
     {
         if (kind == MCRendererKind::Vulkan)
         {
@@ -65,6 +69,7 @@ namespace
             }
 
             SDL_Log("MCDisplay: Vulkan can't start (%s); using the software renderer", vulkan.error().c_str());
+            gpuError = std::move(vulkan.error());
         }
 
         auto software = MCSdlPresenter::Create(window, vsync, presentation);
@@ -145,7 +150,8 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
     presentation.IntegerScale = options.IntegerScale;
     presentation.Stretch = options.Stretch;
     presentation.Linear = options.LinearFilter;
-    auto presenter = CreatePresenter(display->_Window, options.Renderer, options.VSync, presentation);
+    auto presenter =
+        CreatePresenter(display->_Window, options.Renderer, options.VSync, presentation, display->_GpuError);
 
     if (!presenter)
     {

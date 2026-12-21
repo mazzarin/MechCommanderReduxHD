@@ -8,6 +8,52 @@ namespace
     {
         return std::format("{}: {}", what, SDL_GetError());
     }
+
+    /// <summary>
+    /// Port-only (the reports' display): when SDL's own choice of renderer for <paramref name="window"/>
+    /// (<paramref name="renderer"/>) passed over the first driver in its order (Direct3D 11 on Windows), the renderer
+    /// is made again one driver at a time in that order, each one's error kept (SDL's own choice keeps only the last
+    /// driver's). The window takes one renderer, so SDL's goes first; the first driver that starts is kept, as SDL's own
+    /// choice would be now. A renderer that is SDL's first (every start where it works) tries nothing, nor does one
+    /// whose drivers a hint names (not SDL's order).
+    /// </summary>
+    /// <returns>The drivers that failed before the one kept, with SDL's error for each.</returns>
+    std::vector<MCRendererMiss> RetryInOrder(SDL_Window* window, MCSdlHandle<SDL_Renderer>& renderer)
+    {
+        const char* const first = SDL_GetRenderDriver(0);
+        const char* const chosen = SDL_GetRendererName(renderer.get());
+        const char* const named = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
+
+        if (first == nullptr || chosen == nullptr || std::string_view(chosen) == first ||
+            (named != nullptr && *named != '\0'))
+        {
+            return {};
+        }
+
+        SDL_Log("MCSdlPresenter: SDL made %s, not %s: trying its drivers again in order, for why", chosen, first);
+        renderer.reset();
+        std::vector<MCRendererMiss> missed;
+
+        for (int i = 0; i < SDL_GetNumRenderDrivers() && renderer == nullptr; i++)
+        {
+            const char* const driver = SDL_GetRenderDriver(i);
+
+            if (driver == nullptr)
+            {
+                continue;
+            }
+
+            renderer.reset(SDL_CreateRenderer(window, driver));
+
+            if (renderer == nullptr)
+            {
+                missed.push_back({driver, SDL_GetError()});
+                SDL_Log("MCSdlPresenter: the %s renderer can't start: %s", driver, missed.back().Error.c_str());
+            }
+        }
+
+        return missed;
+    }
 }
 
 std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Create(std::shared_ptr<SDL_Window> window,
@@ -20,6 +66,13 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     // Port-only: on Direct3D 11, three buffers and a frame latency waitable (MCSdlDirect3D).
     SDL_SetHint(MCSdlDirect3D::WaitableHint, "1");
     presenter->_Renderer.reset(SDL_CreateRenderer(presenter->_Window.get(), nullptr));
+
+    // Port-only (the reports' display): SDL passed over its first renderer: which, and why.
+    if (presenter->_Renderer != nullptr)
+    {
+        presenter->_PassedOver = RetryInOrder(presenter->_Window.get(), presenter->_Renderer);
+    }
+
     // Only this renderer's: no other is waited for (a renderer SDL makes for itself, or this one's device remade).
     SDL_ResetHint(MCSdlDirect3D::WaitableHint);
 

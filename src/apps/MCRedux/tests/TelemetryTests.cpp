@@ -30,6 +30,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCSdlPresenter.h"
 #include "platform/MCVulkanShaders.h"
 #include "ui/MCRmlDialog.h"
 #include "update/MCInstalled.h"
@@ -923,6 +924,188 @@ TEST_CASE("reports: frame-time percentiles, and who's asked first")
     CHECK(!MCTelemetry::AskFirst("CH", day));
     CHECK(!MCTelemetry::AskFirst("IN", indiaDay - 1));
     CHECK(MCTelemetry::AskFirst("IN", indiaDay));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the frames in the menus (the main menu, logistics, the rooms, a mission's results) while reports
+/// go, in the next report of this version's play, as its "menus": the same frame times as its play's; a load's frames,
+/// a battle's, and those before reports go never; a report not taken leaves them for the next.
+/// </summary>
+TEST_CASE("reports: the menus' frame times go with the next match or missions report, and a load's or a battle's never")
+{
+    constexpr double MenuFrame = 8.0;
+    constexpr int32_t MenuFrames = 2500;
+    constexpr double Stall = 150.0;
+    constexpr double LoadFrame = 500.0;
+    constexpr int32_t LoadFrames = 3;
+    constexpr double UnreportedFrame = 200.0;
+    constexpr int32_t UnreportedFrames = 10;
+    constexpr double ResultsFrame = 12.0;
+    constexpr int32_t ResultsFrames = 1000;
+    constexpr std::string_view MenusKey = R"("menus":{)";
+    // 2500 frames of 8 ms and one of 150: 20.15 s.
+    constexpr std::string_view Menus =
+        R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1})";
+    // 2000 frames of 12 ms, the results' and the menus' after them: 24 s.
+    constexpr std::string_view Results =
+        R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0})";
+    const auto frames = [](int32_t count, double milliseconds)
+    {
+        for (int32_t i = 0; i < count; i++)
+        {
+            MCTelemetry::Frame(milliseconds);
+        }
+    };
+
+    // A match's load (its frames), then 130 s of its play, and its end.
+    const auto match = [&frames](std::string_view mission)
+    {
+        MCTelemetry::PlayLoading(mission, true);
+        frames(LoadFrames, LoadFrame);
+        MCTelemetry::PlayStarted(2, true);
+        Play(130.0);
+        MCTelemetry::PlayEnded();
+    };
+
+    MCFakeReports reports;
+    // The menus before the reports go: not measured.
+    frames(UnreportedFrames, UnreportedFrame);
+    StartReporting(reports);
+    frames(MenuFrames, MenuFrame);
+    MCTelemetry::Frame(Stall);
+    match("mc2mp_01");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& first = reports.Log->Requests[0].second;
+    CHECK(first.ends_with(std::string(Menus) + "}"));
+    CHECK(Holds(first, R"("play":{"count":1,"minutes":2.17,"p50":16.50,"p95":40.50,"p99":40.50,"worst":40.00,)"));
+
+    // Not taken: the next report has them, though its match came straight after the last (nothing more of the menus).
+    reports.Reply(0, ServerError);
+    match("mc2mp_02");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, Menus));
+
+    // Taken: a match straight after has a battle's frames and a load's alone, and no menus.
+    reports.Reply(1, HttpOk);
+    match("mc2mp_03");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{3});
+    CHECK(!Holds(reports.Log->Requests[2].second, MenusKey));
+    CHECK(Holds(reports.Log->Requests[2].second, R"("play":{"count":1,)"));
+
+    // The results, then the menus after them (the mission's world taken down): a mission's report has them.
+    reports.Reply(2, HttpOk);
+    frames(ResultsFrames, ResultsFrame);
+    MCTelemetry::PlayEnded();
+    frames(ResultsFrames, ResultsFrame);
+    MCTelemetry::PlayLoading("mis0101", false);
+    MCTelemetry::PlayStarted(1, false);
+    Play(130.0);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{4});
+    CHECK(Holds(reports.Log->Requests[3].second, R"("kind":"missions")"));
+    CHECK(Holds(reports.Log->Requests[3].second, Results));
+
+    // REPORTS off: the menus' frames since are dropped with the copy's ID, and none are measured while it's off.
+    reports.Reply(3, HttpOk);
+    frames(MenuFrames, MenuFrame);
+    GReports = 0;
+    MCTelemetry::Chosen();
+    frames(MenuFrames, MenuFrame);
+    GReports = 1;
+    MCTelemetry::Chosen();
+    match("mc2mp_04");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{5});
+    CHECK(!Holds(reports.Log->Requests[4].second, MenusKey));
+}
+
+/// <summary>
+/// Port-only (Redux HD): what a report's display says of the renderers SDL passed over (the software renderer's, made
+/// past Direct3D 11): in SDL's order, each error short, on one line, ASCII, no path or web address, the whole at most
+/// the server's text.
+/// </summary>
+TEST_CASE("reports: the renderers SDL passed over are said in its order, each error short, with no path")
+{
+    const std::vector<MCRendererMiss> missed{
+        {"direct3d11", "D3D11CreateDevice: The specified device interface or feature level is not supported on this "
+                       "system. " +
+                           std::string(300, 'x')},
+        {"direct3d12", "Couldn't load C:\\Users\\Someone\\AppData\\d3d12.dll:\r\n Le module sp\xc3\xa9"
+                       "cifi\xc3\xa9 est "
+                       "introuvable."},
+        {"direct3d", "Direct3D9Create9() failed"},
+    };
+
+    const std::string text = MCTelemetry::PassedOverText(missed);
+    CHECK_EQ(text, std::string("direct3d11: D3D11CreateDevice: The specified device interface or feature level is not "
+                               "supported on this syst; direct3d12: Couldn't load (path) Le module sp?cifi? est "
+                               "introuvable.; direct3d: Direct3D9C"));
+    CHECK_EQ(text.size(), MCTelemetry::MaxPassedOverLength);
+    CHECK_EQ(MCTelemetry::PassedOverText({}), std::string());
+
+    // A path or a web address, quoted or not, is left out; a word with a slash in it isn't one.
+    CHECK_EQ(MCTelemetry::ErrorText("can't open '/Users/someone/Library/x' or \"~/y\" (see https://example.invalid/z)",
+                                    MCTelemetry::MaxGpuErrorLength),
+             std::string("can't open (path) or (path) (see (path)"));
+    CHECK_EQ(MCTelemetry::ErrorText("  vkCreateInstance:\tVK_ERROR_INCOMPATIBLE_DRIVER and/or  more  ", 40),
+             std::string("vkCreateInstance: VK_ERROR_INCOMPATIBLE_"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the software renderer made past SDL's first driver (SDL's dummy screen, which no driver but
+/// SDL's own software one draws to) says each it passed over, in SDL's order, with SDL's error; drivers a hint names
+/// (not SDL's order) are tried as SDL tries them, and none again.
+/// </summary>
+TEST_CASE_ISOLATED("reports: a software renderer made past SDL's first driver says which it passed over, and why")
+{
+    constexpr int32_t Width = 640;
+    constexpr int32_t Height = 480;
+    REQUIRE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no dummy video: {})\n", SDL_GetError());
+        CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
+        return;
+    }
+
+    std::shared_ptr<SDL_Window> window(SDL_CreateWindow("passed over", Width, Height, SDL_WINDOW_HIDDEN),
+                                       &SDL_DestroyWindow);
+    REQUIRE(window != nullptr);
+
+    {
+        auto presenter = MCSdlPresenter::Create(window, false, MCPresentation{});
+
+        if (!presenter.has_value())
+        {
+            FAIL(std::format("no software renderer on SDL's dummy screen: {}", presenter.error()));
+        }
+
+        const std::span<const MCRendererMiss> missed = (*presenter)->PassedOver();
+        std::cout << std::format("  {}: {}\n", (*presenter)->Name(), MCTelemetry::PassedOverText(missed));
+        REQUIRE(!missed.empty());
+
+        for (size_t i = 0; i < missed.size(); i++)
+        {
+            CHECK_EQ(missed[i].Driver, std::string(SDL_GetRenderDriver(static_cast<int>(i))));
+            CHECK(!missed[i].Error.empty());
+        }
+
+        CHECK_EQ((*presenter)->Name(),
+                 std::format("software ({})", SDL_GetRenderDriver(static_cast<int>(missed.size()))));
+        CHECK(MCTelemetry::PassedOverText(missed).size() <= MCTelemetry::MaxPassedOverLength);
+    }
+
+    {
+        REQUIRE(SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER));
+        auto presenter = MCSdlPresenter::Create(window, false, MCPresentation{});
+        REQUIRE(presenter.has_value());
+        CHECK((*presenter)->PassedOver().empty());
+        CHECK(SDL_ResetHint(SDL_HINT_RENDER_DRIVER));
+    }
+
+    window.reset();
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
 }
 
 namespace

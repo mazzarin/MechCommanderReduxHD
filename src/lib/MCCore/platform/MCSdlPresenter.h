@@ -32,6 +32,7 @@ public:
 
     MCRendererKind Kind() const override { return MCRendererKind::Software; }
     std::string Name() const override;
+    std::span<const MCRendererMiss> PassedOver() const override { return _PassedOver; }
     bool CompositesOnGpu() const override { return false; }
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
@@ -84,6 +85,8 @@ private:
     /// <summary>The window shown in (the display's); destroyed after the renderer.</summary>
     std::shared_ptr<SDL_Window> _Window;
     MCSdlHandle<SDL_Renderer> _Renderer;
+    /// <summary>Port-only (the reports' display): the renderers SDL passed over before this one's, in its order.</summary>
+    std::vector<MCRendererMiss> _PassedOver;
     /// <summary>Port-only: what's asked of SDL's Direct3D 11 renderer (Windows); destroyed before the renderer.</summary>
     std::unique_ptr<MCSdlDirect3D> _Direct3D;
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
