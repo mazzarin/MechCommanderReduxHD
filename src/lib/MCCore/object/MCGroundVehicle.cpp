@@ -277,6 +277,30 @@ auto MCGroundVehicle::SetControl(uint32_t controlType, uint32_t controlData, int
     return 0;
 }
 
+namespace
+{
+    /// <summary>A vehicle's long name is this string of the game's table on from its profile's "DescIndex".</summary>
+    constexpr int32_t VehicleNameStrings = 700;
+    /// <summary>The Armored Car's "DescIndex", and the Light Transport's own, which no profile of 1998's names.</summary>
+    constexpr int32_t ArmoredCarDesc = 501;
+    constexpr int32_t LightTransportDesc = 528;
+    /// <summary>The Light Transport's profile "Name" (PV22700).</summary>
+    constexpr std::string_view LightTransportName = "Light Transport";
+
+    /// <summary>
+    /// The string of the game's table a vehicle profile named <paramref name="profileName"/> with "DescIndex"
+    /// <paramref name="descIndex"/> goes by. OB-309 (fixed): 1998's Light Transport (PV22700) names the Armored Car's
+    /// "DescIndex" (501), so the original called the unarmed transport an Armored Car on the info page, the mouse's tag,
+    /// a card and the results; it goes by its own, "Lt. Transport" (528), as the store's art names it (LIGHT TRANSPORT).
+    /// </summary>
+    uint32_t NameString(std::string_view profileName, int32_t descIndex)
+    {
+        const int32_t shown =
+            descIndex == ArmoredCarDesc && MCIEquals(profileName, LightTransportName) ? LightTransportDesc : descIndex;
+        return static_cast<uint32_t>(shown + VehicleNameStrings);
+    }
+}
+
 auto MCGroundVehicle::LoadProfile(MCFitIniFile& vehicleFile) -> int32_t
 {
     static constexpr std::array<std::string_view, NumGroundVehicleLocations> locationNames = {"Front", "Left", "Right",
@@ -307,7 +331,7 @@ auto MCGroundVehicle::LoadProfile(MCFitIniFile& vehicleFile) -> int32_t
     CrewName = vehicleFile.Read<std::string>("Crew").value_or("");
     NotMineYet = vehicleFile.Read<bool>("NotMineYet").value_or(true);
     DescIndex = vehicleFile.Read<int32_t>("DescIndex").value_or(-1);
-    DebugStatus = LoadGameString(static_cast<uint32_t>(DescIndex + 700), 0xfe);
+    DebugStatus = LoadGameString(NameString(vehicleFile.Read<std::string>("Name").value_or(""), DescIndex), 0xfe);
     MCFitReader read(vehicleFile);
     char fileStatus = 0;
     read.Value("NameIndex", NameIndex);
