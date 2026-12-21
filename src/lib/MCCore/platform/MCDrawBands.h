@@ -14,7 +14,7 @@
 /// <remarks>
 /// <para>Only where the draw splits: the software renderer draws the target (not a frame surface the GPU draws), it has
 /// no op plane (its pixels' values are all a draw reads and writes), the game's thread has helpers
-/// (<see cref="MCWorkers::HelpersFor"/>: none on a machine of three threads or fewer), and <c>MC_DRAW_ONE_THREAD</c>
+/// (<see cref="MCWorkers::Shared"/>: none on a machine of three threads or fewer), and <c>MC_DRAW_ONE_THREAD</c>
 /// isn't set (the measurements' one-thread draw).</para>
 /// <para>What a recorded draw reads stays as it was until it's drawn: the shape tables it points at (registered data,
 /// drawn before it changes or goes: <see cref="BeforeChange"/>, <see cref="DataChanged"/>; a shape from a table that

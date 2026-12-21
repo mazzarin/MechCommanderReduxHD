@@ -68,14 +68,22 @@ public:
 
     /// <summary>
     /// Port-only: the game's thread's helpers, shared by the work it splits as it makes a frame (the software renderer's
-    /// draw in bands, MCDrawBands): <see cref="HelpersFor"/>(<see cref="MostShared"/>) threads at its priority, made on
-    /// first use. <c>MC_GAME_HELPERS</c>=n gives n instead (at most one for each of the machine's other threads), for the
+    /// draw in bands, MCDrawBands): <see cref="HelpersFor"/>(<see cref="MostShared"/>) threads at its priority, but at
+    /// least <see cref="LeastShared"/> on a machine of <see cref="LeastSharedThreads"/> threads or more, made on first
+    /// use. <c>MC_GAME_HELPERS</c>=n gives n instead (at most one for each of the machine's other threads), for the
     /// measurements alone.
     /// </summary>
     static MCWorkers& Shared();
 
     /// <summary>The most helpers <see cref="Shared"/> has, as the software renderer's composite has (MCSdlPresenter).</summary>
     static constexpr size_t MostShared = 3;
+
+    /// <summary>
+    /// The fewest helpers <see cref="Shared"/> has on a machine of <see cref="LeastSharedThreads"/> threads or more: on
+    /// a 2-core, 4-thread laptop two drew the battle's heaviest frames' sprites a quarter faster than one.
+    /// </summary>
+    static constexpr size_t LeastShared = 2;
+    static constexpr size_t LeastSharedThreads = 4;
 
     /// <summary>
     /// Runs the calling thread a step below <paramref name="like"/> (the game's thread's priority), for work done ahead,

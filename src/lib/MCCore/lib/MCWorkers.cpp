@@ -41,7 +41,11 @@ auto MCWorkers::Shared() -> MCWorkers&
                         asked);
             }
 
-            return HelpersFor(MostShared);
+            const size_t threads = std::thread::hardware_concurrency();
+            const size_t helpers =
+                threads >= LeastSharedThreads ? std::max(HelpersFor(MostShared), LeastShared) : HelpersFor(MostShared);
+            SDL_Log("MCWorkers: the game's thread has %zu helpers (%zu threads here)", helpers, threads);
+            return helpers;
         }());
     return shared;
 }
