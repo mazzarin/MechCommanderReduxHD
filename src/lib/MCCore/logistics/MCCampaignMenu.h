@@ -115,6 +115,8 @@ public:
         /// limit.
         /// </summary>
         std::string Tag;
+
+        bool operator==(const MCLine&) const = default;
     };
 
     /// <summary>What a card is: a unit, an open slot (a well), a slot the player can't fill (striped).</summary>
@@ -306,6 +308,8 @@ public:
         std::string Tons;
         bool Closed = false;
         std::vector<MCCard> Cards;
+
+        bool operator==(const MCGroup&) const = default;
     };
 
     /// <summary>A drop zone's tag as it shows over BRIEFING's map: its box in pixels from the map's corner, its picture.</summary>
@@ -325,6 +329,8 @@ public:
     {
         std::string Height;
         int State = 0;
+
+        bool operator==(const MCSegment&) const = default;
     };
 
     /// <summary>The ramp segments' states.</summary>
