@@ -482,8 +482,8 @@ void MCSdlPresenter::PaceQueue()
     }
 
     constexpr double NsPerMs = 1e6;
-    const uint32_t frames =
-        _QueuePacing.Worked(static_cast<double>(SDL_GetTicksNS() - _ShownEndNs) / NsPerMs, _Pacing.RefreshHz());
+    const uint32_t frames = _QueuePacing.Worked(static_cast<double>(SDL_GetTicksNS() - _ShownEndNs) / NsPerMs,
+                                                _Pacing.RefreshHz(), _ScreenWaitMs);
 
     if (frames == _QueuedFrames)
     {

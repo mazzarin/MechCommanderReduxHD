@@ -269,16 +269,21 @@ private:
 /// good time; <see cref="Most"/> while some of the last ones' work came near a refresh, so a frame that runs over is
 /// shown a refresh later rather than missing its refresh and holding up the one after (20 Dec, on the HP laptop: late
 /// frames 2.2% to 0.2%, the worst 49 to 30 ms). A frame of several refreshes (a load) isn't near: queueing doesn't
-/// cover it.
+/// cover it. With the fewest queued, a frame whose wait for the screen (the swap chain's waitable, MCSdlDirect3D) and
+/// work took more than <see cref="LateShare"/> of a refresh is near too: the screen took the last frame a refresh late
+/// though its work was in time, its time after the present (the chip's drawing, the compositor's cut-off) not fitting
+/// what was left of the refresh (21 Dec, the HP's menus: some 8 ms after a 2 ms frame, two in five frames a refresh
+/// late, 41-44 a second).
 /// </summary>
 class MCFrameQueuePacing
 {
 public:
     /// <summary>
-    /// A frame's work (from the last frame handed to the screen to this one) took <paramref name="workMs"/>, the screen
-    /// at <paramref name="refreshHz"/>: how many frames the screen may queue now.
+    /// A frame's work (from the last frame handed to the screen to this one, its waits for the screen left out) took
+    /// <paramref name="workMs"/>, after waiting <paramref name="screenWaitMs"/> for the screen, the screen at
+    /// <paramref name="refreshHz"/>: how many frames the screen may queue now.
     /// </summary>
-    uint32_t Worked(double workMs, double refreshHz);
+    uint32_t Worked(double workMs, double refreshHz, double screenWaitMs = 0.0);
 
     /// <summary>How many frames the screen may queue now.</summary>
     uint32_t Frames() const { return _Frames; }
@@ -288,6 +293,12 @@ public:
     /// <summary>A frame whose work takes more than this share of a refresh, and at most <see cref="StallShare"/>, came near it.</summary>
     static constexpr double NearShare = 0.85;
     static constexpr double StallShare = 2.0;
+    /// <summary>
+    /// A frame with the fewest queued whose work was in time (at most near) and whose wait for the screen and work took
+    /// more than this share of a refresh, and at most <see cref="LateMostShare"/> (a refresh late, not a stall), is near.
+    /// </summary>
+    static constexpr double LateShare = 1.5;
+    static constexpr double LateMostShare = 2.5;
     /// <summary>This many near frames within this many frames queue the most.</summary>
     static constexpr size_t NearToQueue = 3;
     static constexpr uint64_t NearWithin = 120;

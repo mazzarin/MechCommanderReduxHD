@@ -368,7 +368,8 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
 
 /// <summary>
 /// Port-only (20 Dec): the screen queues one frame while the frames are made in good time, two once a few frames' work
-/// came near a refresh, and one again after a long run of frames well within it; a load's long frame isn't near.
+/// came near a refresh (or, 21 Dec, the screen took a few a refresh late), and one again after a long run of frames
+/// well within it; a load's long frame isn't near.
 /// </summary>
 TEST_CASE("presenter: the screen queues a second frame while the frames' work comes near a refresh")
 {
@@ -402,6 +403,27 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
     CHECK_EQ(work(0.75, MCFrameQueuePacing::ClearFor * 2), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, 1), MCFrameQueuePacing::Fewest);
+
+    // 21 Dec: frames made in good time that the screen takes a refresh late (a long wait for it before their work)
+    // queue two as well; with two queued, a wait for the screen is the queue's, not lateness.
+    const auto shown = [&](double workShare, double waitShare, uint64_t frames)
+    {
+        for (uint64_t i = 0; i < frames; ++i)
+        {
+            pacing.Worked(RefreshMs * workShare, RefreshHz, RefreshMs * waitShare);
+        }
+
+        return pacing.Frames();
+    };
+
+    CHECK_EQ(shown(0.1, 0.85, 1000), MCFrameQueuePacing::Fewest);
+    // A wait the screen made long (a stall, a time-out), or a load's frame after a wait, isn't a refresh late.
+    CHECK_EQ(shown(0.1, 6.0, MCFrameQueuePacing::NearToQueue * 2), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(shown(30.0, 0.9, MCFrameQueuePacing::NearToQueue * 2), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::NearToQueue - 1), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Fewest);
 }
 
 namespace
