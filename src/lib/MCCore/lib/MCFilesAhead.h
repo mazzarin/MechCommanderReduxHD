@@ -88,7 +88,7 @@ namespace MCFilesAhead
     /// returns), unpacked, through a handle of the call's own; in a match, a file the release's copy holds from the
     /// copy (port-only, 0.9.2's menus' delays: its art read on the game's thread held up the menus); not found when
     /// none has it; none when MCFile::Open must read it itself (a file the game put, a test's in memory, an entry past
-    /// MostFileBytes).
+    /// MostFileBytes, or one read while a match began or ended).
     /// </summary>
     std::optional<MCAheadFile> ReadOnAnyThread(std::string_view gamePath, MCFastFileSet& archives);
 

@@ -384,9 +384,17 @@ TEST_CASE("release copy: in a match the copy's files are read off the game's thr
     CHECK(Says(GameFile(GameSystem), "the release's game system"));
     CHECK_EQ(MCFilesAhead::TakenCount(), taken + 1);
 
-    // Kept after its open (the screens open many files twice), it isn't taken once the match ends: the game folder's
-    // is read.
-    REQUIRE(MCFilesAhead::HeldCount() > 0);
+    // Kept after its open (the screens open many files twice), it isn't taken once what's read has changed since it was
+    // looked for (MCAheadFile::Switches: a match begun or ended, a fan campaign's data), though still held: its open
+    // reads it again.
+    const size_t held = MCFilesAhead::HeldCount();
+    REQUIRE(held > 0);
+    MCReleaseData::Changed();
+    CHECK(Says(GameFile(GameSystem), "the release's game system"));
+    CHECK_EQ(MCFilesAhead::TakenCount(), taken + 1);
+    CHECK_EQ(MCFilesAhead::HeldCount(), held);
+
+    // Nor once the match ends: the game folder's is read.
     MCGameContext::Current().SetMultiPlayer(nullptr);
     REQUIRE(!(MCReleaseData::Playing()));
     CHECK(Says(GameFile(GameSystem), "the mod's game system"));

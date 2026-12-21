@@ -784,6 +784,8 @@ void MCCampaignScreen::OnHide()
     _WantedKind.reset();
     _KindWait = {};
     _SetUpWaits = false;
+    _PageWait = {};
+    _PageWaits = false;
 }
 
 MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& document)
@@ -814,6 +816,8 @@ void MCCampaignScreen::SetUp(MCTab tab)
     _WantedTab.reset();
     _WantedKind.reset();
     _SetUpWaits = false;
+    _PageWait = {};
+    _PageWaits = false;
 
     // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): BRIEFING, where they pressed BEGIN MISSION.
     if (Held(tab))

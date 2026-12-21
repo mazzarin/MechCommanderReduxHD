@@ -146,6 +146,21 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (0.9.2's menus' delays): <paramref name="file"/>, unless what's read changed while it was read (a match
+    /// begun or ended: MCAheadFile::Switches); then none, left to MCFile::Open on the game's thread, so the pictures
+    /// MCRmlArt and MCHdArt keep aren't the other copy's.
+    /// </summary>
+    std::optional<MCFilesAhead::MCAheadFile> Current(std::optional<MCFilesAhead::MCAheadFile> file)
+    {
+        if (file.has_value() && file->Switches != MCReleaseData::Switches())
+        {
+            return std::nullopt;
+        }
+
+        return file;
+    }
+
+    /// <summary>
     /// <paramref name="gamePath"/>'s entry in the first of <paramref name="archives"/> holding it, read through
     /// <paramref name="handles"/> (this thread's own, opened as needed) and unpacked; not found when none holds it;
     /// none when it's past MostFileBytes or what <paramref name="room"/> leaves, or its archive can't be opened.
@@ -464,13 +479,13 @@ std::optional<MCFilesAhead::MCAheadFile> MCFilesAhead::ReadOnAnyThread(std::stri
             return std::nullopt;
         }
 
-        return file;
+        return Current(std::move(file));
     }
 
     std::vector<std::optional<MCDiskFile>> handles;
     std::vector<std::optional<MCDiskFile>> copyHandles;
     std::atomic<size_t> room = MostFileBytes;
-    return LookFor(path, archives, handles, copyHandles, room);
+    return Current(LookFor(path, archives, handles, copyHandles, room));
 }
 
 void MCFilesAhead::StartNoting()
