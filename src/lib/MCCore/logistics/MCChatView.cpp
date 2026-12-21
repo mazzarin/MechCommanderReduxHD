@@ -678,6 +678,11 @@ std::string MCChatView::AsNameBytes(std::string_view name)
     return ChatBytesOf(name, true);
 }
 
+std::string MCChatView::AsUpperNameBytes(std::string_view name)
+{
+    return AsNameBytes(MCUpperText(name));
+}
+
 std::string MCChatView::ChatBytesOf(std::string_view typed, bool name)
 {
     const std::vector<Uint32> points = CodePointsOf(typed);

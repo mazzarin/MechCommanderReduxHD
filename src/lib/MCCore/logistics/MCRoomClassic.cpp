@@ -957,7 +957,13 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .Help = _Help,
             .TeamChat = _TeamChat,
             .ChatOffset = _ChatScroll.Offset(),
-            .OptionsMade = _OptionsMade};
+            .OptionsMade = _OptionsMade,
+            .Waits = [this]
+            {
+                std::vector<std::string> lines;
+                std::ranges::transform(_Waits, std::back_inserter(lines), &MCFootRow::Text);
+                return lines;
+            }()};
 }
 
 size_t MCRoomClassic::PointsAt(std::string_view id)

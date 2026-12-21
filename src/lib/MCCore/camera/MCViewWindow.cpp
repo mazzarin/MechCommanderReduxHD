@@ -4,7 +4,6 @@
 #include "camera/MCCameraList.h"
 #include "camera/MCMainWindow.h"
 #include "engine/MCFont.h"
-#include "gui/MCFontGlyphs.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
@@ -288,10 +287,8 @@ auto MCViewWindow::Display() -> void
             {
                 LineFont()->Scaled = false;
                 LineFont()->Scale = 1.0f;
-                // The original formatted the line into 256 bytes. Port fix: its players' names (UTF-8) in the font's
-                // characters, a ™ its 0x99, not "â„¢" (the user's 21 Dec).
-                LineFont()->Print(180, 72, MCFontGlyphs::TextOf(*stats).substr(0, 0xff).c_str(), LatencyLineColor,
-                                  *GlobalPane);
+                // The original formatted the line into 256 bytes.
+                LineFont()->Print(180, 72, stats->substr(0, 0xff).c_str(), LatencyLineColor, *GlobalPane);
             }
         }
     }

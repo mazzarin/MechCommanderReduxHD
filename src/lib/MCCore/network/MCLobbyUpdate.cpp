@@ -738,7 +738,7 @@ namespace
             // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
             if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
             {
-                chat->AddLine(std::format(NotBackFormat, Upper(MCChatView::AsNameBytes(gone.Name))));
+                chat->AddLine(std::format(NotBackFormat, MCChatView::AsUpperNameBytes(gone.Name)));
             }
         }
     }
@@ -1146,7 +1146,8 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(UpdatingText(MCChatView::AsNameBytes(player->Name)));
+        // The sentence made with the name as typed (put in capitals while UTF-8), then in the chat's bytes.
+        chat->AddLine(MCChatView::AsNameBytes(UpdatingText(player->Name)));
     }
 }
 
@@ -1174,7 +1175,7 @@ auto MCLobbyUpdate::RestartOff(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(std::format(UpdateOffFormat, Upper(MCChatView::AsNameBytes(name))));
+        chat->AddLine(std::format(UpdateOffFormat, MCChatView::AsUpperNameBytes(name)));
     }
 }
 

@@ -15,7 +15,10 @@ public:
     /// <summary>A font without letters (nothing is drawn, every width is 0).</summary>
     MCFont() = default;
 
-    /// <summary>A font of <paramref name="data"/> (the file's bytes).</summary>
+    /// <summary>
+    /// A font of <paramref name="data"/> (the file's bytes); Port fix: its ™ drawn, a small TM, where it lists it as its
+    /// '|' (the game's font.bin).
+    /// </summary>
     explicit MCFont(std::vector<uint8_t> data);
 
     /// <summary>Loads <paramref name="fontName"/><c>.bin</c> from the font path.</summary>

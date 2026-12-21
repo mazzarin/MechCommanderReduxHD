@@ -1445,6 +1445,10 @@ TEST_CASE("session screen: a name keeps its trade mark sign in the chat's bytes;
     CHECK_EQ(MCChatView::AsUtf8("Ace\x99"), name);
     CHECK_EQ(MCChatView::AsUtf8("\xe9\x80"), std::string("\xc3\xa9\xe2\x82\xac"));
     CHECK_EQ(MCChatView::AsUtf8("\x81"), std::string("\xc2\x81"));
+
+    // In capitals, put in capitals while UTF-8: the é before the ™ too ("RENé™" from the bytes' E9 99).
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ren\xc3\xa9\xe2\x84\xa2"), std::string("REN\xc9\x99"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ace%"), std::string("ACE%%"));
 }
 
 /// <summary>

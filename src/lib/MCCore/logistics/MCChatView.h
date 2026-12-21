@@ -108,6 +108,11 @@ public:
     /// characters past the 1998 box's kept (™ 0x99, € ’ ©: the 1998 fonts draw them), as the 1998 game's names held them.
     /// </summary>
     static std::string AsNameBytes(std::string_view name);
+    /// <summary>
+    /// <paramref name="name"/> in capitals in the chat's 1998 bytes (AsNameBytes), put in capitals while UTF-8: in the
+    /// bytes an accented letter before a ™ looks like a UTF-8 sequence to MCUpperText ("RENé™").
+    /// </summary>
+    static std::string AsUpperNameBytes(std::string_view name);
 
     /// <summary>
     /// A line's bytes as the chat holds them, in UTF-8 for the remade screens (0xa0-0xff the code points; 0x80-0x9f a
