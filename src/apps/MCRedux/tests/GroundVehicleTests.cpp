@@ -5,6 +5,8 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
+#include "mission/MCScenario.h"
+#include "mission/MCScenarioPart.h"
 #include "object/MCGroundVehicle.h"
 #include "object/MCGroundVehicleDynamics.h"
 #include "object/MCGroundVehicleType.h"
@@ -308,4 +310,46 @@ TEST_CASE_ISOLATED("game: a destroyed vehicle's smoke replaces its disabled smok
     REQUIRE(vehicle->Smoke != nullptr);
     CHECK(vehicle->DeathExplosionDone);
     CHECK_EQ(EffectSystem().SmokeSpheresOut(), outBefore + static_cast<int32_t>(vehicle->Smoke->Spheres.size()));
+}
+
+/// <summary>
+/// Mission 1 places five Armored Cars (profile PV22701), each with a laser, and a Light Transport (PV22700), with no
+/// weapons. Both of 1998's profiles name the Armored Car's text (DescIndex 501). OB-309 (fixed): the Light Transport
+/// goes by its own name, the game's "Lt. Transport", which no profile named, so an unarmed transport no longer shows as
+/// an Armored Car (on the info page, the mouse's tag, a card and the results).
+/// </summary>
+TEST_CASE_ISOLATED("game: mission 1's Light Transport goes by its own name, its Armored Cars by theirs, each armed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // Each car placed from the two profiles, as "<profile> <name it goes by> <weapons>", in the mission's order.
+    std::vector<std::string> cars;
+
+    for (const MCPart& part : Scenario()->Parts)
+    {
+        if (!MCIEquals(part.ProfileName, "PV22700") && !MCIEquals(part.ProfileName, "PV22701"))
+        {
+            continue;
+        }
+
+        const auto vehicle = std::dynamic_pointer_cast<MCGroundVehicle>(part.Object.lock());
+        REQUIRE(vehicle != nullptr);
+        cars.push_back(std::format("{} {} {}", part.ProfileName, vehicle->GetIfaceName(), vehicle->NumWeapons));
+    }
+
+    const std::vector<std::string> expected = {
+        "PV22701 Armored Car 1", "PV22701 Armored Car 1",   "PV22701 Armored Car 1",
+        "PV22701 Armored Car 1", "PV22700 Lt. Transport 0", "PV22701 Armored Car 1",
+    };
+
+    REQUIRE_EQ(cars.size(), expected.size());
+
+    for (size_t car = 0; car < expected.size(); car++)
+    {
+        CHECK_EQ(cars[car], expected[car]);
+    }
 }
