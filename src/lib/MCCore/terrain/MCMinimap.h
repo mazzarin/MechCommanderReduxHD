@@ -9,6 +9,24 @@
 #include <memory>
 
 class MCGuiPort;
+struct MCKeptSquare;
+
+/// <summary>Port-only (Redux HD): what the minimaps' kept squares have done, for the tests.</summary>
+struct MCKeptSquareCounts
+{
+    /// <summary>
+    /// Frames the map picture and its fog were laid as kept, frames the fog was drawn again over the kept picture (the
+    /// fog moved), and frames the picture was drawn (the first, a scroll, a zoom).
+    /// </summary>
+    int64_t Kept = 0;
+    int64_t FogDrawn = 0;
+    int64_t Drawn = 0;
+    /// <summary>Frames laid as kept compared with the picture and fog drawn over the frame as the original draws them (<see cref="MCMinimap::CheckEveryFrame"/>), and how many differed.</summary>
+    int64_t Checked = 0;
+    int64_t Different = 0;
+    /// <summary>The first difference found: the square, the pixel, its value laid and as drawn, and what lay under it.</summary>
+    std::string First;
+};
 
 /// <summary>
 /// Port-only (Redux HD): where the minimap's square lies on the pane it is drawn on, in the pane's pixels: 1998's MFD
@@ -115,6 +133,13 @@ public:
     void Draw(MCPane& frame);
     /// <summary>Draws the objectives, units, contacts and sensor ranges on the map.</summary>
     void DrawObjects();
+    /// <summary>Port-only (Redux HD): what every minimap's kept square has done since the program started.</summary>
+    static const MCKeptSquareCounts& KeptCounts();
+    /// <summary>
+    /// Tests only: while on, a frame laid as kept also draws the picture and its fog as the original does over what lay
+    /// there, and compares (<see cref="MCKeptSquareCounts::Checked"/>, <see cref="MCKeptSquareCounts::Different"/>).
+    /// </summary>
+    static void CheckEveryFrame(bool on);
     /// <summary>Steps the objectives' markers' blink, five times a second, by the frame's length.</summary>
     static void StepBlink();
     /// <summary>
@@ -153,6 +178,22 @@ public:
     static float MarkerBlinkTime;
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): the map picture and the fog as last drawn on their square, laid again
+    /// while nothing they're drawn from has changed (Draw).
+    /// </summary>
+    std::unique_ptr<MCKeptSquare> _Kept;
+
+    /// <summary>Draws the map picture, scrolled and zoomed, in <see cref="Square"/> of <paramref name="pane"/>.</summary>
+    void DrawPicture(const MCPane& pane);
+    /// <summary>Draws the fog of war over the map picture (none while the map is drawn revealed).</summary>
+    void DrawFog(const MCPane& pane);
+    /// <summary>
+    /// Lays the picture and its fog on <paramref name="frame"/> from the kept square, drawing again only what changed
+    /// (the fog, or the picture's scroll or zoom), where the frame's pixels are the software renderer's (true); false
+    /// where they aren't, drawing nothing.
+    /// </summary>
+    bool LayKeptSquare(const MCPane& frame);
     /// <summary>After a zoom, recentres the map on the main camera (unless at 1x).</summary>
     void Recentre();
     /// <summary>The meters per pixel at <see cref="Zoom"/> across <see cref="Square"/>'s side.</summary>

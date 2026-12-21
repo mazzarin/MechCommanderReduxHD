@@ -483,6 +483,8 @@ auto MCViewWindow::UpdateWorldSurface() -> void
         WorldPane->Y1 = surfaceHeight - 1;
         MCTerrain::ForceRedraw = true;
         MCRenderer::AddFrameSurface(WorldWindow);
+        // Port-only (Redux HD): the kept ground (terrain/MCKeptGround.h) puts nothing back into the cleared pixels.
+        MCRenderer::Cleared(*WorldWindow);
     }
 }
 

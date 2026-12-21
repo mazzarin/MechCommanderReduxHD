@@ -1402,10 +1402,16 @@
     <ClCompile Include="platform\MCRenderer.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCSavedUnder.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCSdlDirect3D.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCSdlPresenter.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCSecureFailure.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCServices.cpp">
@@ -1632,6 +1638,9 @@
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCGroundNames.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCKeptGround.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCMapBlockManager.cpp">
@@ -3156,6 +3165,9 @@
     <ClInclude Include="platform\MCRenderer.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCSavedUnder.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCSdlDirect3D.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3163,6 +3175,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSdlPresenter.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSecureFailure.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCServices.h">
@@ -3402,6 +3417,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCKeptGround.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapBlockManager.h">

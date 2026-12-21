@@ -109,6 +109,8 @@
   <ItemGroup Label="Shared">
     <ClCompile Include="..\MCRedux\MCHttpGetWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- It keeps no log: a secure connection refused isn't logged (MCSecureFailure, SDL's log, are the game's). -->
+      <PreprocessorDefinitions>MC_SHARED_INSTALLER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCSha256.cpp" />
     <ClCompile Include="$(MCLibDir)MCCore\update\MCCurrentSetup.cpp" />

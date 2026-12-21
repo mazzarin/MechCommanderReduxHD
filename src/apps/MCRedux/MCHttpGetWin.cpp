@@ -5,6 +5,11 @@
 
 #include "MCWinHttp.h"
 
+// The shared installer, which builds this file too, keeps no log (MCInstaller.vcxproj).
+#ifndef MC_SHARED_INSTALLER
+#include "MCWinHttpRefusal.h"
+#endif
+
 #include <objbase.h>
 #include <netlistmgr.h>
 #include <winsock2.h>
@@ -32,8 +37,12 @@ namespace
     constexpr const wchar_t* GetVerb = L"GET";
     constexpr const wchar_t* PostVerb = L"POST";
     constexpr std::wstring_view JsonType = L"application/json";
-    /// <summary>The notices a request's callback gets: each step's end, and its handle's closing (its last).</summary>
-    constexpr DWORD CallbackNotices = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES;
+    /// <summary>
+    /// The notices a request's callback gets: each step's end, its handle's closing (its last), and why a secure
+    /// connection was refused (before the step's error).
+    /// </summary>
+    constexpr DWORD CallbackNotices =
+        WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES | WINHTTP_CALLBACK_FLAG_SECURE_FAILURE;
 
     /// <summary>
     /// WinHTTP's errors for a host out of reach: a timeout (12002), its name not found (12007), no connection (12029), a
@@ -322,6 +331,10 @@ namespace
         DWORD Error = 0;
         DWORD Bytes = 0;
         bool Closed = false;
+        /// <summary>Why the step's secure connection was refused (WINHTTP_CALLBACK_STATUS_SECURE_FAILURE's flags).</summary>
+        DWORD SecureFlags = 0;
+        /// <summary>The request's host, for the log of a secure connection refused.</summary>
+        std::wstring Host;
     };
 
     void CALLBACK OnStatus(HINTERNET, DWORD_PTR context, DWORD notice, LPVOID information, DWORD length)
@@ -362,6 +375,12 @@ namespace
             case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
                 state.Closed = true;
                 break;
+            case WINHTTP_CALLBACK_STATUS_SECURE_FAILURE:
+            {
+                // The step's error follows, which ends it.
+                state.SecureFlags = *static_cast<const DWORD*>(information);
+                return;
+            }
             default:
                 return;
         }
@@ -487,6 +506,7 @@ namespace
             // The state outlives every callback: from here on, each way out closes the request and waits for its
             // closing.
             MCRequestState state;
+            state.Host = host;
             auto context = reinterpret_cast<DWORD_PTR>(&state);
 
             if (WinHttpSetStatusCallback(request, OnStatus, CallbackNotices, 0) == WINHTTP_INVALID_STATUS_CALLBACK ||
@@ -568,6 +588,7 @@ namespace
                 state.Done = false;
                 state.Error = 0;
                 state.Bytes = 0;
+                state.SecureFlags = 0;
             }
 
             // A step refused at once is told apart once the lock is let go: Failed asks Windows about its network,
@@ -590,6 +611,7 @@ namespace
 
             if (refused != 0)
             {
+                LogRefusal(state, refused);
                 return std::unexpected(Failed(what, refused));
             }
 
@@ -606,10 +628,38 @@ namespace
                 // Told apart with the state let go: the callback waits on it meanwhile.
                 const DWORD error = state.Error;
                 stateLock.unlock();
+                LogRefusal(state, error);
                 return std::unexpected(Failed(what, error));
             }
 
             return state.Bytes;
+        }
+
+        /// <summary>
+        /// A step failed with <paramref name="error"/>: a secure connection refused is logged, why and the certificate
+        /// shown, once per host per start (the request asked under the lock; closed by a cancel, it isn't logged).
+        /// </summary>
+        void LogRefusal(MCRequestState& state, DWORD error)
+        {
+#ifdef MC_SHARED_INSTALLER
+            static_cast<void>(state);
+            static_cast<void>(error);
+#else
+            if (!MCSecureFailure::Refused(error))
+            {
+                return;
+            }
+
+            DWORD flags = 0;
+
+            {
+                const std::scoped_lock stateLock(state.Lock);
+                flags = state.SecureFlags;
+            }
+
+            const std::scoped_lock lock(_Lock);
+            MCWinHttp::LogSecureFailure(_Request, state.Host, error, flags);
+#endif
         }
 
         /// <summary>Sends the request and passes the answer to the reply, until it ends or the reply stops it.</summary>

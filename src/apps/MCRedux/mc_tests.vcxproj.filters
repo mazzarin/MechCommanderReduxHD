@@ -248,6 +248,9 @@
     <ClCompile Include="tests\InternetScreenTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\KeptGroundTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\LauncherFolderTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -517,6 +520,7 @@
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
+    <ClInclude Include="MCWinHttpRefusal.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h">
       <Filter>tests</Filter>

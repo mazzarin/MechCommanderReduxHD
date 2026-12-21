@@ -3,6 +3,7 @@
 #include "terrain/MCVertex.h"
 
 class MCCamera;
+class MCKeptGround;
 class MCMapBlockManager;
 class MCVector3D;
 
@@ -39,6 +40,7 @@ public:
     /// vertices and the quads between them.
     /// </summary>
     MCTerrainWindow(int32_t windowNum, int32_t side);
+    ~MCTerrainWindow();
 
     MCTerrainWindow(const MCTerrainWindow&) = delete;
     MCTerrainWindow& operator=(const MCTerrainWindow&) = delete;
@@ -131,4 +133,9 @@ private:
     /// none when not known, or when a row runs no one way. Nothing else moves the screen points.
     /// </summary>
     std::optional<MCGridProjection> _Projection;
+    /// <summary>
+    /// Port-only (Redux HD): the ground as the software renderer last drew it, kept for the next frame
+    /// (terrain/MCKeptGround.h).
+    /// </summary>
+    std::unique_ptr<MCKeptGround> _Kept;
 };

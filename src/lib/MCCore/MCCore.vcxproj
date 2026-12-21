@@ -512,12 +512,14 @@
     <ClCompile Include="platform\MCRegisteredBlock.cpp" />
     <ClCompile Include="platform\MCRegistry.cpp" />
     <ClCompile Include="platform\MCRenderer.cpp" />
+    <ClCompile Include="platform\MCSavedUnder.cpp" />
     <ClCompile Include="platform\MCSdlDirect3D.cpp">
       <!-- Direct3D's headers come with windows.h, which must not meet the game's Win32 stand-ins in the precompiled
            header. -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="platform\MCSdlPresenter.cpp" />
+    <ClCompile Include="platform\MCSecureFailure.cpp" />
     <ClCompile Include="platform\MCServices.cpp" />
     <ClCompile Include="platform\MCServiceSignaling.cpp" />
     <ClCompile Include="platform\MCShapeRows.cpp" />
@@ -607,6 +609,7 @@
     <ClCompile Include="terrain\MCArtilleryButton.cpp" />
     <ClCompile Include="terrain\MCGroundMesh.cpp" />
     <ClCompile Include="terrain\MCGroundNames.cpp" />
+    <ClCompile Include="terrain\MCKeptGround.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
     <ClCompile Include="terrain\MCMapPictureData.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
@@ -1145,9 +1148,11 @@
     <ClInclude Include="platform\MCRegisteredBlock.h" />
     <ClInclude Include="platform\MCRegistry.h" />
     <ClInclude Include="platform\MCRenderer.h" />
+    <ClInclude Include="platform\MCSavedUnder.h" />
     <ClInclude Include="platform\MCSdlDirect3D.h" />
     <ClInclude Include="platform\MCSdlHandle.h" />
     <ClInclude Include="platform\MCSdlPresenter.h" />
+    <ClInclude Include="platform\MCSecureFailure.h" />
     <ClInclude Include="platform\MCServices.h" />
     <ClInclude Include="platform\MCServiceSignaling.h" />
     <ClInclude Include="platform\MCShapeRows.h" />
@@ -1229,6 +1234,7 @@
     <ClInclude Include="terrain\MCGroundMesh.h" />
     <ClInclude Include="terrain\MCGroundNames.h" />
     <ClInclude Include="terrain\MCGroundNamesKnown.h" />
+    <ClInclude Include="terrain\MCKeptGround.h" />
     <ClInclude Include="terrain\MCMapBlockManager.h" />
     <ClInclude Include="terrain\MCMapPictureData.h" />
     <ClInclude Include="terrain\MCMapPictureParts.h" />

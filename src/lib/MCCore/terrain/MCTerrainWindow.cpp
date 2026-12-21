@@ -12,7 +12,9 @@
 #include "object/MCElementalType.h"
 #include "object/MCElementalGameSystem.h"
 #include "platform/MCRenderer.h"
+#include "sprite/MCPaletteNight.h"
 #include "terrain/MCGroundMesh.h"
+#include "terrain/MCKeptGround.h"
 #include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
@@ -171,7 +173,10 @@ namespace
 }
 
 MCTerrainWindow::MCTerrainWindow(int32_t windowNum, int32_t side)
-    : Vertices(static_cast<size_t>(side) * side), WindowNum(windowNum), _Side(side)
+    : Vertices(static_cast<size_t>(side) * side)
+    , WindowNum(windowNum)
+    , _Side(side)
+    , _Kept(std::make_unique<MCKeptGround>())
 {
     Blocks.reserve(static_cast<size_t>(side - 1) * (side - 1));
 
@@ -185,6 +190,8 @@ MCTerrainWindow::MCTerrainWindow(int32_t windowNum, int32_t side)
         }
     }
 }
+
+MCTerrainWindow::~MCTerrainWindow() = default;
 
 auto MCTerrainWindow::QuadsAround(uint32_t vertex) const -> std::array<std::optional<size_t>, 4>
 {
@@ -631,7 +638,36 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
         }
     }
 
-    eachQuadOnPane([&](MCTerrainBlock& block) { block.Draw(Vertices, *cache, hazeFactor); });
+    // Port-only (Redux HD): on the software renderer the ground is kept on the world surface between frames, what the
+    // units and effects drew over it put back, only what the pan uncovered or what changed drawn (terrain/MCKeptGround.h);
+    // the same pixels as the tiles and overlays drawn whole below. Not at night when the world is darkened in its
+    // pixels (sprite/MCPaletteNight.h): every frame darkens all of it, so none of the ground is left to keep.
+    bool kept = false;
+
+    if (!layer)
+    {
+        MCKeptGround::Rendered();
+    }
+
+    if (layer || MCPaletteNight::Shown())
+    {
+        _Kept->Forget();
+    }
+    else
+    {
+        const MCKeptGround::MCGround ground{.Grid = Vertices,
+                                            .Blocks = Blocks,
+                                            .QuadsSide = _Side - 1,
+                                            .OnPane = _QuadsOnPane,
+                                            .Cache = *cache,
+                                            .HazeFactor = hazeFactor};
+        kept = _Kept->Draw(ground, GlobalPane);
+    }
+
+    if (!kept)
+    {
+        eachQuadOnPane([&](MCTerrainBlock& block) { block.Draw(Vertices, *cache, hazeFactor); });
+    }
 
     if (layer)
     {
@@ -639,7 +675,11 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
     }
 
     ElementList().OpenGroup(10000000, false);
-    eachQuadOnPane([&](MCTerrainBlock& block) { block.DrawOverlay(Vertices, *cache, hazeFactor); });
+
+    if (!kept)
+    {
+        eachQuadOnPane([&](MCTerrainBlock& block) { block.DrawOverlay(Vertices, *cache, hazeFactor); });
+    }
 
     MCTerrain::ForceRedraw = false;
 }

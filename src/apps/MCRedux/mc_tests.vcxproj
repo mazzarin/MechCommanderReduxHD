@@ -942,6 +942,7 @@
     <ClCompile Include="tests\InternetGameTests.cpp" />
     <ClCompile Include="tests\InternetLobbyTests.cpp" />
     <ClCompile Include="tests\InternetScreenTests.cpp" />
+    <ClCompile Include="tests\KeptGroundTests.cpp" />
     <ClCompile Include="tests\LauncherFolderTests.cpp" />
     <ClCompile Include="tests\LibTests.cpp" />
     <ClCompile Include="tests\LinkupTests.cpp" />
@@ -1041,6 +1042,7 @@
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
+    <ClInclude Include="MCWinHttpRefusal.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h" />
     <ClInclude Include="tests\BusyBattle.h" />

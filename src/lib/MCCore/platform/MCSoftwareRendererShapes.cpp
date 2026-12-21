@@ -268,9 +268,12 @@ namespace
 
                     if (count > leftSkip)
                     {
-                        const int32_t rem = count - leftSkip;
+                        // Port fix: and stops at the clip's right edge, as the rows after it do (a packet crossing both
+                        // edges of a narrow pane ran on past its right).
+                        const int32_t crossing = count - leftSkip;
+                        const int32_t rem = std::min(crossing, limit);
                         count = rem;
-                        data += n - rem;
+                        data += n - crossing;
                         dst = static_cast<size_t>(clipX0);
 
                         switch (mode)
@@ -332,7 +335,7 @@ namespace
 
                     if (count > leftSkip)
                     {
-                        const int32_t rem = count - leftSkip;
+                        const int32_t rem = std::min(count - leftSkip, limit);
                         count = rem;
                         uint8_t color = bytes[data++];
 
@@ -503,6 +506,77 @@ namespace
     {
         return static_cast<uint32_t>(MCRead32(tile, 4 + static_cast<size_t>(row) * 4));
     }
+}
+
+auto MCShapeReach(const MCShapeCommand& command) -> MCRect
+{
+    std::span<const uint8_t> data =
+        command.ShapeTable.subspan(MCShapeOffset(command.ShapeTable, command.ShapeNum) + 0x18);
+
+    for (int32_t i = 0; i < command.SkipRows; ++i)
+    {
+        data = data.subspan(SkipRow(data));
+    }
+
+    // Each row's runs and skips from Left (a fill writes the skipped pixels too), as DrawRow walks them.
+    int32_t left = INT32_MAX;
+    int32_t right = INT32_MIN;
+
+    for (int32_t rows = command.Rows; rows > 0; --rows)
+    {
+        size_t at = 0;
+        int32_t x = command.Left;
+
+        for (;;)
+        {
+            const uint8_t token = data[at++];
+            const int32_t count = token >> 1;
+
+            if (count == 0 && (token & 1) == 0)
+            {
+                break;
+            }
+
+            const int32_t length = count != 0 ? count : data[at];
+            at += count == 0 ? 1 : (token & 1) != 0 ? static_cast<size_t>(count) : 1;
+
+            if (length > 0)
+            {
+                left = std::min(left, x);
+                right = std::max(right, x + length - 1);
+            }
+
+            x += length;
+        }
+
+        data = data.subspan(at);
+    }
+
+    return MCRect{std::max(left, command.Lo), command.Top, std::min(right, command.Hi), command.Top + command.Rows - 1};
+}
+
+auto MCTileReach(const MCTileCommand& command) -> MCRect
+{
+    // Each row's span: its first column (a byte), and its pixels (the bytes to the next row's offset, less that one).
+    int32_t left = INT32_MAX;
+    int32_t right = INT32_MIN;
+
+    for (int32_t i = command.FirstRow; i < command.EndRow; ++i)
+    {
+        const uint32_t offset = ReadOffset(command.Tile, i);
+        const int32_t count = static_cast<int32_t>(ReadOffset(command.Tile, i + 1) - offset) - 1;
+
+        if (count > 0)
+        {
+            const int32_t first = command.Tile[offset] + command.Left;
+            left = std::min(left, first);
+            right = std::max(right, first + count - 1);
+        }
+    }
+
+    return command.Unclipped ? MCRect{left, command.Top, right, command.Top + command.EndRow - command.FirstRow - 1}
+                             : MCRect{std::max(left, command.Lo), command.Top, std::min(right, command.Hi),
+                                      command.Top + command.EndRow - command.FirstRow - 1};
 }
 
 void MCSoftwareRenderer::Shape(MCWindow& target, const MCShapeCommand& command)

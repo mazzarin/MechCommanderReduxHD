@@ -4,6 +4,7 @@
 #ifdef _WIN32
 
 #include "MCWinHttp.h"
+#include "MCWinHttpRefusal.h"
 #include "lib/MCThreadKeeper.h"
 
 #pragma comment(lib, "winhttp.lib")
@@ -315,6 +316,7 @@ namespace
 
             const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
             const std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
+            _Host = host;
             _Session = MCWinHttp::OpenSession(StepMilliseconds, WINHTTP_FLAG_ASYNC).release();
             _Connection = _Session != nullptr ? WinHttpConnect(_Session, host.c_str(), parts.nPort, 0) : nullptr;
             const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
@@ -368,6 +370,11 @@ namespace
                 }
                 case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
                 {
+                    // Port-only (0.9.3): a secure connection refused, why and the certificate shown, logged once per
+                    // host per start (this thread makes every call on the request).
+                    MCWinHttp::LogSecureFailure(event.Handle == _Request ? _Request : nullptr, _Host, event.Error,
+                                                _SecureFailure);
+
                     if (_SecureFailure != 0)
                     {
                         Fail(std::format("{} (WinHTTP flags {:#x})", MCWebSocketUntrusted, _SecureFailure));
@@ -640,6 +647,8 @@ namespace
         HINTERNET _Connection = nullptr;
         HINTERNET _Request = nullptr;
         HINTERNET _Socket = nullptr;
+        /// <summary>The service's host, for the log of a secure connection refused.</summary>
+        std::wstring _Host;
         /// <summary>The handles the callback follows that haven't said their last.</summary>
         int _Followed = 0;
         bool _HandlesClosed = false;
