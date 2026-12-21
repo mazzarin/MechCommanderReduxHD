@@ -9229,3 +9229,997 @@ TEST_CASE_ISOLATED("perf092: a campaign's planning, CLASSIC")
         Perf092::Solo(MCInterfaceStyle::Classic, "solo-classic");
     }
 }
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// perf-drags probe (scratch, never merged): the logistics' drags and deals as a player's mouse makes them, CLASSIC and
+// MODERN, in a campaign's planning and a match's, each frame timed with the mouse's event in it (as the game's frame
+// pumps it) and its frame log parts tallied, with MC_PERF092=<file> (lines appended there). Nothing runs without it.
+// ---------------------------------------------------------------------------------------------------------------------
+#include "ClassicStage.h"
+#include "gui/MCGuiFont.h"
+#include "gui/MCGuiGlobals.h"
+#include "logistics/MCCampaignClassic.h"
+#include "logistics/MCClassicTokens.h"
+
+namespace
+{
+    namespace PerfDrags
+    {
+        using Clock = std::chrono::steady_clock;
+        using MCPoint = std::pair<float, float>;
+        using MCTab = MCCampaignScreen::MCTab;
+        using Perf092::Say;
+        /// <summary>A frame on the screen for more than 1.5 refreshes at 60 Hz.</summary>
+        constexpr double LateMs = 1.5 * 1000.0 / 60.0;
+        constexpr int32_t AfterFrames = 30;
+        constexpr int32_t MostFrames = 300;
+        constexpr int32_t HoverFrames = 4;
+        constexpr int32_t QuietFrames = 60;
+        constexpr int32_t DragMoves = 6;
+        constexpr size_t TopParts = 10;
+        constexpr size_t ListedFrames = 16;
+        constexpr double ShownPartMs = 0.05;
+        constexpr int32_t Points = 5000000;
+        constexpr int32_t StockEach = 20;
+        constexpr size_t MostSlots = 64;
+        constexpr std::array<const char*, 3> Nth = {"1st", "2nd", "3rd"};
+
+        /// <summary>Release 12's 640x480 places on CLASSIC's pages, as its logistics test pressed them.</summary>
+        namespace Stage
+        {
+            constexpr std::pair<int32_t, int32_t> MissionTab{202, 265};
+            constexpr std::pair<int32_t, int32_t> FirstReady{40, 385};
+            constexpr std::pair<int32_t, int32_t> FirstSlot{245, 60};
+            constexpr std::pair<int32_t, int32_t> ReadyArea{60, 400};
+            constexpr std::pair<int32_t, int32_t> StoreRow{300, 80};
+            constexpr std::pair<int32_t, int32_t> Inventory{100, 200};
+            constexpr std::pair<int32_t, int32_t> Accept{316, 299};
+            constexpr std::pair<int32_t, int32_t> MechsTab{202, 125};
+            constexpr std::pair<int32_t, int32_t> PilotsTab{202, 180};
+            constexpr std::pair<int32_t, int32_t> ComponentsTab{202, 265};
+            constexpr std::pair<int32_t, int32_t> ForceFirstRow{300, 60};
+            constexpr int32_t MechX = 260;
+            /// <summary>A 'Mech row's MechWarrior's panel (MCClassicTokens' PilotPress box), from the row's own corner.</summary>
+            constexpr int32_t PilotX = 50;
+            constexpr int32_t PilotY = (MCClassicTokens::MechBay::PilotPressTop + MCClassicTokens::MechBay::PilotPressBottom) / 2;
+            constexpr int32_t WeaponX = MCClassicTokens::UnitRow::RowListLeft + 20;
+            /// <summary>The weapon list's lines looked through for one with a copy on it (its height's).</summary>
+            constexpr int32_t MostLines = 8;
+            /// <summary>The inventory's rows shown unscrolled.</summary>
+            constexpr size_t ShownRows = MCClassicTokens::InventoryList::Height / MCClassicTokens::InventoryList::RowHeight;
+
+            std::pair<int32_t, int32_t> InventoryRow(size_t row)
+            {
+                return {MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::RowWidth / 2,
+                        MCClassicTokens::InventoryList::Top + static_cast<int32_t>(row) * MCClassicTokens::InventoryList::RowHeight +
+                            MCClassicTokens::InventoryList::RowHeight / 2};
+            }
+        }
+
+        double MsBetween(Clock::time_point from, Clock::time_point to)
+        {
+            return std::chrono::duration<double, std::milli>(to - from).count();
+        }
+
+        MCPoint On(std::pair<int32_t, int32_t> at, bool centred = false)
+        {
+            return MCClassicStage::OnStage(at.first, at.second, centred);
+        }
+
+        MCCampaignScreen& Screen()
+        {
+            REQUIRE(MCCampaignMenu::Screen().has_value());
+            return MCCampaignMenu::Screen()->get();
+        }
+
+        /// <summary>What a drop or a deal changes: the logistics' lists, the drop, the points, a deal's window.</summary>
+        struct MCHeld
+        {
+            size_t Force = 0;
+            size_t Stored = 0;
+            size_t Vehicles = 0;
+            size_t Warriors = 0;
+            int64_t Spares = 0;
+            int64_t Fitted = 0;
+            int64_t Aboard = 0;
+            size_t Ready = 0;
+            int32_t Tons = 0;
+            int32_t Points = 0;
+            bool Deal = false;
+
+            bool operator==(const MCHeld&) const = default;
+        };
+
+        bool DealShown(MCCampaignScreen& screen)
+        {
+            if (const MCOptionalRef<MCCampaignClassic> classic = screen.Classic(); classic.has_value())
+            {
+                return classic->get().Purchase().DialogShown();
+            }
+
+            return screen.Logistics().DealOpen();
+        }
+
+        /// <summary>A card or row still in the mouse's hand (or a message over the page).</summary>
+        bool Carrying(MCCampaignScreen& screen)
+        {
+            if (const MCOptionalRef<MCCampaignClassic> classic = screen.Classic(); classic.has_value())
+            {
+                return classic->get().Holds() && !classic->get().Purchase().DialogShown();
+            }
+
+            const MCLogisticsTabs& tabs = screen.Logistics();
+            return screen.Carried() != nullptr || (tabs.Holds() && !tabs.DealOpen());
+        }
+
+        MCHeld Held(MCCampaignScreen& screen)
+        {
+            const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+            MCHeld held{.Force = logistics->ForceMechList->Mechs.size(),
+                        .Stored = logistics->MechList->Mechs.size(),
+                        .Vehicles = logistics->VehicleList->Vehicles.size(),
+                        .Warriors = logistics->WarriorList->Warriors.size(),
+                        .Ready = MCDeploy::ReadyCount(),
+                        .Tons = CurDeployTonnage,
+                        .Points = ResourcePoints,
+                        .Deal = DealShown(screen)};
+
+            for (const std::shared_ptr<MCLogInventoryItem>& part : SpareParts())
+            {
+                held.Spares += part->Count;
+            }
+
+            for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
+            {
+                held.Aboard += mech->PilotIndex >= 0 ? 1 : 0;
+
+                if (mech->Inventory != nullptr)
+                {
+                    for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
+                    {
+                        held.Fitted += item->Count;
+                    }
+                }
+            }
+
+            return held;
+        }
+
+        std::string Text(const MCHeld& held)
+        {
+            return std::format("force {}, stored {}, vehicles {}, spare MechWarriors {}, spare parts {}, fitted {}, aboard {}, "
+                               "ready {}, tons {}, RP {}, deal {}",
+                               held.Force, held.Stored, held.Vehicles, held.Warriors, held.Spares, held.Fitted,
+                               held.Aboard, held.Ready, held.Tons, held.Points, held.Deal ? "open" : "shut");
+        }
+
+        std::string PartsText(std::vector<std::pair<std::string, double>> parts, size_t top)
+        {
+            std::ranges::sort(parts, std::greater{}, &std::pair<std::string, double>::second);
+            std::string text;
+
+            for (size_t part = 0; part < std::min(parts.size(), top) && parts[part].second >= ShownPartMs; ++part)
+            {
+                text += std::format("{}{} {:.1f}", part == 0 ? "" : ", ", parts[part].first, parts[part].second);
+            }
+
+            return text;
+        }
+
+        /// <summary>A mouse event as SDL makes it, at a point of the window's pixels.</summary>
+        struct MCMouse
+        {
+            enum class MCKind : uint8_t
+            {
+                Move,
+                Press,
+                Release,
+            };
+
+            MCKind Kind = MCKind::Move;
+            MCPoint At;
+            uint8_t Button = SDL_BUTTON_LEFT;
+        };
+
+        SDL_Event EventOf(const MCMouse& input)
+        {
+            SDL_Window& window = ::MCInput::Display()->Window();
+            const float density = SDL_GetWindowPixelDensity(&window);
+            const float points = density > 0.0f ? 1.0f / density : 1.0f;
+            SDL_Event event{};
+
+            if (input.Kind == MCMouse::MCKind::Move)
+            {
+                event.type = SDL_EVENT_MOUSE_MOTION;
+                event.motion.windowID = SDL_GetWindowID(&window);
+                event.motion.x = input.At.first * points;
+                event.motion.y = input.At.second * points;
+                return event;
+            }
+
+            const bool down = input.Kind == MCMouse::MCKind::Press;
+            event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+            event.button.windowID = SDL_GetWindowID(&window);
+            event.button.button = input.Button;
+            event.button.down = down;
+            event.button.clicks = 1;
+            event.button.x = input.At.first * points;
+            event.button.y = input.At.second * points;
+            return event;
+        }
+
+        std::vector<MCMouse> DragInputs(MCPoint from, MCPoint to)
+        {
+            std::vector<MCMouse> inputs{{.Kind = MCMouse::MCKind::Press, .At = from}};
+
+            for (int32_t move = 1; move <= DragMoves; ++move)
+            {
+                const float part = static_cast<float>(move) / DragMoves;
+                inputs.push_back({.Kind = MCMouse::MCKind::Move,
+                                  .At = {from.first + (to.first - from.first) * part,
+                                         from.second + (to.second - from.second) * part}});
+            }
+
+            inputs.push_back({.Kind = MCMouse::MCKind::Release, .At = to});
+            return inputs;
+        }
+
+        std::vector<MCMouse> ClickInputs(MCPoint at)
+        {
+            return {{.Kind = MCMouse::MCKind::Press, .At = at}, {.Kind = MCMouse::MCKind::Release, .At = at}};
+        }
+
+        /// <summary>
+        /// <paramref name="inputs"/> made (the mouse moved to the first's place beforehand, unmeasured), each its own
+        /// frame with its event in it, then frames until the logistics show the change (nothing in hand, what they hold
+        /// changed) and AfterFrames more: each frame's time and parts, the press and the let-go to the first frame that
+        /// shows it, the worst frame's parts. Whether it was done.
+        /// </summary>
+        bool Act(std::string_view name, const std::vector<MCMouse>& inputs)
+        {
+            MCCampaignScreen& screen = Screen();
+            const MCHeld before = Held(screen);
+            MCScreenInput::PixelMove(inputs.front().At.first, inputs.front().At.second, FlowFrame);
+            Perf092::Quiet(HoverFrames);
+
+            MCFirstUses::Take();
+            MCFirstUses::PlayStarted();
+            MCFrameLog::Note(std::format("perf-drags: {}", name));
+            std::vector<double> frames;
+            std::vector<MCFrameLog::MCTally> tallies;
+            bool firstFrame = true;
+            const auto frame = [&](const std::optional<SDL_Event>& event)
+            {
+                // The frame log's frame begun here, with the event in it, as the game's frame pumps it first.
+                MCFrameLog::NextFrame();
+                MCFirstUses::NextFrame();
+                MCFrameLog::MCTally ended = MCFrameLog::TakeTally();
+
+                if (!firstFrame)
+                {
+                    tallies.push_back(std::move(ended));
+                }
+
+                firstFrame = false;
+                MCFrameLog::StartTally();
+                const Clock::time_point start = Clock::now();
+
+                if (event.has_value())
+                {
+                    const MCFrameLog::Scope input("p.drag.input");
+                    ::MCInput::HandleEvent(*event);
+                }
+
+                MCTestGame::RunFrame(FlowFrame);
+                frames.push_back(MsBetween(start, Clock::now()));
+            };
+
+            std::optional<Clock::time_point> pressed;
+            std::optional<Clock::time_point> letGo;
+            std::optional<size_t> shownAt;
+            double pressToShown = -1.0;
+            double letGoToShown = -1.0;
+            const auto check = [&]
+            {
+                if (shownAt.has_value() || !pressed.has_value() || Carrying(screen) || Held(screen) == before)
+                {
+                    return;
+                }
+
+                const Clock::time_point now = Clock::now();
+                shownAt = frames.size() - 1;
+                pressToShown = MsBetween(*pressed, now);
+                letGoToShown = letGo.has_value() ? MsBetween(*letGo, now) : -1.0;
+            };
+
+            for (const MCMouse& input : inputs)
+            {
+                if (input.Kind == MCMouse::MCKind::Press)
+                {
+                    pressed = Clock::now();
+                }
+                else if (input.Kind == MCMouse::MCKind::Release)
+                {
+                    letGo = Clock::now();
+                }
+
+                frame(EventOf(input));
+                check();
+            }
+
+            for (int32_t more = 0; more < MostFrames; ++more)
+            {
+                if (shownAt.has_value() && frames.size() > *shownAt + AfterFrames)
+                {
+                    break;
+                }
+
+                frame(std::nullopt);
+                check();
+            }
+
+            MCFrameLog::NextFrame();
+            tallies.push_back(MCFrameLog::TakeTally());
+            MCFirstUses::PlayEnded();
+            const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+
+            const auto worst = std::ranges::max_element(frames);
+            const size_t worstAt = static_cast<size_t>(worst - frames.begin());
+            const auto late = std::ranges::count_if(frames, [](double ms) { return ms > LateMs; });
+            std::vector<double> tail(frames.end() - std::min<ptrdiff_t>(10, std::ssize(frames)), frames.end());
+            std::ranges::sort(tail);
+            const double usual = tail.empty() ? 0.0 : tail[tail.size() / 2];
+            std::string listed;
+
+            for (size_t at = 0; at < std::min(frames.size(), ListedFrames); ++at)
+            {
+                listed += std::format("{}{:.1f}", at == 0 ? "" : " ", frames[at]);
+            }
+
+            if (shownAt.has_value())
+            {
+                Say(std::format("{}: done; press to shown {:.1f} ms, let go to shown {:.1f} ms (frame {} of {} inputs); worst frame "
+                                "{:.1f} ms (frame {}); late {} of {}; usual {:.1f} ms; frames [{}]",
+                                name, pressToShown, letGoToShown, *shownAt, inputs.size(), *worst, worstAt, late,
+                                frames.size(), usual, listed));
+            }
+            else
+            {
+                Say(std::format("{}: NOT DONE; worst frame {:.1f} ms (frame {}); late {} of {}; usual {:.1f} ms; frames [{}]",
+                                name, *worst, worstAt, late, frames.size(), usual, listed));
+            }
+
+            std::vector<std::pair<std::string, double>> all;
+
+            for (const MCFrameLog::MCTally& tally : tallies)
+            {
+                for (const auto& [part, ms] : tally.PartsMs)
+                {
+                    const auto found = std::ranges::find(all, part, &std::pair<std::string, double>::first);
+
+                    if (found == all.end())
+                    {
+                        all.emplace_back(part, ms);
+                    }
+                    else
+                    {
+                        found->second += ms;
+                    }
+                }
+            }
+
+            if (worstAt < tallies.size())
+            {
+                Say(std::format("   worst frame's parts: {}", PartsText(tallies[worstAt].PartsMs, TopParts)));
+                std::string counts;
+
+                for (const auto& [count, amount] : tallies[worstAt].Counts)
+                {
+                    counts += std::format(" {} {};", count, amount);
+                }
+
+                Say(std::format("   worst frame's counts:{}", counts));
+            }
+
+            Say(std::format("   all frames' parts: {}", PartsText(all, TopParts)));
+            std::map<std::string, std::pair<int32_t, double>> kinds;
+            double usesMs = 0.0;
+
+            for (const MCFirstUse& use : uses)
+            {
+                auto& [count, ms] = kinds[std::string(MCFirstUses::KindName(use.Kind))];
+                ++count;
+                ms += use.Ms;
+                usesMs += use.Ms;
+            }
+
+            std::string kindsText;
+
+            for (const auto& [kind, counted] : kinds)
+            {
+                kindsText += std::format(" {} x{} {:.1f} ms;", kind, counted.first, counted.second);
+            }
+
+            Say(std::format("   first uses: {} in all, {:.1f} ms:{}", uses.size(), usesMs, kindsText));
+            Say(std::format("   held: {} -> {}", Text(before), Text(Held(screen))));
+            return shownAt.has_value();
+        }
+
+        bool Drag(std::string_view name, std::optional<MCPoint> from, std::optional<MCPoint> to)
+        {
+            if (!from.has_value() || !to.has_value())
+            {
+                Say(std::format("{}: SKIPPED (nothing to drag from or to)", name));
+                return false;
+            }
+
+            const bool done = Act(name, DragInputs(*from, *to));
+            Perf092::Quiet(QuietFrames);
+            return done;
+        }
+
+        bool Click(std::string_view name, std::optional<MCPoint> at)
+        {
+            if (!at.has_value())
+            {
+                Say(std::format("{}: SKIPPED (nothing to press)", name));
+                return false;
+            }
+
+            const bool done = Act(name, ClickInputs(*at));
+            Perf092::Quiet(QuietFrames);
+            return done;
+        }
+
+        /// <summary>A tab shown, unmeasured: its slide over and things still.</summary>
+        void ToTab(MCCampaignScreen& screen, MCTab tab)
+        {
+            screen.ChooseTab(tab);
+
+            for (int32_t frame = 0; frame < MostFrames; ++frame)
+            {
+                Perf092::Frame();
+                const MCOptionalRef<MCCampaignClassic> classic = screen.Classic();
+
+                if (screen.Tab() == tab && !screen.WantedTab().has_value() &&
+                    !(classic.has_value() && classic->get().Sliding()))
+                {
+                    break;
+                }
+            }
+
+            Perf092::Quiet(QuietFrames);
+        }
+
+        /// <summary>A CLASSIC page's place pressed, unmeasured.</summary>
+        void StagePress(std::pair<int32_t, int32_t> at)
+        {
+            MCClassicStage::StageClick(at.first, at.second);
+            Perf092::Quiet(QuietFrames);
+        }
+
+        // ---- MODERN: the remade screens' cards, found by their ids.
+
+        std::optional<MCPoint> PlaceOf(MCCampaignScreen& screen, const std::string& id,
+                                       const std::string& inside = std::string())
+        {
+            if (!screen.Document().has_value())
+            {
+                return std::nullopt;
+            }
+
+            Rml::Element* element = screen.Document()->get().GetElementById(id);
+
+            if (element != nullptr && !inside.empty())
+            {
+                element = element->QuerySelector(inside);
+            }
+
+            if (element == nullptr)
+            {
+                return std::nullopt;
+            }
+
+            const Rml::Vector2f at = Middle(*element);
+            return MCPoint{at.x, at.y};
+        }
+
+        /// <summary>A switch's choice clicked (unmeasured), and the frames until its kind shows.</summary>
+        void Choose(MCCampaignScreen& screen, const std::string& id, int choice)
+        {
+            ClickChoice(screen, id, choice);
+
+            for (int32_t frame = 0; frame < MostFrames && screen.WantedKind().has_value(); ++frame)
+            {
+                Perf092::Frame();
+            }
+
+            Perf092::Quiet(QuietFrames);
+        }
+
+        std::optional<size_t> FirstOpenSlot(MCCampaignScreen& screen)
+        {
+            for (size_t slot = 0; slot < MostSlots; ++slot)
+            {
+                if (MCDeploy::Open(slot) && PlaceOf(screen, std::format("slot{}", slot)).has_value())
+                {
+                    return slot;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        std::optional<size_t> InStore(const MCLogisticsTabs& tabs)
+        {
+            const auto found =
+                std::ranges::find_if(tabs.StoreGoods(), [](const MCLogisticsTabs::MCGood& good) { return !good.Off; });
+            return found != tabs.StoreGoods().end() ? std::optional(static_cast<size_t>(found - tabs.StoreGoods().begin()))
+                                                    : std::nullopt;
+        }
+
+        std::optional<size_t> CardOfUnit(const MCLogisticsTabs& tabs, MCLogisticsTabs::MCPlace place,
+                                         const std::shared_ptr<MCLogPart>& unit)
+        {
+            const size_t cards = place == MCLogisticsTabs::MCPlace::Force ? tabs.ForceCards().size() : tabs.StoredCards().size();
+
+            for (size_t card = 0; card < cards; ++card)
+            {
+                if (tabs.UnitAt(place, card) == unit)
+                {
+                    return card;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        std::optional<size_t> GoodOf(const std::vector<MCLogisticsTabs::MCGood>& goods, std::string_view who)
+        {
+            const auto found = std::ranges::find(goods, who, &MCLogisticsTabs::MCGood::Who);
+            return found != goods.end() ? std::optional(static_cast<size_t>(found - goods.begin())) : std::nullopt;
+        }
+
+        std::optional<size_t> WarriorRow(const std::shared_ptr<MCLogWarrior>& warrior)
+        {
+            const std::vector<std::shared_ptr<MCLogWarrior>>& spares = GlobalLog()->WarriorList->Warriors;
+            const auto found = std::ranges::find(spares, warrior);
+            return found != spares.end() ? std::optional(static_cast<size_t>(found - spares.begin())) : std::nullopt;
+        }
+
+        /// <summary>The spare part whose count rose since <paramref name="before"/>: its master id.</summary>
+        std::optional<uint8_t> SpareGained(const std::map<uint8_t, int32_t>& before)
+        {
+            for (const std::shared_ptr<MCLogInventoryItem>& part : SpareParts())
+            {
+                const auto was = before.find(part->MasterID);
+
+                if (part->Count > (was != before.end() ? was->second : 0))
+                {
+                    return part->MasterID;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        std::map<uint8_t, int32_t> SpareCounts()
+        {
+            std::map<uint8_t, int32_t> counts;
+
+            for (const std::shared_ptr<MCLogInventoryItem>& part : SpareParts())
+            {
+                counts[part->MasterID] = part->Count;
+            }
+
+            return counts;
+        }
+
+        void ModernBriefing(MCCampaignScreen& screen)
+        {
+            for (const char* nth : Nth)
+            {
+                const std::optional<size_t> slot = FirstOpenSlot(screen);
+                const std::string slotId = std::format("slot{}", slot.value_or(0));
+                Drag(std::format("BRIEFING: a 'Mech from READY AREA into the drop, {}", nth), PlaceOf(screen, "ready0"),
+                     slot.has_value() ? PlaceOf(screen, slotId) : std::nullopt);
+                Drag(std::format("BRIEFING: the 'Mech back out to READY AREA, {}", nth), PlaceOf(screen, slotId),
+                     PlaceOf(screen, "bf-ready"));
+            }
+        }
+
+        void ModernPurchasing(MCCampaignScreen& screen)
+        {
+            MCLogisticsTabs& tabs = screen.Logistics();
+            ToTab(screen, MCTab::Purchasing);
+            ResourcePoints = Points;
+            MCTestGame::StockStore(StockEach);
+            Choose(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Mechs));
+
+            for (const char* nth : Nth)
+            {
+                const std::optional<size_t> store = InStore(tabs);
+                Drag(std::format("PURCHASING: a 'Mech dragged onto the INVENTORY (its BUY window), {}", nth),
+                     store.has_value() ? PlaceOf(screen, std::format("store{}", *store)) : std::nullopt,
+                     PlaceOf(screen, "inventory"));
+                Click(std::format("PURCHASING: BUY pressed (a 'Mech), {}", nth), PlaceOf(screen, "deal-confirm"));
+
+                // The third one bought stays for the 'MECH BAY.
+                if (nth == Nth.back())
+                {
+                    break;
+                }
+
+                Drag(std::format("PURCHASING: a 'Mech dragged onto the store (its SELL window), {}", nth),
+                     PlaceOf(screen, "stored0"), PlaceOf(screen, "store0"));
+                Click(std::format("PURCHASING: SELL pressed (a 'Mech), {}", nth), PlaceOf(screen, "deal-confirm"));
+            }
+
+            Choose(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Components));
+
+            for (size_t at = 0; at < 2; ++at)
+            {
+                const char* nth = Nth[at];
+                const std::optional<size_t> store = InStore(tabs);
+                const std::string who = store.has_value() ? tabs.StoreGoods()[*store].Who : std::string();
+                Drag(std::format("PURCHASING: a weapon dragged onto the INVENTORY (its BUY window), {}", nth),
+                     store.has_value() ? PlaceOf(screen, std::format("store{}", *store)) : std::nullopt,
+                     PlaceOf(screen, "inventory"));
+                Click(std::format("PURCHASING: BUY pressed (a weapon), {}", nth), PlaceOf(screen, "deal-confirm"));
+                const std::optional<size_t> spare = GoodOf(tabs.StockGoods(), who);
+                Drag(std::format("PURCHASING: a weapon dragged onto the store (its SELL window), {}", nth),
+                     spare.has_value() ? PlaceOf(screen, std::format("stock{}", *spare)) : std::nullopt,
+                     PlaceOf(screen, "store0"));
+                Click(std::format("PURCHASING: SELL pressed (a weapon), {}", nth), PlaceOf(screen, "deal-confirm"));
+            }
+        }
+
+        void ModernMechBay(MCCampaignScreen& screen)
+        {
+            using MCPlace = MCLogisticsTabs::MCPlace;
+            MCLogisticsTabs& tabs = screen.Logistics();
+            const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+            ToTab(screen, MCTab::MechBay);
+            Choose(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Components));
+            tabs.Pick(MCPlace::Force, 0);
+            Perf092::Quiet(QuietFrames);
+
+            for (size_t at = 0; at < 2; ++at)
+            {
+                const char* nth = Nth[at];
+                const std::map<uint8_t, int32_t> spares = SpareCounts();
+                Drag(std::format("MECH BAY: a weapon dragged off a 'Mech onto the INVENTORY, {}", nth),
+                     PlaceOf(screen, "fit0"), PlaceOf(screen, "inventory"));
+                const std::optional<uint8_t> gained = SpareGained(spares);
+                const std::optional<size_t> row = gained.has_value() ? SpareRow(*gained) : std::nullopt;
+                Drag(std::format("MECH BAY: a weapon dragged onto a 'Mech, {}", nth),
+                     row.has_value() ? PlaceOf(screen, std::format("stock{}", *row)) : std::nullopt,
+                     PlaceOf(screen, "force0"));
+            }
+
+            Choose(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors));
+
+            for (size_t at = 0; at < 2 && !logistics->ForceMechList->Mechs.empty(); ++at)
+            {
+                const char* nth = Nth[at];
+                const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+                const std::shared_ptr<MCLogWarrior> pilot = PilotOf(*mech);
+                const std::string card = std::format("force{}", CardOfUnit(tabs, MCPlace::Force, mech).value_or(0));
+                Drag(std::format("MECH BAY: a MechWarrior dragged off a 'Mech onto the INVENTORY, {}", nth),
+                     PlaceOf(screen, card, ".photo"), PlaceOf(screen, "inventory"));
+                const std::optional<size_t> row = WarriorRow(pilot);
+                Drag(std::format("MECH BAY: a MechWarrior dragged onto a 'Mech, {}", nth),
+                     row.has_value() ? PlaceOf(screen, std::format("stock{}", *row)) : std::nullopt, PlaceOf(screen, card));
+            }
+
+            Choose(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Mechs));
+
+            for (size_t at = 0; at < 2 && !logistics->MechList->Mechs.empty(); ++at)
+            {
+                const char* nth = Nth[at];
+                const std::shared_ptr<MCLogPart> unit = logistics->MechList->Mechs.back();
+                const std::optional<size_t> stored = CardOfUnit(tabs, MCPlace::Stored, unit);
+                std::optional<MCPoint> force = PlaceOf(screen, "force0");
+                Drag(std::format("MECH BAY: a 'Mech dragged from the INVENTORY into the force, {}", nth),
+                     stored.has_value() ? PlaceOf(screen, std::format("stored{}", *stored)) : std::nullopt,
+                     force.has_value() ? force : PlaceOf(screen, "units"));
+                const std::optional<size_t> card = CardOfUnit(tabs, MCPlace::Force, unit);
+                Drag(std::format("MECH BAY: a 'Mech dragged out of the force onto the INVENTORY, {}", nth),
+                     card.has_value() ? PlaceOf(screen, std::format("force{}", *card)) : std::nullopt,
+                     PlaceOf(screen, "inventory"));
+            }
+        }
+
+        // ---- CLASSIC: release 12's pages, by their 640x480 places.
+
+        void ClassicBriefing()
+        {
+            StagePress(Stage::MissionTab);
+
+            for (const char* nth : Nth)
+            {
+                Drag(std::format("BRIEFING: a 'Mech from READY AREA into the drop, {}", nth), On(Stage::FirstReady),
+                     On(Stage::FirstSlot));
+                Drag(std::format("BRIEFING: the 'Mech back out to READY AREA, {}", nth), On(Stage::FirstSlot),
+                     On(Stage::ReadyArea));
+            }
+        }
+
+        void ClassicPurchasing(MCCampaignScreen& screen)
+        {
+            ToTab(screen, MCTab::Purchasing);
+            ResourcePoints = Points;
+            MCTestGame::StockStore(StockEach);
+            StagePress(Stage::MechsTab);
+
+            for (const char* nth : Nth)
+            {
+                Drag(std::format("PURCHASING: a 'Mech dragged onto the inventory (its dialog), {}", nth),
+                     On(Stage::StoreRow), On(Stage::Inventory));
+                Click(std::format("PURCHASING: ACCEPT pressed (a 'Mech bought), {}", nth), On(Stage::Accept, true));
+
+                if (nth == Nth.back())
+                {
+                    break;
+                }
+
+                Drag(std::format("PURCHASING: a 'Mech dragged onto the store (its dialog), {}", nth),
+                     On(Stage::InventoryRow(0)), On(Stage::StoreRow));
+                Click(std::format("PURCHASING: ACCEPT pressed (a 'Mech sold), {}", nth), On(Stage::Accept, true));
+            }
+
+            StagePress(Stage::ComponentsTab);
+
+            for (size_t at = 0; at < 2; ++at)
+            {
+                const char* nth = Nth[at];
+                Drag(std::format("PURCHASING: a weapon dragged onto the inventory (its dialog), {}", nth),
+                     On(Stage::StoreRow), On(Stage::Inventory));
+                Click(std::format("PURCHASING: ACCEPT pressed (a weapon bought), {}", nth), On(Stage::Accept, true));
+                Drag(std::format("PURCHASING: a weapon dragged onto the store (its dialog), {}", nth),
+                     On(Stage::InventoryRow(0)), On(Stage::StoreRow));
+                Click(std::format("PURCHASING: ACCEPT pressed (a weapon sold), {}", nth), On(Stage::Accept, true));
+            }
+        }
+
+        void ClassicMechBay(MCCampaignScreen& screen)
+        {
+            const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+            ToTab(screen, MCTab::MechBay);
+            StagePress(Stage::ComponentsTab);
+            StagePress(Stage::ForceFirstRow);
+            const int32_t lineHeight = GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap;
+
+            for (size_t at = 0; at < 2; ++at)
+            {
+                const char* nth = Nth[at];
+                const std::map<uint8_t, int32_t> spares = SpareCounts();
+                std::optional<MCPoint> weapon;
+
+                if (!logistics->ForceMechList->Mechs.empty())
+                {
+                    const MCLogMech& mech = *logistics->ForceMechList->Mechs.front();
+                    const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(mech);
+
+                    for (int32_t line = 0; line < Stage::MostLines && !weapon.has_value(); ++line)
+                    {
+                        if (MCClassicParts::CopyAtLine(mech, lists, line).has_value())
+                        {
+                            weapon = On(MCClassicStage::OnFirstRow(
+                                Stage::WeaponX, MCClassicTokens::UnitRow::RowListTop + line * lineHeight + lineHeight / 2));
+                        }
+                    }
+                }
+
+                Drag(std::format("MECH BAY: a weapon dragged off a 'Mech onto the inventory, {}", nth), weapon,
+                     On(Stage::Inventory));
+                const std::optional<uint8_t> gained = SpareGained(spares);
+                const std::optional<size_t> row = gained.has_value() ? SpareRow(*gained) : std::nullopt;
+                Drag(std::format("MECH BAY: a weapon dragged onto a 'Mech, {}", nth),
+                     row.has_value() && *row < Stage::ShownRows ? std::optional(On(Stage::InventoryRow(*row)))
+                                                                : std::nullopt,
+                     On(Stage::ForceFirstRow));
+            }
+
+            StagePress(Stage::PilotsTab);
+
+            for (size_t at = 0; at < 2 && !logistics->ForceMechList->Mechs.empty(); ++at)
+            {
+                const char* nth = Nth[at];
+                const std::shared_ptr<MCLogWarrior> pilot = PilotOf(*logistics->ForceMechList->Mechs.front());
+                Drag(std::format("MECH BAY: a MechWarrior dragged off a 'Mech onto the inventory, {}", nth),
+                     On(MCClassicStage::OnFirstRow(Stage::PilotX, Stage::PilotY)), On(Stage::Inventory));
+                const std::optional<size_t> row = WarriorRow(pilot);
+                Drag(std::format("MECH BAY: a MechWarrior dragged onto a 'Mech, {}", nth),
+                     row.has_value() && *row < Stage::ShownRows ? std::optional(On(Stage::InventoryRow(*row)))
+                                                                : std::nullopt,
+                     On(Stage::ForceFirstRow));
+            }
+
+            StagePress(Stage::MechsTab);
+
+            for (size_t at = 0; at < 2; ++at)
+            {
+                const char* nth = Nth[at];
+                Drag(std::format("MECH BAY: a 'Mech dragged from the inventory into the force, {}", nth),
+                     On(Stage::InventoryRow(0)),
+                     On({Stage::ForceFirstRow.first, MCClassicStage::AbovePaneCut(Stage::ForceFirstRow.first)}));
+                Drag(std::format("MECH BAY: a 'Mech dragged out of the force onto the inventory, {}", nth),
+                     On({Stage::MechX, Stage::ForceFirstRow.second}), On(Stage::Inventory));
+            }
+        }
+
+        void Drags(bool classic)
+        {
+            MCCampaignScreen& screen = Shown();
+            Say(std::format("   held at the start: {}", Text(Held(screen))));
+
+            if (classic)
+            {
+                ClassicBriefing();
+                ClassicPurchasing(screen);
+                ClassicMechBay(screen);
+            }
+            else
+            {
+                ModernBriefing(screen);
+                ModernPurchasing(screen);
+                ModernMechBay(screen);
+            }
+
+            Say(std::format("   held at the end: {}", Text(Held(screen))));
+        }
+
+        /// <summary>
+        /// A match's 'Mechs bought (Perf092::BuySome: in the INVENTORY) put in the force, a third MechWarrior hired and
+        /// each 'Mech crewed, as a player does on the 'MECH BAY before the drop (unmeasured).
+        /// </summary>
+        void FillForce()
+        {
+            constexpr size_t Crew = 3;
+            const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+            for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
+            {
+                if (logistics->WarriorList->Warriors.size() < Crew && pilot->Status == MCPurPilotData::ForHire &&
+                    pilot->Cost <= ResourcePoints)
+                {
+                    static_cast<void>(MCPlanningActions::HirePilot(*pilot, pilot->Cost));
+                }
+            }
+
+            logistics->NumberPilots();
+            const std::vector<std::shared_ptr<MCLogMech>> stored = logistics->MechList->Mechs;
+
+            for (const std::shared_ptr<MCLogMech>& mech : stored)
+            {
+                static_cast<void>(MCPlanningActions::JoinForce(*mech));
+            }
+
+            for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
+            {
+                if (mech->PilotIndex >= 0 || logistics->WarriorList->Warriors.empty())
+                {
+                    continue;
+                }
+
+                const std::shared_ptr<MCLogWarrior> warrior = logistics->WarriorList->Warriors.front();
+                static_cast<void>(MCPlanningActions::Assign(*warrior));
+                static_cast<void>(MCPlanningActions::Board(*warrior, *mech, mech->SlotIndex));
+            }
+
+            Say(std::format("   the force filled: {}", Text(Held(Screen()))));
+        }
+
+        /// <summary>The frames until the planning's briefing shows, its hidden pictures in.</summary>
+        void UntilBriefing()
+        {
+            for (int32_t frame = 0; frame < Perf092::MostFrames; ++frame)
+            {
+                Perf092::Frame();
+
+                if (MCCampaignMenu::Shown() && !MCScreenChange::Running() && MCCampaignMenu::Screen().has_value() &&
+                    MCCampaignMenu::Screen()->get().HiddenPicturesIn())
+                {
+                    break;
+                }
+            }
+
+            Perf092::Quiet();
+        }
+
+        void Solo(MCInterfaceStyle style, std::string_view run)
+        {
+            Perf092::Boot(style);
+            REQUIRE(MCTestGame::StartLogistics());
+            Perf092::OpenLog(run);
+            RunWhileChanging();
+            NewCampaign();
+            UntilBriefing();
+            Drags(style == MCInterfaceStyle::Classic);
+            MCFrameLog::Close();
+        }
+
+        /// <summary>A match hosted in <paramref name="style"/> with two guests, its planning begun, three 'Mechs bought.</summary>
+        void Match(MCInterfaceStyle style, std::string_view port, std::string_view run)
+        {
+            Perf092::Boot(style);
+            REQUIRE(MCTestGame::StartLogistics());
+            Perf092::OpenLog(run);
+            MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+            MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+            MCTestGuest::OpenLan();
+            const std::string address = std::format("127.0.0.1:{}", port);
+            MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
+            MCTestGuest::Settle();
+            MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk"));
+            REQUIRE(sameData != 0);
+
+            for (MCTestGuest::Guest* guest : {&ann, &bob})
+            {
+                REQUIRE(guest->Join(*manager.DirectPlay, address));
+                REQUIRE(MCTestGuest::SettleUntil(
+                    [&] { return MCTestGuest::RoomShows(guest->Id()) && guest->SessionScreens() == 1; }));
+                REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+                guest->AnswerFiles(sameData);
+            }
+
+            Perf092::Quiet();
+            const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+            REQUIRE(room);
+            room->Drop(manager.MyPlayerID, MCRoomModel::Team1, 0);
+            Perf092::Quiet();
+            room->Drop(ann.Id(), MCRoomModel::Team2, 0);
+            Perf092::Quiet();
+            room->Drop(bob.Id(), MCRoomModel::Team1, 1);
+            Perf092::Quiet();
+            MCRoomModel& model = GlobalLog()->Room;
+            model.LoadMission(MatchMission);
+            REQUIRE(MCTestGuest::SettleUntil(
+                [&] { return ann.MissionsLoaded() == 1 && bob.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+            Perf092::Quiet();
+            REQUIRE(room->Seen().CanBegin);
+            room->PressBegin();
+            UntilBriefing();
+            Perf092::BuySome();
+            FillForce();
+            Perf092::Quiet();
+            Drags(style == MCInterfaceStyle::Classic);
+            MCFrameLog::Close();
+        }
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: logistics drags, a campaign, MODERN")
+{
+    if (Perf092::On())
+    {
+        PerfDrags::Solo(MCInterfaceStyle::Modern, "drags-solo-modern");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: logistics drags, a campaign, CLASSIC")
+{
+    if (Perf092::On())
+    {
+        PerfDrags::Solo(MCInterfaceStyle::Classic, "drags-solo-classic");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: logistics drags, a match, MODERN")
+{
+    if (Perf092::On())
+    {
+        PerfDrags::Match(MCInterfaceStyle::Modern, "29621", "drags-match-modern");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: logistics drags, a match, CLASSIC")
+{
+    if (Perf092::On())
+    {
+        PerfDrags::Match(MCInterfaceStyle::Classic, "29623", "drags-match-classic");
+    }
+}
