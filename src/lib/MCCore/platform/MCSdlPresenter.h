@@ -106,6 +106,8 @@ private:
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;
+    /// <summary>Port-only: whether the renderer takes INDEX8 itself (else SDL converts the texture).</summary>
+    bool _TakesIndexed = false;
     /// <summary>With linear filtering: the screen converted to RGBA at its size, which is then scaled.</summary>
     MCSdlHandle<SDL_Texture> _Target;
     int _Width = 0;

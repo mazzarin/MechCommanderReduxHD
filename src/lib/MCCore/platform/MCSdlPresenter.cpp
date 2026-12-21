@@ -8,6 +8,23 @@ namespace
     {
         return std::format("{}: {}", what, SDL_GetError());
     }
+
+    /// <summary>
+    /// Whether <paramref name="renderer"/> takes the screen's 8-bit texture itself: else SDL converts all of it to
+    /// another format after an upload of any size.
+    /// </summary>
+    bool TakesIndexed(SDL_Renderer& renderer)
+    {
+        const auto* format = static_cast<const SDL_PixelFormat*>(SDL_GetPointerProperty(
+            SDL_GetRendererProperties(&renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+
+        while (format != nullptr && *format != SDL_PIXELFORMAT_UNKNOWN && *format != SDL_PIXELFORMAT_INDEX8)
+        {
+            ++format;
+        }
+
+        return format != nullptr && *format == SDL_PIXELFORMAT_INDEX8;
+    }
 }
 
 std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Create(std::shared_ptr<SDL_Window> window,
@@ -30,6 +47,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
+    presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_Direct3D->SetVSync(vsync);
     presenter->_Palette.reset(SDL_CreatePalette(256));
@@ -211,10 +229,11 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
     // Port-only: with nothing changed, a pixel is sent all the same: SDL refuses it when the graphics device is gone,
-    // and the texture's pixels with it (its present says nothing of that, and drawing such a texture can crash).
+    // and the texture's pixels with it (its present says nothing of that, and drawing such a texture can crash). Not
+    // where SDL converts the texture: it refuses nothing there, and converts all of it again.
     static constexpr std::array<SDL_Rect, 1> OnePixel = {SDL_Rect{0, 0, 1, 1}};
-    const std::span<const SDL_Rect> boxes =
-        picture.Changed.empty() && !picture.Pixels.empty() ? std::span<const SDL_Rect>(OnePixel) : picture.Changed;
+    const bool asks = picture.Changed.empty() && !picture.Pixels.empty() && _TakesIndexed;
+    const std::span<const SDL_Rect> boxes = asks ? std::span<const SDL_Rect>(OnePixel) : picture.Changed;
 
     for (const SDL_Rect& box : boxes)
     {
