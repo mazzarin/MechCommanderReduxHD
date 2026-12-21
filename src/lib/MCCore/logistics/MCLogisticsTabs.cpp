@@ -1860,7 +1860,7 @@ void MCLogisticsTabs::FillUnits()
 
 bool MCLogisticsTabs::FillsOwn(MCTab tab) const
 {
-    return _FillingAll || _Screen.Tab() == tab;
+    return _Screen.Tab() == tab;
 }
 
 void MCLogisticsTabs::FocusOffHidden(MCTab tab) const

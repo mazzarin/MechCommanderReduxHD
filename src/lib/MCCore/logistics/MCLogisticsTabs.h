@@ -595,8 +595,6 @@ private:
     /// <summary>What the lists were filled from last (none: not yet), and whether they're due again (a note's end).</summary>
     std::optional<MCSeen> _Seen;
     bool _Due = false;
-    /// <summary>Port-only (Redux HD): the lists filled now are every tab's own (<see cref="FillsOwn"/>).</summary>
-    bool _FillingAll = false;
     size_t _Fills = 0;
     /// <summary>
     /// The picks (round 15: one each side): the store's row on PURCHASING (the 'MECH BAY's payload's part), and the
