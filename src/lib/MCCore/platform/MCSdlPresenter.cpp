@@ -348,12 +348,13 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadFrame(con
 std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay,
                                                              float shown)
 {
-    // The menus' picture is drawn by the CPU where it changed and uploaded there; else the one kept is shown again.
+    // The menus' picture is drawn by the CPU where it changed (a tall change's rows shared with the composite's
+    // threads) and uploaded there; else the one kept is shown again.
     if (overlay != _OverlayDrawn || _Overlay == nullptr)
     {
         MCFrameLog::Scope part("present.menus.draw");
 
-        if (auto drawn = _Ui.Draw(*overlay); !drawn)
+        if (auto drawn = _Ui.Draw(*overlay, _ComposeWorkers); !drawn)
         {
             return drawn;
         }
