@@ -66,6 +66,8 @@ namespace
         MCTestGame::BootOptions.WindowHeight = WindowHeight;
         MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+        // Its presenter too, whose picture is checked.
+        GRenderer = static_cast<int>(MCRendererKind::Software);
     }
 
     /// <summary>The CLASSIC map page, where the minimap is, shown.</summary>
@@ -495,7 +497,6 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw a
     }
 
     BootAsPlayer();
-    GRenderer = static_cast<int>(MCRendererKind::Software);
     const MCCheckKept check;
     MCKeptStretch all("all of it", MCMinimapShown::No);
 
