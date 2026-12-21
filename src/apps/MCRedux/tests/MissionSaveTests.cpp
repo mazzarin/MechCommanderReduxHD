@@ -825,7 +825,10 @@ namespace
         return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); };
     }
 
-    /// <summary>What a refused save's reports say failed: its kind, and its section and field.</summary>
+    /// <summary>
+    /// What a refused save's reports say failed: its kind, and its section (one ending in a space: any section that
+    /// begins so, as "contact " for any contact) and field.
+    /// </summary>
     struct MCFailedAt
     {
         MCSaveFault Fault = MCSaveFault::Unread;
@@ -846,7 +849,8 @@ namespace
                                  failure.Section, failure.Field);
         CHECK(failure.Why.contains(why));
         CHECK_EQ(MCSaveFaultName(failure.Fault), MCSaveFaultName(at.Fault));
-        CHECK_EQ(failure.Section, std::string(at.Section));
+        CHECK_EQ(at.Section.ends_with(' ') ? failure.Section.substr(0, at.Section.size()) : failure.Section,
+                 std::string(at.Section));
         CHECK_EQ(failure.Field, std::string(at.Field));
     }
 }
@@ -2063,7 +2067,7 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
             {MCSaveFault::DoesntFit, "craters", "CraterShapeId"});
     // What two parts say of each other is checked once both are read, named by where the check looks.
     refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't agree",
-            {MCSaveFault::DoesntAgree, "contacts", "TeamSlot"});
+            {MCSaveFault::DoesntAgree, "contact ", "TeamSlot"});
     refused(changed("team 0]", "Id=", With("7")), "Id", {MCSaveFault::DoesntAgree, "team 0", "Id"});
     // A sensor not at its own number: named by the sensor's section, as each check is by where it looks.
     refused(changed("sensor 0]", "Id=", With("1")), "sensor", {MCSaveFault::DoesntAgree, "sensor 0", "sensor"});
@@ -2152,7 +2156,7 @@ TEST_CASE_ISOLATED(
     const size_t head = saved.rfind("\n[", routed) + 2;
     const std::string pilot = saved.substr(head, saved.find(']', head) + 1 - head);
     Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor",
-            {MCSaveFault::DoesntAgree, std::string_view(pilot).substr(0, pilot.size() - 1), "GoalDoor"});
+            {MCSaveFault::DoesntFit, std::string_view(pilot).substr(0, pilot.size() - 1), "GoalDoor"});
     REQUIRE(RestoreInTheDark(mission, Changed(saved, pilot, "MoveOrders.Path.0.GlobalStep=", With("-1"))).has_value());
 
     for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
