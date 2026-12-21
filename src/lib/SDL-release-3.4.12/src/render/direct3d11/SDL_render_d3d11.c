@@ -879,6 +879,13 @@ static HRESULT D3D11_CreateSwapChain(SDL_Renderer *renderer, int w, int h)
     swapChainDesc.SampleDesc.Quality = 0;
     swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     swapChainDesc.BufferCount = 2; // Use double-buffering to minimize latency.
+    {
+        // Scratch probe (present-wait-probe, never to merge): MC_PROBE_BUFFERS sets the swap chain's buffers.
+        const char *buffers = SDL_getenv("MC_PROBE_BUFFERS");
+        if (buffers && SDL_atoi(buffers) >= 2 && SDL_atoi(buffers) <= 16) {
+            swapChainDesc.BufferCount = (UINT)SDL_atoi(buffers);
+        }
+    }
     if (WIN_IsWindows8OrGreater()) {
         swapChainDesc.Scaling = DXGI_SCALING_NONE;
     } else {
@@ -889,7 +896,16 @@ static HRESULT D3D11_CreateSwapChain(SDL_Renderer *renderer, int w, int h)
         swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
     } else {
         swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL; // All Windows Store apps must use this SwapEffect.
+        {
+            // Scratch probe: MC_PROBE_SWAP=discard takes FLIP_DISCARD (4 in Windows 10's dxgi.h).
+            const char *swap = SDL_getenv("MC_PROBE_SWAP");
+            if (swap && SDL_strcmp(swap, "discard") == 0) {
+                swapChainDesc.SwapEffect = (DXGI_SWAP_EFFECT)4;
+            }
+        }
     }
+    SDL_Log("present-wait-probe: swap chain %ux%u, %u buffers, swap effect %d", (unsigned)w, (unsigned)h,
+            (unsigned)swapChainDesc.BufferCount, (int)swapChainDesc.SwapEffect);
     swapChainDesc.Flags = data->swapChainFlags;
 
     if (coreWindow) {
