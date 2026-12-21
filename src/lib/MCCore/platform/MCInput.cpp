@@ -805,6 +805,10 @@ namespace MCInput
             display->ShowBeforeInput();
         }
 
+        // Scratch probe (present-wait-probe): when the input is read.
+        extern std::atomic<uint64_t> MCProbeInputCounter;
+        MCProbeInputCounter.store(SDL_GetPerformanceCounter(), std::memory_order_relaxed);
+
         MCInputState& input = state();
         std::deque<MCPostedMessage> posted;
         {

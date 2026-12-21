@@ -11,6 +11,9 @@
 
 #include <SDL3/SDL.h>
 
+/// <summary>Scratch probe (present-wait-probe): when the game last read its input (MCInput::PumpMessages; SDL's counter).</summary>
+std::atomic<uint64_t> MCProbeInputCounter{0};
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -147,7 +150,7 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
         {
             LARGE_INTEGER frequency{};
             QueryPerformanceFrequency(&frequency);
-            std::fprintf(_State->Stats, "# qpc frequency %lld\npresent,presentQpc,afterQpc,statsPresent,statsPresentRefresh,statsSyncRefresh,statsSyncQpc,hr\n",
+            std::fprintf(_State->Stats, "# qpc frequency %lld\npresent,inputQpc,presentQpc,afterQpc,statsPresent,statsPresentRefresh,statsSyncRefresh,statsSyncQpc,hr\n",
                          static_cast<long long>(frequency.QuadPart));
         }
     }
@@ -214,7 +217,9 @@ void MCSdlDirect3D::Presented()
     const HRESULT got = swapChain->GetFrameStatistics(&stats);
     LARGE_INTEGER afterQpc{};
     QueryPerformanceCounter(&afterQpc);
-    std::fprintf(_State->Stats, "%u,%lld,%lld,%u,%u,%u,%lld,0x%08lx\n", count, static_cast<long long>(presentQpc.QuadPart),
+    std::fprintf(_State->Stats, "%u,%llu,%lld,%lld,%u,%u,%u,%lld,0x%08lx\n", count,
+                 static_cast<unsigned long long>(MCProbeInputCounter.load(std::memory_order_relaxed)),
+                 static_cast<long long>(presentQpc.QuadPart),
                  static_cast<long long>(afterQpc.QuadPart), stats.PresentCount, stats.PresentRefreshCount,
                  stats.SyncRefreshCount, static_cast<long long>(stats.SyncQPCTime.QuadPart),
                  static_cast<unsigned long>(got));
