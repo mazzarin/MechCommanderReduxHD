@@ -16,13 +16,13 @@ namespace
     /// How many pictures of the window's size the scaled copies may hold before those drawn longest ago are let go of.
     /// </summary>
     constexpr size_t ScaledWindowsMost = 4;
+    /// <summary>The fewest rows a thread draws of a box shared between threads.</summary>
+    constexpr size_t FewestRowsEach = 64;
 
     /// <summary>Boost's hash_combine's golden-ratio constant.</summary>
     constexpr size_t HashMix = 0x9e3779b97f4a7c15ULL;
     constexpr int HashLeft = 6;
     constexpr int HashRight = 2;
-    /// <summary>The fewest rows a thread draws of a box shared between threads.</summary>
-    constexpr size_t FewestRowsEach = 64;
 
     std::string SdlError(std::string_view what)
     {

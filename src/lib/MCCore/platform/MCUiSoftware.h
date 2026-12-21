@@ -47,10 +47,9 @@ public:
     /// <summary>
     /// Draws <paramref name="draws"/> onto a transparent picture of their window's size: wholly the first time, after
     /// <see cref="Forget"/> and when the window's size changes; else only where they differ from the draws drawn last
-    /// (<see cref="Changed"/>).
+    /// (<see cref="Changed"/>). With <paramref name="workers"/>, a tall box's rows are shared between its threads, a
+    /// band each, when none of its draws goes through SDL's renderer (nearly none do): the same pixels.
     /// </summary>
-    /// <para>With <paramref name="workers"/>, a tall box's rows are shared between its threads, a band each, when
-    /// none of its draws goes through SDL's renderer (nearly none do): the same pixels.</para>
     std::expected<void, std::string> Draw(const MCUiDraws& draws, MCOptionalRef<MCWorkers> workers = std::nullopt);
 
     /// <summary>The picture drawn last (RGBA32, premultiplied; none before the first).</summary>
