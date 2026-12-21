@@ -118,6 +118,11 @@ private:
     /// </summary>
     std::atomic<bool> _DeviceReset{false};
     std::atomic<bool> _TargetsReset{false};
+    /// <summary>
+    /// Port-only: SDL's word that the device is gone and it couldn't make another: nothing is drawn from then on (a
+    /// texture made on no device crashes in SDL's Direct3D 11).
+    /// </summary>
+    std::atomic<bool> _DeviceLost{false};
     SDL_WindowID _WindowId = 0;
     bool _Watching = false;
     MCSdlHandle<SDL_Palette> _Palette;

@@ -75,11 +75,15 @@ bool SDLCALL MCSdlPresenter::Watch(void* self, SDL_Event* event)
 {
     auto& presenter = *static_cast<MCSdlPresenter*>(self);
 
-    if ((event->type == SDL_EVENT_RENDER_DEVICE_RESET || event->type == SDL_EVENT_RENDER_TARGETS_RESET) &&
-        event->render.windowID == presenter._WindowId)
+    // The event's window is read only from the renderer's own events.
+    std::atomic<bool>* const noted = event->type == SDL_EVENT_RENDER_DEVICE_RESET    ? &presenter._DeviceReset
+                                     : event->type == SDL_EVENT_RENDER_TARGETS_RESET ? &presenter._TargetsReset
+                                     : event->type == SDL_EVENT_RENDER_DEVICE_LOST   ? &presenter._DeviceLost
+                                                                                     : nullptr;
+
+    if (noted != nullptr && event->render.windowID == presenter._WindowId)
     {
-        (event->type == SDL_EVENT_RENDER_DEVICE_RESET ? presenter._DeviceReset : presenter._TargetsReset)
-            .store(true, std::memory_order_relaxed);
+        noted->store(true, std::memory_order_relaxed);
     }
 
     return true;
@@ -242,6 +246,12 @@ SDL_Rect MCSdlPresenter::ShownRect(const MCFrame& frame)
 std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 {
     TakeResets();
+
+    if (_DeviceLost.load(std::memory_order_relaxed))
+    {
+        return std::unexpected(std::string("the graphics device is lost, and SDL couldn't make another"));
+    }
+
     const int width = frame.ScaledOutput() ? frame.OutputWidth : frame.Width;
     const int height = frame.ScaledOutput() ? frame.OutputHeight : frame.Height;
 

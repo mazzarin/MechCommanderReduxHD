@@ -159,7 +159,10 @@ TEST_CASE_ISOLATED(
             CHECK(!presenter.MenusOnChip());
         }
 
-        SDL_FlushEvents(SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET);
+        // The device lost for good: nothing drawn, and nothing made on it.
+        reset(SDL_EVENT_RENDER_DEVICE_LOST);
+        CHECK(!bench.Present(menus).empty());
+        SDL_FlushEvents(SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_LOST);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
