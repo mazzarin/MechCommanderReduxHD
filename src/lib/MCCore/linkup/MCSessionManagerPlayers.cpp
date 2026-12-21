@@ -152,7 +152,10 @@ void MCSessionManager::AddPlayerOrGroup(uint32_t playerType, uint32_t id, const 
         return;
     }
 
-    // The server tells the new player (or, in a lobby game, everyone) who has which number.
+    // The server tells everyone who has which number. Port fix (Redux HD): the original's, outside a lobby game, told the
+    // new player alone, the others numbering it themselves; a room hosted from the menus can have guests whose launcher
+    // started them, as a lobby game's, who wait for the server's word: never told, two of them ignored each other (no
+    // chat, no force, and in the battle the other's units missing, so the host's movers' updates were dropped).
     MCFIPlayerNumbersMessage numbers;
     numbers.Header = LinkupHeader(MCLinkupMessageType::PlayerNumbers, FIMSG_GUARANTEED);
 
@@ -173,15 +176,7 @@ void MCSessionManager::AddPlayerOrGroup(uint32_t playerType, uint32_t id, const 
         }
     }
 
-    if (!LaunchedFromLobby)
-    {
-        SendMessageToPlayerGuaranteed(player->Id, LinkupBytes(numbers), true);
-    }
-    else
-    {
-        SendMessageToGroup(0, LinkupBytes(numbers));
-    }
-
+    SendMessageToGroup(0, LinkupBytes(numbers));
     SendPlayersInGroupMessages(player->Id);
 }
 
@@ -372,6 +367,24 @@ void MCSessionManager::ApplyLobbyPlayerNumbers(const MCFIPlayerNumbersMessage& n
     }
 }
 
+void MCSessionManager::CorrectPlayerNumbers(const MCFIPlayerNumbersMessage& numbers)
+{
+    for (int32_t i = 0; i < MaxLinkupPlayers; i++)
+    {
+        const std::shared_ptr<MCFidpPlayer> player =
+            numbers.PlayerIDs[i] != 0 ? GetPlayer(numbers.PlayerIDs[i]) : nullptr;
+
+        if (player == nullptr || player->PlayerNumber == i)
+        {
+            continue;
+        }
+
+        SDL_Log("MCSessionManager: player %u is numbered %d by the server, not %d", player->Id, i,
+                player->PlayerNumber);
+        player->Renumber(i);
+    }
+}
+
 void MCSessionManager::HandleApplicationMessage(std::shared_ptr<MCFidpMessage> msg)
 {
     bool passOn = true;
@@ -393,6 +406,10 @@ void MCSessionManager::HandleApplicationMessage(std::shared_ptr<MCFidpMessage> m
             if (LaunchedFromLobby)
             {
                 ApplyLobbyPlayerNumbers(ReadLinkupMessage<MCFIPlayerNumbersMessage>(bytes));
+            }
+            else
+            {
+                CorrectPlayerNumbers(ReadLinkupMessage<MCFIPlayerNumbersMessage>(bytes));
             }
 
             break;

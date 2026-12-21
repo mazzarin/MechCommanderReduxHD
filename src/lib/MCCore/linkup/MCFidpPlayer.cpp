@@ -48,6 +48,22 @@ uint8_t MCFidpPlayer::SendCountOf(const MCFidpMessage& msg) const
     return LinkupSendCount(msg.Buffer(), PlayerNumber);
 }
 
+void MCFidpPlayer::Renumber(int32_t number)
+{
+    std::scoped_lock lock(CriticalSection);
+
+    // (A player without a number yet was sent nothing.)
+    if (PlayerNumber >= 0 && PlayerNumber < MaxLinkupPlayers)
+    {
+        for (const std::shared_ptr<MCFidpMessage>& msg : VerifyList)
+        {
+            SetLinkupSendCount(msg->Bytes(), number, SendCountOf(*msg));
+        }
+    }
+
+    PlayerNumber = number;
+}
+
 std::shared_ptr<MCFidpMessage> MCFidpPlayer::RemoveFromVerifyList(uint8_t sendCount)
 {
     std::scoped_lock lock(CriticalSection);

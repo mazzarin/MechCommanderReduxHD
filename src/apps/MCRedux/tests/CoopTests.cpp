@@ -5363,8 +5363,8 @@ namespace
     }
 
     /// <summary>
-    /// The revive test's guest, its 'Mech brought back by the host's resends: up, its engine whole, its pilot in it, and
-    /// it takes its player's order (sent through the host, as a guest's are), walking off on both games.
+    /// This game's 'Mech <paramref name="index"/>, up, its engine whole and its pilot in it (the revive test's guest's,
+    /// brought back by the host's resends), takes its player's order and walks off: a guest's sent through the host.
     /// </summary>
     void WalkOff(uint16_t index)
     {
@@ -5395,8 +5395,18 @@ namespace
         order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
         order.InitWayPath(std::span(&point, 1));
         order.MoveParams.Wait = 0;
-        const std::array<int32_t, 1> parts{static_cast<int32_t>(mech.PartId)};
-        MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
+
+        // The host's game gives its own units their orders itself.
+        if (MultiPlayer()->IsServer == 0)
+        {
+            const std::array<int32_t, 1> parts{static_cast<int32_t>(mech.PartId)};
+            MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
+        }
+        else
+        {
+            mech.HandleTacticalOrder(order, 1, 0);
+        }
+
         MCTwoGames::PlayTo("the 'Mech walking off",
                            [&mech, start, tileSide]
                            {
@@ -13747,4 +13757,191 @@ TEST_CASE_ISOLATED("game: train cars resent off their rails move alone, the cars
 TEST_CASE_ISOLATED("game: co-op campaign: seat states held behind a guest's busy screen leave it at the host's newest")
 {
     PlayCoop(CoopSeatSyncPort, MCCoopPlay::SeatSync);
+}
+
+namespace
+{
+    /// <summary>
+    /// The test of a room hosted from the menus with two guests from their launcher: its port; the host's words that
+    /// both are in and its order given; each guest's words that it has heard everyone and seen the host's 'Mech walk.
+    /// </summary>
+    constexpr std::string_view ThreeLaunchedPort = "29712";
+    constexpr std::string_view LaunchedAllInFile = "launched-all-in";
+    constexpr std::string_view LaunchedHeardFile = "launched-heard-";
+    constexpr std::string_view LaunchedBattleFile = "launched-battle-";
+    constexpr std::string_view LaunchedWalkedFile = "launched-walked-";
+    /// <summary>How far the host's 'Mech goes on a guest's screen before it counts as walking, in map tiles.</summary>
+    constexpr float LaunchedWalkedTiles = 1.0f;
+
+    /// <summary>What <paramref name="name"/> says in the launcher guests' test's room.</summary>
+    std::string LaunchedLine(std::string_view name)
+    {
+        return std::format("{} reporting.", name);
+    }
+
+    /// <summary>Whether this game's room chat has <paramref name="name"/>'s line of the launcher guests' test.</summary>
+    bool HeardLaunched(std::string_view name)
+    {
+        return std::ranges::any_of(GlobalLog()->Chat->Lines,
+                                   [line = LaunchedLine(name)](const MCLogChat::HistoryLine& said)
+                                   { return said.Text.contains(line); });
+    }
+
+    /// <summary>
+    /// The launcher guests' test's battle on this game: every player's 'Mechs in it, and as many movers as
+    /// <paramref name="movers"/>, the host's, whose updates go by their places among them.
+    /// </summary>
+    void CheckLaunchedBattle(int32_t movers)
+    {
+        for (int32_t player = 0; player < static_cast<int32_t>(ThreePlayers); player++)
+        {
+            CHECK(!CommandersMechs(player).empty());
+        }
+
+        CHECK_EQ(MultiPlayer()->NumMovers, movers);
+    }
+
+    /// <summary>
+    /// A guest of the launcher guests' test, ANN's or CAT's game (<paramref name="name"/>), started by its launcher
+    /// (-join) into the host's room in turn (ANN, then CAT): every player numbered as the host numbers them, both others'
+    /// lines in its chat, every player's 'Mechs in its battle, and the host's 'Mech walking there.
+    /// </summary>
+    void PlayLaunchedGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        const bool third = name == CoopThirdName;
+        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        REQUIRE(WordBeforeBoot(third ? folder / ThreeAnnSeatedSignal : folder / CoopHostingSignal));
+        REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1 -port {} -player {}", ThreeLaunchedPort, name)));
+        REQUIRE(LaunchedFromLobby);
+        MCTwoGames::PlayTo("the host's room", [] { return MCTestGuest::InSession() && MCTestGuest::InRoom(); });
+        MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
+        MCTwoGames::PlayTo("everyone in", [&folder] { return std::filesystem::exists(folder / LaunchedAllInFile); });
+        MCTwoGames::PlayTo("every player numbered",
+                           []
+                           {
+                               return std::ranges::all_of(MultiPlayer()->SessionManager->GetPlayers(nullptr),
+                                                          [](const std::shared_ptr<MCFidpPlayer>& player)
+                                                          { return player->HasPlayerNumber; });
+                           });
+        CHECK_EQ(PlayerNumberOf(CoopHostName), 0);
+        CHECK_EQ(PlayerNumberOf(CoopGuestName), 1);
+        CHECK_EQ(PlayerNumberOf(CoopThirdName), 2);
+        MultiPlayer()->SendChat(0, LaunchedLine(name), MCChatKind::Said);
+        MCTwoGames::PlayTo("the others' lines",
+                           [name]
+                           {
+                               return HeardLaunched(CoopHostName) &&
+                                      HeardLaunched(name == CoopThirdName ? CoopGuestName : CoopThirdName);
+                           });
+        MCTwoGames::Say(ThreeWord(folder, LaunchedHeardFile, name), "1");
+
+        IntoThreeMission();
+        const std::filesystem::path begun = ThreeWord(folder, LaunchedBattleFile, CoopHostName);
+        MCTwoGames::PlayTo("the host's battle", [&begun] { return std::filesystem::exists(begun); });
+        CheckLaunchedBattle(std::stoi(WordsSaid(begun)));
+        const std::vector<uint16_t> hosts = CommandersMechs(0);
+        REQUIRE(!hosts.empty());
+        MCBattleMech& walker = RosterMech(hosts.front());
+        const MCVector3D start = walker.GetPosition();
+        MCTwoGames::Say(ThreeWord(folder, LaunchedBattleFile, name), "1");
+        MCTwoGames::PlayTo("the host's 'Mech walking here",
+                           [&walker, start]
+                           {
+                               const MCVector3D at = walker.GetPosition();
+                               return std::hypot(at.X - start.X, at.Y - start.Y) * MCTerrain::OneOvermetersPerVertex >=
+                                      LaunchedWalkedTiles;
+                           });
+        MCTwoGames::Say(ThreeWord(folder, LaunchedWalkedFile, name), "1");
+        // In the game until the host is done: the other guest may still be watching.
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The host's part of the launcher guests' test: BOB's new campaign in a room of three made from the menus, ANN's and
+    /// CAT's games started into it by their launcher; its line in the chat and theirs in it, the mission on all three,
+    /// and its 'Mech walked off once both guests are there to see it.
+    /// </summary>
+    void PlayLaunchedHost()
+    {
+        MCScratchFolder folder("mc_tests_coop_three_launched", ThreeLaunchedPort);
+        // Before this game opens its sockets, which the peers would hold too.
+        const std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests = ThreeGuests(folder.Path());
+
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+        const auto guestEnded = [&guests]
+        { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
+        const auto bothSaid = [&](std::string_view what, std::string_view file)
+        {
+            MCTwoGames::PlayTo(
+                what,
+                [&]
+                {
+                    return guestEnded() ||
+                           std::ranges::all_of(
+                               std::array{CoopGuestName, CoopThirdName}, [&](std::string_view name)
+                               { return std::filesystem::exists(ThreeWord(folder.Path(), file, name)); });
+                });
+        };
+
+        OpenThreeRoom(folder.Path(), ThreeLaunchedPort, guestEnded);
+        REQUIRE(!LaunchedFromLobby);
+        MCTwoGames::Say(folder.Path() / LaunchedAllInFile, "1");
+        MultiPlayer()->SendChat(0, LaunchedLine(CoopHostName), MCChatKind::Said);
+        bothSaid("the guests hearing everyone", LaunchedHeardFile);
+        REQUIRE(!guestEnded());
+        CHECK(HeardLaunched(CoopGuestName));
+        CHECK(HeardLaunched(CoopThirdName));
+
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        IntoThreeMission();
+        CheckLaunchedBattle(MultiPlayer()->NumMovers);
+        MCTwoGames::Say(ThreeWord(folder.Path(), LaunchedBattleFile, CoopHostName),
+                        std::to_string(MultiPlayer()->NumMovers));
+        bothSaid("the guests' battles", LaunchedBattleFile);
+        REQUIRE(!guestEnded());
+        const std::vector<uint16_t> ours = CommandersMechs(0);
+        REQUIRE(!ours.empty());
+        WalkOff(ours.front());
+        bothSaid("the 'Mech walking on both guests' games", LaunchedWalkedFile);
+        REQUIRE(!guestEnded());
+        MCTwoGames::Say(folder.Path() / CoopHostEndedSignal, "1");
+
+        for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
+        {
+            CHECK(guest->Passed());
+        }
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room hosted from the menus with two guests whose launcher started them (MechCommander
+/// Online's), three games: each guest told the number of the player who came after it, so the two hear each other in the
+/// chat, have each other's 'Mechs in the battle and see the host's units move. Red before (a player's report, 21 Dec):
+/// the host told the numbers to the newcomer alone and a launcher's guest waits for the host's word, so the two dropped
+/// each other's messages, and in the battle, short of the other's units, the host's movers' updates too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room hosted from the menus tells its launchers' guests of each player after them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto name = MCTest::Option(CoopThreeNameOption); name.has_value())
+    {
+        const auto folder = MCTest::Option(CoopGuestFolderOption);
+        REQUIRE(folder.has_value());
+        REQUIRE((*name == CoopGuestName || *name == CoopThirdName));
+        PlayLaunchedGuest(MCFileSystem::FromUtf8(*folder), *name);
+        return;
+    }
+
+    PlayLaunchedHost();
 }

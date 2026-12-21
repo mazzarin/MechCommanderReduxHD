@@ -1050,3 +1050,159 @@ TEST_CASE("linkup: messages sent in turn wait for a slow player, and go with one
     REQUIRE(Exchange(host, next, [&] { return received.size() >= Count; }));
     CHECK(received == InOrder(Count));
 }
+
+namespace
+{
+    /// <summary>
+    /// A game its launcher started (<c>LaunchedFromLobby</c>) while it lives, for one of several session managers in the
+    /// process: the others' calls go outside it.
+    /// </summary>
+    class MCAsLaunched
+    {
+    public:
+        MCAsLaunched() { LaunchedFromLobby = true; }
+        ~MCAsLaunched() { LaunchedFromLobby = false; }
+        MCAsLaunched(const MCAsLaunched&) = delete;
+        MCAsLaunched& operator=(const MCAsLaunched&) = delete;
+    };
+
+    /// <summary>
+    /// Runs <paramref name="round"/> until <paramref name="done"/>, a moment between: for the resend of a message (1.5 s)
+    /// and more.
+    /// </summary>
+    bool RoundsUntil(const std::function<void()>& round, const std::function<bool()>& done)
+    {
+        constexpr int32_t Rounds = 1000;
+        constexpr uint32_t RoundMs = 5;
+
+        for (int32_t i = 0; i < Rounds; i++)
+        {
+            round();
+
+            if (done())
+            {
+                return true;
+            }
+
+            SDL_Delay(RoundMs);
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a session hosted from the menus with two guests whose launcher started their games: the host
+/// tells the first the second's number as it joins, and their messages reach each other both ways. Red before: the host
+/// told the newcomer alone, as 1998's did outside a lobby game, and the first guest, which waits for the server's word,
+/// sent the second nothing and dropped what it sent.
+/// </summary>
+TEST_CASE("linkup: a host outside a lobby game tells its launchers' guests the number of each player after them")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr std::string_view address = "127.0.0.1:29274";
+    MCSessionManager host(TestApplication);
+    MCSessionManager ann(TestApplication);
+    MCSessionManager cat(TestApplication);
+    host.ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Launched");
+    REQUIRE_EQ(host.HostSession(hosted, "Bob"), 0);
+    const auto round = [&]
+    {
+        host.ProcessMessages();
+        const MCAsLaunched launched;
+        ann.ProcessMessages();
+        cat.ProcessMessages();
+    };
+
+    for (const auto& [guest, name] : {std::pair(&ann, "Ann"), std::pair(&cat, "Cat")})
+    {
+        guest->ConnectTcp(address);
+        const std::shared_ptr<MCFidpSession> found = FindSession(host, *guest);
+        REQUIRE(found != nullptr);
+        const _GUID instance = found->SessionDesc.guidInstance;
+
+        {
+            const MCAsLaunched launched;
+            REQUIRE_EQ(WhilePumping(host, [&] { return guest->JoinSession(instance, name); }), 0);
+        }
+
+        REQUIRE(RoundsUntil(round, [&] { return guest->HasPlayerNumber; }));
+    }
+
+    CHECK_EQ(cat.MyPlayer()->PlayerNumber, 2);
+    const auto catOnAnn = [&] { return ann.GetPlayer(cat.MyPlayerID); };
+    REQUIRE(RoundsUntil(round, [&] { return catOnAnn() != nullptr && catOnAnn()->HasPlayerNumber; }));
+    CHECK_EQ(catOnAnn()->PlayerNumber, 2);
+
+    std::vector<uint32_t> onAnn;
+    std::vector<uint32_t> onCat;
+    ann.ApplicationCallback = [&onAnn](MCFidpMessage& msg) { KeepBurstValue(msg, onAnn); };
+    cat.ApplicationCallback = [&onCat](MCFidpMessage& msg) { KeepBurstValue(msg, onCat); };
+    SendBurstMessage(ann, cat, 0);
+    SendBurstMessage(cat, ann, 0);
+    CHECK(RoundsUntil(round, [&] { return onAnn == InOrder(1) && onCat == InOrder(1); }));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest whose join was still under way as another player left numbered a third the one gone's,
+/// free on its machine: the server's word, told to all as each player joins, corrects it, and what the guest had already
+/// sent that player reaches it, all in order. Red before: the guest kept its own number for it, and as the session's
+/// next host would have told it to everyone.
+/// </summary>
+TEST_CASE("linkup: a guest takes the server's number for a player over the one it gave it")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr std::string_view address = "127.0.0.1:29275";
+    MCSessionManager host(TestApplication);
+    MCSessionManager leaving(TestApplication);
+    MCSessionManager ann(TestApplication);
+    MCSessionManager cat(TestApplication);
+    REQUIRE(HostWithGuest(host, leaving, address) != nullptr);
+    CHECK_EQ(leaving.MyPlayer()->PlayerNumber, 1);
+
+    // Ann (2) and then Cat (3) in the session, Ann's machine not yet told so: its join is still under way there.
+    for (const auto& [guest, name] : {std::pair(&ann, "Ann"), std::pair(&cat, "Cat")})
+    {
+        guest->ConnectTcp(address);
+        const std::shared_ptr<MCFidpSession> found = FindSession(host, *guest);
+        REQUIRE(found != nullptr);
+        REQUIRE_EQ(guest->BeginJoin(found->SessionDesc.guidInstance, name), MCSessionManager::JoinUnderWay);
+        host.ProcessMessages();
+        REQUIRE_EQ(guest->TendJoin(), MCSessionManager::JoinUnderWay);
+        host.ProcessMessages();
+    }
+
+    REQUIRE_EQ(cat.TendJoin(), 0);
+    cat.ProcessMessages();
+    REQUIRE(cat.HasPlayerNumber);
+    CHECK_EQ(cat.MyPlayer()->PlayerNumber, 3);
+    REQUIRE(leaving.LeaveSession());
+    host.ProcessMessages();
+
+    // Ann's join done, two messages for Cat waiting for Ann's number: sent by the number Ann's machine gives Cat.
+    REQUIRE_EQ(ann.TendJoin(), 0);
+    constexpr uint32_t Early = 2;
+    std::vector<uint32_t> received;
+    cat.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+
+    for (uint32_t value = 0; value < Early; value++)
+    {
+        SendBurstMessage(ann, cat, value);
+    }
+
+    const auto round = [&]
+    {
+        host.ProcessMessages();
+        ann.ProcessMessages();
+        cat.ProcessMessages();
+    };
+
+    REQUIRE(RoundsUntil(round, [&] { return ann.HasPlayerNumber; }));
+    CHECK_EQ(ann.MyPlayer()->PlayerNumber, 2);
+    CHECK(RoundsUntil(round, [&] { return ann.GetPlayer(cat.MyPlayerID)->PlayerNumber == 3; }));
+    CHECK(RoundsUntil(round, [&] { return received == InOrder(Early); }));
+}
