@@ -652,7 +652,7 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
                                             .Blocks = Blocks,
                                             .QuadsSide = _Side - 1,
                                             .OnPane = _QuadsOnPane,
-                                            .Cache = cache.get(),
+                                            .Cache = *cache,
                                             .HazeFactor = hazeFactor};
         kept = _Kept->Draw(ground, GlobalPane);
     }

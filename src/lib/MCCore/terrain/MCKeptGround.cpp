@@ -233,7 +233,10 @@ struct MCKeptGround::MCState
     /// <summary>The ground drawn whole, to compare with (CheckEveryFrame).</summary>
     MCPicture Checked;
 
-    /// <summary>Whether the kept ground holds the last frame's ground, drawn as the fields below say.</summary>
+    /// <summary>
+    /// Whether the kept ground holds the last frame's ground, drawn as the fields below say (the pointers among them only
+    /// compared with the next frame's, never read through).
+    /// </summary>
     bool Valid = false;
     /// <summary>The world surface it was laid onto, and its pixels.</summary>
     const MCWindow* Target = nullptr;
@@ -332,9 +335,9 @@ namespace
     void DrawQuads(const MCKeptGround::MCGround& ground)
     {
         EachQuad(ground.OnPane, ground.QuadsSide, [&](size_t i, int32_t, int32_t)
-                 { ground.Blocks[i].Draw(ground.Grid, *ground.Cache, ground.HazeFactor); });
+                 { ground.Blocks[i].Draw(ground.Grid, ground.Cache, ground.HazeFactor); });
         EachQuad(ground.OnPane, ground.QuadsSide, [&](size_t i, int32_t, int32_t)
-                 { ground.Blocks[i].DrawOverlay(ground.Grid, *ground.Cache, ground.HazeFactor); });
+                 { ground.Blocks[i].DrawOverlay(ground.Grid, ground.Cache, ground.HazeFactor); });
     }
 
     /// <summary>
@@ -348,7 +351,7 @@ namespace
         {
             if (Meet(looks[i].Tile, box))
             {
-                ground.Blocks[i].Draw(ground.Grid, *ground.Cache, ground.HazeFactor);
+                ground.Blocks[i].Draw(ground.Grid, ground.Cache, ground.HazeFactor);
             }
         }
 
@@ -356,7 +359,7 @@ namespace
         {
             if (Meet(looks[i].Overlays, box))
             {
-                ground.Blocks[i].DrawOverlay(ground.Grid, *ground.Cache, ground.HazeFactor);
+                ground.Blocks[i].DrawOverlay(ground.Grid, ground.Cache, ground.HazeFactor);
             }
         }
     }
@@ -632,13 +635,13 @@ namespace
         EachQuad(ground.OnPane, ground.QuadsSide,
                  [&](size_t i, int32_t row, int32_t col)
                  {
-                     ground.Blocks[i].Draw(ground.Grid, *ground.Cache, ground.HazeFactor);
+                     ground.Blocks[i].Draw(ground.Grid, ground.Cache, ground.HazeFactor);
                      note("tile", row, col);
                  });
         EachQuad(ground.OnPane, ground.QuadsSide,
                  [&](size_t i, int32_t row, int32_t col)
                  {
-                     ground.Blocks[i].DrawOverlay(ground.Grid, *ground.Cache, ground.HazeFactor);
+                     ground.Blocks[i].DrawOverlay(ground.Grid, ground.Cache, ground.HazeFactor);
                      note("overlay", row, col);
                  });
         return text;
@@ -652,7 +655,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     if (target == nullptr || target->Pixels == nullptr || target->View.has_value() || pane->X0 != 0 || pane->Y0 != 0 ||
         pane->X1 != target->XMax || pane->Y1 != target->YMax || target->XMax < 0 || target->YMax < 0 ||
-        ground.Cache == nullptr || ground.Blocks.size() != quads || ground.Grid.empty())
+        ground.Blocks.size() != quads || ground.Grid.empty())
     {
         return false;
     }
@@ -677,14 +680,14 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     state.Then.resize(quads);
     const MCQuadScene scene = MCQuadScene::Now();
     EachQuad(ground.OnPane, ground.QuadsSide, [&](size_t i, int32_t, int32_t)
-             { state.Now[i] = ground.Blocks[i].Look(ground.Grid, *ground.Cache, ground.HazeFactor, scene); });
+             { state.Now[i] = ground.Blocks[i].Look(ground.Grid, ground.Cache, ground.HazeFactor, scene); });
 
     const auto [row, col] = MapPlace(ground.Grid.front());
     const int32_t hazeInc = Eye() != nullptr ? Eye()->HazeInc : 0;
     const uint8_t* hazeTables = GamePalette().FadePalettes.data();
     bool whole = !state.Valid || state.Target != target.get() || state.TargetPixels != target->Pixels.get() ||
                  state.HazeFactor != ground.HazeFactor || state.HazeInc != hazeInc || state.HazeTables != hazeTables ||
-                 state.Cache != ground.Cache || state.QuadsSide != ground.QuadsSide;
+                 state.Cache != &ground.Cache || state.QuadsSide != ground.QuadsSide;
     int32_t dx = 0;
     int32_t dy = 0;
     const int32_t rowStep = row - state.Row;
@@ -809,7 +812,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     state.HazeFactor = ground.HazeFactor;
     state.HazeInc = hazeInc;
     state.HazeTables = hazeTables;
-    state.Cache = ground.Cache;
+    state.Cache = &ground.Cache;
     state.QuadsSide = ground.QuadsSide;
     state.Row = row;
     state.Col = col;

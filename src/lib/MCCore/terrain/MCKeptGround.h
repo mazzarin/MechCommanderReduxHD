@@ -59,7 +59,7 @@ public:
         /// <summary>The quads with a corner on the pane (none: every vertex clipped).</summary>
         std::optional<MCGridQuads> OnPane;
         /// <summary>The block cache the vertices index.</summary>
-        const MCMapBlockManager* Cache = nullptr;
+        const MCMapBlockManager& Cache;
         /// <summary>The camera's haze factor.</summary>
         int32_t HazeFactor = 0;
     };

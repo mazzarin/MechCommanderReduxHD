@@ -240,7 +240,7 @@ auto MCTerrainBlock::Draw(std::span<MCVertex> grid, const MCMapBlockManager& cac
     MCTileXlat xlat;
     uint32_t visibleCount = 0;
 
-    if (hazeFactor != 0x7fff)
+    if (hazeFactor != AllBlackHaze)
     {
         visibleCount = CountVisibleCorners(*this, grid, Terrain()->HomeVisibleBits());
 
@@ -260,8 +260,8 @@ auto MCTerrainBlock::Draw(std::span<MCVertex> grid, const MCMapBlockManager& cac
         }
     }
 
-    // Unseen blocks (and the 0x7fff "all black" factor) are filled black.
-    if (hazeFactor == 0x7fff || visibleCount == 0)
+    // Unseen blocks (and the "all black" factor) are filled black.
+    if (hazeFactor == AllBlackHaze || visibleCount == 0)
     {
         xlat.Fill = true;
     }
@@ -279,7 +279,7 @@ auto MCTerrainBlock::DrawOverlay(std::span<MCVertex> grid, const MCMapBlockManag
 {
     const MCVertex& topLeft = grid[Vertices[0]];
 
-    if (CountClipped(*this, grid) == 4 || hazeFactor == 0x7fff)
+    if (CountClipped(*this, grid) == 4 || hazeFactor == AllBlackHaze)
     {
         return;
     }
@@ -336,8 +336,8 @@ auto MCTerrainBlock::DrawOverlay(std::span<MCVertex> grid, const MCMapBlockManag
 auto MCQuadScene::Now() -> MCQuadScene
 {
     const std::shared_ptr<MCTerrain> terrain = Terrain();
-    return MCQuadScene{.VisibleBits = &terrain->HomeVisibleBits(),
-                       .Tiles = terrain->Tiles.get(),
+    return MCQuadScene{.VisibleBits = terrain->HomeVisibleBits(),
+                       .Tiles = *terrain->Tiles,
                        .PlayingInnerSphere = HomeTeam() == InnerSphereTeam(),
                        .GodMode = Scenario()->GodMode != 0};
 }
@@ -355,9 +355,9 @@ auto MCTerrainBlock::Look(std::span<const MCVertex> grid, const MCMapBlockManage
 
     const MCVertex& topLeft = grid[Vertices[0]];
     const MCPrecompVertex& corner = cache.Vertex(topLeft.MapVertex);
-    const bool allBlack = hazeFactor == 0x7fff;
-    const uint32_t visibleCount = allBlack ? 0 : CountVisibleCorners(*this, grid, *scene.VisibleBits);
-    const auto lookup = [&scene](int32_t tileNum) { return scene.Tiles->Lookup(tileNum); };
+    const bool allBlack = hazeFactor == AllBlackHaze;
+    const uint32_t visibleCount = allBlack ? 0 : CountVisibleCorners(*this, grid, scene.VisibleBits);
+    const auto lookup = [&scene](int32_t tileNum) { return scene.Tiles.Lookup(tileNum); };
     look.Drawn = true;
     look.X = topLeft.Px;
     look.Y = topLeft.Py;

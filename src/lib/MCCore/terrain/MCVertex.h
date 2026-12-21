@@ -118,9 +118,9 @@ struct MCQuadLook
 struct MCQuadScene
 {
     /// <summary>The home team's visible bits.</summary>
-    const MCByteFlag* VisibleBits = nullptr;
+    const MCByteFlag& VisibleBits;
     /// <summary>The tiles' set.</summary>
-    MCTerrainTiles* Tiles = nullptr;
+    MCTerrainTiles& Tiles;
     /// <summary>Whether the home team is the Inner Sphere, and whether god mode is on (which mines show).</summary>
     bool PlayingInnerSphere = false;
     bool GodMode = false;
@@ -133,6 +133,9 @@ struct MCQuadScene
 class MCTerrainBlock
 {
 public:
+    /// <summary>The haze factor that draws every quad filled black (and no overlays).</summary>
+    static constexpr int32_t AllBlackHaze = 0x7fff;
+
     /// <summary>A quad with the corners top-left, top-right, bottom-right and bottom-left (indexes into the grid).</summary>
     MCTerrainBlock(uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3) : Vertices{v0, v1, v2, v3} {}
 

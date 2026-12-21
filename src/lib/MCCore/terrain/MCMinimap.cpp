@@ -269,7 +269,7 @@ struct MCKeptSquare
         float MapLeft = 0.0f;
         float MapTop = 0.0f;
         float PerVertex = 0.0f;
-        /// <summary>The map picture (never drawn on once read) and the fog's picture.</summary>
+        /// <summary>The map picture (never drawn on once read) and the fog's picture: compared, never read through.</summary>
         const MCWindow* Picture = nullptr;
         const uint8_t* PicturePixels = nullptr;
         const uint8_t* Fog = nullptr;
@@ -777,6 +777,13 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
             const int32_t landedX1 = std::min(x1 + landing->OriginX, landing->Clip.X1);
             const int32_t landedY0 = std::max(y0 + landing->OriginY, landing->Clip.Y0);
             const auto index = static_cast<int32_t>(at - laid.begin());
+            size_t differing = 0;
+
+            for (size_t i = 0; i < laid.size(); i++)
+            {
+                differing += laid[i] != drawn[i] ? 1 : 0;
+            }
+
             const int32_t across = std::max(landedX1 - landedX0 + 1, 1);
             counts.First =
                 std::format("square ({}, {}) side {} on the pane ({}, {})..({}, {}); region ({}, {})..({}, {}), "
@@ -784,11 +791,8 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
                             "the target's ({}, {}): laid {:#04x}, drawn {:#04x}, under {:#04x}",
                             Square.Left, Square.Top, Square.Side, frame.X0, frame.Y0, frame.X1, frame.Y1, x0, y0, x1,
                             y1, landing->OriginX, landing->OriginY, landing->Clip.X0, landing->Clip.X1,
-                            landing->Clip.Y0, landing->Clip.Y1,
-                            std::ranges::count_if(std::views::iota(size_t{0}, laid.size()),
-                                                  [&](size_t i) { return laid[i] != drawn[i]; }),
-                            laid.size(), landedX0 + index % across, landedY0 + index / across, *at, *other,
-                            under[static_cast<size_t>(index)]);
+                            landing->Clip.Y0, landing->Clip.Y1, differing, laid.size(), landedX0 + index % across,
+                            landedY0 + index / across, *at, *other, under[static_cast<size_t>(index)]);
         }
     }
 
