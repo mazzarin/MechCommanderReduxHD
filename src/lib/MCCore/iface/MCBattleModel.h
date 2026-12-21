@@ -309,8 +309,8 @@ public:
     bool ChatUnread = false;
 
     /// <summary>
-    /// The unit the DATA page shows. Shown another while DATA is open, it keeps the last unit that moves (a building
-    /// clicked leaves it); while closed, it takes any (MCTacticalInterface::SetDataUnit).
+    /// The unit the DATA page shows: the last unit that moves it was shown, open or closed (a train's car clicked leaves
+    /// it); while DATA is closed, none clears it (MCTacticalInterface::SetDataUnit).
     /// </summary>
     std::weak_ptr<MCGameObject> DataObject;
 

@@ -3,6 +3,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCInterfaceTypes.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCGroundVehicle.h"
@@ -55,14 +56,15 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
         return hash;
     };
 
-    // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag.)
-    CHECK_EQ(settle("idle"), 0x9c359005u);
+    // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag; and for
+    // OB-310: the palette's arrow pushed over the open palette.)
+    CHECK_EQ(settle("idle"), 0x3a7de7f1u);
     map->VideoWindow->SetStar(pilot);
-    CHECK_EQ(settle("speaking"), 0x9a39d7bdu);
+    CHECK_EQ(settle("speaking"), 0xf4fbe1a9u);
     map->VideoWindow->SetStar(nullptr);
-    CHECK_EQ(settle("done"), 0xdf33ba62u);
+    CHECK_EQ(settle("done"), 0x553b5b46u);
     MCTestGame::OnPresent = nullptr;
-    CHECK_EQ(presents, 0xc94b44aau);
+    CHECK_EQ(presents, 0xe9271292u);
 }
 
 namespace
@@ -158,9 +160,10 @@ TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when asked for an object that isn
 }
 
 /// <summary>
-/// DATA on a 'Mech, closed, and something that doesn't move taken (an enemy building clicked to attack on the map
-/// page): DATA keeps its 'Mech, and opens on it with its pilot's picture. It took the building and opened on an empty
-/// page under the 'Mech's buttons and picture, which a save's load showed without them.
+/// DATA on a 'Mech, closed, and something that doesn't move taken (a train's car clicked with no unit picked; here a
+/// building): DATA keeps its 'Mech, and opens on it with its pilot's picture, and so in MODERN, which has no tactical
+/// map. It took the object and opened on an empty page under the 'Mech's buttons and picture, which a save's load showed
+/// without them.
 /// </summary>
 TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when an object that isn't a unit is taken while DATA is closed")
 {
@@ -187,6 +190,14 @@ TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when an object that isn't a unit 
     CHECK(iface.Battle().DataObject.lock().get() == mech.get());
     REQUIRE(TacticalMap()->InfoPorts[0] != nullptr);
     CHECK(TacticalMap()->InfoPorts[0]->SharedFrame() != nullptr);
+
+    // MODERN: the battle model's own rule.
+    GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
+    iface.FollowStyleSetting();
+    REQUIRE(iface.Style() == MCInterfaceStyle::Modern);
+    iface.ShowPage(MCTacmapPage::Map);
+    iface.SetDataUnit(fixed->PartId);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
 }
 
 /// <summary>

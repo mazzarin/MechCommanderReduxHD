@@ -418,8 +418,8 @@ namespace
                 GamePaused = true;
                 MCInput::LetGoOfKeys();
 
-                // And the battle's own: a scroll key's release went with the screen the load left, and the view
-                // scrolled on.
+                // And the battle's own: a scroll key pressed in the load's fade, its release gone with the screen the
+                // load left, scrolled the view on.
                 if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
                 {
                     tactical->ReleaseHeldKeys();

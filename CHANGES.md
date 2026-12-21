@@ -454,8 +454,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   palette's zoom button and arrow show the view zoomed out and the palette open. Put away, it stayed off the screen for
   the rest of the mission. The same after a change of INTERFACE STYLE.
 - **Redux HD.** A scroll key held as F8 loads the battle doesn't scroll the view on after it.
-- DATA keeps its unit when a building is clicked while the minimap shows another page, as it does on DATA. It opened on
-  an empty page under the last unit's buttons and picture.
+- DATA keeps its unit when a train's car is clicked with no unit picked, whatever page the minimap shows, as it did on
+  DATA. Off DATA, the car was taken, and DATA opened on an empty page under the last unit's buttons and picture.
 - No pilot's card starts the next mission, RETRY or REPLAY lit, by the radio or the mouse at the last one's end.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 - The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).

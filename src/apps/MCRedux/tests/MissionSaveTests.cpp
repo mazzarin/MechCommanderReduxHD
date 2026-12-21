@@ -1276,8 +1276,6 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCTestGame::StartMission(1));
     const std::string mission = MissionUp();
     DeckFrames();
-    // (Open at the start, as windows.fit has it.)
-    REQUIRE(TacticalInterface()->Battle().PaletteShown);
 
     const auto arrowShowsPalette = [](std::string_view when)
     {
@@ -1286,6 +1284,20 @@ TEST_CASE_ISOLATED(
     };
 
     arrowShowsPalette("the mission's start");
+
+    // windows.fit with the palette open (a test before may have saved it closed), read as a mission's start reads it,
+    // over the arrow up.
+    if (!TacticalInterface()->Battle().PaletteShown)
+    {
+        ::TogglePalette();
+    }
+
+    MCMission::SaveWindowStatus();
+    TacticalMap()->PaletteButton->Pushed = 0;
+    MCMission::LoadWindowStatus();
+    DeckFrames();
+    REQUIRE(TacticalInterface()->Battle().PaletteShown);
+    arrowShowsPalette("the mission's start, the palette open");
     REQUIRE(RestoreInTheDark(mission, MCBattleSave::Write()).has_value());
     DeckFrames();
     arrowShowsPalette("loaded");
@@ -1316,6 +1328,8 @@ TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't sc
     TacticalInterface()->ScrollKeysHeld[0] = true;
     TacticalInterface()->ScrollDirection = 0;
     MCQuickSave::Load();
+    // Let go as F8 is pressed, before the load's fade.
+    CHECK_EQ(TacticalInterface()->ScrollDirection, -1);
     REQUIRE(MCScreenChange::Running());
     REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
     CHECK_EQ(TacticalInterface()->ScrollDirection, -1);
@@ -1331,7 +1345,7 @@ namespace
         Mech,
         VehicleWithPassengers,
         EmptyVehicle,
-        /// <summary>An empty vehicle, then a building clicked, which DATA doesn't take.</summary>
+        /// <summary>An empty vehicle, then something that doesn't move taken (a train's car clicked), which DATA doesn't take.</summary>
         Building,
     };
 
@@ -1438,7 +1452,8 @@ namespace
                 break;
             case MCShownUnit::Building:
             {
-                // A building clicked while DATA is closed, after a vehicle: DATA keeps the vehicle.
+                // Something that doesn't move taken while DATA is closed (a train's car clicked), after a vehicle: DATA
+                // keeps the vehicle.
                 iface.SetDataUnit(parts.Vehicle);
                 iface.SetDataUnit(parts.Building);
                 REQUIRE(battle.DataObject.lock() != nullptr);
@@ -1556,7 +1571,12 @@ namespace
             REQUIRE(WaitFor([] { return MCMinimap::MarkersLit; }));
         }
 
-        return {.State = DeckState(), .Pictures = DataPictures(), .Deck = DeckShown(), .Cards = CardsShown()};
+        // (DATA's pictures as they're seen: off DATA, its ports may keep the last unit DATA showed till it shows again.)
+        const bool onData = TacticalInterface()->Battle().Page == MCTacmapPage::Info;
+        return {.State = DeckState(),
+                .Pictures = onData ? DataPictures() : MCDataPictures(),
+                .Deck = DeckShown(),
+                .Cards = CardsShown()};
     }
 
     /// <summary>How many of <paramref name="now"/>'s pixels differ from <paramref name="then"/>'s: nothing when none do.</summary>
@@ -1681,10 +1701,10 @@ namespace
             StageDeck(deck, parts);
             std::optional<MCDeckSeen> out;
 
+            // (Seen out, then put away in the same pause: the battle as it was.)
             if (deck.Hidden)
             {
                 out = SeeDeck();
-                MCSavedPlay::Resume();
                 PutDeckAway();
             }
 

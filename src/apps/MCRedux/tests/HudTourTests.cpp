@@ -370,11 +370,12 @@ namespace
     };
 
     // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
-    // From the salvage on again on 15 Dec, the knocked-out Uller's smoke rolling dice of its own (MCShowDice).
+    // From the salvage on again on 15 Dec, the knocked-out Uller's smoke rolling dice of its own (MCShowDice). Its first
+    // three again for OB-310, the palette's arrow pushed over the open palette until the tour closes it.
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
-        {"the objectives revealed", 0xc8fb61e1},
-        {"pages by key", 0xa22ff477},
-        {"pages by tab", 0xbf1e3932},
+        {"the objectives revealed", 0xcf698941},
+        {"pages by key", 0xf0e7448f},
+        {"pages by tab", 0x0ce68ece},
         {"palette and map hidden", 0xc6f27e4d},
         {"palette and map back", 0x99169d99},
         {"cards pick", 0x79cf495f},
@@ -389,7 +390,7 @@ namespace
         {"salvage", 0x1ca53c66},
         {"map zoom and click", 0xf0307e88},
     });
-    constexpr uint32_t RecordedTour = 0x486727e4;
+    constexpr uint32_t RecordedTour = 0x4c0229b0;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;
