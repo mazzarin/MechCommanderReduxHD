@@ -76,7 +76,7 @@ void MCSdlPresenter::SetVSync(bool on)
 
 void MCSdlPresenter::ShowBeforeInput()
 {
-    if (!_Direct3D->ScreenOwed())
+    if (!_Direct3D->ScreenDue())
     {
         return;
     }
@@ -291,6 +291,15 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     PaceQueue();
+
+    // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
+    // would have before the input (ShowBeforeInput); counted in the screen's hold below.
+    if (_Direct3D->ScreenDue())
+    {
+        part.emplace("screen.wait");
+        _Direct3D->WaitForScreen();
+    }
+
     part.emplace("present.show");
 
     if (!SDL_RenderPresent(_Renderer.get()))

@@ -36,7 +36,10 @@ public:
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
     std::expected<void, std::string> Present(const MCFrame& frame) override;
-    /// <summary>Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen).</summary>
+    /// <summary>
+    /// Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen), so the
+    /// input read next is no older when its frame is shown.
+    /// </summary>
     void ShowBeforeInput() override;
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;

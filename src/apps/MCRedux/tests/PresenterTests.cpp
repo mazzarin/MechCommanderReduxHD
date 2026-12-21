@@ -403,11 +403,12 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
 }
 
 /// <summary>
-/// Port-only (20 Dec): the waits on the screen's frame latency waitable: one for the count a new swap chain starts with,
-/// one for each frame shown, run before the next frame's input; a wait that times out stays owed, a few in a row stop
-/// them for the swap chain; a drain (vsync back on) leaves none owed.
+/// Port-only (20 Dec): the waits on the screen's frame latency waitable: one before a new swap chain's first frame and
+/// one after each frame shown; one more a frame the latency is lowered by; a wait that times out stays due, a few in a
+/// row pause them until a drain gives a count back (tried every second), after which the next latency - 1 frames go
+/// unwaited, as after frames shown with vsync off.
 /// </summary>
-TEST_CASE("presenter: the screen is waited for once a frame shown, and once for a new swap chain's first count")
+TEST_CASE("presenter: the screen is waited for once a frame shown, paused while it takes none, resumed by a drain")
 {
     MCScreenWaits waits;
     uint32_t asked = 0;
@@ -423,65 +424,84 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, and once for 
         return false;
     };
 
-    CHECK_EQ(waits.Owed(), 0u);
-    CHECK_EQ(waits.Run(comes), 0u);
+    constexpr uint64_t Second = MCScreenWaits::RetryEvery;
+    uint64_t now = 5 * Second;
+
+    CHECK_EQ(waits.Due(), 0);
+    CHECK_EQ(waits.Run(comes, now), 0u);
     CHECK_EQ(asked, 0u);
 
-    // A new swap chain: its first count, then one a frame shown.
+    // A new swap chain: a wait before its first frame, then one after each.
     waits.Begin();
-    CHECK_EQ(waits.Owed(), 1u);
-    CHECK_EQ(waits.Run(comes), 1u);
-    CHECK_EQ(waits.Owed(), 0u);
+    CHECK_EQ(waits.Due(), 1);
+    CHECK_EQ(waits.Run(comes, now), 1u);
+    CHECK_EQ(waits.Run(comes, now), 0u);
     waits.Presented();
-    CHECK_EQ(waits.Owed(), 1u);
-    CHECK_EQ(waits.Run(comes), 1u);
+    CHECK_EQ(waits.Due(), 1);
+    CHECK_EQ(waits.Run(comes, now), 1u);
 
-    // Frames shown without a read of the input between (a load's) are all waited for at the next.
+    // A latency lowered from 2 to 1: DXGI's count keeps the frame, so it's waited for too.
     waits.Presented();
-    waits.Presented();
-    waits.Presented();
-    CHECK_EQ(waits.Run(comes), 3u);
-    CHECK_EQ(waits.Owed(), 0u);
+    waits.Lowered(1);
+    CHECK_EQ(waits.Run(comes, now), 2u);
+    CHECK_EQ(waits.Due(), 0);
 
-    // A time-out stays owed and stops the run; a wait that comes clears the time-outs.
-    waits.Presented();
+    // A time-out stays due; a wait that comes clears the time-outs.
     waits.Presented();
     asked = 0;
-    CHECK_EQ(waits.Run(timesOut), 0u);
+    CHECK_EQ(waits.Run(timesOut, now), 0u);
     CHECK_EQ(asked, 1u);
-    CHECK_EQ(waits.Owed(), 2u);
-    CHECK(!waits.Stopped());
-    CHECK_EQ(waits.Run(comes), 2u);
+    CHECK_EQ(waits.Due(), 1);
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Run(comes, now), 1u);
 
-    for (uint32_t i = 0; i + 1 < MCScreenWaits::TimeoutsToStop; ++i)
+    // Time-outs in a row pause the waits: none run, a drain due a second on.
+    for (uint32_t i = 0; i < MCScreenWaits::TimeoutsToPause; ++i)
     {
+        CHECK(!waits.Paused());
         waits.Presented();
-        CHECK_EQ(waits.Run(timesOut), 0u);
-        CHECK(!waits.Stopped());
-        CHECK_EQ(waits.Run(comes), 1u);
+        waits.Run(timesOut, now);
     }
 
-    // Time-outs in a row stop the waits: nothing more is owed or asked.
-    for (uint32_t i = 0; i < MCScreenWaits::TimeoutsToStop; ++i)
-    {
-        waits.Presented();
-        waits.Run(timesOut);
-    }
-
-    CHECK(waits.Stopped());
-    waits.Presented();
+    CHECK(waits.Paused());
     asked = 0;
-    CHECK_EQ(waits.Run(comes), 0u);
+    CHECK_EQ(waits.Run(comes, now), 0u);
     CHECK_EQ(asked, 0u);
+    CHECK(!waits.DrainDue(now + Second - 1));
+    CHECK(waits.DrainDue(now + Second));
 
-    // Drained (vsync back on) or a new swap chain: waited for again.
-    waits.Drained();
-    CHECK(!waits.Stopped());
-    CHECK_EQ(waits.Owed(), 0u);
+    // A drain that gives nothing back (the screen still takes no frames) is tried again a second later.
+    now += Second;
+    CHECK(!waits.Drained(0, 2, now));
+    CHECK(waits.Paused());
+    CHECK(!waits.DrainDue(now + Second - 1));
+    now += Second;
+    CHECK(waits.DrainDue(now));
+
+    // One that gives counts back resumes: at a latency of 2 the next frame goes unwaited, the one after is waited for.
+    CHECK(waits.Drained(3, 2, now));
+    CHECK(!waits.Paused());
+    CHECK(!waits.DrainDue(now));
+    CHECK_EQ(waits.Due(), -1);
     waits.Presented();
-    CHECK_EQ(waits.Run(comes), 1u);
+    CHECK_EQ(waits.Run(comes, now), 0u);
+    waits.Presented();
+    CHECK_EQ(waits.Run(comes, now), 1u);
+
+    // Frames shown with vsync off: drained at once, at a latency of 1 the next frame waited for after it's shown.
+    waits.Unsynced();
+    CHECK(waits.Paused());
+    CHECK(waits.DrainDue(now));
+    CHECK(waits.Drained(40, 1, now));
+    CHECK_EQ(waits.Due(), 0);
+    waits.Presented();
+    CHECK_EQ(waits.Run(comes, now), 1u);
+
+    // A new swap chain starts afresh, paused or not.
+    waits.Unsynced();
     waits.Begin();
-    CHECK_EQ(waits.Owed(), 1u);
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Due(), 1);
 }
 
 namespace
