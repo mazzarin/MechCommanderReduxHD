@@ -568,6 +568,11 @@ public:
     MCViewport ShownViewport() const;
 
 private:
+    /// <summary>
+    /// <see cref="WindowToLogical"/> from a point in the window's pixels (its points times the pixel density): the
+    /// screen pixel shown there, moved onto a world's drawn grid, kept on the screen's edges.
+    /// </summary>
+    bool OutputToLogical(float outputX, float outputY, float& logicalX, float& logicalY) const;
     /// <summary>Resizes the window to the screen's size times its scale (windowed, not following the window).</summary>
     void ResizeWindowToScale();
     /// <summary>Makes the screen's buffer and op plane for its size.</summary>

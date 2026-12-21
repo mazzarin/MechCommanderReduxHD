@@ -1122,8 +1122,12 @@ namespace
 bool MCDisplay::WindowToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const
 {
     const float density = PixelDensity(*_Window);
-    const bool inside =
-        MapToLogical(ShownViewport(), _View.w, _View.h, windowX * density, windowY * density, logicalX, logicalY);
+    return OutputToLogical(windowX * density, windowY * density, logicalX, logicalY);
+}
+
+bool MCDisplay::OutputToLogical(float outputX, float outputY, float& logicalX, float& logicalY) const
+{
+    const bool inside = MapToLogical(ShownViewport(), _View.w, _View.h, outputX, outputY, logicalX, logicalY);
     logicalX += static_cast<float>(_View.x);
     logicalY += static_cast<float>(_View.y);
     const float screenX = logicalX;
@@ -1205,8 +1209,7 @@ void MCDisplay::LogicalToWindow(float logicalX, float logicalY, float& windowX, 
 bool MCDisplay::PixelToLogical(float windowX, float windowY, float& logicalX, float& logicalY) const
 {
     const float density = PixelDensity(*_Window);
-    return WindowToLogical(PixelMiddle(windowX * density) / density, PixelMiddle(windowY * density) / density, logicalX,
-                           logicalY);
+    return OutputToLogical(PixelMiddle(windowX * density), PixelMiddle(windowY * density), logicalX, logicalY);
 }
 
 bool MCDisplay::MapToLogical(const MCViewport& viewport, int logicalWidth, int logicalHeight, float x, float y,
@@ -1219,8 +1222,12 @@ bool MCDisplay::MapToLogical(const MCViewport& viewport, int logicalWidth, int l
         return false;
     }
 
-    logicalX = (x - viewport.X) * static_cast<float>(logicalWidth) / viewport.W;
-    logicalY = (y - viewport.Y) * static_cast<float>(logicalHeight) / viewport.H;
+    // Port fix: as the composite picks the screen pixel an output pixel's middle falls on (composite.pshader, the GPU's
+    // composite): times the screen's pixels per output pixel, in floats, so a pixel's middle picks the one it shows. The
+    // screen's pixels times first, a big window's product lost its middle's .5 (3196.5 x 2743 is past 2^23): the mouse
+    // took column 2740 where the picture shows 2739.
+    logicalX = (x - viewport.X) * (static_cast<float>(logicalWidth) / viewport.W);
+    logicalY = (y - viewport.Y) * (static_cast<float>(logicalHeight) / viewport.H);
     return logicalX >= 0.0f && logicalY >= 0.0f && logicalX < static_cast<float>(logicalWidth) &&
            logicalY < static_cast<float>(logicalHeight);
 }

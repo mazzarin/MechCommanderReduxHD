@@ -1091,6 +1091,72 @@ TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and
 }
 
 /// <summary>
+/// Port fix (Astra's third review of softframe-review-092): the mouse at a window pixel's middle picks the screen pixel
+/// the GPU's composite shows there (composite.pshader: the pixel's middle times the screen's pixels per window pixel, in
+/// floats), at every pixel of big and odd windows; where the CPU's composite (in doubles) shows the same one, at a
+/// column of a 3200-wide window where a product past 2^23 lost the middle's .5 (2740 picked, 2739 shown) and at an
+/// exact tie both composites round down (225 picked, 224 shown).
+/// </summary>
+TEST_CASE("presenter: the mouse picks the screen pixel the composite shows at a window pixel's middle")
+{
+    /// <summary>The screen pixel the GPU's composite shows at output pixel <paramref name="pixel"/>.</summary>
+    const auto gpuShown = [](int pixel, int screen, int output)
+    {
+        const float map = static_cast<float>(screen) / static_cast<float>(output);
+        return static_cast<int>(std::floor((static_cast<float>(pixel) + 0.5f) * map));
+    };
+
+    /// <summary>The screen pixel the CPU's composite (MCComposeScaled) shows at output pixel <paramref name="pixel"/>.</summary>
+    const auto cpuShown = [](int pixel, int screen, int output)
+    {
+        const double step = static_cast<double>(screen) / output;
+        return std::min(static_cast<int>(std::floor((pixel + 0.5) * step)), screen - 1);
+    };
+
+    /// <summary>The screen pixel the mouse picks at output pixel <paramref name="pixel"/>, across.</summary>
+    const auto picked = [](int pixel, int screen, int output)
+    {
+        const MCViewport viewport{0.0f, 0.0f, static_cast<float>(output), static_cast<float>(output)};
+        float logicalX = 0.0f;
+        float logicalY = 0.0f;
+        const float middle = MCDisplay::PixelMiddle(static_cast<float>(pixel));
+        MCDisplay::MapToLogical(viewport, screen, screen, middle, middle, logicalX, logicalY);
+        return static_cast<int>(std::floor(logicalX));
+    };
+
+    // The two Astra found, both composites agreeing.
+    constexpr int BigOutput = 3200;
+    constexpr int BigScreen = 2743;
+    constexpr int BigColumn = 3196;
+    constexpr int BigShown = 2739;
+    CHECK_EQ(cpuShown(BigColumn, BigScreen, BigOutput), BigShown);
+    CHECK_EQ(gpuShown(BigColumn, BigScreen, BigOutput), BigShown);
+    CHECK_EQ(picked(BigColumn, BigScreen, BigOutput), BigShown);
+    constexpr int TieOutput = 1036;
+    constexpr int TieScreen = 600;
+    constexpr int TieRow = 388;
+    constexpr int TieShown = 224;
+    CHECK_EQ(cpuShown(TieRow, TieScreen, TieOutput), TieShown);
+    CHECK_EQ(gpuShown(TieRow, TieScreen, TieOutput), TieShown);
+    CHECK_EQ(picked(TieRow, TieScreen, TieOutput), TieShown);
+
+    for (const auto& [output, screen] :
+         {std::pair{BigOutput, BigScreen}, std::pair{TieOutput, TieScreen}, std::pair{880, 480}, std::pair{848, 480},
+          std::pair{1600, 853}, std::pair{5120, 2743}, std::pair{1281, 641}})
+    {
+        MCTest::Scope scope(std::format("{} screen pixels over {}", screen, output));
+        int missed = 0;
+
+        for (int pixel = 0; pixel < output; ++pixel)
+        {
+            missed += picked(pixel, screen, output) != gpuShown(pixel, screen, output) ? 1 : 0;
+        }
+
+        CHECK_EQ(missed, 0);
+    }
+}
+
+/// <summary>
 /// AUTO's interface scale keeps the original's proportions: the screen's lines over 480, in quarter steps from 1 to 2.
 /// </summary>
 TEST_CASE("presenter: AUTO's interface scale keeps the original's proportions")
