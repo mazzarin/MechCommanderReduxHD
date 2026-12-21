@@ -79,10 +79,11 @@ auto MCTacticalInterface::SetDataUnit(int32_t partId) const -> void
         return;
     }
 
-    // Without the tactical map, its rule: DATA open keeps the last unit that moves.
+    // Without the tactical map, its rule: only a unit that moves is DATA's, and nothing clears it only while DATA is
+    // closed.
     const auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
-    if (_Battle->Page != MCTacmapPage::Info || (obj != nullptr && IsMoverClass(obj->ObjectClass)))
+    if (obj != nullptr ? IsMoverClass(obj->ObjectClass) : _Battle->Page != MCTacmapPage::Info)
     {
         _Battle->DataObject = obj;
     }

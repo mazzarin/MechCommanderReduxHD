@@ -2,6 +2,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
 #include "engine/MCByteFlag.h"
 #include "engine/MCFont.h"
 #include "gui/MCGuiFont.h"
@@ -506,6 +507,12 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     InfoBackground = LoadBackground("mfddwn00.tga", "Error reading info MFD background");
     MissionBackground = LoadBackground("mfdbwn00.tga", "Error reading mission MFD background");
 
+    // The DATA page's pictures, each port empty until a unit shown fills it (SetID).
+    for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
+    {
+        port = std::make_unique<MCGuiPort>();
+    }
+
     // Port: the info page's data view backgrounds, which the original loaded each time it drew one (and skipped
     // when one failed to load).
     static constexpr std::array<std::string_view, 3> viewBackgroundNames = {"mfddwn01.tga", "mfddwn02.tga",
@@ -527,6 +534,9 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     {
         return result;
     }
+
+    _OutX = xPos;
+    _OutY = yPos;
 
     if (MultiPlayer() == nullptr)
     {
@@ -726,6 +736,9 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             button.Framed = false;
             button.Callback().SetExec(::TogglePalette);
         });
+    // Port fix: the arrow as the palette stands, pushed while it's open, as closing and opening it leave it. A map made
+    // again (a save's load, the style's switch) may find it open.
+    PaletteButton->Pushed = TacticalInterface()->Battle().PaletteShown;
 
     const auto makeMarker = [this](std::string_view picture)
     {
@@ -794,6 +807,15 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         }
     }
 
+    // Port fix: the zoom button as the main view's zoom stands, pushed when zoomed out (MCViewWindow keeps it in step
+    // from then on). A map made again (a save's load, the style's switch) may find the view zoomed out; a mission's
+    // start finds its zoom not yet begun, which its zoom toggle begins.
+    if (const std::shared_ptr<MCViewWindow> view = MCMainView();
+        view != nullptr && view->ZoomHeight > 0.0f && view->ZoomedOut())
+    {
+        ToggleZoom();
+    }
+
     VideoWindow = CreateChild<MCVideoWindow>(
         [](MCVideoWindow& video)
         {
@@ -807,27 +829,12 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SalvageText = CreateChild<MCGuiScrollTextObject>(initText);
     SalvageText->ShowGuiWindow(false);
 
-    // The deck as the battle model has it: its page, and out or away (a map made again as the style switches).
-    SetDisplayType(TacticalInterface()->Battle().Page);
-
-    if (TacticalInterface()->Battle().DeckHidden)
-    {
-        PlaceHidden();
-    }
-
     // The map area, as a rectangle on the MFD.
     MapRect = {6, 0x22, 0x87, 0xa3};
     ZoomInRect = {0x70, 0xb2, 0x89, 199};
     ZoomOutRect = {0x70, 199, 0xb2, 0xdb};
-
-    for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
-    {
-        port = std::make_unique<MCGuiPort>();
-    }
-
     SetDataDisplayMode(0, -1);
     LastRefreshTime = 0;
-    RefreshPage();
 
     for (size_t i = 0; i < TypeStrings.size(); i++)
     {
@@ -844,6 +851,15 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     for (size_t ink = 0; ink < ColorRemap.Bytes().size(); ++ink)
     {
         ColorRemap.Bytes()[ink] = DestroyedInk(static_cast<uint8_t>(ink));
+    }
+
+    // Last, every part made: the deck as the battle model has it, its page (and its unit) and out or away. A fresh
+    // mission's is the map page, out; a map made again (a save's load, the style's switch) may show any page or unit.
+    SetDisplayType(TacticalInterface()->Battle().Page);
+
+    if (TacticalInterface()->Battle().DeckHidden)
+    {
+        PlaceHidden();
     }
 
     return result;
@@ -1231,12 +1247,11 @@ auto MCTacticalMap::Display() -> void
         }
         else
         {
-            const bool home = HideOffset < 0 ? (HomeX >= GlobalX() && HomeY >= GlobalY())
-                                             : (HomeX <= GlobalX() && HomeY <= GlobalY());
+            const bool home = HideOffset < 0 ? (_OutX >= X() && _OutY >= Y()) : (_OutX <= X() && _OutY <= Y());
 
             if (home)
             {
-                MoveTo(HomeX - ParentObject()->GlobalX(), HomeY - ParentObject()->GlobalY(), true);
+                MoveTo(_OutX, _OutY, true);
                 HideOffset = 0;
             }
         }
@@ -1354,8 +1369,8 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     if (hide != 0)
     {
         // Slide off the left edge, from here.
-        HomeX = GlobalX();
-        HomeY = GlobalY();
+        _OutX = X();
+        _OutY = Y();
         HideOffset = (2 - GlobalX()) - Width();
         Hidden = hide;
         TacticalInterface()->Battle().DeckHidden = Hidden;
@@ -1365,14 +1380,14 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     // Slide back home.
     Hidden = false;
     TacticalInterface()->Battle().DeckHidden = false;
-    HideOffset = HomeX != GlobalX() ? HomeX - GlobalX() : HomeY - GlobalY();
+    HideOffset = _OutX != X() ? _OutX - X() : _OutY - Y();
 }
 
 auto MCTacticalMap::PlaceHidden() -> void
 {
     // Where HideMe's slide comes to rest, at once and without its sound.
-    HomeX = GlobalX();
-    HomeY = GlobalY();
+    _OutX = X();
+    _OutY = Y();
     Hidden = true;
     HideOffset = 0;
     MoveTo(X() + (2 - GlobalX()) - Width(), Y(), true);
@@ -1654,15 +1669,22 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
 {
     auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
+    // Port fix: only a unit that moves is DATA's, open or closed; anything else leaves the unit shown before. Asked
+    // before the pictures go: a train's car (an ally's, so clicked) left the unit shown before on the page without its
+    // pilot's picture, and drawing it crashed. One taken while DATA was closed (a train's car clicked with no unit
+    // picked) opened on an empty page under the unit before's buttons and pictures, which a save's load showed without.
+    if (obj != nullptr && !IsMoverClass(obj->ObjectClass))
+    {
+        return;
+    }
+
     if (DisplayType() != MCTacmapPage::Info)
     {
         TacticalInterface()->Battle().DataObject = obj;
         return;
     }
 
-    // Port fix: asked before the pictures go. A train's car (an ally's, so clicked) left the unit shown before on the
-    // page without its pilot's picture, and drawing it crashed.
-    if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
+    if (obj == nullptr)
     {
         return;
     }

@@ -30,6 +30,18 @@ namespace
     {
         return MultiPlayer() == nullptr && Mission() != nullptr ? Mission()->Launch() : std::nullopt;
     }
+
+    /// <summary>The keys held let go, the platform's and the battle's: their release goes elsewhere (the load's fade, a
+    /// question), never to the battle, and a scroll key would scroll on after.</summary>
+    void LetGoOfHeldKeys()
+    {
+        MCInput::LetGoOfKeys();
+
+        if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
+        {
+            tactical->ReleaseHeldKeys();
+        }
+    }
 }
 
 auto MCQuickSave::Slot() -> std::string
@@ -155,6 +167,9 @@ auto MCQuickSave::Load() -> void
     // once. A mission is its place in the campaign, not only its scenario: a campaign may list one twice (MadeIn).
     if (!launch.has_value() || MCQuickSave::MadeIn(quick->Settings, launch->get()))
     {
+        // Port fix: the keys held let go first, as another mission's question does. A scroll key held into the load's
+        // fade scrolled the view there (off a unit it followed), and one let go over a refusal scrolled on after it.
+        LetGoOfHeldKeys();
         MCMissionSave::Play(save.Name, MCFanCampaign::InPlayId(), MCMissionSave::MCComesIn::PlayingOn);
         return;
     }
@@ -165,15 +180,9 @@ auto MCQuickSave::Load() -> void
         return;
     }
 
-    // A battle already paused (its pause menu) stays so after. The keys held are let go, as under the pause menu: their
-    // release goes to the question, never to the battle (a scroll key would scroll on after).
+    // A battle already paused (its pause menu) stays so after. The keys held are let go, as under the pause menu.
     const bool pauses = !std::exchange(GamePaused, true);
-    MCInput::LetGoOfKeys();
-
-    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
-    {
-        tactical->ReleaseHeldKeys();
-    }
+    LetGoOfHeldKeys();
 
     const auto goOn = [pauses]
     {

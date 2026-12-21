@@ -3,6 +3,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCInterfaceTypes.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCGroundVehicle.h"
@@ -55,14 +56,15 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
         return hash;
     };
 
-    // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag.)
-    CHECK_EQ(settle("idle"), 0x9c359005u);
+    // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag; and for
+    // OB-310: the palette's arrow pushed over the open palette.)
+    CHECK_EQ(settle("idle"), 0x3a7de7f1u);
     map->VideoWindow->SetStar(pilot);
-    CHECK_EQ(settle("speaking"), 0x9a39d7bdu);
+    CHECK_EQ(settle("speaking"), 0xf4fbe1a9u);
     map->VideoWindow->SetStar(nullptr);
-    CHECK_EQ(settle("done"), 0xdf33ba62u);
+    CHECK_EQ(settle("done"), 0x553b5b46u);
     MCTestGame::OnPresent = nullptr;
-    CHECK_EQ(presents, 0xc94b44aau);
+    CHECK_EQ(presents, 0xe9271292u);
 }
 
 namespace
@@ -115,6 +117,24 @@ TEST_CASE_ISOLATED("game: DATA draws a pilot who comes aboard the vehicle it sho
     CHECK(TacticalInterface()->Battle().DataObject.lock().get() == vehicle.get());
 }
 
+namespace
+{
+    /// <summary>An object that doesn't move with a part of its own (a building), the first in the default list.</summary>
+    std::shared_ptr<MCBaseObject> FixedObject()
+    {
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            if (!IsMoverClass(object->ObjectClass) && object->PartId > 0 &&
+                ObjectList()->FindObjectFromPart(object->PartId) == object)
+            {
+                return object;
+            }
+        }
+
+        return nullptr;
+    }
+}
+
 /// <summary>
 /// DATA open on a 'Mech, then asked for something that doesn't move (a click on a friendly train's car): the 'Mech stays
 /// on the page with its pilot's picture, where the picture went and the next draw crashed.
@@ -131,23 +151,53 @@ TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when asked for an object that isn
     REQUIRE(mech != nullptr);
     TacticalInterface()->ShowUnitData(mech->PartId);
     Frames(DrawnFrames);
-    std::shared_ptr<MCBaseObject> fixed;
-
-    for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
-    {
-        if (!IsMoverClass(object->ObjectClass) && object->PartId > 0 &&
-            ObjectList()->FindObjectFromPart(object->PartId) == object)
-        {
-            fixed = object;
-            break;
-        }
-    }
-
+    const std::shared_ptr<MCBaseObject> fixed = FixedObject();
     REQUIRE(fixed != nullptr);
     TacticalInterface()->SetDataUnit(fixed->PartId);
     TacticalMap()->RefreshPage();
     Frames(DrawnFrames);
     CHECK(TacticalInterface()->Battle().DataObject.lock().get() == mech.get());
+}
+
+/// <summary>
+/// DATA on a 'Mech, closed, and something that doesn't move taken (a train's car clicked with no unit picked; here a
+/// building): DATA keeps its 'Mech, and opens on it with its pilot's picture, and so in MODERN, which has no tactical
+/// map. It took the object and opened on an empty page under the 'Mech's buttons and picture, which a save's load showed
+/// without them.
+/// </summary>
+TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when an object that isn't a unit is taken while DATA is closed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    MCTacticalInterface& iface = *TacticalInterface();
+    iface.ShowUnitData(mech->PartId);
+    Frames(DrawnFrames);
+    iface.ShowPage(MCTacmapPage::Map);
+    Frames(DrawnFrames);
+    const std::shared_ptr<MCBaseObject> fixed = FixedObject();
+    REQUIRE(fixed != nullptr);
+
+    iface.SetDataUnit(fixed->PartId);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
+    iface.ShowPage(MCTacmapPage::Info);
+    Frames(DrawnFrames);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
+    REQUIRE(TacticalMap()->InfoPorts[0] != nullptr);
+    CHECK(TacticalMap()->InfoPorts[0]->SharedFrame() != nullptr);
+
+    // MODERN: the battle model's own rule.
+    GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
+    iface.FollowStyleSetting();
+    REQUIRE(iface.Style() == MCInterfaceStyle::Modern);
+    iface.ShowPage(MCTacmapPage::Map);
+    iface.SetDataUnit(fixed->PartId);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
 }
 
 /// <summary>
@@ -186,4 +236,27 @@ TEST_CASE_ISOLATED("game: a pilot's video plays on when the mission takes the pi
     CHECK_EQ(TacticalInterface()->MechBar->VideoId, -1);
     map->VideoWindow->SetStar(nullptr);
     pilot->Vehicle = vehicle;
+}
+
+/// <summary>
+/// A mission ends with a pilot's card lit red for the radio and another under the mouse: the 'Mech bar, the game's for
+/// every mission, starts the next (RETRY, REPLAY or the next) with no card lit. Its frames stayed on their part ids,
+/// and the next mission's units of those ids showed them till the radio or the mouse changed them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's end leaves no card lit on the 'Mech bar for the next")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMechBar> bar = TacticalInterface()->MechBar.Lock();
+    REQUIRE(bar != nullptr);
+    bar->VideoId = MCMover::FirstPartId;
+    bar->HighlightId = MCMover::FirstPartId + 1;
+    // As the mission's end (EndScenario) has it.
+    bar->CleanUp();
+    CHECK_EQ(bar->VideoId, -1);
+    CHECK_EQ(bar->HighlightId, -1);
 }
