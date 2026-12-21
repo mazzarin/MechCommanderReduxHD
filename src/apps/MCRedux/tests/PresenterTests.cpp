@@ -60,7 +60,63 @@ namespace
             CHECK(display.WindowToLogical(windowX, windowY, logicalX, logicalY));
             CHECK_EQ(static_cast<int>(std::floor(logicalX)), view.x + x);
             CHECK_EQ(static_cast<int>(std::floor(logicalY)), view.y + y);
+            // As the mouse reads it: at the middle of the window pixel it's in.
+            CHECK(display.PixelToLogical(windowX, windowY, logicalX, logicalY));
+            CHECK_EQ(static_cast<int>(std::floor(logicalX)), view.x + x);
+            CHECK_EQ(static_cast<int>(std::floor(logicalY)), view.y + y);
         }
+    }
+
+    /// <summary>
+    /// The mouse moved to each window pixel across the window's middle row and down its middle column (but a few at the
+    /// edges, where the edge guard may keep it off): the cursor is on the screen pixel shown at that window pixel's
+    /// middle (<see cref="MCDisplay::PixelToLogical"/>).
+    /// </summary>
+    /// <returns>How many of them aren't the screen pixel under the window pixel's left or top edge.</returns>
+    int CheckMousePicksPixelMiddles(const MCDisplay& display)
+    {
+        constexpr int EdgeKept = 8;
+        int pixelWidth = 0;
+        int pixelHeight = 0;
+        REQUIRE(SDL_GetWindowSizeInPixels(&display.Window(), &pixelWidth, &pixelHeight));
+        const float density = SDL_GetWindowPixelDensity(&display.Window());
+        REQUIRE(density > 0.0f);
+        const SDL_Rect view = display.View();
+        int edgePicksOther = 0;
+
+        for (const bool across : {true, false})
+        {
+            const int most = across ? pixelWidth : pixelHeight;
+
+            for (int at = EdgeKept; at < most - EdgeKept; ++at)
+            {
+                const float windowX = static_cast<float>(across ? at : pixelWidth / 2) / density;
+                const float windowY = static_cast<float>(across ? pixelHeight / 2 : at) / density;
+                SDL_Event motion{};
+                motion.type = SDL_EVENT_MOUSE_MOTION;
+                motion.motion.windowID = SDL_GetWindowID(&display.Window());
+                motion.motion.x = windowX;
+                motion.motion.y = windowY;
+                MCInput::HandleEvent(motion);
+                const MCPoint cursor = MCInput::GetCursorPos();
+                float middleX = 0.0f;
+                float middleY = 0.0f;
+                display.PixelToLogical(windowX, windowY, middleX, middleY);
+                float edgeX = 0.0f;
+                float edgeY = 0.0f;
+                display.WindowToLogical(windowX, windowY, edgeX, edgeY);
+                const auto pick = [](float logical, int first, int size)
+                { return std::clamp(static_cast<int>(std::floor(logical)), first, first + size - 1); };
+                MCTest::Scope scope(
+                    std::format("window pixel {},{}", across ? at : pixelWidth / 2, across ? pixelHeight / 2 : at));
+                CHECK_EQ(cursor.x, pick(middleX, view.x, view.w));
+                CHECK_EQ(cursor.y, pick(middleY, view.y, view.h));
+                edgePicksOther +=
+                    pick(edgeX, view.x, view.w) != cursor.x || pick(edgeY, view.y, view.h) != cursor.y ? 1 : 0;
+            }
+        }
+
+        return edgePicksOther;
     }
 
     /// <summary>The frame read back from the presenter is the CPU's composite through the shown palette.</summary>
@@ -1466,6 +1522,7 @@ TEST_CASE_ISOLATED("game: the software renderer's view starts on the whole pixel
     GInterfaceSize = TwiceInterfaceSize;
     int halfwayOwnSize = 0;
     int halfwayComposited = 0;
+    int edgePicksOther = 0;
 
     for (const auto& [width, height] :
          {std::pair{640, 961}, std::pair{640, 963}, std::pair{640, 965}, std::pair{640, 967}, std::pair{1281, 961},
@@ -1489,11 +1546,19 @@ TEST_CASE_ISOLATED("game: the software renderer's view starts on the whole pixel
         CHECK_EQ(viewport.X, std::floor(shown.x));
         CHECK_EQ(viewport.Y, std::floor(shown.y));
         CheckMouseRoundTrip(*display);
+
+        // (Composited, a screen pixel takes about two window pixels.)
+        if (!ownSize)
+        {
+            edgePicksOther += CheckMousePicksPixelMiddles(*display);
+        }
     }
 
     // (Some window put SDL's view half a pixel in, each way.)
     CHECK(halfwayOwnSize > 0);
     CHECK(halfwayComposited > 0);
+    // (Some window pixel's left or top edge falls in the screen pixel before the one its middle shows.)
+    CHECK(edgePicksOther > 0);
 }
 
 /// <summary>
