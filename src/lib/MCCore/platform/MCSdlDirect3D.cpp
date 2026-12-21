@@ -10,6 +10,11 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstdio>
+
+/// <summary>Scratch probe (present-waitable-probe2): when the game last read its input (MCInput::PumpMessages; SDL's counter).</summary>
+std::atomic<uint64_t> MCProbeInputCounter{0};
+
 void MCScreenWaits::Begin()
 {
     _Due = 1;
@@ -153,6 +158,9 @@ struct MCSdlDirect3D::State
     std::atomic<bool> Reset{false};
     std::atomic<bool> Lost{false};
     bool Watching = false;
+    /// <summary>Scratch probe: MC_PROBE_STATS=<file> logs each present's input time, count and time and DXGI's frame
+    /// statistics after it.</summary>
+    FILE* Stats = nullptr;
     /// <summary>The keeping-awake thread; stopped and joined first, as it reads the rest (so declared last).</summary>
     std::jthread Awake;
 
@@ -174,6 +182,11 @@ struct MCSdlDirect3D::State
         if (Waitable != nullptr)
         {
             CloseHandle(Waitable);
+        }
+
+        if (Stats != nullptr)
+        {
+            std::fclose(Stats);
         }
     }
 };
@@ -381,6 +394,19 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
 {
     _State->Renderer = &renderer;
 
+    if (const char* stats = SDL_getenv("MC_PROBE_STATS"); stats != nullptr && stats[0] != '\0')
+    {
+        _State->Stats = std::fopen(stats, "w");
+
+        if (_State->Stats != nullptr)
+        {
+            LARGE_INTEGER frequency{};
+            QueryPerformanceFrequency(&frequency);
+            std::fprintf(_State->Stats, "# qpc frequency %lld\npresent,inputQpc,presentQpc,afterQpc,statsPresent,statsPresentRefresh,statsSyncRefresh,statsSyncQpc,hr\n",
+                         static_cast<long long>(frequency.QuadPart));
+        }
+    }
+
     ID3D11Device* const device = DeviceOf(renderer);
 
     if (device == nullptr)
@@ -525,6 +551,27 @@ void MCSdlDirect3D::Presented()
 {
     State& state = *_State;
     state.PresentedNs.store(SDL_GetTicksNS(), std::memory_order_relaxed);
+
+    if (state.Stats != nullptr && state.Renderer != nullptr && !state.Lost.load())
+    {
+        LARGE_INTEGER presentQpc{};
+        QueryPerformanceCounter(&presentQpc);
+
+        if (auto* swapChain = SwapChainOf(*state.Renderer); swapChain != nullptr)
+        {
+            UINT count = 0;
+            swapChain->GetLastPresentCount(&count);
+            DXGI_FRAME_STATISTICS stats{};
+            const HRESULT got = swapChain->GetFrameStatistics(&stats);
+            LARGE_INTEGER afterQpc{};
+            QueryPerformanceCounter(&afterQpc);
+            std::fprintf(state.Stats, "%u,%llu,%lld,%lld,%u,%u,%u,%lld,0x%08lx\n", count,
+                         static_cast<unsigned long long>(MCProbeInputCounter.load(std::memory_order_relaxed)),
+                         static_cast<long long>(presentQpc.QuadPart), static_cast<long long>(afterQpc.QuadPart),
+                         stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount,
+                         static_cast<long long>(stats.SyncQPCTime.QuadPart), static_cast<unsigned long>(got));
+        }
+    }
 
     if (!state.VSync)
     {
