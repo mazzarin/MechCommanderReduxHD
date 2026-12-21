@@ -440,6 +440,15 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
 
 void MCSdlPresenter::RunQueueForLog()
 {
+    // perf-soft probe (scratch): MC_PERFSOFT_NOFLUSH=1 leaves the queue to the show, as without a log (the parts then
+    // mix; the frames' times stand).
+    static const bool probeNoFlush = std::getenv("MC_PERFSOFT_NOFLUSH") != nullptr;
+
+    if (probeNoFlush)
+    {
+        return;
+    }
+
     if (MCFrameLog::Enabled() && !SDL_FlushRenderer(_Renderer.get()))
     {
         SDL_Log("MCSdlPresenter: the frame log's flush of the renderer's queue failed: %s", SDL_GetError());
