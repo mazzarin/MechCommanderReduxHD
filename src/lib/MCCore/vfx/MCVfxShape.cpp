@@ -497,11 +497,13 @@ int32_t VfxShapeScanAsm(const MCPane& pane, uint8_t transparentColor, int32_t ho
         return VfxErrBadWindow;
     }
 
-    // Port-only: the pane's pixels read with the draws held back for bands drawn.
+    // Port-only: the pane's pixels read with the draws held back for bands drawn, and drawn before the shape written
+    // over (a recorded draw may read the one there).
     MCDrawBands::BeforeRead(clip.Window->Bytes());
 
     if (!buffer.empty())
     {
+        MCDrawBands::BeforeChange();
         // Bounds and origin words; the extent is the pane's (unclipped) size less one.
         const uint32_t bounds =
             (static_cast<uint32_t>(pane.X1 - pane.X0) << 16) | static_cast<uint16_t>(pane.Y1 - pane.Y0);

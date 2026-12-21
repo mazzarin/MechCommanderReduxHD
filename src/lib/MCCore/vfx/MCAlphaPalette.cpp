@@ -115,9 +115,9 @@ void InitAlphaLookup(std::span<const MCVfxRgb, 256> palette)
         return;
     }
 
-    TableMadeFrom = from;
     // Port-only: draws held back for bands read the table as it was.
     MCDrawBands::BeforeChange();
+    TableMadeFrom = from;
 
     // The x87 ran at 53-bit precision (the MSVC CRT default), so double arithmetic gives the same results.
     auto out = AlphaTable.begin();

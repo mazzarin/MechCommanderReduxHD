@@ -687,8 +687,10 @@ void VfxWindowFade(const MCWindow& window, std::span<const MCVfxRgb, 256> palett
     uint8_t seen[0x100] = {};
     uint8_t used[0x100];
 
-    // The colours the window uses, in the order met, with their current DAC values.
+    // The colours the window uses, in the order met, with their current DAC values (port-only: with the draws held back
+    // for bands drawn).
     int32_t count = 0;
+    MCDrawBands::BeforeRead(window.Bytes());
 
     for (const uint8_t color : window.Bytes())
     {

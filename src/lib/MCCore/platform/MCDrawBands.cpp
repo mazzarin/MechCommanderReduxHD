@@ -65,35 +65,21 @@ namespace
         /// <summary>Starts recording draws into <paramref name="target"/>.</summary>
         void Start(std::shared_ptr<MCWindow> target)
         {
+            // The check's copy made before it records, so a copy that fails leaves it not recording.
+            _Checked = Checking ? std::make_unique<std::vector<uint8_t>>(target->Bytes().begin(), target->Bytes().end())
+                                : nullptr;
+            ForgetDraws();
             _Target = std::move(target);
             _Pixels = _Target->Bytes();
-            ForgetDraws();
-            _Checked.reset();
-
-            if (Checking)
-            {
-                _Checked = std::make_unique<std::vector<uint8_t>>(_Pixels.begin(), _Pixels.end());
-            }
         }
 
-        /// <summary>Draws what was recorded and stops (stopped too when the draw throws).</summary>
-        void Stop()
+        /// <summary>Draws what was recorded and stops.</summary>
+        void Stop() noexcept
         {
-            struct Ending
-            {
-                MCBandRecorder& Recorder;
-
-                ~Ending()
-                {
-                    Recorder.ForgetDraws();
-                    Recorder._Target.reset();
-                    Recorder._Pixels = {};
-                    Recorder._Checked.reset();
-                }
-            };
-
-            const Ending ending{*this};
             Run();
+            _Target.reset();
+            _Pixels = {};
+            _Checked.reset();
         }
 
         /// <summary>Whether it records now.</summary>
@@ -128,8 +114,11 @@ namespace
         /// <summary>Whether <paramref name="window"/>'s pixels lie in the target's, any of them (a window over them).</summary>
         bool Overlaps(const MCWindow& window) const { return ReadsTarget(window.Bytes()); }
 
-        /// <summary>Draws what was recorded, in bands.</summary>
-        void Run();
+        /// <summary>
+        /// Draws what was recorded, in bands, and forgets it. Throws nothing (it runs as data is freed): a band's draw that
+        /// throws is logged, the rest of the run's draws left undrawn.
+        /// </summary>
+        void Run() noexcept;
 
         // The renderer's draws: those into the target that split by rows recorded, the rest drawn now.
         void Clear(MCWindow& target, const MCRect& rect, uint8_t color) override;
@@ -245,6 +234,8 @@ namespace
             DrawNow(target, MCKind::Other, false, [&](MCRenderer& cpu) { cpu.EndTerrainLayer(target); });
         }
 
+        /// <summary>Whether every draw is drawn as it comes (MCDrawBands::DrawOnOneThread).</summary>
+        static inline bool OneThread = false;
         /// <summary>Whether the bands are checked against the one thread's draw (MCDrawBands::CheckBands).</summary>
         static inline bool Checking = false;
         /// <summary>The bands every run takes, set by a test (0: as the helpers suit).</summary>
@@ -388,6 +379,9 @@ namespace
 
         /// <summary>Draws the recorded draws' rows <paramref name="top"/>..<paramref name="bottom"/> into <paramref name="target"/>.</summary>
         void DrawBand(MCWindow& target, int32_t top, int32_t bottom) const;
+
+        /// <summary>What <see cref="Run"/> does, but for its catch.</summary>
+        void RunBands();
 
         /// <summary>Draws what was recorded into <paramref name="target"/>, in bands on the helpers and this thread.</summary>
         void DrawBands(MCWindow& target);
@@ -621,23 +615,31 @@ void MCBandRecorder::DrawBands(MCWindow& target)
     Counts.Bands += bands;
 }
 
-void MCBandRecorder::Run()
+void MCBandRecorder::Run() noexcept
 {
     if (_Draws.empty())
     {
         return;
     }
 
-    // The draws are taken whatever the bands do: one that throws leaves its draws undrawn, never drawn twice.
-    struct Taken
+    try
     {
-        MCBandRecorder& Recorder;
+        RunBands();
+    }
+    catch (const std::exception& error)
+    {
+        SDL_Log("MCDrawBands: drawing %zu recorded draws in bands failed: %s", _Draws.size(), error.what());
+    }
+    catch (...)
+    {
+        SDL_Log("MCDrawBands: drawing %zu recorded draws in bands failed (not a standard exception)", _Draws.size());
+    }
 
-        ~Taken() { Recorder.ForgetDraws(); }
-    };
+    ForgetDraws();
+}
 
-    const Taken taken{*this};
-
+void MCBandRecorder::RunBands()
+{
     if (_Checked == nullptr)
     {
         DrawBands(*_Target);
@@ -670,8 +672,8 @@ MCDrawBands::MCDrawBands(const std::shared_ptr<MCWindow>& target)
     static const bool oneThread = std::getenv(OneThreadSwitch) != nullptr;
     MCBandRecorder& recorder = Recorder();
 
-    if (target == nullptr || target->View.has_value() || target->Pixels == nullptr || recorder.Recording() ||
-        !MCRenderer::OpPlane(*target).empty())
+    if (MCBandRecorder::OneThread || target == nullptr || target->View.has_value() || target->Pixels == nullptr ||
+        recorder.Recording() || !MCRenderer::OpPlane(*target).empty())
     {
         return;
     }
@@ -695,23 +697,9 @@ MCDrawBands::MCDrawBands(const std::shared_ptr<MCWindow>& target)
 
 MCDrawBands::~MCDrawBands()
 {
-    if (!_Recording)
-    {
-        return;
-    }
-
-    try
+    if (_Recording)
     {
         Recorder().Stop();
-    }
-    catch (const std::exception& error)
-    {
-        // A band's draw failed (the software renderer's draws throw none today): the frame shows what was drawn.
-        SDL_Log("MCDrawBands: drawing the recorded draws in bands failed: %s", error.what());
-    }
-    catch (...)
-    {
-        SDL_Log("MCDrawBands: drawing the recorded draws in bands failed (not a standard exception)");
     }
 }
 
@@ -769,6 +757,11 @@ std::string_view MCDrawBands::KindName(MCKind kind)
 void MCDrawBands::CheckBands(bool on)
 {
     MCBandRecorder::Checking = on;
+}
+
+void MCDrawBands::DrawOnOneThread(bool on)
+{
+    MCBandRecorder::OneThread = on;
 }
 
 void MCDrawBands::SetBands(size_t bands)

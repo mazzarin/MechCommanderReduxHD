@@ -5,9 +5,12 @@
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "camera/MCViewWindow.h"
 #include "lib/MCWorkers.h"
+#include "mission/MCScenario.h"
 #include "platform/MCDrawBands.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
 
 #include <random>
@@ -425,10 +428,29 @@ namespace
         MCBandsForTest& operator=(const MCBandsForTest&) = delete;
     };
 
+    /// <summary>Every draw drawn as it comes for a while (MCDrawBands::DrawOnOneThread), recorded again at its end.</summary>
+    class MCOneThreadForTest
+    {
+    public:
+        MCOneThreadForTest() { MCDrawBands::DrawOnOneThread(true); }
+        ~MCOneThreadForTest() { MCDrawBands::DrawOnOneThread(false); }
+        MCOneThreadForTest(const MCOneThreadForTest&) = delete;
+        MCOneThreadForTest& operator=(const MCOneThreadForTest&) = delete;
+    };
+
     size_t Index(MCKind kind)
     {
         return static_cast<size_t>(kind);
     }
+}
+
+/// <summary>A run takes a few bands a thread, each at least sixteen rows, at least one.</summary>
+TEST_CASE("draw bands: a run takes a few bands a thread, each of sixteen rows or more")
+{
+    CHECK_EQ(MCDrawBands::BandsFor(1080, 4), size_t{16});
+    CHECK_EQ(MCDrawBands::BandsFor(900, 2), size_t{8});
+    CHECK_EQ(MCDrawBands::BandsFor(97, 2), size_t{6});
+    CHECK_EQ(MCDrawBands::BandsFor(10, 4), size_t{1});
 }
 
 /// <summary>
@@ -594,6 +616,47 @@ TEST_CASE("draw bands: a recorded draw reads its tables as they were, and change
 }
 
 /// <summary>
+/// A shape's colours remapped in place (VfxShapeRemapColors, through the lookaside table) after a draw of it was
+/// recorded: the draw shows the colours it was recorded with, drawn before the remap.
+/// </summary>
+TEST_CASE("draw bands: a shape remapped in place after its draw was recorded is drawn as it was")
+{
+    std::mt19937 dice(0x4e3a9);
+    constexpr int32_t Width = 24;
+    constexpr int32_t Height = 30;
+    constexpr size_t Bands = 2;
+    const MCBandsForTest exactly(Bands);
+    std::array tables{ShapeTable(Width, Height, dice)};
+    const MCRegisteredForTest registered(tables);
+    const std::array<uint8_t, 256> lookaside = VfxShapeLookasideTable;
+    VfxShapeLookaside(Reversed());
+    MCShapeCommand command{};
+    command.ShapeTable = tables[0].Bytes;
+    command.Rows = Height;
+    command.Hi = Width - 1;
+    command.Op = MCShapeOp::Draw;
+
+    const std::shared_ptr<MCWindow> once = Picture(Width, Height, 7);
+    MCSoftwareRenderer::Instance().Shape(*once, command);
+    const std::shared_ptr<MCWindow> banded = Picture(Width, Height, 7);
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(banded);
+        MCRenderer::For(*banded).Shape(*banded, command);
+        VfxShapeRemapColors(tables[0].Bytes, 0);
+        CHECK(MCDrawBands::Counts().Runs == 1);
+    }
+
+    CHECK(std::ranges::equal(banded->Bytes(), once->Bytes()));
+    // The remap changed the shape: drawn now, it's another picture.
+    const std::shared_ptr<MCWindow> remapped = Picture(Width, Height, 7);
+    MCSoftwareRenderer::Instance().Shape(*remapped, command);
+    CHECK(!std::ranges::equal(remapped->Bytes(), once->Bytes()));
+    VfxShapeLookaside(lookaside);
+}
+
+/// <summary>
 /// Nothing is recorded where the draw doesn't split: a picture with an op plane (the screen's, read through
 /// MCSeeThrough's op tables), a view, a window without pixels. Their draws land as they come.
 /// </summary>
@@ -617,7 +680,8 @@ TEST_CASE("draw bands: a picture with an op plane, a view and no pixels draw as 
     }
 
     MCRenderer::SetOpPlane(*screen, nullptr);
-    const auto view = std::make_shared<MCWindow>();
+    // A view of pixels of its own, so only its being a view stops it.
+    const std::shared_ptr<MCWindow> view = Picture(Width, Height, 8);
     view->View = MCView{.Target = screen};
 
     {
@@ -633,6 +697,17 @@ TEST_CASE("draw bands: a picture with an op plane, a view and no pixels draw as 
 namespace
 {
     /// <summary>
+    /// The bands a battle test forces: none (as the helpers suit), or a few a thread's worth on the game's thread alone
+    /// where there are no helpers or the one-thread switch is set.
+    /// </summary>
+    size_t ForcedBands()
+    {
+        constexpr size_t BandsWithoutHelpers = MCDrawBands::BandsAThread * 2;
+        const bool oneThreadAsked = std::getenv("MC_DRAW_ONE_THREAD") != nullptr;
+        return MCWorkers::Shared().Helpers() == 0 || oneThreadAsked ? BandsWithoutHelpers : 0;
+    }
+
+    /// <summary>
     /// Plays the busy battle (burning tanks, explosions, jumps) with the camera on it, with every run of bands checked
     /// against the one thread's draw (MCDrawBands::CheckBands): none differ, and the battle's sprites were drawn in bands.
     /// </summary>
@@ -645,9 +720,10 @@ namespace
             return;
         }
 
-        // With no helpers here the bands are drawn on the game's thread alone, a few a thread's worth.
-        constexpr size_t BandsWithoutHelpers = MCDrawBands::BandsAThread * 2;
-        const MCBandsForTest bands(MCWorkers::Shared().Helpers() == 0 ? BandsWithoutHelpers : 0);
+        // With no helpers here (or the one-thread switch set) the bands are drawn on the game's thread alone, a few a
+        // thread's worth.
+        const size_t forced = ForcedBands();
+        const MCBandsForTest bands(forced);
 
         // The software renderer draws the world, as where there's no GPU renderer.
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
@@ -685,6 +761,15 @@ namespace
         CHECK(counts.Recorded[Index(MCKind::Shape)] > 0);
         CHECK(counts.Recorded[Index(MCKind::ShapeBlit)] > 0);
         CHECK(counts.Checked >= counts.Recorders);
+
+        if (forced == 0)
+        {
+            const std::shared_ptr<MCWindow> world = GlobalPane->Window.lock();
+            REQUIRE(world != nullptr);
+            CHECK(counts.Bands ==
+                  counts.Runs * MCDrawBands::BandsFor(world->YMax + 1, MCWorkers::Shared().Helpers() + 1));
+        }
+
         CHECK(counts.Differed == 0);
         CHECK(counts.Changed == 0);
     }
@@ -698,4 +783,74 @@ TEST_CASE_ISOLATED("draw bands: the busy battle's world drawn in bands is the on
 TEST_CASE_ISOLATED("draw bands: the busy battle in a large window drawn in bands is the one thread's, every run")
 {
     BattleDrawnInBands(MCTestGame::LargeWindowWidth, MCTestGame::LargeWindowHeight);
+}
+
+namespace
+{
+    /// <summary>
+    /// Plays the busy battle drawn in bands as in play (nothing drawn twice: the front ends read the world while what was
+    /// recorded waits), and after each turn draws its battle again in bands and then on one thread: the world's pixels
+    /// are the same, every turn. A front end that read the world's pixels before the draws held back were drawn would
+    /// show here, where CheckBands (which draws each draw at once too) can't see it.
+    /// </summary>
+    void BattleSameOnOneThread(int width, int height)
+    {
+        using namespace MCBusyBattle;
+
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+        MCTestGame::BootOptions.WindowWidth = width;
+        MCTestGame::BootOptions.WindowHeight = height;
+        REQUIRE(MCTestGame::StartMission(StageSegment));
+        REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+        const MCBandsForTest bands(ForcedBands());
+        MCDrawBands::ResetCounts();
+        std::vector<uint8_t> banded;
+        int32_t differed = 0;
+
+        for (int32_t turn = 0; turn < StageTurns; turn++)
+        {
+            Stage(turn);
+            ActiveMainCamera()->SetPosition(InView(turn));
+            MCTestGame::RunFrame(TurnSeconds);
+            const std::shared_ptr<MCViewWindow> view = MCMainView();
+            REQUIRE(view != nullptr);
+            MCScenario::Render(*view);
+            const std::shared_ptr<MCWindow> world = GlobalPane->Window.lock();
+            REQUIRE(world != nullptr);
+            banded.assign(world->Bytes().begin(), world->Bytes().end());
+
+            {
+                const MCOneThreadForTest oneThread;
+                MCScenario::Render(*view);
+            }
+
+            if (!std::ranges::equal(world->Bytes(), banded) && differed++ == 0)
+            {
+                std::cout << std::format("  turn {}: the bands drew other pixels than one thread\n", turn);
+            }
+        }
+
+        const MCDrawBands::MCCounts& counts = MCDrawBands::Counts();
+        std::cout << std::format("  {} recorders, {} runs, {} turns differed\n", counts.Recorders, counts.Runs,
+                                 differed);
+        CHECK(counts.Recorders >= static_cast<uint64_t>(StageTurns) * 2);
+        CHECK(counts.Recorded[Index(MCKind::Shape)] > 0);
+        CHECK(differed == 0);
+    }
+}
+
+TEST_CASE_ISOLATED("draw bands: the busy battle drawn in bands as in play is the one thread's, every turn")
+{
+    BattleSameOnOneThread(0, 0);
+}
+
+TEST_CASE_ISOLATED(
+    "draw bands: the busy battle in a large window drawn in bands as in play is the one thread's, every turn")
+{
+    BattleSameOnOneThread(MCTestGame::LargeWindowWidth, MCTestGame::LargeWindowHeight);
 }

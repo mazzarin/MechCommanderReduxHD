@@ -130,6 +130,12 @@ public:
     static void CheckBands(bool on);
 
     /// <summary>
+    /// Port-only, for the tests: while on, nothing is recorded (as with <c>MC_DRAW_ONE_THREAD</c>), every draw drawn as
+    /// it comes.
+    /// </summary>
+    static void DrawOnOneThread(bool on);
+
+    /// <summary>
     /// Port-only, for the tests: every run is split into <paramref name="bands"/> bands (at most a row each), and a
     /// recorder records with no helpers or <c>MC_DRAW_ONE_THREAD</c> set too; 0 goes back to the bands the helpers suit
     /// (<see cref="BandsFor"/>).
