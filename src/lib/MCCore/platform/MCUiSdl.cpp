@@ -55,9 +55,39 @@ namespace
 
 MCUiSdl::MCUiSdl(SDL_Renderer& renderer) : _Renderer(renderer)
 {
+    if (SDL_Window* window = SDL_GetRenderWindow(&renderer); window != nullptr)
+    {
+        _WindowId = SDL_GetWindowID(window);
+    }
+
+    _Watching = SDL_AddEventWatch(Watch, this);
+
+    if (!_Watching)
+    {
+        SDL_Log("Menus: the graphics chip's resets can't be watched (%s): a reset leaves the menus undrawn",
+                SDL_GetError());
+    }
 }
 
-MCUiSdl::~MCUiSdl() = default;
+MCUiSdl::~MCUiSdl()
+{
+    if (_Watching)
+    {
+        SDL_RemoveEventWatch(Watch, this);
+    }
+}
+
+bool SDLCALL MCUiSdl::Watch(void* self, SDL_Event* event)
+{
+    auto& ui = *static_cast<MCUiSdl*>(self);
+
+    if (event->type == SDL_EVENT_RENDER_DEVICE_RESET && event->render.windowID == ui._WindowId)
+    {
+        ui._Reset.store(true, std::memory_order_relaxed);
+    }
+
+    return true;
+}
 
 bool MCUiSdl::DrawsOnChip(SDL_Renderer& renderer)
 {
@@ -76,11 +106,18 @@ void MCUiSdl::Forget()
     _Runs.clear();
 }
 
-std::expected<void, std::string> MCUiSdl::Draw(const std::shared_ptr<const MCUiDraws>& draws, float shown)
+std::expected<void, MCUiSdl::MCFailure> MCUiSdl::Draw(const std::shared_ptr<const MCUiDraws>& draws, float shown)
 {
     if (draws == nullptr)
     {
         return {};
+    }
+
+    // The chip reset: its textures hold nothing, so everything is made again.
+    if (_Reset.exchange(false, std::memory_order_relaxed))
+    {
+        SDL_Log("Menus: the graphics chip was reset: its pictures are uploaded again");
+        Forget();
     }
 
     if (draws != _ConvertedDraws)
@@ -89,7 +126,7 @@ std::expected<void, std::string> MCUiSdl::Draw(const std::shared_ptr<const MCUiD
         {
             // Half converted: made again in full next time.
             Forget();
-            return converted;
+            return std::unexpected(MCFailure{.What = converted.error()});
         }
 
         _ConvertedDraws = draws;
@@ -97,10 +134,8 @@ std::expected<void, std::string> MCUiSdl::Draw(const std::shared_ptr<const MCUiD
         std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
     }
 
-    const MCRendererState kept(_Renderer);
-    // The fade: SDL scales a draw's colour, not its coverage, on every renderer (premultiplied: as the CPU's menus fade).
-    SDL_SetRenderColorScale(&_Renderer, std::clamp(shown, 0.0f, 1.0f));
-    SDL_SetRenderDrawBlendMode(&_Renderer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    // Every run's texture found before any is drawn: none missing part way.
+    _RunTextures.clear();
 
     for (const MCRun& run : _Runs)
     {
@@ -112,22 +147,41 @@ std::expected<void, std::string> MCUiSdl::Draw(const std::shared_ptr<const MCUiD
 
             if (found == _Textures.end())
             {
-                return std::unexpected(
-                    std::format("the menus' drawing on the graphics chip: texture {} is gone", *run.Texture));
+                Forget();
+                return std::unexpected(MCFailure{
+                    .What = std::format("the menus' drawing on the graphics chip: texture {} is gone", *run.Texture)});
             }
 
             texture = found->second.Texture.get();
         }
 
+        _RunTextures.push_back(texture);
+    }
+
+    const MCRendererState kept(_Renderer);
+    // The fade: SDL scales a draw's colour, not its coverage, on every renderer (premultiplied: as the CPU's menus fade).
+    SDL_SetRenderColorScale(&_Renderer, std::clamp(shown, 0.0f, 1.0f));
+    SDL_SetRenderDrawBlendMode(&_Renderer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+
+    for (size_t at = 0; at < _Runs.size(); ++at)
+    {
+        const MCRun& run = _Runs[at];
+        SDL_Texture* texture = _RunTextures[at];
+
+        if (texture != nullptr)
+        {
+            SDL_SetTextureScaleMode(texture, run.Scale);
+        }
+
         if (!SDL_SetRenderClipRect(&_Renderer, run.Clip.has_value() ? &*run.Clip : nullptr))
         {
-            return std::unexpected(SdlError("SDL_SetRenderClipRect"));
+            return std::unexpected(MCFailure{.What = SdlError("SDL_SetRenderClipRect"), .PartlyDrawn = at > 0});
         }
 
         if (!SDL_RenderGeometry(&_Renderer, texture, _Vertices.data() + run.FirstVertex, run.VertexCount,
                                 _Indices.data() + run.FirstIndex, run.IndexCount))
         {
-            return std::unexpected(SdlError("SDL_RenderGeometry"));
+            return std::unexpected(MCFailure{.What = SdlError("SDL_RenderGeometry"), .PartlyDrawn = at > 0});
         }
     }
 
@@ -198,6 +252,7 @@ std::expected<void, std::string> MCUiSdl::ConvertOne(const MCUiDraw& draw, const
     }
 
     std::optional<uint64_t> texture;
+    SDL_ScaleMode scale = SDL_SCALEMODE_NEAREST;
 
     if (draw.Texture != nullptr)
     {
@@ -209,6 +264,7 @@ std::expected<void, std::string> MCUiSdl::ConvertOne(const MCUiDraw& draw, const
         }
 
         texture = *found;
+        scale = draw.Texture->Smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
     }
 
     const MCUiGeometry& geometry = *draw.Geometry;
@@ -216,12 +272,11 @@ std::expected<void, std::string> MCUiSdl::ConvertOne(const MCUiDraw& draw, const
 
     for (const MCUiVertex& vertex : geometry.Vertices)
     {
-        // CLASSIC's draws where they lie (MCUiDraw::Exact), every other on a whole window pixel: as the GPU renderer's
-        // menus.
-        const float x = draw.Exact ? vertex.X + draw.X : static_cast<float>(MCUiPlace(vertex.X, draw.X));
-        const float y = draw.Exact ? vertex.Y + draw.Y : static_cast<float>(MCUiPlace(vertex.Y, draw.Y));
+        // On a whole window pixel, CLASSIC's draws too (MCUiDraw::Exact): as the CPU draws them (MCUiSoftware), so a
+        // picture read back (ReadOverlay) is the one shown.
         _Vertices.push_back(SDL_Vertex{
-            .position = {x, y},
+            .position = {static_cast<float>(MCUiPlace(vertex.X, draw.X)),
+                         static_cast<float>(MCUiPlace(vertex.Y, draw.Y))},
             .color = {vertex.Color[0] / ByteMax, vertex.Color[1] / ByteMax, vertex.Color[2] / ByteMax,
                       vertex.Color[3] / ByteMax},
             .tex_coord = {vertex.U, vertex.V},
@@ -245,6 +300,7 @@ std::expected<void, std::string> MCUiSdl::ConvertOne(const MCUiDraw& draw, const
                           .FirstIndex = firstIndex,
                           .IndexCount = static_cast<int>(geometry.Indices.size()),
                           .Texture = texture,
+                          .Scale = scale,
                           .Clip = clip});
     return {};
 }

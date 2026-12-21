@@ -408,27 +408,43 @@ std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_p
     if (_UiChip != nullptr)
     {
         MCFrameLog::Scope part("present.menus.chip");
-
-        if (overlay != _OverlayDrawn)
-        {
-            _OverlayDrawn = overlay;
-            ++_OverlayUploads;
-        }
-
+        const uint64_t converted = _UiChip->Converted();
         SDL_SetRenderLogicalPresentation(_Renderer.get(), 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
         auto drawn = _UiChip->Draw(overlay, shown);
+
+        // The renderer runs what it was given only later, and the present says nothing of a failure then (Direct3D 11's
+        // vertices not made): run here, the frame's work up to the menus, its failure the menus'.
+        if (drawn && !SDL_FlushRenderer(_Renderer.get()))
+        {
+            drawn = std::unexpected(MCUiSdl::MCFailure{.What = SdlError("SDL_FlushRenderer"), .PartlyDrawn = true});
+        }
+
         ApplyPresentation(_View, _ViewComposited);
+
+        // A redraw, as the CPU's are counted: the draws changed, converted again.
+        if (_UiChip->Converted() != converted)
+        {
+            ++_OverlayUploads;
+        }
 
         if (drawn)
         {
             return {};
         }
 
-        // Drawn by the CPU from now on, the whole picture: said once, the frame's menus still shown.
-        SDL_Log("MCSdlPresenter: %s; the menus are drawn by the CPU from now on", drawn.error().c_str());
+        // Drawn by the CPU from now on, the whole picture, said once: from this frame when the chip drew none of them,
+        // else from the next (never both in one frame: the CPU's picture over the chip's part would show it twice).
+        const bool partly = drawn.error().PartlyDrawn;
+        SDL_Log("MCSdlPresenter: %s; the menus are drawn by the CPU from %s", drawn.error().What.c_str(),
+                partly ? "the next frame" : "now on");
         _UiChip.reset();
         _OverlayDrawn.reset();
         _OverlayWhole = true;
+
+        if (partly)
+        {
+            return {};
+        }
     }
 
     // The menus' picture is drawn by the CPU where it changed (a tall change's rows shared with the composite's
