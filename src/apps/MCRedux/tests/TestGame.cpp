@@ -1318,9 +1318,12 @@ namespace MCTestGame
         }
 
         // Port-only: every frame a CLASSIC screen shows, its words whole, in the window and clear. Not in a perf-092
-        // probe's frames (MC_PERF092): the check is the tests', no player's, and walks every element.
-        if (static const bool probing = std::getenv("MC_PERF092") != nullptr; !probing)
+        // probe's frames (MC_PERF092): the check is the tests', no player's, and walks every element. MC_PERF092_CHECK=1
+        // keeps it there, timed as its own part (what the perf-092 probes' frames held).
+        if (static const bool probing = std::getenv("MC_PERF092") != nullptr && std::getenv("MC_PERF092_CHECK") == nullptr;
+            !probing)
         {
+            const MCFrameLog::Scope perf092("p.t.classiccheck");
             CheckClassicFrame();
         }
 
