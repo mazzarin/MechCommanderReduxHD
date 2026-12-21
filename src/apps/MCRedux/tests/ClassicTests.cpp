@@ -2474,6 +2474,104 @@ TEST_CASE("menus: CLASSIC makes a drawn list again only when what's painted diff
 }
 
 /// <summary>
+/// Port-only (CLASSIC): a box clips only what it must. A picture past it (drawn cut, or cut by a pane's view) is clipped;
+/// one within it isn't where the menus draw edges where they lie (the GPU's), and is where they draw them on whole pixels
+/// (the software renderer's far edge at half a pixel takes a pixel a clip leaves out); a fill never is. Padding, and the
+/// picture and words a thing doesn't draw, are hidden by one short style, alike in every row.
+/// </summary>
+TEST_CASE("menus: CLASSIC's boxes clip a picture past them, not one within them")
+{
+    constexpr int Left = 10;
+    constexpr int Top = 20;
+    constexpr int Size = 16;
+    constexpr int Half = Size / 2;
+    constexpr uint8_t Colour = 1;
+    constexpr std::string_view Source = "art:logart/lsbdf07";
+    constexpr size_t Within = 0;
+    constexpr size_t DrawnCut = 1;
+    constexpr size_t ViewCut = 2;
+    constexpr size_t Filled = 3;
+    constexpr size_t Things = 4;
+
+    const auto paint = [&](MCPainter::MCEdges edges)
+    {
+        std::vector<MCDrawn> drawn;
+        MCPainter painter(drawn, 0, 0, edges);
+        painter.Picture(Left, Top, Size, Size, Source);
+        painter.Picture(Left, Top, Size, Size, Source, Half, Size);
+        painter.Clipped(Left + Half, Top, Size, Size).Picture(Left, Top, Size, Size, Source);
+        painter.Fill(Left, Top, Size, Size, Colour);
+        REQUIRE_EQ(drawn.size(), Things);
+        return drawn;
+    };
+
+    const std::vector<MCDrawn> exact = paint(MCPainter::MCEdges::Exact);
+    CHECK(!exact[Within].Clips);
+    CHECK(exact[DrawnCut].Clips);
+    CHECK(exact[ViewCut].Clips);
+    CHECK(!exact[Filled].Clips);
+
+    const std::vector<MCDrawn> whole = paint(MCPainter::MCEdges::WholePixels);
+    CHECK(whole[Within].Clips);
+    CHECK(whole[DrawnCut].Clips);
+    CHECK(whole[ViewCut].Clips);
+    CHECK(!whole[Filled].Clips);
+
+    std::vector<MCDrawn> shown = exact;
+    MCPainter::PadTo(shown, Things + 1);
+    MCPainter::Style(shown, {});
+    CHECK(shown[Within].BoxStyle.ends_with("overflow:visible;clip:auto"));
+    CHECK(shown[DrawnCut].BoxStyle.ends_with("overflow:hidden;clip:always"));
+    CHECK_EQ(shown[Filled].PictureStyle, "display:none");
+    CHECK_EQ(shown[Things].BoxStyle, "display:none");
+    CHECK_EQ(shown[Things].PictureStyle, shown[Filled].PictureStyle);
+    CHECK_EQ(shown[Things].TextStyle, shown[Filled].TextStyle);
+
+    // Words, measured by the install's font as the menus draw it: within their box (its foot their line's), cut short
+    // of their end, and over two lines.
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::string savedFontPath = FontPath;
+    FontPath = "data\\fonts\\";
+    const auto font = MCGuiFont::Create("white.fnt");
+    FontPath = savedFontPath;
+    REQUIRE(font.has_value());
+    constexpr std::string_view Words = "COMMANDO";
+    const int wide = (*font)->Width(Words);
+    REQUIRE(wide > 1);
+    constexpr size_t Fits = 0;
+    constexpr size_t CutShort = 1;
+    constexpr size_t TwoLines = 2;
+    constexpr size_t Lines = 3;
+
+    const auto write = [&](MCPainter::MCEdges edges)
+    {
+        std::vector<MCDrawn> drawn;
+        MCPainter painter(drawn, 0, 0, edges);
+        painter.Text(Left, Top, **font, Words, wide + 1);
+        painter.Text(Left, Top, **font, Words, wide - 1);
+        painter.Text(Left, Top, **font, "COMMANDO\nCOMMANDO");
+        REQUIRE_EQ(drawn.size(), Lines);
+        return drawn;
+    };
+
+    const std::vector<MCDrawn> exactWords = write(MCPainter::MCEdges::Exact);
+    CHECK(!exactWords[Fits].Clips);
+    CHECK(exactWords[CutShort].Clips);
+    CHECK(exactWords[TwoLines].Clips);
+    CHECK(write(MCPainter::MCEdges::WholePixels)[Fits].Clips);
+
+    // Their style gives them their box's width from their left, so RmlUi doesn't measure them first.
+    std::vector<MCDrawn> written = exactWords;
+    MCPainter::Style(written, {});
+    CHECK(written[Fits].TextStyle.contains(std::format(";width:{}px;", wide + 1)));
+}
+
+/// <summary>
 /// Port-only (CLASSIC): PURCHASING and the 'MECH BAY left alone make none of their drawn lists again, frame after frame
 /// (2,200 things' styles and padding each frame, a seventh of a millisecond); the mouse over a button of the bar, and a
 /// purchase, do.

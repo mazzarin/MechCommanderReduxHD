@@ -47,11 +47,21 @@ struct MCDrawn
     /// Port-only: the inline styles the document gives its box, its picture and its words, made from the rest
     /// (<see cref="MCPainter::Style"/>), each one bound value: RmlUi keeps a view for each value a list's row names, each
     /// listed under the list's name, and a list's new rows, each naming a dozen and more, were slow to make in a list of
-    /// hundreds (PURCHASING's first show: 0.2 s).
+    /// hundreds (PURCHASING's first show: 0.2 s). Whole styles, not numbers bound to each property (data-style-left):
+    /// RmlUi reads every view of a list whenever it changes, and its style view compares the property as it holds it
+    /// with the bound words (123 with 123px), so it would set every property of every row again; a style is set only when
+    /// its words differ. What isn't drawn (padding, a fill's picture and words) has one short style, hidden, alike in
+    /// every row, which RmlUi neither parses again nor lays out.
     /// </summary>
     std::string BoxStyle;
     std::string PictureStyle;
     std::string TextStyle;
+    /// <summary>
+    /// Port-only: whether the box cuts what's drawn in it (the documents' <c>clip</c>): a picture or words reaching past
+    /// it, or, on the software renderer, touching its right or bottom edge (<see cref="MCPainter::CutsContent"/>). The
+    /// rest draw as cut without a clip, which RmlUi made for every box each frame (perf-092).
+    /// </summary>
+    bool Clips = false;
 
     bool operator==(const MCDrawn&) const = default;
 };
@@ -68,8 +78,22 @@ public:
     /// <summary>The colour of what isn't a fill (its box shows only what's in it).</summary>
     static constexpr std::string_view NoColour = "transparent";
 
-    /// <summary>A painter adding to <paramref name="drawn"/>, its (0, 0) at (<paramref name="left"/>, <paramref name="top"/>).</summary>
-    explicit MCPainter(std::vector<MCDrawn>& drawn, int left = 0, int top = 0);
+    /// <summary>Port-only: how the menus draw a box's edges (<see cref="CutsContent"/>).</summary>
+    enum class MCEdges
+    {
+        /// <summary>As the window's renderer draws them: <see cref="Exact"/> on the GPU, else <see cref="WholePixels"/>.</summary>
+        Shown,
+        /// <summary>Where they lie, between window pixels (the GPU's CLASSIC draws, MCUiDraw::Exact).</summary>
+        Exact,
+        /// <summary>On whole window pixels (the software renderer's).</summary>
+        WholePixels
+    };
+
+    /// <summary>
+    /// A painter adding to <paramref name="drawn"/>, its (0, 0) at (<paramref name="left"/>, <paramref name="top"/>), for
+    /// menus drawing boxes' edges as <paramref name="edges"/> says.
+    /// </summary>
+    explicit MCPainter(std::vector<MCDrawn>& drawn, int left = 0, int top = 0, MCEdges edges = MCEdges::Shown);
 
     /// <summary>A painter on the same list with its (0, 0) at (<paramref name="left"/>, <paramref name="top"/>) of this one's (a block).</summary>
     MCPainter At(int left, int top) const;
@@ -250,12 +274,23 @@ private:
     MCBox Cut(int x, int y, int width, int height) const;
     /// <summary>
     /// A thing drawn in the box <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
-    /// <paramref name="y"/>), cut by the clip; none when nothing of it shows.
+    /// <paramref name="y"/>), cut by the clip; none when nothing of it shows. Its picture or words are
+    /// <paramref name="drawnWidth"/> x <paramref name="drawnHeight"/> from the same place (none for a fill).
     /// </summary>
-    void Add(MCDrawn drawn, int x, int y, int width, int height);
+    void Add(MCDrawn drawn, int x, int y, int width, int height, int drawnWidth = 0, int drawnHeight = 0);
+    /// <summary>
+    /// Port-only: whether <paramref name="drawn"/>'s box must cut its picture or words, <paramref name="drawnWidth"/> x
+    /// <paramref name="drawnHeight"/> from (InX, InY): they reach past the box, or touch its right or bottom edge where
+    /// the menus are drawn on whole pixels. The software renderer lands such an edge at half a pixel on the pixel past
+    /// it, where a clip leaves that pixel out (platform/MCUiDraws' MCUiPlace, MCRmlRecorder::Covered), so only a clip
+    /// keeps the pixels as they were; the GPU draws an edge where it lies, as a clip cuts.
+    /// </summary>
+    bool CutsContent(const MCDrawn& drawn, int drawnWidth, int drawnHeight) const;
 
     std::vector<MCDrawn>* _Drawn;
     int _Left = 0;
     int _Top = 0;
     std::optional<MCBox> _Clip;
+    /// <summary>Port-only: whether the menus are drawn on whole window pixels (the software renderer's).</summary>
+    bool _WholePixels = true;
 };
