@@ -47,8 +47,9 @@ namespace
 
             if (renderer == nullptr)
             {
-                missed.push_back({driver, SDL_GetError()});
-                SDL_Log("MCSdlPresenter: the %s renderer can't start: %s", driver, missed.back().Error.c_str());
+                const char* const error = SDL_GetError();
+                missed.push_back({driver, error, MCSdlDirect3D::ResultOf(error)});
+                SDL_Log("MCSdlPresenter: the %s renderer can't start: %s", driver, error);
             }
         }
 

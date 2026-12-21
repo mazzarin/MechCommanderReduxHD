@@ -30,6 +30,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlPresenter.h"
 #include "platform/MCVulkanShaders.h"
 #include "ui/MCRmlDialog.h"
@@ -1020,34 +1021,69 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
 
 /// <summary>
 /// Port-only (Redux HD): what a report's display says of the renderers SDL passed over (the software renderer's, made
-/// past Direct3D 11): in SDL's order, each error short, on one line, ASCII, no path or web address, the whole at most
-/// the server's text.
+/// past Direct3D 11), in SDL's order: each driver's name, its error's calls and codes and its HRESULT, never the error's
+/// words; whole drivers only, the whole at most the server's text.
 /// </summary>
-TEST_CASE("reports: the renderers SDL passed over are said in its order, each error short, with no path")
+TEST_CASE("reports: the renderers SDL passed over are said by their calls and codes, never an error's words")
 {
+    constexpr uint32_t Unsupported = 0x887A0004;
     const std::vector<MCRendererMiss> missed{
-        {"direct3d11", "D3D11CreateDevice: The specified device interface or feature level is not supported on this "
-                       "system. " +
-                           std::string(300, 'x')},
-        {"direct3d12", "Couldn't load C:\\Users\\Someone\\AppData\\d3d12.dll:\r\n Le module sp\xc3\xa9"
-                       "cifi\xc3\xa9 est "
-                       "introuvable."},
-        {"direct3d", "Direct3D9Create9() failed"},
+        {"direct3d11",
+         "D3D11CreateDevice: The specified device interface or feature level is not supported on this "
+         "system.",
+         Unsupported},
+        {"direct3d12", "Failed loading C:\\Users\\Bob Smith\\AppData\\d3d12.dll: Le module sp\xc3\xa9"
+                       "cifi\xc3\xa9 est introuvable."},
+        {"direct3d", "CreateDevice(): D3DERR_NOTAVAILABLE"},
     };
 
-    const std::string text = MCTelemetry::PassedOverText(missed);
-    CHECK_EQ(text, std::string("direct3d11: D3D11CreateDevice: The specified device interface or feature level is not "
-                               "supported on this syst; direct3d12: Couldn't load (path) Le module sp?cifi? est "
-                               "introuvable.; direct3d: Direct3D9C"));
-    CHECK_EQ(text.size(), MCTelemetry::MaxPassedOverLength);
+    CHECK_EQ(MCTelemetry::PassedOverText(missed),
+             std::string(
+                 "direct3d11 D3D11CreateDevice 0x887A0004; direct3d12; direct3d CreateDevice() D3DERR_NOTAVAILABLE"));
     CHECK_EQ(MCTelemetry::PassedOverText({}), std::string());
 
-    // A path or a web address, quoted or not, is left out; a word with a slash in it isn't one.
-    CHECK_EQ(MCTelemetry::ErrorText("can't open '/Users/someone/Library/x' or \"~/y\" (see https://example.invalid/z)",
-                                    MCTelemetry::MaxGpuErrorLength),
-             std::string("can't open (path) or (path) (see (path)"));
-    CHECK_EQ(MCTelemetry::ErrorText("  vkCreateInstance:\tVK_ERROR_INCOMPATIBLE_DRIVER and/or  more  ", 40),
-             std::string("vkCreateInstance: VK_ERROR_INCOMPATIBLE_"));
+    // Whole drivers only, as many as fit: three of 52 characters (a fourth would pass 200).
+    constexpr size_t ManyDrivers = 10;
+    constexpr size_t DriversThatFit = 3;
+    const std::vector<MCRendererMiss> many(ManyDrivers, {"opengl", "SDL_GL_CreateContext: E_OUTOFMEMORY (0x8007000E)"});
+    const std::string capped = MCTelemetry::PassedOverText(many);
+    CHECK(capped.size() <= MCTelemetry::MaxPassedOverLength);
+    CHECK_EQ(static_cast<size_t>(std::ranges::count(capped, ';')), DriversThatFit - 1);
+    CHECK(capped.ends_with("opengl SDL_GL_CreateContext E_OUTOFMEMORY 0x8007000E"));
+
+    // A Windows path (with a space in it), a home folder and a web address: none of them, only the calls and codes.
+    const std::string vulkan = MCTelemetry::ErrorCodes(
+        "SDL_CreateGPUDevice(vulkan): vkCreateInstance: couldn't read C:\\Users\\Bob "
+        "Smith\\AppData\\Local\\vulkan-1.dll "
+        "or /Users/bob/Library/Vulkan (~/.config/vulkan, see https://example.invalid/bob?id=7): "
+        "VK_ERROR_INCOMPATIBLE_DRIVER (0x887A0004)",
+        MCTelemetry::MaxGpuErrorLength);
+    CHECK_EQ(vulkan,
+             std::string("SDL_CreateGPUDevice(vulkan) vkCreateInstance VK_ERROR_INCOMPATIBLE_DRIVER 0x887A0004"));
+
+    for (const std::string_view part :
+         {"Users", "Bob", "bob", "Smith", "AppData", "Library", "config", "example", "https", "id=", "dll", "couldn't"})
+    {
+        CHECK(!Holds(vulkan, part));
+    }
+
+    // A path where a call would be, and words alone: nothing.
+    CHECK_EQ(MCTelemetry::ErrorCodes("C:\\Users\\Bob: E_FAIL", MCTelemetry::MaxGpuErrorLength), std::string("E_FAIL"));
+    CHECK_EQ(MCTelemetry::ErrorCodes("/Users/bob/vulkan: failed", MCTelemetry::MaxGpuErrorLength), std::string());
+    CHECK_EQ(MCTelemetry::ErrorCodes("Bob Smith's folder Library", MCTelemetry::MaxGpuErrorLength), std::string());
+    CHECK_EQ(MCTelemetry::ErrorCodes("D3D11CreateDevice: E_FAIL 0x80004005", 24),
+             std::string("D3D11CreateDevice E_FAIL"));
+
+    // Windows: SDL says a call's HRESULT by its system message alone; the message is read back to the code.
+    CHECK(!MCSdlDirect3D::ResultOf("D3D11CreateDevice: not a system message").has_value());
+    CHECK(!MCSdlDirect3D::ResultOf("no call").has_value());
+#ifdef _WIN32
+    const std::string message = MCSdlDirect3D::SystemMessage(Unsupported);
+    REQUIRE(!message.empty());
+    CHECK(MCSdlDirect3D::ResultOf("D3D11CreateDevice: " + message) == std::optional<uint32_t>(Unsupported));
+#else
+    CHECK(MCSdlDirect3D::SystemMessage(Unsupported).empty());
+#endif
 }
 
 /// <summary>

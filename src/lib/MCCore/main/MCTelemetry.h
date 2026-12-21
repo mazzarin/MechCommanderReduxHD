@@ -382,21 +382,23 @@ namespace MCTelemetry
     double Percentile(std::span<const uint32_t> histogram, double share);
 
     /// <summary>
-    /// Port-only (Redux HD): what a report's display ("passedOver") says of the renderers SDL passed over: "direct3d11:
-    /// its error; direct3d12: ...", in SDL's order, each error at most <see cref="MaxMissLength"/> characters (<see
-    /// cref="ErrorText"/>), the whole at most <see cref="MaxPassedOverLength"/>.
+    /// Port-only (Redux HD): what a report's display ("passedOver") says of the renderers SDL passed over, in SDL's
+    /// order: each driver's name, then its error's calls and codes (<see cref="ErrorCodes"/>) and its HRESULT
+    /// ("direct3d11 D3D11CreateDevice 0x887A0004; direct3d12 D3D12CreateDevice"), the whole at most
+    /// <see cref="MaxPassedOverLength"/> characters.
     /// </summary>
     std::string PassedOverText(std::span<const MCRendererMiss> missed);
 
     /// <summary>
-    /// Port-only (Redux HD): an error from the system or SDL as a report says it: on one line, ASCII (each other
-    /// character '?'), a word that looks like a path or an address on the web "(path)", at most
-    /// <paramref name="most"/> characters.
+    /// Port-only (Redux HD): what a report says of an error from SDL or the system: never its words (a path or an
+    /// address can be in them, and a folder's name can be the player's), only what code wrote: the calls it starts
+    /// with as SDL and the game name them ("SDL_CreateGPUDevice(vulkan): vkCreateInstance: ..."), and the codes in
+    /// it, a number in hex or a result's name (VK_ERROR_*, D3DERR_*, DXGI_ERROR_*, E_*), at most
+    /// <paramref name="most"/> characters; "" when it has none.
     /// </summary>
-    std::string ErrorText(std::string_view error, size_t most);
+    std::string ErrorCodes(std::string_view error, size_t most);
 
-    /// <summary>The most a report says of each renderer's error, and of them all, and of Vulkan's (display's "gpuError").</summary>
-    inline constexpr size_t MaxMissLength = 96;
+    /// <summary>The most a report says of the renderers passed over, and of Vulkan's error (display's "gpuError").</summary>
     inline constexpr size_t MaxPassedOverLength = 200;
     inline constexpr size_t MaxGpuErrorLength = 160;
 

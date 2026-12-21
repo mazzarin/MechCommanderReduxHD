@@ -710,10 +710,13 @@ namespace
             .Flag("gpuFailed", GpuFellBack())
             .Integer("interfaceSize", GInterfaceSize);
 
-        // Port-only (Redux HD): why: Vulkan's error, and the renderers SDL passed over before the software renderer's.
-        if (GpuFellBack() && !display->GpuError().empty())
+        // Port-only (Redux HD): why: Vulkan's error's calls and codes, and the renderers SDL passed over before the
+        // software renderer's.
+        if (const std::string gpuError =
+                GpuFellBack() ? MCTelemetry::ErrorCodes(display->GpuError(), MCTelemetry::MaxGpuErrorLength) : "";
+            !gpuError.empty())
         {
-            json.Text("gpuError", MCTelemetry::ErrorText(display->GpuError(), MCTelemetry::MaxGpuErrorLength));
+            json.Text("gpuError", gpuError);
         }
 
         if (const std::span<const MCRendererMiss> missed = display->RenderersPassedOver(); !missed.empty())
@@ -1073,6 +1076,118 @@ namespace
         }
 
         return names;
+    }
+
+    /// <summary>Port-only (Redux HD): a name too long or not code's, in a report (ErrorCodes).</summary>
+    constexpr std::string_view UnknownName = "?";
+    /// <summary>The longest name, call or code a report takes from an error.</summary>
+    constexpr size_t MaxNameLength = 64;
+    /// <summary>What a code is put in or ends with in a message: brackets, quotes, stops.</summary>
+    constexpr std::string_view Punctuation = "()[]{}<>,.;:!?'\"";
+    /// <summary>
+    /// The beginnings of the results' names a report takes from an error: Vulkan's, Direct3D 9's, DXGI's, Direct3D
+    /// 12's and COM's (E_FAIL).
+    /// </summary>
+    constexpr auto ResultPrefixes =
+        std::to_array<std::string_view>({"VK_", "D3DERR_", "DXGI_ERROR_", "DXGI_STATUS_", "D3D12_ERROR_", "E_"});
+    constexpr std::string_view HexPrefix = "0x";
+    /// <summary>The most hex digits a code has (a 64-bit one).</summary>
+    constexpr size_t MaxHexDigits = 16;
+
+    constexpr bool IsAsciiUpper(char c)
+    {
+        return c >= 'A' && c <= 'Z';
+    }
+
+    constexpr bool IsAsciiLetter(char c)
+    {
+        return IsAsciiUpper(c) || (c >= 'a' && c <= 'z');
+    }
+
+    constexpr bool IsAsciiDigit(char c)
+    {
+        return c >= '0' && c <= '9';
+    }
+
+    constexpr bool IsHexDigit(char c)
+    {
+        return IsAsciiDigit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+    }
+
+    /// <summary>Whether <paramref name="text"/> is a name in code: ASCII letters, digits and '_', not starting with a digit.</summary>
+    bool IsName(std::string_view text)
+    {
+        return !text.empty() && text.size() <= MaxNameLength && !IsAsciiDigit(text.front()) &&
+               std::ranges::all_of(text, [](char c) { return IsAsciiLetter(c) || IsAsciiDigit(c) || c == '_'; });
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is a call as code names it: names joined by "::", then "(" a name or nothing
+    /// ")" ("D3D11CreateDevice", "IDXGIFactory2::CreateSwapChainForHwnd", "SDL_CreateGPUDevice(vulkan)",
+    /// "CreateTexture(D3DPOOL_DEFAULT)", "GetDeviceCaps()").
+    /// </summary>
+    bool IsCall(std::string_view text)
+    {
+        constexpr std::string_view scope = "::";
+
+        if (text.size() > MaxNameLength)
+        {
+            return false;
+        }
+
+        if (text.ends_with(')'))
+        {
+            const size_t open = text.find('(');
+
+            if (open == std::string_view::npos)
+            {
+                return false;
+            }
+
+            const std::string_view argument = text.substr(open + 1, text.size() - open - 2);
+
+            if (!argument.empty() && !IsName(argument))
+            {
+                return false;
+            }
+
+            text = text.substr(0, open);
+        }
+
+        return !text.empty() && std::ranges::all_of(std::views::split(text, scope), [](const auto part)
+                                                    { return IsName(std::string_view(part.begin(), part.end())); });
+    }
+
+    /// <summary>Whether <paramref name="word"/> is a code: a number in hex (0x887A0004), or a result's name (VK_ERROR_DEVICE_LOST).</summary>
+    bool IsCode(std::string_view word)
+    {
+        if (word.starts_with(HexPrefix))
+        {
+            const std::string_view digits = word.substr(HexPrefix.size());
+            return !digits.empty() && digits.size() <= MaxHexDigits && std::ranges::all_of(digits, IsHexDigit);
+        }
+
+        return word.size() <= MaxNameLength &&
+               std::ranges::any_of(ResultPrefixes,
+                                   [word](std::string_view prefix) { return word.starts_with(prefix); }) &&
+               std::ranges::all_of(word, [](char c) { return IsAsciiUpper(c) || IsAsciiDigit(c) || c == '_'; });
+    }
+
+    /// <summary>The words of <paramref name="text"/>, split at spaces, tabs and line ends.</summary>
+    std::vector<std::string_view> Words(std::string_view text)
+    {
+        constexpr std::string_view spaces = " \t\r\n";
+        std::vector<std::string_view> words;
+
+        for (size_t at = text.find_first_not_of(spaces); at != std::string_view::npos;
+             at = text.find_first_not_of(spaces, at))
+        {
+            const size_t end = std::min(text.find_first_of(spaces, at), text.size());
+            words.push_back(text.substr(at, end - at));
+            at = end;
+        }
+
+        return words;
     }
 
     std::string_view PhaseName(MCPhase phase)
@@ -1746,69 +1861,79 @@ auto MCTelemetry::PassedOverText(std::span<const MCRendererMiss> missed) -> std:
 
     for (const MCRendererMiss& miss : missed)
     {
+        // SDL's driver names are its own ("direct3d11"); its HRESULT, a code like those in the error.
+        std::string entry(IsName(miss.Driver) ? std::string_view(miss.Driver) : UnknownName);
+        const std::string result = miss.Result.has_value() ? std::format(" 0x{:08X}", *miss.Result) : "";
+        const size_t room = MaxPassedOverLength - std::min(MaxPassedOverLength, entry.size() + 1);
+
+        if (const std::string codes = ErrorCodes(miss.Error + result, room); !codes.empty())
+        {
+            entry += ' ';
+            entry += codes;
+        }
+
+        // Whole drivers only: SDL's first are kept, the rest left out.
+        const size_t added = (text.empty() ? 0 : separator.size()) + entry.size();
+
+        if (text.size() + added > MaxPassedOverLength)
+        {
+            break;
+        }
+
         text += text.empty() ? "" : separator;
-        text += ErrorText(miss.Driver, MaxMissLength);
-        text += ": ";
-        text += ErrorText(miss.Error, MaxMissLength);
+        text += entry;
     }
 
-    return ErrorText(text, MaxPassedOverLength);
+    return text;
 }
 
-auto MCTelemetry::ErrorText(std::string_view error, size_t most) -> std::string
+auto MCTelemetry::ErrorCodes(std::string_view error, size_t most) -> std::string
 {
-    constexpr unsigned char firstPrintable = 0x20;
-    constexpr unsigned char lastAscii = 0x7f;
-    // A UTF-8 character's first byte: the bytes that follow it in the character are under it.
-    constexpr unsigned char firstLead = 0xc0;
-    constexpr std::string_view hidden = "(path)";
-    // What a path or a web address has in it, or starts with (after a quote or a bracket).
-    constexpr char folderSeparator = '\\';
-    constexpr std::string_view webScheme = ":/";
-    constexpr std::string_view pathStarts = "/~";
-    constexpr std::string_view openers = "\"'(<[";
-    std::string words;
+    constexpr std::string_view callSeparator = ": ";
+    std::vector<std::string_view> kept;
 
-    // On one line, each character of more than ASCII one '?'.
-    for (const char c : error)
+    // The calls it starts with, as code wrote them: "SDL_CreateGPUDevice(vulkan): vkCreateInstance: ...".
+    for (size_t at = error.find(callSeparator); at != std::string_view::npos && IsCall(error.substr(0, at));
+         at = error.find(callSeparator))
     {
-        const auto byte = static_cast<unsigned char>(c);
-
-        if (byte < firstPrintable || byte == lastAscii)
-        {
-            words += ' ';
-        }
-        else if (byte > lastAscii)
-        {
-            words += byte >= firstLead ? "?" : "";
-        }
-        else
-        {
-            words += c;
-        }
+        kept.push_back(error.substr(0, at));
+        error.remove_prefix(at + callSeparator.size());
     }
 
-    // Word by word, the spaces between them one: a path's or a web address's (a folder's name can be the player's)
-    // left out.
-    std::string text;
-
-    for (const auto part : std::views::split(words, ' '))
+    // The codes in the rest, each a word of its own (out of brackets, quotes and stops): never the rest's words.
+    for (std::string_view word : Words(error))
     {
-        const std::string_view word(part.begin(), part.end());
+        const size_t first = word.find_first_not_of(Punctuation);
+        const size_t last = word.find_last_not_of(Punctuation);
 
-        if (word.empty())
+        if (first == std::string_view::npos)
         {
             continue;
         }
 
-        const size_t start = word.find_first_not_of(openers);
-        const bool path = word.contains(folderSeparator) || word.contains(webScheme) ||
-                          (start != std::string_view::npos && pathStarts.contains(word[start]));
-        text += text.empty() ? "" : " ";
-        text += path ? hidden : word;
+        word = word.substr(first, last - first + 1);
+
+        if (IsCode(word) && !std::ranges::contains(kept, word))
+        {
+            kept.push_back(word);
+        }
     }
 
-    return text.substr(0, most);
+    // Whole words only, as many as fit.
+    std::string text;
+
+    for (const std::string_view word : kept)
+    {
+        if (text.size() + (text.empty() ? 0 : 1) + word.size() > most)
+        {
+            break;
+        }
+
+        text += text.empty() ? "" : " ";
+        text += word;
+    }
+
+    return text;
 }
 
 auto MCTelemetry::AskFirst(std::string_view country, int64_t day) -> bool

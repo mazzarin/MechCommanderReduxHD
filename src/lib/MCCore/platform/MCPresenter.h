@@ -368,12 +368,17 @@ private:
 
 /// <summary>
 /// Port-only (the reports' display, main/MCTelemetry.h): a renderer SDL passed over before the one it made, and SDL's
-/// error making it, as SDL said it (the reports shorten it).
+/// error making it, as SDL said it (the reports take only its calls' names and codes from it).
 /// </summary>
 struct MCRendererMiss
 {
     std::string Driver;
     std::string Error;
+    /// <summary>
+    /// Windows: the HRESULT the error names by its system message alone (MCSdlDirect3D::ResultOf); none when it's
+    /// none the game knows, and elsewhere.
+    /// </summary>
+    std::optional<uint32_t> Result;
 };
 
 /// <summary>

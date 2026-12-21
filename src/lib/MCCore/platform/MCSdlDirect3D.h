@@ -5,6 +5,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 
 struct SDL_Renderer;
 
@@ -151,6 +153,16 @@ public:
     /// <see cref="KeepAwakeLongest"/>). Frames shown at least every <see cref="KeepAwakeAfter"/> keep it from coming.
     /// </summary>
     static std::optional<uint64_t> KeepAwakeDue(uint64_t shownNs, uint64_t wokeNs, uint64_t nowNs);
+
+    /// <summary>
+    /// Port-only (the reports' display): the HRESULT whose system message SDL's error <paramref name="sdlError"/> ends
+    /// with ("D3D11CreateDevice: " and the message: SDL says a Windows call's failure by its message alone, in the
+    /// system's language), of those a renderer's start fails with; none when it's none of them, and off Windows.
+    /// </summary>
+    static std::optional<uint32_t> ResultOf(std::string_view sdlError);
+
+    /// <summary>Port-only: <paramref name="result"/>'s system message as SDL says it (its first line); "" off Windows.</summary>
+    static std::string SystemMessage(uint32_t result);
 
 private:
     struct State;

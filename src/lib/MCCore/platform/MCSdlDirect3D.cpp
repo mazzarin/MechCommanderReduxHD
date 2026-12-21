@@ -145,6 +145,37 @@ namespace
     {
         return static_cast<uint64_t>(time.count());
     }
+
+    /// <summary>
+    /// Port-only (the reports' display, MCSdlDirect3D::ResultOf): what a renderer's start fails with: DXGI's and
+    /// Direct3D 9's, and the common COM results.
+    /// </summary>
+    constexpr auto RendererResults = std::to_array<uint32_t>({
+        0x887A0001, // DXGI_ERROR_INVALID_CALL
+        0x887A0002, // DXGI_ERROR_NOT_FOUND
+        0x887A0004, // DXGI_ERROR_UNSUPPORTED
+        0x887A0005, // DXGI_ERROR_DEVICE_REMOVED
+        0x887A0006, // DXGI_ERROR_DEVICE_HUNG
+        0x887A0007, // DXGI_ERROR_DEVICE_RESET
+        0x887A0020, // DXGI_ERROR_DRIVER_INTERNAL_ERROR
+        0x887A0022, // DXGI_ERROR_NOT_CURRENTLY_AVAILABLE
+        0x887A002B, // DXGI_ERROR_ACCESS_DENIED
+        0x887A002D, // DXGI_ERROR_SDK_COMPONENT_MISSING
+        0x8876017C, // D3DERR_OUTOFVIDEOMEMORY
+        0x88760868, // D3DERR_DEVICELOST
+        0x8876086A, // D3DERR_NOTAVAILABLE
+        0x8876086C, // D3DERR_INVALIDCALL
+        0x80004001, // E_NOTIMPL
+        0x80004002, // E_NOINTERFACE
+        0x80004005, // E_FAIL
+        0x80070005, // E_ACCESSDENIED
+        0x8007000E, // E_OUTOFMEMORY
+        0x80070057, // E_INVALIDARG
+        0x8007007E, // ERROR_MOD_NOT_FOUND (a DLL not there)
+    });
+
+    /// <summary>The longest system message read, in characters (SDL's own buffer's).</summary>
+    constexpr size_t MostMessage = 1024;
 }
 
 struct MCSdlDirect3D::State
@@ -630,6 +661,47 @@ uint32_t MCSdlDirect3D::TakeWakes()
     return _State->Wakes.exchange(0, std::memory_order_relaxed);
 }
 
+auto MCSdlDirect3D::SystemMessage(uint32_t result) -> std::string
+{
+    // As SDL's WIN_SetErrorFromHRESULT: the system's message in its language, to the end of its first line, in UTF-8.
+    std::array<wchar_t, MostMessage> buffer{};
+    const DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM, nullptr, result, 0, buffer.data(),
+                                        static_cast<DWORD>(buffer.size()), nullptr);
+    std::wstring_view message(buffer.data(), std::min<size_t>(length, buffer.size()));
+    message = message.substr(0, message.find(L'\r'));
+
+    if (message.empty())
+    {
+        return {};
+    }
+
+    const int bytes =
+        WideCharToMultiByte(CP_UTF8, 0, message.data(), static_cast<int>(message.size()), nullptr, 0, nullptr, nullptr);
+    std::string text(static_cast<size_t>(std::max(bytes, 0)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, message.data(), static_cast<int>(message.size()), text.data(), bytes, nullptr,
+                        nullptr);
+    return text;
+}
+
+auto MCSdlDirect3D::ResultOf(std::string_view sdlError) -> std::optional<uint32_t>
+{
+    // SDL's "<the call>: <the system's message>": the message after the call's name.
+    constexpr std::string_view separator = ": ";
+
+    for (const uint32_t result : RendererResults)
+    {
+        const std::string message = SystemMessage(result);
+
+        if (!message.empty() && sdlError.ends_with(message) &&
+            sdlError.substr(0, sdlError.size() - message.size()).ends_with(separator))
+        {
+            return result;
+        }
+    }
+
+    return std::nullopt;
+}
+
 #else
 
 struct MCSdlDirect3D::State
@@ -673,6 +745,16 @@ void MCSdlDirect3D::Presented()
 uint32_t MCSdlDirect3D::TakeWakes()
 {
     return 0;
+}
+
+auto MCSdlDirect3D::SystemMessage(uint32_t) -> std::string
+{
+    return {};
+}
+
+auto MCSdlDirect3D::ResultOf(std::string_view) -> std::optional<uint32_t>
+{
+    return std::nullopt;
 }
 
 #endif
