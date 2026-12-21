@@ -5,6 +5,7 @@
 
 #include "MCWinHttp.h"
 
+#include <objbase.h>
 #include <netlistmgr.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -17,6 +18,7 @@
 #include <array>
 #include <condition_variable>
 #include <format>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -194,8 +196,10 @@ namespace
                 FD_SET(probe, &made);
                 FD_SET(probe, &failed);
                 int size = sizeof(error);
+                // Some SDKs' select takes the wait as not const.
+                timeval wait = ProbeWait;
 
-                if (select(0, nullptr, &made, &failed, &ProbeWait) <= 0 ||
+                if (select(0, nullptr, &made, &failed, &wait) <= 0 ||
                     getsockopt(probe, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) != 0)
                 {
                     error = WSAETIMEDOUT;
@@ -218,9 +222,10 @@ namespace
 
     /// <summary>
     /// Whether this program's connections to <paramref name="host"/> are refused on this computer, before they leave
-    /// it: a firewall's rule. Asked of each of its addresses until one says (not known: false).
+    /// it: a firewall's rule. Asked of each of its addresses until one says, or <paramref name="stopped"/> (not known:
+    /// false).
     /// </summary>
-    bool BlockedHere(const std::wstring& host, INTERNET_PORT port)
+    bool BlockedHere(const std::wstring& host, INTERNET_PORT port, const std::function<bool()>& stopped)
     {
         WSADATA data{};
 
@@ -237,7 +242,7 @@ namespace
 
         if (GetAddrInfoW(host.c_str(), std::to_wstring(port).c_str(), &hints, &found) == 0)
         {
-            for (const ADDRINFOW* at = found; at != nullptr && !refused; at = at->ai_next)
+            for (const ADDRINFOW* at = found; at != nullptr && !refused && !stopped(); at = at->ai_next)
             {
                 refused = RefusedHere(*at);
             }
@@ -498,8 +503,15 @@ namespace
             {
                 done = Follow(state, send, context, reply);
 
-                // A connection refused: a firewall's here, or something's further off.
-                if (!done && done.error().Why == MCHttpSource::MCUnreached::Refused && !BlockedHere(host, parts.nPort))
+                const auto stopped = [this]
+                {
+                    const std::scoped_lock lock(_Lock);
+                    return _Cancelled;
+                };
+
+                // A connection refused: a firewall's here, or something's further off (checked until a cancel).
+                if (!done && done.error().Why == MCHttpSource::MCUnreached::Refused &&
+                    !BlockedHere(host, parts.nPort, stopped))
                 {
                     done.error().Why = MCHttpSource::MCUnreached::Network;
                 }
