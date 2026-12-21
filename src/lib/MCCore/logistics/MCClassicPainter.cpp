@@ -19,11 +19,15 @@ namespace
     constexpr std::string_view LogisticsPalette = "logart/lsrupm05";
     constexpr size_t PaletteSize = 256;
     constexpr double ByteMax = 255.0;
-    /// <summary>The documents' display of a thing's picture or words drawn, and not (their classes' own when shown).</summary>
-    constexpr std::string_view ShownDisplay = "block";
-    constexpr std::string_view HiddenDisplay = "none";
-    /// <summary>The font family of words not drawn (one always there).</summary>
-    constexpr std::string_view UnusedFamily = "mc-white";
+    /// <summary>
+    /// Port-only: the style of a box, picture or words not drawn (padding's box, a fill's picture and words): hidden, and
+    /// alike in every row and frame, so RmlUi finds it unchanged and neither parses it again nor lays it out (a page
+    /// switch rewrote hundreds of hidden parts' whole styles, perf-092). A box or picture shown again names every property
+    /// it sets, display first.
+    /// </summary>
+    constexpr std::string_view HiddenStyle = "display:none";
+    /// <summary>Words not drawn: hidden, in a family that is always there.</summary>
+    constexpr std::string_view HiddenWords = "display:none;font-family:mc-white";
 
     /// <summary>Whether the styles (<see cref="MCPainter::Style"/>) of two things are alike: every value they're made from.</summary>
     bool StyledAlike(const MCDrawn& a, const MCDrawn& b)
@@ -420,17 +424,30 @@ void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& s
             continue;
         }
 
-        // Each style names every property it sets, so a row's next style replaces the last whole. A picture or words
-        // not drawn are hidden (and the words in a family that is always there).
-        thing.BoxStyle = std::format("left:{}px;top:{}px;width:{}px;height:{}px;background-color:{}", thing.X, thing.Y,
-                                     thing.CutWidth, thing.CutHeight, thing.Colour);
-        thing.PictureStyle = std::format("display:{};left:{}px;top:{}px;width:{}px;height:{}px",
-                                         thing.Kind == PictureKind ? ShownDisplay : HiddenDisplay, thing.InX, thing.InY,
-                                         thing.Width, thing.Height);
-        thing.TextStyle = std::format("display:{};font-family:{};left:{}px;top:{}px;font-size:{}px;line-height:{}px",
-                                      thing.Kind == TextKind ? ShownDisplay : HiddenDisplay,
-                                      thing.Kind == TextKind ? std::string_view(thing.Family) : UnusedFamily, thing.InX,
-                                      thing.InY, thing.Height, thing.Height);
+        // Each style shown names every property it sets, so a row's next style replaces the last whole. Padding (a thing
+        // drawn always has a box, Add) and a picture or words not drawn are hidden.
+        if (thing.CutWidth == 0 || thing.CutHeight == 0)
+        {
+            thing.BoxStyle = HiddenStyle;
+            thing.PictureStyle = HiddenStyle;
+            thing.TextStyle = HiddenWords;
+            continue;
+        }
+
+        thing.BoxStyle = std::format("display:block;left:{}px;top:{}px;width:{}px;height:{}px;background-color:{}",
+                                     thing.X, thing.Y, thing.CutWidth, thing.CutHeight, thing.Colour);
+        thing.PictureStyle = thing.Kind == PictureKind
+                                 ? std::format("display:block;left:{}px;top:{}px;width:{}px;height:{}px", thing.InX,
+                                               thing.InY, thing.Width, thing.Height)
+                                 : std::string(HiddenStyle);
+        // Port-only: the words as wide as the box from their left, so RmlUi lays them out once, not first measuring how
+        // wide they'd be (their lines are drawn from their left as before, never broken: white-space: pre).
+        thing.TextStyle =
+            thing.Kind == TextKind
+                ? std::format(
+                      "display:block;font-family:{};left:{}px;top:{}px;width:{}px;font-size:{}px;line-height:{}px",
+                      thing.Family, thing.InX, thing.InY, thing.CutWidth - thing.InX, thing.Height, thing.Height)
+                : std::string(HiddenWords);
     }
 }
 
