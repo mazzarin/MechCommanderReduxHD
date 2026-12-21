@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "platform/MCDrawBands.h"
 #include "vfx/MCVfxClip.h"
 
 // VFX's primitives (vfxa.asm in MCX.EXE): pixels, lines, hashed rectangles, pane wipes, copies and scrolls, and
@@ -22,8 +23,17 @@ int32_t VfxPixelWrite(const MCPane& pane, int32_t x, int32_t y, uint8_t color)
         return VfxErrClipped;
     }
 
-    // The pixel it replaces is returned (no caller uses it; a view has no pixels to read).
-    const int32_t previous = clip.HasPixels() ? clip.Row(x, y)[0] : 0;
+    // The pixel it replaces is returned (no caller uses it; a view has no pixels to read), with the draws held back for
+    // bands drawn (port-only).
+    int32_t previous = 0;
+
+    if (clip.HasPixels())
+    {
+        const std::span<const uint8_t> pixel = clip.Row(x, y).first(1);
+        MCDrawBands::BeforeRead(pixel);
+        previous = pixel[0];
+    }
+
     MCRenderer::For(clip.Target()).Pixel(clip.Target(), x, y, color);
     return previous;
 }

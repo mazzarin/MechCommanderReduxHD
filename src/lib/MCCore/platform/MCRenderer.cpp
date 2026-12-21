@@ -211,6 +211,9 @@ namespace
                 return;
             }
 
+            // Port-only: the pixels read with the draws held back for bands drawn, when they are the world's.
+            MCDrawBands::BeforeRead(pixels);
+
             // The runs between the key pixels.
             const auto count = static_cast<int32_t>(pixels.size());
             int32_t start = 0;

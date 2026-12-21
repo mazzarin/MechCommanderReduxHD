@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "platform/MCDrawBands.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxShapeRuns.h"
 
@@ -140,6 +141,8 @@ int32_t VfxShapeRemapColors(std::span<uint8_t> shapeTable, int32_t shapeNum)
 
     const MCShapeInfo shape = ReadShape(shapeTable, shapeNum);
     const std::span<uint8_t> header = MCVfxShape(shapeTable, shapeNum);
+    // Port-only: draws held back for bands read the shape as it was.
+    MCDrawBands::BeforeChange();
     // The first row's first token.
     size_t at = 0x18;
 
@@ -493,6 +496,9 @@ int32_t VfxShapeScanAsm(const MCPane& pane, uint8_t transparentColor, int32_t ho
     {
         return VfxErrBadWindow;
     }
+
+    // Port-only: the pane's pixels read with the draws held back for bands drawn.
+    MCDrawBands::BeforeRead(clip.Window->Bytes());
 
     if (!buffer.empty())
     {

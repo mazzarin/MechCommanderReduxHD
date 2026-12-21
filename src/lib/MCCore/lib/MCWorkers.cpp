@@ -29,7 +29,11 @@ auto MCWorkers::Shared() -> MCWorkers&
                 if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), helpers);
                     error == std::errc() && end == text.data() + text.size())
                 {
-                    SDL_Log("MCWorkers: the game's thread has %zu helpers (%s)", helpers, Switch.data());
+                    // At most one for each of the machine's other threads.
+                    const size_t most = std::max<size_t>(std::thread::hardware_concurrency(), 1) - 1;
+                    helpers = std::min(helpers, most);
+                    SDL_Log("MCWorkers: the game's thread has %zu helpers (%s, at most %zu here)", helpers,
+                            Switch.data(), most);
                     return helpers;
                 }
 

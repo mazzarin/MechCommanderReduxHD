@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "platform/MCDrawBands.h"
 #include "vfx/MCVfxClip.h"
 
 // VFX's picture decoders (IFF ILBM/PBM, PCX, GIF), its palette fade and its colour scan (vfxa.asm in MCX.EXE). The
@@ -809,6 +810,9 @@ int32_t VfxColorScan(const MCPane& pane, std::span<uint32_t> colors)
     {
         return 0;
     }
+
+    // Port-only: the pane's pixels read with the draws held back for bands drawn.
+    MCDrawBands::BeforeRead(clip.Window->Bytes());
 
     // OB-123: rows y0..y1 and columns x1 down to x0; the asm didn't clip them to the window.
     const int32_t lastColumn = clip.X1 - clip.X0;

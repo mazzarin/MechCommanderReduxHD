@@ -6,18 +6,21 @@
 /// Port-only (SPEC-draw-threads.md, the software renderer's half): a battle's sprites drawn into the world surface in
 /// bands of rows, on the game's thread and its helpers together (<see cref="MCWorkers::Shared"/>), the same pixels as
 /// one thread draws. While one lives, the software renderer's draws into its target that a band can take a part of
-/// (run-length and fast shapes, shape transforms and sprites, fills, pixels and rows of pixels) are recorded with what
-/// they read; at its end, and before any other draw that writes or reads the target, what was recorded is drawn: each
-/// band draws every recorded draw's rows within it, in order, so each pixel sees the draws that cover it in the order
-/// they were made. The rest is drawn as it comes, on the game's thread.
+/// (run-length shapes, shape transforms and sprites, fills and rows of pixels) are recorded with what they read; at its
+/// end, and before any other draw that writes or reads the target, what was recorded is drawn: each band draws every
+/// recorded draw's rows within it, in order, so each pixel sees the draws that cover it in the order they were made. The
+/// rest is drawn as it comes, on the game's thread.
 /// </summary>
 /// <remarks>
 /// <para>Only where the draw splits: the software renderer draws the target (not a frame surface the GPU draws), it has
-/// no op plane (its pixels' values are all a draw reads and writes), the game's thread has helpers (<see cref="MCWorkers::HelpersFor"/>: none on a machine of two threads or fewer), and
-/// <c>MC_DRAW_ONE_THREAD</c> isn't set (the measurements' one-thread draw).</para>
-/// <para>What a recorded draw reads stays as it was until it's drawn: the shape tables and colour tables it points at
-/// (registered data, which a battle's draw doesn't change: <see cref="DataChanged"/>), and copies of the rest (a shape
-/// transform's filled picture, a sprite's pixels, a row's pixels).</para>
+/// no op plane (its pixels' values are all a draw reads and writes), the game's thread has helpers
+/// (<see cref="MCWorkers::HelpersFor"/>: none on a machine of three threads or fewer), and <c>MC_DRAW_ONE_THREAD</c>
+/// isn't set (the measurements' one-thread draw).</para>
+/// <para>What a recorded draw reads stays as it was until it's drawn: the shape tables it points at (registered data,
+/// drawn before it changes or goes: <see cref="BeforeChange"/>, <see cref="DataChanged"/>; a shape from a table that
+/// isn't registered is drawn as it comes), the alpha table (<see cref="BeforeChange"/>), and copies of the rest (a
+/// colour table, a shape transform's filled picture, a sprite's pixels, a row's pixels). A fast shape is drawn as it
+/// comes (one clipped on the left can run past the pane's right edge, into the next row).</para>
 /// <para>Threads: the game's thread makes, records and ends it; the bands run on the helpers while it waits in
 /// <see cref="MCWorkers::Run"/>, taking part.</para>
 /// </remarks>
@@ -45,11 +48,23 @@ public:
 
     /// <summary>
     /// Data a draw may read changed or went (AlphaTable remade, a registered block changed in place or let go): while one
-    /// records, what was recorded is drawn now, before a freed block's memory is used again. A block changed in place is
-    /// changed already, under draws recorded before it: none is in a battle's draw, which the tests check (counted,
-    /// <see cref="MCCounts::Changed"/>, and logged once).
+    /// records, what was recorded is drawn now, before a freed block's memory is used again. A writer that changes data
+    /// in place calls <see cref="BeforeChange"/> first, so the draws recorded before it read the data as it was.
     /// </summary>
     static void DataChanged();
+
+    /// <summary>
+    /// Data a recorded draw may read (a shape table, the alpha table) is about to change in place: while one records,
+    /// what was recorded is drawn first (counted, <see cref="MCCounts::Changed"/>, and logged once).
+    /// </summary>
+    static void BeforeChange();
+
+    /// <summary>
+    /// <paramref name="bytes"/> are about to be read directly, not by a draw (a front end reading a pane's pixels): while
+    /// one records, what was recorded is drawn first when they lie in its target's pixels (counted,
+    /// <see cref="MCCounts::Reads"/>).
+    /// </summary>
+    static void BeforeRead(std::span<const uint8_t> bytes);
 
     /// <summary>The kinds of draw a recorder sees, for its counts.</summary>
     enum class MCKind : uint8_t
@@ -86,9 +101,12 @@ public:
         std::array<uint64_t, static_cast<size_t>(MCKind::Count)> Drawn{};
         /// <summary>Draws into other pictures, drawn as they came, by kind.</summary>
         std::array<uint64_t, static_cast<size_t>(MCKind::Count)> Elsewhere{};
-        /// <summary>Draws into other pictures that read the target (what was recorded drawn first).</summary>
+        /// <summary>Draws into other pictures, and direct reads, that read the target (what was recorded drawn first).</summary>
         uint64_t Reads = 0;
-        /// <summary>Times data a draw may read changed while one recorded (<see cref="DataChanged"/>).</summary>
+        /// <summary>
+        /// Times data a draw may read changed or went while one recorded (<see cref="BeforeChange"/>,
+        /// <see cref="DataChanged"/>).
+        /// </summary>
         uint64_t Changed = 0;
         /// <summary>Times what was recorded was drawn in bands, and the bands drawn in all.</summary>
         uint64_t Runs = 0;
@@ -112,10 +130,11 @@ public:
     static void CheckBands(bool on);
 
     /// <summary>
-    /// Port-only, for the tests: the bands a run is split into, at most (0: as the helpers suit,
-    /// <see cref="BandsFor"/>).
+    /// Port-only, for the tests: every run is split into <paramref name="bands"/> bands (at most a row each), and a
+    /// recorder records with no helpers or <c>MC_DRAW_ONE_THREAD</c> set too; 0 goes back to the bands the helpers suit
+    /// (<see cref="BandsFor"/>).
     /// </summary>
-    static void SetMostBands(size_t bands);
+    static void SetBands(size_t bands);
 
     /// <summary>
     /// The bands a run on <paramref name="rows"/> rows is split into for <paramref name="threads"/> threads (the helpers

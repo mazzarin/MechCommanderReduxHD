@@ -14,7 +14,14 @@ namespace
     /// <summary>The environment switch that draws on one thread (the measurements' comparison).</summary>
     constexpr const char* OneThreadSwitch = "MC_DRAW_ONE_THREAD";
 
-    /// <summary>A recorded run-length shape, fast shape or sprite blend: the command as made, its pixels' copy for a sprite.</summary>
+    /// <summary>A recorded run-length shape, and its colour table's copy (one of the recorder's) when it has one.</summary>
+    struct RecordedShape
+    {
+        MCShapeCommand Command;
+        std::optional<size_t> Table;
+    };
+
+    /// <summary>A recorded sprite blend: the command as made, its pixels' copy.</summary>
     struct RecordedSprite
     {
         MCAlphaBlitCommand Command;
@@ -30,7 +37,7 @@ namespace
         uint8_t Color = 0;
     };
 
-    /// <summary>A recorded row of pixels (a pixel is a row of one): where it lies, and where its pixels' copy starts.</summary>
+    /// <summary>A recorded row of pixels: where it lies, and where its pixels' copy starts.</summary>
     struct RecordedRow
     {
         int32_t X = 0;
@@ -42,7 +49,7 @@ namespace
     /// <summary>A recorded draw, and the rows of the target it writes (inclusive).</summary>
     struct Recorded
     {
-        std::variant<MCShapeCommand, MCFastShapeCommand, RecordedSprite, RecordedClear, RecordedRow> Draw;
+        std::variant<RecordedShape, RecordedSprite, RecordedClear, RecordedRow> Draw;
         int32_t Top = 0;
         int32_t Bottom = -1;
     };
@@ -60,9 +67,7 @@ namespace
         {
             _Target = std::move(target);
             _Pixels = _Target->Bytes();
-            _Draws.clear();
-            _Rows.clear();
-            _PicturesUsed = 0;
+            ForgetDraws();
             _Checked.reset();
 
             if (Checking)
@@ -71,13 +76,24 @@ namespace
             }
         }
 
-        /// <summary>Draws what was recorded and stops.</summary>
+        /// <summary>Draws what was recorded and stops (stopped too when the draw throws).</summary>
         void Stop()
         {
+            struct Ending
+            {
+                MCBandRecorder& Recorder;
+
+                ~Ending()
+                {
+                    Recorder.ForgetDraws();
+                    Recorder._Target.reset();
+                    Recorder._Pixels = {};
+                    Recorder._Checked.reset();
+                }
+            };
+
+            const Ending ending{*this};
             Run();
-            _Target.reset();
-            _Pixels = {};
-            _Checked.reset();
         }
 
         /// <summary>Whether it records now.</summary>
@@ -103,6 +119,12 @@ namespace
                    before(_Pixels.data(), bytes.data() + bytes.size());
         }
 
+        /// <summary>Whether <paramref name="table"/> lies in the target's pixels, any of it.</summary>
+        bool ReadsTarget(const std::optional<MCColorTable>& table) const
+        {
+            return table.has_value() && ReadsTarget(std::span<const uint8_t>(*table));
+        }
+
         /// <summary>Whether <paramref name="window"/>'s pixels lie in the target's, any of them (a window over them).</summary>
         bool Overlaps(const MCWindow& window) const { return ReadsTarget(window.Bytes()); }
 
@@ -118,7 +140,8 @@ namespace
 
         void Translate(MCWindow& target, const MCRect& rect, MCColorTable table) override
         {
-            DrawNow(target, MCKind::Translate, false, [&](MCRenderer& cpu) { cpu.Translate(target, rect, table); });
+            DrawNow(target, MCKind::Translate, ReadsTarget(std::span<const uint8_t>(table)),
+                    [&](MCRenderer& cpu) { cpu.Translate(target, rect, table); });
         }
 
         void Copy(MCWindow& target, const MCCopyCommand& command) override
@@ -136,17 +159,33 @@ namespace
                     [&](MCRenderer& cpu) { cpu.Noise(target, x, y, pixels); });
         }
 
-        void Pixel(MCWindow& target, int32_t x, int32_t y, uint8_t color) override;
+        /// <summary>A pixel is drawn as it comes: its front end reads the pixel it replaces first (VfxPixelWrite).</summary>
+        void Pixel(MCWindow& target, int32_t x, int32_t y, uint8_t color) override
+        {
+            DrawNow(target, MCKind::Pixel, false, [&](MCRenderer& cpu) { cpu.Pixel(target, x, y, color); });
+        }
+
         void Shape(MCWindow& target, const MCShapeCommand& command) override;
-        void FastShape(MCWindow& target, const MCFastShapeCommand& command) override;
+        /// <summary>
+        /// A fast shape is drawn as it comes: one clipped on the left can run past the pane's right edge into the next
+        /// row (the original's clip, fixed on soft-kept-ground's branch), across a band's edge.
+        /// </summary>
+        void FastShape(MCWindow& target, const MCFastShapeCommand& command) override
+        {
+            DrawNow(target, MCKind::FastShape, ReadsTarget(command.Shape) || ReadsTarget(command.Table),
+                    [&](MCRenderer& cpu) { cpu.FastShape(target, command); });
+        }
+
         void Tile(MCWindow& target, const MCTileCommand& command) override
         {
-            DrawNow(target, MCKind::Tile, false, [&](MCRenderer& cpu) { cpu.Tile(target, command); });
+            DrawNow(target, MCKind::Tile, ReadsTarget(command.Tile) || ReadsTarget(command.Table),
+                    [&](MCRenderer& cpu) { cpu.Tile(target, command); });
         }
 
         void Polygon(MCWindow& target, const MCPolygonCommand& command) override
         {
-            const bool reads = command.Texture.has_value() && Overlaps(*command.Texture);
+            const bool reads =
+                (command.Texture.has_value() && Overlaps(*command.Texture)) || ReadsTarget(command.Table);
             DrawNow(target, MCKind::Polygon, reads, [&](MCRenderer& cpu) { cpu.Polygon(target, command); });
         }
 
@@ -158,7 +197,8 @@ namespace
 
         void Line(MCWindow& target, const MCLineCommand& command) override
         {
-            DrawNow(target, MCKind::Line, false, [&](MCRenderer& cpu) { cpu.Line(target, command); });
+            DrawNow(target, MCKind::Line, ReadsTarget(command.Table),
+                    [&](MCRenderer& cpu) { cpu.Line(target, command); });
         }
 
         void Ellipse(MCWindow& target, const MCEllipseCommand& command) override
@@ -173,7 +213,8 @@ namespace
 
         void Glyph(MCWindow& target, const MCGlyphCommand& command) override
         {
-            DrawNow(target, MCKind::Glyph, false, [&](MCRenderer& cpu) { cpu.Glyph(target, command); });
+            DrawNow(target, MCKind::Glyph, ReadsTarget(command.Font) || ReadsTarget(command.Table),
+                    [&](MCRenderer& cpu) { cpu.Glyph(target, command); });
         }
 
         void Shadow(MCWindow& target, const MCShadowCommand& command) override
@@ -194,7 +235,8 @@ namespace
         std::expected<void, std::string> TerrainLayer(MCWindow& target, const MCTerrainFrame& frame) override
         {
             std::expected<void, std::string> drawn;
-            DrawNow(target, MCKind::Other, false, [&](MCRenderer& cpu) { drawn = cpu.TerrainLayer(target, frame); });
+            DrawNow(target, MCKind::Other, ReadsHaze(frame),
+                    [&](MCRenderer& cpu) { drawn = cpu.TerrainLayer(target, frame); });
             return drawn;
         }
 
@@ -205,8 +247,8 @@ namespace
 
         /// <summary>Whether the bands are checked against the one thread's draw (MCDrawBands::CheckBands).</summary>
         static inline bool Checking = false;
-        /// <summary>The most bands a run takes (0: as the helpers suit).</summary>
-        static inline size_t MostBands = 0;
+        /// <summary>The bands every run takes, set by a test (0: as the helpers suit).</summary>
+        static inline size_t Bands = 0;
         static inline MCDrawBands::MCCounts Counts;
 
     protected:
@@ -216,6 +258,41 @@ namespace
         static MCRenderer& Cpu() { return MCSoftwareRenderer::Instance(); }
 
         static size_t Index(MCKind kind) { return static_cast<size_t>(kind); }
+
+        /// <summary>Whether a terrain layer's haze tables lie in the target's pixels.</summary>
+        bool ReadsHaze(const MCTerrainFrame& frame) const
+        {
+            return std::ranges::any_of(frame.Haze, [this](const auto& table) { return ReadsTarget(table); });
+        }
+
+        /// <summary>Whether <paramref name="table"/>, a shape table to the end of its block, is registered data.</summary>
+        static bool Registered(std::span<const uint8_t> table)
+        {
+            const MCAddressKey first = MCAddressKey::OfData(table);
+            const std::optional<MCDataBlock> block = MCRenderer::DataBlockOf(first);
+            return block.has_value() && block->BytesFrom(first) >= table.size();
+        }
+
+        /// <summary>A copy of <paramref name="table"/> for the draw being recorded: the index of one of the recorder's.</summary>
+        size_t CopyTable(MCColorTable table)
+        {
+            if (_TablesUsed == _Tables.size())
+            {
+                _Tables.emplace_back();
+            }
+
+            std::ranges::copy(table, _Tables[_TablesUsed].begin());
+            return _TablesUsed++;
+        }
+
+        /// <summary>Forgets what was recorded (drawn, or not to be drawn).</summary>
+        void ForgetDraws()
+        {
+            _Draws.clear();
+            _Rows.clear();
+            _PicturesUsed = 0;
+            _TablesUsed = 0;
+        }
 
         /// <summary>
         /// Draws a draw that isn't recorded, now, on the software renderer: what was recorded first when it writes the
@@ -288,6 +365,19 @@ namespace
             return _PicturesUsed++;
         }
 
+        /// <summary>The recorded shape's command as a band draws it: its colour table the recorder's copy.</summary>
+        MCShapeCommand ShapeOf(const RecordedShape& shape) const
+        {
+            MCShapeCommand command = shape.Command;
+
+            if (shape.Table.has_value())
+            {
+                command.Table = MCColorTable(_Tables[*shape.Table]);
+            }
+
+            return command;
+        }
+
         /// <summary>The recorded sprite's command as a band draws it: its pixels the recorder's copy.</summary>
         MCAlphaBlitCommand SpriteOf(const RecordedSprite& sprite) const
         {
@@ -310,6 +400,9 @@ namespace
         /// <summary>The recorded sprites' pictures, kept from run to run, and how many the recording uses.</summary>
         std::vector<std::vector<uint8_t>> _Pictures;
         size_t _PicturesUsed = 0;
+        /// <summary>The recorded shapes' colour tables' copies, kept from run to run, and how many the recording uses.</summary>
+        std::vector<std::array<uint8_t, 256>> _Tables;
+        size_t _TablesUsed = 0;
         /// <summary>With the check: the target as the bands draw it, from what the one thread drew before.</summary>
         std::unique_ptr<std::vector<uint8_t>> _Checked;
     };
@@ -337,22 +430,6 @@ namespace
         command.SkipRows += first - command.Top;
         command.Top = first;
         command.Rows = last - first + 1;
-        return true;
-    }
-
-    bool CutRows(MCFastShapeCommand& command, int32_t top, int32_t bottom)
-    {
-        const int32_t first = std::max(command.Top, top);
-        const int32_t last = std::min(command.Top + command.EndRow - command.FirstRow - 1, bottom);
-
-        if (first > last)
-        {
-            return false;
-        }
-
-        command.FirstRow += first - command.Top;
-        command.EndRow = command.FirstRow + last - first + 1;
-        command.Top = first;
         return true;
     }
 
@@ -415,9 +492,11 @@ void MCBandRecorder::AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& comma
 void MCBandRecorder::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& command)
 {
     // Port-only: sun shadows are drawn by the hardware renderer alone (the software renderer draws none).
-    if (!IsTarget(target) || DrawingSunShadow())
+    const bool reads = ReadsTarget(command.ShapeTable) || ReadsTarget(command.Table);
+
+    if (!IsTarget(target) || DrawingSunShadow() || reads)
     {
-        DrawNow(target, MCKind::ShapeBlit, false, [&](MCRenderer& cpu) { cpu.ShapeBlit(target, command); });
+        DrawNow(target, MCKind::ShapeBlit, reads, [&](MCRenderer& cpu) { cpu.ShapeBlit(target, command); });
         return;
     }
 
@@ -446,43 +525,27 @@ void MCBandRecorder::Write(MCWindow& target, int32_t x, int32_t y, std::span<con
            [&](MCRenderer& cpu) { cpu.Write(target, x, y, pixels); });
 }
 
-void MCBandRecorder::Pixel(MCWindow& target, int32_t x, int32_t y, uint8_t color)
-{
-    if (!IsTarget(target))
-    {
-        DrawNow(target, MCKind::Pixel, false, [&](MCRenderer& cpu) { cpu.Pixel(target, x, y, color); });
-        return;
-    }
-
-    const size_t first = _Rows.size();
-    _Rows.push_back(color);
-    Record(MCKind::Pixel, Recorded{RecordedRow{x, y, first, 1}, y, y},
-           [&](MCRenderer& cpu) { cpu.Pixel(target, x, y, color); });
-}
-
 void MCBandRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
 {
-    // Port-only: sun shadows are drawn by the hardware renderer alone (the software renderer draws none).
-    if (!IsTarget(target) || DrawingSunShadow())
+    // Port-only: sun shadows are drawn by the hardware renderer alone (the software renderer draws none). A shape from
+    // a table that isn't registered is drawn now: its owner says nothing before it goes.
+    const bool reads = ReadsTarget(command.ShapeTable) || ReadsTarget(command.Table);
+
+    if (!IsTarget(target) || DrawingSunShadow() || reads || !Registered(command.ShapeTable))
     {
-        DrawNow(target, MCKind::Shape, false, [&](MCRenderer& cpu) { cpu.Shape(target, command); });
+        DrawNow(target, MCKind::Shape, reads, [&](MCRenderer& cpu) { cpu.Shape(target, command); });
         return;
     }
 
-    Record(MCKind::Shape, Recorded{command, command.Top, command.Top + command.Rows - 1},
+    RecordedShape shape{command};
+
+    if (command.Table.has_value())
+    {
+        shape.Table = CopyTable(*command.Table);
+    }
+
+    Record(MCKind::Shape, Recorded{std::move(shape), command.Top, command.Top + command.Rows - 1},
            [&](MCRenderer& cpu) { cpu.Shape(target, command); });
-}
-
-void MCBandRecorder::FastShape(MCWindow& target, const MCFastShapeCommand& command)
-{
-    if (!IsTarget(target))
-    {
-        DrawNow(target, MCKind::FastShape, false, [&](MCRenderer& cpu) { cpu.FastShape(target, command); });
-        return;
-    }
-
-    Record(MCKind::FastShape, Recorded{command, command.Top, command.Top + command.EndRow - command.FirstRow - 1},
-           [&](MCRenderer& cpu) { cpu.FastShape(target, command); });
 }
 
 void MCBandRecorder::DrawBand(MCWindow& target, int32_t top, int32_t bottom) const
@@ -499,22 +562,13 @@ void MCBandRecorder::DrawBand(MCWindow& target, int32_t top, int32_t bottom) con
         std::visit(
             [&]<typename Draw>(const Draw& draw)
             {
-                if constexpr (std::is_same_v<Draw, MCShapeCommand> || std::is_same_v<Draw, MCFastShapeCommand>)
+                if constexpr (std::is_same_v<Draw, RecordedShape>)
                 {
-                    Draw cut = draw;
+                    MCShapeCommand cut = ShapeOf(draw);
 
-                    if (!CutRows(cut, top, bottom))
-                    {
-                        return;
-                    }
-
-                    if constexpr (std::is_same_v<Draw, MCShapeCommand>)
+                    if (CutRows(cut, top, bottom))
                     {
                         cpu.Shape(target, cut);
-                    }
-                    else
-                    {
-                        cpu.FastShape(target, cut);
                     }
                 }
                 else if constexpr (std::is_same_v<Draw, RecordedSprite>)
@@ -547,12 +601,8 @@ void MCBandRecorder::DrawBands(MCWindow& target)
 {
     MCWorkers& workers = MCWorkers::Shared();
     const int32_t rows = target.YMax + 1;
-    size_t bands = MCDrawBands::BandsFor(rows, workers.Helpers() + 1);
-
-    if (MostBands != 0)
-    {
-        bands = std::min(bands, MostBands);
-    }
+    const size_t bands =
+        Bands != 0 ? std::min(Bands, static_cast<size_t>(rows)) : MCDrawBands::BandsFor(rows, workers.Helpers() + 1);
 
     // The software renderer's sun shadow test sees the draws as recorded (none recorded were a shadow's), not the
     // scope the run happens to be made in.
@@ -577,6 +627,16 @@ void MCBandRecorder::Run()
     {
         return;
     }
+
+    // The draws are taken whatever the bands do: one that throws leaves its draws undrawn, never drawn twice.
+    struct Taken
+    {
+        MCBandRecorder& Recorder;
+
+        ~Taken() { Recorder.ForgetDraws(); }
+    };
+
+    const Taken taken{*this};
 
     if (_Checked == nullptr)
     {
@@ -603,10 +663,6 @@ void MCBandRecorder::Run()
             std::ranges::copy(_Pixels, _Checked->begin());
         }
     }
-
-    _Draws.clear();
-    _Rows.clear();
-    _PicturesUsed = 0;
 }
 
 MCDrawBands::MCDrawBands(const std::shared_ptr<MCWindow>& target)
@@ -614,8 +670,14 @@ MCDrawBands::MCDrawBands(const std::shared_ptr<MCWindow>& target)
     static const bool oneThread = std::getenv(OneThreadSwitch) != nullptr;
     MCBandRecorder& recorder = Recorder();
 
-    if (oneThread || target == nullptr || target->View.has_value() || target->Pixels == nullptr ||
-        recorder.Recording() || !MCRenderer::OpPlane(*target).empty() || MCWorkers::Shared().Helpers() == 0)
+    if (target == nullptr || target->View.has_value() || target->Pixels == nullptr || recorder.Recording() ||
+        !MCRenderer::OpPlane(*target).empty())
+    {
+        return;
+    }
+
+    // A test's band count records on one thread too.
+    if (MCBandRecorder::Bands == 0 && (oneThread || MCWorkers::Shared().Helpers() == 0))
     {
         return;
     }
@@ -647,6 +709,10 @@ MCDrawBands::~MCDrawBands()
         // A band's draw failed (the software renderer's draws throw none today): the frame shows what was drawn.
         SDL_Log("MCDrawBands: drawing the recorded draws in bands failed: %s", error.what());
     }
+    catch (...)
+    {
+        SDL_Log("MCDrawBands: drawing the recorded draws in bands failed (not a standard exception)");
+    }
 }
 
 MCRenderer* MCDrawBands::Taking(const MCWindow& /*window*/)
@@ -661,9 +727,23 @@ void MCDrawBands::DataChanged()
     {
         if (MCBandRecorder::Counts.Changed++ == 0)
         {
-            SDL_Log("MCDrawBands: data a draw reads changed while the world's draws were recorded");
+            SDL_Log("MCDrawBands: data a draw reads changed or went while the world's draws were recorded");
         }
 
+        recorder.Run();
+    }
+}
+
+void MCDrawBands::BeforeChange()
+{
+    DataChanged();
+}
+
+void MCDrawBands::BeforeRead(std::span<const uint8_t> bytes)
+{
+    if (MCBandRecorder& recorder = Recorder(); recorder.Recording() && recorder.ReadsTarget(bytes))
+    {
+        ++MCBandRecorder::Counts.Reads;
         recorder.Run();
     }
 }
@@ -691,9 +771,9 @@ void MCDrawBands::CheckBands(bool on)
     MCBandRecorder::Checking = on;
 }
 
-void MCDrawBands::SetMostBands(size_t bands)
+void MCDrawBands::SetBands(size_t bands)
 {
-    MCBandRecorder::MostBands = bands;
+    MCBandRecorder::Bands = bands;
 }
 
 size_t MCDrawBands::BandsFor(int32_t rows, size_t threads)

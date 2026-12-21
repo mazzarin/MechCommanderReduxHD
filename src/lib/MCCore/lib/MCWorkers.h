@@ -69,7 +69,8 @@ public:
     /// <summary>
     /// Port-only: the game's thread's helpers, shared by the work it splits as it makes a frame (the software renderer's
     /// draw in bands, MCDrawBands): <see cref="HelpersFor"/>(<see cref="MostShared"/>) threads at its priority, made on
-    /// first use. <c>MC_GAME_HELPERS</c>=n gives n instead, for the measurements alone.
+    /// first use. <c>MC_GAME_HELPERS</c>=n gives n instead (at most one for each of the machine's other threads), for the
+    /// measurements alone.
     /// </summary>
     static MCWorkers& Shared();
 
