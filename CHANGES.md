@@ -448,6 +448,15 @@ adds are in the [README](README.md#what-redux-hd-adds).
   start unwritten, and the company, saved nowhere, was lost.
 - **Redux HD.** A won mission is saved as its results come up, so quitting the game on them keeps the win. It was saved
   on the way to the next briefing, and LOAD GAME was a mission back.
+- **Redux HD.** A battle saved with the minimap's DATA page on a 'Mech, or on a vehicle with passengers, loads. It
+  crashed the game at every load.
+- **Redux HD.** A battle loads with the minimap as it was saved: put away, it comes back out at its tab, and the command
+  palette's zoom button and arrow show the view zoomed out and the palette open. Put away, it stayed off the screen for
+  the rest of the mission. The same after a change of INTERFACE STYLE.
+- **Redux HD.** A scroll key held as F8 loads the battle doesn't scroll the view on after it.
+- DATA keeps its unit when a train's car is clicked with no unit picked, whatever page the minimap shows, as it did on
+  DATA. Off DATA, the car was taken, and DATA opened on an empty page under the last unit's buttons and picture.
+- No pilot's card starts the next mission, RETRY or REPLAY lit, by the radio or the mouse at the last one's end.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 - The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).
   With two of one weapon, one damaged, listed after a weapon of the same range, the original took off the sound one and
@@ -549,6 +558,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   only reported to the other players. In a match, the host's game decides for everyone.
 - A vehicle's card shortens a name too long for its lance's plate (Ammo Trk, Artlry Ldr), as the game's own Mbl Artlry
   (OB-308). The original wrote 14 of them past the plate, cut off at the card's edge (Ammo Truc).
+- The command palette's arrow shows the palette open when a mission starts with it open (OB-310). The original showed it
+  closed until the palette was closed and opened again.
 - **Redux HD.** The game that takes a match over from a host that dropped out no longer sends every battle update it
   hadn't sent since the match began, one a frame, before settling into the usual few a second: ten minutes in, that
   was an update every frame for up to 12 seconds (OB-194).
@@ -694,6 +705,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech icon part for a location without armor no longer divides by zero when it picks its colour. It shows red, as
   in the original.
 - The health bar over popup turrets and gates is green, yellow and red again instead of black.
+- A Light Transport is named as one in battle (Lt. Transport), as the store names it (OB-309). The original called it
+  an Armored Car on the info page, its tag and the results, though it carries no weapons.
 - Buildings, trees, mechs and vehicles scrolled into view from any edge are drawn from the first frame any of them
   reaches the screen, instead of appearing once much of them is already on it (OB-192). The original measured an
   object it hadn't drawn yet as a small box at its foot, and drew a stretch of map's trees and buildings only once a

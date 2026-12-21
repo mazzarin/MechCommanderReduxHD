@@ -392,6 +392,15 @@ private:
 
     /// <summary>The background of the salvage page, owned in multiplayer.</summary>
     std::unique_ptr<MCGuiPort> _OwnedSalvageBackground;
+
+    /// <summary>
+    /// Port fix: where the MFD rests out, on its parent: where its slide back out ends (HideMe). Its own, as the original
+    /// used the object's home, which MCGuiObject sets to wherever the MFD lies as it's put on the screen or its depth
+    /// changes: a map made again away (a save's load, the style's switch) took the place away for its home, and never
+    /// came back out.
+    /// </summary>
+    int32_t _OutX = 0;
+    int32_t _OutY = 0;
 };
 
 /// <summary>Shows or hides the command palette.</summary>
