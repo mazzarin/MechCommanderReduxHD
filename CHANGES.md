@@ -696,6 +696,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op guest's spare part fitted on the remade MECH BAY leaves the spares at once. Before, it stayed
   there until the host answered, so quick clicks could fit the last one twice and then take out the wrong copy of a
   weapon.
+- **Redux HD.** In a room hosted from the menus, a player whose launcher started their game (MechCommander Online's)
+  plays with everyone who joins after them. Before, the two never saw each other's chat or units, and in the battle
+  the units on both their screens could stand frozen.
 
 ### Graphics and Text
 
