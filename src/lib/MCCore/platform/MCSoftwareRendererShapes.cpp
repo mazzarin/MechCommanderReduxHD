@@ -66,13 +66,81 @@ namespace
     }
 
     /// <summary>
+    /// The pixels of a run of <paramref name="count"/> from window column <paramref name="x"/> that lie in columns
+    /// <paramref name="lo"/>..<paramref name="hi"/>: the run's first such pixel and the one after its last.
+    /// </summary>
+    std::pair<int32_t, int32_t> RunWithin(int32_t x, int32_t count, int32_t lo, int32_t hi)
+    {
+        const int32_t first = std::clamp(lo - x, 0, count);
+        return {first, std::clamp(hi - x + 1, first, count)};
+    }
+
+    /// <summary>
+    /// The pixels of <paramref name="row"/> a run of <paramref name="count"/> from column <paramref name="x"/> draws
+    /// within columns <paramref name="lo"/>..<paramref name="hi"/>, and where they start in the run (none: empty).
+    /// </summary>
+    std::pair<std::span<uint8_t>, size_t> RunPixels(std::span<uint8_t> row, int32_t x, int32_t count, int32_t lo,
+                                                    int32_t hi)
+    {
+        const auto [first, last] = RunWithin(x, count, lo, hi);
+
+        if (last == first)
+        {
+            return {};
+        }
+
+        return {row.subspan(static_cast<size_t>(x + first), static_cast<size_t>(last - first)),
+                static_cast<size_t>(first)};
+    }
+
+    /// <summary>
+    /// Blends colour <c>colorAt(i)</c> over each pixel <c>i</c> of <paramref name="run"/> (then maps it through
+    /// <paramref name="xlat"/> for XlatAlpha), as <see cref="BlendPixel"/> does pixel by pixel.
+    /// </summary>
+    template <MCShapeOp Op, typename ColorAt>
+    void BlendRun(std::span<uint8_t> run, ColorAt colorAt, const std::optional<MCColorTable>& xlat,
+                  MCSeeThrough& seeThrough)
+    {
+        if (seeThrough)
+        {
+            for (size_t i = 0; i < run.size(); ++i)
+            {
+                BlendPixel<Op>(run[i], colorAt(i), xlat, seeThrough);
+            }
+
+            return;
+        }
+
+        // A target with no see-through pixels: each blended through AlphaTable, with no test a pixel.
+        const std::span<const uint8_t> alpha = AlphaTable;
+
+        if constexpr (Op == MCShapeOp::XlatAlpha)
+        {
+            const MCColorTable map = *xlat;
+
+            for (size_t i = 0; i < run.size(); ++i)
+            {
+                run[i] = map[alpha[(static_cast<uint32_t>(colorAt(i)) << 8) | run[i]]];
+            }
+        }
+        else
+        {
+            for (size_t i = 0; i < run.size(); ++i)
+            {
+                run[i] = alpha[(static_cast<uint32_t>(colorAt(i)) << 8) | run[i]];
+            }
+        }
+    }
+
+    /// <summary>
     /// Draws one encoded row from window column <paramref name="x"/>, writing columns lo..hi of <paramref name="pixels"/>
     /// (the target's row); returns the bytes read.
     /// </summary>
     /// <remarks>
     /// VFX's own routines had separate loops for rows needing no clipping, left clipping, right clipping and both;
     /// they write the same pixels as this loop (as the Draw and Xlat ops, unclipped) for every shape whose rows stay
-    /// within its bounds. Port fix: a row running past its declared bounds is clipped here too.
+    /// within its bounds. Port fix: a row running past its declared bounds is clipped here too. Each run is clipped
+    /// once, then drawn with no test a pixel.
     /// </remarks>
     template <MCShapeOp Op>
     size_t DrawRow(std::span<const uint8_t> bytes, std::span<uint8_t> pixels, int32_t x, int32_t lo, int32_t hi,
@@ -80,6 +148,7 @@ namespace
     {
         constexpr bool fill = Op == MCShapeOp::Fill || Op == MCShapeOp::XlatFill;
         constexpr bool translate = Op == MCShapeOp::Xlat || Op == MCShapeOp::XlatFill;
+        constexpr bool blend = Op == MCShapeOp::Alpha || Op == MCShapeOp::XlatAlpha;
         size_t data = 0;
 
         for (;;)
@@ -99,61 +168,34 @@ namespace
                 if constexpr (fill)
                 {
                     // The fills write skipped pixels as colour 0.
-                    for (int32_t i = 0; i < skip; ++i)
-                    {
-                        const int32_t column = x + i;
-
-                        if (column < lo)
-                        {
-                            continue;
-                        }
-
-                        if (column > hi)
-                        {
-                            break;
-                        }
-
-                        pixels[column] = 0;
-                    }
+                    std::ranges::fill(RunPixels(pixels, x, skip, lo, hi).first, uint8_t{0});
                 }
 
                 x += skip;
                 continue;
             }
 
+            const auto [run, first] = RunPixels(pixels, x, count, lo, hi);
+
             if (token & 1)
             {
-                for (int32_t i = 0; i < count; ++i)
+                const std::span<const uint8_t> literal = bytes.subspan(data + first, run.size());
+
+                if constexpr (blend)
                 {
-                    const int32_t column = x + i;
-
-                    if (column < lo)
-                    {
-                        continue;
-                    }
-
-                    if (column > hi)
-                    {
-                        break;
-                    }
-
-                    const uint8_t pixel = bytes[data + i];
-
-                    if constexpr (Op == MCShapeOp::Alpha || Op == MCShapeOp::XlatAlpha)
-                    {
-                        BlendPixel<Op>(pixels[column], pixel, table, seeThrough);
-                    }
-                    else if constexpr (translate)
-                    {
-                        pixels[column] = (*table)[pixel];
-                    }
-                    else
-                    {
-                        pixels[column] = pixel;
-                    }
+                    BlendRun<Op>(run, [literal](size_t i) { return literal[i]; }, table, seeThrough);
+                }
+                else if constexpr (translate)
+                {
+                    const MCColorTable map = *table;
+                    std::ranges::transform(literal, run.begin(), [map](uint8_t pixel) { return map[pixel]; });
+                }
+                else
+                {
+                    std::ranges::copy(literal, run.begin());
                 }
 
-                data += count;
+                data += static_cast<size_t>(count);
             }
             else
             {
@@ -164,29 +206,14 @@ namespace
                     color = (*table)[color];
                 }
 
-                for (int32_t i = 0; i < count; ++i)
+                if constexpr (blend)
                 {
-                    const int32_t column = x + i;
-
-                    if (column < lo)
-                    {
-                        continue;
-                    }
-
-                    if (column > hi)
-                    {
-                        break;
-                    }
-
-                    if constexpr (Op == MCShapeOp::Alpha || Op == MCShapeOp::XlatAlpha)
-                    {
-                        // OB-114: the asm blended only a run's first pixel with its colour, the rest with colour 0.
-                        BlendPixel<Op>(pixels[column], color, table, seeThrough);
-                    }
-                    else
-                    {
-                        pixels[column] = color;
-                    }
+                    // OB-114: the asm blended only a run's first pixel with its colour, the rest with colour 0.
+                    BlendRun<Op>(run, [color](size_t) { return color; }, table, seeThrough);
+                }
+                else
+                {
+                    std::ranges::fill(run, color);
                 }
             }
 

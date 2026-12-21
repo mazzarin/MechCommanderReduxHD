@@ -5,8 +5,11 @@
 // presenter. MCVulkanPresenter composites and scales on the GPU (SDL GPU, Vulkan, HLSL shaders); MCSdlPresenter, the
 // software renderer's, composites on the CPU and shows the result with SDL's 2D renderer.
 
+#include "lib/MCOptionalRef.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCUiDraws.h"
+
+class MCWorkers;
 
 /// <summary>Which renderer draws the game (PREFS "Renderer", <c>-renderer</c>).</summary>
 enum class MCRendererKind
@@ -171,8 +174,10 @@ struct MCFrame
 /// <paramref name="pixels"/> (palette indices, the output's width a row): each output pixel shows the screen pixel under
 /// its centre; where that is the key over an underlay, the underlay's pixel under the output pixel's centre, mapped
 /// through the screen pixel's op table. At the view's own size this is <see cref="MCRenderer::ComposeUnderlays"/>.
+/// With <paramref name="workers"/>, its rows are shared between them and the calling thread.
 /// </summary>
-void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels);
+void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels,
+                     MCOptionalRef<MCWorkers> workers = std::nullopt);
 
 /// <summary>
 /// Port-only: <paramref name="color"/> through a screen fade of <paramref name="fade"/> (<see cref="MCFrame::Fade"/>):
@@ -230,6 +235,9 @@ public:
     /// <summary>How long (ms) the game's loop holds each frame now: 0 while the screen holds them.</summary>
     double HoldMs() const;
 
+    /// <summary>The screen's refresh as last seen (Hz; 0 when not known).</summary>
+    double RefreshHz() const { return _RefreshHz; }
+
     /// <summary>A frame shown with vsync on whose image came this soon (ms) wasn't held by the screen.</summary>
     static constexpr double UnheldImageWaitMs = 0.25;
     /// <summary>How many shown in a row, each this soon, before the loop holds them.</summary>
@@ -253,6 +261,47 @@ private:
     int _SoonShown = 0;
     uint64_t _LastShownNs = 0;
     double _RefreshHz = 0.0;
+};
+
+/// <summary>
+/// Port-only: how many frames the screen may queue ahead of the one it shows (DXGI's maximum frame latency, which the
+/// software renderer sets on Windows' Direct3D 11): <see cref="Fewest"/>, the least delay, while the frames are made in
+/// good time; <see cref="Most"/> while some of the last ones' work came near a refresh, so a frame that runs over is
+/// shown a refresh later rather than missing its refresh and holding up the one after (20 Dec, on the HP laptop: late
+/// frames 2.2% to 0.2%, the worst 49 to 30 ms). A frame of several refreshes (a load) isn't near: queueing doesn't
+/// cover it.
+/// </summary>
+class MCFrameQueuePacing
+{
+public:
+    /// <summary>
+    /// A frame's work (from the last frame handed to the screen to this one) took <paramref name="workMs"/>, the screen
+    /// at <paramref name="refreshHz"/>: how many frames the screen may queue now.
+    /// </summary>
+    uint32_t Worked(double workMs, double refreshHz);
+
+    /// <summary>How many frames the screen may queue now.</summary>
+    uint32_t Frames() const { return _Frames; }
+
+    static constexpr uint32_t Fewest = 1;
+    static constexpr uint32_t Most = 2;
+    /// <summary>A frame whose work takes more than this share of a refresh, and at most <see cref="StallShare"/>, came near it.</summary>
+    static constexpr double NearShare = 0.85;
+    static constexpr double StallShare = 2.0;
+    /// <summary>This many near frames within this many frames queue the most.</summary>
+    static constexpr size_t NearToQueue = 3;
+    static constexpr uint64_t NearWithin = 120;
+    /// <summary>After this many frames in a row whose work took at most this share of a refresh, the fewest again.</summary>
+    static constexpr uint64_t ClearFor = 600;
+    static constexpr double ClearShare = 0.7;
+
+private:
+    uint32_t _Frames = Fewest;
+    uint64_t _Frame = 0;
+    /// <summary>The last near frames' numbers (0: none yet), the oldest at <see cref="_NextNear"/>.</summary>
+    std::array<uint64_t, NearToQueue> _NearAt{};
+    size_t _NextNear = 0;
+    uint64_t _LastUnclear = 0;
 };
 
 /// <summary>
