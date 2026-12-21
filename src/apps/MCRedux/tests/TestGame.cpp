@@ -1317,8 +1317,12 @@ namespace MCTestGame
             UpdateDisplay(0, staticNoise, noiseChance, 0, 0);
         }
 
-        // Port-only: every frame a CLASSIC screen shows, its words whole, in the window and clear.
-        CheckClassicFrame();
+        // Port-only: every frame a CLASSIC screen shows, its words whole, in the window and clear. Not in a perf-092
+        // probe's frames (MC_PERF092): the check is the tests', no player's, and walks every element.
+        if (static const bool probing = std::getenv("MC_PERF092") != nullptr; !probing)
+        {
+            CheckClassicFrame();
+        }
 
         // --frames <file>: each frame's movers, to find where two runs part.
         static std::ofstream frameLog = []
