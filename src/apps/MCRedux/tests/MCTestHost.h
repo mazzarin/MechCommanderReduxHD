@@ -118,11 +118,14 @@ namespace MCTestHosts
 
         /// <summary>
         /// The next <paramref name="count"/> requests get no answer at all: each connection is held, silent, until the
-        /// client gives up on it (or a long while).
+        /// client gives up on it (or a long while). Those dropped (DropNext) come first.
         /// </summary>
         void SilentNext(int count) { _SilentCount = count; }
 
-        /// <summary>The next <paramref name="count"/> requests' connections are closed at once, with no answer.</summary>
+        /// <summary>
+        /// The next <paramref name="count"/> requests' connections are closed at once, with no answer (before any
+        /// SilentNext holds).
+        /// </summary>
         void DropNext(int count) { _DropCount = count; }
 
         /// <summary>Requests for <paramref name="name"/> are sent on to <paramref name="address"/> (302), from now on.</summary>
@@ -231,14 +234,14 @@ namespace MCTestHosts
                 }
             }
 
-            if (_SilentCount.fetch_sub(1) > 0)
+            if (_DropCount.fetch_sub(1) > 0)
             {
-                Hold(client);
                 return;
             }
 
-            if (_DropCount.fetch_sub(1) > 0)
+            if (_SilentCount.fetch_sub(1) > 0)
             {
+                Hold(client);
                 return;
             }
 

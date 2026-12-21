@@ -26,9 +26,9 @@ namespace
     constexpr auto StalledCancelledWithin = 5s;
     /// <summary>
     /// How far past its ride-out a source that gives up may end: a busy machine's scheduling, and WinHTTP's timeouts,
-    /// which end a step of 200 ms a second or two late.
+    /// which end a step of 200 ms up to four seconds late (GitHub's Windows runners).
     /// </summary>
-    constexpr auto GiveUpSlack = 3s;
+    constexpr auto GiveUpSlack = 5s;
     /// <summary>Each step's wait for the tests of a host that answers nothing: a try timed out in a moment.</summary>
     constexpr auto SilentStep = 200ms;
     /// <summary>A host whose name is never found: .invalid is never one (RFC 2606).</summary>
@@ -277,7 +277,7 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
     const std::string zip = Bytes(ZipBytes);
     const std::string release = R"({"payloadType": "x"})";
     MCTestHost host({{std::string(ZipName), zip}, {"release.json", release}});
-    // Long enough for a second try on Windows, whose timeouts of 200 ms end a second or two late.
+    // Long enough for a try after the first on Windows, whose timeouts of 200 ms end up to four seconds late.
     const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 3000ms};
     auto source = MCHttpSource::Make(host.Address(), [] { return MCMakeHttpGetWaiting(SilentStep); }, quick);
     REQUIRE(source.has_value());
@@ -286,7 +286,9 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
     constexpr int Always = 1000;
 
     // Silent: each try waits its step out. By the waits alone it would make 75 tries (a wait RetryWaits gives before
-    // each but the first), a step each on top: well past the ride-out. Timed out, the host gave no answer.
+    // each but the first), a step each on top: well past the ride-out. Timed out, the host gave no answer. The first
+    // connection is dropped at once, so a try again comes before the ride-out wherever a timeout ends late.
+    host.DropNext(1);
     host.SilentNext(Always);
     const auto start = std::chrono::steady_clock::now();
     CHECK(!(*source)->Read("release.json", release.size()).has_value());
@@ -340,7 +342,8 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
 }
 
 TEST_CASE("content source: a host that can't be reached is told apart once the tries run out, and why (a connection "
-          "refused, a name not found); a lost connection tried again past, a busy host and a missing file aren't")
+          "refused from beyond this computer, a name not found while it's online: the network's); a lost connection "
+          "tried again past, a busy host and a missing file aren't")
 {
     const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 20ms, .RideOut = 50ms};
     const MCScratchFolder folder(TestGroup, "unreachable");
@@ -364,14 +367,15 @@ TEST_CASE("content source: a host that can't be reached is told apart once the t
     CHECK(!(*nowhere)->HostUnreachable());
     CHECK(!(*nowhere)->Read("release.json", ZipBytes).has_value());
     CHECK((*nowhere)->HostUnreachable());
-    CHECK((*nowhere)->Unreached() == MCHttpSource::MCUnreached::Refused);
+    // Refused by the host's computer, not a firewall on this one: the network's, as far as the game can tell.
+    CHECK((*nowhere)->Unreached() == MCHttpSource::MCUnreached::Network);
 
-    // No name found for the host: offline, as far as the game can tell.
+    // No name found for the host on a computer that's online: a filter's, not offline.
     auto unnamed = MCHttpSource::Make(std::format("https://{}{}", UnknownHost, HostFolder), MCMakeHttpGet, quick);
     REQUIRE(unnamed.has_value());
     CHECK(!(*unnamed)->Read("release.json", ZipBytes).has_value());
     CHECK((*unnamed)->HostUnreachable());
-    CHECK((*unnamed)->Unreached() == MCHttpSource::MCUnreached::Offline);
+    CHECK((*unnamed)->Unreached() == MCHttpSource::MCUnreached::Network);
 
     // A lost connection tried again and got past clears it; a busy host or a missing file isn't the host out of reach.
     const std::string zip = Bytes(ZipBytes);
@@ -403,7 +407,7 @@ TEST_CASE("content source: a host that can't be reached is told apart once the t
     CHECK(!another->HostUnreachable());
     CHECK(!Fetch(*another, ZipName, folder.Path() / "another.zip", zip.size(), received).has_value());
     CHECK(another->HostUnreachable());
-    CHECK(another->Unreached() == MCHttpSource::MCUnreached::Refused);
+    CHECK(another->Unreached() == MCHttpSource::MCUnreached::Network);
 }
 
 TEST_CASE("content source: sources made from one fetch files at the same time, each over a transfer of its own")

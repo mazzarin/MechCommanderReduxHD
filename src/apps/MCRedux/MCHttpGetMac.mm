@@ -48,10 +48,12 @@ namespace
                                                              NSURLErrorServerCertificateUntrusted,
                                                              NSURLErrorServerCertificateHasUnknownRoot};
 
-    /// <summary>NSURLSession's errors for this Mac not on the internet: no connection, roaming off, a call on, no data allowed, the name not found.</summary>
-    constexpr std::array<NSInteger, 6> OfflineErrors = {NSURLErrorNotConnectedToInternet, NSURLErrorInternationalRoamingOff,
-                                                        NSURLErrorCallIsActive,           NSURLErrorDataNotAllowed,
-                                                        NSURLErrorCannotFindHost,         NSURLErrorDNSLookupFailed};
+    /// <summary>
+    /// NSURLSession's errors for this Mac not on the internet, as macOS says: no connection, roaming off, a call on, no
+    /// data allowed. (A name not found on a Mac that's on the internet is a filter's.)
+    /// </summary>
+    constexpr std::array<NSInteger, 4> OfflineErrors = {NSURLErrorNotConnectedToInternet, NSURLErrorInternationalRoamingOff,
+                                                        NSURLErrorCallIsActive, NSURLErrorDataNotAllowed};
 
     /// <summary>Whether <paramref name="error"/> says the host couldn't be reached.</summary>
     bool IsUnreachable(NSError* error)
@@ -60,19 +62,13 @@ namespace
     }
 
     /// <summary>
-    /// Why <paramref name="error"/> (one <see cref="IsUnreachable"/>) left the host out of reach: offline, a connection
-    /// refused (MCTimedFailure tells one refused at once), or no answer.
+    /// Why <paramref name="error"/> (one <see cref="IsUnreachable"/>) left the host out of reach: offline, or
+    /// something between (macOS doesn't say whether a connection refused was a firewall's here).
     /// </summary>
     MCHttpSource::MCUnreached UnreachedBy(NSError* error)
     {
-        using enum MCHttpSource::MCUnreached;
-
-        if (std::ranges::contains(OfflineErrors, error.code))
-        {
-            return Offline;
-        }
-
-        return error.code == NSURLErrorCannotConnectToHost ? Refused : Network;
+        return std::ranges::contains(OfflineErrors, error.code) ? MCHttpSource::MCUnreached::Offline
+                                                               : MCHttpSource::MCUnreached::Network;
     }
 
     /// <summary>A transfer's failure that isn't the host out of reach.</summary>
@@ -365,14 +361,8 @@ namespace
             }
 
             [_Delegate follow:transfer];
-            const auto started = std::chrono::steady_clock::now();
             [transfer->Task resume];
-            auto done = Follow(*transfer, reply);
-
-            if (!done)
-            {
-                done = std::unexpected(MCTimedFailure(done.error(), std::chrono::steady_clock::now() - started));
-            }
+            const auto done = Follow(*transfer, reply);
 
             [_Delegate follow:nullptr];
             [transfer->Task cancel];

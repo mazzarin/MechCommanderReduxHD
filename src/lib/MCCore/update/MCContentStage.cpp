@@ -930,7 +930,9 @@ namespace
 
                 if (!fetched && source.HostUnreachable())
                 {
-                    _WorkerWhy = source.Unreached();
+                    // Workers out of reach for different causes: something between, as a source's round has it.
+                    const MCHttpSource::MCUnreached why = source.Unreached();
+                    _WorkerWhy = !_WorkerUnreachable || _WorkerWhy == why ? why : MCHttpSource::MCUnreached::Network;
                     _WorkerUnreachable = true;
                 }
 

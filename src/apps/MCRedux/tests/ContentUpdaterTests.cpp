@@ -3568,8 +3568,10 @@ namespace
         MCContentStage::MCSource& _Inner;
     };
 
-    /// <summary>What the first start's window says when it can't reach the host, by why: the cause, and the step.</summary>
-    constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
+    /// <summary>
+    /// What the first start's window says when it can't reach the host and can't say a cause on this computer (no
+    /// answer, a refusal from beyond it): the network's.
+    /// </summary>
     constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
 
     /// <summary>The first start's windows for the tests: hidden, saved with --shots as <paramref name="shot"/>.</summary>
@@ -3708,13 +3710,15 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
     const MCFailure unreachable = failure(*disk, *nowhere);
     CHECK(unreachable.Kind == MCFailureKind::Unreachable);
     CHECK(!unreachable.Reason.empty());
-    CHECK(unreachable.Why == MCHttpSource::MCUnreached::Refused);
-    CHECK_EQ(MCFirstStart::ProblemText(unreachable), std::string(RefusedText));
+    CHECK(unreachable.Why == MCHttpSource::MCUnreached::Network);
+    CHECK_EQ(MCFirstStart::ProblemText(unreachable), std::string(NetworkText));
 
     // Each cause in its own words.
     using enum MCHttpSource::MCUnreached;
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Offline}),
              std::string("THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN."));
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Refused}),
+             std::string("A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN."));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}),
              std::string("THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN."));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Network}), std::string(NetworkText));
@@ -3790,24 +3794,28 @@ TEST_CASE("updater: a staging that can't reach the host fails as Unreachable, to
 
 namespace
 {
-    /// <summary>A host on this machine that gives each try no answer: as a firewall or proxy swallowing the game's connections.</summary>
+    /// <summary>
+    /// A host on this machine that gives each try no answer, as a network swallowing the game's connections; its first
+    /// connection dropped at once, so a try again comes before the ride-out wherever a timeout ends late.
+    /// </summary>
     struct MCSilentHost
     {
         static constexpr int Always = 1000;
         /// <summary>Each step's wait, and the tries' ride-out: a first start's minutes, in a test's moments.</summary>
         static constexpr auto Step = 200ms;
-        /// <summary>
-        /// A ride-out past a try timed out by WinHTTP (a step of 200 ms ends a second or two late), so it's tried again.
-        /// </summary>
         static constexpr MCHttpSource::MCRetries Retries{
             .First = 150ms, .Longest = 150ms, .RideOut = 3000ms, .Jitter = 0};
         /// <summary>
         /// How far past the ride-out and the try then under way the work may end: a busy machine's scheduling, and
-        /// WinHTTP's late timeouts.
+        /// WinHTTP's timeouts, which end a step of 200 ms up to four seconds late (GitHub's Windows runners).
         /// </summary>
-        static constexpr auto Slack = 4s;
+        static constexpr auto Slack = 6s;
 
-        MCSilentHost() { Host.SilentNext(Always); }
+        MCSilentHost()
+        {
+            Host.DropNext(1);
+            Host.SilentNext(Always);
+        }
 
         /// <summary>Makes the release's host source, over the platform's transfer, to this host.</summary>
         MCUpdateWork::MCSourceMaker Maker()

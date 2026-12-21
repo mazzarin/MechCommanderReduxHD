@@ -6,15 +6,19 @@
 #include "MCWinHttp.h"
 
 #include <netlistmgr.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 #include <algorithm>
 #include <array>
 #include <condition_variable>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,29 +51,49 @@ namespace
                                                          ERROR_WINHTTP_SECURE_CERT_CN_INVALID,
                                                          ERROR_WINHTTP_SECURE_INVALID_CERT};
 
-    /// <summary>The network connections that carry traffic, Windows' own view (Network List Manager).</summary>
+    /// <summary>The network connections that carry traffic, and those that reach the internet, Windows' own view.</summary>
     constexpr NLM_CONNECTIVITY Connected = static_cast<NLM_CONNECTIVITY>(
         NLM_CONNECTIVITY_IPV4_SUBNET | NLM_CONNECTIVITY_IPV4_LOCALNETWORK | NLM_CONNECTIVITY_IPV4_INTERNET |
         NLM_CONNECTIVITY_IPV6_SUBNET | NLM_CONNECTIVITY_IPV6_LOCALNETWORK | NLM_CONNECTIVITY_IPV6_INTERNET);
+    constexpr NLM_CONNECTIVITY OnInternet =
+        static_cast<NLM_CONNECTIVITY>(NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET);
 
-    /// <summary>Whether Windows says this computer has no network at all (not known: false).</summary>
-    bool NoNetwork()
+    /// <summary>How far this computer's network reaches, as Windows' Network List Manager says.</summary>
+    enum class MCOnline : uint8_t
+    {
+        /// <summary>Windows can't say.</summary>
+        Unknown,
+        None,
+        /// <summary>A network, but not the internet (as Windows checks it, which a strict network can fool).</summary>
+        Local,
+        Internet,
+    };
+
+    /// <summary>How far this computer's network reaches, Windows says.</summary>
+    MCOnline Online()
     {
         // This thread's COM, if it has none yet (a thread with its own keeps it).
         const HRESULT started = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
         if (FAILED(started) && started != RPC_E_CHANGED_MODE)
         {
-            return false;
+            return MCOnline::Unknown;
         }
 
-        bool none = false;
+        MCOnline online = MCOnline::Unknown;
         INetworkListManager* manager = nullptr;
 
         if (SUCCEEDED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&manager))))
         {
             NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY_DISCONNECTED;
-            none = SUCCEEDED(manager->GetConnectivity(&connectivity)) && (connectivity & Connected) == 0;
+
+            if (SUCCEEDED(manager->GetConnectivity(&connectivity)))
+            {
+                online = (connectivity & OnInternet) != 0  ? MCOnline::Internet
+                         : (connectivity & Connected) != 0 ? MCOnline::Local
+                                                           : MCOnline::None;
+            }
+
             manager->Release();
         }
 
@@ -78,7 +102,7 @@ namespace
             CoUninitialize();
         }
 
-        return none;
+        return online;
     }
 
     /// <summary>Whether a proxy is set for this Windows account (Settings' manual proxy), which WinHTTP goes through.</summary>
@@ -106,16 +130,18 @@ namespace
 
     /// <summary>
     /// Why WinHTTP's <paramref name="error"/> (one of <see cref="UnreachableErrors"/>) left the host out of reach: no
-    /// network, or the name not found, is offline; with a proxy set, a connection failing is the proxy's; a connection
-    /// refused is a firewall's (MCTimedFailure tells one refused at once); anything else, no answer.
+    /// network is offline; with a proxy set, a connection failing is the proxy's; the name not found is offline, unless
+    /// Windows says it's on the internet (a filter's, then); a connection refused may be a firewall's here (Refused,
+    /// which the request checks: <see cref="BlockedHere"/>); anything else, no answer.
     /// </summary>
     MCHttpSource::MCUnreached UnreachedBy(DWORD error)
     {
         using enum MCHttpSource::MCUnreached;
         const bool connecting = error == ERROR_WINHTTP_CANNOT_CONNECT || error == ERROR_WINHTTP_TIMEOUT ||
                                 error == ERROR_WINHTTP_NAME_NOT_RESOLVED;
+        const MCOnline online = Online();
 
-        if (NoNetwork())
+        if (online == MCOnline::None)
         {
             return Offline;
         }
@@ -127,10 +153,100 @@ namespace
 
         if (error == ERROR_WINHTTP_NAME_NOT_RESOLVED)
         {
-            return Offline;
+            return online == MCOnline::Internet ? Network : Offline;
         }
 
         return error == ERROR_WINHTTP_CANNOT_CONNECT ? Refused : Network;
+    }
+
+    /// <summary>How long the check of a connection refused waits for an address's answer.</summary>
+    constexpr timeval ProbeWait{.tv_sec = 1, .tv_usec = 0};
+
+    /// <summary>
+    /// What one of the host's addresses answers this program's connection: refused on this computer (true: a firewall's
+    /// rule, which Windows Filtering Platform answers with WSAEACCES), made or refused from far off (false), or nothing
+    /// that says (no route, no answer within <see cref="ProbeWait"/>).
+    /// </summary>
+    std::optional<bool> RefusedHere(const ADDRINFOW& address)
+    {
+        const SOCKET probe = socket(address.ai_family, address.ai_socktype, address.ai_protocol);
+
+        if (probe == INVALID_SOCKET)
+        {
+            return std::nullopt;
+        }
+
+        std::optional<bool> refused;
+        u_long nonBlocking = 1;
+
+        if (ioctlsocket(probe, FIONBIO, &nonBlocking) == 0)
+        {
+            int error =
+                connect(probe, address.ai_addr, static_cast<int>(address.ai_addrlen)) == 0 ? 0 : WSAGetLastError();
+
+            // Under way: its end, when it comes in time.
+            if (error == WSAEWOULDBLOCK)
+            {
+                fd_set made;
+                fd_set failed;
+                FD_ZERO(&made);
+                FD_ZERO(&failed);
+                FD_SET(probe, &made);
+                FD_SET(probe, &failed);
+                int size = sizeof(error);
+
+                if (select(0, nullptr, &made, &failed, &ProbeWait) <= 0 ||
+                    getsockopt(probe, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size) != 0)
+                {
+                    error = WSAETIMEDOUT;
+                }
+            }
+
+            if (error == WSAEACCES)
+            {
+                refused = true;
+            }
+            else if (error == 0 || error == WSAECONNREFUSED)
+            {
+                refused = false;
+            }
+        }
+
+        closesocket(probe);
+        return refused;
+    }
+
+    /// <summary>
+    /// Whether this program's connections to <paramref name="host"/> are refused on this computer, before they leave
+    /// it: a firewall's rule. Asked of each of its addresses until one says (not known: false).
+    /// </summary>
+    bool BlockedHere(const std::wstring& host, INTERNET_PORT port)
+    {
+        WSADATA data{};
+
+        if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
+        {
+            return false;
+        }
+
+        ADDRINFOW hints{};
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_protocol = IPPROTO_TCP;
+        ADDRINFOW* found = nullptr;
+        std::optional<bool> refused;
+
+        if (GetAddrInfoW(host.c_str(), std::to_wstring(port).c_str(), &hints, &found) == 0)
+        {
+            for (const ADDRINFOW* at = found; at != nullptr && !refused; at = at->ai_next)
+            {
+                refused = RefusedHere(*at);
+            }
+
+            FreeAddrInfoW(found);
+        }
+
+        WSACleanup();
+        return refused.value_or(false);
     }
 
     /// <summary>What failed, with WinHTTP's error, and whether that's the host out of reach, and why.</summary>
@@ -380,12 +496,12 @@ namespace
 
             if (!cancelledBefore)
             {
-                const auto started = std::chrono::steady_clock::now();
                 done = Follow(state, send, context, reply);
 
-                if (!done)
+                // A connection refused: a firewall's here, or something's further off.
+                if (!done && done.error().Why == MCHttpSource::MCUnreached::Refused && !BlockedHere(host, parts.nPort))
                 {
-                    done = std::unexpected(MCTimedFailure(done.error(), std::chrono::steady_clock::now() - started));
+                    done.error().Why = MCHttpSource::MCUnreached::Network;
                 }
             }
 
@@ -433,6 +549,10 @@ namespace
                 state.Bytes = 0;
             }
 
+            // A step refused at once is told apart once the lock is let go: Failed asks Windows about its network,
+            // and a cancel waits on the lock meanwhile.
+            DWORD refused = 0;
+
             {
                 const std::scoped_lock lock(_Lock);
 
@@ -443,8 +563,13 @@ namespace
 
                 if (!step(_Request))
                 {
-                    return std::unexpected(Failed(what, GetLastError()));
+                    refused = GetLastError();
                 }
+            }
+
+            if (refused != 0)
+            {
+                return std::unexpected(Failed(what, refused));
             }
 
             std::unique_lock stateLock(state.Lock);
@@ -457,7 +582,10 @@ namespace
 
             if (state.Error != 0)
             {
-                return std::unexpected(Failed(what, state.Error));
+                // Told apart with the state let go: the callback waits on it meanwhile.
+                const DWORD error = state.Error;
+                stateLock.unlock();
+                return std::unexpected(Failed(what, error));
             }
 
             return state.Bytes;
@@ -522,6 +650,16 @@ namespace
             }
 
             std::vector<char> piece(PieceBytes);
+            // Once the host has answered, the connection was made: a proxy set answered too.
+            const auto reading = [](MCHttpSource::MCGetError error)
+            {
+                if (error.Why == MCHttpSource::MCUnreached::Proxy)
+                {
+                    error.Why = MCHttpSource::MCUnreached::Network;
+                }
+
+                return std::unexpected(std::move(error));
+            };
 
             for (;;)
             {
@@ -530,7 +668,7 @@ namespace
 
                 if (!available)
                 {
-                    return std::unexpected(available.error());
+                    return reading(available.error());
                 }
 
                 if (*available == 0)
@@ -549,7 +687,7 @@ namespace
 
                 if (!read)
                 {
-                    return std::unexpected(read.error());
+                    return reading(read.error());
                 }
 
                 if (*read == 0 || !reply.Body({piece.data(), *read}))
