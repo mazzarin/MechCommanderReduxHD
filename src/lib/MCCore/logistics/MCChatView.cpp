@@ -680,7 +680,12 @@ std::string MCChatView::AsNameBytes(std::string_view name)
 
 std::string MCChatView::AsUpperNameBytes(std::string_view name)
 {
-    return AsNameBytes(MCUpperText(name));
+    std::string bytes = AsNameBytes(MCUpperText(name));
+    // The words an emoji became ("(thumbs up)") in capitals too: ASCII's alone (the accented letters are capitals
+    // already, and MCUpperText would read a capital Ã before a © as UTF-8).
+    std::ranges::transform(bytes, bytes.begin(), [](unsigned char letter)
+                           { return static_cast<char>(letter < FirstNonAscii ? std::toupper(letter) : letter); });
+    return bytes;
 }
 
 std::string MCChatView::ChatBytesOf(std::string_view typed, bool name)

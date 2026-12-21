@@ -216,12 +216,13 @@ namespace
     /// <summary>A co-op guest's foot line in CLASSIC's room: the host, then what it's waited for ("to begin planning").</summary>
     constexpr std::string_view WaitingForFormat = "Waiting for {} {}";
 
-    /// <summary><paramref name="text"/> in 1998's capitals (its plain letters).</summary>
-    std::string Capitals(std::string text)
+    /// <summary>
+    /// <paramref name="text"/> (UTF-8) in 1998's capitals; Port fix: a name's accented letters too (MCUpperText), as the
+    /// players away are named ("RENé™" otherwise, the 21 Dec review).
+    /// </summary>
+    std::string Capitals(std::string_view text)
     {
-        std::ranges::transform(text, text.begin(),
-                               [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
-        return text;
+        return MCUpperText(text);
     }
 
     /// <summary>

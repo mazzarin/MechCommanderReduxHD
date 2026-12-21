@@ -110,7 +110,7 @@ public:
     static std::string AsNameBytes(std::string_view name);
     /// <summary>
     /// <paramref name="name"/> in capitals in the chat's 1998 bytes (AsNameBytes), put in capitals while UTF-8: in the
-    /// bytes an accented letter before a ™ looks like a UTF-8 sequence to MCUpperText ("RENé™").
+    /// bytes an accented letter before a ™ looks like a UTF-8 sequence to MCUpperText ("RENé™"). An emoji's words too.
     /// </summary>
     static std::string AsUpperNameBytes(std::string_view name);
 
