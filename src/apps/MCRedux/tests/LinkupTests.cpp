@@ -1144,31 +1144,4 @@ TEST_CASE("linkup: a host outside a lobby game tells its launchers' guests the n
     SendBurstMessage(ann, cat, 0);
     SendBurstMessage(cat, ann, 0);
     CHECK(RoundsUntil(round, [&] { return onAnn == InOrder(1) && onCat == InOrder(1); }));
-
-    // The server has Cat's number wrong, as a room's next one can, and tells it to all as Dan joins: Ann keeps the one it
-    // has, and its next message reaches Cat (before, sent by the wrong number, it didn't).
-    constexpr int32_t WrongNumber = 4;
-    REQUIRE(host.GetPlayer(cat.MyPlayerID) != nullptr);
-    host.GetPlayer(cat.MyPlayerID)->PlayerNumber = WrongNumber;
-    MCSessionManager dan(TestApplication);
-    dan.ConnectTcp(address);
-    const std::shared_ptr<MCFidpSession> found = FindSession(host, dan);
-    REQUIRE(found != nullptr);
-    const _GUID instance = found->SessionDesc.guidInstance;
-    REQUIRE_EQ(WhilePumping(host, [&] { return dan.JoinSession(instance, "Dan"); }), 0);
-    const auto withDan = [&]
-    {
-        round();
-        dan.ProcessMessages();
-    };
-
-    REQUIRE(RoundsUntil(withDan,
-                        [&]
-                        {
-                            const std::shared_ptr<MCFidpPlayer> danOnAnn = ann.GetPlayer(dan.MyPlayerID);
-                            return danOnAnn != nullptr && danOnAnn->HasPlayerNumber;
-                        }));
-    CHECK_EQ(catOnAnn()->PlayerNumber, 2);
-    SendBurstMessage(ann, cat, 1);
-    CHECK(RoundsUntil(withDan, [&] { return onCat == InOrder(2); }));
 }

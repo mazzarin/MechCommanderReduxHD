@@ -359,11 +359,8 @@ void MCSessionManager::ApplyLobbyPlayerNumbers(const MCFIPlayerNumbersMessage& n
         {
             _NewPlayerNumbers[i] = numbers.PlayerIDs[i];
         }
-        else if (!player->HasPlayerNumber || player->PlayerNumber < 0)
+        else
         {
-            // Port fix (Redux HD): only a player without its number takes one: a number is a player's for as long as it's
-            // in the session, and a room's next server, once a guest outside a lobby game, can have another's wrong
-            // (one it numbered itself, RTProcessPlayerNumbers, as another player left).
             player->PlayerNumber = i;
             player->HasPlayerNumber = true;
         }
