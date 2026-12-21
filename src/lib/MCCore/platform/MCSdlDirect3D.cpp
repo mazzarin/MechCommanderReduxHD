@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <stop_token>
 #include <thread>
 
@@ -40,6 +41,10 @@ struct MCSdlDirect3D::State
     std::atomic<uint32_t> Wakes{0};
     /// <summary>The keeping-awake thread; stopped and joined first, as it reads the rest.</summary>
     std::jthread Awake;
+    /// <summary>Scratch probe (present-wait-probe, never to merge): MC_PROBE_STATS=<file> logs each present's count and
+    /// time and DXGI's frame statistics after it.</summary>
+    SDL_Renderer* Renderer = nullptr;
+    FILE* Stats = nullptr;
 };
 
 namespace
@@ -132,6 +137,21 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
     }
 
     _State->Device = device;
+    _State->Renderer = &renderer;
+
+    if (const char* stats = SDL_getenv("MC_PROBE_STATS"); stats != nullptr && stats[0] != '\0')
+    {
+        _State->Stats = std::fopen(stats, "w");
+
+        if (_State->Stats != nullptr)
+        {
+            LARGE_INTEGER frequency{};
+            QueryPerformanceFrequency(&frequency);
+            std::fprintf(_State->Stats, "# qpc frequency %lld\npresent,presentQpc,afterQpc,statsPresent,statsPresentRefresh,statsSyncRefresh,statsSyncQpc,hr\n",
+                         static_cast<long long>(frequency.QuadPart));
+        }
+    }
+
     ComPtr<IDXGIDevice> dxgi;
     ComPtr<IDXGIAdapter> adapter;
 
@@ -144,7 +164,13 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
     _State->Awake = std::jthread(KeepAwake, std::move(adapter), std::ref(_State->PresentedNs), std::ref(_State->Wakes));
 }
 
-MCSdlDirect3D::~MCSdlDirect3D() = default;
+MCSdlDirect3D::~MCSdlDirect3D()
+{
+    if (_State->Stats != nullptr)
+    {
+        std::fclose(_State->Stats);
+    }
+}
 
 bool MCSdlDirect3D::Has() const
 {
@@ -166,6 +192,32 @@ bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
 void MCSdlDirect3D::Presented()
 {
     _State->PresentedNs.store(SDL_GetTicksNS(), std::memory_order_relaxed);
+
+    if (_State->Stats == nullptr || _State->Renderer == nullptr)
+    {
+        return;
+    }
+
+    LARGE_INTEGER presentQpc{};
+    QueryPerformanceCounter(&presentQpc);
+    auto* swapChain = static_cast<IDXGISwapChain*>(SDL_GetPointerProperty(
+        SDL_GetRendererProperties(_State->Renderer), SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER, nullptr));
+
+    if (swapChain == nullptr)
+    {
+        return;
+    }
+
+    UINT count = 0;
+    swapChain->GetLastPresentCount(&count);
+    DXGI_FRAME_STATISTICS stats{};
+    const HRESULT got = swapChain->GetFrameStatistics(&stats);
+    LARGE_INTEGER afterQpc{};
+    QueryPerformanceCounter(&afterQpc);
+    std::fprintf(_State->Stats, "%u,%lld,%lld,%u,%u,%u,%lld,0x%08lx\n", count, static_cast<long long>(presentQpc.QuadPart),
+                 static_cast<long long>(afterQpc.QuadPart), stats.PresentCount, stats.PresentRefreshCount,
+                 stats.SyncRefreshCount, static_cast<long long>(stats.SyncQPCTime.QuadPart),
+                 static_cast<unsigned long>(got));
 }
 
 uint32_t MCSdlDirect3D::TakeWakes()
