@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCFrameLog.h"
+#include "lib/MCWorkers.h"
 
 std::optional<MCRendererKind> MCRendererKindFromName(std::string_view name)
 {
@@ -133,6 +134,37 @@ double MCScreenPacing::HoldMs() const
     return _Unheld ? refreshMs * UnheldShare : 0.0;
 }
 
+uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz)
+{
+    ++_Frame;
+    const double refreshMs = 1000.0 / (refreshHz > 0.0 ? refreshHz : MCScreenPacing::FallbackHz);
+
+    if (workMs > refreshMs * ClearShare)
+    {
+        _LastUnclear = _Frame;
+    }
+
+    if (workMs > refreshMs * NearShare && workMs <= refreshMs * StallShare)
+    {
+        _NearAt[_NextNear] = _Frame;
+        _NextNear = (_NextNear + 1) % NearToQueue;
+    }
+
+    // The oldest of the last near frames.
+    const uint64_t oldestNear = _NearAt[_NextNear];
+
+    if (_Frames == Fewest && oldestNear != 0 && _Frame - oldestNear < NearWithin)
+    {
+        _Frames = Most;
+    }
+    else if (_Frames == Most && _Frame - _LastUnclear >= ClearFor)
+    {
+        _Frames = Fewest;
+    }
+
+    return _Frames;
+}
+
 double MCScreenPacing::RefreshOf(SDL_Window& window)
 {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(&window));
@@ -147,7 +179,74 @@ std::expected<std::vector<uint8_t>, std::string> MCPresenter::ReadScreen(const M
     return pixels;
 }
 
-void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
+namespace
+{
+    /// <summary>The fewest output rows a thread of MCComposeScaled is given (fewer: one thread does them all).</summary>
+    constexpr size_t FewestRowsEach = 64;
+
+    /// <summary>An underlay as one frame's composite at the output's size shows it.</summary>
+    struct ScaledUnderlay
+    {
+        /// <summary>Its picture, held for the frame.</summary>
+        std::shared_ptr<const MCWindow> Source;
+        MCRect Shown;
+        /// <summary>Its top and height in output pixels.</summary>
+        double Top = 0.0;
+        double Height = 0.0;
+        MCRenderer::UnderlayColumns Columns;
+    };
+
+    /// <summary>
+    /// Output rows <paramref name="first"/> to <paramref name="last"/> - 1 of MCComposeScaled: the screen's pixels,
+    /// then each underlay's under its key.
+    /// </summary>
+    void ComposeScaledRows(const MCFrame& frame, std::span<uint8_t> pixels, std::span<const int32_t> columns,
+                           std::span<const int32_t> rows, std::span<const ScaledUnderlay> underlays, size_t first,
+                           size_t last)
+    {
+        // Spans of its own, so the stores to the rows don't make the loops read the frame's places again.
+        const std::span<const uint8_t> screen = frame.Pixels;
+        const std::span<const uint8_t> ops = frame.Ops;
+        const auto screenWidth = static_cast<size_t>(frame.Width);
+        const size_t width = columns.size();
+
+        for (size_t y = first; y < last; ++y)
+        {
+            const std::span<uint8_t> out = pixels.subspan(y * width, width);
+            const int32_t screenY = rows[y];
+            const std::span<const uint8_t> screenRow =
+                screen.subspan(static_cast<size_t>(screenY) * screenWidth, screenWidth);
+
+            for (size_t x = 0; x < width; ++x)
+            {
+                out[x] = screenRow[static_cast<size_t>(columns[x])];
+            }
+
+            for (const ScaledUnderlay& underlay : underlays)
+            {
+                if (screenY < underlay.Shown.Y0 || screenY > underlay.Shown.Y1 || underlay.Columns.Source.empty())
+                {
+                    continue;
+                }
+
+                const int32_t sourceHeight = underlay.Source->YMax + 1;
+                const auto sourceWidth = static_cast<size_t>(underlay.Source->XMax + 1);
+                const int32_t sourceY =
+                    std::clamp(static_cast<int32_t>(std::floor((static_cast<double>(y) + 0.5 - underlay.Top) *
+                                                               sourceHeight / underlay.Height)),
+                               0, sourceHeight - 1);
+                MCRenderer::ComposeUnderlayRow(
+                    out.subspan(static_cast<size_t>(underlay.Columns.Begin), underlay.Columns.Source.size()),
+                    underlay.Source->Bytes().subspan(static_cast<size_t>(sourceY) * sourceWidth, sourceWidth),
+                    underlay.Columns,
+                    ops.empty() ? std::span<const uint8_t>()
+                                : ops.subspan(static_cast<size_t>(screenY) * screenWidth, screenWidth));
+            }
+        }
+    }
+}
+
+void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels, MCOptionalRef<MCWorkers> workers)
 {
     const int outputWidth = frame.OutputWidth;
     const int outputHeight = frame.OutputHeight;
@@ -177,78 +276,57 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
             view.y + std::min(static_cast<int32_t>(std::floor((y + 0.5) * stepY)), view.h - 1);
     }
 
-    for (int y = 0; y < outputHeight; ++y)
-    {
-        const auto row = static_cast<size_t>(rows[static_cast<size_t>(y)]) * static_cast<size_t>(frame.Width);
-        const auto at = static_cast<size_t>(y) * static_cast<size_t>(outputWidth);
-
-        for (int x = 0; x < outputWidth; ++x)
-        {
-            pixels[at + static_cast<size_t>(x)] =
-                frame.Pixels[row + static_cast<size_t>(columns[static_cast<size_t>(x)])];
-        }
-    }
-
-    const std::span<const uint8_t> tables = MCRenderer::OpTables();
+    // Each underlay's output columns (a run, as the screen's columns never step back) and the source pixel under each.
+    std::vector<ScaledUnderlay> underlays;
 
     for (const MCUnderlay& underlay : frame.Underlays)
     {
-        const std::shared_ptr<const MCWindow> source = underlay.Source.lock();
+        std::shared_ptr<const MCWindow> source = underlay.Source.lock();
 
         if (source == nullptr || source->Pixels == nullptr)
         {
             continue;
         }
 
-        // The underlay's rectangle in output pixels, and the source pixel under each output pixel's centre.
         const MCRect& shown = underlay.Rect;
         const double left = (shown.X0 - view.x) / stepX;
-        const double top = (shown.Y0 - view.y) / stepY;
-        const double shownWidth = (shown.X1 - shown.X0 + 1) / stepX;
-        const double shownHeight = (shown.Y1 - shown.Y0 + 1) / stepY;
         const int32_t sourceWidth = source->XMax + 1;
-        const int32_t sourceHeight = source->YMax + 1;
-        const std::span<const uint8_t> sourcePixels = source->Bytes();
-        std::vector<int32_t> sourceColumns(static_cast<size_t>(outputWidth));
+        const double shownWidth = (shown.X1 - shown.X0 + 1) / stepX;
+        const auto begin = std::ranges::lower_bound(columns, shown.X0);
+        const auto end = std::ranges::upper_bound(columns, shown.X1);
+        const auto first = static_cast<int32_t>(begin - columns.begin());
+        std::vector<int32_t> sourceColumns;
+        sourceColumns.reserve(static_cast<size_t>(std::max<ptrdiff_t>(end - begin, 0)));
 
-        for (int x = 0; x < outputWidth; ++x)
+        for (int32_t x = first; x < static_cast<int32_t>(end - columns.begin()); ++x)
         {
-            sourceColumns[static_cast<size_t>(x)] = std::clamp(
-                static_cast<int32_t>(std::floor((x + 0.5 - left) * sourceWidth / shownWidth)), 0, sourceWidth - 1);
+            sourceColumns.push_back(std::clamp(
+                static_cast<int32_t>(std::floor((x + 0.5 - left) * sourceWidth / shownWidth)), 0, sourceWidth - 1));
         }
 
-        for (int y = 0; y < outputHeight; ++y)
-        {
-            const int32_t screenY = rows[static_cast<size_t>(y)];
-
-            if (screenY < shown.Y0 || screenY > shown.Y1)
-            {
-                continue;
-            }
-
-            const int32_t sourceY = std::clamp(
-                static_cast<int32_t>(std::floor((y + 0.5 - top) * sourceHeight / shownHeight)), 0, sourceHeight - 1);
-            const auto sourceRow = static_cast<size_t>(sourceY) * static_cast<size_t>(sourceWidth);
-            const auto screenRow = static_cast<size_t>(screenY) * static_cast<size_t>(frame.Width);
-            const auto at = static_cast<size_t>(y) * static_cast<size_t>(outputWidth);
-
-            for (int x = 0; x < outputWidth; ++x)
-            {
-                const int32_t screenX = columns[static_cast<size_t>(x)];
-                uint8_t& pixel = pixels[at + static_cast<size_t>(x)];
-
-                if (screenX < shown.X0 || screenX > shown.X1 || pixel != MCRenderer::UnderlayKey)
-                {
-                    continue;
-                }
-
-                const uint8_t world =
-                    sourcePixels[sourceRow + static_cast<size_t>(sourceColumns[static_cast<size_t>(x)])];
-                const uint8_t op = !frame.Ops.empty() ? frame.Ops[screenRow + static_cast<size_t>(screenX)] : 0;
-                pixel = tables[static_cast<size_t>(op) * 256 + world];
-            }
-        }
+        std::vector<int32_t> screenColumns(begin, std::max(begin, end));
+        underlays.push_back(
+            ScaledUnderlay{std::move(source), shown, (shown.Y0 - view.y) / stepY, (shown.Y1 - shown.Y0 + 1) / stepY,
+                           MCRenderer::UnderlayColumns(first, std::move(sourceColumns), std::move(screenColumns))});
     }
+
+    const auto height = static_cast<size_t>(outputHeight);
+    const size_t parts =
+        workers.has_value() ? std::clamp(height / FewestRowsEach, size_t{1}, workers->get().Helpers() + 1) : 1;
+
+    if (parts <= 1)
+    {
+        ComposeScaledRows(frame, pixels, columns, rows, underlays, 0, height);
+        return;
+    }
+
+    // Each thread a band of rows; every band reads only what nothing writes while they run.
+    workers->get().Run(parts,
+                       [&](size_t part)
+                       {
+                           ComposeScaledRows(frame, pixels, columns, rows, underlays, height * part / parts,
+                                             height * (part + 1) / parts);
+                       });
 }
 
 SDL_Color MCFadedColor(SDL_Color color, int fade, bool scales)

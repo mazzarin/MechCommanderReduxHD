@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "platform/MCUiSoftware.h"
 
+#include "lib/MCWorkers.h"
+
 namespace
 {
     constexpr size_t PixelBytes = 4;
@@ -19,6 +21,8 @@ namespace
     constexpr size_t HashMix = 0x9e3779b97f4a7c15ULL;
     constexpr int HashLeft = 6;
     constexpr int HashRight = 2;
+    /// <summary>The fewest rows a thread draws of a box shared between threads.</summary>
+    constexpr size_t FewestRowsEach = 64;
 
     std::string SdlError(std::string_view what)
     {
@@ -1021,7 +1025,7 @@ std::expected<void, std::string> MCUiSoftware::RunQueue()
     return {};
 }
 
-std::expected<void, std::string> MCUiSoftware::Draw(const MCUiDraws& draws)
+std::expected<void, std::string> MCUiSoftware::Draw(const MCUiDraws& draws, MCOptionalRef<MCWorkers> workers)
 {
     const int width = std::max(draws.Width, 1);
     const int height = std::max(draws.Height, 1);
@@ -1050,7 +1054,7 @@ std::expected<void, std::string> MCUiSoftware::Draw(const MCUiDraws& draws)
 
     for (const SDL_Rect& box : _Changed)
     {
-        if (auto drawn = DrawBox(draws, box); !drawn)
+        if (auto drawn = DrawBox(draws, box, workers); !drawn)
         {
             return drawn;
         }
@@ -1068,21 +1072,36 @@ std::expected<void, std::string> MCUiSoftware::Draw(const MCUiDraws& draws)
     return {};
 }
 
-std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, const SDL_Rect& box)
+namespace
 {
-    // The box cleared to transparent, directly (SDL's queue run first: its draws come before), all of it (the renderer
-    // leaves its last clip rectangle on the picture; it sets its own again before each run of its queue).
-    if (auto ran = RunQueue(); !ran)
+    /// <summary>
+    /// Whether each triangle of <paramref name="corners"/> has its three on one point: SDL draws none of them (a flat
+    /// triangle, SDL_SW_BlitTriangle's area 0), as RmlUi's quads of the spaces between letters.
+    /// </summary>
+    bool AllOnePoint(std::span<const SDL_Vertex> corners)
     {
-        return ran;
-    }
+        for (size_t first = 0; first + TriangleCorners <= corners.size(); first += TriangleCorners)
+        {
+            for (size_t i = 1; i < TriangleCorners; ++i)
+            {
+                if (corners[first + i].position.x != corners[first].position.x ||
+                    corners[first + i].position.y != corners[first].position.y)
+                {
+                    return false;
+                }
+            }
+        }
 
-    SDL_SetSurfaceClipRect(_Surface.get(), nullptr);
-
-    if (!SDL_FillSurfaceRect(_Surface.get(), &box, 0))
-    {
-        return std::unexpected(SdlError(std::format("clearing {},{} {}x{}", box.x, box.y, box.w, box.h)));
+        return true;
     }
+}
+
+std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, const SDL_Rect& box,
+                                                       MCOptionalRef<MCWorkers> workers)
+{
+    _Steps.clear();
+    _StepCorners.clear();
+    _StepsUseSdl = false;
 
     for (size_t i = 0; i < draws.Draws.size(); ++i)
     {
@@ -1093,18 +1112,51 @@ std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, c
 
         // Inside the footprint, so inside its scissor too: the box is its clip.
         const MCUiDraw& draw = draws.Draws[i];
-        const SDL_Rect clip = draw.Scissor.has_value() ? Overlap(*draw.Scissor, box) : box;
 
-        if (auto drawn = DrawOne(draw, clip); !drawn)
+        if (auto planned = PlanOne(draw, draw.Scissor.has_value() ? Overlap(*draw.Scissor, box) : box); !planned)
         {
-            return drawn;
+            return planned;
         }
     }
 
-    return {};
+    // SDL's queue run first: its draws come before.
+    if (auto ran = RunQueue(); !ran)
+    {
+        return ran;
+    }
+
+    const auto rows = static_cast<size_t>(box.h);
+    const size_t parts = workers.has_value() && !_StepsUseSdl
+                             ? std::clamp(rows / FewestRowsEach, size_t{1}, workers->get().Helpers() + 1)
+                             : 1;
+
+    if (parts > 1)
+    {
+        // Each thread a band of the box's rows; every band reads only what nothing writes while they run.
+        ++_SplitBoxes;
+        workers->get().Run(parts,
+                           [&](size_t part)
+                           {
+                               const int top = box.y + static_cast<int>(rows * part / parts);
+                               const int bottom = box.y + static_cast<int>(rows * (part + 1) / parts);
+                               DrawBand(SDL_Rect{box.x, top, box.w, bottom - top});
+                           });
+        return {};
+    }
+
+    // The box cleared to transparent, directly, all of it (the renderer leaves its last clip rectangle on the picture;
+    // it sets its own again before each run of its queue).
+    SDL_SetSurfaceClipRect(_Surface.get(), nullptr);
+
+    if (!SDL_FillSurfaceRect(_Surface.get(), &box, 0))
+    {
+        return std::unexpected(SdlError(std::format("clearing {},{} {}x{}", box.x, box.y, box.w, box.h)));
+    }
+
+    return RunSteps();
 }
 
-std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, const SDL_Rect& clip)
+std::expected<void, std::string> MCUiSoftware::PlanOne(const MCUiDraw& draw, const SDL_Rect& clip)
 {
     _Pieces = MCUiPieces(draw);
 
@@ -1114,27 +1166,22 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
         if (piece.Quad.has_value() && (draw.Texture == nullptr || piece.Quad->Texels.has_value()))
         {
             const MCUiQuad& quad = *piece.Quad;
-            const SDL_Rect cut = Overlap(quad.Target, clip);
 
-            if (Empty(cut))
+            if (Empty(Overlap(quad.Target, clip)))
             {
                 continue;
             }
 
-            // A box of one colour: filled here, as SDL blends its white texel scaled over it (its queue run first).
+            // A box of one colour: filled here, as SDL blends its white texel scaled over it.
             if (draw.Texture == nullptr)
             {
-                if (auto ran = RunQueue(); !ran)
-                {
-                    return ran;
-                }
-
-                MCUiFill(*_Surface, cut, quad.Color);
+                _Steps.push_back(
+                    {.Kind = MCStep::MCKind::Fill, .Clip = clip, .Target = quad.Target, .Color = quad.Color});
                 continue;
             }
 
             // A picture: its texels drawn as they are, or at another size (or cut between texels) from their scaled
-            // copy, texel for texel, as SDL blends them (its queue run first).
+            // copy, texel for texel, as SDL blends them.
             const MCUiCopy placed = MCUiCopyOf(*quad.Texels, quad.Target);
             MCUiTexels texels;
 
@@ -1165,14 +1212,11 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
                 return std::unexpected(all.error());
             }
 
-            if (auto ran = RunQueue(); !ran)
-            {
-                return ran;
-            }
-
-            texels.From.x += cut.x - quad.Target.x;
-            texels.From.y += cut.y - quad.Target.y;
-            MCUiBlend(*_Surface, cut, texels, quad.Color);
+            _Steps.push_back({.Kind = MCStep::MCKind::Blend,
+                              .Clip = clip,
+                              .Target = quad.Target,
+                              .Color = quad.Color,
+                              .Texels = texels});
             continue;
         }
 
@@ -1183,18 +1227,23 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
         // drawn so come out darker (pictures are rectangles, copied above, all but never this).
         MCUiSdlTriangles(draw, piece, _Vertices);
 
-        // Untextured, drawn here as SDL draws them (its queue run first), unless it would take some as a rectangle.
+        // Nothing drawn: none kept (else the box's SDL step would keep it on one thread).
+        if (AllOnePoint(_Vertices))
+        {
+            continue;
+        }
+
+        // Untextured, drawn here as SDL draws them, unless it would take some as a rectangle.
         if (draw.Texture == nullptr && !MCUiSdlMakesRectangles(_Vertices))
         {
-            if (auto ran = RunQueue(); !ran)
-            {
-                return ran;
-            }
-
             for (size_t first = 0; first + TriangleCorners <= _Vertices.size(); first += TriangleCorners)
             {
-                MCUiTriangle(*_Surface, clip,
-                             std::span<const SDL_Vertex, TriangleCorners>(&_Vertices[first], TriangleCorners));
+                _Steps.push_back({.Kind = MCStep::MCKind::Triangle,
+                                  .Clip = clip,
+                                  .First = _StepCorners.size(),
+                                  .Corners = TriangleCorners});
+                _StepCorners.insert(_StepCorners.end(), _Vertices.begin() + static_cast<ptrdiff_t>(first),
+                                    _Vertices.begin() + static_cast<ptrdiff_t>(first + TriangleCorners));
             }
 
             continue;
@@ -1216,28 +1265,106 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
             _Textures[draw.Texture->Id].Picture = draw.Texture;
         }
 
-        // Cut only for these: each change of the cut is a command in SDL's queue, kept until a draw of it runs.
-        SDL_Renderer* renderer = _Renderer.get();
+        _Steps.push_back({.Kind = MCStep::MCKind::Sdl,
+                          .Clip = clip,
+                          .First = _StepCorners.size(),
+                          .Corners = _Vertices.size(),
+                          .Texture = texture});
+        _StepCorners.insert(_StepCorners.end(), _Vertices.begin(), _Vertices.end());
+        _StepsUseSdl = true;
+    }
 
-        if (!SDL_SetRenderClipRect(renderer, &clip))
+    return {};
+}
+
+std::expected<void, std::string> MCUiSoftware::RunSteps()
+{
+    SDL_Renderer* renderer = _Renderer.get();
+
+    for (const MCStep& step : _Steps)
+    {
+        // Drawn here, SDL's queue run first: its draws come before.
+        if (step.Kind != MCStep::MCKind::Sdl)
         {
-            return std::unexpected(SdlError(std::format("cutting to {},{} {}x{}", clip.x, clip.y, clip.w, clip.h)));
+            if (auto ran = RunQueue(); !ran)
+            {
+                return ran;
+            }
+
+            DrawStep(step, step.Clip);
+            continue;
         }
 
-        SDL_SetTextureColorMod(texture, Full, Full, Full);
-        SDL_SetTextureAlphaMod(texture, Full);
-        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-        const bool queued =
-            SDL_RenderGeometry(renderer, texture, _Vertices.data(), static_cast<int>(_Vertices.size()), nullptr, 0);
-        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        // Cut only for these: each change of the cut is a command in SDL's queue, kept until a draw of it runs.
+        if (!SDL_SetRenderClipRect(renderer, &step.Clip))
+        {
+            return std::unexpected(
+                SdlError(std::format("cutting to {},{} {}x{}", step.Clip.x, step.Clip.y, step.Clip.w, step.Clip.h)));
+        }
+
+        SDL_SetTextureColorMod(step.Texture, Full, Full, Full);
+        SDL_SetTextureAlphaMod(step.Texture, Full);
+        SDL_SetTextureBlendMode(step.Texture, SDL_BLENDMODE_BLEND);
+        const bool queued = SDL_RenderGeometry(renderer, step.Texture, &_StepCorners[step.First],
+                                               static_cast<int>(step.Corners), nullptr, 0);
+        SDL_SetTextureBlendMode(step.Texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
 
         if (!queued)
         {
-            return std::unexpected(SdlError(std::format("{} triangles", _Vertices.size() / TriangleCorners)));
+            return std::unexpected(SdlError(std::format("{} triangles", step.Corners / TriangleCorners)));
         }
 
         _Queued = true;
     }
 
     return {};
+}
+
+void MCUiSoftware::DrawBand(const SDL_Rect& band)
+{
+    SDL_Surface& picture = *_Surface;
+
+    for (int y = band.y; y < band.y + band.h; ++y)
+    {
+        std::ranges::fill(RowOf(picture, band, y), uint8_t{0});
+    }
+
+    for (const MCStep& step : _Steps)
+    {
+        if (const SDL_Rect clip = Overlap(step.Clip, band); !Empty(clip))
+        {
+            DrawStep(step, clip);
+        }
+    }
+}
+
+void MCUiSoftware::DrawStep(const MCStep& step, const SDL_Rect& clip)
+{
+    SDL_Surface& picture = *_Surface;
+
+    if (step.Kind == MCStep::MCKind::Triangle)
+    {
+        MCUiTriangle(picture, clip,
+                     std::span<const SDL_Vertex, TriangleCorners>(&_StepCorners[step.First], TriangleCorners));
+        return;
+    }
+
+    const SDL_Rect cut = Overlap(step.Target, clip);
+
+    if (Empty(cut))
+    {
+        return;
+    }
+
+    if (step.Kind == MCStep::MCKind::Fill)
+    {
+        MCUiFill(picture, cut, step.Color);
+        return;
+    }
+
+    // The texels from the cut's first pixel.
+    MCUiTexels texels = step.Texels;
+    texels.From.x += cut.x - step.Target.x;
+    texels.From.y += cut.y - step.Target.y;
+    MCUiBlend(picture, cut, texels, step.Color);
 }

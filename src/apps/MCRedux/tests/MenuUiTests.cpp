@@ -5,6 +5,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "lib/MCWorkers.h"
 #include "logistics/MCOperationVideo.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
@@ -323,7 +324,8 @@ namespace
 /// The software path draws again only the boxes a frame changes (MCUiSoftware), and its picture is the one a whole
 /// redraw gives, byte for byte: over the mouse moving down the list's rows, the list scrolled, a change of tab, the
 /// window opening (its veil over everything) and a hover in it, the window closing and the screen faded (its opacity
-/// stepped down and back). A hover draws again only a small part of the window.
+/// stepped down and back). A hover draws again only a small part of the window. Drawn with a tall change's rows shared
+/// between two threads (the HP laptop's two cores), the same picture.
 /// </summary>
 TEST_CASE_ISOLATED("menus: the software path's partial redraw gives a whole redraw's picture, byte for byte")
 {
@@ -338,6 +340,8 @@ TEST_CASE_ISOLATED("menus: the software path's partial redraw gives a whole redr
     probe.Probe->SetGames(MCRmlProbe::SampleGames(ScrollingGames));
     MCUiSoftware kept;
     MCUiSoftware whole;
+    MCWorkers workers(1);
+    MCUiSoftware split;
 
     // A step's settled frame drawn on the kept picture (only where it changed) and wholly, the two compared; the
     // pixels the kept picture drew.
@@ -352,10 +356,15 @@ TEST_CASE_ISOLATED("menus: the software path's partial redraw gives a whole redr
         REQUIRE_EQ(wholeDrawn.has_value() ? std::string() : wholeDrawn.error(), "");
         CHECK_EQ(std::format("{}: {}", step, PictureDifference(*kept.Picture(), *whole.Picture())),
                  std::format("{}: ", step));
+        const auto splitDrawn = split.Draw(*draws, workers);
+        REQUIRE_EQ(splitDrawn.has_value() ? std::string() : splitDrawn.error(), "");
+        CHECK_EQ(std::format("{} in bands: {}", step, PictureDifference(*split.Picture(), *whole.Picture())),
+                 std::format("{} in bands: ", step));
         return ChangedArea(kept);
     };
 
     CHECK_EQ(drawn("first"), WindowArea);
+    CHECK(split.SplitBoxes() > 0);
     const std::vector<Rml::Element*> rows = probe.Rows();
     REQUIRE(rows.size() > 3);
 

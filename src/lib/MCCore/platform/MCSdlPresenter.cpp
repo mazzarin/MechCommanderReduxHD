@@ -26,6 +26,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
+    presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_Palette.reset(SDL_CreatePalette(256));
 
     if (presenter->_Palette == nullptr)
@@ -177,7 +178,7 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     {
         // The view at the window's pixels: the UI taken nearest, the underlays at their own resolution.
         MCFrameLog::Scope probePart("present.frame.compose");
-        MCComposeScaled(frame, _Composed);
+        MCComposeScaled(frame, _Composed, _ComposeWorkers);
         pixels = _Composed;
     }
     else if (!frame.Underlays.empty())
@@ -221,6 +222,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // sliding away, where the renderer's wait for an image lasts a second.
     if (!_Pacing.Reaches(*_Window))
     {
+        _ShownEndNs = 0;
         return {};
     }
 
@@ -271,6 +273,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         menusFailed = _MenusFailure.Noted("MCSdlPresenter", {});
     }
 
+    PaceQueue();
     part.emplace("present.show");
 
     if (!SDL_RenderPresent(_Renderer.get()))
@@ -279,6 +282,14 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     part.reset();
+    _ShownEndNs = SDL_GetTicksNS();
+    _Direct3D->Presented();
+
+    if (const uint32_t wakes = _Direct3D->TakeWakes(); wakes > 1 && MCFrameLog::Enabled())
+    {
+        MCFrameLog::Note(std::format("screen: the graphics chip kept awake {} times before this frame", wakes));
+    }
+
     _Pacing.Shown(*_Window,
                   static_cast<double>(SDL_GetPerformanceCounter() - drawStart) * 1000.0 /
                       static_cast<double>(SDL_GetPerformanceFrequency()),
@@ -350,12 +361,13 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadFrame(con
 std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay,
                                                              float shown)
 {
-    // The menus' picture is drawn by the CPU where it changed and uploaded there; else the one kept is shown again.
+    // The menus' picture is drawn by the CPU where it changed (a tall change's rows shared with the composite's
+    // threads) and uploaded there; else the one kept is shown again.
     if (overlay != _OverlayDrawn || _Overlay == nullptr)
     {
         MCFrameLog::Scope part("present.menus.draw");
 
-        if (auto drawn = _Ui.Draw(*overlay); !drawn)
+        if (auto drawn = _Ui.Draw(*overlay, _ComposeWorkers); !drawn)
         {
             return drawn;
         }
@@ -423,6 +435,36 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
     _OverlayStale.clear();
     _OverlayWhole = false;
     return {};
+}
+
+void MCSdlPresenter::PaceQueue()
+{
+    // The loop's own holds would count as the frames' work.
+    if (!_Direct3D->Has() || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
+    {
+        return;
+    }
+
+    constexpr double NsPerMs = 1e6;
+    const uint32_t frames =
+        _QueuePacing.Worked(static_cast<double>(SDL_GetTicksNS() - _ShownEndNs) / NsPerMs, _Pacing.RefreshHz());
+
+    if (frames == _QueuedFrames)
+    {
+        return;
+    }
+
+    // Asked once a change: a device that refuses keeps the queue it has.
+    _QueuedFrames = frames;
+
+    if (!_Direct3D->SetFrameLatency(frames))
+    {
+        SDL_Log("MCSdlPresenter: Direct3D refused a queue of %u frames", static_cast<unsigned>(frames));
+        return;
+    }
+
+    MCFrameLog::Note(std::format("screen: up to {} frames queued (the frames' work {} a refresh)", frames,
+                                 frames > MCFrameQueuePacing::Fewest ? "near" : "well within"));
 }
 
 void MCSdlPresenter::RunQueueForLog()

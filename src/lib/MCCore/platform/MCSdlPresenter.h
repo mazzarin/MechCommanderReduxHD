@@ -1,6 +1,8 @@
 #pragma once
 
+#include "lib/MCWorkers.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUiSoftware.h"
 
@@ -64,10 +66,22 @@ private:
     std::expected<void, std::string> UploadOverlay();
     /// <summary>With the frame log open, runs the renderer's queued draws now, so they count in the part made.</summary>
     void RunQueueForLog();
+    /// <summary>
+    /// Port-only: as a frame is about to be shown, how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>),
+    /// from its work since the last was shown; with vsync on, while the screen holds the frames.
+    /// </summary>
+    void PaceQueue();
 
     /// <summary>The window shown in (the display's); destroyed after the renderer.</summary>
     std::shared_ptr<SDL_Window> _Window;
     MCSdlHandle<SDL_Renderer> _Renderer;
+    /// <summary>Port-only: what's asked of SDL's Direct3D 11 renderer (Windows); destroyed before the renderer.</summary>
+    std::unique_ptr<MCSdlDirect3D> _Direct3D;
+    /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
+    MCFrameQueuePacing _QueuePacing;
+    uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
+    /// <summary>Port-only: when the last frame shown was handed over (SDL_GetTicksNS; 0: not since one was held back).</summary>
+    uint64_t _ShownEndNs = 0;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;
@@ -88,6 +102,10 @@ private:
     bool _FadeScales = false;
     /// <summary>The CPU's composite of the screen.</summary>
     std::vector<uint8_t> _Composed;
+    /// <summary>The most threads beside the game's that composite a scaled frame's rows.</summary>
+    static constexpr size_t MostComposeHelpers = 3;
+    /// <summary>Port-only: the threads that share a scaled frame's composite with the game's (MCComposeScaled).</summary>
+    MCWorkers _ComposeWorkers{MCWorkers::HelpersFor(MostComposeHelpers)};
     /// <summary>Port-only: the menus' draws, drawn by the CPU, and their picture's texture (premultiplied RGBA).</summary>
     MCUiSoftware _Ui;
     MCSdlHandle<SDL_Texture> _Overlay;

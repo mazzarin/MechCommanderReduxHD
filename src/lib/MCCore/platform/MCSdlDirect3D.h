@@ -1,0 +1,46 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+
+struct SDL_Renderer;
+
+/// <summary>
+/// Port-only, Windows: what the software renderer asks of SDL's Direct3D 11 renderer beyond SDL's own calls, through
+/// the device SDL gives out: how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>), and the graphics
+/// chip kept awake while the game's thread works for long without showing a frame (a mission's load, a long frame).
+/// Windows 10 may suspend an Intel chip given no work for some 47 ms, and a frame shown then waits about half a second
+/// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a 1x1 clear on a device of its own, on
+/// SDL's adapter, every <see cref="KeepAwakeEvery"/> while no frame has been shown for that long (for at most
+/// <see cref="KeepAwakeLongest"/>). On another of SDL's renderers, or elsewhere, it does nothing.
+/// </summary>
+class MCSdlDirect3D
+{
+public:
+    explicit MCSdlDirect3D(SDL_Renderer& renderer);
+    ~MCSdlDirect3D();
+    MCSdlDirect3D(const MCSdlDirect3D&) = delete;
+    MCSdlDirect3D& operator=(const MCSdlDirect3D&) = delete;
+
+    /// <summary>Whether the renderer is SDL's Direct3D 11 one.</summary>
+    bool Has() const;
+
+    /// <summary>Lets the screen queue up to <paramref name="frames"/> frames; whether Direct3D took it.</summary>
+    bool SetFrameLatency(uint32_t frames);
+
+    /// <summary>A frame was handed to the screen just now.</summary>
+    void Presented();
+
+    /// <summary>How many times the chip was given work since the last call.</summary>
+    uint32_t TakeWakes();
+
+    /// <summary>How long without a frame shown before the chip is given work, and how often then.</summary>
+    static constexpr std::chrono::milliseconds KeepAwakeEvery{20};
+    /// <summary>How long without a frame shown the chip is kept awake at most (a game stopped, its window gone).</summary>
+    static constexpr std::chrono::seconds KeepAwakeLongest{10};
+
+private:
+    struct State;
+    std::unique_ptr<State> _State;
+};
