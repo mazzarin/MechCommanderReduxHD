@@ -234,8 +234,6 @@ namespace
             DrawNow(target, MCKind::Other, false, [&](MCRenderer& cpu) { cpu.EndTerrainLayer(target); });
         }
 
-        /// <summary>Whether every draw is drawn as it comes (MCDrawBands::DrawOnOneThread).</summary>
-        static inline bool OneThread = false;
         /// <summary>Whether the bands are checked against the one thread's draw (MCDrawBands::CheckBands).</summary>
         static inline bool Checking = false;
         /// <summary>The bands every run takes, set by a test (0: as the helpers suit).</summary>
@@ -628,10 +626,12 @@ void MCBandRecorder::Run() noexcept
     }
     catch (const std::exception& error)
     {
+        ++Counts.Failed;
         SDL_Log("MCDrawBands: drawing %zu recorded draws in bands failed: %s", _Draws.size(), error.what());
     }
     catch (...)
     {
+        ++Counts.Failed;
         SDL_Log("MCDrawBands: drawing %zu recorded draws in bands failed (not a standard exception)", _Draws.size());
     }
 
@@ -672,8 +672,8 @@ MCDrawBands::MCDrawBands(const std::shared_ptr<MCWindow>& target)
     static const bool oneThread = std::getenv(OneThreadSwitch) != nullptr;
     MCBandRecorder& recorder = Recorder();
 
-    if (MCBandRecorder::OneThread || target == nullptr || target->View.has_value() || target->Pixels == nullptr ||
-        recorder.Recording() || !MCRenderer::OpPlane(*target).empty())
+    if (target == nullptr || target->View.has_value() || target->Pixels == nullptr || recorder.Recording() ||
+        !MCRenderer::OpPlane(*target).empty())
     {
         return;
     }
@@ -757,11 +757,6 @@ std::string_view MCDrawBands::KindName(MCKind kind)
 void MCDrawBands::CheckBands(bool on)
 {
     MCBandRecorder::Checking = on;
-}
-
-void MCDrawBands::DrawOnOneThread(bool on)
-{
-    MCBandRecorder::OneThread = on;
 }
 
 void MCDrawBands::SetBands(size_t bands)

@@ -111,6 +111,8 @@ public:
         /// <summary>Times what was recorded was drawn in bands, and the bands drawn in all.</summary>
         uint64_t Runs = 0;
         uint64_t Bands = 0;
+        /// <summary>Runs whose draw threw (logged; the rest of their draws left undrawn).</summary>
+        uint64_t Failed = 0;
         /// <summary>With <see cref="CheckBands"/>: runs whose bands were compared with the one thread's draw, and those that differed.</summary>
         uint64_t Checked = 0;
         uint64_t Differed = 0;
@@ -128,12 +130,6 @@ public:
     /// (<see cref="MCCounts::Checked"/>, <see cref="MCCounts::Differed"/>), the first difference logged.
     /// </summary>
     static void CheckBands(bool on);
-
-    /// <summary>
-    /// Port-only, for the tests: while on, nothing is recorded (as with <c>MC_DRAW_ONE_THREAD</c>), every draw drawn as
-    /// it comes.
-    /// </summary>
-    static void DrawOnOneThread(bool on);
 
     /// <summary>
     /// Port-only, for the tests: every run is split into <paramref name="bands"/> bands (at most a row each), and a
