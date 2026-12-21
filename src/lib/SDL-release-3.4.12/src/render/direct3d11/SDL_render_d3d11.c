@@ -647,7 +647,9 @@ static HRESULT D3D11_CreateDeviceResources(SDL_Renderer *renderer)
     }
 #endif // HAVE_DXGI1_5_H
 
-    if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE, false)) {
+    // A flip model swap chain (not a transparent window's, D3D11_CreateSwapChain) on DXGI 1.3 (Windows 8.1) or later.
+    if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE, false) && WIN_IsWindows81OrGreater() &&
+        !(SDL_GetWindowFlags(renderer->window) & SDL_WINDOW_TRANSPARENT)) {
         data->swapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
     }
 
