@@ -450,13 +450,15 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
 {
     _Model = std::make_unique<MCRmlModel>(context, ScreenModel);
     MCRmlModel& model = *_Model;
+    // Port-only (Redux HD): the lists compared as the model is told of a change (MCRmlModel::ComparedList), as the
+    // tabs' are, so a tab's switch or a frame that changed something else runs none of an unchanged list's views.
     model.Value("tab", _Tab);
     model.Value("mp", _Multiplayer);
     model.Value("rp", _Points);
-    model.List("rpFigures", _PointsFigures, std::pair{"text", &MCFigureGlyph::Text},
-               std::pair{"digit", &MCFigureGlyph::Digit});
-    model.List("clockFigures", _ClockFigures, std::pair{"text", &MCFigureGlyph::Text},
-               std::pair{"digit", &MCFigureGlyph::Digit});
+    model.ComparedList("rpFigures", _PointsFigures, std::pair{"text", &MCFigureGlyph::Text},
+                       std::pair{"digit", &MCFigureGlyph::Digit});
+    model.ComparedList("clockFigures", _ClockFigures, std::pair{"text", &MCFigureGlyph::Text},
+                       std::pair{"digit", &MCFigureGlyph::Digit});
     model.Value("eyebrow", _Eyebrow);
     model.Value("videoDocked", _VideoDocked);
     model.Value("title", _Title);
@@ -474,40 +476,40 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("keysCarry", _KeysCarry);
     model.Value("weightTons", _WeightTons);
     model.Value("chatOpen", _ChatOpen);
-    model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit}, std::pair{"tag", &MCLine::Tag});
-    model.List("fire", _Fire, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
-    model.List("orders", _Orders, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
-    model.List("warnings", _Warnings, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
-    model.List("zones", _Zones, std::pair{"left", &MCZoneShown::Left}, std::pair{"top", &MCZoneShown::Top},
-               std::pair{"width", &MCZoneShown::Width}, std::pair{"height", &MCZoneShown::Height},
-               std::pair{"picture", &MCZoneShown::Picture});
+    model.ComparedList("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
+                       std::pair{"limit", &MCLine::Limit}, std::pair{"tag", &MCLine::Tag});
+    model.ComparedList("fire", _Fire, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
+                       std::pair{"limit", &MCLine::Limit});
+    model.ComparedList("orders", _Orders, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
+                       std::pair{"limit", &MCLine::Limit});
+    model.ComparedList("warnings", _Warnings, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
+                       std::pair{"limit", &MCLine::Limit});
+    model.ComparedList("zones", _Zones, std::pair{"left", &MCZoneShown::Left}, std::pair{"top", &MCZoneShown::Top},
+                       std::pair{"width", &MCZoneShown::Width}, std::pair{"height", &MCZoneShown::Height},
+                       std::pair{"picture", &MCZoneShown::Picture});
     // The cards' list first: the groups' rows hold their cards (RmlUi's register then knows a list of cards).
-    model.List("ready", _Ready, std::pair{"kind", &MCCard::Kind}, std::pair{"who", &MCCard::Who},
-               std::pair{"what", &MCCard::What}, std::pair{"letter", &MCCard::Letter}, std::pair{"tons", &MCCard::Tons},
-               std::pair{"outline", &MCCard::Outline}, std::pair{"pilot", &MCCard::Pilot},
-               std::pair{"piloted", &MCCard::Piloted}, std::pair{"unpiloted", &MCCard::Unpiloted},
-               std::pair{"condition", &MCCard::Condition}, std::pair{"shade", &MCCard::Shade},
-               std::pair{"health", &MCCard::Health}, std::pair{"off", &MCCard::Off},
-               std::pair{"picked", &MCCard::Picked}, std::pair{"target", &MCCard::Target},
-               std::pair{"refuse", &MCCard::Refuse}, std::pair{"why", &MCCard::Why}, std::pair{"slot", &MCCard::Slot},
-               std::pair{"long", &MCCard::Long}, std::pair{"longer", &MCCard::Longer},
-               std::pair{"vehicle", &MCCard::Vehicle}, std::pair{"mate", &MCCard::Mate},
-               std::pair{"owner", &MCCard::Owner}, std::pair{"ownerColour", &MCCard::OwnerColour});
-    model.List("carried", _Carried, std::pair{"kind", &MCCard::Kind});
-    model.List("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"tons", &MCGroup::Tons},
-               std::pair{"closed", &MCGroup::Closed}, std::pair{"cards", &MCGroup::Cards});
+    model.ComparedList(
+        "ready", _Ready, std::pair{"kind", &MCCard::Kind}, std::pair{"who", &MCCard::Who},
+        std::pair{"what", &MCCard::What}, std::pair{"letter", &MCCard::Letter}, std::pair{"tons", &MCCard::Tons},
+        std::pair{"outline", &MCCard::Outline}, std::pair{"pilot", &MCCard::Pilot},
+        std::pair{"piloted", &MCCard::Piloted}, std::pair{"unpiloted", &MCCard::Unpiloted},
+        std::pair{"condition", &MCCard::Condition}, std::pair{"shade", &MCCard::Shade},
+        std::pair{"health", &MCCard::Health}, std::pair{"off", &MCCard::Off}, std::pair{"picked", &MCCard::Picked},
+        std::pair{"target", &MCCard::Target}, std::pair{"refuse", &MCCard::Refuse}, std::pair{"why", &MCCard::Why},
+        std::pair{"slot", &MCCard::Slot}, std::pair{"long", &MCCard::Long}, std::pair{"longer", &MCCard::Longer},
+        std::pair{"vehicle", &MCCard::Vehicle}, std::pair{"mate", &MCCard::Mate}, std::pair{"owner", &MCCard::Owner},
+        std::pair{"ownerColour", &MCCard::OwnerColour});
+    model.ComparedList("carried", _Carried, std::pair{"kind", &MCCard::Kind});
+    model.ComparedList("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"tons", &MCGroup::Tons},
+                       std::pair{"closed", &MCGroup::Closed}, std::pair{"cards", &MCGroup::Cards});
     // The foot row's type is the 'MECH BAY's force rows' (MCLogisticsTabs declares it and its rows' own lists).
     MCLogisticsTabs::DeclareUnitRow(model);
-    model.List("footRow", _FootRow, std::pair{"name", &MCUnitRow::Name});
-    model.List("ramp", _Ramp, std::pair{"height", &MCSegment::Height}, std::pair{"state", &MCSegment::State});
-    model.List("ours", _Ours, std::pair{"name", &MCBarPlayer::Name}, std::pair{"colour", &MCBarPlayer::Colour},
-               std::pair{"ready", &MCBarPlayer::Ready});
-    model.List("theirs", _Theirs, std::pair{"name", &MCBarPlayer::Name}, std::pair{"colour", &MCBarPlayer::Colour},
-               std::pair{"ready", &MCBarPlayer::Ready});
+    model.ComparedList("footRow", _FootRow, std::pair{"name", &MCUnitRow::Name});
+    model.ComparedList("ramp", _Ramp, std::pair{"height", &MCSegment::Height}, std::pair{"state", &MCSegment::State});
+    model.ComparedList("ours", _Ours, std::pair{"name", &MCBarPlayer::Name}, std::pair{"colour", &MCBarPlayer::Colour},
+                       std::pair{"ready", &MCBarPlayer::Ready});
+    model.ComparedList("theirs", _Theirs, std::pair{"name", &MCBarPlayer::Name},
+                       std::pair{"colour", &MCBarPlayer::Colour}, std::pair{"ready", &MCBarPlayer::Ready});
     model.Value("readyCount", _ReadyCount);
     model.Value("playerCount", _PlayerCount);
     _Chat.Bind(model, "chat");
