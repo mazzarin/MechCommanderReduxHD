@@ -13,9 +13,9 @@ struct SDL_Renderer;
 /// Windows 10 may suspend an Intel chip given no work for some 47 ms, and a frame shown then waits about half a second
 /// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a little work on a device of its own, on
 /// SDL's adapter, every <see cref="KeepAwakeEvery"/> while no frame has been shown for that long (for at most
-/// <see cref="KeepAwakeLongest"/>). The work is real: a 1x1 picture cleared to the other of two colours, copied out
-/// and fenced (a clear that changes nothing gives an Intel chip no work at all, traced on the HP, 20 Dec). On another of
-/// SDL's renderers, or elsewhere, it does nothing.
+/// <see cref="KeepAwakeLongest"/>). The work is a 1x1 picture cleared to the other of two colours, copied out and
+/// fenced: a clear to the same colour, flushed, gave the HP's Intel chip no work at all, and these together did (traced,
+/// 20 Dec). On another of SDL's renderers, or elsewhere, it does nothing.
 /// </summary>
 class MCSdlDirect3D
 {

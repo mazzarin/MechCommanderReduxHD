@@ -22,7 +22,10 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-    /// <summary>How often the keeping-awake thread looks at when a frame was last shown.</summary>
+    /// <summary>
+    /// How often the keeping-awake thread looks at when a frame was last shown. SDL sets Windows' timer to 1 ms
+    /// (SDL_HINT_TIMER_RESOLUTION's default), so its sleep ends on time, not at the default 15.6 ms.
+    /// </summary>
     constexpr std::chrono::milliseconds LookEvery{5};
 
     uint64_t NsOf(std::chrono::nanoseconds time)
@@ -47,8 +50,9 @@ namespace
     /// <summary>
     /// The keeping-awake thread: a device of its own on <paramref name="adapter"/> (Direct3D's immediate context is the
     /// game's thread's alone) given work while no frame has been shown for a while: its 1x1 picture cleared to the other
-    /// of two colours, copied to a picture the processor could read, and an event's fence after them, then flushed. Each
-    /// part makes work the driver can't drop: a clear to the colour the picture already had, flushed, sent the chip none.
+    /// of two colours, copied to a picture the processor could read, and an event's fence after them, then flushed. A
+    /// clear to the colour the picture already had, flushed, sent the HP's chip no work; these together did (20 Dec).
+    /// A device that is lost ends the thread.
     /// </summary>
     void KeepAwake(std::stop_token stop, ComPtr<IDXGIAdapter> adapter, std::atomic<uint64_t>& presentedNs,
                    std::atomic<uint32_t>& wakes)
@@ -89,32 +93,35 @@ namespace
         ComPtr<ID3D11RenderTargetView> target;
         ComPtr<ID3D11Texture2D> copy;
         ComPtr<ID3D11Query> fence;
-        HRESULT made = device->CreateTexture2D(&description, nullptr, &texture);
+        D3D11_TEXTURE2D_DESC readable = description;
+        readable.Usage = D3D11_USAGE_STAGING;
+        readable.BindFlags = 0;
+        readable.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
+        const char* failedAt = nullptr;
+        HRESULT made = S_OK;
 
-        if (SUCCEEDED(made))
+        if (made = device->CreateTexture2D(&description, nullptr, &texture); FAILED(made))
         {
-            made = device->CreateRenderTargetView(texture.Get(), nullptr, &target);
+            failedAt = "the 1x1 picture";
+        }
+        else if (made = device->CreateRenderTargetView(texture.Get(), nullptr, &target); FAILED(made))
+        {
+            failedAt = "the 1x1 picture's target";
+        }
+        else if (made = device->CreateTexture2D(&readable, nullptr, &copy); FAILED(made))
+        {
+            failedAt = "the 1x1 copy";
+        }
+        else if (made = device->CreateQuery(&event, &fence); FAILED(made))
+        {
+            failedAt = "the fence";
         }
 
-        if (SUCCEEDED(made))
+        if (failedAt != nullptr)
         {
-            D3D11_TEXTURE2D_DESC readable = description;
-            readable.Usage = D3D11_USAGE_STAGING;
-            readable.BindFlags = 0;
-            readable.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            made = device->CreateTexture2D(&readable, nullptr, &copy);
-        }
-
-        if (SUCCEEDED(made))
-        {
-            const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
-            made = device->CreateQuery(&event, &fence);
-        }
-
-        if (FAILED(made))
-        {
-            SDL_Log("MCSdlDirect3D: the 1x1 pictures that keep the graphics chip awake failed (0x%08lx)",
-                    static_cast<unsigned long>(made));
+            SDL_Log("MCSdlDirect3D: %s that keeps the graphics chip awake failed (0x%08lx); it isn't kept awake",
+                    failedAt, static_cast<unsigned long>(made));
             return;
         }
 
@@ -137,6 +144,14 @@ namespace
                 context->CopyResource(copy.Get(), texture.Get());
                 context->End(fence.Get());
                 context->Flush();
+
+                if (const HRESULT lost = device->GetDeviceRemovedReason(); FAILED(lost))
+                {
+                    SDL_Log("MCSdlDirect3D: the device that keeps the graphics chip awake was lost (0x%08lx); it stops",
+                            static_cast<unsigned long>(lost));
+                    return;
+                }
+
                 wokeNs = now;
                 wakes.fetch_add(1, std::memory_order_relaxed);
             }
