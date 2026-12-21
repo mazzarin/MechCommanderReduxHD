@@ -450,14 +450,14 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, and once for 
     CHECK_EQ(waits.Run(timesOut), 0u);
     CHECK_EQ(asked, 1u);
     CHECK_EQ(waits.Owed(), 2u);
-    CHECK_FALSE(waits.Stopped());
+    CHECK(!waits.Stopped());
     CHECK_EQ(waits.Run(comes), 2u);
 
     for (uint32_t i = 0; i + 1 < MCScreenWaits::TimeoutsToStop; ++i)
     {
         waits.Presented();
         CHECK_EQ(waits.Run(timesOut), 0u);
-        CHECK_FALSE(waits.Stopped());
+        CHECK(!waits.Stopped());
         CHECK_EQ(waits.Run(comes), 1u);
     }
 
@@ -476,7 +476,7 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, and once for 
 
     // Drained (vsync back on) or a new swap chain: waited for again.
     waits.Drained();
-    CHECK_FALSE(waits.Stopped());
+    CHECK(!waits.Stopped());
     CHECK_EQ(waits.Owed(), 0u);
     waits.Presented();
     CHECK_EQ(waits.Run(comes), 1u);
