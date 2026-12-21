@@ -23,6 +23,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCSdlDirect3D.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
@@ -361,6 +362,60 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
     }
 
     MCRenderer::ResetOpTables();
+}
+
+/// <summary>
+/// Port-only (20 Dec): the keep-awake gives the graphics chip work only once no frame has been shown for a while: never
+/// between frames at 60 or 30 a second, from 35 ms into a long frame (a load) and every 20 ms after, and not at all
+/// before the first frame or after 10 s without one (a game stopped, its window gone).
+/// </summary>
+TEST_CASE("presenter: the graphics chip is given work only while no frame has been shown for a while")
+{
+    using namespace std::chrono_literals;
+    const auto ns = [](std::chrono::nanoseconds time) { return static_cast<uint64_t>(time.count()); };
+    constexpr uint64_t Start = 1'000'000'000;
+    const uint64_t after = ns(MCSdlDirect3D::KeepAwakeAfter);
+    const uint64_t every = ns(MCSdlDirect3D::KeepAwakeEvery);
+
+    // Nothing shown yet: nothing to keep awake.
+    CHECK(!MCSdlDirect3D::KeepAwakeDue(0, 0, Start).has_value());
+
+    // Frames at 60 and 30 a second: each comes before work is due.
+    for (const std::chrono::nanoseconds frame : {16'666'667ns, 33'333'333ns})
+    {
+        uint64_t shown = Start;
+
+        for (int i = 0; i < 100; ++i)
+        {
+            const uint64_t next = shown + ns(frame);
+            const std::optional<uint64_t> due = MCSdlDirect3D::KeepAwakeDue(shown, 0, next);
+            REQUIRE(due.has_value());
+            CHECK(*due > next);
+            shown = next;
+        }
+    }
+
+    // A load: work from 35 ms after the last frame, then every 20 ms.
+    CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, 0, Start + 1).value_or(0), Start + after);
+    uint64_t woke = Start + after;
+
+    for (int i = 0; i < 10; ++i)
+    {
+        CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, woke, woke).value_or(0), woke + every);
+        woke += every;
+    }
+
+    // A frame shown after the work: due again from that frame, not the work.
+    const uint64_t shownAgain = woke + 5'000'000;
+    CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(shownAgain, woke, shownAgain).value_or(0), shownAgain + after);
+
+    // A frame shown after now was read is a frame just shown.
+    CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, 0, Start - 1).value_or(0), Start + after);
+
+    // 10 s without a frame: the window gone or the game stopped, nothing kept awake.
+    const uint64_t longest = ns(MCSdlDirect3D::KeepAwakeLongest);
+    CHECK(MCSdlDirect3D::KeepAwakeDue(Start, woke, Start + longest - 1).has_value());
+    CHECK(!MCSdlDirect3D::KeepAwakeDue(Start, woke, Start + longest).has_value());
 }
 
 /// <summary>

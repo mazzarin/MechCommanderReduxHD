@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <stop_token>
+#include <system_error>
 #include <thread>
 
 #include <SDL3/SDL.h>
@@ -143,13 +144,7 @@ namespace
         {
             const uint64_t shown = presentedNs.load(std::memory_order_relaxed);
             const uint64_t now = SDL_GetTicksNS();
-            uint64_t dueNs = now + NsOf(IdleLookEvery);
-
-            if (shown != 0 && now - shown < NsOf(MCSdlDirect3D::KeepAwakeLongest))
-            {
-                dueNs =
-                    std::max(shown + NsOf(MCSdlDirect3D::KeepAwakeAfter), wokeNs + NsOf(MCSdlDirect3D::KeepAwakeEvery));
-            }
+            const uint64_t dueNs = MCSdlDirect3D::KeepAwakeDue(shown, wokeNs, now).value_or(now + NsOf(IdleLookEvery));
 
             if (now < dueNs)
             {
@@ -197,7 +192,18 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
         return;
     }
 
-    _State->Awake = std::jthread(KeepAwake, std::move(adapter), std::ref(_State->PresentedNs), std::ref(_State->Wakes));
+    try
+    {
+        _State->Awake =
+            std::jthread(KeepAwake, std::move(adapter), std::ref(_State->PresentedNs), std::ref(_State->Wakes));
+    }
+    catch (const std::system_error& error)
+    {
+        // The system wouldn't start another thread (Astra): the game goes on, its chip not kept awake.
+        SDL_Log(
+            "MCSdlDirect3D: the thread that keeps the graphics chip awake could not start (%s); it isn't kept awake",
+            error.what());
+    }
 }
 
 MCSdlDirect3D::~MCSdlDirect3D() = default;
@@ -261,3 +267,16 @@ uint32_t MCSdlDirect3D::TakeWakes()
 }
 
 #endif
+
+std::optional<uint64_t> MCSdlDirect3D::KeepAwakeDue(uint64_t shownNs, uint64_t wokeNs, uint64_t nowNs)
+{
+    const auto ns = [](std::chrono::nanoseconds time) { return static_cast<uint64_t>(time.count()); };
+
+    // A frame shown after now was read is a frame just shown.
+    if (shownNs == 0 || (nowNs > shownNs && nowNs - shownNs >= ns(KeepAwakeLongest)))
+    {
+        return std::nullopt;
+    }
+
+    return std::max(shownNs + ns(KeepAwakeAfter), wokeNs + ns(KeepAwakeEvery));
+}

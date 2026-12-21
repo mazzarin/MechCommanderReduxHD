@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 struct SDL_Renderer;
 
@@ -47,6 +48,13 @@ public:
     static constexpr std::chrono::milliseconds KeepAwakeEvery{20};
     /// <summary>How long without a frame shown the chip is kept awake at most (a game stopped, its window gone).</summary>
     static constexpr std::chrono::seconds KeepAwakeLongest{10};
+
+    /// <summary>
+    /// When the chip's next work is due (SDL_GetTicksNS's clock), from when a frame was last shown (0: none yet) and the
+    /// chip last given work: none while there's nothing to keep awake (no frame shown yet, or none for
+    /// <see cref="KeepAwakeLongest"/>). Frames shown at least every <see cref="KeepAwakeAfter"/> keep it from coming.
+    /// </summary>
+    static std::optional<uint64_t> KeepAwakeDue(uint64_t shownNs, uint64_t wokeNs, uint64_t nowNs);
 
 private:
     struct State;
