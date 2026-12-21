@@ -52,11 +52,7 @@ private:
 /// Windows 10 may suspend an Intel chip given no work for some 47 ms, and a frame shown then waits about half a second
 /// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a 1x1 clear on a device of its own, on
 /// SDL's adapter, every <see cref="KeepAwakeEvery"/> while no frame has been shown for that long (for at most
-/// <see cref="KeepAwakeLongest"/>). And with vsync on, the next frame's input is read once the screen can take another
-/// frame (<see cref="WaitForScreen"/>): SDL's swap chain has three buffers and a frame latency waitable
-/// (<see cref="WaitableHint"/>), as with SDL's two a frame that misses the compositor's refresh holds up the next too
-/// (20 Dec, the HP laptop: the menus at 51 frames a second, 19% late; battle 12% late), and the waits keep the third
-/// buffer from letting frames queue ahead of the screen. On another of SDL's renderers, or elsewhere, it does nothing.
+/// <see cref="KeepAwakeLongest"/>). On another of SDL's renderers, or elsewhere, it does nothing.
 /// </summary>
 class MCSdlDirect3D
 {
@@ -80,7 +76,10 @@ public:
 
     /// <summary>
     /// Before the next frame's input is read: waits until the screen can take another frame (the waits owed,
-    /// <see cref="MCScreenWaits"/>); whether it waited.
+    /// <see cref="MCScreenWaits"/>); whether it waited. SDL's swap chain has three buffers and a frame latency waitable
+    /// (<see cref="WaitableHint"/>), as with SDL's two a frame that misses the compositor's refresh holds up the next too
+    /// (20 Dec, the HP laptop: the menus at 51 frames a second, 19% late; battle 12% late); these waits keep the third
+    /// buffer from letting frames queue ahead of the screen, so the input is no older when its frame is shown.
     /// </summary>
     bool WaitForScreen();
 
