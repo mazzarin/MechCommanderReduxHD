@@ -140,7 +140,7 @@ namespace
     /// The battle put back over the one up, its picture dark first: a load's fade on the tests' clock is 256 frames on
     /// the screen, most of its three seconds.
     /// </summary>
-    std::expected<void, std::string> RestoreInTheDark(const std::string& mission, std::string_view battle)
+    std::expected<void, MCSaveFailure> RestoreInTheDark(const std::string& mission, std::string_view battle)
     {
         std::ranges::fill(GuiSystem().CurrentPalette, MCVfxRgb{});
         return Mission()->RestoreBattle(mission, battle);
@@ -152,13 +152,13 @@ namespace
     /// </summary>
     bool LoadsAsSaved(const std::string& mission, const MCSavedAt& save)
     {
-        const std::expected<void, std::string> restored = RestoreInTheDark(mission, save.Saved);
+        const std::expected<void, MCSaveFailure> restored = RestoreInTheDark(mission, save.Saved);
         // A load waits here and there, which moves the clock.
         MoveClockTo(save.ClockPhase);
 
         if (!restored.has_value())
         {
-            std::cout << std::format("  saved at turn {}: {}\n", save.Turn, restored.error());
+            std::cout << std::format("  saved at turn {}: {}\n", save.Turn, restored.error().Why);
         }
 
         REQUIRE(restored.has_value());
@@ -825,13 +825,29 @@ namespace
         return [value](std::string_view line) { return std::format("{}={}", line.substr(0, line.find('=')), value); };
     }
 
-    /// <summary>That the game refuses a save, and says <paramref name="why"/>.</summary>
-    void Refused(const std::string& mission, const std::string& text, std::string_view why)
+    /// <summary>What a refused save's reports say failed: its kind, and its section and field.</summary>
+    struct MCFailedAt
     {
-        const std::expected<void, std::string> restored = RestoreInTheDark(mission, text);
+        MCSaveFault Fault = MCSaveFault::Unread;
+        std::string_view Section;
+        std::string_view Field;
+    };
+
+    /// <summary>
+    /// That the game refuses a save, and says <paramref name="why"/> in the log; and that the reports would say what
+    /// failed, <paramref name="at"/>.
+    /// </summary>
+    void Refused(const std::string& mission, const std::string& text, std::string_view why, const MCFailedAt& at)
+    {
+        const std::expected<void, MCSaveFailure> restored = RestoreInTheDark(mission, text);
         REQUIRE(!restored.has_value());
-        std::cout << std::format("  refused: {}\n", restored.error());
-        CHECK(restored.error().contains(why));
+        const MCSaveFailure& failure = restored.error();
+        std::cout << std::format("  refused: {} ({} [{}] {})\n", failure.Why, MCSaveFaultName(failure.Fault),
+                                 failure.Section, failure.Field);
+        CHECK(failure.Why.contains(why));
+        CHECK_EQ(MCSaveFaultName(failure.Fault), MCSaveFaultName(at.Fault));
+        CHECK_EQ(failure.Section, std::string(at.Section));
+        CHECK_EQ(failure.Field, std::string(at.Field));
     }
 }
 
@@ -1965,7 +1981,25 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     const auto changed = [&save](std::string_view section, std::string_view name,
                                  const std::function<std::string(std::string_view)>& change)
     { return Changed(save.Saved, section, name, change); };
-    const auto refused = [&mission](const std::string& text, std::string_view why) { Refused(mission, text, why); };
+
+    // Every section the battle has is one the reports may name.
+    std::string unnamed;
+
+    for (size_t head = save.Saved.find("\n["); head != std::string::npos; head = save.Saved.find("\n[", head + 1))
+    {
+        const std::string_view section =
+            std::string_view(save.Saved).substr(head + 2, save.Saved.find(']', head) - head - 2);
+
+        if (MCSaveReportSection(section) == "other")
+        {
+            unnamed += std::format("[{}]", section);
+        }
+    }
+
+    CHECK_EQ(unnamed, std::string());
+
+    const auto refused = [&mission](const std::string& text, std::string_view why, const MCFailedAt& at)
+    { Refused(mission, text, why, at); };
 
     // Values and whole sections this release has never heard of: the battle goes on as saved.
     const std::string later = changed("battle]", "Turn=", [](std::string_view line)
@@ -1994,12 +2028,15 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
 
     refused(
         changed("mission's own]", "Units=", [](std::string_view line) { return std::format("{} 9/extra/9", line); }),
-        "other units");
+        "other units", {MCSaveFault::OtherUnits, "mission's own", "Units"});
     // A script's variable that is a list of two now, and a line with more on it than its value.
     const size_t variable = save.Saved.find("\nStatic.", save.Saved.find("[script mission]")) + 1;
     const std::string name = save.Saved.substr(variable, save.Saved.find(':', variable) - variable) + "=";
-    refused(changed("script mission]", name, With("2 0 0")), "another size");
-    refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn");
+    const std::string_view variableName = std::string_view(name).substr(0, name.size() - 1);
+    refused(changed("script mission]", name, With("2 0 0")), "another size",
+            {MCSaveFault::OtherSize, "script mission", variableName});
+    refused(changed("battle]", "Turn=", [](std::string_view line) { return std::format("{} 1", line); }), "Turn",
+            {MCSaveFault::Unread, "battle", "Turn"});
     // One that was a whole number and is a real one now.
     refused(changed("script mission]", "Static.",
                     [](std::string_view line)
@@ -2007,36 +2044,44 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
                         REQUIRE(line.contains(":type=integer"));
                         return std::format("{}=real", line.substr(0, line.find('=')));
                     }),
-            "another type");
+            "another type", {MCSaveFault::OtherType, "script mission", variableName});
     // As many numbers, in lists of another shape: the script finds each by its row and column.
     refused(changed("script mission]", "Static.", [](std::string_view line)
                     { return std::format("{}=integer[3][2]", line.substr(0, line.find('='))); }),
-            "another type");
+            "another type", {MCSaveFault::OtherType, "script mission", variableName});
 
     // Numbers no battle of the game's has, as a save someone made could: counts past any list, and places in lists
     // that aren't there.
-    refused(changed("sensors]", "_Sensors=", With("4000000000")), "too many");
-    refused(changed("contacts]", "_Pool=", With("60000000")), "too many");
-    refused(changed("craters]", "_NextSlot=", With("100000")), "doesn't fit");
-    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("500")), "CraterShapeId");
-    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("-2")), "CraterShapeId");
-    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't fit");
-    refused(changed("team 0]", "Id=", With("7")), "Id");
+    refused(changed("sensors]", "_Sensors=", With("4000000000")), "too many",
+            {MCSaveFault::TooMany, "sensors", "_Sensors"});
+    refused(changed("contacts]", "_Pool=", With("60000000")), "too many", {MCSaveFault::TooMany, "contacts", "_Pool"});
+    refused(changed("craters]", "_NextSlot=", With("100000")), "doesn't fit",
+            {MCSaveFault::DoesntFit, "craters", "_NextSlot"});
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("500")), "CraterShapeId",
+            {MCSaveFault::DoesntFit, "craters", "CraterShapeId"});
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", With("-2")), "CraterShapeId",
+            {MCSaveFault::DoesntFit, "craters", "CraterShapeId"});
+    refused(changed("team 0]", "_LosContacts=", With("1 65000")), "doesn't fit",
+            {MCSaveFault::DoesntFit, "contacts", "TeamSlot"});
+    refused(changed("team 0]", "Id=", With("7")), "Id", {MCSaveFault::DoesntFit, "team 0", "Id"});
     // A unit of no side: it is taken down again with the battle, its ECM with it.
     const size_t walks = save.Saved.find("\nAppearance.CurrentGesture=");
     REQUIRE(walks != std::string::npos);
     const size_t unit = save.Saved.rfind("\n[", walks) + 2;
     const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
-    refused(changed(mech, "Team=", With("-")), "Team");
+    const std::string_view key = std::string_view(mech).substr(0, mech.size() - 1);
+    refused(changed(mech, "Team=", With("-")), "Team", {MCSaveFault::DoesntFit, key, "Team"});
     // Another's contact: one thing on the sensors can't be two.
     const std::string_view contact = "\nPotentialContact=";
     const size_t own = save.Saved.find(contact, walks) + contact.size();
     const size_t other = save.Saved.find(contact, own) + contact.size();
     REQUIRE(own < other);
     const std::string others = save.Saved.substr(other, save.Saved.find('\n', other) - other);
-    refused(changed(mech, "PotentialContact=", With(others)), "doesn't fit");
-    refused(changed(mech, "Appearance.CurrentFrame=", With("30000 30000 30000 30000")), "CurrentFrame");
-    refused(changed("page]", "Force.0.Lance=", With("-2")), "Lance");
+    refused(changed(mech, "PotentialContact=", With(others)), "doesn't fit",
+            {MCSaveFault::DoesntFit, "contacts", "_Lists"});
+    refused(changed(mech, "Appearance.CurrentFrame=", With("30000 30000 30000 30000")), "CurrentFrame",
+            {MCSaveFault::DoesntFit, key, "Appearance.CurrentFrame"});
+    refused(changed("page]", "Force.0.Lance=", With("-2")), "Lance", {MCSaveFault::DoesntFit, "page", "Force.0.Lance"});
     // A tile with a kind of road or bridge there is none of.
     refused(changed("movement map]", "Map.0=",
                     [](std::string_view line)
@@ -2044,7 +2089,23 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
                         const size_t value = line.find('=') + 1;
                         return std::format("{}{}", line.substr(0, value), std::string(line.size() - value, 'f'));
                     }),
-            "Overlay");
+            "Overlay", {MCSaveFault::DoesntFit, "movement map", "Map.Overlay"});
+
+    // An object's line that isn't its type, part and place, and a type no object is of.
+    constexpr std::string_view ObjectsHead = "[objects]\n";
+    const size_t object = save.Saved.find(ObjectsHead) + ObjectsHead.size();
+    const std::string first = save.Saved.substr(object, save.Saved.find('=', object) - object);
+    refused(changed("objects]", first + "=", With("x y z")), "can't be read",
+            {MCSaveFault::ObjectLine, "objects", first});
+    refused(changed("objects]", first + "=", With("99999 0 0")), "can be made",
+            {MCSaveFault::NoObject, "objects", first});
+    // A script's timer on an event no battle's timer is on.
+    constexpr std::string_view TimersHead = "[script timers]\n";
+    std::string timer = save.Saved;
+    const size_t timers = timer.find(TimersHead);
+    REQUIRE(timers != std::string::npos);
+    timer.insert(timers + TimersHead.size(), "Timers=1 7 -5 100 0\n");
+    refused(timer, "timer 7", {MCSaveFault::Timer, "script timers", "Timers"});
 
     // Past its side's list, the next sensor to look again is the first: where a sensor gone from it leaves the count.
     REQUIRE(RestoreInTheDark(mission, changed("team 0]", "NextSensorUpdate=", With("40"))).has_value());
@@ -2087,7 +2148,8 @@ TEST_CASE_ISOLATED(
     REQUIRE(routed != std::string::npos);
     const size_t head = saved.rfind("\n[", routed) + 2;
     const std::string pilot = saved.substr(head, saved.find(']', head) + 1 - head);
-    Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor");
+    Refused(mission, Changed(saved, pilot, "MoveOrders.GlobalPath.0.GoalDoor=", With("0")), "GoalDoor",
+            {MCSaveFault::DoesntFit, std::string_view(pilot).substr(0, pilot.size() - 1), "GoalDoor"});
     REQUIRE(RestoreInTheDark(mission, Changed(saved, pilot, "MoveOrders.Path.0.GlobalStep=", With("-1"))).has_value());
 
     for (int32_t turn = SavedTurn + 1; turn <= SavedTurn + After; turn++)
@@ -2312,12 +2374,12 @@ TEST_CASE_ISOLATED(
 
         // (Flushed: a value whose lack ends the run is the last named.)
         std::cout << std::format("  {} {}: ", at, all[at]) << std::flush;
-        const std::expected<void, std::string> restored = RestoreInTheDark(mission, without);
+        const std::expected<void, MCSaveFailure> restored = RestoreInTheDark(mission, without);
         MoveClockTo(save.ClockPhase);
 
         if (!restored.has_value())
         {
-            std::cout << std::format("seen, refused ({})\n", restored.error());
+            std::cout << std::format("seen, refused ({})\n", restored.error().Why);
             continue;
         }
 

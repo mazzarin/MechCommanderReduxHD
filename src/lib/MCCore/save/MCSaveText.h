@@ -7,6 +7,79 @@
 #include "lib/MCVector2D.h"
 #include "lib/MCVector3D.h"
 
+/// <summary>
+/// Port-only (Redux HD): what kept a battle's save from being read back, by kind. The reports say it by its name
+/// (<see cref="MCSaveFaultName"/>), with where it was (<see cref="MCSaveFailure"/>), and never a value from the save.
+/// </summary>
+enum class MCSaveFault : uint8_t
+{
+    /// <summary>The mission's units, as its load makes them, aren't the ones the save has (MCBattleSave::Read).</summary>
+    OtherUnits,
+    /// <summary>An [objects] line doesn't read as an object's type, part and place.</summary>
+    ObjectLine,
+    /// <summary>No object of the type an [objects] line gives can be made.</summary>
+    NoObject,
+    /// <summary>A value's line doesn't read as the value it is.</summary>
+    Unread,
+    /// <summary>A value read outside what its battle allows, or a list of another length (MCSaveArchive::Expect).</summary>
+    DoesntFit,
+    /// <summary>A count past its most, or past the records the rest of the save has room for (MCSaveArchive::Count).</summary>
+    TooMany,
+    /// <summary>A script's variable of another type than the script has now (MCSaveScripts).</summary>
+    OtherType,
+    /// <summary>A script's variable of another size than the script has now.</summary>
+    OtherSize,
+    /// <summary>A script's timer that can't be put back on its event.</summary>
+    Timer,
+};
+
+/// <summary>What the reports call <paramref name="fault"/>.</summary>
+std::string_view MCSaveFaultName(MCSaveFault fault);
+
+/// <summary>
+/// What kept a battle's save from being read back: its kind, and where, in the save format's own names, held to a form
+/// the reports may carry (<see cref="MCSaveReportSection"/>, <see cref="MCSaveReportField"/>); and the log's words.
+/// </summary>
+struct MCSaveFailure
+{
+    MCSaveFault Fault = MCSaveFault::Unread;
+    /// <summary>The section ("pilot 3", "objects", an object's key "part:2a4").</summary>
+    std::string Section;
+    /// <summary>The field, after the records it's inside ("Drop.2.Pilot"; a script's variable by its name).</summary>
+    std::string Field;
+    /// <summary>The same for the log, which may quote the save: never sent.</summary>
+    std::string Why;
+};
+
+/// <summary>
+/// <paramref name="fault"/> at <paramref name="field"/> of <paramref name="section"/>, both held to the reports' form;
+/// <paramref name="why"/> for the log.
+/// </summary>
+MCSaveFailure MCSaveFailureAt(MCSaveFault fault, std::string_view section, std::string_view field, std::string why);
+
+/// <summary>
+/// A section's name as the reports carry it: one of the sections the game writes ("battle", "pilot 3", "group 2.1"; a
+/// script library's without its file's name), or an object's key ("part:2a4", "part:2a4:2", "made:12"); else "other".
+/// A file can say anything; a report says only these.
+/// </summary>
+std::string MCSaveReportSection(std::string_view section);
+
+/// <summary>
+/// A field's name as the reports carry it: an object's key (an [objects] line's), or its parts between dots, each a name
+/// (letters, digits and _, not first a digit; a script's variable's may end ":type") or a number, any other part "?",
+/// and no longer than the reports take.
+/// </summary>
+std::string MCSaveReportField(std::string_view field);
+
+/// <summary>
+/// The version a save's header says made it, as the reports carry it: a version's characters ("0.9.2",
+/// "0.9.3-trial.2+5"), else "other"; empty if it says none.
+/// </summary>
+std::string MCSaveReportVersion(std::string_view version);
+
+/// <summary>The commit a save's header says made it, as the reports carry it: hex, else "other"; empty if none.</summary>
+std::string MCSaveReportCommit(std::string_view commit);
+
 /// <summary>The battle as text while it is written.</summary>
 class MCSaveWriter
 {

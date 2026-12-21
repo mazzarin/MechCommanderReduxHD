@@ -1402,7 +1402,7 @@ auto MCMission::EnterScenario() -> void
 }
 
 auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view battle)
-    -> std::expected<void, std::string>
+    -> std::expected<void, MCSaveFailure>
 {
     LeaveMission();
     State = MCMissionState::StartScenario;
@@ -1418,7 +1418,7 @@ auto MCMission::ReadySaved(MCMissionLaunch launch) -> void
     ShowLoadingScreen();
 }
 
-auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, std::string>
+auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, MCSaveFailure>
 {
     const std::string scenario = _Launch->Scenario;
     LoadScenario(scenario);
@@ -1426,17 +1426,17 @@ auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, 
     return ReadBattle(battle);
 }
 
-auto MCMission::ReadBattle(std::string_view battle) -> std::expected<MCSaveKeys, std::string>
+auto MCMission::ReadBattle(std::string_view battle) -> std::expected<MCSaveKeys, MCSaveFailure>
 {
     _ScriptsBefore = std::make_unique<MCScriptsAside>();
     return MCBattleSave::Read(battle);
 }
 
-auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKeys, std::string>& keys)
-    -> std::expected<void, std::string>
+auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKeys, MCSaveFailure>& keys)
+    -> std::expected<void, MCSaveFailure>
 {
     IntoTheBattlefield();
-    std::expected<void, std::string> restored = std::unexpected(keys.error_or(std::string()));
+    std::expected<void, MCSaveFailure> restored = std::unexpected(keys.error_or(MCSaveFailure{}));
 
     // One that can't be read is never entered: its first draw would look up what isn't there.
     if (keys.has_value())
@@ -1449,7 +1449,7 @@ auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKe
 
     if (!restored.has_value())
     {
-        SDL_Log("The battle saved can't be restored: %s", restored.error().c_str());
+        SDL_Log("The battle saved can't be restored: %s", restored.error().Why.c_str());
         LeaveMission();
 
         if (_ScriptsBefore != nullptr)

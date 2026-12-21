@@ -93,7 +93,7 @@ namespace
                              }
                              else
                              {
-                                 a.Fail(number, whole);
+                                 a.Fail(MCSaveFault::Unread, number, whole);
                              }
                          }
                      }

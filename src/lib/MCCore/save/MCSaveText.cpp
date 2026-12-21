@@ -42,6 +42,216 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>The longest field name the reports carry.</summary>
+    constexpr size_t MostFieldReported = 80;
+    /// <summary>The longest name and number a part of either has.</summary>
+    constexpr size_t MostNameChars = 48;
+    constexpr size_t MostNumberDigits = 8;
+    /// <summary>What a section or field part of no shape of the save's own is reported as.</summary>
+    constexpr std::string_view OtherSection = "other";
+    constexpr std::string_view OtherPart = "?";
+    /// <summary>A script variable's type line's ending (MCSaveScripts).</summary>
+    constexpr std::string_view TypeEnding = ":type";
+
+    bool IsDigits(std::string_view text, size_t most)
+    {
+        return !text.empty() && text.size() <= most &&
+               std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+    }
+
+    bool IsHex(std::string_view text, size_t most)
+    {
+        return !text.empty() && text.size() <= most &&
+               std::ranges::all_of(text, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    }
+
+    /// <summary>Letters, digits and _, not first a digit: a name in the save's code or a script's.</summary>
+    bool IsName(std::string_view text)
+    {
+        const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+        return !text.empty() && text.size() <= MostNameChars && letter(text.front()) &&
+               std::ranges::all_of(text, [&letter](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+    }
+
+    /// <summary>
+    /// The sections the game writes (save/MCSaveFields*.cpp, MCSaveScripts.cpp, MCBattleSave.cpp), and those it writes
+    /// a number after. A section of a later build's is "other" until it's added here.
+    /// </summary>
+    constexpr auto SectionNames = std::to_array<std::string_view>(
+        {"battle",  "brain schedule", "camera",  "contacts",       "craters",        "doors",         "fires",
+         "frame",   "lists",          "mission", "movement map",   "music",          "numbers",       "object map",
+         "objects", "page",           "paths",   "reserved cells", "script mission", "script timers", "scripts",
+         "seen",    "sensors",        "trains",  "mission's own"});
+    constexpr auto NumberedSectionNames = std::to_array<std::string_view>(
+        {"commander", "contact", "group", "pilot", "script pilot", "sensor", "team", "train"});
+    /// <summary>A script library's section: its file's name after it, never reported.</summary>
+    constexpr std::string_view LibrarySection = "script library";
+
+    /// <summary>A number, or two with a dot between ("group 2.1").</summary>
+    bool IsNumbering(std::string_view text)
+    {
+        const size_t dot = text.find('.');
+        return dot == std::string_view::npos ? IsDigits(text, MostNumberDigits)
+                                             : IsDigits(text.substr(0, dot), MostNumberDigits) &&
+                                                   IsDigits(text.substr(dot + 1), MostNumberDigits);
+    }
+
+    /// <summary>An object's key ("part:2a4", "part:2a4:2", "made:12": MCBattleSave's).</summary>
+    bool IsObjectKey(std::string_view text)
+    {
+        constexpr std::string_view Part = "part:";
+        constexpr std::string_view Made = "made:";
+        constexpr size_t MostPartDigits = 8;
+
+        if (text.starts_with(Made))
+        {
+            return IsDigits(text.substr(Made.size()), MostNumberDigits);
+        }
+
+        if (!text.starts_with(Part))
+        {
+            return false;
+        }
+
+        const std::string_view rest = text.substr(Part.size());
+        const size_t colon = rest.find(':');
+        return colon == std::string_view::npos
+                   ? IsHex(rest, MostPartDigits)
+                   : IsHex(rest.substr(0, colon), MostPartDigits) && IsDigits(rest.substr(colon + 1), MostNumberDigits);
+    }
+}
+
+auto MCSaveFaultName(MCSaveFault fault) -> std::string_view
+{
+    switch (fault)
+    {
+        case MCSaveFault::OtherUnits:
+            return "otherUnits";
+        case MCSaveFault::ObjectLine:
+            return "objectLine";
+        case MCSaveFault::NoObject:
+            return "noObject";
+        case MCSaveFault::Unread:
+            return "unread";
+        case MCSaveFault::DoesntFit:
+            return "doesntFit";
+        case MCSaveFault::TooMany:
+            return "tooMany";
+        case MCSaveFault::OtherType:
+            return "otherType";
+        case MCSaveFault::OtherSize:
+            return "otherSize";
+        case MCSaveFault::Timer:
+            return "timer";
+    }
+
+    return "unread";
+}
+
+auto MCSaveFailureAt(MCSaveFault fault, std::string_view section, std::string_view field, std::string why)
+    -> MCSaveFailure
+{
+    return {.Fault = fault,
+            .Section = MCSaveReportSection(section),
+            .Field = MCSaveReportField(field),
+            .Why = std::move(why)};
+}
+
+auto MCSaveReportSection(std::string_view section) -> std::string
+{
+    if (std::ranges::contains(SectionNames, section) || IsObjectKey(section))
+    {
+        return std::string(section);
+    }
+
+    if (section.starts_with(LibrarySection) && section.substr(LibrarySection.size()).starts_with(' '))
+    {
+        return std::string(LibrarySection);
+    }
+
+    // A name and a numbering ("pilot 3", "script pilot 2", "group 2.1").
+    const size_t space = section.rfind(' ');
+    const bool numbered = space != std::string_view::npos &&
+                          std::ranges::contains(NumberedSectionNames, section.substr(0, space)) &&
+                          IsNumbering(section.substr(space + 1));
+    return numbered ? std::string(section) : std::string(OtherSection);
+}
+
+auto MCSaveReportVersion(std::string_view version) -> std::string
+{
+    constexpr size_t MostVersionChars = 24;
+    const auto versionChar = [](char c)
+    {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' ||
+               c == '+';
+    };
+
+    if (version.empty())
+    {
+        return {};
+    }
+
+    return version.size() <= MostVersionChars && std::ranges::all_of(version, versionChar) ? std::string(version)
+                                                                                           : std::string(OtherSection);
+}
+
+auto MCSaveReportCommit(std::string_view commit) -> std::string
+{
+    constexpr size_t MostCommitChars = 40;
+
+    if (commit.empty())
+    {
+        return {};
+    }
+
+    return IsHex(commit, MostCommitChars) ? std::string(commit) : std::string(OtherSection);
+}
+
+auto MCSaveReportField(std::string_view field) -> std::string
+{
+    // An [objects] line's: the object's key.
+    if (IsObjectKey(field))
+    {
+        return std::string(field);
+    }
+
+    std::string reported;
+
+    for (std::string_view rest = field;;)
+    {
+        const size_t dot = rest.find('.');
+        std::string_view part = rest.substr(0, dot);
+        const std::string_view name =
+            part.ends_with(TypeEnding) ? part.substr(0, part.size() - TypeEnding.size()) : part;
+        const bool fits = IsName(name) || (name.size() == part.size() && IsDigits(part, MostNumberDigits));
+
+        if (!reported.empty())
+        {
+            reported += '.';
+        }
+
+        reported += fits ? part : OtherPart;
+
+        if (dot == std::string_view::npos)
+        {
+            break;
+        }
+
+        rest = rest.substr(dot + 1);
+    }
+
+    // Cut short, it ends in a whole part.
+    if (reported.size() > MostFieldReported)
+    {
+        const size_t cut = reported.rfind('.', MostFieldReported);
+        reported.resize(cut != std::string::npos ? cut : MostFieldReported);
+    }
+
+    return reported;
+}
+
 auto MCSaveWriter::Section(std::string_view name) -> void
 {
     _Text += '[';

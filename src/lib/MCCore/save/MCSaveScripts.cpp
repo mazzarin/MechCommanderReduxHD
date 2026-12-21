@@ -126,7 +126,7 @@ namespace
 
         if (saved != type)
         {
-            a.Fail(name, "another type");
+            a.Fail(MCSaveFault::OtherType, name, "another type");
             return;
         }
 
@@ -135,7 +135,7 @@ namespace
         // One whose size changed since the save: the battle's script isn't the one it was.
         if (values.size() != count)
         {
-            a.Fail(name, "another size");
+            a.Fail(MCSaveFault::OtherSize, name, "another size");
             return;
         }
 
@@ -300,7 +300,7 @@ auto MCSaveFields::Timers(MCSaveArchive& a) -> void
 
     if (const std::optional<MCSavedTimer> wrong = PutTimers(saved, timers.ScriptClock()); wrong.has_value())
     {
-        a.Fail("Timers", std::format("timer {} of event {}", (*wrong)[0], (*wrong)[1]));
+        a.Fail(MCSaveFault::Timer, "Timers", std::format("timer {} of event {}", (*wrong)[0], (*wrong)[1]));
     }
 }
 
