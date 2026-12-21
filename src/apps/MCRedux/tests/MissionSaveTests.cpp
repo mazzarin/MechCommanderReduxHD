@@ -1322,6 +1322,446 @@ TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't sc
     CHECK(std::ranges::none_of(TacticalInterface()->ScrollKeysHeld, std::identity()));
 }
 
+namespace
+{
+    /// <summary>The unit DATA shows in a deck's case.</summary>
+    enum class MCShownUnit : uint8_t
+    {
+        None,
+        Mech,
+        VehicleWithPassengers,
+        EmptyVehicle,
+        /// <summary>An empty vehicle, then a building clicked, which DATA doesn't take.</summary>
+        Building,
+    };
+
+    /// <summary>A deck as a battle is saved: its page, the unit DATA shows, whether it's away, and the rest.</summary>
+    struct MCDeckCase
+    {
+        MCTacmapPage Page = MCTacmapPage::Map;
+        MCShownUnit Unit = MCShownUnit::None;
+        bool Hidden = false;
+        /// <summary>
+        /// The palette open, the minimap zoomed in and scrolled, the view zoomed out, a lance linked, two units picked.
+        /// </summary>
+        bool Extras = false;
+    };
+
+    std::string CaseName(const MCDeckCase& deck)
+    {
+        constexpr std::array<std::string_view, 4> Pages = {"map", "DATA", "mission", "salvage"};
+        constexpr std::array<std::string_view, 5> Units = {"no unit", "a 'Mech", "a vehicle with passengers",
+                                                           "an empty vehicle", "an empty vehicle, a building clicked"};
+        return std::format("{} page, {}{}{}", Pages[static_cast<size_t>(deck.Page)],
+                           Units[static_cast<size_t>(deck.Unit)], deck.Hidden ? ", away" : "",
+                           deck.Extras ? ", palette, zooms, link, picks" : "");
+    }
+
+    /// <summary>The parts a deck's cases show and pick.</summary>
+    struct MCDeckParts
+    {
+        /// <summary>The player's first unit, and their second (the first, if it's alone).</summary>
+        int32_t Mech = 0;
+        int32_t Second = 0;
+        int32_t Vehicle = 0;
+        int32_t Building = 0;
+    };
+
+    /// <summary>The deck's state as the battle model, the controller and the view hold it, in words.</summary>
+    std::string DeckState()
+    {
+        const MCTacticalInterface& iface = *TacticalInterface();
+        const MCBattleModel& battle = iface.Battle();
+        const std::shared_ptr<MCGameObject> data = battle.DataObject.lock();
+        const MCMinimap& minimap = battle.Minimap();
+        const std::pair<int32_t, int32_t> place = MapPlace();
+        std::string picked;
+
+        for (const int32_t part : iface.SelectedMovers)
+        {
+            picked += std::format(" {:x}", part);
+        }
+
+        return std::format("deck at {},{}, page {}, DATA {:x}, away {}, palette {}, minimap {}x at {},{}, view out {}, "
+                           "linked {}, picked{}",
+                           place.first, place.second, std::to_underlying(battle.Page),
+                           data != nullptr ? data->PartId : -1, battle.DeckHidden, battle.PaletteShown, minimap.Zoom,
+                           minimap.ScrollX, minimap.ScrollY, MCMainView()->ZoomedOut(), battle.IsLinked(0), picked);
+    }
+
+    /// <summary>The minimap zoomed in or out as its keys do (the map's own message), till it's at <paramref name="zoom"/>.</summary>
+    void ZoomMinimapTo(int32_t zoom)
+    {
+        MCMinimap& minimap = TacticalInterface()->Battle().Minimap();
+
+        while (minimap.Zoom != zoom)
+        {
+            const int32_t was = minimap.Zoom;
+            APostMessage(*TacticalMap(),
+                         minimap.Zoom < zoom ? MCTacmapLayout::EventZoomIn : MCTacmapLayout::EventZoomOut);
+            MCTestGame::RunFrame(TurnSeconds);
+            REQUIRE(minimap.Zoom != was);
+        }
+    }
+
+    /// <summary>
+    /// The deck as <paramref name="deck"/> asks, out (<see cref="PutDeckAway"/> puts it away), from the map page with
+    /// nothing shown, the radio quiet (its speaker's card blinks, and a load leaves the radio quiet).
+    /// </summary>
+    void StageDeck(const MCDeckCase& deck, const MCDeckParts& parts)
+    {
+        MCTacticalInterface& iface = *TacticalInterface();
+        MCBattleModel& battle = iface.Battle();
+        REQUIRE(WaitFor([&battle] { return battle.Speaker.expired(); }));
+        iface.ShowPage(MCTacmapPage::Map);
+        DeckFrames();
+        battle.DataObject.reset();
+        const auto vehicle = std::static_pointer_cast<MCGroundVehicle>(GetMoverFromPartId(parts.Vehicle));
+        REQUIRE(vehicle != nullptr);
+        std::ranges::fill(vehicle->Passengers, std::weak_ptr<MCMechWarrior>());
+
+        switch (deck.Unit)
+        {
+            case MCShownUnit::None:
+                break;
+            case MCShownUnit::Mech:
+                iface.SetDataUnit(parts.Mech);
+                break;
+            case MCShownUnit::VehicleWithPassengers:
+            {
+                static_cast<void>(VehicleWithPassengers());
+                iface.SetDataUnit(parts.Vehicle);
+                break;
+            }
+            case MCShownUnit::EmptyVehicle:
+                iface.SetDataUnit(parts.Vehicle);
+                break;
+            case MCShownUnit::Building:
+            {
+                // A building clicked while DATA is closed, after a vehicle: DATA keeps the vehicle.
+                iface.SetDataUnit(parts.Vehicle);
+                iface.SetDataUnit(parts.Building);
+                REQUIRE(battle.DataObject.lock() != nullptr);
+                REQUIRE(battle.DataObject.lock()->PartId == parts.Vehicle);
+                break;
+            }
+        }
+
+        constexpr int32_t ScrolledBy = 7;
+        ZoomMinimapTo(deck.Extras ? 2 : 1);
+
+        if (deck.Extras)
+        {
+            battle.Minimap().ScrollMap(ScrolledBy, ScrolledBy);
+        }
+
+        if (battle.PaletteShown != deck.Extras)
+        {
+            ::TogglePalette();
+        }
+
+        if (MCMainView()->ZoomedOut() != deck.Extras)
+        {
+            MCMainView()->ToggleZoom();
+        }
+
+        battle.SetLinked(0, deck.Extras);
+        iface.ClearMechSelection();
+
+        if (deck.Extras)
+        {
+            iface.SelectMech(parts.Mech);
+            iface.SelectMech(parts.Second);
+        }
+
+        iface.ShowPage(deck.Page);
+        DeckFrames();
+    }
+
+    /// <summary>The deck slid away, as its tab's click does.</summary>
+    void PutDeckAway()
+    {
+        TacticalMap()->HideMe(true);
+        DeckFrames();
+        REQUIRE(TacticalInterface()->Battle().DeckHidden);
+    }
+
+    /// <summary>The deck's parts of the screen as shown now: the map's, its tabs' and its palette's when open.</summary>
+    std::vector<uint8_t> DeckShown()
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        std::vector<uint8_t> shown = PartShown(*map);
+
+        for (const MCGuiHandle<MCGuiObject>* part : {&map->TabStrip, &map->PaletteFrame})
+        {
+            if (const std::shared_ptr<MCGuiObject> object = part->Lock(); object != nullptr && object->IsShowing())
+            {
+                std::ranges::copy(PartShown(*object), std::back_inserter(shown));
+            }
+        }
+
+        return shown;
+    }
+
+    /// <summary>
+    /// The 'Mech bar's cards and lance icons shown, one after another. (The bar spans the screen's foot, the world
+    /// showing between them.)
+    /// </summary>
+    std::vector<uint8_t> CardsShown()
+    {
+        const std::shared_ptr<MCMechBar> bar = TacticalInterface()->MechBar.Lock();
+        REQUIRE(bar != nullptr);
+        std::vector<std::shared_ptr<MCGuiObject>> cards;
+        std::ranges::copy(bar->Buttons(), std::back_inserter(cards));
+        std::ranges::copy(bar->LanceIcons(), std::back_inserter(cards));
+        std::vector<uint8_t> shown;
+
+        for (const std::shared_ptr<MCGuiObject>& card : cards)
+        {
+            if (card != nullptr && card->IsShowing())
+            {
+                std::ranges::copy(PartShown(*card), std::back_inserter(shown));
+            }
+        }
+
+        return shown;
+    }
+
+    /// <summary>
+    /// The deck as the player sees it under the pause menu: its state in words, its pictures, and the deck (its tabs and
+    /// palette too) and the 'Mech bar's cards on the screen (the world beyond them is the battle's, whose units' walking frames a load may start a
+    /// frame apart).
+    /// </summary>
+    struct MCDeckSeen
+    {
+        std::string State;
+        MCDataPictures Pictures;
+        std::vector<uint8_t> Deck;
+        std::vector<uint8_t> Cards;
+    };
+
+    MCDeckSeen SeeDeck()
+    {
+        if (!MCPauseScreen::Shows())
+        {
+            MCPauseScreen::OpenOverMission();
+        }
+
+        DeckFrames();
+
+        // The objectives' marks blink on the map page in a pause: seen lit.
+        if (TacticalInterface()->Battle().ShowsMapPage())
+        {
+            REQUIRE(WaitFor([] { return MCMinimap::MarkersLit; }));
+        }
+
+        return {.State = DeckState(), .Pictures = DataPictures(), .Deck = DeckShown(), .Cards = CardsShown()};
+    }
+
+    /// <summary>How many of <paramref name="now"/>'s pixels differ from <paramref name="then"/>'s: nothing when none do.</summary>
+    std::string PixelsDiffering(const std::vector<uint8_t>& then, const std::vector<uint8_t>& now)
+    {
+        if (now.size() != then.size())
+        {
+            return std::format("{} pixels, not {}", now.size(), then.size());
+        }
+
+        const size_t differ = std::transform_reduce(then.begin(), then.end(), now.begin(), size_t{0}, std::plus<>(),
+                                                    std::not_equal_to<>());
+        return differ == 0 ? std::string() : std::format("{} of {} pixels differ", differ, now.size());
+    }
+
+    /// <summary>The deck seen <paramref name="now"/> is <paramref name="then"/>: its state, its pictures and its pixels.</summary>
+    void SameDeck(const MCDeckSeen& then, const MCDeckSeen& now)
+    {
+        CHECK_EQ(now.State, then.State);
+        CHECK(now.Pictures == then.Pictures);
+        CHECK_EQ(PixelsDiffering(then.Deck, now.Deck), "");
+        CHECK_EQ(PixelsDiffering(then.Cards, now.Cards), "");
+    }
+
+    /// <summary>
+    /// The deck seen now is <paramref name="then"/>; one that was away and <paramref name="out"/> before, brought out,
+    /// is that, and goes away again.
+    /// </summary>
+    void SeesAgain(const MCDeckSeen& then, const std::optional<MCDeckSeen>& out, std::string_view when)
+    {
+        MCTest::Scope scope{std::string(when)};
+        SameDeck(then, SeeDeck());
+
+        if (out.has_value())
+        {
+            MCTest::Scope brought{"brought out"};
+            TacticalMap()->HideMe(false);
+            SameDeck(*out, SeeDeck());
+            PutDeckAway();
+        }
+    }
+
+    /// <summary>
+    /// The deck played on from <paramref name="deck"/> to another page, unit, place and extras, so a load has the whole
+    /// deck to put back.
+    /// </summary>
+    void StirDeck(const MCDeckCase& deck, const MCDeckParts& parts)
+    {
+        constexpr int32_t Pages = 4;
+
+        if (MCPauseScreen::Shows())
+        {
+            MCSavedPlay::Resume();
+        }
+
+        const MCDeckCase other{.Page = static_cast<MCTacmapPage>((std::to_underlying(deck.Page) + 1) % Pages),
+                               .Unit = deck.Unit == MCShownUnit::Mech ? MCShownUnit::VehicleWithPassengers
+                                                                      : MCShownUnit::Mech,
+                               .Hidden = !deck.Hidden,
+                               .Extras = !deck.Extras};
+        StageDeck(other, parts);
+
+        if (other.Hidden)
+        {
+            PutDeckAway();
+        }
+    }
+
+    /// <summary>
+    /// Each of <paramref name="decks"/> staged, seen and saved from the pause menu, then played on to another deck and
+    /// loaded (LOAD GAME's way), played on again and quick-loaded (F8's), and after each INTERFACE STYLE switched there
+    /// and back: each time the deck the player saw.
+    /// </summary>
+    void DecksComeBack(std::span<const MCDeckCase> decks)
+    {
+        constexpr std::string_view SaveName = "the deck";
+        const MCTestGame::SaveGameCleanup cleanup;
+        // The zoom as in play, not fixed.
+        MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        // (Saved once its start is over, as a player can.)
+        REQUIRE(WaitFor([] { return !Scenario()->StartingUp; }));
+        // The mouse aside, over the world clear of the deck, the bar, the force and the edges' scrolling: it starts in
+        // the screen's middle, on the lead 'Mech the camera holds, whose card it lights (the mouse's, which a load
+        // leaves to the next frame of play).
+        const int32_t asideX = ScreenWindow()->Width() * 3 / 4;
+        const int32_t asideY = ScreenWindow()->Height() / 8;
+        MCScreenInput::RealMove(asideX, asideY);
+        std::shared_ptr<MCGameObject> building;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                if (building == nullptr && object->ObjectClass == MCObjectClass::Building && object->PartId > 0 &&
+                    ObjectList()->FindObjectFromPart(object->PartId) == object)
+                {
+                    building = std::static_pointer_cast<MCGameObject>(object);
+                }
+            }
+        }
+
+        REQUIRE(building != nullptr);
+        const std::vector<int32_t> force = ForceParts();
+        REQUIRE(GetMoverFromPartId(force[0])->ObjectClass == MCObjectClass::BattleMech);
+        const MCDeckParts parts{.Mech = force[0],
+                                .Second = force.size() > 1 ? force[1] : force[0],
+                                .Vehicle = VehicleWithPassengers()->PartId,
+                                .Building = building->PartId};
+        MCSaves& saves = MCSaves::Game();
+
+        for (const MCDeckCase& deck : decks)
+        {
+            MCTest::Scope scope{CaseName(deck)};
+
+            if (MCPauseScreen::Shows())
+            {
+                MCSavedPlay::Resume();
+            }
+
+            StageDeck(deck, parts);
+            std::optional<MCDeckSeen> out;
+
+            if (deck.Hidden)
+            {
+                out = SeeDeck();
+                MCSavedPlay::Resume();
+                PutDeckAway();
+            }
+
+            const MCDeckSeen seen = SeeDeck();
+            REQUIRE(!saves.BeginWriteMission(std::string(SaveName), MCMissionSave::Take(), MCSaves::MCThen::Look)
+                         .has_value());
+            std::optional<MCSaves::MCWritten> written;
+            REQUIRE(WaitFor(
+                [&]
+                {
+                    // (Told once, and asked again after.)
+                    written = written.has_value() ? written : saves.WriteEnded();
+                    return written.has_value();
+                }));
+            REQUIRE(*written == MCSaves::MCWritten::Saved);
+            MCQuickSave::Save();
+            REQUIRE(MCQuickSave::Finish());
+
+            StirDeck(deck, parts);
+            MCSavedPlay::LoadAsAPlayer(std::string(SaveName));
+            SeesAgain(seen, out, "loaded");
+            StyleThereAndBack();
+            SeesAgain(seen, out, "loaded, the style switched there and back");
+
+            StirDeck(deck, parts);
+            MCQuickSave::Load();
+            REQUIRE(MCScreenChange::Running());
+            REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+            // (F8 plays on.)
+            REQUIRE(Mission()->State == MCMissionState::Scenario);
+            CHECK(!MCPauseScreen::Shows());
+            CHECK(!GamePaused);
+            SeesAgain(seen, out, "quick-loaded");
+            StyleThereAndBack();
+            SeesAgain(seen, out, "quick-loaded, the style switched there and back");
+        }
+    }
+
+    /// <summary>
+    /// Every page, every kind of unit DATA shows, the deck out and away, and the extras on and off, each in one case at
+    /// least: DATA with each unit, and a unit kept off DATA. (Every page with every unit, out and away, with and without
+    /// the extras, is 80 cases and some minutes: what they found has tests of its own.)
+    /// </summary>
+    std::vector<MCDeckCase> SomeDecks()
+    {
+        using enum MCTacmapPage;
+        using enum MCShownUnit;
+        return {
+            {.Page = Info, .Unit = Mech, .Hidden = false, .Extras = true},
+            {.Page = Info, .Unit = VehicleWithPassengers, .Hidden = true, .Extras = false},
+            {.Page = Info, .Unit = EmptyVehicle, .Hidden = true, .Extras = true},
+            {.Page = Info, .Unit = Building, .Hidden = false, .Extras = false},
+            {.Page = Map, .Unit = Mech, .Hidden = true, .Extras = true},
+            {.Page = Mission, .Unit = VehicleWithPassengers, .Hidden = false, .Extras = false},
+            {.Page = Salvage, .Unit = None, .Hidden = true, .Extras = true},
+        };
+    }
+}
+
+/// <summary>
+/// The deck as a battle was saved comes back as the player saw it, loaded, quick-loaded, and with INTERFACE STYLE
+/// switched there and back after each: every page, every kind of unit DATA shows, the deck out and away, the palette, the
+/// minimap's zoom and scroll, the view's zoom, a lance linked and units picked. A load makes the deck again from the
+/// battle model's saved state, which a mission's start never has.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "mission save: the deck comes back as saved, on each page and unit, loaded, quick-loaded and restyled")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::vector<MCDeckCase> decks = SomeDecks();
+    DecksComeBack(decks);
+}
+
 /// <summary>
 /// OB-297 (fixed): a weapon in none of a 'Mech's critical spaces (LosTech lists some) fires from hot spot 0, not from
 /// whatever number lay past its body's locations: a loaded battle's shots left from another place than the unbroken's.
