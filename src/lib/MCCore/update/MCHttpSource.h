@@ -17,12 +17,16 @@
 /// (a lost connection, a timeout, the host's 5xx, 408 or 429) goes to the next host at once, and once every host has
 /// failed it is tried again, waiting longer each time (a wait drawn at random from the last part of its longest, so
 /// players cut off at once don't all come back at once) and resuming where the bytes stopped, through an outage of a
-/// couple of minutes (<see cref="MCRetries"/>); any other (a missing file, one not as the list has it) leaves that host
+/// couple of minutes by the clock, each try's own time counted (<see cref="MCRetries"/>), told as it goes
+/// (MCContentStage::MCSource::WatchRetries); any other (a missing file, one not as the list has it) leaves that host
 /// out for the file, and fails it once every host is out.
 /// </summary>
 namespace MCHttpSource
 {
-    /// <summary>The first wait to try again, the longest, and the outage the waits ride out (their sum).</summary>
+    /// <summary>
+    /// The first wait to try again, the longest, and the outage the tries ride out: by the clock, from a file's first
+    /// try or its last bytes, the tries' own time (a connection's timeout) counted as well as the waits.
+    /// </summary>
     constexpr std::chrono::milliseconds FirstRetryWait = std::chrono::seconds(1);
     constexpr std::chrono::milliseconds LongestRetryWait = std::chrono::seconds(30);
     constexpr std::chrono::milliseconds OutageRiddenOut = std::chrono::minutes(2);
@@ -30,8 +34,9 @@ namespace MCHttpSource
     /// <summary>
     /// How a source tries again after failures that may pass, each a round of the hosts that all failed: waits doubling
     /// from <see cref="First"/> up to <see cref="Longest"/> (MCRetryDelay), each drawn from the last
-    /// <see cref="Jitter"/> share of its longest, until the waits made add up to <see cref="RideOut"/>. A try that
-    /// brought bytes starts them over, so a long download survives many cuts.
+    /// <see cref="Jitter"/> share of its longest, none past the ride-out, until <see cref="RideOut"/> has gone by since
+    /// the file's first try (every host tried by then): a connection that times out each try takes no longer than one
+    /// refused at once. A try that brought bytes starts it over, so a long download survives many cuts.
     /// </summary>
     struct MCRetries
     {
@@ -43,7 +48,8 @@ namespace MCHttpSource
 
     /// <summary>
     /// The longest each wait before a try again after a run of failures is, in order, until they add up to the
-    /// ride-out: the waits a source makes without jitter, after which it gives up (with jitter it makes more, shorter).
+    /// ride-out: the waits a source makes without jitter when its tries take no time, after which it gives up (with
+    /// jitter it makes more, shorter; with tries that take time, fewer, the last cut short at the ride-out).
     /// </summary>
     std::vector<std::chrono::milliseconds> RetryWaits(const MCRetries& retries = {});
 

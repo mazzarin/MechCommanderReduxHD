@@ -17,8 +17,6 @@
 
 namespace
 {
-    /// <summary>A wait this long for each step (resolve, connect, send, the host's next bytes) ends the transfer.</summary>
-    constexpr int IdleMilliseconds = 30000;
     /// <summary>The body is read in pieces this big.</summary>
     constexpr size_t PieceBytes = 64 * 1024;
     constexpr std::string_view StoppedError = "stopped";
@@ -30,10 +28,21 @@ namespace
 
     /// <summary>
     /// WinHTTP's errors for a host out of reach: a timeout (12002), its name not found (12007), no connection (12029), a
-    /// connection reset or ended (12030).
+    /// connection reset or ended (12030), ended before any answer (12152); and the secure connection refused, as when
+    /// something between scans https with its own certificate (an antivirus) or blocks it: no secure channel (12175,
+    /// 12157), a certificate not trusted, out of date or for another name (12045, 12037, 12038, 12169).
     /// </summary>
-    constexpr std::array<DWORD, 4> UnreachableErrors = {ERROR_WINHTTP_TIMEOUT, ERROR_WINHTTP_NAME_NOT_RESOLVED,
-                                                        ERROR_WINHTTP_CANNOT_CONNECT, ERROR_WINHTTP_CONNECTION_ERROR};
+    constexpr std::array<DWORD, 11> UnreachableErrors = {ERROR_WINHTTP_TIMEOUT,
+                                                         ERROR_WINHTTP_NAME_NOT_RESOLVED,
+                                                         ERROR_WINHTTP_CANNOT_CONNECT,
+                                                         ERROR_WINHTTP_CONNECTION_ERROR,
+                                                         ERROR_WINHTTP_INVALID_SERVER_RESPONSE,
+                                                         ERROR_WINHTTP_SECURE_FAILURE,
+                                                         ERROR_WINHTTP_SECURE_CHANNEL_ERROR,
+                                                         ERROR_WINHTTP_SECURE_INVALID_CA,
+                                                         ERROR_WINHTTP_SECURE_CERT_DATE_INVALID,
+                                                         ERROR_WINHTTP_SECURE_CERT_CN_INVALID,
+                                                         ERROR_WINHTTP_SECURE_INVALID_CERT};
 
     /// <summary>What failed, with WinHTTP's error, and whether that's the host out of reach.</summary>
     MCHttpSource::MCGetError Failed(std::string_view what, DWORD error)
@@ -142,7 +151,8 @@ namespace
     class MCWinGet final : public MCHttpSource::MCGet
     {
     public:
-        MCWinGet() : _Session(MCWinHttp::OpenSession(IdleMilliseconds, WINHTTP_FLAG_ASYNC))
+        explicit MCWinGet(std::chrono::milliseconds step)
+            : _Session(MCWinHttp::OpenSession(static_cast<int>(step.count()), WINHTTP_FLAG_ASYNC))
         {
             if (_Session == nullptr)
             {
@@ -463,7 +473,12 @@ namespace
 
 std::unique_ptr<MCHttpSource::MCGet> MCMakeHttpGet()
 {
-    return std::make_unique<MCWinGet>();
+    return MCMakeHttpGetWaiting(HttpStepTime);
+}
+
+std::unique_ptr<MCHttpSource::MCGet> MCMakeHttpGetWaiting(std::chrono::milliseconds step)
+{
+    return std::make_unique<MCWinGet>(step);
 }
 
 #endif

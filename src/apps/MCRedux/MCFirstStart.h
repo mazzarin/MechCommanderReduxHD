@@ -2,6 +2,7 @@
 
 #include "update/MCUpdateWork.h"
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -17,8 +18,11 @@
 /// Port-only: the first start of a copy an installer prepared (update/MCContentUpdater.h's AwaitsInstall). The game's
 /// content is downloaded before anything opens, so its art and fonts may not be there yet: a small window of its own,
 /// drawn with SDL's 2D renderer and its built-in text, shows the progress: how much is in, the speed and the time left.
-/// Closing it stops the download, and the next start carries on where it stopped. A download that fails says in the
-/// same window what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen,
+/// Before the bytes are known it says what it's doing (contacting the download server, checking the files already
+/// here), a block going to and fro on its bar; while a file is tried again, that the server can't be reached (or is
+/// busy) and when it tries again; the download gives up a couple of minutes after its last bytes
+/// (update/MCHttpSource.h). Closing it stops the download, and the next start carries on where it stopped. A download
+/// that fails says in the same window what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen,
 /// for an update that stopped partway, is such a window too (<see cref="Ask"/>).
 /// </summary>
 namespace MCFirstStart
@@ -52,11 +56,20 @@ namespace MCFirstStart
     };
 
     /// <summary>
-    /// The line under the heading: what's going on before the bytes are known ("LOOKING AT WHAT'S NEEDED."), while
-    /// what an earlier start left is checked ("CHECKING WHAT'S ALREADY DOWNLOADED."), or how much is in ("1.2 GB OF
-    /// 6.5 GB"); "STOPPING." once the window is closed.
+    /// The line under the heading: what's going on before the bytes are known ("CONTACTING THE DOWNLOAD SERVER."),
+    /// while the game's files already here are looked at ("CHECKING THE FILES ALREADY HERE."), while what an earlier
+    /// start left is checked ("CHECKING WHAT'S ALREADY DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); while a
+    /// file is tried again, why ("CAN'T REACH THE DOWNLOAD SERVER.", "THE DOWNLOAD SERVER IS BUSY."); "STOPPING." once
+    /// the window is closed.
     /// </summary>
-    std::string AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping);
+    std::string AmountLine(const MCUpdateWork::MCProgressReport& report,
+                           const std::optional<MCUpdateWork::MCRetrying>& retrying, bool stopping);
+
+    /// <summary>
+    /// The line under the bar while a file is tried again: when the next try starts, counted down by the second ("TRYING
+    /// AGAIN IN 12 SECONDS."), or that it's under way ("TRYING AGAIN.").
+    /// </summary>
+    std::string RetryLine(const MCUpdateWork::MCRetrying& retrying, std::chrono::steady_clock::time_point now);
 
     /// <summary>
     /// What the window says when the work failed (<see cref="RunAsking"/>): what's wrong, in plain words, by its kind

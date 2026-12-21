@@ -102,6 +102,13 @@ namespace MCContentStage
         virtual bool HostUnreachable() const { return false; }
 
         /// <summary>
+        /// From now on, <paramref name="watch"/> is told how this source's tries again stand as they change, and those of
+        /// the sources made from it later (<see cref="Another"/>). Set before it fetches. Here nothing is told: the
+        /// source never tries again.
+        /// </summary>
+        virtual void WatchRetries(MCUpdateWork::MCRetryWatch /*watch*/) {}
+
+        /// <summary>
         /// The mirrors (release.json's): other hosts serving the release's content as this one does. From now on each
         /// file under lists/, zips/ and patches/ starts from one of the hosts, this one among them, picked at random,
         /// and goes on from the next when one fails it (an error, a missing file, a connection lost midway), resuming

@@ -8,6 +8,7 @@
 #include "../MCHttpGet.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
+#include "MCTestHost.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -3566,9 +3567,10 @@ namespace
         MCContentStage::MCSource& _Inner;
     };
 
-    /// <summary>What the first start's window says when it can't reach the host.</summary>
+    /// <summary>What the first start's window says when it can't reach the host: the likely cause, and the step.</summary>
     constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
+        "CAN'T REACH THE DOWNLOAD SERVER. A FIREWALL OR ANTIVIRUS MAY BE BLOCKING MECHCOMMANDER REDUX HD.\n\nALLOW IT "
+        "THERE, OR CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
 
     /// <summary>The first start's windows for the tests: hidden, saved with --shots as <paramref name="shot"/>.</summary>
     MCFirstStart::MCWindowOptions TestWindow(std::optional<size_t> answer, std::string_view shot = {})
@@ -3596,17 +3598,35 @@ namespace
     }
 }
 
-TEST_CASE("first start: the window's line says what's going on: looking at what's needed, checking what's here, how "
-          "much is in")
+TEST_CASE("first start: the window's line says what's going on: contacting the server, checking the files here and "
+          "what's downloaded, how much is in; a file tried again, why and when")
 {
-    CHECK_EQ(MCFirstStart::AmountLine({}, false), std::string("LOOKING AT WHAT'S NEEDED."));
-    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1'200'000'000, .Expected = 6'500'000'000, .Checking = true}, false),
+    const auto line = [](const MCUpdateWork::MCProgressReport& report,
+                         const std::optional<MCUpdateWork::MCRetrying>& retrying = std::nullopt, bool stopping = false)
+    { return MCFirstStart::AmountLine(report, retrying, stopping); };
+    CHECK_EQ(line({}), std::string("CONTACTING THE DOWNLOAD SERVER."));
+    CHECK_EQ(line({.Received = 20'000'000, .Expected = 600'000'000, .Planning = true}),
+             std::string("CHECKING THE FILES ALREADY HERE."));
+    CHECK_EQ(line({.Planning = true}), std::string("CHECKING THE FILES ALREADY HERE."));
+    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000, .Checking = true}),
              std::string("CHECKING WHAT'S ALREADY DOWNLOADED."));
-    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1'200'000'000, .Expected = 6'500'000'000}, false),
-             std::string("1.2 GB OF 6.5 GB"));
-    CHECK_EQ(MCFirstStart::AmountLine({.Received = 350'200'000, .Expected = 6'500'000'000}, false),
-             std::string("350.2 MB OF 6.5 GB"));
-    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1, .Expected = 2}, true), std::string("STOPPING."));
+    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000}), std::string("1.2 GB OF 6.5 GB"));
+    CHECK_EQ(line({.Received = 350'200'000, .Expected = 6'500'000'000}), std::string("350.2 MB OF 6.5 GB"));
+    CHECK_EQ(line({.Received = 1, .Expected = 2}, std::nullopt, true), std::string("STOPPING."));
+
+    // Tried again: why, before or during a download, and when the next try starts.
+    const auto now = std::chrono::steady_clock::now();
+    const MCUpdateWork::MCRetrying unreachable{.Unreachable = true, .NextTry = now + 11'200ms, .GivesUp = now + 2min};
+    const MCUpdateWork::MCRetrying busy{.Unreachable = false, .NextTry = now + 900ms, .GivesUp = now + 2min};
+    CHECK_EQ(line({}, unreachable), std::string("CAN'T REACH THE DOWNLOAD SERVER."));
+    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000}, unreachable),
+             std::string("CAN'T REACH THE DOWNLOAD SERVER."));
+    CHECK_EQ(line({}, busy), std::string("THE DOWNLOAD SERVER IS BUSY."));
+    CHECK_EQ(line({}, unreachable, true), std::string("STOPPING."));
+    CHECK_EQ(MCFirstStart::RetryLine(unreachable, now), std::string("TRYING AGAIN IN 12 SECONDS."));
+    CHECK_EQ(MCFirstStart::RetryLine(busy, now), std::string("TRYING AGAIN IN 1 SECOND."));
+    CHECK_EQ(MCFirstStart::RetryLine(busy, now + 1s), std::string("TRYING AGAIN."));
+    CHECK_EQ(MCFirstStart::RetryLine({.Unreachable = true, .GivesUp = now + 2min}, now), std::string("TRYING AGAIN."));
 }
 
 TEST_CASE("first start: a failed download is told by its kind, in plain words, its detail left to the log: the host "
@@ -3699,6 +3719,130 @@ TEST_CASE("updater: a staging that can't reach the host fails as Unreachable, to
     CHECK(StagingFree(release.Game.Path()));
 }
 
+namespace
+{
+    /// <summary>A host on this machine that gives each try no answer: as a firewall or proxy swallowing the game's connections.</summary>
+    struct MCSilentHost
+    {
+        static constexpr int Always = 1000;
+        /// <summary>Each step's wait, and the tries' ride-out: a first start's minutes, in a test's moments.</summary>
+        static constexpr auto Step = 200ms;
+        static constexpr MCHttpSource::MCRetries Retries{.First = 10ms, .Longest = 40ms, .RideOut = 600ms};
+        /// <summary>How far past the ride-out and the try then under way the work may end: a busy machine's scheduling.</summary>
+        static constexpr auto Slack = 1s;
+
+        MCSilentHost() { Host.SilentNext(Always); }
+
+        /// <summary>Makes the release's host source, over the platform's transfer, to this host.</summary>
+        MCUpdateWork::MCSourceMaker Maker()
+        {
+            return [this]() -> std::unique_ptr<MCContentStage::MCSource>
+            {
+                auto source = MCHttpSource::Make(Host.Address(), [] { return MCMakeHttpGetWaiting(Step); }, Retries);
+                return source ? std::move(*source) : nullptr;
+            };
+        }
+
+        MCTestHosts::MCTestHost Host{{}};
+    };
+}
+
+/// <summary>
+/// 0.9.1's first start sat on LOOKING AT WHAT'S NEEDED. with an empty bar on a network that swallowed its
+/// connections: every try timed out, unseen, and the waits alone counted towards giving up. Now the window is told each
+/// try again, and the tries end once the ride-out has gone by, their own time counted.
+/// </summary>
+TEST_CASE("first start: a host that answers nothing: the install tells the window it can't reach the server and when "
+          "it tries again, clears that once over, and fails as Unreachable once the ride-out has gone by")
+{
+    MCHostedRelease release("silent-host");
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    PrepareFirstStart(release);
+    MCSilentHost silent;
+    MCUpdateWork::MCProgress progress;
+    const std::unique_ptr<MCContentStage::MCSource> source = MCUpdateWork::Counted(silent.Maker(), progress)();
+    REQUIRE(source != nullptr);
+    std::expected<void, MCFailure> installed;
+    std::atomic<bool> finished = false;
+    std::optional<MCUpdateWork::MCRetrying> waiting;
+    const auto start = std::chrono::steady_clock::now();
+
+    {
+        const std::jthread work(
+            [&]
+            {
+                installed =
+                    MCContentUpdater::Install(setup, *MakeDisk(), *source, MCUpdateWork::Reporter(progress, {}));
+                finished = true;
+            });
+
+        while (!finished)
+        {
+            if (const std::optional<MCUpdateWork::MCRetrying> retrying = progress.Retrying();
+                retrying && retrying->NextTry)
+            {
+                waiting = retrying;
+            }
+
+            std::this_thread::sleep_for(LookAgain);
+        }
+    }
+
+    const auto took = std::chrono::steady_clock::now() - start;
+    REQUIRE(!installed.has_value());
+    CHECK(installed.error().Kind == MCFailureKind::Unreachable);
+    CHECK_EQ(MCFirstStart::ProblemText(installed.error()), std::string(UnreachableText));
+    CHECK(took >= MCSilentHost::Retries.RideOut);
+    CHECK(took < MCSilentHost::Retries.RideOut + MCSilentHost::Step + MCSilentHost::Slack);
+    REQUIRE(waiting.has_value());
+    CHECK(waiting->Unreachable);
+    CHECK(*waiting->NextTry <= waiting->GivesUp);
+    CHECK_EQ(MCFirstStart::AmountLine(progress.Report(), waiting, false),
+             std::string("CAN'T REACH THE DOWNLOAD SERVER."));
+    CHECK(!progress.Retrying().has_value());
+    CHECK_EQ(progress.Report().Expected, uint64_t{0});
+}
+
+TEST_CASE("first start: the game's files already here are checked with the bar moving, from none of their bytes to "
+          "all, before the download")
+{
+    MCHostedRelease release("looked-at");
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    PrepareFirstStart(release);
+
+    // A file of the release already here, as in a player's own copy taken over: no record vouches for it, so it's hashed.
+    Write(release.Game.Path() / "data" / "same.fit", "same in both");
+    MCFolderSource source(release.Host.Path());
+    std::vector<MCUpdateWork::MCProgressReport> reports;
+    REQUIRE(MCContentUpdater::Install(setup, *MakeDisk(), source,
+                                      [&](const MCUpdateWork::MCProgressReport& report)
+                                      {
+                                          reports.push_back(report);
+                                          return true;
+                                      })
+                .has_value());
+
+    // The list's files for the sets chosen, by their sizes in it, from none to all, never going back.
+    const std::vector<MCUpdateWork::MCProgressReport> planning =
+        reports | std::views::filter(&MCUpdateWork::MCProgressReport::Planning) | std::ranges::to<std::vector>();
+    REQUIRE(!planning.empty());
+    const uint64_t whole =
+        std::ranges::fold_left(MCContentList::ForSets(release.List, WithHd), uint64_t{0},
+                               [](uint64_t sum, const MCContentList::MCFile& file) { return sum + file.Size; });
+    CHECK_EQ(planning.front().Received, uint64_t{0});
+    CHECK_EQ(planning.back().Received, whole);
+    CHECK(std::ranges::all_of(planning, [&](const auto& report) { return report.Expected == whole; }));
+    CHECK(std::ranges::is_sorted(planning, {}, &MCUpdateWork::MCProgressReport::Received));
+    CHECK_EQ(MCFirstStart::AmountLine(planning.front(), std::nullopt, false),
+             std::string("CHECKING THE FILES ALREADY HERE."));
+
+    // Then the download's, which never says it's planning again.
+    const auto staging = std::ranges::find_if(reports, [](const auto& report)
+                                              { return report.Expected > 0 && !report.Planning && !report.Checking; });
+    REQUIRE(staging != reports.end());
+    CHECK(std::none_of(staging, reports.end(), [](const auto& report) { return report.Planning; }));
+}
+
 TEST_CASE("first start: a start after a cut-off download shows what's in hand from its first report while it checks "
           "it; the speed counts only what then comes over the network")
 {
@@ -3732,8 +3876,10 @@ TEST_CASE("first start: a start after a cut-off download shows what's in hand fr
                                       })
                 .has_value());
 
-    // The bar starts where the last start stopped, and never goes back; it checks first, then downloads.
-    const auto first = std::ranges::find_if(reports, [](const auto& report) { return report.Expected > 0; });
+    // After the plan's look at the files, the bar starts where the last start stopped, and never goes back; it checks
+    // first, then downloads.
+    const auto first =
+        std::ranges::find_if(reports, [](const auto& report) { return report.Expected > 0 && !report.Planning; });
     REQUIRE(first != reports.end());
     CHECK(first->Checking);
     CHECK_EQ(first->Received, inHand);
@@ -3885,6 +4031,31 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     REQUIRE(SDL_PushEvent(&quit));
     CHECK_EQ(MCContentAtStart::GetContentOnly(closing), 1);
     CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: a host that answers nothing: --get-content's window gives up once the ride-out has "
+                   "gone by, names a firewall or antivirus over TRY AGAIN and QUIT, and QUIT ends it")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("get-content-silent");
+    PrepareFirstStart(release);
+    MCSilentHost silent;
+    const MCContentAtStart::MCStart start{.GameFolder = release.Game.Path(),
+                                          .RunningBuild = RunningBuild,
+                                          .Content = release.Setup(),
+                                          .Source = silent.Maker(),
+                                          .Window = TestWindow(1, "first start unreachable")};
+    const auto began = std::chrono::steady_clock::now();
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+    const auto took = std::chrono::steady_clock::now() - began;
+    CHECK(took >= MCSilentHost::Retries.RideOut);
+    CHECK(took < MCSilentHost::Retries.RideOut + MCSilentHost::Step + MCSilentHost::Slack);
+    CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), release.Game.Path()));
     SDL_Quit();
 }
 

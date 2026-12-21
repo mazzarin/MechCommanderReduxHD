@@ -14,8 +14,6 @@
 
 namespace
 {
-    /// <summary>A wait this long for the host's next bytes ends the transfer.</summary>
-    constexpr NSTimeInterval IdleSeconds = 30.0;
     /// <summary>Our own user agent, as the reports': the system's names the macOS version, which isn't the host's.</summary>
     NSString* const UserAgent = @"MechCommander Redux";
     NSString* const ContentRangeHeader = @"Content-Range";
@@ -31,17 +29,25 @@ namespace
 
     /// <summary>
     /// NSURLSession's errors (NSURLErrorDomain) for a host out of reach: timed out, its name not found, a connection
-    /// refused, a connection lost, no name lookup, no connection to the internet, roaming off, a call on, no data allowed.
+    /// refused, a connection lost, no name lookup, no connection to the internet, roaming off, a call on, no data
+    /// allowed; and the secure connection refused, as when something between scans https with its own certificate (an
+    /// antivirus) or blocks it: no secure connection, a certificate out of date, not trusted, of an unknown root or not
+    /// yet valid.
     /// </summary>
-    constexpr std::array<NSInteger, 9> UnreachableErrors = {NSURLErrorTimedOut,
-                                                            NSURLErrorCannotFindHost,
-                                                            NSURLErrorCannotConnectToHost,
-                                                            NSURLErrorNetworkConnectionLost,
-                                                            NSURLErrorDNSLookupFailed,
-                                                            NSURLErrorNotConnectedToInternet,
-                                                            NSURLErrorInternationalRoamingOff,
-                                                            NSURLErrorCallIsActive,
-                                                            NSURLErrorDataNotAllowed};
+    constexpr std::array<NSInteger, 14> UnreachableErrors = {NSURLErrorTimedOut,
+                                                             NSURLErrorCannotFindHost,
+                                                             NSURLErrorCannotConnectToHost,
+                                                             NSURLErrorNetworkConnectionLost,
+                                                             NSURLErrorDNSLookupFailed,
+                                                             NSURLErrorNotConnectedToInternet,
+                                                             NSURLErrorInternationalRoamingOff,
+                                                             NSURLErrorCallIsActive,
+                                                             NSURLErrorDataNotAllowed,
+                                                             NSURLErrorSecureConnectionFailed,
+                                                             NSURLErrorServerCertificateHasBadDate,
+                                                             NSURLErrorServerCertificateUntrusted,
+                                                             NSURLErrorServerCertificateHasUnknownRoot,
+                                                             NSURLErrorServerCertificateNotYetValid};
 
     /// <summary>Whether <paramref name="error"/> says the host couldn't be reached.</summary>
     bool IsUnreachable(NSError* error)
@@ -230,14 +236,15 @@ namespace
     class MCMacGet final : public MCHttpSource::MCGet
     {
     public:
-        MCMacGet()
+        explicit MCMacGet(std::chrono::milliseconds step)
         {
             // Nothing kept between runs: no cookies, no cache (release.json must be the host's latest).
             NSURLSessionConfiguration* configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
             configuration.HTTPShouldSetCookies = NO;
             configuration.URLCache = nil;
             configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-            configuration.timeoutIntervalForRequest = IdleSeconds;
+            // Each step's wait (the connection made, the host's next bytes); the whole download's isn't limited.
+            configuration.timeoutIntervalForRequest = std::chrono::duration<double>(step).count();
             // The bytes as stored: a compressed answer's ranges would count the compressed bytes.
             configuration.HTTPAdditionalHeaders = @{@"User-Agent" : UserAgent, @"Accept-Encoding" : @"identity"};
             NSOperationQueue* queue = [NSOperationQueue new];
@@ -406,5 +413,10 @@ namespace
 
 std::unique_ptr<MCHttpSource::MCGet> MCMakeHttpGet()
 {
-    return std::make_unique<MCMacGet>();
+    return MCMakeHttpGetWaiting(HttpStepTime);
+}
+
+std::unique_ptr<MCHttpSource::MCGet> MCMakeHttpGetWaiting(std::chrono::milliseconds step)
+{
+    return std::make_unique<MCMacGet>(step);
 }

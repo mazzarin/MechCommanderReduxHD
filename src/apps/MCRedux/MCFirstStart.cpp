@@ -22,14 +22,27 @@ namespace
     /// <summary>The speed and time left, under the bar.</summary>
     constexpr float RateTop = 66.0f;
 
-    /// <summary>What the line under the heading says before the bytes are known, while what's here is checked, and once closed.</summary>
-    constexpr std::string_view LookingText = "LOOKING AT WHAT'S NEEDED.";
+    /// <summary>
+    /// What the line under the heading says: while the release and its list are fetched, while the game's files
+    /// already here are looked at, while what an earlier start downloaded is checked, and once closed.
+    /// </summary>
+    constexpr std::string_view ContactingText = "CONTACTING THE DOWNLOAD SERVER.";
+    constexpr std::string_view PlanningText = "CHECKING THE FILES ALREADY HERE.";
     constexpr std::string_view CheckingText = "CHECKING WHAT'S ALREADY DOWNLOADED.";
     constexpr std::string_view StoppingText = "STOPPING.";
 
+    /// <summary>The line under the heading while a file is tried again: the host out of reach, or busy.</summary>
+    constexpr std::string_view RetryUnreachableText = "CAN'T REACH THE DOWNLOAD SERVER.";
+    constexpr std::string_view RetryBusyText = "THE DOWNLOAD SERVER IS BUSY.";
+
+    /// <summary>The line under the bar while a file is tried again: when, or now.</summary>
+    constexpr std::string_view TryingAgainText = "TRYING AGAIN.";
+    constexpr std::string_view TryingAgainInText = "TRYING AGAIN IN {} {}.";
+
     /// <summary>What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText).</summary>
     constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
+        "CAN'T REACH THE DOWNLOAD SERVER. A FIREWALL OR ANTIVIRUS MAY BE BLOCKING MECHCOMMANDER REDUX HD.\n\nALLOW IT "
+        "THERE, OR CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
     constexpr std::string_view DiskFullText =
         "NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY "
         "AGAIN.";
@@ -51,6 +64,13 @@ namespace
 
     /// <summary>How often the window is drawn while the work goes on.</summary>
     constexpr int32_t FrameMilliseconds = 50;
+
+    /// <summary>
+    /// While nothing can be measured (the server contacted, a file tried again before any bytes are known), a block this
+    /// share of the bar's width goes from one end to the other and back in <see cref="SweepMilliseconds"/>.
+    /// </summary>
+    constexpr float SweepShare = 0.25f;
+    constexpr uint64_t SweepMilliseconds = 2400;
 
     /// <summary>
     /// How long a closed window draws itself STOPPING while the work stops (its transfer cancelled, it ends at once);
@@ -256,39 +276,71 @@ namespace
         Present(renderer, shot);
     }
 
-    /// <summary>The progress's report and the speed measured, as the window draws them.</summary>
+    /// <summary>The progress's report, its tries again and the speed measured, as the window draws them.</summary>
     struct MCShown
     {
         MCUpdateWork::MCProgressReport Report;
+        std::optional<MCUpdateWork::MCRetrying> Retrying;
         const MCUpdateWork::MCRate& Rate;
         bool Stopping = false;
     };
 
     /// <summary>
-    /// Draws the window: the heading, the amount, the bar, and under it the speed and time left while bytes are to come
-    /// (not while checking or stopping); saved to <paramref name="shot"/> when given.
+    /// The bar's filled part, in the drawing's units, of a bar <paramref name="width"/> wide: the share in hand; or,
+    /// with nothing to measure yet (no bytes known, not stopping), a block going to and fro, so the window is plainly
+    /// at work.
+    /// </summary>
+    SDL_FRect FilledBar(const MCShown& shown, float width)
+    {
+        const uint64_t received = shown.Report.Received;
+        const uint64_t expected = shown.Report.Expected;
+
+        if (expected == 0 && !shown.Stopping)
+        {
+            // From 0 to 1 and back, by the clock.
+            const uint64_t at = SDL_GetTicks() % SweepMilliseconds;
+            const float half = static_cast<float>(SweepMilliseconds) / 2;
+            const float place =
+                at < SweepMilliseconds / 2 ? static_cast<float>(at) / half : 2 - static_cast<float>(at) / half;
+            const float block = width * SweepShare;
+            return {Margin + (width - block) * place, BarTop, block, BarHeight};
+        }
+
+        const double share =
+            expected > 0 ? std::min(1.0, static_cast<double>(received) / static_cast<double>(expected)) : 0.0;
+        return {Margin, BarTop, width * static_cast<float>(share), BarHeight};
+    }
+
+    /// <summary>
+    /// Draws the window: the heading, the amount (or what's going on), the bar, and under it when a file is tried again
+    /// and, while bytes are to come, the speed and time left (not while checking or stopping); saved to
+    /// <paramref name="shot"/> when given.
     /// </summary>
     void Draw(SDL_Renderer* renderer, std::string_view heading, const MCShown& shown, const std::filesystem::path& shot)
     {
-        const auto& [received, expected, checking] = shown.Report;
+        const auto& [received, expected, checking, planning] = shown.Report;
         SetColor(renderer, Background);
         SDL_RenderClear(renderer);
         SetColor(renderer, Amber);
         SDL_RenderDebugText(renderer, Margin, HeadingTop, std::string(heading).c_str());
         SDL_RenderDebugText(renderer, Margin, AmountTop,
-                            MCFirstStart::AmountLine(shown.Report, shown.Stopping).c_str());
+                            MCFirstStart::AmountLine(shown.Report, shown.Retrying, shown.Stopping).c_str());
+
+        if (shown.Retrying && !shown.Stopping)
+        {
+            const std::string again = MCFirstStart::RetryLine(*shown.Retrying, std::chrono::steady_clock::now());
+            SDL_RenderDebugText(renderer, Margin, RateTop, again.c_str());
+        }
 
         // Once all is in (the files flushed, the update armed), there's no speed to tell.
-        if (!shown.Stopping && !checking && received < expected)
+        else if (!shown.Stopping && !checking && !planning && received < expected)
         {
             const std::string rate = shown.Rate.Text();
             SDL_RenderDebugText(renderer, Margin, RateTop, rate.c_str());
         }
 
         const float barWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
-        const double share =
-            expected > 0 ? std::min(1.0, static_cast<double>(received) / static_cast<double>(expected)) : 0.0;
-        const SDL_FRect filled{Margin, BarTop, barWidth * static_cast<float>(share), BarHeight};
+        const SDL_FRect filled = FilledBar(shown, barWidth);
         SDL_RenderFillRect(renderer, &filled);
         SetColor(renderer, BarEdge);
         const SDL_FRect edge{Margin, BarTop, barWidth, BarHeight};
@@ -303,7 +355,7 @@ namespace
     void Sample(MCUpdateWork::MCRate& rate, const MCUpdateWork::MCProgressReport& report,
                 const MCFirstStart::MCProgress& progress)
     {
-        if (report.Checking || report.Expected == 0)
+        if (report.Checking || report.Planning || report.Expected == 0)
         {
             rate.Reset();
             return;
@@ -348,12 +400,16 @@ namespace
 
             const MCUpdateWork::MCProgressReport report = running.Progress().Report();
             Sample(rate, report, running.Progress());
-            Draw(renderer, heading, {.Report = report, .Rate = rate, .Stopping = closed}, {});
+            Draw(renderer, heading,
+                 {.Report = report, .Retrying = running.Progress().Retrying(), .Rate = rate, .Stopping = closed}, {});
             SDL_WaitEventTimeout(nullptr, FrameMilliseconds);
         }
 
         Draw(renderer, heading,
-             {.Report = running.Progress().Report(), .Rate = rate, .Stopping = closed && !running.Finished()},
+             {.Report = running.Progress().Report(),
+              .Retrying = running.Progress().Retrying(),
+              .Rate = rate,
+              .Stopping = closed && !running.Finished()},
              options.Shot);
 
         if (closed && !running.Finished())
@@ -376,16 +432,27 @@ namespace
     }
 }
 
-std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping)
+std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& report,
+                                     const std::optional<MCUpdateWork::MCRetrying>& retrying, bool stopping)
 {
     if (stopping)
     {
         return std::string(StoppingText);
     }
 
+    if (retrying)
+    {
+        return std::string(retrying->Unreachable ? RetryUnreachableText : RetryBusyText);
+    }
+
+    if (report.Planning)
+    {
+        return std::string(PlanningText);
+    }
+
     if (report.Expected == 0)
     {
-        return std::string(LookingText);
+        return std::string(ContactingText);
     }
 
     if (report.Checking)
@@ -394,6 +461,18 @@ std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& repor
     }
 
     return std::format("{} OF {}", MCUpdateWork::SizeText(report.Received), MCUpdateWork::SizeText(report.Expected));
+}
+
+std::string MCFirstStart::RetryLine(const MCUpdateWork::MCRetrying& retrying, std::chrono::steady_clock::time_point now)
+{
+    if (!retrying.NextTry || *retrying.NextTry <= now)
+    {
+        return std::string(TryingAgainText);
+    }
+
+    // Counted down by whole seconds, never to 0 while it waits.
+    const int64_t seconds = std::chrono::ceil<std::chrono::seconds>(*retrying.NextTry - now).count();
+    return std::format(TryingAgainInText, seconds, seconds == 1 ? "SECOND" : "SECONDS");
 }
 
 std::string MCFirstStart::ProblemText(const MCFailure& failure)

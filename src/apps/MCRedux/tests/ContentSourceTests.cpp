@@ -24,6 +24,35 @@ namespace
     constexpr auto CancelledWithin = 800ms;
     /// <summary>How soon a cancel ends a transfer stalled.</summary>
     constexpr auto StalledCancelledWithin = 5s;
+    /// <summary>How far past its ride-out a source that gives up may end: a busy machine's scheduling.</summary>
+    constexpr auto GiveUpSlack = 500ms;
+    /// <summary>Each step's wait for the tests of a host that answers nothing: a try timed out in a moment.</summary>
+    constexpr auto SilentStep = 200ms;
+
+    /// <summary>The tries again a source tells (MCContentStage::MCSource::WatchRetries), in order.</summary>
+    class MCRetryLog
+    {
+    public:
+        MCUpdateWork::MCRetryWatch Watch()
+        {
+            return [this](const std::optional<MCUpdateWork::MCRetrying>& retrying)
+            {
+                const std::scoped_lock lock(_Lock);
+                _Told.push_back(retrying);
+            };
+        }
+
+        /// <summary>What was told since the last take.</summary>
+        std::vector<std::optional<MCUpdateWork::MCRetrying>> Take()
+        {
+            const std::scoped_lock lock(_Lock);
+            return std::exchange(_Told, {});
+        }
+
+    private:
+        std::mutex _Lock;
+        std::vector<std::optional<MCUpdateWork::MCRetrying>> _Told;
+    };
 
     std::unique_ptr<MCContentStage::MCSource> SourceAt(const MCTestHost& host)
     {
@@ -155,7 +184,8 @@ TEST_CASE("content source: a busy host is tried again, a missing file isn't; a c
 TEST_CASE("content source: the waits to try again grow to a cap and ride out two minutes of outage; a cancel ends a "
           "long wait at once")
 {
-    // The game's own: doubling from a second, never over half a minute, adding up to two minutes.
+    // The game's own: doubling from a second, never over half a minute, adding up to two minutes (the last cut short
+    // there).
     const std::vector<std::chrono::milliseconds> waits = MCHttpSource::RetryWaits();
     REQUIRE(!waits.empty());
     CHECK(waits.front() == MCHttpSource::FirstRetryWait);
@@ -164,46 +194,53 @@ TEST_CASE("content source: the waits to try again grow to a cap and ride out two
     for (size_t i = 0; i < waits.size(); ++i)
     {
         CHECK(waits[i] <= MCHttpSource::LongestRetryWait);
-        CHECK((i == 0 || waits[i] == std::min(waits[i - 1] * 2, MCHttpSource::LongestRetryWait)));
+        CHECK((i == 0 || i + 1 == waits.size() ||
+               waits[i] == std::min(waits[i - 1] * 2, MCHttpSource::LongestRetryWait)));
         waited += waits[i];
     }
 
-    CHECK(waited >= std::chrono::minutes(2));
-    CHECK(waited - waits.back() < std::chrono::minutes(2));
-    CHECK(waits.back() == MCHttpSource::LongestRetryWait);
+    CHECK(waited == std::chrono::minutes(2));
+    CHECK(waits[waits.size() - 2] == MCHttpSource::LongestRetryWait);
 
-    // A source follows its schedule (without jitter, its waits each their longest): busy through every wait, it gets
-    // the file; busy past them, it gives up.
+    // A source follows its schedule (without jitter, its waits each their longest): busy for part of the ride-out, it
+    // gets the file; busy past it, it gives up once the ride-out has gone by, with no more tries than its waits allow.
     const std::string zip = Bytes(ZipBytes);
     MCTestHost host({{std::string(ZipName), zip}});
     const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 300ms, .Jitter = 0};
     const size_t tries = MCHttpSource::RetryWaits(quick).size() + 1;
+    // Its first waits, 10, 20 and 40 ms: well within the ride-out.
+    constexpr int BusyFor = 3;
     auto source = MCHttpSource::Make(host.Address(), MCMakeHttpGet, quick);
     REQUIRE(source.has_value());
     const MCScratchFolder folder(TestGroup, "schedule");
     constexpr int Unavailable = 503;
+    constexpr int Always = 1000;
     uint64_t received = 0;
-    host.FailNext(Unavailable, static_cast<int>(tries) - 1);
+    host.FailNext(Unavailable, BusyFor);
     CHECK_EQ(Fetch(**source, ZipName, folder.Path() / "rode-out.zip", zip.size(), received).error_or(""),
              std::string());
-    CHECK_EQ(host.Ranges().size(), tries);
-    host.FailNext(Unavailable, static_cast<int>(tries));
+    CHECK_EQ(host.Ranges().size(), size_t{BusyFor + 1});
+    host.FailNext(Unavailable, Always);
+    const auto busyStart = std::chrono::steady_clock::now();
     CHECK(Fetch(**source, ZipName, folder.Path() / "gave-up.zip", zip.size(), received).error_or("").find("503") !=
           std::string::npos);
-    CHECK_EQ(host.Ranges().size(), 2 * tries);
+    const auto busyTook = std::chrono::steady_clock::now() - busyStart;
+    CHECK(busyTook >= quick.RideOut);
+    CHECK(busyTook < quick.RideOut + quick.Longest + GiveUpSlack);
+    CHECK(host.Ranges().size() - (BusyFor + 1) <= tries);
+    host.FailNext(Unavailable, 0);
 
     // With jitter its waits are shorter and it makes more of them: the same outage is still ridden out.
     const MCHttpSource::MCRetries jittered{.First = quick.First, .Longest = quick.Longest, .RideOut = quick.RideOut};
     auto spread = MCHttpSource::Make(host.Address(), MCMakeHttpGet, jittered);
     REQUIRE(spread.has_value());
-    host.FailNext(Unavailable, static_cast<int>(tries) - 1);
+    host.FailNext(Unavailable, BusyFor);
     CHECK_EQ(Fetch(**spread, ZipName, folder.Path() / "spread.zip", zip.size(), received).error_or(""), std::string());
 
     // Waiting half a minute to try again, a cancel ends the wait at once.
     const MCHttpSource::MCRetries slow{.First = MCHttpSource::LongestRetryWait};
     auto waiting = MCHttpSource::Make(host.Address(), MCMakeHttpGet, slow);
     REQUIRE(waiting.has_value());
-    constexpr int Always = 1000;
     host.FailNext(Unavailable, Always);
     const size_t before = host.Ranges().size();
     std::thread canceller(
@@ -222,6 +259,79 @@ TEST_CASE("content source: the waits to try again grow to a cap and ride out two
     canceller.join();
     CHECK_EQ(cancelled.error_or(""), std::string("stopped"));
     CHECK(took < CancelledWithin);
+}
+
+/// <summary>
+/// A network that swallows the game's connections (a firewall dropping them unanswered, a proxy that never answers)
+/// times each try out: given up on once the ride-out has gone by, each try's wait counted, the player isn't kept
+/// waiting for every wait and every timeout too (in 0.9.1, ten minutes and more on a silent first start's window).
+/// </summary>
+TEST_CASE("content source: a host that answers nothing, or drops every connection, is given up on once the ride-out "
+          "has gone by, each try's own wait counted; each try again is told as it goes, none once it's over")
+{
+    const std::string zip = Bytes(ZipBytes);
+    const std::string release = R"({"payloadType": "x"})";
+    MCTestHost host({{std::string(ZipName), zip}, {"release.json", release}});
+    const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 600ms};
+    auto source = MCHttpSource::Make(host.Address(), [] { return MCMakeHttpGetWaiting(SilentStep); }, quick);
+    REQUIRE(source.has_value());
+    MCRetryLog log;
+    (*source)->WatchRetries(log.Watch());
+    constexpr int Always = 1000;
+
+    // Silent: each try waits its step out. By the waits alone it would make a try for each RetryWaits gives (18), a
+    // step each on top: over four seconds.
+    host.SilentNext(Always);
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(!(*source)->Read("release.json", release.size()).has_value());
+    const auto took = std::chrono::steady_clock::now() - start;
+    CHECK((*source)->HostUnreachable());
+    CHECK(took >= quick.RideOut);
+    CHECK(took < quick.RideOut + SilentStep + GiveUpSlack);
+    CHECK(host.Paths().size() <= static_cast<size_t>(quick.RideOut / SilentStep) + 2);
+    host.SilentNext(0);
+
+    // Told: the host out of reach, when each next try starts (within the ride-out), each try again under way after its
+    // wait, and none once it gave up.
+    const std::vector<std::optional<MCUpdateWork::MCRetrying>> told = log.Take();
+    REQUIRE(told.size() >= 3);
+    CHECK(!told.back().has_value());
+    CHECK(std::all_of(told.begin(), told.end() - 1, [&](const std::optional<MCUpdateWork::MCRetrying>& retrying)
+                      { return retrying && retrying->Unreachable && retrying->GivesUp - start >= quick.RideOut; }));
+    auto waits = told | std::views::take(told.size() - 1) |
+                 std::views::filter([](const auto& retrying) { return retrying->NextTry.has_value(); });
+    REQUIRE(!std::ranges::empty(waits));
+    CHECK(std::ranges::all_of(waits, [](const auto& retrying) { return *retrying->NextTry <= retrying->GivesUp; }));
+    CHECK(std::ranges::any_of(told | std::views::take(told.size() - 1),
+                              [](const auto& retrying) { return !retrying->NextTry.has_value(); }));
+
+    // Silent twice, then answering: the file comes, and the tries again end told as over.
+    host.SilentNext(2);
+    CHECK_EQ((*source)->Read("release.json", release.size()).value_or(""), release);
+    const std::vector<std::optional<MCUpdateWork::MCRetrying>> cameBack = log.Take();
+    REQUIRE(cameBack.size() >= 2);
+    CHECK(cameBack.front().has_value());
+    CHECK(!cameBack.back().has_value());
+    CHECK(!(*source)->HostUnreachable());
+
+    // Every connection dropped unanswered: each try fails at once, and the tries give up at the ride-out too, the host
+    // out of reach. A source made from it tells the same watch.
+    host.DropNext(Always);
+    const MCScratchFolder folder(TestGroup, "dropped");
+    const auto another = (*source)->Another();
+    REQUIRE(another != nullptr);
+    uint64_t received = 0;
+    const auto droppedStart = std::chrono::steady_clock::now();
+    CHECK(!Fetch(*another, ZipName, folder.Path() / "dropped.zip", zip.size(), received).has_value());
+    const auto droppedTook = std::chrono::steady_clock::now() - droppedStart;
+    CHECK(another->HostUnreachable());
+    CHECK(droppedTook >= quick.RideOut);
+    CHECK(droppedTook < quick.RideOut + quick.Longest + GiveUpSlack);
+    const std::vector<std::optional<MCUpdateWork::MCRetrying>> dropped = log.Take();
+    REQUIRE(dropped.size() >= 2);
+    CHECK(dropped.front().has_value());
+    CHECK(!dropped.back().has_value());
+    host.DropNext(0);
 }
 
 TEST_CASE("content source: a host that can't be reached is told apart once the tries run out; a lost connection "
@@ -762,7 +872,7 @@ TEST_CASE(
 }
 
 TEST_CASE("content source: every host failing: a file none has fails at once; busy hosts are tried in rounds until the "
-          "waits run out; hosts out of reach are told apart, and one answering isn't")
+          "ride-out has gone by; hosts out of reach are told apart, and one answering isn't")
 {
     const std::string zip = Bytes(ZipBytes);
     const MCScratchFolder folder(TestGroup, "mirrors-fail");
@@ -777,13 +887,16 @@ TEST_CASE("content source: every host failing: a file none has fails at once; bu
     CHECK_EQ(mirror.Paths().size(), size_t{1});
     CHECK(!source->HostUnreachable());
 
+    // The tries' own time counts against the ride-out, so there are at most as many rounds as waits allow, and every
+    // round asks both hosts.
     const size_t rounds = MCHttpSource::RetryWaits(QuickRetries).size() + 1;
     ours.FailNext(Unavailable, Always);
     mirror.FailNext(Unavailable, Always);
     const auto busy = Fetch(*source, ZipName, folder.Path() / "busy.zip", zip.size(), received);
     CHECK(busy.error_or("").find("503") != std::string::npos);
-    CHECK_EQ(ours.Paths().size(), 1 + rounds);
-    CHECK_EQ(mirror.Paths().size(), 1 + rounds);
+    const size_t busyRounds = ours.Paths().size() - 1;
+    CHECK(busyRounds >= 2 && busyRounds <= rounds);
+    CHECK_EQ(mirror.Paths().size(), ours.Paths().size());
     CHECK(!source->HostUnreachable());
 
     // The mirror lacks it and ours is busy: ours alone is tried in each round after the first.
@@ -793,7 +906,7 @@ TEST_CASE("content source: every host failing: a file none has fails at once; bu
     const auto mixed = MirroredSource(busyOurs, {lacking});
     CHECK(!Fetch(*mixed, ZipName, folder.Path() / "mixed.zip", zip.size(), received).has_value());
     CHECK_EQ(lacking.Paths().size(), size_t{1});
-    CHECK_EQ(busyOurs.Paths().size(), rounds);
+    CHECK(busyOurs.Paths().size() >= 2 && busyOurs.Paths().size() <= rounds);
     CHECK(!mixed->HostUnreachable());
 
     // Nothing listens at any host: out of reach. One that answers, even with a failure, isn't.

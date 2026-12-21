@@ -355,20 +355,21 @@ namespace
     /// Plans <paramref name="content"/>'s list for the copy: <paramref name="sets"/> against what
     /// <paramref name="installed"/> records, and the hashes the last plan kept; this plan's are kept in their place. The
     /// program's own files on this platform are left to it (MCContentPlan::LeftToProgram). <paramref name="goOn"/> is
-    /// asked as it hashes (MCContentPlan::Make). Port-only (Redux HD): with the definitive packages the list names, but
-    /// those the player took out, none over a package the copy won't have, and the fan campaigns' HD sets as the list
-    /// gives them (<see cref="SettlePackages"/>).
+    /// asked as it hashes, and <paramref name="looked"/> told the bytes looked at (MCContentPlan::Make). Port-only
+    /// (Redux HD): with the definitive packages the list names, but those the player took out, none over a package the
+    /// copy won't have, and the fan campaigns' HD sets as the list gives them (<see cref="SettlePackages"/>).
     /// </summary>
     std::expected<void, std::string> PlanFor(const MCSetup& setup, MCUpdateDisk& disk, MCContent& content,
                                              const MCListRef& list, const MCInstalled::MCRecord& installed,
-                                             const MCSets& sets, const MCGoOn& goOn)
+                                             const MCSets& sets, const MCGoOn& goOn,
+                                             const MCContentPlan::MCLooked& looked = {})
     {
         const MCContentPlan::MCHashes hashes = ReadHashes(setup, disk);
         MCContentFolder folder(setup.GameFolder);
         MCSets planned = sets;
         SettlePackages(planned, content.List.Packages, Choice(disk, setup.GameFolder).value_or(MCChoice{}).Removed);
-        auto plan =
-            MCContentPlan::Make(folder, installed, content.List, list.Hash, planned, hashes, setup.Platform, goOn);
+        auto plan = MCContentPlan::Make(folder, installed, content.List, list.Hash, planned, hashes, setup.Platform,
+                                        goOn, looked);
 
         if (!plan)
         {
@@ -831,11 +832,11 @@ namespace
     /// <summary>
     /// The first start's install (<see cref="MCContentUpdater::CheckInstall"/>): the release the copy takes and its list
     /// fetched and checked, then <paramref name="beforePlan"/> (none: nothing), then the plan from the files as they are,
-    /// <paramref name="goOn"/> asked as it hashes.
+    /// <paramref name="goOn"/> asked as it hashes and <paramref name="looked"/> told the bytes looked at.
     /// </summary>
     std::expected<MCOffer, MCFailure> CheckRelease(const MCSetup& setup, MCUpdateDisk& disk,
                                                    MCContentStage::MCSource& source, const MCBeforePlan& beforePlan,
-                                                   const MCGoOn& goOn)
+                                                   const MCGoOn& goOn, const MCContentPlan::MCLooked& looked = {})
     {
         const auto had = MCInstalled::Read(disk, setup.GameFolder);
 
@@ -895,7 +896,7 @@ namespace
         }
 
         if (const auto planned = PlanFor(setup, disk, **content, list, *installed,
-                                         Wanted(setup, disk, *installed, MCFor::Downloading), goOn);
+                                         Wanted(setup, disk, *installed, MCFor::Downloading), goOn, looked);
             !planned)
         {
             return std::unexpected(OtherFailure(planned.error()));
@@ -930,7 +931,8 @@ namespace
 
     /// <summary>
     /// The first start's install or a repair, under the staging lock: checked (<see cref="CheckRelease"/>), staged and
-    /// armed; <paramref name="progress"/> asked whether to go on at each step, arming too (stopped, nothing is armed).
+    /// armed; <paramref name="progress"/> asked whether to go on at each step, arming too (stopped, nothing is armed),
+    /// and told the plan's look at the files already here (MCProgressReport::Planning) as well as the staging.
     /// </summary>
     std::expected<void, MCFailure> InstallRelease(const MCSetup& setup, MCUpdateDisk& disk,
                                                   MCContentStage::MCSource& source,
@@ -945,7 +947,10 @@ namespace
         }
 
         MCToldProgress told(progress);
-        auto offer = CheckRelease(setup, disk, source, beforePlan, [&told] { return told.GoOn(); });
+        // The plan's look at the files already here, told as the bar's progress until the staging's comes.
+        const MCContentPlan::MCLooked looked = [&told](uint64_t bytes, uint64_t whole)
+        { told.Tell({.Received = bytes, .Expected = whole, .Planning = true}); };
+        auto offer = CheckRelease(setup, disk, source, beforePlan, [&told] { return told.GoOn(); }, looked);
 
         if (!offer)
         {
