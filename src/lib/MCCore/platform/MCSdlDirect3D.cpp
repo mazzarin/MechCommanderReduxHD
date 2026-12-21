@@ -28,9 +28,10 @@ namespace
     /// <summary>
     /// How often the keeping-awake thread looks for a frame shown while it has nothing to keep awake (none shown yet, or
     /// none for <see cref="MCSdlDirect3D::KeepAwakeLongest"/>); otherwise it sleeps until its next work is due. SDL
-    /// sets Windows' timer to 1 ms (SDL_HINT_TIMER_RESOLUTION's default), so its sleeps end near on time.
+    /// sets Windows' timer to 1 ms (SDL_HINT_TIMER_RESOLUTION's default), so its sleeps end near on time. As often as
+    /// work would be due after a frame: a load right after the first frame shown in a while is kept awake too (Astra).
     /// </summary>
-    constexpr std::chrono::milliseconds IdleLookEvery{100};
+    constexpr std::chrono::milliseconds IdleLookEvery = MCSdlDirect3D::KeepAwakeAfter;
 
     uint64_t NsOf(std::chrono::nanoseconds time)
     {
