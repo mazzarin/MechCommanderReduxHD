@@ -29,6 +29,8 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
+#include <random>
+
 namespace
 {
     bool SameViewport(const MCViewport& actual, const MCViewport& expected)
