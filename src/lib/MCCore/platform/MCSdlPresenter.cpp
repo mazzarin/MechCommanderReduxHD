@@ -210,7 +210,13 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     const MCFrameComposer::MCPicture picture = _Composer.Compose(frame, _ComposeWorkers);
     SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
-    for (const SDL_Rect& box : picture.Changed)
+    // Port-only: with nothing changed, a pixel is sent all the same: SDL refuses it when the graphics device is gone,
+    // and the texture's pixels with it (its present says nothing of that, and drawing such a texture can crash).
+    static constexpr std::array<SDL_Rect, 1> OnePixel = {SDL_Rect{0, 0, 1, 1}};
+    const std::span<const SDL_Rect> boxes =
+        picture.Changed.empty() && !picture.Pixels.empty() ? std::span<const SDL_Rect>(OnePixel) : picture.Changed;
+
+    for (const SDL_Rect& box : boxes)
     {
         const size_t at = static_cast<size_t>(box.y) * static_cast<size_t>(picture.Width) + static_cast<size_t>(box.x);
 

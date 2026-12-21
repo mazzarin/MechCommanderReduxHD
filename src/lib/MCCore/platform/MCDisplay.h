@@ -238,8 +238,11 @@ public:
     /// </summary>
     MCWindow& Screen() { return *_Screen; }
 
-    /// <summary>The screen's pixels, <see cref="Width"/> bytes per row.</summary>
-    std::span<uint8_t> Pixels() const { return _Screen->Bytes(); }
+    /// <summary>
+    /// The screen's pixels, <see cref="Width"/> bytes per row, to read: what's drawn goes through
+    /// <see cref="MCRenderer::For"/>, which marks where the screen changed.
+    /// </summary>
+    std::span<const uint8_t> Pixels() const { return _Screen->Bytes(); }
 
     /// <summary>
     /// Changes the logical screen (the game's mode switch, <c>aSystem::resetDirectDraw</c>). The buffer is
