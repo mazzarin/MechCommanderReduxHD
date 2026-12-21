@@ -82,12 +82,6 @@ public:
     uint8_t SendCountOf(const MCFidpMessage& msg) const;
 
     /// <summary>
-    /// Port-only (Redux HD): the player numbered <paramref name="number"/> instead, the messages it hasn't verified with
-    /// it: their send counters move to its slot, so the next resend of each reaches it in its place.
-    /// </summary>
-    void Renumber(int32_t number);
-
-    /// <summary>
     /// The size of the round-trip history <see cref="AverageLatency"/> averages; a game rule of the server switch.
     /// </summary>
     static constexpr int32_t LatencyHistory = 5;

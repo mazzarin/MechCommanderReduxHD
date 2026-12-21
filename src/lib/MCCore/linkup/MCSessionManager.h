@@ -803,11 +803,6 @@ private:
     void HandleApplicationMessage(std::shared_ptr<MCFidpMessage> msg);
     /// <summary>The server's numbering in a lobby game.</summary>
     void ApplyLobbyPlayerNumbers(const MCFIPlayerNumbersMessage& numbers);
-    /// <summary>
-    /// Port-only (Redux HD): outside a lobby game, the server's numbers over those this machine gave itself
-    /// (<see cref="GivePlayerAnID"/>), which differ when a player left while this machine joined.
-    /// </summary>
-    void CorrectPlayerNumbers(const MCFIPlayerNumbersMessage& numbers);
     /// <summary>A ping from the server: its latency order.</summary>
     void HandlePingUpdate(const MCFidpMessage& msg);
 

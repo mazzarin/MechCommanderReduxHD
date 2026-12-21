@@ -359,29 +359,14 @@ void MCSessionManager::ApplyLobbyPlayerNumbers(const MCFIPlayerNumbersMessage& n
         {
             _NewPlayerNumbers[i] = numbers.PlayerIDs[i];
         }
-        else
+        else if (!player->HasPlayerNumber || player->PlayerNumber < 0)
         {
+            // Port fix (Redux HD): only a player without its number takes one: a number is a player's for as long as it's
+            // in the session, and a room's next server, once a guest outside a lobby game, can have another's wrong
+            // (one it numbered itself, RTProcessPlayerNumbers, as another player left).
             player->PlayerNumber = i;
             player->HasPlayerNumber = true;
         }
-    }
-}
-
-void MCSessionManager::CorrectPlayerNumbers(const MCFIPlayerNumbersMessage& numbers)
-{
-    for (int32_t i = 0; i < MaxLinkupPlayers; i++)
-    {
-        const std::shared_ptr<MCFidpPlayer> player =
-            numbers.PlayerIDs[i] != 0 ? GetPlayer(numbers.PlayerIDs[i]) : nullptr;
-
-        if (player == nullptr || player->PlayerNumber == i)
-        {
-            continue;
-        }
-
-        SDL_Log("MCSessionManager: player %u is numbered %d by the server, not %d", player->Id, i,
-                player->PlayerNumber);
-        player->Renumber(i);
     }
 }
 
@@ -406,10 +391,6 @@ void MCSessionManager::HandleApplicationMessage(std::shared_ptr<MCFidpMessage> m
             if (LaunchedFromLobby)
             {
                 ApplyLobbyPlayerNumbers(ReadLinkupMessage<MCFIPlayerNumbersMessage>(bytes));
-            }
-            else
-            {
-                CorrectPlayerNumbers(ReadLinkupMessage<MCFIPlayerNumbersMessage>(bytes));
             }
 
             break;

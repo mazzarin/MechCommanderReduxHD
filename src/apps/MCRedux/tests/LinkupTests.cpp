@@ -1144,65 +1144,31 @@ TEST_CASE("linkup: a host outside a lobby game tells its launchers' guests the n
     SendBurstMessage(ann, cat, 0);
     SendBurstMessage(cat, ann, 0);
     CHECK(RoundsUntil(round, [&] { return onAnn == InOrder(1) && onCat == InOrder(1); }));
-}
 
-/// <summary>
-/// Port-only (Redux HD): a guest whose join was still under way as another player left numbered a third the one gone's,
-/// free on its machine: the server's word, told to all as each player joins, corrects it, and what the guest had already
-/// sent that player reaches it, all in order. Red before: the guest kept its own number for it, and as the session's
-/// next host would have told it to everyone.
-/// </summary>
-TEST_CASE("linkup: a guest takes the server's number for a player over the one it gave it")
-{
-    MCTestContextScope scope;
-    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
-    constexpr std::string_view address = "127.0.0.1:29275";
-    MCSessionManager host(TestApplication);
-    MCSessionManager leaving(TestApplication);
-    MCSessionManager ann(TestApplication);
-    MCSessionManager cat(TestApplication);
-    REQUIRE(HostWithGuest(host, leaving, address) != nullptr);
-    CHECK_EQ(leaving.MyPlayer()->PlayerNumber, 1);
-
-    // Ann (2) and then Cat (3) in the session, Ann's machine not yet told so: its join is still under way there.
-    for (const auto& [guest, name] : {std::pair(&ann, "Ann"), std::pair(&cat, "Cat")})
+    // The server has Cat's number wrong, as a room's next one can, and tells it to all as Dan joins: Ann keeps the one it
+    // has, and its next message reaches Cat (before, sent by the wrong number, it didn't).
+    constexpr int32_t WrongNumber = 4;
+    REQUIRE(host.GetPlayer(cat.MyPlayerID) != nullptr);
+    host.GetPlayer(cat.MyPlayerID)->PlayerNumber = WrongNumber;
+    MCSessionManager dan(TestApplication);
+    dan.ConnectTcp(address);
+    const std::shared_ptr<MCFidpSession> found = FindSession(host, dan);
+    REQUIRE(found != nullptr);
+    const _GUID instance = found->SessionDesc.guidInstance;
+    REQUIRE_EQ(WhilePumping(host, [&] { return dan.JoinSession(instance, "Dan"); }), 0);
+    const auto withDan = [&]
     {
-        guest->ConnectTcp(address);
-        const std::shared_ptr<MCFidpSession> found = FindSession(host, *guest);
-        REQUIRE(found != nullptr);
-        REQUIRE_EQ(guest->BeginJoin(found->SessionDesc.guidInstance, name), MCSessionManager::JoinUnderWay);
-        host.ProcessMessages();
-        REQUIRE_EQ(guest->TendJoin(), MCSessionManager::JoinUnderWay);
-        host.ProcessMessages();
-    }
-
-    REQUIRE_EQ(cat.TendJoin(), 0);
-    cat.ProcessMessages();
-    REQUIRE(cat.HasPlayerNumber);
-    CHECK_EQ(cat.MyPlayer()->PlayerNumber, 3);
-    REQUIRE(leaving.LeaveSession());
-    host.ProcessMessages();
-
-    // Ann's join done, two messages for Cat waiting for Ann's number: sent by the number Ann's machine gives Cat.
-    REQUIRE_EQ(ann.TendJoin(), 0);
-    constexpr uint32_t Early = 2;
-    std::vector<uint32_t> received;
-    cat.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
-
-    for (uint32_t value = 0; value < Early; value++)
-    {
-        SendBurstMessage(ann, cat, value);
-    }
-
-    const auto round = [&]
-    {
-        host.ProcessMessages();
-        ann.ProcessMessages();
-        cat.ProcessMessages();
+        round();
+        dan.ProcessMessages();
     };
 
-    REQUIRE(RoundsUntil(round, [&] { return ann.HasPlayerNumber; }));
-    CHECK_EQ(ann.MyPlayer()->PlayerNumber, 2);
-    CHECK(RoundsUntil(round, [&] { return ann.GetPlayer(cat.MyPlayerID)->PlayerNumber == 3; }));
-    CHECK(RoundsUntil(round, [&] { return received == InOrder(Early); }));
+    REQUIRE(RoundsUntil(withDan,
+                        [&]
+                        {
+                            const std::shared_ptr<MCFidpPlayer> danOnAnn = ann.GetPlayer(dan.MyPlayerID);
+                            return danOnAnn != nullptr && danOnAnn->HasPlayerNumber;
+                        }));
+    CHECK_EQ(catOnAnn()->PlayerNumber, 2);
+    SendBurstMessage(ann, cat, 1);
+    CHECK(RoundsUntil(withDan, [&] { return onCat == InOrder(2); }));
 }
