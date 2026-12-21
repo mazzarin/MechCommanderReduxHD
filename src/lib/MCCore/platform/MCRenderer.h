@@ -703,8 +703,8 @@ public:
     static void Cleared(const MCWindow& window);
 
     /// <summary>
-    /// Port-only (Redux HD; the software renderer): each software draw into <paramref name="window"/> (itself or through
-    /// a view onto it) marks the cells it reaches in <paramref name="changes"/>, sized for it, which is held weakly
+    /// Port-only (Redux HD; the software renderer): each software draw into <paramref name="window"/> (itself, another
+    /// window over its pixels or a view onto it) marks the cells it reaches in <paramref name="changes"/>, sized for it, which is held weakly
     /// (null: no more). While the GPU draws the window its draws aren't marked: all of it is, once it stops.
     /// </summary>
     static void WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes);

@@ -652,7 +652,15 @@ namespace
             if (const std::shared_ptr<MCChangedCells> changes = _Changes.lock();
                 changes != nullptr && WatchOf(target) == changes)
             {
-                std::ranges::for_each(boxes, [&changes](const MCRect& box) { changes->Mark(box); });
+                if (changes->Is(target.XMax + 1, target.YMax + 1))
+                {
+                    std::ranges::for_each(boxes, [&changes](const MCRect& box) { changes->Mark(box); });
+                }
+                else
+                {
+                    // A window over the same pixels laid out otherwise: its boxes aren't the watched one's.
+                    changes->MarkAll();
+                }
             }
 
             if (const std::shared_ptr<MCSavedUnder> under = _Under.lock();
@@ -700,10 +708,14 @@ namespace
         return nullptr;
     }
 
-    /// <summary>A window whose software draws mark the cells they reach (MCRenderer::WatchChanges), and its marks.</summary>
+    /// <summary>
+    /// A window whose software draws mark the cells they reach (MCRenderer::WatchChanges), its pixels (when it was
+    /// watched: any window over them is it, as its op plane is found) and its marks.
+    /// </summary>
     struct MCWatchOf
     {
-        const MCWindow* Window = nullptr;
+        MCAddressKey Window;
+        MCAddressKey Pixels;
         std::weak_ptr<MCChangedCells> Changes;
     };
 
@@ -716,7 +728,10 @@ namespace
     /// <summary>The marks of <paramref name="window"/>'s draws, if they're watched.</summary>
     std::shared_ptr<MCChangedCells> WatchOf(const MCWindow& window)
     {
-        const auto found = std::ranges::find(Watches(), &window, &MCWatchOf::Window);
+        const MCAddressKey key = MCAddressKey::Of(window);
+        const MCAddressKey pixels = PixelsOf(window);
+        const auto found = std::ranges::find_if(Watches(), [&](const MCWatchOf& watch)
+                                                { return watch.Window == key || (pixels && watch.Pixels == pixels); });
         return found != Watches().end() ? found->Changes.lock() : nullptr;
     }
 
@@ -972,12 +987,12 @@ MCOptionalRef<MCChangedCells> MCRenderer::ChangesOf(const MCWindow& window)
 
 void MCRenderer::WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes)
 {
-    std::erase_if(Watches(),
-                  [&](const MCWatchOf& watch) { return watch.Window == &window || watch.Changes.expired(); });
+    const MCAddressKey key = MCAddressKey::Of(window);
+    std::erase_if(Watches(), [key](const MCWatchOf& watch) { return watch.Window == key || watch.Changes.expired(); });
 
     if (changes != nullptr)
     {
-        Watches().push_back(MCWatchOf{.Window = &window, .Changes = changes});
+        Watches().push_back(MCWatchOf{.Window = key, .Pixels = PixelsOf(window), .Changes = changes});
     }
 }
 

@@ -455,12 +455,20 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
     {
         std::mt19937 random(21'12'2026);
         const auto up = [&random](int most) { return std::uniform_int_distribution<int>(0, most)(random); };
-        std::vector<uint8_t> screen(ScreenSize, Key);
-        std::vector<uint8_t> ops(ScreenSize, 0);
+        // The screen, its draws marked, drawn into through itself and through another window over its pixels (as the
+        // game's GUI is).
         MCWindow screenWindow;
         screenWindow.Pixels = std::make_shared<uint8_t[]>(ScreenSize);
         screenWindow.XMax = ScreenWidth - 1;
         screenWindow.YMax = ScreenHeight - 1;
+        std::fill_n(screenWindow.Pixels.get(), ScreenSize, Key);
+        MCWindow guiWindow = screenWindow;
+        const std::array<std::reference_wrapper<MCWindow>, 2> screens = {screenWindow, guiWindow};
+        const auto ops = std::make_shared<std::vector<uint8_t>>(ScreenSize, uint8_t{0});
+        MCRenderer::SetOpPlane(screenWindow, ops);
+        const auto screenChanges = std::make_shared<MCChangedCells>();
+        screenChanges->Size(ScreenWidth, ScreenHeight);
+        MCRenderer::WatchChanges(screenWindow, screenChanges);
         auto worldWindow = RandomWindow(700, 400, random);
         const auto mapWindow = RandomWindow(64, 48, random);
         const auto under = std::make_shared<MCSavedUnder>();
@@ -480,18 +488,11 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
         const MCFrameComposerCounts before = MCFrameComposer::Counts();
         std::vector<uint8_t> texture;
 
-        // A box of the screen (or of its ops) filled.
-        const auto fill = [&](std::vector<uint8_t>& plane, uint8_t value)
+        const auto someBox = [&]
         {
             const int x0 = up(ScreenWidth - 1);
             const int y0 = up(ScreenHeight - 1);
-            const int x1 = std::min(x0 + up(40), ScreenWidth - 1);
-            const int y1 = std::min(y0 + up(20), ScreenHeight - 1);
-
-            for (int y = y0; y <= y1; ++y)
-            {
-                std::fill_n(plane.begin() + static_cast<ptrdiff_t>(y) * ScreenWidth + x0, x1 - x0 + 1, value);
-            }
+            return MCRect{x0, y0, std::min(x0 + up(40), ScreenWidth - 1), std::min(y0 + up(20), ScreenHeight - 1)};
         };
 
         for (int number = 0; number < FrameCount; ++number)
@@ -499,18 +500,21 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
             // The ops' tables are gathered anew each frame, at times in the other order.
             MCRenderer::ResetOpTables();
             const size_t firstTable = up(19) == 0 ? 1 : 0;
-            const std::array<uint8_t, 2> mapped = {
-                MCRenderer::OpFor(MCColorTable(tables[firstTable].Bytes().first<MCColorTable::extent>())),
-                MCRenderer::OpFor(MCColorTable(tables[1 - firstTable].Bytes().first<MCColorTable::extent>()))};
+            const std::array<MCColorTable, 2> mapped = {
+                MCColorTable(tables[firstTable].Bytes().first<MCColorTable::extent>()),
+                MCColorTable(tables[1 - firstTable].Bytes().first<MCColorTable::extent>())};
+            REQUIRE(MCRenderer::OpFor(mapped[0]) != MCRenderer::OpFor(mapped[1]));
+            MCWindow& drawnOn = screens[static_cast<size_t>(up(1))];
 
             if (up(2) == 0)
             {
-                fill(screen, up(1) == 0 ? Key : static_cast<uint8_t>(up(255)));
+                MCRenderer::For(drawnOn).Clear(drawnOn, someBox(), up(1) == 0 ? Key : static_cast<uint8_t>(up(255)));
             }
 
             if (up(3) == 0)
             {
-                fill(ops, up(1) == 0 ? uint8_t{0} : mapped[static_cast<size_t>(up(1))]);
+                // See-through: the world's pixels under it are mapped as the picture is composited.
+                MCRenderer::For(drawnOn).Translate(drawnOn, someBox(), mapped[static_cast<size_t>(up(1))]);
             }
 
             // The world: as a frame does, what was drawn on it is put back, then units are drawn.
@@ -562,11 +566,11 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
 
             const size_t shownUnderlays = up(49) == 0 ? 0 : underlays.size();
             MCFrame frame{.Screen = screenWindow};
-            frame.Pixels = screen;
+            frame.Pixels = screenWindow.Bytes();
             frame.Width = ScreenWidth;
             frame.Height = ScreenHeight;
             frame.View = SDL_Rect{0, 0, ScreenWidth, ScreenHeight};
-            frame.Ops = ops;
+            frame.Ops = *ops;
             frame.Underlays = std::span(underlays).first(shownUnderlays);
             frame.OutputWidth = outputWidth;
             frame.OutputHeight = outputHeight;
@@ -583,7 +587,7 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
                     MCRenderer::SetUnderlay(underlay);
                 }
 
-                expected = screen;
+                expected.assign(frame.Pixels.begin(), frame.Pixels.end());
                 MCRenderer::ComposeUnderlays(screenWindow, expected, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1});
 
                 for (const MCUnderlay& underlay : frame.Underlays)
@@ -639,6 +643,8 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
                 static_cast<double>(std::max<int64_t>(after.PartPixels - before.PartPixels, 1)));
         CHECK(part * 2 > FrameCount);
         MCRenderer::SaveUnder(*worldWindow, nullptr);
+        MCRenderer::WatchChanges(screenWindow, nullptr);
+        MCRenderer::SetOpPlane(screenWindow, nullptr);
     }
 
     MCRenderer::ResetOpTables();
