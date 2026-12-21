@@ -236,6 +236,8 @@ namespace
 
         /// <summary>Whether the bands are checked against the one thread's draw (MCDrawBands::CheckBands).</summary>
         static inline bool Checking = false;
+        /// <summary>Whether the next run throws in its first band (MCDrawBands::FailNextRun).</summary>
+        static inline bool FailNext = false;
         /// <summary>The bands every run takes, set by a test (0: as the helpers suit).</summary>
         static inline size_t Bands = 0;
         static inline MCDrawBands::MCCounts Counts;
@@ -600,9 +602,15 @@ void MCBandRecorder::DrawBands(MCWindow& target)
     // scope the run happens to be made in.
     const MCRenderer::NoSunShadowScope recorded;
     MCFrameLog::Scope part("draw.bands");
+    const bool fail = std::exchange(FailNext, false);
     workers.Run(bands,
                 [&](size_t band)
                 {
+                    if (fail && band == 0)
+                    {
+                        throw std::runtime_error("a run made to fail for a test (MCDrawBands::FailNextRun)");
+                    }
+
                     const auto top = static_cast<int32_t>(static_cast<int64_t>(rows) * static_cast<int64_t>(band) /
                                                           static_cast<int64_t>(bands));
                     const auto end = static_cast<int32_t>(static_cast<int64_t>(rows) * static_cast<int64_t>(band + 1) /
@@ -757,6 +765,11 @@ std::string_view MCDrawBands::KindName(MCKind kind)
 void MCDrawBands::CheckBands(bool on)
 {
     MCBandRecorder::Checking = on;
+}
+
+void MCDrawBands::FailNextRun()
+{
+    MCBandRecorder::FailNext = true;
 }
 
 void MCDrawBands::SetBands(size_t bands)

@@ -132,6 +132,12 @@ public:
     static void CheckBands(bool on);
 
     /// <summary>
+    /// Port-only, for the tests: the next run throws in its first band, as a band's draw that failed would
+    /// (<see cref="MCCounts::Failed"/>).
+    /// </summary>
+    static void FailNextRun();
+
+    /// <summary>
     /// Port-only, for the tests: every run is split into <paramref name="bands"/> bands (at most a row each), and a
     /// recorder records with no helpers or <c>MC_DRAW_ONE_THREAD</c> set too; 0 goes back to the bands the helpers suit
     /// (<see cref="BandsFor"/>).

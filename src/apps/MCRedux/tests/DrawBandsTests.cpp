@@ -905,12 +905,44 @@ TEST_CASE("draw bands: a picture's pixels read straight from it see the fills re
     CHECK(std::ranges::equal(shown->Bytes(), wasShown));
 }
 
+/// <summary>
+/// A run whose draw throws is counted and its draws forgotten (never drawn twice); the recording goes on, and the next run
+/// draws.
+/// </summary>
+TEST_CASE("draw bands: a run that fails is counted and forgotten, and the next draws")
+{
+    constexpr int32_t Width = 16;
+    constexpr int32_t Height = 32;
+    constexpr uint8_t First = 0x51;
+    constexpr uint8_t Then = 0x52;
+    const MCBandsForTest exactly(2);
+    const MCRect whole{0, 0, Width - 1, Height - 1};
+    const std::shared_ptr<MCWindow> picture = Picture(Width, Height, 21);
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(picture);
+        MCRenderer::For(*picture).Clear(*picture, whole, First);
+        MCDrawBands::FailNextRun();
+        MCDrawBands::BeforeChange();
+        CHECK(MCDrawBands::Counts().Failed == 1);
+        CHECK(MCDrawBands::Counts().Runs == 0);
+        MCRenderer::For(*picture).Clear(*picture, whole, Then);
+    }
+
+    CHECK(MCDrawBands::Counts().Failed == 1);
+    CHECK(MCDrawBands::Counts().Runs == 1);
+    CHECK(std::ranges::all_of(picture->Bytes(), [](uint8_t pixel) { return pixel == Then; }));
+}
+
 /// <summary>A short picture's run, as the helpers suit, takes no band under sixteen rows.</summary>
 TEST_CASE("draw bands: a short picture's run takes no band under sixteen rows")
 {
     constexpr int32_t Width = 32;
     constexpr int32_t Height = 40;
     const std::shared_ptr<MCWindow> picture = Picture(Width, Height, 15);
+    // Whether it records, as the recorder starts (a helper that can't be made leaves fewer later).
+    const bool records = MCWorkers::Shared().Helpers() != 0 && std::getenv("MC_DRAW_ONE_THREAD") == nullptr;
     MCDrawBands::ResetCounts();
 
     {
@@ -920,7 +952,7 @@ TEST_CASE("draw bands: a short picture's run takes no band under sixteen rows")
 
     const MCDrawBands::MCCounts& counts = MCDrawBands::Counts();
 
-    if (MCWorkers::Shared().Helpers() == 0 || std::getenv("MC_DRAW_ONE_THREAD") != nullptr)
+    if (!records)
     {
         CHECK(counts.Recorders == 0);
         return;
@@ -1044,6 +1076,7 @@ namespace
         CHECK(counts.Recorders >= static_cast<uint64_t>(StageTurns));
         CHECK(counts.Recorded[Index(MCKind::Shape)] > 0);
         CHECK(counts.Recorded[Index(MCKind::ShapeBlit)] > 0);
+        CHECK(counts.Runs >= counts.Recorders);
         CHECK(counts.Checked == counts.Runs);
 
         if (forced == 0)
