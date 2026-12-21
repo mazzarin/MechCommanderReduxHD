@@ -36,6 +36,13 @@ public:
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
     std::expected<void, std::string> Present(const MCFrame& frame) override;
+    /// <summary>Port-only: a frame not shown (its window minimised): the frames' work measured again from the next shown.</summary>
+    std::expected<void, std::string> Discard(const MCFrame& frame) override;
+    /// <summary>
+    /// Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen), so the
+    /// input read next is no older when its frame is shown.
+    /// </summary>
+    void ShowBeforeInput() override;
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
     uint64_t OverlayRedraws() const override { return _OverlayUploads; }
@@ -71,6 +78,8 @@ private:
     /// from its work since the last was shown; with vsync on, while the screen holds the frames.
     /// </summary>
     void PaceQueue();
+    /// <summary>Port-only: a wait for the screen ended, the screen having taken a frame (<paramref name="took"/>) or not.</summary>
+    void NoteTaken(bool took);
 
     /// <summary>The window shown in (the display's); destroyed after the renderer.</summary>
     std::shared_ptr<SDL_Window> _Window;
@@ -80,8 +89,19 @@ private:
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
     MCFrameQueuePacing _QueuePacing;
     uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
-    /// <summary>Port-only: when the last frame shown was handed over (SDL_GetTicksNS; 0: not since one was held back).</summary>
+    /// <summary>
+    /// Port-only: when the last frame shown was handed over, later by the waits for the screen since (SDL_GetTicksNS;
+    /// 0: not since one was held back): the next frame's work is measured from then.
+    /// </summary>
     uint64_t _ShownEndNs = 0;
+    /// <summary>Port-only: how long the waits for the screen since the last frame shown took (ms), the screen's hold.</summary>
+    double _ScreenWaitMs = 0.0;
+    /// <summary>
+    /// Port-only: when a wait for the screen last saw it take a frame (SDL_GetTicksNS; 0: the last wait didn't), and the
+    /// time from the one before (ms; 0: none since the queue's pacing last read it).
+    /// </summary>
+    uint64_t _TakenNs = 0;
+    double _TakenGapMs = 0.0;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;

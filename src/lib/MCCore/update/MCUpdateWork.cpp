@@ -61,7 +61,23 @@ namespace
         MCCountedSource(std::unique_ptr<MCContentStage::MCSource> inner, MCUpdateWork::MCProgress& progress)
             : _Inner(std::move(inner)), _Progress(progress)
         {
+            _Inner->WatchRetries(
+                [this](bool retrying)
+                {
+                    Retrying(retrying);
+
+                    if (_Also)
+                    {
+                        _Also(retrying);
+                    }
+                });
         }
+
+        MCCountedSource(const MCCountedSource&) = delete;
+        MCCountedSource& operator=(const MCCountedSource&) = delete;
+
+        /// <summary>Gone while trying a file again (its work stopped): no longer counted.</summary>
+        ~MCCountedSource() override { Retrying(false); }
 
         std::expected<void, std::string> Fetch(std::string_view name, const std::filesystem::path& to, uint64_t size,
                                                const std::function<bool(std::span<const char>)>& received) override
@@ -69,7 +85,7 @@ namespace
             return _Inner->Fetch(name, to, size,
                                  [&](std::span<const char> bytes)
                                  {
-                                     _Progress.AddNetwork(bytes.size());
+                                     Arrived(bytes.size());
                                      return received(bytes);
                                  });
         }
@@ -80,7 +96,7 @@ namespace
 
             if (read)
             {
-                _Progress.AddNetwork(read->size());
+                Arrived(read->size());
             }
 
             return read;
@@ -93,29 +109,61 @@ namespace
 
             if (read)
             {
-                _Progress.AddNetwork(read->KeyList.size() + read->Releases.size());
+                Arrived(read->KeyList.size() + read->Releases.size());
             }
 
             return read;
         }
+
+        /// <summary>Told as the progress is (set before it fetches).</summary>
+        void WatchRetries(MCUpdateWork::MCRetryWatch watch) override { _Also = std::move(watch); }
 
         void Cancel() override { _Inner->Cancel(); }
 
         std::unique_ptr<MCContentStage::MCSource> Another() override
         {
             std::unique_ptr<MCContentStage::MCSource> another = _Inner->Another();
-            return another != nullptr ? std::make_unique<MCCountedSource>(std::move(another), _Progress) : nullptr;
+
+            if (another == nullptr)
+            {
+                return nullptr;
+            }
+
+            auto counted = std::make_unique<MCCountedSource>(std::move(another), _Progress);
+            counted->WatchRetries(_Also);
+            return counted;
         }
 
         bool HostUnreachable() const override { return _Inner->HostUnreachable(); }
+        MCHttpSource::MCUnreached Unreached() const override { return _Inner->Unreached(); }
 
         void UseMirrors(std::span<const std::string> mirrors) override { _Inner->UseMirrors(mirrors); }
 
         bool PassOver(std::string_view name) override { return _Inner->PassOver(name); }
 
     private:
+        /// <summary>Bytes came over the network: counted, and the host is answering again.</summary>
+        void Arrived(uint64_t bytes)
+        {
+            _Progress.AddNetwork(bytes);
+            Retrying(false);
+        }
+
+        /// <summary>This source started or stopped trying a file again: the progress counts it once.</summary>
+        void Retrying(bool retrying)
+        {
+            if (_Retrying.exchange(retrying) != retrying)
+            {
+                _Progress.CountRetrying(retrying);
+            }
+        }
+
         std::unique_ptr<MCContentStage::MCSource> _Inner;
         MCUpdateWork::MCProgress& _Progress;
+        /// <summary>Whether this source is trying a file again, as counted in the progress.</summary>
+        std::atomic<bool> _Retrying = false;
+        /// <summary>Told how the tries again stand, besides the progress (WatchRetries; none: nobody).</summary>
+        MCUpdateWork::MCRetryWatch _Also;
     };
 }
 

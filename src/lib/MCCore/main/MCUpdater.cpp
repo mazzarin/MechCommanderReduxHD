@@ -1016,7 +1016,8 @@ namespace
                         {
                             end->Failure = {.Kind = source.HostUnreachable() ? MCUpdateWork::MCFailureKind::Unreachable
                                                                              : MCUpdateWork::MCFailureKind::Other,
-                                            .Reason = change.error()};
+                                            .Reason = change.error(),
+                                            .Why = source.Unreached()};
                             return change;
                         }
 

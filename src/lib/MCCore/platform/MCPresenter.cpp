@@ -29,6 +29,12 @@ std::string_view MCRendererKindName(MCRendererKind kind)
     return kind == MCRendererKind::Software ? "software" : "vulkan";
 }
 
+std::expected<void, std::string> MCPresenter::DiscardMinimised(const MCFrame& frame)
+{
+    _Pacing.Reaches(SDL_WINDOW_MINIMIZED, SDL_GetTicksNS());
+    return Discard(frame);
+}
+
 bool MCScreenPacing::Reaches(SDL_Window& window)
 {
     _RefreshHz = RefreshOf(window);
@@ -134,17 +140,21 @@ double MCScreenPacing::HoldMs() const
     return _Unheld ? refreshMs * UnheldShare : 0.0;
 }
 
-uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz)
+uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double takenGapMs)
 {
     ++_Frame;
     const double refreshMs = 1000.0 / (refreshHz > 0.0 ? refreshHz : MCScreenPacing::FallbackHz);
+    // The last frame, its work in time, taken a refresh late: not a load's frame nor a stall; only on a known refresh.
+    const bool shownLate = _Frames == Fewest && refreshHz > 0.0 && _LastWorkMs <= refreshMs * NearShare &&
+                           takenGapMs > refreshMs * LateShare && takenGapMs <= refreshMs * LateMostShare;
+    _LastWorkMs = workMs;
 
-    if (workMs > refreshMs * ClearShare)
+    if (workMs > refreshMs * ClearShare || shownLate)
     {
         _LastUnclear = _Frame;
     }
 
-    if (workMs > refreshMs * NearShare && workMs <= refreshMs * StallShare)
+    if ((workMs > refreshMs * NearShare && workMs <= refreshMs * StallShare) || shownLate)
     {
         _NearAt[_NextNear] = _Frame;
         _NextNear = (_NextNear + 1) % NearToQueue;

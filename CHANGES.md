@@ -453,7 +453,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A battle loads with the minimap as it was saved: put away, it comes back out at its tab, and the command
   palette's zoom button and arrow show the view zoomed out and the palette open. Put away, it stayed off the screen for
   the rest of the mission. The same after a change of INTERFACE STYLE.
-- **Redux HD.** A scroll key held as F8 loads the battle doesn't scroll the view on after it.
+- **Redux HD.** A scroll key held as F8 loads the battle doesn't scroll the view on after it. A click held as F8 asks
+  before leaving the mission doesn't act under the question: a strike being aimed went off.
+- **Redux HD.** An order's key held (EJECT, RUN...) as the pause menu, F8 or another window takes the keys ends with
+  them. The next click gave the order: a 'Mech's card clicked ejected its pilot.
 - DATA keeps its unit when a train's car is clicked with no unit picked, whatever page the minimap shows, as it did on
   DATA. Off DATA, the car was taken, and DATA opened on an empty page under the last unit's buttons and picture.
 - No pilot's card starts the next mission, RETRY or REPLAY lit, by the radio or the mouse at the last one's end.

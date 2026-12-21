@@ -30,7 +30,9 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
+#include <algorithm>
 #include <random>
+#include <vector>
 
 namespace
 {
@@ -424,7 +426,8 @@ TEST_CASE("presenter: the graphics chip is given work only while no frame has be
 
 /// <summary>
 /// Port-only (20 Dec): the screen queues one frame while the frames are made in good time, two once a few frames' work
-/// came near a refresh, and one again after a long run of frames well within it; a load's long frame isn't near.
+/// came near a refresh (or, 21 Dec, the screen took a few a refresh late), and one again after a long run of frames
+/// well within it; a load's long frame isn't near.
 /// </summary>
 TEST_CASE("presenter: the screen queues a second frame while the frames' work comes near a refresh")
 {
@@ -458,6 +461,375 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
     CHECK_EQ(work(0.75, MCFrameQueuePacing::ClearFor * 2), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
     CHECK_EQ(work(0.6, 1), MCFrameQueuePacing::Fewest);
+
+    // 21 Dec: frames made in good time that the screen takes a refresh after the one before queue two as well; with
+    // two queued, a frame taken late is the queue's, not lateness.
+    const auto shown = [&](double workShare, double takenShare, uint64_t frames)
+    {
+        for (uint64_t i = 0; i < frames; ++i)
+        {
+            pacing.Worked(RefreshMs * workShare, RefreshHz, RefreshMs * takenShare);
+        }
+
+        return pacing.Frames();
+    };
+
+    CHECK_EQ(shown(0.1, 1.0, 1000), MCFrameQueuePacing::Fewest);
+
+    // Short and longer frames by turns, each taken a refresh after the last (Astra: not by the wait and work together).
+    for (int i = 0; i < 100; ++i)
+    {
+        CHECK_EQ(shown(0.06, 1.0, 1), MCFrameQueuePacing::Fewest);
+        CHECK_EQ(shown(0.66, 1.0, 1), MCFrameQueuePacing::Fewest);
+    }
+
+    // A stall (a time-out) or a load's frame isn't a refresh late, nor a frame on a screen of unknown refresh.
+    CHECK_EQ(shown(0.1, 6.0, MCFrameQueuePacing::NearToQueue * 2), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(shown(30.0, 31.0, MCFrameQueuePacing::NearToQueue * 2), MCFrameQueuePacing::Fewest);
+
+    for (size_t i = 0; i < MCFrameQueuePacing::NearToQueue * 2; ++i)
+    {
+        CHECK_EQ(pacing.Worked(RefreshMs * 0.1, 0.0, RefreshMs * 1.8), MCFrameQueuePacing::Fewest);
+    }
+
+    CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::NearToQueue - 1), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Fewest);
+}
+
+namespace
+{
+    using Ms = std::chrono::milliseconds;
+
+    /// <summary>
+    /// A waitable for MCScreenWaits' counting test: <see cref="Counts"/> waits come, then each times out; every wait's
+    /// longest kept.
+    /// </summary>
+    struct ScriptedWaitable
+    {
+        uint32_t Counts = 0;
+        std::vector<Ms> Asked;
+
+        MCScreenWaits::Wait Wait()
+        {
+            return [this](Ms longest)
+            {
+                Asked.push_back(longest);
+
+                if (Counts == 0)
+                {
+                    return false;
+                }
+
+                --Counts;
+                return true;
+            };
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (20 Dec): the waits on the screen's frame latency waitable: one before a new swap chain's first frame and
+/// one after each frame shown; one more a frame the latency is lowered by; a wait that times out pauses them for a
+/// drain at once, after which the next latency - 1 frames go unwaited, as after frames shown with vsync off; after a
+/// drain that finds nothing and a time-out (a screen that takes no frames), drains look without waiting, a second
+/// apart, until they find counts.
+/// </summary>
+TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a time-out, resumed by a drain")
+{
+    MCScreenWaits waits;
+    ScriptedWaitable waitable;
+    constexpr uint64_t Second = MCScreenWaits::RetryEvery;
+    uint64_t now = 5 * Second;
+    const auto waitFor = [&](uint32_t counts, uint32_t frames)
+    {
+        waitable.Counts = counts;
+        waitable.Asked.clear();
+        return waits.WaitForScreen(waitable.Wait(), frames, now);
+    };
+
+    CHECK(!waits.WaitDue(now));
+    CHECK_EQ(waitFor(1, 1), 0u);
+    CHECK(waitable.Asked.empty());
+
+    // A new swap chain: a wait before its first frame, then one after each.
+    waits.Begin();
+    CHECK(waits.WaitDue(now));
+    CHECK_EQ(waitFor(1, 1), 1u);
+    CHECK(waitable.Asked == std::vector<Ms>{MCScreenWaits::WaitLongest});
+    CHECK(!waits.WaitDue(now));
+    waits.Presented();
+    CHECK_EQ(waitFor(5, 1), 1u);
+
+    // A latency lowered from 2 to 1: DXGI's count keeps the frame, so it's waited for too.
+    waits.Presented();
+    waits.Lowered(1);
+    CHECK_EQ(waitFor(5, 1), 2u);
+    CHECK_EQ(waits.Due(), 0);
+
+    // A time-out pauses the waits, nothing more due: none run, a drain due at once.
+    waits.Presented();
+    waits.Presented();
+    CHECK_EQ(waitFor(0, 2), 0u);
+    CHECK_EQ(waitable.Asked.size(), 1u);
+    CHECK(waits.Paused());
+    CHECK_EQ(waits.Due(), 0);
+    waits.Presented();
+    CHECK(waits.DrainDue(now));
+
+    // The drain waits until a wait times out; at a latency of 2 the next frame goes unwaited, the one after is.
+    CHECK_EQ(waitFor(3, 2), 3u);
+    CHECK(waitable.Asked == std::vector<Ms>(4, MCScreenWaits::DrainWait));
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Due(), -1);
+    waits.Presented();
+    CHECK(!waits.WaitDue(now));
+    waits.Presented();
+    CHECK_EQ(waitFor(5, 2), 1u);
+
+    // Frames shown with vsync off: drained at once, at a latency of 1 the next frame waited for after it's shown.
+    waits.Unsynced();
+    CHECK(waits.DrainDue(now));
+    CHECK_EQ(waitFor(40, 1), 40u);
+    CHECK_EQ(waits.Due(), 0);
+    waits.Presented();
+    CHECK_EQ(waitFor(5, 1), 1u);
+
+    // A drain that never ends (a waitable that always comes) is tried again a second later.
+    waits.Unsynced();
+    CHECK_EQ(waitFor(MCScreenWaits::DrainMost + 1, 1), MCScreenWaits::DrainMost);
+    CHECK(waits.Paused());
+    CHECK(!waits.DrainDue(now + Second - 1));
+    now += Second;
+
+    // An extra count (a frame counted that never reached a new swap chain): a time-out, a drain finding nothing, and
+    // the waits in step again.
+    waits.Begin();
+    waits.Presented();
+    CHECK_EQ(waitFor(1, 1), 1u);
+    CHECK(waits.Paused());
+    CHECK_EQ(waitFor(0, 1), 0u);
+    CHECK(!waits.Paused());
+    waits.Presented();
+    CHECK_EQ(waitFor(1, 1), 1u);
+    CHECK(!waits.Paused());
+
+    // A screen that takes no frames: after a drain finding nothing and a time-out, the next drain looks without waiting
+    // and, finding nothing, stays paused, looking again a second later.
+    waits.Presented();
+    CHECK_EQ(waitFor(0, 1), 0u);
+    CHECK_EQ(waitFor(0, 1), 0u);
+    CHECK(!waits.Paused());
+    waits.Presented();
+    CHECK_EQ(waitFor(0, 1), 0u);
+    CHECK(waits.Paused());
+
+    for (int look = 0; look < 2; ++look)
+    {
+        CHECK(waits.DrainDue(now));
+        CHECK_EQ(waitFor(0, 1), 0u);
+        CHECK(waitable.Asked == std::vector<Ms>{Ms{0}});
+        CHECK(waits.Paused());
+        CHECK(!waits.DrainDue(now + Second - 1));
+        now += Second;
+    }
+
+    // The latency raised meanwhile: its count isn't the screen taking a frame.
+    waits.Raised(1);
+    CHECK_EQ(waitFor(1, 2), 1u);
+    CHECK(waitable.Asked == std::vector<Ms>({Ms{0}, MCScreenWaits::DrainWait}));
+    CHECK(waits.Paused());
+    now += Second;
+
+    // Once it takes frames again, the drain finds their counts and the waits start again.
+    CHECK_EQ(waitFor(2, 1), 2u);
+    const std::vector<Ms> lookThenDrain{Ms{0}, MCScreenWaits::DrainWait, MCScreenWaits::DrainWait};
+    CHECK(waitable.Asked == lookThenDrain);
+    CHECK(!waits.Paused());
+
+    // A new swap chain starts afresh, paused or not.
+    waits.Unsynced();
+    waits.Begin();
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Due(), 1);
+}
+
+namespace
+{
+    /// <summary>
+    /// DXGI's frame latency waitable, as DXVK copies Windows', and a screen that takes one queued frame a refresh
+    /// (<see cref="RefreshMs"/>; none while <see cref="Stalled"/>): the count starts at the latency and gains one as a
+    /// frame leaves the queue (at most <see cref="Most"/>); raising the latency adds to it, lowering it doesn't take
+    /// away. A wait takes a count, letting refreshes pass for one up to its longest.
+    /// </summary>
+    struct ScreenModel
+    {
+        static constexpr uint32_t Most = 16;
+        static constexpr int64_t RefreshMs = 16;
+
+        uint32_t Count = 1;
+        uint32_t Latency = 1;
+        uint32_t Queued = 0;
+        uint32_t DeepestQueue = 0;
+        bool Stalled = false;
+        /// <summary>Time-outs that waited (not looks without waiting).</summary>
+        uint32_t TimeOuts = 0;
+
+        void Refresh()
+        {
+            if (Queued > 0 && !Stalled)
+            {
+                --Queued;
+                Count = std::min(Count + 1, Most);
+            }
+        }
+
+        bool Wait(Ms longest)
+        {
+            for (int64_t refresh = 0; Count == 0 && refresh < longest.count() / RefreshMs; ++refresh)
+            {
+                Refresh();
+            }
+
+            if (Count == 0)
+            {
+                TimeOuts += longest.count() > 0 ? 1 : 0;
+                return false;
+            }
+
+            --Count;
+            return true;
+        }
+
+        void Present()
+        {
+            ++Queued;
+            DeepestQueue = std::max(DeepestQueue, Queued);
+        }
+
+        void SetLatency(uint32_t frames)
+        {
+            Count += frames > Latency ? frames - Latency : 0;
+            Latency = frames;
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (20 Dec): the waits against a model of DXGI's waitable and the screen, at both of the game's waits (before
+/// the input, before a frame shown with no input read since): frames made at once never queue past the latency, and
+/// waits time out only where the count is out of step, through a load's pictures, the latency raised and lowered,
+/// frames shown with vsync off, a frame counted that never reached a new swap chain (a time-out and a drain, then in
+/// step again), and a screen that stops taking frames (a few time-outs, then none while it takes none, then in step).
+/// </summary>
+TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its latency without timing out")
+{
+    MCScreenWaits waits;
+    ScreenModel screen;
+    uint64_t now = 0;
+    constexpr uint64_t RefreshNs = 16'666'667;
+    const auto waitForScreen = [&]
+    {
+        if (waits.WaitDue(now))
+        {
+            waits.WaitForScreen([&screen](Ms longest) { return screen.Wait(longest); }, screen.Latency, now);
+        }
+    };
+
+    const auto frame = [&](bool inputRead)
+    {
+        if (inputRead)
+        {
+            waitForScreen();
+        }
+
+        waitForScreen();
+        // Frames take no time: only the waits hold them back for the screen.
+        screen.Present();
+        waits.Presented();
+        now += RefreshNs;
+    };
+
+    const auto frames = [&](int count, bool inputRead)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            frame(inputRead);
+        }
+    };
+
+    waits.Begin();
+    frames(100, true);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+
+    // A load's pictures: no input read between them.
+    frames(30, false);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+
+    // The latency raised to 2, then lowered to 1.
+    screen.SetLatency(2);
+    waits.Raised(1);
+    frames(50, true);
+    CHECK_EQ(screen.DeepestQueue, 2u);
+    screen.SetLatency(1);
+    waits.Lowered(1);
+    screen.DeepestQueue = 0;
+    frames(50, true);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+    CHECK_EQ(screen.TimeOuts, 0u);
+
+    // Frames shown with vsync off (not waited for, the count building up), then vsync on.
+    for (int i = 0; i < 40; ++i)
+    {
+        screen.Present();
+        screen.Refresh();
+    }
+
+    waits.Unsynced();
+    screen.DeepestQueue = 0;
+    frames(50, true);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+    CHECK_EQ(screen.TimeOuts, 1u);
+
+    // A device reset: a new swap chain, and the frame that failed on the old one still counted.
+    screen = ScreenModel{};
+    waits.Begin();
+    waits.Presented();
+    frames(100, true);
+    CHECK_EQ(screen.TimeOuts, 2u);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+    CHECK(!waits.Paused());
+
+    // A screen that stops taking frames for ten seconds, then takes them again: three time-outs, then none.
+    screen = ScreenModel{};
+    waits.Begin();
+    frames(10, true);
+    screen.Stalled = true;
+    constexpr int StalledFrames = 600;
+
+    for (int i = 0; i < StalledFrames; ++i)
+    {
+        frame(true);
+        screen.Refresh();
+    }
+
+    CHECK_EQ(screen.TimeOuts, 3u);
+    CHECK(waits.Paused());
+    screen.Stalled = false;
+
+    for (int i = 0; i < 120; ++i)
+    {
+        frame(true);
+        screen.Refresh();
+    }
+
+    CHECK(!waits.Paused());
+    screen.DeepestQueue = 0;
+    screen.TimeOuts = 0;
+    frames(100, true);
+    CHECK_EQ(screen.DeepestQueue, 1u);
+    CHECK_EQ(screen.TimeOuts, 0u);
 }
 
 namespace
@@ -1612,6 +1984,48 @@ TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game throu
     REQUIRE(stopped.has_value());
     CHECK(stopped->find(UndrawnReport) != std::string::npos);
     CHECK(std::chrono::steady_clock::now() - start >= MCMenusFailure::LastingTime);
+}
+
+/// <summary>
+/// Port-only (Astra's soft-frame review, 21 Dec): a minimised window's frames, which the display doesn't show, are each
+/// held to a refresh as frames that can't reach the screen, so a multiplayer game kept running behind neither waits nor
+/// spins; shown again once the window is back, none is held. Through MCDisplay::Present, on the software renderer.
+/// </summary>
+TEST_CASE_ISOLATED("game: a minimised window's frames are each held to a refresh, and none once it's back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(display->RendererKind() == MCRendererKind::Software);
+    constexpr int32_t Frames = 5;
+    constexpr double ShortestRefreshMs = 1000.0 / 500.0;
+    constexpr double LongestRefreshMs = 1000.0 / 23.0;
+    const auto run = [](int32_t frames)
+    {
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / 15.0f);
+        }
+    };
+
+    run(Frames);
+    CHECK_EQ(display->Presenter().HoldFrameMs(), 0.0);
+
+    display->TakenAsMinimised = true;
+    run(Frames);
+    const double heldMs = display->Presenter().HoldFrameMs();
+    CHECK(heldMs >= ShortestRefreshMs);
+    CHECK(heldMs <= LongestRefreshMs);
+
+    display->TakenAsMinimised = false;
+    run(Frames);
+    CHECK_EQ(display->Presenter().HoldFrameMs(), 0.0);
 }
 
 namespace

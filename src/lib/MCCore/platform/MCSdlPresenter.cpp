@@ -17,7 +17,11 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     auto presenter = std::make_unique<MCSdlPresenter>(Key{});
     presenter->_Window = std::move(window);
     presenter->_Presentation = presentation;
+    // Port-only: on Direct3D 11, three buffers and a frame latency waitable (MCSdlDirect3D).
+    SDL_SetHint(MCSdlDirect3D::WaitableHint, "1");
     presenter->_Renderer.reset(SDL_CreateRenderer(presenter->_Window.get(), nullptr));
+    // Only this renderer's: no other is waited for (a renderer SDL makes for itself, or this one's device remade).
+    SDL_ResetHint(MCSdlDirect3D::WaitableHint);
 
     if (presenter->_Renderer == nullptr)
     {
@@ -27,6 +31,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
+    presenter->_Direct3D->SetVSync(vsync);
     presenter->_Palette.reset(SDL_CreatePalette(256));
 
     if (presenter->_Palette == nullptr)
@@ -68,6 +73,38 @@ void MCSdlPresenter::SetVSync(bool on)
 {
     SDL_SetRenderVSync(_Renderer.get(), on ? 1 : 0);
     _VSync = on;
+    _Direct3D->SetVSync(on);
+}
+
+std::expected<void, std::string> MCSdlPresenter::Discard(const MCFrame&)
+{
+    _ShownEndNs = 0;
+    _ScreenWaitMs = 0.0;
+    return {};
+}
+
+void MCSdlPresenter::ShowBeforeInput()
+{
+    if (!_Direct3D->ScreenDue())
+    {
+        return;
+    }
+
+    const uint64_t startNs = SDL_GetTicksNS();
+    {
+        MCFrameLog::Scope part("screen.wait");
+        NoteTaken(_Direct3D->WaitForScreen());
+    }
+
+    // The screen's hold, as a wait for an image is (MCScreenPacing), and not the frame's work (MCFrameQueuePacing).
+    const uint64_t waitNs = SDL_GetTicksNS() - startNs;
+    constexpr double NsPerMs = 1e6;
+    _ScreenWaitMs += static_cast<double>(waitNs) / NsPerMs;
+
+    if (_ShownEndNs != 0)
+    {
+        _ShownEndNs += waitNs;
+    }
 }
 
 std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int height)
@@ -213,6 +250,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     if (!_Pacing.Reaches(*_Window))
     {
         _ShownEndNs = 0;
+        _ScreenWaitMs = 0.0;
         return {};
     }
 
@@ -261,6 +299,15 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     PaceQueue();
+
+    // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
+    // would have before the input (ShowBeforeInput); counted in the screen's hold below.
+    if (_Direct3D->ScreenDue())
+    {
+        part.emplace("screen.wait");
+        NoteTaken(_Direct3D->WaitForScreen());
+    }
+
     part.emplace("present.show");
 
     if (!SDL_RenderPresent(_Renderer.get()))
@@ -277,10 +324,13 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         MCFrameLog::Note(std::format("screen: the graphics chip kept awake {} times before this frame", wakes));
     }
 
+    // The screen's hold: the wait for an image as the frame is drawn and shown, and the waits for the screen before it.
     _Pacing.Shown(*_Window,
                   static_cast<double>(SDL_GetPerformanceCounter() - drawStart) * 1000.0 /
-                      static_cast<double>(SDL_GetPerformanceFrequency()),
+                          static_cast<double>(SDL_GetPerformanceFrequency()) +
+                      _ScreenWaitMs,
                   _VSync);
+    _ScreenWaitMs = 0.0;
 
     // The frame handed to the screen: the frame log's time between these is the screen's (a benchmark's hitches).
     MCFrameLog::Presented();
@@ -423,8 +473,18 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
     return {};
 }
 
+void MCSdlPresenter::NoteTaken(bool took)
+{
+    const uint64_t nowNs = SDL_GetTicksNS();
+    constexpr double NsPerMs = 1e6;
+    _TakenGapMs = took && _TakenNs != 0 ? static_cast<double>(nowNs - _TakenNs) / NsPerMs : 0.0;
+    _TakenNs = took ? nowNs : 0;
+}
+
 void MCSdlPresenter::PaceQueue()
 {
+    const double takenGapMs = std::exchange(_TakenGapMs, 0.0);
+
     // The loop's own holds would count as the frames' work.
     if (!_Direct3D->Has() || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
     {
@@ -432,8 +492,8 @@ void MCSdlPresenter::PaceQueue()
     }
 
     constexpr double NsPerMs = 1e6;
-    const uint32_t frames =
-        _QueuePacing.Worked(static_cast<double>(SDL_GetTicksNS() - _ShownEndNs) / NsPerMs, _Pacing.RefreshHz());
+    const uint32_t frames = _QueuePacing.Worked(static_cast<double>(SDL_GetTicksNS() - _ShownEndNs) / NsPerMs,
+                                                _Pacing.RefreshHz(), takenGapMs);
 
     if (frames == _QueuedFrames)
     {

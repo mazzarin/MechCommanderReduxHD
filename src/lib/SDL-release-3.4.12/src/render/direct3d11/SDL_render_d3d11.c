@@ -39,6 +39,16 @@
 
 #include "SDL_shaders_d3d11.h"
 
+/* MechCommander Redux (tools/vendor/README.md, "Patched: SDL's Direct3D 11 swap chain"): with this hint set before the
+ * renderer is made, its swap chain has three buffers and a frame latency waitable object
+ * (IDXGISwapChain2::GetFrameLatencyWaitableObject), which the application waits on before each frame. With two buffers
+ * a frame that misses the compositor's refresh holds up the next as well (half the refresh rate); the waitable keeps
+ * the third buffer from letting frames queue ahead of the screen.
+ */
+#ifndef SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE
+#define SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE "SDL_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE"
+#endif
+
 #define SAFE_RELEASE(X)                                   \
     if ((X)) {                                            \
         IUnknown_Release(SDL_static_cast(IUnknown *, X)); \
@@ -219,6 +229,8 @@ typedef struct
 static const GUID SDL_IID_IDXGIFactory5 = { 0x7632e1f5, 0xee65, 0x4dca, { 0x87, 0xfd, 0x84, 0xcd, 0x75, 0xf8, 0x83, 0x8d } };
 #endif
 static const GUID SDL_IID_IDXGIFactory2 = { 0x50c83a1c, 0xe072, 0x4c48, { 0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0 } };
+// MechCommander Redux: DXGI 1.3 (Windows 8.1 or later), for SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE.
+static const GUID SDL_IID_IDXGIFactory3 = { 0x25483823, 0xcd46, 0x4c7d, { 0x86, 0xca, 0x47, 0xaa, 0x95, 0xb8, 0x37, 0xbd } };
 static const GUID SDL_IID_IDXGIDevice1 = { 0x77db970f, 0x6276, 0x48ba, { 0xba, 0x28, 0x07, 0x01, 0x43, 0xb4, 0x39, 0x2c } };
 static const GUID SDL_IID_ID3D11Texture2D = { 0x6f15aaf2, 0xd208, 0x4e89, { 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c } };
 static const GUID SDL_IID_ID3D11Device1 = { 0xa04bfb29, 0x08ef, 0x43d6, { 0xa4, 0x9c, 0xa9, 0xbd, 0xbd, 0xcb, 0xe6, 0x86 } };
@@ -637,6 +649,17 @@ static HRESULT D3D11_CreateDeviceResources(SDL_Renderer *renderer)
     }
 #endif // HAVE_DXGI1_5_H
 
+    // A flip model swap chain (not a transparent window's, D3D11_CreateSwapChain) on DXGI 1.3 (Windows 8.1) or later,
+    // asked of the factory: the version Windows reports depends on the program's manifest.
+    if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE, false) &&
+        !(SDL_GetWindowFlags(renderer->window) & SDL_WINDOW_TRANSPARENT)) {
+        IUnknown *dxgiFactory3 = NULL;
+        if (SUCCEEDED(IDXGIFactory2_QueryInterface(data->dxgiFactory, &SDL_IID_IDXGIFactory3, (void **)&dxgiFactory3))) {
+            data->swapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        }
+        SAFE_RELEASE(dxgiFactory3);
+    }
+
     if (SDL_GetHintBoolean(SDL_HINT_RENDER_DIRECT3D11_WARP, false)) {
         driverType = D3D_DRIVER_TYPE_WARP;
         dxgiAdapter = NULL;
@@ -879,6 +902,9 @@ static HRESULT D3D11_CreateSwapChain(SDL_Renderer *renderer, int w, int h)
     swapChainDesc.SampleDesc.Quality = 0;
     swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     swapChainDesc.BufferCount = 2; // Use double-buffering to minimize latency.
+    if (data->swapChainFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+        swapChainDesc.BufferCount = 3; // The application's waits on the waitable object keep the latency down.
+    }
     if (WIN_IsWindows8OrGreater()) {
         swapChainDesc.Scaling = DXGI_SCALING_NONE;
     } else {

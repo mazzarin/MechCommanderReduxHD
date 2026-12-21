@@ -30,6 +30,9 @@ namespace MCSha256
     /// <summary>What a hash reading a file ends with when <c>goOn</c> says to stop.</summary>
     constexpr std::string_view StoppedError = "stopped";
 
+    /// <summary>How much of a file a hash reads at once (<see cref="OfFile"/>, MCHasher::AddFile).</summary>
+    constexpr size_t FileReadBytes = size_t{1} << 20;
+
     /// <summary>A hash taken in pieces, as the bytes come (a download as it arrives, an entry as it's unpacked).</summary>
     class MCHasher
     {
