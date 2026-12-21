@@ -102,8 +102,6 @@ struct MCSdlDirect3D::State
     /// <summary>When a frame was last handed to the screen (SDL_GetTicksNS; 0: none yet).</summary>
     std::atomic<uint64_t> PresentedNs{0};
     std::atomic<uint32_t> Wakes{0};
-    /// <summary>The keeping-awake thread; stopped and joined first, as it reads the rest.</summary>
-    std::jthread Awake;
     /// <summary>The renderer, whose swap chain is read as it's needed (SDL makes a new one if its device is lost).</summary>
     SDL_Renderer* Renderer = nullptr;
     /// <summary>
@@ -130,6 +128,8 @@ struct MCSdlDirect3D::State
     std::atomic<bool> Reset{false};
     std::atomic<bool> Lost{false};
     bool Watching = false;
+    /// <summary>The keeping-awake thread; stopped and joined first, as it reads the rest (so declared last).</summary>
+    std::jthread Awake;
 
     void ReadSwapChain();
     /// <summary>Lets go of the swap chain as last read, and its waitable.</summary>
