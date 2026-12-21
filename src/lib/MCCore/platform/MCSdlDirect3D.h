@@ -11,9 +11,11 @@ struct SDL_Renderer;
 /// the device SDL gives out: how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>), and the graphics
 /// chip kept awake while the game's thread works for long without showing a frame (a mission's load, a long frame).
 /// Windows 10 may suspend an Intel chip given no work for some 47 ms, and a frame shown then waits about half a second
-/// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a 1x1 clear on a device of its own, on
+/// for a timer to wake it (HISTORY, 17 Dec); a thread of its own gives the chip a little work on a device of its own, on
 /// SDL's adapter, every <see cref="KeepAwakeEvery"/> while no frame has been shown for that long (for at most
-/// <see cref="KeepAwakeLongest"/>). On another of SDL's renderers, or elsewhere, it does nothing.
+/// <see cref="KeepAwakeLongest"/>). The work is real: a 1x1 picture cleared to the other of two colours, copied out
+/// and fenced (a clear that changes nothing gives an Intel chip no work at all, traced on the HP, 20 Dec). On another of
+/// SDL's renderers, or elsewhere, it does nothing.
 /// </summary>
 class MCSdlDirect3D
 {

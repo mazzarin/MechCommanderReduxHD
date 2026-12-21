@@ -46,7 +46,9 @@ namespace
 {
     /// <summary>
     /// The keeping-awake thread: a device of its own on <paramref name="adapter"/> (Direct3D's immediate context is the
-    /// game's thread's alone), cleared and flushed while no frame has been shown for a while.
+    /// game's thread's alone) given work while no frame has been shown for a while: its 1x1 picture cleared to the other
+    /// of two colours, copied to a picture the processor could read, and an event's fence after them, then flushed. Each
+    /// part makes work the driver can't drop: a clear to the colour the picture already had, flushed, sent the chip none.
     /// </summary>
     void KeepAwake(std::stop_token stop, ComPtr<IDXGIAdapter> adapter, std::atomic<uint64_t>& presentedNs,
                    std::atomic<uint32_t>& wakes)
@@ -85,6 +87,8 @@ namespace
         description.BindFlags = D3D11_BIND_RENDER_TARGET;
         ComPtr<ID3D11Texture2D> texture;
         ComPtr<ID3D11RenderTargetView> target;
+        ComPtr<ID3D11Texture2D> copy;
+        ComPtr<ID3D11Query> fence;
         HRESULT made = device->CreateTexture2D(&description, nullptr, &texture);
 
         if (SUCCEEDED(made))
@@ -92,14 +96,30 @@ namespace
             made = device->CreateRenderTargetView(texture.Get(), nullptr, &target);
         }
 
+        if (SUCCEEDED(made))
+        {
+            D3D11_TEXTURE2D_DESC readable = description;
+            readable.Usage = D3D11_USAGE_STAGING;
+            readable.BindFlags = 0;
+            readable.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            made = device->CreateTexture2D(&readable, nullptr, &copy);
+        }
+
+        if (SUCCEEDED(made))
+        {
+            const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
+            made = device->CreateQuery(&event, &fence);
+        }
+
         if (FAILED(made))
         {
-            SDL_Log("MCSdlDirect3D: the 1x1 picture that keeps the graphics chip awake failed (0x%08lx)",
+            SDL_Log("MCSdlDirect3D: the 1x1 pictures that keep the graphics chip awake failed (0x%08lx)",
                     static_cast<unsigned long>(made));
             return;
         }
 
-        constexpr std::array<float, 4> Black{0.0f, 0.0f, 0.0f, 1.0f};
+        constexpr std::array<std::array<float, 4>, 2> Colours{{{0.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}}};
+        size_t colour = 0;
         uint64_t wokeNs = 0;
 
         while (!stop.stop_requested())
@@ -112,7 +132,10 @@ namespace
             if (shown != 0 && since >= NsOf(MCSdlDirect3D::KeepAwakeEvery) &&
                 since < NsOf(MCSdlDirect3D::KeepAwakeLongest) && now - wokeNs >= NsOf(MCSdlDirect3D::KeepAwakeEvery))
             {
-                context->ClearRenderTargetView(target.Get(), Black.data());
+                context->ClearRenderTargetView(target.Get(), Colours[colour].data());
+                colour = (colour + 1) % Colours.size();
+                context->CopyResource(copy.Get(), texture.Get());
+                context->End(fence.Get());
                 context->Flush();
                 wokeNs = now;
                 wakes.fetch_add(1, std::memory_order_relaxed);
