@@ -834,6 +834,10 @@ namespace
             MCAhead ahead;
             ahead.Most = most;
             ahead.Fetched.resize(count);
+            // A run's workers out of reach are its own: an earlier run's (patches fetched whole after) aren't why this
+            // one fails.
+            _WorkerUnreachable = false;
+            _WorkerWhy = MCHttpSource::MCUnreached::Network;
             MCWorkers workers(*this, ahead);
 
             {
@@ -928,16 +932,19 @@ namespace
 
                 auto fetched = fetch(source, index, ahead.Ending);
 
-                if (!fetched && source.HostUnreachable())
-                {
-                    // Workers out of reach for different causes: something between, as a source's round has it.
-                    const MCHttpSource::MCUnreached why = source.Unreached();
-                    _WorkerWhy = !_WorkerUnreachable || _WorkerWhy == why ? why : MCHttpSource::MCUnreached::Network;
-                    _WorkerUnreachable = true;
-                }
-
                 {
                     const std::scoped_lock lock(ahead.Lock);
+
+                    // Workers out of reach for different causes: something between, as a source's round has it (merged
+                    // under the run's lock, so two failing at once can't each take theirs for the first).
+                    if (!fetched && source.HostUnreachable())
+                    {
+                        const MCHttpSource::MCUnreached why = source.Unreached();
+                        _WorkerWhy =
+                            !_WorkerUnreachable || _WorkerWhy == why ? why : MCHttpSource::MCUnreached::Network;
+                        _WorkerUnreachable = true;
+                    }
+
                     ahead.Fetched[index] = std::move(fetched);
                 }
 
