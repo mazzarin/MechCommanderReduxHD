@@ -20,6 +20,8 @@
 #include "update/MCInstalled.h"
 #include "update/MCReleaseCopy.h"
 #include "update/MCUpdateDisk.h"
+#include <chrono>
+#include <future>
 
 // Redux HD's own copy of a match's data (update/MCReleaseCopy.h, lib/MCReleaseData.h): each start fills it from the
 // game folder's release files, and a match reads what it holds only from it, so a mod in the game folder (an archive
@@ -340,7 +342,8 @@ TEST_CASE(
     CHECK(Says(GameFile("data\\missions\\warriors\\newpilot.fit"), "the mod's new pilot"));
     CHECK(Says(GameFile("data\\missions\\fanmap.fit"), "the fan map's scenario"));
 
-    // Read ahead, a file the copy holds is left for MCFile::Open, which reads the copy's.
+    // Read ahead, a file the copy holds is the copy's (port-only, 0.9.2's menus' delays: read from it ahead, as
+    // MCFile::Open reads it).
     MCFilesAhead::ReadAhead({std::string(GameSystem)}, MCGameContext::Current().FastFiles());
     CHECK(Says(GameFile(GameSystem), "the release's game system"));
 
@@ -349,6 +352,58 @@ TEST_CASE(
     CHECK(!(MCReleaseData::Playing()));
     CHECK_EQ(MCReleaseData::Switches(), before + 2);
     playsMods();
+}
+
+TEST_CASE("release copy: in a match the copy's files are read off the game's thread, and not taken once it ends")
+{
+    // Port-only (0.9.2's menus' delays): the menus' art a match reads from the copy's ART.FST was read on the game's
+    // thread, a picture at a time, as each page was first drawn (on the HP laptop the first PURCHASING's 29 took 59 ms).
+    const MCScratchFolder game(Group, "ahead");
+    const MCScratchFolder user(Group, "ahead-user");
+    WriteRelease(game.Path());
+    InstallRelease(game.Path());
+    WriteArchive(game.Path() / "AA_MOD.FST",
+                 {{GameSystem, "FITini\n; the mod's game system\nFITend\n"}, {Picture, "the mod's art"}});
+
+    const MCGameFiles files(game.Path(), user.Path());
+    REQUIRE(MCReleaseData::Has());
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    REQUIRE(MCReleaseData::Playing());
+
+    // A menus' picture, read on another thread: the copy's, as MCFile::Open reads it.
+    MCFastFileSet& archives = MCGameContext::Current().FastFiles();
+    std::optional<MCFilesAhead::MCAheadFile> read =
+        std::async(std::launch::async, [&] { return MCFilesAhead::ReadOnAnyThread(Picture, archives); }).get();
+    REQUIRE(read.has_value());
+    CHECK(read->Found);
+    CHECK_EQ(std::string(read->Bytes.begin(), read->Bytes.end()), std::string("the release's art"));
+
+    // A file read ahead is taken by its open.
+    const size_t taken = MCFilesAhead::TakenCount();
+    MCFilesAhead::ReadAhead({std::string(GameSystem)}, archives);
+    CHECK(Says(GameFile(GameSystem), "the release's game system"));
+    CHECK_EQ(MCFilesAhead::TakenCount(), taken + 1);
+
+    // Kept after its open (the screens open many files twice), it isn't taken once what's read has changed since it was
+    // looked for (MCAheadFile::Switches: a match begun or ended, a fan campaign's data), though still held: its open
+    // reads it again.
+    const size_t held = MCFilesAhead::HeldCount();
+    REQUIRE(held > 0);
+    MCReleaseData::Changed();
+    CHECK(Says(GameFile(GameSystem), "the release's game system"));
+    CHECK_EQ(MCFilesAhead::TakenCount(), taken + 1);
+    CHECK_EQ(MCFilesAhead::HeldCount(), held);
+
+    // Nor once the match ends: the game folder's is read.
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    REQUIRE(!(MCReleaseData::Playing()));
+    CHECK(Says(GameFile(GameSystem), "the mod's game system"));
+    CHECK_EQ(MCFilesAhead::TakenCount(), taken + 1);
+
+    // Outside a match nothing is the copy's.
+    read = MCFilesAhead::ReadOnAnyThread(Picture, archives);
+    REQUIRE(read.has_value());
+    CHECK_EQ(std::string(read->Bytes.begin(), read->Bytes.end()), std::string("the mod's art"));
 }
 
 TEST_CASE("release copy: a match's data hash is the release's whatever mods the game folder holds")

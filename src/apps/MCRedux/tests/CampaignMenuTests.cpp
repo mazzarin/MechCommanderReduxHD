@@ -381,6 +381,45 @@ namespace
     /// The first briefing's operation video opened by V, run until it has shown <paramref name="frames"/> frames
     /// (Betty's line first); the window.
     /// </summary>
+    /// <summary>
+    /// The elements of <paramref name="screen"/> shown with a ground (a background colour) past <paramref name="inside"/>'s
+    /// box, by more than <paramref name="slack"/> units: their tags and ids, or nothing.
+    /// </summary>
+    std::string GroundsOutside(const MCRmlScreen& screen, Rml::Element& inside, float slack)
+    {
+        REQUIRE(screen.Document().has_value());
+        const Rml::Vector2f low = inside.GetAbsoluteOffset(Rml::BoxArea::Border);
+        const Rml::Vector2f high = low + inside.GetBox().GetSize(Rml::BoxArea::Border);
+        std::vector<Rml::Element*> left = {&screen.Document()->get()};
+        std::string outside;
+
+        while (!left.empty())
+        {
+            Rml::Element* element = left.back();
+            left.pop_back();
+
+            for (int child = 0; child < element->GetNumChildren(); child++)
+            {
+                left.push_back(element->GetChild(child));
+            }
+
+            if (!element->IsVisible(true) || element->GetComputedValues().background_color().alpha == 0)
+            {
+                continue;
+            }
+
+            const Rml::Vector2f at = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+            const Rml::Vector2f end = at + element->GetBox().GetSize(Rml::BoxArea::Border);
+
+            if (at.x < low.x - slack || at.y < low.y - slack || end.x > high.x + slack || end.y > high.y + slack)
+            {
+                outside += std::format(" {}#{}", element->GetTagName(), element->GetId());
+            }
+        }
+
+        return outside;
+    }
+
     MCOperationVideoWindow& PlayVideoTo(uint32_t frames)
     {
         constexpr int32_t MostFrames = 2400;
@@ -1994,7 +2033,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xe17fd679, 0x13c0adaa, 0x5c41254b};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xe2b3e0ab, 0x52c1a514, 0xec8ea82e};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -2031,6 +2070,9 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
                  where + std::format("{:.0f}", ordersAt.x + orders.GetBox().GetSize(Rml::BoxArea::Border).x));
         CHECK(box->GetAbsoluteOffset(Rml::BoxArea::Border).y + box->GetBox().GetSize(Rml::BoxArea::Border).y <=
               playerAt.y + Slack);
+        // Nothing of the video's window but its strip draws over the briefing (0.9.1's key line across the window's
+        // foot hid BRIEFING's lowest row: the 'Mech's card and its payload).
+        CHECK_EQ(where + GroundsOutside(window, player, Slack), where);
     }
 
     window.Close();
@@ -5426,6 +5468,116 @@ namespace
         REQUIRE(slot.has_value());
         return *slot;
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): MODERN keeps each tab's rows while another shows (each switch made them again before: 20-40 ms of
+/// RmlUi's work a click on the Mac's M4 Pro). PURCHASING's store rows and the 'MECH BAY's force rows stay the same
+/// elements, hidden, over BRIEFING and the other tab; what changes in them still shows (the store's stock changed while
+/// it hides, as PURCHASING shows again; a repair on its force row); the keys' focus leaves a row its tab hides, as it did
+/// when the row went, and Enter there acts on nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's tabs keep their rows across switches, what changes in them shown")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    // The frames a tab may wait for its pictures (ChooseTab) at most, and the store's stock of each 'Mech.
+    constexpr int32_t MostFrames = 600;
+    constexpr int32_t Stock = 3;
+    constexpr int32_t Points = 100000;
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const auto show = [&screen](MCTab tab)
+    {
+        screen.ChooseTab(tab);
+
+        for (int32_t frame = 0; frame < MostFrames && (screen.Tab() != tab || screen.WantedTab().has_value()); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(screen.Tab() == tab);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    const auto shown = [&screen](const std::string& row, const std::string& selector)
+    { return OnRow(screen, row, selector).GetInnerRML(); };
+    const auto focus = [&screen] { return screen.Layer().Context().GetFocusElement(); };
+
+    // Each tab's rows made as it first shows.
+    MCTestGame::StockStore(Stock);
+    show(MCTab::Purchasing);
+    REQUIRE(!tabs.StoreGoods().empty());
+    const Rml::ObserverPtr<Rml::Element> storeRow = ElementOf(screen, "store0").GetObserverPtr();
+    CHECK_EQ(shown("store0", ".avail .value"), std::to_string(Stock));
+    show(MCTab::MechBay);
+    REQUIRE(!tabs.Rows().empty());
+    const Rml::ObserverPtr<Rml::Element> forceRow = ElementOf(screen, "force0").GetObserverPtr();
+
+    // The store's kept, hidden, over the 'MECH BAY and BRIEFING; the force's over BRIEFING.
+    REQUIRE(storeRow);
+    CHECK(!storeRow->IsVisible(true));
+    show(MCTab::Briefing);
+    REQUIRE(storeRow);
+    REQUIRE(forceRow);
+    CHECK(!storeRow->IsVisible(true));
+    CHECK(!forceRow->IsVisible(true));
+
+    // The store's stock changed while it hides (a teammate's buy, say): shown on its row as PURCHASING shows, the same
+    // row; the force's kept, hidden.
+    MCTestGame::StockStore(Stock - 1);
+    show(MCTab::Purchasing);
+    REQUIRE(storeRow);
+    CHECK(storeRow.get() == &ElementOf(screen, "store0"));
+    CHECK(storeRow->IsVisible(true));
+    CHECK_EQ(shown("store0", ".avail .value"), std::to_string(Stock - 1));
+    REQUIRE(forceRow);
+    CHECK(!forceRow->IsVisible(true));
+
+    // The keys on a store row, then the 'MECH BAY: the focus off the hidden row to its list; Enter opens no deal.
+    ElementOf(screen, "store0").Focus(true);
+    show(MCTab::MechBay);
+    REQUIRE(storeRow);
+    CHECK(focus() == storeRow->GetParentNode());
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!tabs.DealOpen());
+    REQUIRE(forceRow);
+    CHECK(forceRow.get() == &ElementOf(screen, "force0"));
+    CHECK(forceRow->IsVisible(true));
+
+    // A repair on the force's first 'Mech: its row shows it, the same row.
+    const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+    ArriveDamaged(*mech);
+    ResourcePoints = Points;
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    const size_t row = ForceCardOf(tabs, mech);
+    const std::string rowId = std::format("force{}", row);
+    const std::string damaged = shown(rowId, ".rep .uline .cost");
+    CHECK_EQ(damaged, tabs.Rows()[row].ArmorCost);
+    tabs.RepairAll();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(tabs.Rows()[row].ArmorCost != damaged);
+    CHECK_EQ(shown(rowId, ".rep .uline .cost"), tabs.Rows()[row].ArmorCost);
+    REQUIRE(forceRow);
+    CHECK(forceRow.get() == &ElementOf(screen, "force0"));
+
+    // The keys on a force row, then PURCHASING: the focus off it to its list.
+    ElementOf(screen, "force0").Focus(true);
+    show(MCTab::Purchasing);
+    REQUIRE(forceRow);
+    CHECK(focus() == forceRow->GetParentNode());
+    CHECK(!forceRow->IsVisible(true));
+    REQUIRE(storeRow);
+    CHECK(storeRow.get() == &ElementOf(screen, "store0"));
 }
 
 /// <summary>

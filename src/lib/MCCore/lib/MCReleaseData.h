@@ -80,6 +80,11 @@ namespace MCReleaseData
 
     /// <summary>The bytes of <paramref name="gamePath"/> from the copy's archives (<see cref="MCHeld::InArchive"/>).</summary>
     std::optional<std::vector<uint8_t>> ReadArchived(std::string_view gamePath);
+    /// <summary>
+    /// Port-only (0.9.2's menus' delays): the copy's archives, read on any thread through handles of its own
+    /// (lib/MCFilesAhead.h); none without a copy. Opened and closed only as the game starts and ends.
+    /// </summary>
+    const MCFastFileSet& Archives();
 
     /// <summary>
     /// The names of the files the copy holds in the game folder <paramref name="folder"/> (as the game spells it,

@@ -16,6 +16,7 @@
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
@@ -1515,10 +1516,12 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the user's, 11 Dec: CLASSIC's battle in 1998's letters): the game writes its own words, so the
 /// tour's recording above is what CLASSIC shows. Here what it doesn't reach: the longest callsign, FIRESTORM, fits its
-/// card; a match's chat box as the briefing's (the user's, 9 Dec): the history in from the box's left, the typed line 3
-/// pixels under its top, its caret there at once when the line is given the keys, and gone in its blink's other phase.
+/// card; a match's chat box: the history at the box's left edge, as 1998's and 0.7.3's (the briefing's inset, 9 Dec,
+/// left a gap before each name); the typed line 3 pixels under its top as the briefing's (the user's, 9 Dec), its caret
+/// there at once when the line is given the keys, and gone in its blink's other phase.
 /// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card, and its chat sits as the briefing's")
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's battle fits the longest callsign on its card, and places its chat's history and line")
 {
     if (!MCTestGame::Available())
     {
@@ -1553,8 +1556,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card
 
     const auto history = FirstDrawn(*chat, 0, White);
     REQUIRE(history.has_value());
-    // 1998's glyphs leave their first column blank.
-    CHECK_EQ(history->first, MCClassicTokens::Campaign::ChatInset + 1);
+    // At the window's left edge, as 1998's and 0.7.3's: 1998's glyphs leave their first column blank.
+    CHECK_EQ(history->first, 1);
 
     // The caret of an empty line, then the line's letters a pixel under it.
     const auto caret = FirstDrawn(input, TypedLeft, White);
@@ -1645,4 +1648,108 @@ TEST_CASE_ISOLATED("game: MODERN's DATA centres its six health pips under the po
     }
 
     MCScreenInput::SaveWindowShot("modern_data_pips");
+}
+
+/// <summary>
+/// OB-308 (fixed): every vehicle's name (the game strings a vehicle's DescIndex + 700 reads) fits the plate on its
+/// CLASSIC card, as the card writes it; 14 of them overran it, as the original wrote them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle card's name fits its lance's plate, the 14 too long for it shortened")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr uint32_t FirstVehicleName = 1200;
+    constexpr uint32_t LastVehicleName = 1255;
+    constexpr int NameBuffer = 0xfe;
+    constexpr int32_t Overrunning = 14;
+    int32_t overran = 0;
+
+    for (uint32_t id = FirstVehicleName; id <= LastVehicleName; id++)
+    {
+        const std::string name = LoadGameString(id, NameBuffer);
+        overran += WhiteFont->Width(name) > MCFriendlyMechIcon::NameRoom ? 1 : 0;
+
+        if (WhiteFont->Width(MCFriendlyMechIcon::CardName(name)) > MCFriendlyMechIcon::NameRoom)
+        {
+            FAIL_CHECK(std::format("{} overruns its plate", MCFriendlyMechIcon::CardName(name)));
+        }
+    }
+
+    CHECK_EQ(overran, Overrunning);
+}
+
+/// <summary>
+/// Port fix: CLASSIC's battle at AUTO's interface size in a 1440-line window, its screen shown in its own pixels (the
+/// software renderer, or HD art off), takes 480 lines, three of the window's each, so every pixel of a battle card (its
+/// health pips, its letters) shows as the same three by three; at AUTO's 540 lines, 2.67 each, they took 2 or 3. In a
+/// 1200-line one, 600 lines, two by two (2.22 each before).
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's battle cards at AUTO in a 1440-line window show each pixel three by three")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = []
+    {
+        GInterfaceSize = AutoInterfaceSize;
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    };
+
+    REQUIRE(MCTestGame::StartMission(1));
+    Frames(2);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+
+    /// <summary>A window, the screen's lines it gets, and the window pixels each screen pixel takes across and down.</summary>
+    struct MCWholeWindow
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Lines = 0;
+        int32_t Each = 0;
+    };
+
+    constexpr MCWholeWindow Windows[] = {{2560, 1440, 480, 3}, {1920, 1200, 600, 2}};
+
+    for (const MCWholeWindow& window : Windows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        Frames(2);
+        const std::string where = std::format("{}x{}", window.Width, window.Height);
+        CHECK_EQ(where + std::format(" lines {}", ScreenWindow()->Height()),
+                 where + std::format(" lines {}", window.Lines));
+        const auto shown = display->ReadShownScreen();
+        REQUIRE(shown.has_value());
+        const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButton(0);
+        REQUIRE(card != nullptr);
+        int32_t mixed = 0;
+
+        for (int32_t y = card->GlobalY(); y < card->GlobalY() + card->Height(); y++)
+        {
+            for (int32_t x = card->GlobalX(); x < card->GlobalX() + card->Width(); x++)
+            {
+                const auto at = [&](int32_t across, int32_t down)
+                {
+                    const SDL_Color color = shown->Pixels[static_cast<size_t>((y * window.Each + down) * shown->Width +
+                                                                              x * window.Each + across)];
+                    return std::array<uint8_t, 3>{color.r, color.g, color.b};
+                };
+
+                for (int32_t i = 1; i < window.Each * window.Each; i++)
+                {
+                    mixed += at(i % window.Each, i / window.Each) != at(0, 0) ? 1 : 0;
+                }
+            }
+        }
+
+        CHECK_EQ(where + std::format(" mixed {}", mixed), where + " mixed 0");
+    }
+
+    MCScreenInput::SaveWindowShot("classic_cards_whole");
 }

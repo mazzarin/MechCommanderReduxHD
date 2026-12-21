@@ -1071,8 +1071,12 @@ int32_t MCMultiPlayer::SendMoverUpdate()
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
+        // Port fix (OB-307): an order refused as it started sent once as the one running, when none runs since
+        // (MCMechWarrior::RefusedTacOrderId), so its player's game takes it off its queue.
+        MCMechWarrior& pilot = *LockObject(MoverRoster[i])->GetPilot();
+        const int32_t refused = std::exchange(pilot.RefusedTacOrderId, 0);
         movers[static_cast<size_t>(i)].Order =
-            static_cast<uint8_t>(LockObject(MoverRoster[i])->GetPilot()->CurTacOrder.Id);
+            static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : refused);
     }
 
     // Port-only (Redux HD): a match with more movers than 1998's messages number sends them in wide messages, one with

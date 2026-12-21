@@ -82,7 +82,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the keys step on from. Alt with the keypad's + and - does the same. The size is kept in `PREFS.CFG`
   (`InterfaceSize`), and the keys can be changed on the CONTROLS screen.
 - **Redux HD.** The Preferences screen's INTERFACE SIZE sets the same size (AUTO, or 100% to 200%) for the next mission. AUTO
-  shows the size it picks for the window, e.g. AUTO (200%).
+  shows the size it picks for the window, e.g. AUTO (200%). Without HD art (or on the CPU), AUTO picks the size nearest
+  its own that shows every pixel of the interface as the same whole number of the window's: a 1440-line window shows 480
+  lines, three window pixels each, where 540 lines took two or three (health pips and letters uneven).
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
@@ -542,6 +544,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   send messages big enough to get a slower player dropped.
 - An in-mission chat message too short to hold its text, or from a player who has just left, no longer crashes the
   game.
+- A 'Mech's jump lands no farther than its jump jets reach (OB-307). The original checked only a jump ordered for a
+  single 'Mech, so a lance's jump or a queued one went clear across the map: the "jump cheat", which its 1999 patch
+  only reported to the other players. In a match, the host's game decides for everyone.
+- A vehicle's card shortens a name too long for its lance's plate (Ammo Trk, Artlry Ldr), as the game's own Mbl Artlry
+  (OB-308). The original wrote 14 of them past the plate, cut off at the card's edge (Ammo Truc).
 - **Redux HD.** The game that takes a match over from a host that dropped out no longer sends every battle update it
   hadn't sent since the match began, one a frame, before settling into the usual few a second: ten minutes in, that
   was an update every frame for up to 12 seconds (OB-194).

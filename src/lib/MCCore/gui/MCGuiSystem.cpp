@@ -345,11 +345,13 @@ auto MCGuiSystem::LoadCursors() -> void
 
 auto MCGuiSystem::Start(std::string_view commandLine, int16_t screenWidth, int16_t screenHeight) -> int
 {
-    // The window is named after the port, not the string table's title (string 0x283).
+    // The window is named after the port, not the string table's title (string 0x283). Port-only (Redux HD): after the
+    // release, MechCommander Redux HD (nothing finds the window by its title: MCO's launcher finds the game by its
+    // process and the exe's version information).
 #ifdef _DEBUG
-    AppName = "MechCommander Redux (Debug)";
+    AppName = std::format("{} (Debug)", MCReportTitle);
 #else
-    AppName = "MechCommander Redux";
+    AppName = std::string(MCReportTitle);
 #endif
     WindowTitle = AppName;
 

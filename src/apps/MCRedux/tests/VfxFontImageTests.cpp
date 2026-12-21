@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gui/MCFontGlyphs.h"
+#include "ui/MCRmlGameFonts.h"
 #include "lib/MCFile.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -625,8 +626,9 @@ namespace
 /// <summary>
 /// Port-only (MCFontGlyphs): WHITE.FNT gets glyphs for the characters it lists blank: ´ is é's mark alone (its rows
 /// above the e it shares with ë), ¿ is ? turned half round, and § is drawn in the font's ink from its capitals' top
-/// row, with a clear column on its left. Its own glyphs stay as they were (¡ among them, the one character of
-/// 0x80-0xBF it draws) and a character nothing makes (£) stays blank;
+/// row, with a clear column on its left; the rest of Windows-1252's drawn too, a name's ’ or ™ (the user's, 20 Dec), the
+/// no-break space its space. Its own glyphs stay as they were (¡ and œ among them, the two characters of 0x80-0xBF it
+/// draws) and a character nothing makes (0x81, undefined) stays blank;
 /// the drop-shadow font gets the cut glyphs but not the drawn ones (it has two inks), and a font listing nothing past
 /// 0x8B is left alone.
 /// </summary>
@@ -639,7 +641,8 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
 
     MCTestGame::OpenFastFiles();
     constexpr uint8_t Clear = 0xff;
-    constexpr uint8_t Pound = 0xa3;
+    constexpr uint8_t Undefined = 0x81;
+    constexpr uint8_t NoBreakSpace = 0xa0;
     constexpr uint8_t Section = 0xa7;
     constexpr uint8_t Acute = 0xb4;
     constexpr uint8_t InvertedQuestion = 0xbf;
@@ -654,14 +657,35 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
     int32_t count = 0;
     std::memcpy(&count, font.data() + 4, 4);
 
-    for (const uint8_t character : {0xa7, 0xa8, 0xab, 0xb0, 0xb2, 0xb4, 0xba, 0xbb, 0xbd, 0xbf})
+    // Every Windows-1252 character it lists blank but the no-break space (its space) and œ (drawn already).
+    constexpr std::array<uint8_t, 56> Made = {0x80, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c,
+                                              0x8e, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0x9b,
+                                              0x9e, 0x9f, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab,
+                                              0xac, 0xad, 0xae, 0xaf, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7,
+                                              0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf};
+
+    for (const uint8_t character : Made)
     {
         MCTest::Scope scope(std::format("character {:#x}", character));
         CHECK(!MCFontGlyphs::Draws(loaded, character));
         CHECK(MCFontGlyphs::Draws(font, character));
     }
 
-    CHECK(!MCFontGlyphs::Draws(font, Pound));
+    // And the 10- and 12-line fonts (8 rows to the capitals), from their own pictures.
+    for (const char* tall : {"data\\fonts\\WHITE10.FNT", "data\\fonts\\WHITE12.FNT"})
+    {
+        const auto [tallLoaded, tallFont] = FontBeforeAndAfter(tall);
+
+        for (const uint8_t character : Made)
+        {
+            MCTest::Scope scope(std::format("{} character {:#x}", tall, character));
+            CHECK(!MCFontGlyphs::Draws(tallLoaded, character));
+            CHECK(MCFontGlyphs::Draws(tallFont, character));
+        }
+    }
+
+    CHECK(!MCFontGlyphs::Draws(font, Undefined));
+    CHECK(GlyphOf(font, NoBreakSpace) == GlyphOf(font, ' '));
 
     for (int32_t character = 0; character < std::min(count, 256); character++)
     {
@@ -719,4 +743,31 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
 
     const auto [dimLoaded, dim] = FontBeforeAndAfter("data\\fonts\\DIM.FNT");
     CHECK(dim == dimLoaded);
+}
+
+/// <summary>
+/// Port fix: CLASSIC's screens draw a player's name (UTF-8 from the network) in the game's fonts by the game's code page,
+/// Windows-1252: its ™ the fonts' 0x99, which WHITE.FNT draws (MCFontGlyphs), not '?'. The 1998 bytes the screens pass
+/// as code points (MCChatView::AsUtf8) keep their bytes; a character the code page lacks is '?'.
+/// </summary>
+TEST_CASE("game: a name's trademark sign is the game fonts' 0x99, drawn; a character past the code page '?'")
+{
+    constexpr uint8_t TradeMark = 0x99;
+    constexpr uint8_t Euro = 0x80;
+    const std::vector<uint8_t> name = {'A', 'c', 'e', TradeMark};
+    const std::vector<uint8_t> bytes = {TradeMark, 0xe9, Euro};
+    const std::vector<uint8_t> unknown = {'?'};
+    CHECK(MCRmlGameFonts::Characters("Ace\xe2\x84\xa2") == name);
+    CHECK(MCRmlGameFonts::Characters("\xc2\x99\xc3\xa9\xe2\x82\xac") == bytes);
+    CHECK(MCRmlGameFonts::Characters("\xe3\x81\x82") == unknown);
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const auto [loaded, font] = FontBeforeAndAfter("data\\fonts\\WHITE.FNT");
+    CHECK(!MCFontGlyphs::Draws(loaded, TradeMark));
+    CHECK(MCFontGlyphs::Draws(font, TradeMark));
 }

@@ -308,6 +308,19 @@ public:
         return GetJumpRange(numOffsets, jumpCost);
     }
 
+    /// <summary>
+    /// How far a jump reaches, in meters as <see cref="MCGameObject::DistanceFrom"/> measures: the range itself
+    /// (an Elemental's is in meters already; a 'Mech's, in world units, is turned into meters).
+    /// </summary>
+    virtual double JumpReachMeters() { return GetJumpRange(); }
+
+    /// <summary>
+    /// OB-307 (fixed): on the game that runs the battle, refuses the pilot's player-given jump to
+    /// <paramref name="goal"/> when it lands out of the mover's reach from where it stands, as the jump would start:
+    /// the pilot says the order can't be done and it ends. Returns whether it was refused.
+    /// </summary>
+    bool RefuseJumpOutOfReach(MCVector3D& goal);
+
     virtual int IsJumping(MCVector3D& jumpGoal) { return 0; }
     /// <summary>Whether the mover is in a jump.</summary>
     int IsJumping()

@@ -10,6 +10,13 @@ class MCCamera;
 struct MCPane;
 
 /// <summary>
+/// Port fix: the colour of a match's latency line (Ctrl+Alt+P twice): the interface's cyan, #00b4e0 in every mission's
+/// palette. 1998 drew it in entry 0xfe, Windows' own cyan on its 8-bit screen; the port never sets Windows' entries
+/// (246-255), so the line showed black, or whatever colour a movie had left there.
+/// </summary>
+inline constexpr uint8_t LatencyLineColor = 0xe4;
+
+/// <summary>
 /// A camera pane: an <see cref="MCGuiTitleWindow"/> that renders the scenario through its <see cref="MCCamera"/>, and
 /// passes events to the interface when it is the main view.
 /// </summary>

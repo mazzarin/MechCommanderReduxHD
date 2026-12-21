@@ -240,7 +240,9 @@ void MCRoomClassic::Bind(MCRmlModel& model)
 
                     if (number >= 1 && static_cast<size_t>(number) <= players.size())
                     {
-                        Set("c_ticker", _Ticker, MCChatView::AsUtf8(players[static_cast<size_t>(number - 1)].Name));
+                        // Port fix: a player's name is UTF-8 already (the session's); taken for the chat's 1998
+                        // bytes, an accented letter or a ™ was encoded twice (Ã©).
+                        Set("c_ticker", _Ticker, players[static_cast<size_t>(number - 1)].Name);
                     }
                 });
     model.Event("c_tab",

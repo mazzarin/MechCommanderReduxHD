@@ -46,17 +46,12 @@ void DataViews::Add(DataViewPtr view)
 
 void DataViews::OnElementRemove(Element* element)
 {
-	for (auto it = views.begin(); it != views.end();)
-	{
-		auto& view = *it;
-		if (view && view->GetElement() == element)
-		{
-			views_to_remove.push_back(std::move(view));
-			it = views.erase(it);
-		}
-		else
-			++it;
-	}
+	auto it = element_view_map.find(element);
+	if (it == element_view_map.end())
+		return;
+
+	views_removed.insert(views_removed.end(), it->second.begin(), it->second.end());
+	element_view_map.erase(it);
 }
 
 bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
@@ -80,7 +75,9 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
 			{
 				dirty_views.push_back(view.get());
 				for (const String& variable_name : view->GetVariableNameList())
-					name_view_map.emplace(variable_name, view.get());
+					name_view_map[variable_name].push_back(view.get());
+				if (view->IsValid())
+					element_view_map[view->GetElement()].push_back(view.get());
 
 				views.push_back(std::move(view));
 			}
@@ -89,9 +86,9 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
 
 		for (const String& variable_name : dirty_variables)
 		{
-			auto pair = name_view_map.equal_range(variable_name);
-			for (auto it = pair.first; it != pair.second; ++it)
-				dirty_views.push_back(it->second);
+			auto it = name_view_map.find(variable_name);
+			if (it != name_view_map.end())
+				dirty_views.insert(dirty_views.end(), it->second.begin(), it->second.end());
 		}
 
 		// Remove duplicate entries
@@ -113,22 +110,21 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
 				result |= view->Update(model);
 		}
 
-		// Destroy views marked for destruction
-		// @performance: Horrible...
-		if (!views_to_remove.empty())
+		// Destroy views marked for destruction: one pass over the views and the names' lists for all of them.
+		if (!views_removed.empty())
 		{
-			for (const auto& view : views_to_remove)
+			std::sort(views_removed.begin(), views_removed.end());
+			views_removed.erase(std::unique(views_removed.begin(), views_removed.end()), views_removed.end());
+			const auto is_removed = [this](const DataView* view) { return std::binary_search(views_removed.begin(), views_removed.end(), view); };
+
+			for (auto& name_views : name_view_map)
 			{
-				for (auto it = name_view_map.begin(); it != name_view_map.end();)
-				{
-					if (it->second == view.get())
-						it = name_view_map.erase(it);
-					else
-						++it;
-				}
+				Vector<DataView*>& list = name_views.second;
+				list.erase(std::remove_if(list.begin(), list.end(), is_removed), list.end());
 			}
 
-			views_to_remove.clear();
+			views.erase(std::remove_if(views.begin(), views.end(), [&](const DataViewPtr& view) { return is_removed(view.get()); }), views.end());
+			views_removed.clear();
 		}
 	}
 

@@ -64,6 +64,7 @@ int32_t LastX = 0;
 int32_t LastY = 0;
 std::string AppName;
 std::string WindowTitle;
+std::string AppVersion;
 std::string PaletteName;
 std::string StartupPakFile;
 bool CheatsOn = false;

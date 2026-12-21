@@ -5,6 +5,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSharpText.h"
 #include "platform/MCUiDraws.h"
@@ -402,20 +403,6 @@ namespace
         return std::cref(state.Pictures.emplace(std::string(source), std::move(*made)).first->second);
     }
 
-    /// <summary>A string's characters as the font's table holds them (Latin-1; any other '?').</summary>
-    std::vector<uint8_t> FontCharacters(Rml::StringView string)
-    {
-        std::vector<uint8_t> characters;
-
-        for (Rml::StringIteratorU8 it(string.begin(), string.begin(), string.end()); it; ++it)
-        {
-            const auto code = static_cast<uint32_t>(*it);
-            characters.push_back(code < static_cast<uint32_t>(Characters) ? static_cast<uint8_t>(code) : Unknown);
-        }
-
-        return characters;
-    }
-
     /// <summary>A game font as RmlUi asked for it: its family's font, drawn in its own colours or the text's.</summary>
     struct MCFace
     {
@@ -496,7 +483,7 @@ namespace
 
             int width = 0;
 
-            for (const uint8_t character : FontCharacters(string))
+            for (const uint8_t character : MCRmlGameFonts::Characters(std::string_view(string.begin(), string.end())))
             {
                 width += VfxCharacterWidth(face->Bytes, character);
             }
@@ -520,7 +507,8 @@ namespace
             const MCState& state = State();
             const std::string source = SourceOf(face->Stem, state.Sharp, face->Ink, state.Palette);
             const auto picture = PictureOf(source);
-            const std::vector<uint8_t> characters = FontCharacters(string);
+            const std::vector<uint8_t> characters =
+                MCRmlGameFonts::Characters(std::string_view(string.begin(), string.end()));
             int advance = 0;
 
             if (!picture)
@@ -645,4 +633,27 @@ bool MCRmlGameFonts::Sharp()
 void MCRmlGameFonts::Forget()
 {
     State().Pictures.clear();
+}
+
+std::vector<uint8_t> MCRmlGameFonts::Characters(std::string_view utf8)
+{
+    std::vector<uint8_t> characters;
+    const Rml::StringView string(utf8.data(), utf8.data() + utf8.size());
+
+    for (Rml::StringIteratorU8 it(string.begin(), string.begin(), string.end()); it; ++it)
+    {
+        const auto code = static_cast<uint32_t>(*it);
+
+        if (code < static_cast<uint32_t>(::Characters))
+        {
+            characters.push_back(static_cast<uint8_t>(code));
+            continue;
+        }
+
+        // Port fix: a character past Latin-1 by the game's code page (a name's ™ was '?').
+        const int windows = MCInput::CodePointToWindows1252(code);
+        characters.push_back(windows >= 0 ? static_cast<uint8_t>(windows) : Unknown);
+    }
+
+    return characters;
 }

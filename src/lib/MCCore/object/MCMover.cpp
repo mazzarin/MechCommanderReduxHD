@@ -27,6 +27,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
+#include "sound/MCRadio.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -35,6 +36,16 @@ int32_t TargetRolo = -1;
 const std::array<float, 4> EntryAngleTable = {0.0f, 180.0f, -90.0f, 90.0f};
 // Cleared at startup as WeaponFireChunk::init clears: no hit location.
 MCWeaponFireChunk CurMoverWeaponFireChunk = {0, 0, 0, 0, 0, {0, 0}, 0, 0, 0, 0, 0, 0, -1, 0};
+
+namespace
+{
+    /// <summary>
+    /// OB-307 (fixed): how much farther than its reach a player's jump may land, in meters: the margin of 1999's
+    /// jump patch (02.99.10.0602), which takes in a lance member's goal off the point clicked and a queued jump that
+    /// starts short of its way point (MoveMarginOfError).
+    /// </summary>
+    constexpr double JumpReachSlackMeters = 25.6;
+}
 
 auto GetMoverFromPartId(int32_t partId) -> std::shared_ptr<MCMover>
 {
@@ -87,6 +98,24 @@ auto MCMover::GetJumpRange(int32_t& numOffsets, int32_t& jumpCost) -> float
     jumpCost = 0;
 
     return 0.0f;
+}
+
+auto MCMover::RefuseJumpOutOfReach(MCVector3D& goal) -> bool
+{
+    std::shared_ptr<MCMechWarrior> pilot = GetPilot();
+    const bool runsBattle = MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0;
+
+    if (!runsBattle || pilot == nullptr || pilot->CurTacOrder.Origin != MCOrderOrigin::Player ||
+        (CanJump() != 0 && DistanceFrom(goal) <= JumpReachMeters() + JumpReachSlackMeters))
+    {
+        return false;
+    }
+
+    // As a move that gives up (MCMechWarrior::MovementDecisionTree): the pilot says so, and the order ends.
+    pilot->RadioMessage(MCRadioMessageType::IllegalOrder, 1);
+    pilot->RefusedTacOrderId = pilot->CurTacOrder.Id;
+    pilot->ClearCurTacOrder(1, 0);
+    return true;
 }
 
 auto MCMover::CalcSpriteSpeed(float, uint32_t, int32_t& state, int32_t& throttle) -> int32_t

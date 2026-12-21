@@ -203,6 +203,11 @@ std::optional<std::vector<uint8_t>> MCReleaseData::ReadArchived(std::string_view
     return TheState().Archives.Read(Key(gamePath));
 }
 
+const MCFastFileSet& MCReleaseData::Archives()
+{
+    return TheState().Archives;
+}
+
 std::vector<std::string> MCReleaseData::NamesIn(std::string_view folder,
                                                 const std::function<bool(const MCFastFile&)>& archives)
 {

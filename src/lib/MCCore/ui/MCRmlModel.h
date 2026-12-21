@@ -5,6 +5,11 @@
 #include <RmlUi/Core/DataTypeRegister.h>
 #include <RmlUi/Core/DataVariable.h>
 
+#include <algorithm>
+#include <functional>
+#include <string>
+#include <vector>
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "Models and views"): the one way a remade screen shows a model, as RmlUi's data bindings:
 /// the model's values and lists at the binding's top level (RmlUi sees a change only there), each named for the
@@ -47,7 +52,7 @@ public:
     /// <summary>The value <paramref name="value"/> bound as <paramref name="name"/> (a number, a word, a flag).</summary>
     template <typename T> bool Value(const std::string& name, T& value)
     {
-        return _Constructor && _Constructor.Bind(name, &value);
+        return _Constructor && _Constructor.Bind(name, &value) && Named(name);
     }
 
     /// <summary>
@@ -61,7 +66,35 @@ public:
     template <typename Row, typename... Fields>
     bool List(const std::string& name, std::vector<Row>& rows, std::pair<const char*, Fields Row::*>... fields)
     {
-        return Declare<Row>(fields...) && _Constructor.Bind(name, &rows);
+        return Declare<Row>(fields...) && _Constructor.Bind(name, &rows) && Named(name);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="List"/>'s list, its views told of a change by <see cref="Changed()"/> only when it
+    /// differs from what they were last told of (a copy kept here, its rows compared whole by their type's ==): a long
+    /// list of rows (PURCHASING's store, the 'MECH BAY's force) whose screen changed something else, or shows another
+    /// tab, has none of its rows' views run again (each a few microseconds, thousands of them on the Mac's M4 Pro).
+    /// </summary>
+    template <typename Row, typename... Fields>
+    bool ComparedList(const std::string& name, std::vector<Row>& rows, std::pair<const char*, Fields Row::*>... fields)
+    {
+        if (!Declare<Row>(fields...) || !_Constructor.Bind(name, &rows))
+        {
+            return false;
+        }
+
+        _Compared.push_back(MCCompared{.Name = name,
+                                       .Differs = [&rows, told = rows]() mutable
+                                       {
+                                           if (rows == told)
+                                           {
+                                               return false;
+                                           }
+
+                                           told = rows;
+                                           return true;
+                                       }});
+        return true;
     }
 
     /// <summary>
@@ -110,10 +143,18 @@ public:
     /// <summary>What is bound as <paramref name="name"/> changed: its views are made again on the next frame.</summary>
     void Changed(const std::string& name)
     {
-        if (_Handle)
+        if (!_Handle)
         {
-            _Handle.DirtyVariable(name);
+            return;
         }
+
+        // A compared list's copy kept as its views are told now.
+        if (const auto compared = std::ranges::find(_Compared, name, &MCCompared::Name); compared != _Compared.end())
+        {
+            compared->Differs();
+        }
+
+        _Handle.DirtyVariable(name);
     }
 
     /// <summary>
@@ -131,19 +172,54 @@ public:
         Changed(name);
     }
 
-    /// <summary>Everything bound changed.</summary>
+    /// <summary>Everything bound changed: a compared list (<see cref="ComparedList"/>) only if it differs.</summary>
     void Changed()
     {
-        if (_Handle)
+        if (!_Handle)
+        {
+            return;
+        }
+
+        if (_Compared.empty())
         {
             _Handle.DirtyAllVariables();
+            return;
+        }
+
+        for (const std::string& name : _Names)
+        {
+            _Handle.DirtyVariable(name);
+        }
+
+        for (MCCompared& compared : _Compared)
+        {
+            if (compared.Differs())
+            {
+                _Handle.DirtyVariable(compared.Name);
+            }
         }
     }
 
 private:
+    /// <summary>A compared list: its name, and whether it differs from its copy (the copy then made again).</summary>
+    struct MCCompared
+    {
+        std::string Name;
+        std::function<bool()> Differs;
+    };
+
+    /// <summary>A plain value or list bound as <paramref name="name"/> (<see cref="Changed()"/> tells all of them).</summary>
+    bool Named(const std::string& name)
+    {
+        _Names.push_back(name);
+        return true;
+    }
+
     Rml::Context& _Context;
     std::string _Name;
     Rml::DataModelConstructor _Constructor;
     Rml::DataModelHandle _Handle;
     bool _Made = false;
+    std::vector<std::string> _Names;
+    std::vector<MCCompared> _Compared;
 };

@@ -82,6 +82,8 @@ public:
     {
         std::string Label;
         std::string Value;
+
+        bool operator==(const MCStat&) const = default;
     };
 
     /// <summary>A store 'Mech's variant: its letter on its store row's A W J.</summary>
@@ -94,6 +96,8 @@ public:
         bool On = false;
         /// <summary>None left: its row dim, its pip an empty box.</summary>
         bool Off = false;
+
+        bool operator==(const MCVariantRow&) const = default;
     };
 
     /// <summary>
@@ -106,6 +110,8 @@ public:
         std::string Name;
         std::string State;
         std::string Range;
+
+        bool operator==(const MCKitRow&) const = default;
     };
 
     /// <summary>
@@ -158,6 +164,9 @@ public:
         std::string Blueprint{MCCampaignScreen::NoPicture};
         /// <summary>The picked store row's BUY can buy it (points, room, one left).</summary>
         bool CanBuy = false;
+
+        /// <summary>Port-only (Redux HD): the same as it shows (the model's compared lists: MCRmlModel::ComparedList).</summary>
+        bool operator==(const MCGood&) const = default;
     };
 
     struct MCFitRow
@@ -432,6 +441,19 @@ private:
     bool StocksUnits() const { return Stock() == MCStock::Mechs || Stock() == MCStock::Vehicles; }
     /// <summary>The lists made again from the logistics data; the details and the lab with them.</summary>
     void Fill();
+    /// <summary>
+    /// Port-only (Redux HD): whether the lists filled now fill <paramref name="tab"/>'s own (PURCHASING's store, the
+    /// 'MECH BAY's force rows): while it shows. Another tab's are kept as they stand, hidden, so a switch back to it
+    /// makes none of its rows again (filled again as it shows, their views told only of what changed:
+    /// MCRmlModel::ComparedList).
+    /// </summary>
+    bool FillsOwn(MCCampaignScreen::MCTab tab) const;
+    /// <summary>
+    /// Port-only (Redux HD): the keys' focus out of the rows <paramref name="tab"/> hides (the other tab's own list), to
+    /// their list, where RmlUi put it when they went as each switch made them again: Enter or an arrow never acts on a
+    /// row not shown.
+    /// </summary>
+    void FocusOffHidden(MCCampaignScreen::MCTab tab) const;
     void FillUnits();
     void FillStore();
     void FillStock();

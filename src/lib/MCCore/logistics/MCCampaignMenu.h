@@ -115,6 +115,8 @@ public:
         /// limit.
         /// </summary>
         std::string Tag;
+
+        bool operator==(const MCLine&) const = default;
     };
 
     /// <summary>What a card is: a unit, an open slot (a well), a slot the player can't fill (striped).</summary>
@@ -194,6 +196,9 @@ public:
         /// </summary>
         std::string Owner;
         std::string OwnerColour;
+
+        /// <summary>Port-only (Redux HD): the same as it shows (the model's compared lists: MCRmlModel::ComparedList).</summary>
+        bool operator==(const MCCard&) const = default;
     };
 
     /// <summary>A mini bar of a unit's row (a skill's, 1998's skill line): its name, its fill ("55%"), its value.</summary>
@@ -202,6 +207,8 @@ public:
         std::string Label;
         std::string Width;
         std::string Value;
+
+        bool operator==(const MCBar&) const = default;
     };
 
     /// <summary>
@@ -215,6 +222,8 @@ public:
         std::string State;
         int Fit = -1;
         bool Picked = false;
+
+        bool operator==(const MCPayLine&) const = default;
     };
 
     /// <summary>A payload's range: its class (r-short, r-medium, r-long, r-equipment) and head, its parts.</summary>
@@ -223,6 +232,8 @@ public:
         std::string Range;
         std::string Name;
         std::vector<MCPayLine> Lines;
+
+        bool operator==(const MCPayGroup&) const = default;
     };
 
     /// <summary>
@@ -285,6 +296,9 @@ public:
         bool Picked = false;
         /// <summary>The row a MechWarrior or a part held would go into, edged cyan.</summary>
         bool Target = false;
+
+        /// <summary>Port-only (Redux HD): the same as it shows (the model's compared lists: MCRmlModel::ComparedList).</summary>
+        bool operator==(const MCUnitRow&) const = default;
     };
 
     /// <summary>A drop group: its head, and its four slots.</summary>
@@ -294,6 +308,8 @@ public:
         std::string Tons;
         bool Closed = false;
         std::vector<MCCard> Cards;
+
+        bool operator==(const MCGroup&) const = default;
     };
 
     /// <summary>A drop zone's tag as it shows over BRIEFING's map: its box in pixels from the map's corner, its picture.</summary>
@@ -313,6 +329,8 @@ public:
     {
         std::string Height;
         int State = 0;
+
+        bool operator==(const MCSegment&) const = default;
     };
 
     /// <summary>The ramp segments' states.</summary>
@@ -362,6 +380,14 @@ public:
     void ReadSetUpPictures();
     /// <summary>Whether those are in (<see cref="PicturesIn"/>'s too), or the tab set up has waited too long.</summary>
     bool SetUpPicturesIn() const;
+    /// <summary>
+    /// Port-only (0.9.2's menus' delays): CLASSIC's page as set up, its pictures read ahead and waited for in the
+    /// change's dark before its first layout (<see cref="PagePicturesIn"/>), which made them on the game's thread (the
+    /// HP laptop's first briefing: 43 to 47 ms). MODERN's document names its own, read ahead as it's shown.
+    /// </summary>
+    void ReadPagePictures();
+    /// <summary>Whether those are in, or they've waited the longest a choice waits.</summary>
+    bool PagePicturesIn() const;
 
     /// <summary>What shows (the tests read it).</summary>
     const std::string& Eyebrow() const { return _Eyebrow; }
@@ -645,6 +671,9 @@ private:
     std::optional<MCKindChoice> _WantedKind;
     MCPicturesWait _KindWait;
     bool _SetUpWaits = false;
+    /// <summary>Port-only (0.9.2's menus' delays): CLASSIC's page's pictures before its first layout, and whether they wait.</summary>
+    MCPicturesWait _PageWait;
+    bool _PageWaits = false;
     size_t _PictureLists = 0;
     /// <summary>The units READY AREA's cards stand for, in the cards' order.</summary>
     std::vector<std::weak_ptr<MCLogPart>> _ReadyUnits;

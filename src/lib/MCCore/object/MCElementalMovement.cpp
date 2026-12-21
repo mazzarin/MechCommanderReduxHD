@@ -496,13 +496,17 @@ auto MCElemental::SetControlSettings(char& newRotate, char& newThrottleSetting, 
 
     if (warrior->CurTacOrder.IsJumpOrder() != 0 && InJump == 0)
     {
-        // A jump order: to its first way point.
-        newGestureStateGoal = 2;
         const auto& point = warrior->CurTacOrder.MoveParams.WayPath.Points;
-        JumpGoal.X = point[0];
-        JumpGoal.Y = point[1];
-        JumpGoal.Z = point[2];
-        actor.SetJumpParameters(static_cast<float>(DistanceFrom(JumpGoal)));
+        MCVector3D goal(point[0], point[1], point[2]);
+
+        // OB-307 (fixed): a player's jump out of reach refused, as a 'Mech's (MCBattleMech::SetControlSettings).
+        if (!RefuseJumpOutOfReach(goal))
+        {
+            // A jump order: to its first way point.
+            newGestureStateGoal = 2;
+            JumpGoal = goal;
+            actor.SetJumpParameters(static_cast<float>(DistanceFrom(JumpGoal)));
+        }
     }
 
     auto& controlData = static_cast<MCElementalControlData&>(*Control->ControlData);

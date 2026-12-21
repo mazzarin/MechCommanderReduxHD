@@ -194,6 +194,8 @@ public:
     int CanJump() override;
     using MCMover::GetJumpRange;
     float GetJumpRange(int32_t& numOffsets, int32_t& jumpCost) override;
+    /// <summary>The jump range, in world units (its jets' share of a vertex), turned into meters.</summary>
+    double JumpReachMeters() override;
     using MCMover::IsJumping;
     int IsJumping(MCVector3D& jumpGoal) override;
     float CalcMaxSpeed() override;

@@ -57,4 +57,11 @@ namespace MCRmlGameFonts
 
     /// <summary>Lets go of the glyph pictures made (RmlUi's shut down; tests).</summary>
     void Forget();
+
+    /// <summary>
+    /// The characters of <paramref name="utf8"/> as a game font's table lists them: a code point under 256 its own byte
+    /// (the 1998 bytes the screens pass, MCChatView::AsUtf8), any other its Windows-1252 byte (a player's name from the
+    /// network: ™ 0x99), '?' for one the code page lacks.
+    /// </summary>
+    std::vector<uint8_t> Characters(std::string_view utf8);
 }

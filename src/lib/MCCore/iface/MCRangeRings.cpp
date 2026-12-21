@@ -11,6 +11,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCMechBay.h"
+#include "main/MCMissionGlobals.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMover.h"
 #include "sprite/MCSceneLights.h"
@@ -46,10 +47,14 @@ namespace
     /// </summary>
     constexpr int32_t RingDepth = MCSceneLights::ShadowDepth - 1000000;
 
-    /// <summary>About how far apart a ring's points are on the screen (pixels), and its fewest and most points.</summary>
+    /// <summary>
+    /// About how far apart a ring's points are on the screen (pixels), and its fewest and most points: the most enough
+    /// for a long range ring zoomed in on a 4K window (an LRM's 225 m at 0.2 metres to the unit, 1125 units) to keep
+    /// its points about that far apart.
+    /// </summary>
     constexpr float PointSpacing = 6.0f;
     constexpr int32_t FewestPoints = 24;
-    constexpr int32_t MostPoints = 192;
+    constexpr int32_t MostPoints = 1024;
 
     /// <summary>
     /// A ring's width on the screen (pixels) where the GPU draws lines at the screen's resolution (HD art); the CPU's,
@@ -293,8 +298,9 @@ namespace
         const float across = ring.Radius * std::numbers::sqrt2_v<float> * inputs.CosAngle;
         const float down = ring.Radius * std::numbers::sqrt2_v<float> * inputs.SinAngle;
         const float length = 2.0f * std::numbers::pi_v<float> * std::max(across, down) * inputs.Scale;
-        const int32_t count =
-            std::clamp(static_cast<int32_t>(std::ceil(length / PointSpacing)), FewestPoints, MostPoints);
+        // Clamped before it's a whole number: a huge ring's (a mission's tiny scale) would overflow one.
+        const auto count = static_cast<int32_t>(std::clamp(
+            std::ceil(length / PointSpacing), static_cast<float>(FewestPoints), static_cast<float>(MostPoints)));
         const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(count);
         const std::span<const size_t> others = work.Others;
         const auto outside = [&](float angle) { return !InsideAnother(rings, others, EdgePoint(ring, angle)); };
@@ -498,11 +504,19 @@ auto MCRangeRings::RingsOf(MCMover& mover) -> std::vector<MCRing>
 
     std::vector<MCRing> rings;
 
+    // A mission without its scale (a fan mission's zero) draws none rather than rings without end.
+    if (!(MetersPerWorldUnit > 0.0f))
+    {
+        return rings;
+    }
+
     for (size_t band = 0; band < RingBands.size(); band++)
     {
         if (farthest[band] > 0.0f)
         {
-            rings.push_back(MCRing{.Band = RingBands[band], .Radius = farthest[band]});
+            // Port fix: a weapon's ranges are metres (MCGameObject::DistanceFrom measures a target in them), drawn in
+            // world units: 0.2 to 0.3 metres each, so the rings were a third to a fifth of the weapons' reach.
+            rings.push_back(MCRing{.Band = RingBands[band], .Radius = farthest[band] / MetersPerWorldUnit});
         }
     }
 

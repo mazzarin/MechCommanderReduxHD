@@ -495,7 +495,9 @@ protected:
 /// <summary>
 /// Where a view of <paramref name="viewWidth"/> x <paramref name="viewHeight"/> lands in an output of
 /// <paramref name="outputWidth"/> x <paramref name="outputHeight"/> pixels: stretched over it, or letterboxed (by
-/// whole multiples with <see cref="MCPresentation::IntegerScale"/>), as SDL's logical presentation places it.
+/// whole multiples with <see cref="MCPresentation::IntegerScale"/>), as SDL's logical presentation places it; port fix,
+/// letterboxed, a view that fits a whole number of times with less than one of its pixels' worth to spare is shown at
+/// that whole number.
 /// </summary>
 MCViewport MCPresentViewport(int outputWidth, int outputHeight, int viewWidth, int viewHeight,
                              const MCPresentation& presentation);

@@ -18,7 +18,7 @@
      the teams' place, its players not in a seat in the PLAYER LIST, its mission and orders in the map's. -->
 <body data-model="room">
     <classic-stage id="teams" data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'" data-event-dragdrop="drop(0, 0)">
-        <div class="at clip" data-for="d : c_back" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_back" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
 
         <!-- The PLAYER LIST's well, a bar under each name on no team. -->
         <div class="fill" style="left: var(--k-room-pool-left)px; top: var(--k-room-pool-well-top)px; height: var(--k-room-pool-well-height)px; background-color: var(--k-black);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'"></div>
@@ -68,11 +68,11 @@
         <div class="at button room" id="style-button" data-event-mouseover="c_switch_help(1)" data-event-mouseout="c_switch_help(0)"><div class="switch-icon"></div><div class="switch-held"></div></div>
 
         <!-- SESSION CONTROL and EXIT MULTIPLAYER, as wide as the column. -->
-        <div class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px;"><div class="at clip" data-for="d : c_session" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+        <div class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px;"><div class="at" data-for="d : c_session" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
         <div class="at button" id="exit" data-style-width="(var(--k-room-bar-width) + c_wide) + 'px'" data-event-click="c_leave">
-            <div class="plain"><div class="at clip" data-for="d : c_exit_plain" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
-            <div class="lit"><div class="at clip" data-for="d : c_exit_lit" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
-            <div class="held"><div class="at clip" data-for="d : c_exit_held" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+            <div class="plain"><div class="at" data-for="d : c_exit_plain" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+            <div class="lit"><div class="at" data-for="d : c_exit_lit" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+            <div class="held"><div class="at" data-for="d : c_exit_held" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
         </div>
 
         <div class="right" data-style-left="c_wide + 'px'">
@@ -181,7 +181,7 @@
         <!-- The chat window: its frame, the history, the scroll bar at its end and the line typed, drawn as BRIEFING's is
              (MCClassicMatch::PaintChatWindow); over them TEAM, the box that takes the keys and the bar's mouse. -->
         <div id="chat" data-if="!c_options_front" data-event-mousescroll="c_chat_wheel(ev.wheel_delta_y)">
-            <div class="at clip" data-for="d : c_chat" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+            <div class="at" data-for="d : c_chat" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
             <div class="at" id="chat-window" data-style-width="(var(--k-room-window-width) + c_wide) + 'px'">
                 <div class="at" id="team" data-class-on="c_team_chat" data-event-click="c_team_chat"></div>
                 <input type="text" class="box keys t8 white" id="say" style="left: var(--k-room-keys-left)px; top: var(--k-room-keys-top)px; height: var(--k-chat-keys-height)px;" data-style-width="(var(--k-room-keys-width) + c_wide) + 'px'" maxlength="255" data-line=""/>

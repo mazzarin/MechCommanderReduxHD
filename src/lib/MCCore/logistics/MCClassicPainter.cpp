@@ -3,6 +3,8 @@
 #include "color/MCPalette.h"
 #include "gui/MCGuiFont.h"
 #include "logistics/MCChatView.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "sprite/MCHdArt.h"
@@ -19,18 +21,58 @@ namespace
     constexpr std::string_view LogisticsPalette = "logart/lsrupm05";
     constexpr size_t PaletteSize = 256;
     constexpr double ByteMax = 255.0;
-    /// <summary>The documents' display of a thing's picture or words drawn, and not (their classes' own when shown).</summary>
-    constexpr std::string_view ShownDisplay = "block";
-    constexpr std::string_view HiddenDisplay = "none";
-    /// <summary>The font family of words not drawn (one always there).</summary>
-    constexpr std::string_view UnusedFamily = "mc-white";
+    /// <summary>
+    /// Port-only: the style of a box, picture or words not drawn (padding's box, a fill's picture and words): hidden, and
+    /// alike in every row and frame, so RmlUi finds it unchanged and neither parses it again nor lays it out (a page
+    /// switch rewrote hundreds of hidden parts' whole styles, perf-092). A box or picture shown again names every property
+    /// it sets, display first.
+    /// </summary>
+    constexpr std::string_view HiddenStyle = "display:none";
+    /// <summary>Words not drawn: hidden, in a family that is always there.</summary>
+    constexpr std::string_view HiddenWords = "display:none;font-family:mc-white";
+    /// <summary>
+    /// Port-only: a box that cuts what's drawn in it (<see cref="MCDrawn::Clips"/>), and one that doesn't, in its own
+    /// style: a class bound for it would be another view in each of thousands of rows, each read whenever its list
+    /// changes. Always: RmlUi clips only what it counts as overflowing, which leaves out the placed picture and words.
+    /// </summary>
+    constexpr std::string_view ClipStyle = "overflow:hidden;clip:always";
+    constexpr std::string_view UnclippedStyle = "overflow:visible;clip:auto";
+    /// <summary>Port-only: characters RmlUi lays out other than as a glyph on the line (it breaks or spaces at them).</summary>
+    constexpr std::string_view LaidOutApart = "\t\n\r";
+    /// <summary>Port-only: a width wider than any box (<see cref="MCPainter::Uncut"/> is the widest).</summary>
+    constexpr int PastAnyBox = MCPainter::Uncut + 1;
 
     /// <summary>Whether the styles (<see cref="MCPainter::Style"/>) of two things are alike: every value they're made from.</summary>
     bool StyledAlike(const MCDrawn& a, const MCDrawn& b)
     {
         return a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.CutWidth == b.CutWidth && a.CutHeight == b.CutHeight &&
                a.InX == b.InX && a.InY == b.InY && a.Width == b.Width && a.Height == b.Height && a.Colour == b.Colour &&
-               a.Family == b.Family;
+               a.Family == b.Family && a.Clips == b.Clips;
+    }
+
+    /// <summary>Port-only: whether the menus are drawn on whole window pixels: the software renderer's (and none yet).</summary>
+    bool MenusOnWholePixels()
+    {
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        return display == nullptr || display->RendererKind() == MCRendererKind::Software;
+    }
+
+    /// <summary>How wide <paramref name="font"/> draws <paramref name="utf8"/>: its glyphs' widths, as the menus draw them.</summary>
+    int WordsWidth(const MCGuiFont& font, std::string_view utf8)
+    {
+        if (font.FontData.Empty())
+        {
+            return 0;
+        }
+
+        int width = 0;
+
+        for (const uint8_t character : MCRmlGameFonts::Characters(utf8))
+        {
+            width += VfxCharacterWidth(font.FontData.Bytes(), character);
+        }
+
+        return width;
     }
 
     /// <summary>The palette's entries as read (black for every entry if it can't be read, and for the reserved ones).</summary>
@@ -82,7 +124,11 @@ namespace
     }
 }
 
-MCPainter::MCPainter(std::vector<MCDrawn>& drawn, int left, int top) : _Drawn(&drawn), _Left(left), _Top(top)
+MCPainter::MCPainter(std::vector<MCDrawn>& drawn, int left, int top, MCEdges edges)
+    : _Drawn(&drawn)
+    , _Left(left)
+    , _Top(top)
+    , _WholePixels(edges == MCEdges::Shown ? MenusOnWholePixels() : edges == MCEdges::WholePixels)
 {
 }
 
@@ -109,7 +155,7 @@ MCPainter::MCBox MCPainter::Cut(int x, int y, int width, int height) const
                              : box;
 }
 
-void MCPainter::Add(MCDrawn drawn, int x, int y, int width, int height)
+void MCPainter::Add(MCDrawn drawn, int x, int y, int width, int height, int drawnWidth, int drawnHeight)
 {
     const MCBox box = Cut(x, y, width, height);
 
@@ -124,7 +170,23 @@ void MCPainter::Add(MCDrawn drawn, int x, int y, int width, int height)
     drawn.Y = box.Top;
     drawn.CutWidth = box.Right - box.Left;
     drawn.CutHeight = box.Bottom - box.Top;
+    drawn.Clips = CutsContent(drawn, drawnWidth, drawnHeight);
     _Drawn->push_back(std::move(drawn));
+}
+
+bool MCPainter::CutsContent(const MCDrawn& drawn, int drawnWidth, int drawnHeight) const
+{
+    // A fill draws only its box's ground, which its own clip never cuts.
+    if (drawnWidth <= 0 || drawnHeight <= 0)
+    {
+        return false;
+    }
+
+    const int right = drawn.InX + drawnWidth;
+    const int bottom = drawn.InY + drawnHeight;
+    const bool past = drawn.InX < 0 || drawn.InY < 0 || right > drawn.CutWidth || bottom > drawn.CutHeight;
+    const bool touches = right == drawn.CutWidth || bottom == drawn.CutHeight;
+    return past || (touches && _WholePixels);
 }
 
 void MCPainter::Fill(int x, int y, int width, int height, uint8_t colour)
@@ -208,7 +270,7 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
                 .Height = height,
                 .Colour = std::string(NoColour),
                 .Source = std::string(source)},
-        x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height);
+        x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height, width, height);
 }
 
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
@@ -341,12 +403,17 @@ void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes
         return;
     }
 
+    std::string words = MCChatView::AsUtf8(bytes);
+    // Port-only: words RmlUi would break or space other than by their glyphs (white-space: pre) count as reaching past
+    // any box, so they stay clipped.
+    const bool oneLine = words.find_first_of(LaidOutApart) == std::string::npos;
+    const int wordsWidth = oneLine ? WordsWidth(font, words) : PastAnyBox;
     Add(MCDrawn{.Kind = TextKind,
                 .Height = font.Height(),
                 .Colour = std::string(NoColour),
                 .Family = MCRmlGameFonts::FamilyOf(font),
-                .Text = MCChatView::AsUtf8(bytes)},
-        x, y, cutWidth > 0 ? cutWidth : Uncut, font.Height());
+                .Text = std::move(words)},
+        x, y, cutWidth > 0 ? cutWidth : Uncut, font.Height(), wordsWidth, font.Height());
 }
 
 std::string MCPainter::ColourOf(uint8_t index)
@@ -420,17 +487,31 @@ void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& s
             continue;
         }
 
-        // Each style names every property it sets, so a row's next style replaces the last whole. A picture or words
-        // not drawn are hidden (and the words in a family that is always there).
-        thing.BoxStyle = std::format("left:{}px;top:{}px;width:{}px;height:{}px;background-color:{}", thing.X, thing.Y,
-                                     thing.CutWidth, thing.CutHeight, thing.Colour);
-        thing.PictureStyle = std::format("display:{};left:{}px;top:{}px;width:{}px;height:{}px",
-                                         thing.Kind == PictureKind ? ShownDisplay : HiddenDisplay, thing.InX, thing.InY,
-                                         thing.Width, thing.Height);
-        thing.TextStyle = std::format("display:{};font-family:{};left:{}px;top:{}px;font-size:{}px;line-height:{}px",
-                                      thing.Kind == TextKind ? ShownDisplay : HiddenDisplay,
-                                      thing.Kind == TextKind ? std::string_view(thing.Family) : UnusedFamily, thing.InX,
-                                      thing.InY, thing.Height, thing.Height);
+        // Each style shown names every property it sets, so a row's next style replaces the last whole. Padding (a thing
+        // drawn always has a box, Add) and a picture or words not drawn are hidden.
+        if (thing.CutWidth == 0 || thing.CutHeight == 0)
+        {
+            thing.BoxStyle = HiddenStyle;
+            thing.PictureStyle = HiddenStyle;
+            thing.TextStyle = HiddenWords;
+            continue;
+        }
+
+        thing.BoxStyle = std::format("display:block;left:{}px;top:{}px;width:{}px;height:{}px;background-color:{};{}",
+                                     thing.X, thing.Y, thing.CutWidth, thing.CutHeight, thing.Colour,
+                                     thing.Clips ? ClipStyle : UnclippedStyle);
+        thing.PictureStyle = thing.Kind == PictureKind
+                                 ? std::format("display:block;left:{}px;top:{}px;width:{}px;height:{}px", thing.InX,
+                                               thing.InY, thing.Width, thing.Height)
+                                 : std::string(HiddenStyle);
+        // Port-only: the words as wide as the box from their left, so RmlUi lays them out once, not first measuring how
+        // wide they'd be (their lines are drawn from their left as before, never broken: white-space: pre).
+        thing.TextStyle =
+            thing.Kind == TextKind
+                ? std::format(
+                      "display:block;font-family:{};left:{}px;top:{}px;width:{}px;font-size:{}px;line-height:{}px",
+                      thing.Family, thing.InX, thing.InY, thing.CutWidth - thing.InX, thing.Height, thing.Height)
+                : std::string(HiddenWords);
     }
 }
 

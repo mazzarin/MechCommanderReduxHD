@@ -288,7 +288,7 @@ auto MCViewWindow::Display() -> void
                 LineFont()->Scaled = false;
                 LineFont()->Scale = 1.0f;
                 // The original formatted the line into 256 bytes.
-                LineFont()->Print(180, 72, stats->substr(0, 0xff).c_str(), 0xfe, *GlobalPane);
+                LineFont()->Print(180, 72, stats->substr(0, 0xff).c_str(), LatencyLineColor, *GlobalPane);
             }
         }
     }
