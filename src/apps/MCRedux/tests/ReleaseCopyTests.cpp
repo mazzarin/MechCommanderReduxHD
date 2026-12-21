@@ -406,6 +406,28 @@ TEST_CASE("release copy: in a match the copy's files are read off the game's thr
     CHECK_EQ(std::string(read->Bytes.begin(), read->Bytes.end()), std::string("the mod's art"));
 }
 
+TEST_CASE("release copy: a match's file opened from the copy's archives is noted, to be read ahead next time")
+{
+    // Port-only (the Astra review of 0.9.2's menus): MCFile::Open noted a file it looked for in the game's archives, not
+    // one the copy's held, so a match's own files were never read ahead from the results to the logistics' screens.
+    const MCScratchFolder game(Group, "noted");
+    const MCScratchFolder user(Group, "noted-user");
+    WriteRelease(game.Path());
+    InstallRelease(game.Path());
+    const MCGameFiles files(game.Path(), user.Path());
+    REQUIRE(MCReleaseData::Has());
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    REQUIRE(MCReleaseData::Playing());
+    REQUIRE(MCReleaseData::Find(Picture).InArchive);
+
+    MCFilesAhead::StartNoting();
+    CHECK(Says(GameFile(Picture), "the release's art"));
+    MCFilesAhead::StopNoting();
+    const std::vector<std::string> noted = MCFilesAhead::Noted();
+    CHECK(std::ranges::find(noted, std::string(Picture)) != noted.end());
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
 TEST_CASE("release copy: a match's data hash is the release's whatever mods the game folder holds")
 {
     const auto matchHash = [](const std::filesystem::path& game, const std::filesystem::path& user)

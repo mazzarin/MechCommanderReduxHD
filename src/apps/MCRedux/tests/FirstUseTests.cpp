@@ -811,6 +811,32 @@ TEST_CASE_ISOLATED("menus: CLASSIC's NEW CAMPAIGN reads and decodes no picture o
     CHECK(campaign->get().Classic().has_value());
 }
 
+/// <summary>
+/// Port-only (the Astra review of 0.9.2's menus): what CLASSIC's page read for its first layout is let go as the
+/// campaign screen hides, as MODERN's waits are; it was kept, and what its readers hadn't done with it, until the
+/// screen's next set-up.
+/// </summary>
+TEST_CASE_ISOLATED("menus: CLASSIC's page's pictures read for its first layout go as the campaign screen hides")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    REQUIRE(campaign->get().Classic().has_value());
+    REQUIRE(campaign->get().PageWaitKept());
+    MCCampaignMenu::Hide();
+    REQUIRE(MCCampaignMenu::Screen().has_value());
+    CHECK(!campaign->get().PageWaitKept());
+}
+
 namespace
 {
     /// <summary>The longest the menus' readers are held (a test's REQUIRE failing before it lets them go).</summary>

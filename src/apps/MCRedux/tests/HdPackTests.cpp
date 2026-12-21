@@ -12,6 +12,8 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiStartup.h"
 #include "lib/MCFastFile.h"
+#include "lib/MCFastFileSet.h"
+#include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCInflate.h"
 #include "lib/MCLz.h"
@@ -9042,4 +9044,28 @@ TEST_CASE("hd art: a fan campaign over other packages draws its HD over theirs, 
     same(frameOf(BottomMade), AheadFile({0, 0}, PackSeed));
     CHECK(MCHdArt::FindMovie("top") == pack / movies / "TOP.ivf");
     same(MCHdArt::FindPicture(pixels, Width, Height), AheadFile({0, 0}, PackSeed));
+}
+
+TEST_CASE_ISOLATED(
+    "hd art: a version 2 archive among the game's archives leaves its files to their opens, not read ahead")
+{
+    // Port-only (the Astra review of 0.9.2's menus): MCFilesAhead read an entry found by name through the archive's
+    // directory, which a version 2 archive doesn't keep (MCFastFile::GetEntries is empty): read past its end.
+    const ScratchFolder scratch("v2-ahead");
+    constexpr std::string_view GamePath = "art/v2ahead.tga";
+    constexpr size_t EntryBytes = 16;
+    constexpr uint8_t EntryByte = 7;
+    const std::filesystem::path archive = scratch.Path() / "V2AHEAD.FST";
+    WriteBytes(archive,
+               BuildVersion2Archive({Raw(std::string(GamePath), std::vector<uint8_t>(EntryBytes, EntryByte))}));
+    MCFastFileSet archives;
+    REQUIRE(archives.OpenAt(archive).has_value());
+    REQUIRE(archives.Files().front()->IsVersion2());
+    REQUIRE(archives.Files().front()->Find(GamePath).has_value());
+
+    // Read on a menu picture's reader, and read ahead (ordered by where each lies): both left to the file's open.
+    CHECK(!MCFilesAhead::ReadOnAnyThread(GamePath, archives).has_value());
+    MCFilesAhead::ReadAhead({std::string(GamePath)}, archives);
+    CHECK(!MCFilesAhead::Take(GamePath).has_value());
+    MCFilesAhead::Forget();
 }

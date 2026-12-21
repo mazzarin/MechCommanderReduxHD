@@ -67,6 +67,8 @@ namespace
     constexpr std::string_view RangeDotSource = "art/loadout/dot.png";
     constexpr std::string_view StoredPrefix = "stored";
     constexpr std::string_view StorePrefix = "store";
+    /// <summary>The model's name for the 'MECH BAY's force rows.</summary>
+    constexpr const char* RowsList = "rows";
     constexpr std::string_view StockPrefix = "stock";
     constexpr std::string_view FitPrefix = "fit";
     /// <summary>A FORCE card's MechWarrior's photo (its class): a drag from it carries them, not the 'Mech.</summary>
@@ -809,6 +811,23 @@ namespace
     };
 
     std::optional<MCRefitSent> TheRefitSent;
+
+    /// <summary>
+    /// The row of the list whose cards' ids start <paramref name="prefix"/> (force3, store0) that holds
+    /// <paramref name="focus"/> (it or one of its own), if one does.
+    /// </summary>
+    Rml::Element* RowHolding(Rml::Element* focus, std::string_view prefix)
+    {
+        for (Rml::Element* at = focus; at != nullptr; at = at->GetParentNode())
+        {
+            if (at->GetParentNode() != nullptr && MCCampaignMenu::NumberAfter(at->GetId(), prefix).has_value())
+            {
+                return at;
+            }
+        }
+
+        return nullptr;
+    }
 }
 
 // MCThing
@@ -1274,7 +1293,7 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
         std::pair{"height", &MCGood::Height}, std::pair{"kit", &MCGood::Kit},
         std::pair{"blueprint", &MCGood::Blueprint}, std::pair{"canBuy", &MCGood::CanBuy});
     // The 'MECH BAY's force, a row each (their type declared with BRIEFING's foot row: DeclareUnitRow).
-    model.ComparedList("rows", _Rows, std::pair{"name", &MCCampaignScreen::MCUnitRow::Name});
+    model.ComparedList(RowsList, _Rows, std::pair{"name", &MCCampaignScreen::MCUnitRow::Name});
     model.Value("invShown", _InvShown);
     model.Value("invName", _InvName);
     model.Value("invLetter", _InvLetter);
@@ -1873,15 +1892,16 @@ void MCLogisticsTabs::FocusOffHidden(MCTab tab) const
     // The rows hidden as the tab shows: the 'MECH BAY's force rows on PURCHASING, the store's on the 'MECH BAY.
     const std::string_view hidden = tab == MCTab::MechBay ? StorePrefix : ForcePrefix;
 
-    for (Rml::Element* at = _Screen.Layer().Context().GetFocusElement(); at != nullptr; at = at->GetParentNode())
+    if (const Rml::Element* row = RowHolding(_Screen.Layer().Context().GetFocusElement(), hidden); row != nullptr)
     {
-        if (Rml::Element* list = at->GetParentNode();
-            list != nullptr && MCCampaignMenu::NumberAfter(at->GetId(), hidden).has_value())
-        {
-            list->Focus();
-            return;
-        }
+        row->GetParentNode()->Focus();
     }
+}
+
+bool MCLogisticsTabs::FocusInRows() const
+{
+    Rml::Element* focus = _Screen.Layer().Context().GetFocusElement();
+    return RowHolding(focus, ForcePrefix) != nullptr || RowHolding(focus, StorePrefix) != nullptr;
 }
 
 MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
@@ -3315,6 +3335,15 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
 {
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
+    // Port-only (the Astra review of 0.9.2's menus): only the 'MECH BAY's own sliders repair, never one hidden with it
+    // (BRIEFING or PURCHASING shown, its slider keeping the keys' focus, or a drag going on), which spent points and
+    // took the 'Mech out of the drop; the slider set back where the 'Mech stands, for the 'MECH BAY's return.
+    if (!FillsOwn(MCTab::MechBay))
+    {
+        Changed(RowsList);
+        return;
+    }
+
     if (mech == nullptr || !_Repairs)
     {
         return;
@@ -3342,6 +3371,13 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
     }
 
     Refill();
+
+    // Port-only (the Astra review of 0.9.2's menus): refused or stopped short (no points, not below where it arrived),
+    // the rows told again though they're as they were, so the slider, which RmlUi left where it was moved, is set back.
+    if (MCMechBay::KnobAt(*mech, knob) != place)
+    {
+        Changed(RowsList);
+    }
 }
 
 void MCLogisticsTabs::RepairAll()

@@ -8,6 +8,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCTacticalInterface.h"
+#include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
@@ -42,6 +43,7 @@
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrainTiles.h"
+#include "ui/MCRmlArt.h"
 
 namespace
 {
@@ -152,6 +154,9 @@ namespace
         REQUIRE_EQ(file.Open("prefs.cfg"), 0);
         ReadPreferences(file);
     }
+
+    /// <summary>How long the stop's test keeps a menus' reader at work, as a picture's read of a slow disk.</summary>
+    constexpr std::chrono::milliseconds ReaderAtWork{1500};
 }
 
 /// <summary>
@@ -333,7 +338,42 @@ TEST_CASE_ISOLATED("game: the game session holds the game's systems and the stop
     maps.Look();
     REQUIRE(maps.Looking());
 
+    // Port-only (the Astra review of 0.9.2's menus): a menu picture's read under way (on a menus' reader, reading the
+    // archives) as the game stops: done before the archives are closed. And a file read ahead from them let go.
+    // An archive's first entry (a version 1 archive's: they name theirs), read ahead and taken.
+    std::optional<std::string> aheadPath;
+
+    for (const std::unique_ptr<MCFastFile>& archive : MCGameContext::Current().FastFiles().Files())
+    {
+        if (const std::expected<std::vector<std::string>, std::string> names = archive->Names();
+            !archive->IsVersion2() && names.has_value() && !names->empty())
+        {
+            aheadPath = names->front();
+            break;
+        }
+    }
+
+    REQUIRE(aheadPath.has_value());
+    MCFilesAhead::ReadAhead({*aheadPath}, MCGameContext::Current().FastFiles());
+    const std::optional<MCFilesAhead::MCAheadFile> taken = MCFilesAhead::Take(*aheadPath);
+    REQUIRE(taken.has_value());
+    REQUIRE(taken->Found);
+    REQUIRE(MCFilesAhead::HeldCount() > 0);
+    const auto readerDone = std::make_shared<std::atomic<bool>>(false);
+    std::promise<void> readerStarted;
+    std::future<void> started = readerStarted.get_future();
+    MCRmlArt::OnReader(
+        [readerDone, &readerStarted]
+        {
+            readerStarted.set_value();
+            std::this_thread::sleep_for(ReaderAtWork);
+            readerDone->store(true);
+        });
+    started.wait();
+
     gui.Stop();
+    CHECK(readerDone->load());
+    CHECK_EQ(MCFilesAhead::HeldCount(), size_t{0});
     CHECK(!maps.Looking());
     CHECK(gui.Session == nullptr);
     CHECK(Mission() == nullptr);

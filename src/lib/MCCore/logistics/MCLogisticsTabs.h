@@ -349,6 +349,11 @@ public:
     std::shared_ptr<MCLogPart> UnitAt(MCPlace place, size_t index) const;
     /// <summary>Whether the lab's 'Mech can be repaired here (a force 'Mech's, outside a match): sliders, not meters.</summary>
     bool Repairs() const { return _Repairs; }
+    /// <summary>
+    /// Port-only (the Astra review of 0.9.2's menus): whether the keys' focus is in a FORCE or store row (or a control
+    /// of one, a repair slider), which BRIEFING hides.
+    /// </summary>
+    bool FocusInRows() const;
     /// <summary>REPAIR FORCE: whether anything in the force needs it, and its price ("" when it costs nothing).</summary>
     bool CanRepairForce() const { return _CanRepairForce; }
     const std::string& RepairForcePrice() const { return _RepairForcePrice; }

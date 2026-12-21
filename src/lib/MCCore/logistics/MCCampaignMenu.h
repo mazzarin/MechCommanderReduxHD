@@ -388,6 +388,11 @@ public:
     void ReadPagePictures();
     /// <summary>Whether those are in, or they've waited the longest a choice waits.</summary>
     bool PagePicturesIn() const;
+    /// <summary>
+    /// Port-only (the Astra review of 0.9.2's menus): whether CLASSIC's page's wait keeps what was read for its pictures
+    /// (the tests read it: let go as the screen hides).
+    /// </summary>
+    bool PageWaitKept() const { return _PageWait.Reading != nullptr; }
 
     /// <summary>What shows (the tests read it).</summary>
     const std::string& Eyebrow() const { return _Eyebrow; }
