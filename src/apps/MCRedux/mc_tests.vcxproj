@@ -1041,6 +1041,7 @@
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
+    <ClInclude Include="MCWinHttpRefusal.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h" />
     <ClInclude Include="tests\BusyBattle.h" />

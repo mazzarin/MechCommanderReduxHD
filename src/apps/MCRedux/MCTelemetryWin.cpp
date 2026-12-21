@@ -7,6 +7,7 @@
 #include "MCVersion.h"
 
 #include "MCWinHttp.h"
+#include "MCWinHttpRefusal.h"
 
 #include <SDL3/SDL_log.h>
 
@@ -175,12 +176,24 @@ namespace
                                               : nullptr);
         const wchar_t* headers = body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/json";
         const auto size = static_cast<DWORD>(body.size());
+        // Port-only (0.9.3): why a secure connection was refused, which WinHTTP tells only a callback (this thread's,
+        // during the send). Without it (the callback refused), a refusal is logged with no reason given.
+        DWORD secureFlags = 0;
+        const auto context = reinterpret_cast<DWORD_PTR>(&secureFlags);
+
+        if (request != nullptr)
+        {
+            WinHttpSetStatusCallback(request.get(), MCWinHttp::KeepSecureFlags, WINHTTP_CALLBACK_FLAG_SECURE_FAILURE,
+                                     0);
+        }
 
         if (request == nullptr ||
             !WinHttpSendRequest(request.get(), headers, static_cast<DWORD>(-1L), const_cast<char*>(body.data()), size,
-                                size, 0) ||
+                                size, context) ||
             !WinHttpReceiveResponse(request.get(), nullptr))
         {
+            const DWORD error = GetLastError();
+            MCWinHttp::LogSecureFailure(request.get(), host, error, secureFlags);
             return {0, {}};
         }
 

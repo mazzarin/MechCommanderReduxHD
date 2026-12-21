@@ -518,6 +518,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="platform\MCSdlPresenter.cpp" />
+    <ClCompile Include="platform\MCSecureFailure.cpp" />
     <ClCompile Include="platform\MCServices.cpp" />
     <ClCompile Include="platform\MCServiceSignaling.cpp" />
     <ClCompile Include="platform\MCShapeRows.cpp" />
@@ -1147,6 +1148,7 @@
     <ClInclude Include="platform\MCSdlDirect3D.h" />
     <ClInclude Include="platform\MCSdlHandle.h" />
     <ClInclude Include="platform\MCSdlPresenter.h" />
+    <ClInclude Include="platform\MCSecureFailure.h" />
     <ClInclude Include="platform\MCServices.h" />
     <ClInclude Include="platform\MCServiceSignaling.h" />
     <ClInclude Include="platform\MCShapeRows.h" />

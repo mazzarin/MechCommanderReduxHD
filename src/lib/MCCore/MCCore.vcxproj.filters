@@ -1408,6 +1408,9 @@
     <ClCompile Include="platform\MCSdlPresenter.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCSecureFailure.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCServices.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3160,6 +3163,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSdlPresenter.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSecureFailure.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCServices.h">

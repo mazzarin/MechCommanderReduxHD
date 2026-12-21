@@ -43,6 +43,7 @@
     <ClInclude Include="MCTouchpadWatch.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
+    <ClInclude Include="MCWinHttpRefusal.h" />
     <ClInclude Include="stdafx.h" />
   </ItemGroup>
 </Project>
