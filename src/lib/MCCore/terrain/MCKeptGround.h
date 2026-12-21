@@ -28,6 +28,11 @@ struct MCKeptGroundCounts
     int64_t BoxPixels = 0;
     /// <summary>The pixels of ground put back where the last frame's units and effects were drawn over it.</summary>
     int64_t UnderPixels = 0;
+    /// <summary>
+    /// The terrain windows' grounds drawn on the software renderer, kept or not (counted by the terrain window, apart from
+    /// the keeper: <see cref="MCKeptGround::Rendered"/>).
+    /// </summary>
+    int64_t Renders = 0;
     /// <summary>Frames compared with the ground drawn whole (<see cref="MCKeptGround::CheckEveryFrame"/>), and how many differed.</summary>
     int64_t Checked = 0;
     int64_t Different = 0;
@@ -86,6 +91,9 @@ public:
 
     /// <summary>What every kept ground has done since the program started.</summary>
     static const MCKeptGroundCounts& Counts();
+
+    /// <summary>A terrain window drew its ground on the software renderer, kept or not (<see cref="MCKeptGroundCounts::Renders"/>).</summary>
+    static void Rendered();
 
     /// <summary>
     /// Tests only: while on, every frame also draws the ground whole into a picture of its own and compares the world

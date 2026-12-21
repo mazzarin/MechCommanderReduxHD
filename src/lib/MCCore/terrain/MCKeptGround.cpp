@@ -13,6 +13,7 @@ namespace
 {
     /// <summary>The colour of the world's pixels no quad draws (a world surface's pixels start as zeros).</summary>
     constexpr int32_t Uncovered = 0;
+    static_assert(Uncovered == 0, "a cleared world surface (MCSavedUnder::Zeroed) is taken as wiped");
     /// <summary>A frame draws the whole ground when its boxes' pixels pass this share of the pane's (a half).</summary>
     constexpr int64_t WholeShareOf = 2;
     /// <summary>... or when it finds more boxes than this before they are joined (most of the ground changed).</summary>
@@ -286,6 +287,11 @@ auto MCKeptGround::Forget() -> void
 auto MCKeptGround::Counts() -> const MCKeptGroundCounts&
 {
     return Tally();
+}
+
+auto MCKeptGround::Rendered() -> void
+{
+    Tally().Renders++;
 }
 
 auto MCKeptGround::CheckEveryFrame(bool on) -> void
@@ -673,10 +679,14 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     MCSavedUnder& under = *state.Under;
     const int32_t width = target->XMax + 1;
     const int32_t height = target->YMax + 1;
-    // The ground's own draws save nothing.
+    // The ground's own draws save nothing. Whether the surface holds only zeros (cleared since, nothing drawn): read
+    // before a new size resets the saver, as a resize clears it.
     under.On = false;
+    const bool zeroed = MCRenderer::SavesUnder(*target, under) && under.Zeroed();
 
-    if (state.Target != target.get() || state.Width != width || state.Height != height)
+    // Another keeper's saver on the target (it drew its ground there) is replaced, and this ground drawn whole.
+    if (state.Target != target.get() || state.Width != width || state.Height != height ||
+        !MCRenderer::SavesUnder(*target, under))
     {
         under.Size(width, height);
         MCRenderer::SaveUnder(*target, state.Under);
@@ -690,11 +700,8 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         state.Valid = false;
     }
 
-    // What the last frame's units and effects drew over: the ground put back, unless they covered too much to save.
+    // Whether the last frame's units and effects covered too much to save (or the surface was cleared since).
     const bool covered = under.Lost();
-    const int64_t putBack =
-        state.Valid && !covered && state.TargetPixels == target->Pixels.get() ? under.PutBack(*target) : 0;
-    under.Drop();
 
     // This frame's looks, of the quads on the pane.
     state.Now.resize(quads);
@@ -736,10 +743,20 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         }
     }
 
+    // What the last frame's units and effects drew over the ground: put back when the ground is kept.
+    const int64_t putBack = whole ? 0 : under.PutBack(*target);
+    under.Drop();
+
     if (whole)
     {
         const MCGlobalPaneScope drawing(pane);
-        VfxPaneWipe(*pane, Uncovered);
+
+        // A cleared surface holds Uncovered (zeros) already.
+        if (!zeroed)
+        {
+            VfxPaneWipe(*pane, Uncovered);
+        }
+
         DrawQuads(ground);
         counts.Whole++;
         MCFrameLog::Count(WholeCount);

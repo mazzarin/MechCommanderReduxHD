@@ -672,13 +672,25 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
         return false;
     }
 
-    // The part of the window the picture can reach: the square and a margin, within the frame and the window.
-    const int32_t x0 = std::max({frame.X0 + Square.Left - SquareMargin, frame.X0, 0});
-    const int32_t y0 = std::max({frame.Y0 + Square.Top - SquareMargin, frame.Y0, 0});
-    const int32_t x1 = std::min({frame.X0 + Square.Left + Square.Side + SquareMargin, frame.X1, window->XMax});
-    const int32_t y1 = std::min({frame.Y0 + Square.Top + Square.Side + SquareMargin, frame.Y1, window->YMax});
+    // The part of the window the picture can reach: the square and a margin, within the frame and the window. The
+    // polygons place their vertices from the frame's corner cut to the window's (MCVfxPolygon's DrawPolygon).
+    const int32_t cornerX = std::max(frame.X0, 0);
+    const int32_t cornerY = std::max(frame.Y0, 0);
+    const int32_t x0 = std::max(cornerX + Square.Left - SquareMargin, cornerX);
+    const int32_t y0 = std::max(cornerY + Square.Top - SquareMargin, cornerY);
+    const int32_t x1 = std::min({cornerX + Square.Left + Square.Side + SquareMargin, frame.X1, window->XMax});
+    const int32_t y1 = std::min({cornerY + Square.Top + Square.Side + SquareMargin, frame.Y1, window->YMax});
 
-    if (x1 < x0 || y1 < y0)
+    // A view's clip cutting into the square (as the frame and the view's own size leave it) is drawn directly: the
+    // polygons drawn through it step over the edges it cuts, which the kept picture, drawn whole, doesn't.
+    const MCRect square{std::max(cornerX + Square.Left, cornerX) + landing->OriginX,
+                        std::max(cornerY + Square.Top, cornerY) + landing->OriginY,
+                        std::min({cornerX + Square.Left + Square.Side, frame.X1, window->XMax}) + landing->OriginX,
+                        std::min({cornerY + Square.Top + Square.Side, frame.Y1, window->YMax}) + landing->OriginY};
+    const bool cut = square.X0 < landing->Clip.X0 || square.Y0 < landing->Clip.Y0 || square.X1 > landing->Clip.X1 ||
+                     square.Y1 > landing->Clip.Y1;
+
+    if (x1 < x0 || y1 < y0 || (window->View.has_value() && cut))
     {
         _Kept->Valid = false;
         return false;
@@ -731,8 +743,9 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
     const bool pictureKept = kept.Valid && kept.From == from;
     const bool fogKept = pictureKept && std::ranges::equal(fog, kept.Fog);
     const MCRect region{x0, y0, x1, y1};
-    // With the check on: the region as it lies now, to draw the picture and fog on as the original does.
-    const bool checking = CheckingKeptSquare() && fogKept;
+    // With the check on (every frame laid, kept or drawn again): the region as it lies now, to draw the picture and fog
+    // on as the original does.
+    const bool checking = CheckingKeptSquare();
     const std::vector<uint8_t> under = checking ? ReadLanded(*landing, region) : std::vector<uint8_t>();
 
     if (!pictureKept)

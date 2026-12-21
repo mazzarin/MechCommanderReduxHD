@@ -13,10 +13,12 @@
 #include "object/MCMover.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCSavedUnder.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "vfx/MCVfxFunctions.h"
 
 // Port-only (Redux HD; the software renderer): the ground kept between frames (terrain/MCKeptGround.h) and the minimap's
 // kept square (MCMinimap::LayKeptSquare), each checked every frame against the original's drawing: the ground drawn
@@ -81,12 +83,19 @@ namespace
         MCTestGame::RunFrame(FrameSeconds);
     }
 
+    /// <summary>Whether a stretch shows the minimap (the CLASSIC map page): then it's laid, and checked, every frame.</summary>
+    enum class MCMinimapShown
+    {
+        No,
+        Yes,
+    };
+
     /// <summary>The kept ground's and minimap's counts over a stretch of play, printed and checked.</summary>
     class MCKeptStretch
     {
     public:
-        explicit MCKeptStretch(std::string_view name)
-            : _Name(name), _Ground(MCKeptGround::Counts()), _Square(MCMinimap::KeptCounts())
+        explicit MCKeptStretch(std::string_view name, MCMinimapShown minimap = MCMinimapShown::Yes)
+            : _Name(name), _Minimap(minimap), _Ground(MCKeptGround::Counts()), _Square(MCMinimap::KeptCounts())
         {
         }
 
@@ -105,6 +114,7 @@ namespace
                                           .Boxes = ground.Boxes - _Ground.Boxes,
                                           .BoxPixels = ground.BoxPixels - _Ground.BoxPixels,
                                           .UnderPixels = ground.UnderPixels - _Ground.UnderPixels,
+                                          .Renders = ground.Renders - _Ground.Renders,
                                           .Checked = ground.Checked - _Ground.Checked,
                                           .Different = ground.Different - _Ground.Different};
             std::cout << std::format(
@@ -126,15 +136,30 @@ namespace
                 std::cout << "  the minimap's first difference: " << square.First << "\n";
             }
 
+            // Every ground the terrain window drew was kept or drawn whole by the keeper, and checked.
             CHECK(made.Checked > 0);
+            CHECK_EQ(made.Checked, made.Renders);
             CHECK_EQ(made.Checked, made.Still + made.Shifted + made.Whole);
             CHECK_EQ(made.Different, 0);
+            // Every minimap laid (kept, its fog drawn again or all of it) was checked; shown, it was laid every frame the
+            // ground was drawn (never drawn directly instead), most of them from the kept square.
+            const int64_t kept = square.Kept - _Square.Kept;
+            const int64_t laid = kept + square.FogDrawn - _Square.FogDrawn + square.Drawn - _Square.Drawn;
+            CHECK_EQ(square.Checked - _Square.Checked, laid);
+
+            if (_Minimap == MCMinimapShown::Yes)
+            {
+                CHECK_EQ(laid, made.Renders);
+                CHECK(kept * 2 > laid);
+            }
+
             CHECK_EQ(square.Different - _Square.Different, 0);
             return made;
         }
 
     private:
         std::string _Name;
+        MCMinimapShown _Minimap;
         MCKeptGroundCounts _Ground;
         MCKeptSquareCounts _Square;
     };
@@ -143,16 +168,15 @@ namespace
     /// The tour a mission's view takes: still frames, pans every way slow and fast, a zoom in and out (easing), a jump
     /// across the map and back; each stretch's frames checked, the pans' laid from the kept ground.
     /// </summary>
-    void TourTheView()
+    void TourTheView(MCMinimapShown minimap = MCMinimapShown::Yes)
     {
         // The camera lets go of the unit it follows, as a scroll does, and the cursor rests mid-screen (at a corner, the
         // edge's scroll moves the view).
-        Eye()->ChangeTarget(nullptr, false);
-        MCTestGame::ParkCursor();
-        MCTestGame::RunFrame(FrameSeconds);
-
         {
-            MCKeptStretch still("still");
+            MCKeptStretch still("still", minimap);
+            Eye()->ChangeTarget(nullptr, false);
+            MCTestGame::ParkCursor();
+            MCTestGame::RunFrame(FrameSeconds);
 
             for (int32_t frame = 0; frame < 20; frame++)
             {
@@ -177,7 +201,7 @@ namespace
         constexpr int32_t FramesEach = 6;
 
         {
-            MCKeptStretch pans("pans");
+            MCKeptStretch pans("pans", minimap);
 
             for (const float speed : Speeds)
             {
@@ -196,7 +220,7 @@ namespace
         }
 
         {
-            MCKeptStretch zooms("zooms");
+            MCKeptStretch zooms("zooms", minimap);
             const std::shared_ptr<MCViewWindow> view = Eye()->View();
             REQUIRE(view != nullptr);
 
@@ -214,7 +238,7 @@ namespace
         }
 
         {
-            MCKeptStretch jumps("jumps");
+            MCKeptStretch jumps("jumps", minimap);
             const MCVector3D start = Eye()->GetPosition();
 
             for (const float far : {3000.0f, -2500.0f})
@@ -251,10 +275,17 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     }
 
     BootAsPlayer();
-    REQUIRE(MCTestGame::StartMission(1));
+    const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+
+    {
+        MCKeptStretch start("the start", MCMinimapShown::No);
+        REQUIRE(MCTestGame::StartMission(1));
+        start.End();
+    }
+
     REQUIRE(MCRenderer::Hardware() == nullptr || MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
     ShowMapPage();
-    const MCCheckKept check;
     TourTheView();
 
     MCKeptStretch battle("the battle");
@@ -288,6 +319,8 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     CHECK(square.FogDrawn > 0);
     CHECK(square.Drawn > 1);
     CHECK(square.Checked > 0);
+
+    all.End();
 }
 
 /// <summary>
@@ -303,9 +336,16 @@ TEST_CASE_ISOLATED(
     }
 
     BootAsPlayer();
-    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
-    ShowMapPage();
     const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+
+    {
+        MCKeptStretch start("the start", MCMinimapShown::No);
+        REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+        start.End();
+    }
+
+    ShowMapPage();
     MCKeptStretch battle("the busy battle");
 
     for (int32_t turn = 0; turn < MCBusyBattle::StageTurns; turn++)
@@ -319,6 +359,29 @@ TEST_CASE_ISOLATED(
     CHECK(counts.Shifted > 0);
     CHECK(counts.Boxes > 0);
     CHECK(counts.UnderPixels > 0);
+
+    all.End();
+}
+
+/// <summary>
+/// The MODERN deck's minimap (drawn through a view on the deck, as wide as its square): kept, laid and checked every
+/// frame of the tour, as on the CLASSIC map page.
+/// </summary>
+TEST_CASE_ISOLATED("game: the software renderer's kept minimap on the MODERN deck draws as the original, every frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootAsPlayer();
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(TacticalInterface()->Style() == MCInterfaceStyle::Modern);
+    TourTheView();
+    all.End();
 }
 
 /// <summary>Mission 8's ground (another map, its water and roads) through the same tour, every frame as drawn whole.</summary>
@@ -330,9 +393,16 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     }
 
     BootAsPlayer();
-    REQUIRE(MCTestGame::StartMission(8));
-    ShowMapPage();
     const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+
+    {
+        MCKeptStretch start("the start", MCMinimapShown::No);
+        REQUIRE(MCTestGame::StartMission(8));
+        start.End();
+    }
+
+    ShowMapPage();
     TourTheView();
 
     MCKeptStretch play("play");
@@ -343,10 +413,12 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     }
 
     play.End();
+
+    all.End();
 }
 
 /// <summary>A match map (ARENA, previewed: paused, every side's units, the map revealed) through the same tour.</summary>
-TEST_CASE_ISOLATED("game: the software renderer's kept ground draws a match map as drawn whole, every frame")
+TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw a match map as drawn whole, every frame")
 {
     if (!MCTestGame::Available())
     {
@@ -355,16 +427,27 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws a match map 
 
     BootAsPlayer();
     GRenderer = static_cast<int>(MCRendererKind::Software);
-    REQUIRE(MCTestGame::StartPreview("ARENA"));
     const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+
+    {
+        MCKeptStretch start("the start", MCMinimapShown::No);
+        REQUIRE(MCTestGame::StartPreview("ARENA"));
+        start.End();
+    }
+
+    ShowMapPage();
     TourTheView();
+
+    all.End();
 }
 
 /// <summary>
 /// The canyon benchmark's battle (the trailer's, staged as the benchmark plays it: its pans, its zooms, mechs walking,
 /// fighting and falling, mines going off), every frame as drawn whole.
 /// </summary>
-TEST_CASE_ISOLATED("game: the software renderer's kept ground draws the canyon battle as drawn whole, every frame")
+TEST_CASE_ISOLATED(
+    "game: the software renderer's kept ground and minimap draw the canyon battle as drawn whole, every frame")
 {
     if (!MCTestGame::Available())
     {
@@ -378,8 +461,16 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws the canyon b
     const std::expected<void, std::string> put = MCTrailerMission::Put(spec->Force);
     REQUIRE(put.has_value());
     BootAsPlayer();
-    REQUIRE(MCTestGame::StartMission(spec->Mission));
     const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+
+    {
+        MCKeptStretch start("the start", MCMinimapShown::No);
+        REQUIRE(MCTestGame::StartMission(spec->Mission));
+        start.End();
+    }
+
+    ShowMapPage();
     MCKeptStretch canyon("the canyon");
     MCStagedBattle battle(*spec, [](MCBattleLine, std::string_view) {});
     const std::expected<void, std::string> begun = battle.Begin();
@@ -395,4 +486,284 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws the canyon b
     const MCKeptGroundCounts counts = canyon.End();
     CHECK(counts.Shifted > 0);
     CHECK(counts.Still > 0);
+
+    all.End();
+}
+
+namespace
+{
+    void Put32(std::vector<uint8_t>& data, int32_t value)
+    {
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            data.push_back(static_cast<uint8_t>(static_cast<uint32_t>(value) >> (8 * i)));
+        }
+    }
+
+    /// <summary>
+    /// A one-shape table: its rows given as their tokens (each ending with its 0), its bounds (0, 0) to
+    /// (<paramref name="xMax"/>, the last row).
+    /// </summary>
+    std::vector<uint8_t> MakeShapeTable(int32_t xMax, const std::vector<std::vector<uint8_t>>& rows)
+    {
+        const auto last = static_cast<int32_t>(rows.size()) - 1;
+        std::vector<uint8_t> table{'1', '.', '1', '0'};
+        Put32(table, 1);  // count
+        Put32(table, 16); // shape 0's offset
+        Put32(table, 0);  // no palette
+        Put32(table, ((xMax + 1) << 16) | (last + 1));
+        Put32(table, 0); // origin
+        Put32(table, 0);
+        Put32(table, 0);
+        Put32(table, xMax);
+        Put32(table, last);
+
+        for (const std::vector<uint8_t>& row : rows)
+        {
+            table.insert(table.end(), row.begin(), row.end());
+        }
+
+        return table;
+    }
+
+    /// <summary>A fast-shape table of one shape: hot spot (0, 0), its rows given as packet bytes.</summary>
+    std::vector<uint8_t> MakeFastShape(uint16_t widthField, const std::vector<std::vector<uint8_t>>& rows)
+    {
+        constexpr size_t ShapeAt = 12;
+        constexpr size_t RowTable = ShapeAt + 0xc;
+        std::vector<uint8_t> table(RowTable + rows.size() * 2);
+        const auto put16 = [&](size_t at, uint16_t value) { std::memcpy(&table[at], &value, sizeof(value)); };
+        std::memcpy(table.data(), "DNAH", 4);
+        const auto shapeAt = static_cast<uint32_t>(ShapeAt);
+        std::memcpy(&table[8], &shapeAt, sizeof(shapeAt));
+        put16(ShapeAt + 8, static_cast<uint16_t>(rows.size()));
+        put16(ShapeAt + 10, widthField);
+
+        for (size_t r = 0; r < rows.size(); ++r)
+        {
+            put16(RowTable + r * 2, static_cast<uint16_t>(table.size() - ShapeAt));
+            table.insert(table.end(), rows[r].begin(), rows[r].end());
+        }
+
+        return table;
+    }
+
+    /// <summary>A terrain tile: its hot spot, then each row as (its first column, its pixels).</summary>
+    std::vector<uint8_t> MakeTile(uint8_t hotX, uint8_t hotY, uint8_t width,
+                                  const std::vector<std::pair<uint8_t, std::vector<uint8_t>>>& rows)
+    {
+        std::vector<uint8_t> tile{hotX, hotY, static_cast<uint8_t>(rows.size()), width};
+        const size_t table = 4 + (rows.size() + 1) * 4;
+        std::vector<uint8_t> data;
+        std::vector<int32_t> offsets;
+
+        for (const auto& [first, pixels] : rows)
+        {
+            offsets.push_back(static_cast<int32_t>(table + data.size()));
+            data.push_back(first);
+            data.insert(data.end(), pixels.begin(), pixels.end());
+        }
+
+        offsets.push_back(static_cast<int32_t>(table + data.size()));
+
+        for (const int32_t offset : offsets)
+        {
+            Put32(tile, offset);
+        }
+
+        tile.insert(tile.end(), data.begin(), data.end());
+        return tile;
+    }
+
+    /// <summary>
+    /// A window of a pattern whose software draws save what they cover (MCRenderer::SaveUnder), as the world surface's
+    /// do after the kept ground is drawn: a draw, then the put-back, gives the pattern back unless the draw wrote a pixel
+    /// it didn't save.
+    /// </summary>
+    class MCSavingWindow
+    {
+    public:
+        /// <summary>By default large enough that no draw below reaches half its cells (where the saver stops).</summary>
+        explicit MCSavingWindow(int32_t width = 400, int32_t height = 300)
+            : Width(width)
+            , Height(height)
+            , Window(MCWindow::Make(width, height))
+            , Under(std::make_shared<MCSavedUnder>())
+        {
+            // No pixel 0 or 0xff (the colours the draws below write or leave out), none alike across a row's cells.
+            const std::span<uint8_t> bytes = Window->Bytes();
+
+            for (size_t i = 0; i < bytes.size(); ++i)
+            {
+                bytes[i] = static_cast<uint8_t>(0x20 + (i * 7 + i / Width * 3) % 0xc0);
+            }
+
+            Pattern.assign(bytes.begin(), bytes.end());
+            Under->Size(Width, Height);
+            MCRenderer::SaveUnder(*Window, Under);
+            Under->On = true;
+        }
+
+        ~MCSavingWindow() { MCRenderer::SaveUnder(*Window, nullptr); }
+
+        MCSavingWindow(const MCSavingWindow&) = delete;
+        MCSavingWindow& operator=(const MCSavingWindow&) = delete;
+
+        /// <summary>A pane on all of the window.</summary>
+        MCPane Pane() const { return MCPane{Window, 0, 0, Width - 1, Height - 1}; }
+
+        /// <summary>A pane on columns <paramref name="x0"/>..<paramref name="x1"/> and rows <paramref name="y0"/>..<paramref name="y1"/>.</summary>
+        MCPane Pane(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const { return MCPane{Window, x0, y0, x1, y1}; }
+
+        /// <summary>
+        /// <paramref name="draw"/> made, then the saved cells put back: it changed the window (only within
+        /// <paramref name="within"/>, when given: a pane's clip), and the put-back gave the pattern back.
+        /// </summary>
+        void Check(std::string_view what, const std::function<void()>& draw,
+                   std::optional<MCRect> within = std::nullopt)
+        {
+            draw();
+            const std::span<uint8_t> bytes = Window->Bytes();
+
+            if (std::ranges::equal(bytes, Pattern))
+            {
+                FAIL_CHECK(std::format("{} drew nothing", what));
+            }
+
+            for (int32_t i = 0; within.has_value() && i < Width * Height; ++i)
+            {
+                const int32_t x = i % Width;
+                const int32_t y = i / Width;
+                const bool inside = x >= within->X0 && x <= within->X1 && y >= within->Y0 && y <= within->Y1;
+
+                if (!inside && bytes[static_cast<size_t>(i)] != Pattern[static_cast<size_t>(i)])
+                {
+                    FAIL_CHECK(std::format("{}: pixel ({}, {}) written outside its clip", what, x, y));
+                    break;
+                }
+            }
+
+            if (Under->Lost())
+            {
+                FAIL_CHECK(std::format("{} lost its cells", what));
+            }
+
+            Under->On = false;
+            Under->PutBack(*Window);
+            const auto at = std::ranges::mismatch(bytes, Pattern).in1;
+
+            if (at != bytes.end())
+            {
+                const auto i = static_cast<int32_t>(at - bytes.begin());
+                FAIL_CHECK(std::format("{}: pixel ({}, {}) written and not saved", what, i % Width, i / Width));
+                std::ranges::copy(Pattern, bytes.begin());
+            }
+
+            Under->Drop();
+            Under->On = true;
+        }
+
+        int32_t Width;
+        int32_t Height;
+        std::shared_ptr<MCWindow> Window;
+        std::shared_ptr<MCSavedUnder> Under;
+        std::vector<uint8_t> Pattern;
+    };
+}
+
+/// <summary>
+/// Each kind of software draw, through the renderer into a window whose draws save what they cover (as the world
+/// surface's after the kept ground), saves every pixel it writes: put back, the window is as it was. Shapes with skips
+/// and runs across cells, clipped either side; fast shapes on a narrow pane; tiles; lines, ellipses, polygons, boxes.
+/// </summary>
+TEST_CASE("platform: software draws save every pixel they write, and the put-back leaves the window as it was")
+{
+    MCSavingWindow w;
+    // Rows: a skip then literals; a run across two cells; a long skip, a run; skips and literals ending a row late.
+    const std::vector<uint8_t> shape = MakeShapeTable(47, {{0x01, 5, 0x09, 1, 2, 3, 4, 0},
+                                                           {0x28, 9, 0},
+                                                           {0x01, 30, 0x0c, 7, 0},
+                                                           {0x05, 1, 2, 0x01, 3, 0x07, 3, 4, 5, 0x01, 36, 0x03, 6, 0}});
+    w.Check("a shape", [&] { AGShapeDraw(w.Pane(), shape, 0, 20, 30); });
+    w.Check(
+        "a shape across the left clip", [&] { AGShapeDraw(w.Pane(45, 0, 199, 119), shape, 0, 20, 60); },
+        MCRect{45, 0, 199, 119});
+    w.Check(
+        "a shape across the right clip", [&] { AGShapeDraw(w.Pane(0, 0, 70, 119), shape, 0, 40, 10); },
+        MCRect{0, 0, 70, 119});
+    w.Check("a shape on a pane, its top cut", [&] { VfxShapeDraw(w.Pane(10, 33, 150, 119), shape, 0, 3, -2); });
+    std::array<uint8_t, 256> lookaside{};
+    std::ranges::fill(lookaside, uint8_t{0x11});
+    w.Check("a shape through a table", [&] { VfxShapeTranslateDraw(w.Pane(), shape, 0, 120, 80, lookaside); });
+
+    // Literals, skips and runs (the fast shapes' packets: a literal's count with the high bit, a run's then its colour,
+    // 0xff leaving pixels), each row its whole 41 pixels; on a pane a few columns wide, an opaque run and a literal
+    // crossing both its edges.
+    const std::vector<uint8_t> fast =
+        MakeFastShape(40, {{0x85, 1, 2, 3, 4, 5, 20, 3, 0x86, 7, 8, 9, 10, 11, 12, 10, 0xff},
+                           {30, 4, 0x8b, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+                           {2, 0xff, 0x8a, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 29, 6}});
+    w.Check("a fast shape", [&] { FastShapeDraw(w.Pane(), fast, 0, 29, 40, std::nullopt); });
+    // Its hot spot from the pane's corner: the shape from column 30, the pane from 33 to 36.
+    w.Check(
+        "a fast shape on a narrow pane", [&] { FastShapeDraw(w.Pane(33, 0, 36, 119), fast, 0, -3, 50, std::nullopt); },
+        MCRect{33, 0, 36, 119});
+    // A tile whose rows start and end at their own columns, the last reaching a column past its width.
+    const std::vector<uint8_t> tile =
+        MakeTile(4, 0, 20, {{8, {1, 2, 3, 4}}, {3, std::vector<uint8_t>(14, 5)}, {0, std::vector<uint8_t>(21, 6)}});
+    w.Check("a tile", [&] { VfxNTileDraw(w.Pane(), tile, 30, 62, MCTileXlat{}); });
+    w.Check(
+        "a tile across the left clip", [&] { VfxNTileDraw(w.Pane(64, 0, 199, 119), tile, -10, 70, MCTileXlat{}); },
+        MCRect{64, 0, 199, 119});
+    w.Check("a tile filled", [&] { VfxNTileDraw(w.Pane(), tile, 90, 95, MCTileXlat{.Fill = true}); });
+
+    w.Check("a line", [&] { VfxLineDraw(w.Pane(), 3, 117, 196, 4, 9); });
+    w.Check("a wide line", [&] { VfxLineDrawWide(w.Pane(), 10, 10, 150, 90, 9, 3.0f); });
+    w.Check("an ellipse", [&] { AGEllipseDraw(w.Pane(), 100, 60, 61, 33, 9); });
+    w.Check("a filled ellipse", [&] { VfxEllipseFill(w.Pane(), 64, 64, 30, 17, 9); });
+    const std::array<MCScreenVertex, 4> quad = {
+        MCScreenVertex{.X = 31, .Y = 2, .C = 9 << 16}, MCScreenVertex{.X = 97, .Y = 40, .C = 9 << 16},
+        MCScreenVertex{.X = 64, .Y = 95, .C = 3 << 16}, MCScreenVertex{.X = 5, .Y = 63, .C = 3 << 16}};
+    w.Check("a flat polygon", [&] { VfxFlatPolygon(w.Pane(), quad); });
+    w.Check("a shaded polygon on a pane", [&] { VfxGouraudPolygon(w.Pane(40, 20, 120, 100), quad); });
+    // Past the fillers' 16 bits its right edge lands at the pane's left: all its clip is saved.
+    const std::array<MCScreenVertex, 4> far = {
+        MCScreenVertex{.X = 100, .Y = 10, .C = 9 << 16}, MCScreenVertex{.X = 32768, .Y = 10, .C = 9 << 16},
+        MCScreenVertex{.X = 32768, .Y = 20, .C = 9 << 16}, MCScreenVertex{.X = 100, .Y = 20, .C = 9 << 16}};
+    w.Check("a polygon past 16 bits", [&] { VfxFlatPolygon(w.Pane(0, 0, 150, 60), far); });
+    w.Check("a box translated", [&] { VfxTranslateRect(w.Pane(), MCRect{31, 31, 64, 64}, lookaside); });
+    w.Check("a status bar", [&] { AGStatusBar(w.Pane(), 60, 100, 130, 106, 9, 40); });
+    w.Check("pixels", [&] { VfxPixelWrite(w.Pane(), 31, 31, 9), VfxPixelWrite(w.Pane(), 199, 119, 9); });
+    w.Check("a copy", [&] { VfxPaneCopy(w.Pane(0, 0, 40, 40), 0, 0, w.Pane(), 63, 63, VfxNoColor); });
+}
+
+/// <summary>
+/// The saver's limits: a draw that would take it past half the window's cells saves none of them and loses it (the
+/// window drawn whole next); a cleared window is known to hold zeros until something is drawn.
+/// </summary>
+TEST_CASE("platform: a draw past the saver's limit saves nothing, and a cleared window is zeros until drawn")
+{
+    MCSavingWindow w;
+    std::array<uint8_t, 256> lookaside{};
+    std::ranges::fill(lookaside, uint8_t{0x11});
+    VfxTranslateRect(w.Pane(), MCRect{0, 0, w.Width - 1, w.Height - 1}, lookaside);
+    CHECK(w.Under->Lost());
+    CHECK(!w.Under->On);
+    CHECK_EQ(w.Under->PutBack(*w.Window), 0);
+
+    w.Under->Drop();
+    w.Under->On = true;
+    MCRenderer::Cleared(*w.Window);
+    CHECK(w.Under->Lost());
+    CHECK(w.Under->Zeroed());
+    CHECK(w.Under->On);
+    VfxPixelWrite(w.Pane(), 5, 5, 9);
+    CHECK(!w.Under->Zeroed());
+    CHECK_EQ(w.Under->PutBack(*w.Window), 0);
+
+    // A line's pixels are saved together: across all four cells of a window one cell high, none of them.
+    MCSavingWindow narrow(128, 32);
+    VfxLineDraw(narrow.Pane(), 0, 16, 127, 16, 9);
+    CHECK(narrow.Under->Lost());
+    CHECK_EQ(narrow.Under->PutBack(*narrow.Window), 0);
 }

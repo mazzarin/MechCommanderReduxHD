@@ -12,6 +12,7 @@
 #include "object/MCElementalType.h"
 #include "object/MCElementalGameSystem.h"
 #include "platform/MCRenderer.h"
+#include "sprite/MCPaletteNight.h"
 #include "terrain/MCGroundMesh.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMapBlockManager.h"
@@ -639,10 +640,16 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
 
     // Port-only (Redux HD): on the software renderer the ground is kept on the world surface between frames, what the
     // units and effects drew over it put back, only what the pan uncovered or what changed drawn (terrain/MCKeptGround.h);
-    // the same pixels as the tiles and overlays drawn whole below.
+    // the same pixels as the tiles and overlays drawn whole below. Not at night when the world is darkened in its
+    // pixels (sprite/MCPaletteNight.h): every frame darkens all of it, so none of the ground is left to keep.
     bool kept = false;
 
-    if (layer)
+    if (!layer)
+    {
+        MCKeptGround::Rendered();
+    }
+
+    if (layer || MCPaletteNight::Shown())
     {
         _Kept->Forget();
     }

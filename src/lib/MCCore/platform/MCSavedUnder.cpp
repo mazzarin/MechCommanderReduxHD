@@ -5,6 +5,10 @@ namespace
 {
     /// <summary>It stops saving once the cells saved pass this share of the window's (a half): drawn whole, it's cheaper.</summary>
     constexpr size_t MostSavedShareOf = 2;
+    /// <summary>A cell's flag: not saved, saved, or being taken by the Save under way.</summary>
+    constexpr uint8_t Unsaved = 0;
+    constexpr uint8_t Saved = 1;
+    constexpr uint8_t Taking = 2;
 }
 
 auto MCSavedUnder::Size(int32_t width, int32_t height) -> void
@@ -13,10 +17,11 @@ auto MCSavedUnder::Size(int32_t width, int32_t height) -> void
     _Height = std::max(height, 0);
     _Across = (_Width + (1 << CellShiftX) - 1) >> CellShiftX;
     _Down = (_Height + (1 << CellShiftY) - 1) >> CellShiftY;
-    _Saved.assign(static_cast<size_t>(_Across) * static_cast<size_t>(_Down), uint8_t{0});
+    _Saved.assign(static_cast<size_t>(_Across) * static_cast<size_t>(_Down), Unsaved);
     _Pixels.resize(static_cast<size_t>(_Width) * static_cast<size_t>(_Height));
     _SavedCount = 0;
     _Lost = false;
+    _Zeroed = false;
 }
 
 auto MCSavedUnder::CopyBox(const uint8_t* from, uint8_t* to, const MCRect& box) const -> void
@@ -31,9 +36,37 @@ auto MCSavedUnder::CopyBox(const uint8_t* from, uint8_t* to, const MCRect& box) 
     }
 }
 
-auto MCSavedUnder::Save(const MCWindow& window, const MCRect& box) -> void
+template <typename Each> auto MCSavedUnder::EachCellRow(std::span<const MCRect> boxes, Each&& each) -> void
+{
+    for (const MCRect& box : boxes)
+    {
+        const MCRect cut{std::max(box.X0, 0), std::max(box.Y0, 0), std::min(box.X1, _Width - 1),
+                         std::min(box.Y1, _Height - 1)};
+
+        if (cut.X1 < cut.X0 || cut.Y1 < cut.Y0)
+        {
+            continue;
+        }
+
+        for (int32_t cellRow = cut.Y0 >> CellShiftY; cellRow <= cut.Y1 >> CellShiftY; cellRow++)
+        {
+            each(cellRow, &_Saved[static_cast<size_t>(cellRow) * static_cast<size_t>(_Across)], cut.X0 >> CellShiftX,
+                 cut.X1 >> CellShiftX);
+        }
+    }
+}
+
+auto MCSavedUnder::Save(const MCWindow& window, std::span<const MCRect> boxes) -> void
 {
     if (!On)
+    {
+        return;
+    }
+
+    // Something is drawn: the window holds more than zeros. Cleared, it has nothing to put back until drawn whole.
+    _Zeroed = false;
+
+    if (_Lost)
     {
         return;
     }
@@ -45,49 +78,73 @@ auto MCSavedUnder::Save(const MCWindow& window, const MCRect& box) -> void
         return;
     }
 
-    const MCRect cut{std::max(box.X0, 0), std::max(box.Y0, 0), std::min(box.X1, _Width - 1),
-                     std::min(box.Y1, _Height - 1)};
+    // The cells the boxes would add, first (marked as taken: one two boxes reach counted once).
+    size_t adding = 0;
+    EachCellRow(boxes,
+                [&](int32_t, uint8_t* saved, int32_t first, int32_t last)
+                {
+                    for (int32_t col = first; col <= last; col++)
+                    {
+                        if (saved[col] == Unsaved)
+                        {
+                            saved[col] = Taking;
+                            adding++;
+                        }
+                    }
+                });
 
-    if (cut.X1 < cut.X0 || cut.Y1 < cut.Y0)
+    if (adding == 0)
     {
         return;
     }
 
-    const uint8_t* pixels = window.Pixels.get();
-    const int32_t lastCol = cut.X1 >> CellShiftX;
-
-    for (int32_t cellRow = cut.Y0 >> CellShiftY; cellRow <= cut.Y1 >> CellShiftY; cellRow++)
+    // Past the most, none is saved (the window is drawn whole, cheaper).
+    if ((_SavedCount + adding) * MostSavedShareOf > _Saved.size())
     {
-        uint8_t* saved = &_Saved[static_cast<size_t>(cellRow) * static_cast<size_t>(_Across)];
-
-        for (int32_t col = cut.X0 >> CellShiftX; col <= lastCol;)
-        {
-            if (saved[col] != 0)
-            {
-                col++;
-                continue;
-            }
-
-            // A run of cells not yet saved, copied a row at a time.
-            const int32_t first = col;
-
-            while (col <= lastCol && saved[col] == 0)
-            {
-                saved[col++] = 1;
-            }
-
-            _SavedCount += static_cast<size_t>(col - first);
-            CopyBox(pixels, _Pixels.data(),
-                    MCRect{first << CellShiftX, cellRow << CellShiftY, std::min((col << CellShiftX) - 1, _Width - 1),
-                           std::min(((cellRow + 1) << CellShiftY) - 1, _Height - 1)});
-        }
-    }
-
-    if (_SavedCount * MostSavedShareOf > _Saved.size())
-    {
+        EachCellRow(boxes, [](int32_t, uint8_t* saved, int32_t first, int32_t last)
+                    { std::replace(saved + first, saved + last + 1, Taking, Unsaved); });
         _Lost = true;
         On = false;
+        return;
     }
+
+    const uint8_t* pixels = window.Pixels.get();
+    EachCellRow(boxes,
+                [&](int32_t cellRow, uint8_t* saved, int32_t first, int32_t last)
+                {
+                    for (int32_t col = first; col <= last;)
+                    {
+                        if (saved[col] != Taking)
+                        {
+                            col++;
+                            continue;
+                        }
+
+                        // A run of cells taken, copied a row at a time.
+                        const int32_t start = col;
+
+                        while (col <= last && saved[col] == Taking)
+                        {
+                            saved[col++] = Saved;
+                        }
+
+                        CopyBox(pixels, _Pixels.data(),
+                                MCRect{start << CellShiftX, cellRow << CellShiftY,
+                                       std::min((col << CellShiftX) - 1, _Width - 1),
+                                       std::min(((cellRow + 1) << CellShiftY) - 1, _Height - 1)});
+                    }
+                });
+    _SavedCount += adding;
+}
+
+auto MCSavedUnder::Cleared() -> void
+{
+    std::ranges::fill(_Saved, Unsaved);
+    _SavedCount = 0;
+    _Lost = true;
+    _Zeroed = true;
+    // On, so that a draw before the window is drawn again is seen (it's no longer zeros); nothing is saved, as lost.
+    On = true;
 }
 
 auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t
@@ -113,7 +170,7 @@ auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t
 
         for (int32_t col = 0; col < _Across;)
         {
-            if (saved[col] == 0)
+            if (saved[col] == Unsaved)
             {
                 col++;
                 continue;
@@ -121,9 +178,9 @@ auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t
 
             const int32_t first = col;
 
-            while (col < _Across && saved[col] != 0)
+            while (col < _Across && saved[col] != Unsaved)
             {
-                saved[col++] = 0;
+                saved[col++] = Unsaved;
             }
 
             const MCRect box{first << CellShiftX, cellRow << CellShiftY, std::min((col << CellShiftX) - 1, _Width - 1),
@@ -139,7 +196,8 @@ auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t
 
 auto MCSavedUnder::Drop() -> void
 {
-    std::ranges::fill(_Saved, uint8_t{0});
+    std::ranges::fill(_Saved, Unsaved);
     _SavedCount = 0;
     _Lost = false;
+    _Zeroed = false;
 }

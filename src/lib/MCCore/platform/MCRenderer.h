@@ -690,7 +690,16 @@ public:
     /// (MCSavedUnder). Replaces the window's saver, and the saver's window; the window is known by its address, the
     /// saver held weakly (gone, it saves nothing).
     /// </summary>
-    static void SaveUnder(const MCWindow& window, std::weak_ptr<MCSavedUnder> under);
+    static void SaveUnder(const MCWindow& window, const std::shared_ptr<MCSavedUnder>& under);
+
+    /// <summary>Port-only (Redux HD): whether <paramref name="under"/> is <paramref name="window"/>'s saver (<see cref="SaveUnder"/>).</summary>
+    static bool SavesUnder(const MCWindow& window, const MCSavedUnder& under);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="window"/>'s pixels were cleared to zeros or replaced outside the renderers
+    /// (the world surface resized): its saver (<see cref="SaveUnder"/>), if any, puts nothing back.
+    /// </summary>
+    static void Cleared(const MCWindow& window);
 
     // Textures ----------------------------------------------------------------------------------------------------
 
