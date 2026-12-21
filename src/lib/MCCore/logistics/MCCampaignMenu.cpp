@@ -1723,6 +1723,8 @@ void MCCampaignScreen::ShowTab(MCTab tab)
         if (const MCOptionalRef<Rml::Element> first = FirstFocus(document->get()); first.has_value())
         {
             first->get().Focus(true);
+            // READY AREA kept where it was scrolled: the card the keys act on in sight.
+            first->get().ScrollIntoView(Rml::ScrollAlignment::Nearest);
         }
         else
         {

@@ -3335,17 +3335,17 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
 {
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
-    if (mech == nullptr || !_Repairs)
-    {
-        return;
-    }
-
     // Port-only (the Astra review of 0.9.2's menus): only the 'MECH BAY's own sliders repair, never one hidden with it
-    // (BRIEFING shown, its slider keeping the keys' focus, or a drag going on), which spent points and took the 'Mech
-    // out of the drop; the slider set back where the 'Mech stands, for the 'MECH BAY's return.
+    // (BRIEFING or PURCHASING shown, its slider keeping the keys' focus, or a drag going on), which spent points and
+    // took the 'Mech out of the drop; the slider set back where the 'Mech stands, for the 'MECH BAY's return.
     if (!FillsOwn(MCTab::MechBay))
     {
         Changed(RowsList);
+        return;
+    }
+
+    if (mech == nullptr || !_Repairs)
+    {
         return;
     }
 

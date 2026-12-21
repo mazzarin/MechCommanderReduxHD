@@ -8,6 +8,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCTacticalInterface.h"
+#include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
@@ -339,12 +340,24 @@ TEST_CASE_ISOLATED("game: the game session holds the game's systems and the stop
 
     // Port-only (the Astra review of 0.9.2's menus): a menu picture's read under way (on a menus' reader, reading the
     // archives) as the game stops: done before the archives are closed. And a file read ahead from them let go.
-    const std::expected<std::vector<std::string>, std::string> names =
-        MCGameContext::Current().FastFiles().Files().front()->Names();
-    REQUIRE(names.has_value());
-    REQUIRE(!names->empty());
-    MCFilesAhead::ReadAhead({names->front()}, MCGameContext::Current().FastFiles());
-    REQUIRE(MCFilesAhead::Take(names->front()).has_value());
+    // An archive's first entry (a version 1 archive's: they name theirs), read ahead and taken.
+    std::optional<std::string> aheadPath;
+
+    for (const std::unique_ptr<MCFastFile>& archive : MCGameContext::Current().FastFiles().Files())
+    {
+        if (const std::expected<std::vector<std::string>, std::string> names = archive->Names();
+            !archive->IsVersion2() && names.has_value() && !names->empty())
+        {
+            aheadPath = names->front();
+            break;
+        }
+    }
+
+    REQUIRE(aheadPath.has_value());
+    MCFilesAhead::ReadAhead({*aheadPath}, MCGameContext::Current().FastFiles());
+    const std::optional<MCFilesAhead::MCAheadFile> taken = MCFilesAhead::Take(*aheadPath);
+    REQUIRE(taken.has_value());
+    REQUIRE(taken->Found);
     REQUIRE(MCFilesAhead::HeldCount() > 0);
     const auto readerDone = std::make_shared<std::atomic<bool>>(false);
     std::promise<void> readerStarted;
