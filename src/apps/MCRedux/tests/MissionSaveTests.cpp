@@ -3,6 +3,7 @@
 #include "BusyBattle.h"
 #include "MCTest.h"
 #include "SavedPlay.h"
+#include "ScreenInput.h"
 #include "TestGame.h"
 #include "ai/MCMovePathManager.h"
 #include "ai/MCTacticalOrder.h"
@@ -12,6 +13,7 @@
 #include "engine/MCCraterManager.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCGameContext.h"
@@ -32,6 +34,7 @@
 #include "object/MCMover.h"
 #include "object/MCObjectType.h"
 #include "object/MCGroupMoves.h"
+#include "object/MCGroundVehicle.h"
 #include "object/MCTeam.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTurret.h"
@@ -39,6 +42,7 @@
 #include "platform/MCUtf8Path.h"
 #include "save/MCBattleSave.h"
 #include "save/MCMissionSaveFile.h"
+#include "terrain/MCTacticalMap.h"
 
 #include <chrono>
 #include <filesystem>
@@ -987,6 +991,128 @@ TEST_CASE_ISOLATED("mission save: a building under the mouse as a battle is save
     CHECK_EQ(building->Selected, 1);
     REQUIRE(scan([](const MCTacticalInterface& iface) { return LockObject(iface.MouseObject) == nullptr; }));
     CHECK_EQ(building->Selected, 0);
+}
+
+namespace
+{
+    /// <summary>Frames enough for the deck, or a change on it, to be drawn.</summary>
+    constexpr int32_t DeckDrawnFrames = 10;
+
+    void DeckFrames()
+    {
+        for (int32_t frame = 0; frame < DeckDrawnFrames; frame++)
+        {
+            MCTestGame::RunFrame(TurnSeconds);
+        }
+    }
+
+    /// <summary>The tactical map's part of the screen as shown now, row by row (what of it is on the screen).</summary>
+    std::vector<uint8_t> MapShown()
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+        const int32_t across = ScreenWindow()->Width();
+        const int32_t down = ScreenWindow()->Height();
+        std::vector<uint8_t> shown;
+
+        for (int32_t y = std::max(map->GlobalY(), 0); y < std::min(map->GlobalY() + map->Height(), down); y++)
+        {
+            for (int32_t x = std::max(map->GlobalX(), 0); x < std::min(map->GlobalX() + map->Width(), across); x++)
+            {
+                shown.push_back(screen[static_cast<size_t>(y) * static_cast<size_t>(across) + static_cast<size_t>(x)]);
+            }
+        }
+
+        return shown;
+    }
+
+    /// <summary>The DATA page's pictures as loaded, by seat (none where a port has none).</summary>
+    using MCDataPictures = std::array<std::vector<uint8_t>, MaxGroundVehicleSeats>;
+
+    MCDataPictures DataPictures()
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        MCDataPictures pictures;
+
+        for (size_t seat = 0; seat < pictures.size(); seat++)
+        {
+            REQUIRE(map->InfoPorts[seat] != nullptr);
+
+            if (map->InfoPorts[seat]->SharedFrame() != nullptr)
+            {
+                const std::span<const uint8_t> pixels = map->InfoPorts[seat]->Pixels();
+                pictures[seat].assign(pixels.begin(), pixels.end());
+            }
+        }
+
+        return pictures;
+    }
+
+    /// <summary>The first ground vehicle up, given passengers in seats 0 and 2 of 3: the pilots of the player's second and third 'Mechs.</summary>
+    std::shared_ptr<MCGroundVehicle> VehicleWithPassengers()
+    {
+        constexpr uint8_t Seats = 3;
+        std::shared_ptr<MCGroundVehicle> vehicle;
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && vehicle == nullptr; partId++)
+        {
+            vehicle = std::dynamic_pointer_cast<MCGroundVehicle>(GetMoverFromPartId(partId));
+        }
+
+        REQUIRE(vehicle != nullptr);
+        vehicle->Seats = Seats;
+        vehicle->Passengers[0] = GetMoverFromPartId(PlayerPart + 1)->GetPilot();
+        vehicle->Passengers[2] = GetMoverFromPartId(PlayerPart + 2)->GetPilot();
+        REQUIRE(!vehicle->Passengers[0].expired());
+        REQUIRE(!vehicle->Passengers[2].expired());
+        return vehicle;
+    }
+}
+
+/// <summary>
+/// A battle saved with DATA showing a 'Mech, or a vehicle with passengers, loads on DATA with that unit and its pictures,
+/// drawn as before: the tactical map was made on its saved page before its pictures' ports, and the load crashed (0.9.1's
+/// reports).
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a battle saved on DATA showing a 'Mech or a vehicle with passengers loads on it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::string mission = MissionUp();
+    const int32_t vehicle = VehicleWithPassengers()->PartId;
+
+    for (const auto& [name, part, seats] :
+         {std::tuple{"a 'Mech", PlayerPart, std::vector<size_t>{0}},
+          std::tuple{"a vehicle with passengers", vehicle, std::vector<size_t>{0, 2}}})
+    {
+        MCTest::Scope scope{name};
+        TacticalInterface()->ShowUnitData(part);
+        DeckFrames();
+        const MCDataPictures pictures = DataPictures();
+        const std::vector<uint8_t> shown = MapShown();
+        REQUIRE(!shown.empty());
+
+        for (const size_t seat : seats)
+        {
+            REQUIRE(!pictures[seat].empty());
+        }
+
+        REQUIRE(RestoreInTheDark(mission, MCBattleSave::Write()).has_value());
+        const MCBattleModel& battle = TacticalInterface()->Battle();
+        CHECK(battle.Page == MCTacmapPage::Info);
+        const std::shared_ptr<MCGameObject> data = battle.DataObject.lock();
+        REQUIRE(data != nullptr);
+        CHECK_EQ(data->PartId, part);
+        CHECK(DataPictures() == pictures);
+        DeckFrames();
+        CHECK(MapShown() == shown);
+    }
 }
 
 /// <summary>
