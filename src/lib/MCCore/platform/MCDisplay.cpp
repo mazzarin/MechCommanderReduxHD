@@ -178,6 +178,7 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
 MCDisplay::~MCDisplay()
 {
     MCRenderer::SetOpPlane(*_Screen, nullptr);
+    MCRenderer::WatchChanges(*_Screen, nullptr);
     MCRenderer::RemoveFrameSurface(*_Screen);
     _Presenter.reset();
 }
@@ -200,9 +201,12 @@ void MCDisplay::MakeScreen()
 
     _Screen->XMax = _Width - 1;
     _Screen->YMax = _Height - 1;
-    std::ranges::fill(Pixels(), uint8_t{0});
+    std::ranges::fill(_Screen->Bytes(), uint8_t{0});
     _Ops->assign(size, 0);
     MCRenderer::SetOpPlane(*_Screen, _Ops);
+    // Port-only (Redux HD): where it's drawn on known, so the view wipes and the presenter compares only there.
+    _ScreenChanges->Size(_Width, _Height);
+    MCRenderer::WatchChanges(*_Screen, _ScreenChanges);
     MCRenderer::AddFrameSurface(_Screen);
     std::scoped_lock lock(_PaletteLock);
     _PaletteDirty = true;

@@ -19,11 +19,15 @@
 #include "main/MCSystemConfig.h"
 #include "network/MCMultiPlayer.h"
 #include "lib/MCFatal.h"
+#include "platform/MCChangedBoxes.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameComposer.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRegisteredBlock.h"
+#include "platform/MCRenderer.h"
+#include "platform/MCSavedUnder.h"
 #include "platform/MCSdlDirect3D.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
@@ -421,6 +425,244 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
         std::vector<uint8_t> shared;
         MCComposeScaled(frame, shared, workers);
         CHECK(shared == expected);
+    }
+
+    MCRenderer::ResetOpTables();
+}
+
+/// <summary>
+/// Port-only (21 Dec): the picture kept between frames, composited and uploaded only where it changed, is the picture
+/// composited whole: over random changes of the screen, its ops and their tables, draws into a world that marks what it
+/// is drawn on and into a map that doesn't, the world moved, resized and put elsewhere, frames that weren't uploaded;
+/// scaled up unevenly and at the screen's own size. What the boxes copy into is the texture, as the presenter uploads.
+/// </summary>
+TEST_CASE("presenter: a picture composited where it changed is the picture composited whole")
+{
+    constexpr uint8_t Key = MCRenderer::UnderlayKey;
+    constexpr int ScreenWidth = 330;
+    constexpr int ScreenHeight = 210;
+    constexpr int FrameCount = 400;
+    constexpr size_t ScreenSize = static_cast<size_t>(ScreenWidth) * ScreenHeight;
+    const std::array<MCRegisteredBlock, 2> tables = {MCRegisteredBlock(MCColorTable::extent, MCDataKind::Tables),
+                                                     MCRegisteredBlock(MCColorTable::extent, MCDataKind::Tables)};
+
+    for (size_t i = 0; i < MCColorTable::extent; ++i)
+    {
+        tables[0].Bytes()[i] = static_cast<uint8_t>(255 - i);
+        tables[1].Bytes()[i] = static_cast<uint8_t>(i / 2);
+    }
+
+    for (const auto& [outputWidth, outputHeight] : {std::pair{495, 315}, std::pair{500, 333}, std::pair{0, 0}})
+    {
+        std::mt19937 random(21'12'2026);
+        const auto up = [&random](int most) { return std::uniform_int_distribution<int>(0, most)(random); };
+        // The screen, its draws marked, drawn into through itself and through another window over its pixels (as the
+        // game's GUI is).
+        MCWindow screenWindow;
+        screenWindow.Pixels = std::make_shared<uint8_t[]>(ScreenSize);
+        screenWindow.XMax = ScreenWidth - 1;
+        screenWindow.YMax = ScreenHeight - 1;
+        std::fill_n(screenWindow.Pixels.get(), ScreenSize, Key);
+        MCWindow guiWindow = screenWindow;
+        const std::array<std::reference_wrapper<MCWindow>, 2> screens = {screenWindow, guiWindow};
+        const auto ops = std::make_shared<std::vector<uint8_t>>(ScreenSize, uint8_t{0});
+        MCRenderer::SetOpPlane(screenWindow, ops);
+        const auto screenChanges = std::make_shared<MCChangedCells>();
+        screenChanges->Size(ScreenWidth, ScreenHeight);
+        MCRenderer::WatchChanges(screenWindow, screenChanges);
+        auto worldWindow = RandomWindow(700, 400, random);
+        const auto mapWindow = RandomWindow(64, 48, random);
+        const auto under = std::make_shared<MCSavedUnder>();
+        under->Size(700, 400);
+        under->On = true;
+        MCRenderer::SaveUnder(*worldWindow, under);
+        std::array<MCUnderlay, 2> underlays;
+        underlays[0] = {.Owner = MCAddressKey::Of(underlays[0]),
+                        .TargetPixels = MCAddressKey::Of(screenWindow.Pixels[0]),
+                        .Rect = MCRect{10, 5, 319, 179},
+                        .Source = worldWindow};
+        underlays[1] = {.Owner = MCAddressKey::Of(underlays[1]),
+                        .TargetPixels = underlays[0].TargetPixels,
+                        .Rect = MCRect{200, 100, 299, 189},
+                        .Source = mapWindow};
+        MCFrameComposer composer;
+        const MCFrameComposerCounts before = MCFrameComposer::Counts();
+        std::vector<uint8_t> texture;
+
+        const auto someBox = [&]
+        {
+            const int x0 = up(ScreenWidth - 1);
+            const int y0 = up(ScreenHeight - 1);
+            return MCRect{x0, y0, std::min(x0 + up(40), ScreenWidth - 1), std::min(y0 + up(20), ScreenHeight - 1)};
+        };
+
+        for (int number = 0; number < FrameCount; ++number)
+        {
+            // The ops' tables are gathered anew each frame, at times in the other order.
+            MCRenderer::ResetOpTables();
+            const size_t firstTable = up(19) == 0 ? 1 : 0;
+            const std::array<MCColorTable, 2> mapped = {
+                MCColorTable(tables[firstTable].Bytes().first<MCColorTable::extent>()),
+                MCColorTable(tables[1 - firstTable].Bytes().first<MCColorTable::extent>())};
+            REQUIRE(MCRenderer::OpFor(mapped[0]) != MCRenderer::OpFor(mapped[1]));
+            MCWindow& drawnOn = screens[static_cast<size_t>(up(1))];
+
+            if (up(2) == 0)
+            {
+                MCRenderer::For(drawnOn).Clear(drawnOn, someBox(), up(1) == 0 ? Key : static_cast<uint8_t>(up(255)));
+            }
+
+            if (up(3) == 0)
+            {
+                // See-through: the world's pixels under it are mapped as the picture is composited.
+                MCRenderer::For(drawnOn).Translate(drawnOn, someBox(), mapped[static_cast<size_t>(up(1))]);
+            }
+
+            // The world: as a frame does, what was drawn on it is put back, then units are drawn.
+            if (up(1) == 0)
+            {
+                under->PutBack(*worldWindow);
+
+                for (int draw = up(3); draw > 0; --draw)
+                {
+                    const MCRect box{up(690), up(390), 0, 0};
+                    MCRenderer::For(*worldWindow)
+                        .Clear(*worldWindow,
+                               MCRect{box.X0, box.Y0, std::min(box.X0 + up(60), 699), std::min(box.Y0 + up(60), 399)},
+                               static_cast<uint8_t>(up(255)));
+                }
+            }
+
+            if (up(29) == 0)
+            {
+                // The map has no saver: drawn whenever.
+                mapWindow->Pixels[static_cast<size_t>(up(64 * 48 - 1))] = static_cast<uint8_t>(up(255));
+            }
+
+            if (up(39) == 0)
+            {
+                // The ground moved: every pixel.
+                under->PutBack(*worldWindow);
+                std::rotate(worldWindow->Pixels.get(), worldWindow->Pixels.get() + 701,
+                            worldWindow->Pixels.get() + 700 * 400);
+                under->Changes.MarkAll();
+            }
+
+            if (up(59) == 0)
+            {
+                // Another world, or the same elsewhere.
+                if (up(1) == 0)
+                {
+                    worldWindow = RandomWindow(700, 400, random);
+                    under->Size(700, 400);
+                    under->On = true;
+                    MCRenderer::SaveUnder(*worldWindow, under);
+                    underlays[0].Source = worldWindow;
+                }
+                else
+                {
+                    underlays[0].Rect = MCRect{up(20), up(10), 300 + up(29), 170 + up(30)};
+                }
+            }
+
+            if (up(59) == 0)
+            {
+                // The GPU drew for a while, marking nothing: a row of the world and one of the screen.
+                under->PutBack(*worldWindow);
+                std::fill_n(worldWindow->Pixels.get() + static_cast<ptrdiff_t>(up(399)) * 700, 700,
+                            static_cast<uint8_t>(up(255)));
+                std::fill_n(screenWindow.Pixels.get() + static_cast<ptrdiff_t>(up(ScreenHeight - 1)) * ScreenWidth,
+                            ScreenWidth, static_cast<uint8_t>(up(255)));
+                MCRenderer::SetHardware(nullptr, MCGpuDrawing::Off);
+            }
+
+            const size_t shownUnderlays = up(49) == 0 ? 0 : underlays.size();
+            const bool shownOps = up(29) != 0;
+            MCFrame frame{.Screen = screenWindow};
+            frame.Pixels = screenWindow.Bytes();
+            frame.Width = ScreenWidth;
+            frame.Height = ScreenHeight;
+            frame.View = SDL_Rect{0, 0, ScreenWidth, ScreenHeight};
+            frame.Ops = shownOps ? std::span<const uint8_t>(*ops) : std::span<const uint8_t>();
+            frame.Underlays = std::span(underlays).first(shownUnderlays);
+            frame.OutputWidth = outputWidth;
+            frame.OutputHeight = outputHeight;
+            std::vector<uint8_t> expected;
+
+            if (frame.ScaledOutput())
+            {
+                expected = ComposedPixelByPixel(frame);
+            }
+            else
+            {
+                for (const MCUnderlay& underlay : frame.Underlays)
+                {
+                    MCRenderer::SetUnderlay(underlay);
+                }
+
+                MCRenderer::SetOpPlane(screenWindow, shownOps ? ops : nullptr);
+                expected.assign(frame.Pixels.begin(), frame.Pixels.end());
+                MCRenderer::ComposeUnderlays(screenWindow, expected, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1});
+
+                for (const MCUnderlay& underlay : frame.Underlays)
+                {
+                    MCRenderer::RemoveUnderlay(underlay.Owner);
+                }
+
+                MCRenderer::SetOpPlane(screenWindow, ops);
+            }
+
+            const MCFrameComposer::MCPicture picture = composer.Compose(frame);
+            REQUIRE_EQ(picture.Pixels.size(), expected.size());
+            REQUIRE(picture.Changed.size() <= MCMostChangedBoxes);
+            texture.resize(expected.size());
+
+            if (up(24) == 0)
+            {
+                // The upload failed: the next is of all of it.
+                composer.Forget();
+                continue;
+            }
+
+            for (const SDL_Rect& box : picture.Changed)
+            {
+                for (int y = box.y; y < box.y + box.h; ++y)
+                {
+                    const size_t at =
+                        static_cast<size_t>(y) * static_cast<size_t>(picture.Width) + static_cast<size_t>(box.x);
+                    std::ranges::copy(picture.Pixels.subspan(at, static_cast<size_t>(box.w)),
+                                      texture.begin() + static_cast<ptrdiff_t>(at));
+                }
+            }
+
+            const bool composited = std::ranges::equal(picture.Pixels, expected);
+            const bool uploaded = texture == expected;
+
+            if (!composited || !uploaded)
+            {
+                std::cout << std::format("  frame {} at {} x {}: composited {}, uploaded {}\n", number, outputWidth,
+                                         outputHeight, composited, uploaded);
+            }
+
+            REQUIRE(composited);
+            REQUIRE(uploaded);
+        }
+
+        // Most frames were composited in part, and little of each.
+        const MCFrameComposerCounts& after = MCFrameComposer::Counts();
+        const int64_t part = after.Part - before.Part;
+        std::cout << std::format(
+            "  {} x {}: {} of {} frames composited in part, {:.0f}% of their pixels, {:.0f}% uploaded\n", outputWidth,
+            outputHeight, part, FrameCount,
+            100.0 * static_cast<double>(after.Composited - before.Composited) /
+                static_cast<double>(std::max<int64_t>(after.PartPixels - before.PartPixels, 1)),
+            100.0 * static_cast<double>(after.Uploaded - before.Uploaded) /
+                static_cast<double>(std::max<int64_t>(after.PartPixels - before.PartPixels, 1)));
+        CHECK(part * 2 > FrameCount);
+        CHECK((after.Uploaded - before.Uploaded) * 2 < after.PartPixels - before.PartPixels);
+        MCRenderer::SaveUnder(*worldWindow, nullptr);
+        MCRenderer::WatchChanges(screenWindow, nullptr);
+        MCRenderer::SetOpPlane(screenWindow, nullptr);
     }
 
     MCRenderer::ResetOpTables();

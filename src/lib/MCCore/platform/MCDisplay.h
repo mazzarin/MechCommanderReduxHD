@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/MCChangedCells.h"
 #include "platform/MCPresenter.h"
 
 /// <summary>How <see cref="MCDisplay::Create"/> opens the window.</summary>
@@ -237,8 +238,11 @@ public:
     /// </summary>
     MCWindow& Screen() { return *_Screen; }
 
-    /// <summary>The screen's pixels, <see cref="Width"/> bytes per row.</summary>
-    std::span<uint8_t> Pixels() const { return _Screen->Bytes(); }
+    /// <summary>
+    /// The screen's pixels, <see cref="Width"/> bytes per row, to read: what's drawn goes through
+    /// <see cref="MCRenderer::For"/>, which marks where the screen changed.
+    /// </summary>
+    std::span<const uint8_t> Pixels() const { return _Screen->Bytes(); }
 
     /// <summary>
     /// Changes the logical screen (the game's mode switch, <c>aSystem::resetDirectDraw</c>). The buffer is
@@ -625,6 +629,8 @@ private:
     std::unique_ptr<MCPresenter> _Presenter;
     /// <summary>The screen's op plane (see <see cref="MCRenderer::SetOpPlane"/>).</summary>
     std::shared_ptr<std::vector<uint8_t>> _Ops = std::make_shared<std::vector<uint8_t>>();
+    /// <summary>Port-only (Redux HD): where the software renderer drew on the screen (<see cref="MCRenderer::WatchChanges"/>).</summary>
+    std::shared_ptr<MCChangedCells> _ScreenChanges = std::make_shared<MCChangedCells>();
     /// <summary>This frame's underlays on the screen, and the colours as shown.</summary>
     std::vector<MCUnderlay> _FrameUnderlays;
     std::array<SDL_Color, 256> _ShownColors{};

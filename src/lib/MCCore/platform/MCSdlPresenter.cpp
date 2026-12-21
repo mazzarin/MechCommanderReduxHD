@@ -17,6 +17,23 @@ namespace
     {
         return MCUiSdl::DrawsOnChip(renderer) ? std::make_unique<MCUiSdl>(renderer) : nullptr;
     }
+
+    /// <summary>
+    /// Whether <paramref name="renderer"/> takes the screen's 8-bit texture itself: else SDL converts all of it to
+    /// another format after an upload of any size.
+    /// </summary>
+    bool TakesIndexed(SDL_Renderer& renderer)
+    {
+        const auto* format = static_cast<const SDL_PixelFormat*>(SDL_GetPointerProperty(
+            SDL_GetRendererProperties(&renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+
+        while (format != nullptr && *format != SDL_PIXELFORMAT_UNKNOWN && *format != SDL_PIXELFORMAT_INDEX8)
+        {
+            ++format;
+        }
+
+        return format != nullptr && *format == SDL_PIXELFORMAT_INDEX8;
+    }
 }
 
 std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Create(std::shared_ptr<SDL_Window> window,
@@ -39,6 +56,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
+    presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);
     presenter->_WindowId = SDL_GetWindowID(presenter->_Window.get());
@@ -181,6 +199,7 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
 
     _Target.reset();
     _Texture.reset();
+    _Composer.Forget();
 
     _Width = 0;
     _Height = 0;
@@ -276,25 +295,27 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
         _FadeScales = frame.FadeScales;
     }
 
-    std::span<const uint8_t> pixels = frame.Pixels;
+    // The view at the window's pixels when it's scaled (the UI taken nearest, the underlays at their own resolution),
+    // else the screen at its size; uploaded where it changed.
+    const MCFrameComposer::MCPicture picture = _Composer.Compose(frame, _ComposeWorkers);
+    SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
-    if (frame.ScaledOutput())
-    {
-        // The view at the window's pixels: the UI taken nearest, the underlays at their own resolution.
-        MCComposeScaled(frame, _Composed, _ComposeWorkers);
-        pixels = _Composed;
-    }
-    else if (!frame.Underlays.empty())
-    {
-        _Composed.assign(frame.Pixels.begin(),
-                         frame.Pixels.begin() + static_cast<ptrdiff_t>(frame.Width) * frame.Height);
-        MCRenderer::ComposeUnderlays(frame.Screen.get(), _Composed, MCRect{0, 0, frame.Width - 1, frame.Height - 1});
-        pixels = _Composed;
-    }
+    // Port-only: with nothing changed, a pixel is sent all the same: SDL refuses it when the graphics device is gone,
+    // and the texture's pixels with it (its present says nothing of that, and drawing such a texture can crash). Not
+    // where SDL converts the texture: it refuses nothing there, and converts all of it again.
+    static constexpr std::array<SDL_Rect, 1> OnePixel = {SDL_Rect{0, 0, 1, 1}};
+    const bool asks = picture.Changed.empty() && !picture.Pixels.empty() && _TakesIndexed;
+    const std::span<const SDL_Rect> boxes = asks ? std::span<const SDL_Rect>(OnePixel) : picture.Changed;
 
-    if (!SDL_UpdateTexture(_Texture.get(), nullptr, pixels.data(), width))
+    for (const SDL_Rect& box : boxes)
     {
-        return std::unexpected(SdlError("SDL_UpdateTexture"));
+        const size_t at = static_cast<size_t>(box.y) * static_cast<size_t>(picture.Width) + static_cast<size_t>(box.x);
+
+        if (!SDL_UpdateTexture(_Texture.get(), &box, picture.Pixels.subspan(at).data(), picture.Width))
+        {
+            _Composer.Forget();
+            return std::unexpected(SdlError(std::format("SDL_UpdateTexture({},{} {}x{})", box.x, box.y, box.w, box.h)));
+        }
     }
 
     if (const SDL_Rect shown = ShownRect(frame); shown.x != _View.x || shown.y != _View.y || shown.w != _View.w ||

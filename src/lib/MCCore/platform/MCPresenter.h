@@ -5,11 +5,8 @@
 // presenter. MCVulkanPresenter composites and scales on the GPU (SDL GPU, Vulkan, HLSL shaders); MCSdlPresenter, the
 // software renderer's, composites on the CPU and shows the result with SDL's 2D renderer.
 
-#include "lib/MCOptionalRef.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCUiDraws.h"
-
-class MCWorkers;
 
 /// <summary>Which renderer draws the game (PREFS "Renderer", <c>-renderer</c>).</summary>
 enum class MCRendererKind
@@ -168,16 +165,6 @@ struct MCFrame
     /// <summary>Whether the frame is composited at <see cref="OutputWidth"/> x <see cref="OutputHeight"/>.</summary>
     bool ScaledOutput() const { return OutputWidth > 0 && OutputHeight > 0; }
 };
-
-/// <summary>
-/// The frame's view composited at <see cref="MCFrame::OutputWidth"/> x <see cref="MCFrame::OutputHeight"/> into
-/// <paramref name="pixels"/> (palette indices, the output's width a row): each output pixel shows the screen pixel under
-/// its centre; where that is the key over an underlay, the underlay's pixel under the output pixel's centre, mapped
-/// through the screen pixel's op table. At the view's own size this is <see cref="MCRenderer::ComposeUnderlays"/>.
-/// With <paramref name="workers"/>, its rows are shared between them and the calling thread.
-/// </summary>
-void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels,
-                     MCOptionalRef<MCWorkers> workers = std::nullopt);
 
 /// <summary>
 /// Port-only: <paramref name="color"/> through a screen fade of <paramref name="fade"/> (<see cref="MCFrame::Fade"/>):
