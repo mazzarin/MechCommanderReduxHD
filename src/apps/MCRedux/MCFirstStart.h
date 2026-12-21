@@ -1,12 +1,13 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
 #include "update/MCUpdateWork.h"
 
-#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -18,12 +19,12 @@
 /// Port-only: the first start of a copy an installer prepared (update/MCContentUpdater.h's AwaitsInstall). The game's
 /// content is downloaded before anything opens, so its art and fonts may not be there yet: a small window of its own,
 /// drawn with SDL's 2D renderer and its built-in text, shows the progress: how much is in, the speed and the time left.
-/// Before the bytes are known it says what it's doing (contacting the download server, checking the files already
-/// here), a block going to and fro on its bar; while a file is tried again, that the server can't be reached (or is
-/// busy) and when it tries again; the download gives up a couple of minutes after its last bytes
-/// (update/MCHttpSource.h). Closing it stops the download, and the next start carries on where it stopped. A download
-/// that fails says in the same window what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen,
-/// for an update that stopped partway, is such a window too (<see cref="Ask"/>).
+/// Before anything can be measured a block goes to and fro on its bar; while a file is tried again, a line under it
+/// says so, and the download gives up a couple of minutes after its last bytes (update/MCHttpSource.h). Closing it
+/// stops the download, and the next start carries on where it stopped. A download that fails says in the same window
+/// what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen, for an update
+/// that stopped partway, is such a window too (<see cref="Ask"/>). In any of them, A, B, C typed in a row copy the start's
+/// log for the player to send us (<see cref="MCStartLog"/>).
 /// </summary>
 namespace MCFirstStart
 {
@@ -45,6 +46,48 @@ namespace MCFirstStart
     constexpr std::string_view TryAgainButton = "TRY AGAIN";
     constexpr std::string_view QuitButton = "QUIT";
 
+    /// <summary>
+    /// The start's log, kept in memory from its making until <see cref="Stop"/> (SDL's log passed on as before, and put
+    /// back then): what a first start's window copies for the player to send us (<see cref="MCCopyKeys"/>), as the game
+    /// keeps no log file on Windows. Past a quarter of a megabyte its oldest lines go.
+    /// </summary>
+    class MCStartLog
+    {
+    public:
+        MCStartLog();
+        ~MCStartLog();
+        MCStartLog(const MCStartLog&) = delete;
+        MCStartLog& operator=(const MCStartLog&) = delete;
+
+        /// <summary>Keeps no more lines, SDL's log as it was before; the lines kept stay.</summary>
+        void Stop();
+
+        /// <summary>
+        /// The log as the player sends it: the game's version, the system and the machine's cores and memory, when it
+        /// started (UTC), then each line kept with its seconds since then; the player's home folder written "~", so no
+        /// name of theirs goes with it.
+        /// </summary>
+        std::string Text() const;
+
+        /// <summary>The kept lines and how SDL's log was, behind SDL's types (MCFirstStart.cpp).</summary>
+        struct MCKept;
+
+    private:
+        std::unique_ptr<MCKept> _Kept;
+    };
+
+    /// <summary>A, B, C typed in a row, no other key between: the player asking for the start's log.</summary>
+    class MCCopyKeys
+    {
+    public:
+        /// <summary>Takes a key pressed (SDL's keycode): true when it makes the three, which then start again.</summary>
+        bool Pressed(uint32_t key);
+
+    private:
+        /// <summary>How many of the keys have come in turn.</summary>
+        size_t _InRow = 0;
+    };
+
     /// <summary>How the window is made (the tests': hidden, its last frame saved).</summary>
     struct MCWindowOptions
     {
@@ -53,23 +96,16 @@ namespace MCFirstStart
         std::filesystem::path Shot;
         /// <summary>The button <see cref="Ask"/> takes as pressed once its window is drawn (the tests').</summary>
         std::optional<size_t> Answer;
+        /// <summary>The log A, B, C copy to the clipboard (none: nothing is copied).</summary>
+        MCOptionalRef<const MCStartLog> Log;
     };
 
     /// <summary>
-    /// The line under the heading: what's going on before the bytes are known ("CONTACTING THE DOWNLOAD SERVER."),
-    /// while the game's files already here are looked at ("CHECKING THE FILES ALREADY HERE."), while what an earlier
-    /// start left is checked ("CHECKING WHAT'S ALREADY DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); while a
-    /// file is tried again, why ("CAN'T REACH THE DOWNLOAD SERVER.", "THE DOWNLOAD SERVER IS BUSY."); "STOPPING." once
-    /// the window is closed.
+    /// The line under the heading: what's going on before the bytes are known, or while the files already here are
+    /// looked at ("LOOKING AT WHAT'S NEEDED."), while what an earlier start left is checked ("CHECKING WHAT'S ALREADY
+    /// DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); "STOPPING." once the window is closed.
     /// </summary>
-    std::string AmountLine(const MCUpdateWork::MCProgressReport& report,
-                           const std::optional<MCUpdateWork::MCRetrying>& retrying, bool stopping);
-
-    /// <summary>
-    /// The line under the bar while a file is tried again: when the next try starts, counted down by the second ("TRYING
-    /// AGAIN IN 12 SECONDS."), or that it's under way ("TRYING AGAIN.").
-    /// </summary>
-    std::string RetryLine(const MCUpdateWork::MCRetrying& retrying, std::chrono::steady_clock::time_point now);
+    std::string AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping);
 
     /// <summary>
     /// What the window says when the work failed (<see cref="RunAsking"/>): what's wrong, in plain words, by its kind

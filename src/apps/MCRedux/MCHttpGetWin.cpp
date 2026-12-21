@@ -30,9 +30,10 @@ namespace
     /// WinHTTP's errors for a host out of reach: a timeout (12002), its name not found (12007), no connection (12029), a
     /// connection reset or ended (12030), ended before any answer (12152); and the secure connection refused, as when
     /// something between scans https with its own certificate (an antivirus) or blocks it: no secure channel (12175,
-    /// 12157), a certificate not trusted, out of date or for another name (12045, 12037, 12038, 12169).
+    /// 12157), a certificate not trusted or for another name (12045, 12038, 12169). A certificate out of date (12037) is
+    /// left out: a computer's clock wrong is likelier than a firewall.
     /// </summary>
-    constexpr std::array<DWORD, 11> UnreachableErrors = {ERROR_WINHTTP_TIMEOUT,
+    constexpr std::array<DWORD, 10> UnreachableErrors = {ERROR_WINHTTP_TIMEOUT,
                                                          ERROR_WINHTTP_NAME_NOT_RESOLVED,
                                                          ERROR_WINHTTP_CANNOT_CONNECT,
                                                          ERROR_WINHTTP_CONNECTION_ERROR,
@@ -40,7 +41,6 @@ namespace
                                                          ERROR_WINHTTP_SECURE_FAILURE,
                                                          ERROR_WINHTTP_SECURE_CHANNEL_ERROR,
                                                          ERROR_WINHTTP_SECURE_INVALID_CA,
-                                                         ERROR_WINHTTP_SECURE_CERT_DATE_INVALID,
                                                          ERROR_WINHTTP_SECURE_CERT_CN_INVALID,
                                                          ERROR_WINHTTP_SECURE_INVALID_CERT};
 

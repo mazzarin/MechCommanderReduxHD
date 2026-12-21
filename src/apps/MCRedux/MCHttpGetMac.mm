@@ -30,11 +30,11 @@ namespace
     /// <summary>
     /// NSURLSession's errors (NSURLErrorDomain) for a host out of reach: timed out, its name not found, a connection
     /// refused, a connection lost, no name lookup, no connection to the internet, roaming off, a call on, no data
-    /// allowed; and the secure connection refused, as when something between scans https with its own certificate (an
-    /// antivirus) or blocks it: no secure connection, a certificate out of date, not trusted, of an unknown root or not
-    /// yet valid.
+    /// allowed, an answer that isn't HTTP (as Windows' 12152); and the secure connection refused, as when something between scans https with its own certificate (an
+    /// antivirus) or blocks it: no secure connection, a certificate not trusted or of an unknown root. A certificate out
+    /// of date or not yet valid is left out: a computer's clock wrong is likelier than a firewall.
     /// </summary>
-    constexpr std::array<NSInteger, 14> UnreachableErrors = {NSURLErrorTimedOut,
+    constexpr std::array<NSInteger, 13> UnreachableErrors = {NSURLErrorTimedOut,
                                                              NSURLErrorCannotFindHost,
                                                              NSURLErrorCannotConnectToHost,
                                                              NSURLErrorNetworkConnectionLost,
@@ -43,11 +43,10 @@ namespace
                                                              NSURLErrorInternationalRoamingOff,
                                                              NSURLErrorCallIsActive,
                                                              NSURLErrorDataNotAllowed,
+                                                             NSURLErrorCannotParseResponse,
                                                              NSURLErrorSecureConnectionFailed,
-                                                             NSURLErrorServerCertificateHasBadDate,
                                                              NSURLErrorServerCertificateUntrusted,
-                                                             NSURLErrorServerCertificateHasUnknownRoot,
-                                                             NSURLErrorServerCertificateNotYetValid};
+                                                             NSURLErrorServerCertificateHasUnknownRoot};
 
     /// <summary>Whether <paramref name="error"/> says the host couldn't be reached.</summary>
     bool IsUnreachable(NSError* error)

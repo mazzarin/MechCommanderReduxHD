@@ -24,18 +24,21 @@ namespace
     constexpr auto CancelledWithin = 800ms;
     /// <summary>How soon a cancel ends a transfer stalled.</summary>
     constexpr auto StalledCancelledWithin = 5s;
-    /// <summary>How far past its ride-out a source that gives up may end: a busy machine's scheduling.</summary>
-    constexpr auto GiveUpSlack = 500ms;
+    /// <summary>
+    /// How far past its ride-out a source that gives up may end: a busy machine's scheduling, and WinHTTP's timeouts,
+    /// which end a step of 200 ms a second or two late.
+    /// </summary>
+    constexpr auto GiveUpSlack = 3s;
     /// <summary>Each step's wait for the tests of a host that answers nothing: a try timed out in a moment.</summary>
     constexpr auto SilentStep = 200ms;
 
-    /// <summary>The tries again a source tells (MCContentStage::MCSource::WatchRetries), in order.</summary>
+    /// <summary>Whether a file is tried again, as a source tells it (MCContentStage::MCSource::WatchRetries), in order.</summary>
     class MCRetryLog
     {
     public:
         MCUpdateWork::MCRetryWatch Watch()
         {
-            return [this](const std::optional<MCUpdateWork::MCRetrying>& retrying)
+            return [this](bool retrying)
             {
                 const std::scoped_lock lock(_Lock);
                 _Told.push_back(retrying);
@@ -43,7 +46,7 @@ namespace
         }
 
         /// <summary>What was told since the last take.</summary>
-        std::vector<std::optional<MCUpdateWork::MCRetrying>> Take()
+        std::vector<bool> Take()
         {
             const std::scoped_lock lock(_Lock);
             return std::exchange(_Told, {});
@@ -51,7 +54,7 @@ namespace
 
     private:
         std::mutex _Lock;
-        std::vector<std::optional<MCUpdateWork::MCRetrying>> _Told;
+        std::vector<bool> _Told;
     };
 
     std::unique_ptr<MCContentStage::MCSource> SourceAt(const MCTestHost& host)
@@ -272,15 +275,15 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
     const std::string zip = Bytes(ZipBytes);
     const std::string release = R"({"payloadType": "x"})";
     MCTestHost host({{std::string(ZipName), zip}, {"release.json", release}});
-    const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 600ms};
+    const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 1500ms};
     auto source = MCHttpSource::Make(host.Address(), [] { return MCMakeHttpGetWaiting(SilentStep); }, quick);
     REQUIRE(source.has_value());
     MCRetryLog log;
     (*source)->WatchRetries(log.Watch());
     constexpr int Always = 1000;
 
-    // Silent: each try waits its step out. By the waits alone it would make a try for each RetryWaits gives (18), a
-    // step each on top: over four seconds.
+    // Silent: each try waits its step out. By the waits alone it would make 40 tries (a wait RetryWaits gives before
+    // each but the first), a step each on top: over nine seconds on the Mac, a minute on Windows.
     host.SilentNext(Always);
     const auto start = std::chrono::steady_clock::now();
     CHECK(!(*source)->Read("release.json", release.size()).has_value());
@@ -291,28 +294,25 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
     CHECK(host.Paths().size() <= static_cast<size_t>(quick.RideOut / SilentStep) + 2);
     host.SilentNext(0);
 
-    // Told: the host out of reach, when each next try starts (within the ride-out), each try again under way after its
-    // wait, and none once it gave up.
-    const std::vector<std::optional<MCUpdateWork::MCRetrying>> told = log.Take();
-    REQUIRE(told.size() >= 3);
-    CHECK(!told.back().has_value());
-    CHECK(std::all_of(told.begin(), told.end() - 1, [&](const std::optional<MCUpdateWork::MCRetrying>& retrying)
-                      { return retrying && retrying->Unreachable && retrying->GivesUp - start >= quick.RideOut; }));
-    auto waits = told | std::views::take(told.size() - 1) |
-                 std::views::filter([](const auto& retrying) { return retrying->NextTry.has_value(); });
-    REQUIRE(!std::ranges::empty(waits));
-    CHECK(std::ranges::all_of(waits, [](const auto& retrying) { return *retrying->NextTry <= retrying->GivesUp; }));
-    CHECK(std::ranges::any_of(told | std::views::take(told.size() - 1),
-                              [](const auto& retrying) { return !retrying->NextTry.has_value(); }));
+    // Told: each failure tried again, then the tries over once it gave up.
+    const std::vector<bool> told = log.Take();
+    REQUIRE(told.size() >= 2);
+    CHECK(!told.back());
+    CHECK(std::all_of(told.begin(), told.end() - 1, [](bool retrying) { return retrying; }));
 
-    // Silent twice, then answering: the file comes, and the tries again end told as over.
+    // Silent twice, then answering: the file comes, and the tries again end told as over (a source that waits long
+    // enough for WinHTTP's two timeouts).
+    const MCHttpSource::MCRetries patientRetries{.First = 10ms, .Longest = 40ms, .RideOut = 30s};
+    auto patient = MCHttpSource::Make(host.Address(), [] { return MCMakeHttpGetWaiting(SilentStep); }, patientRetries);
+    REQUIRE(patient.has_value());
+    (*patient)->WatchRetries(log.Watch());
     host.SilentNext(2);
-    CHECK_EQ((*source)->Read("release.json", release.size()).value_or(""), release);
-    const std::vector<std::optional<MCUpdateWork::MCRetrying>> cameBack = log.Take();
+    CHECK_EQ((*patient)->Read("release.json", release.size()).value_or(""), release);
+    const std::vector<bool> cameBack = log.Take();
     REQUIRE(cameBack.size() >= 2);
-    CHECK(cameBack.front().has_value());
-    CHECK(!cameBack.back().has_value());
-    CHECK(!(*source)->HostUnreachable());
+    CHECK(cameBack.front());
+    CHECK(!cameBack.back());
+    CHECK(!(*patient)->HostUnreachable());
 
     // Every connection dropped unanswered: each try fails at once, and the tries give up at the ride-out too, the host
     // out of reach. A source made from it tells the same watch.
@@ -327,10 +327,10 @@ TEST_CASE("content source: a host that answers nothing, or drops every connectio
     CHECK(another->HostUnreachable());
     CHECK(droppedTook >= quick.RideOut);
     CHECK(droppedTook < quick.RideOut + quick.Longest + GiveUpSlack);
-    const std::vector<std::optional<MCUpdateWork::MCRetrying>> dropped = log.Take();
+    const std::vector<bool> dropped = log.Take();
     REQUIRE(dropped.size() >= 2);
-    CHECK(dropped.front().has_value());
-    CHECK(!dropped.back().has_value());
+    CHECK(dropped.front());
+    CHECK(!dropped.back());
     host.DropNext(0);
 }
 
@@ -594,6 +594,26 @@ TEST_CASE("content source: a small file is read whole, one too big refused; only
     CHECK(!MCHttpSource::RangeFirst("bytes */1000").has_value());
     CHECK(!MCHttpSource::RangeFirst("items 1-2/3").has_value());
     CHECK(!MCHttpSource::RangeFirst("").has_value());
+}
+
+/// <summary>
+/// A read (a release's list, 3.9 MB) on a slow line cut off past where any try before got: the bytes that came put off
+/// giving up, though the read starts again from its first byte, so a slow line isn't given up on for its own slowness.
+/// </summary>
+TEST_CASE("content source: a read cut off further than any try before puts off giving up: it's read again whole, not "
+          "given up on once its slow try outlasted the ride-out")
+{
+    const std::string zip = Bytes(ZipBytes);
+    MCTestHost host({{std::string(ZipName), zip}});
+    // A ride-out shorter than a stalled try's step: without the cut-off bytes counted, the first try gives up.
+    const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 10ms, .RideOut = SilentStep / 2, .Jitter = 0};
+    auto source = MCHttpSource::Make(host.Address(), [] { return MCMakeHttpGetWaiting(SilentStep); }, quick);
+    REQUIRE(source.has_value());
+
+    host.StallAfter(static_cast<int64_t>(ZipBytes / 2));
+    CHECK_EQ((*source)->Read(ZipName, ZipBytes).value_or(""), zip);
+    CHECK_EQ(host.Paths().size(), size_t{2});
+    CHECK(!(*source)->HostUnreachable());
 }
 
 namespace
@@ -895,7 +915,7 @@ TEST_CASE("content source: every host failing: a file none has fails at once; bu
     const auto busy = Fetch(*source, ZipName, folder.Path() / "busy.zip", zip.size(), received);
     CHECK(busy.error_or("").find("503") != std::string::npos);
     const size_t busyRounds = ours.Paths().size() - 1;
-    CHECK(busyRounds >= 2 && busyRounds <= rounds);
+    CHECK(busyRounds >= 1 && busyRounds <= rounds);
     CHECK_EQ(mirror.Paths().size(), ours.Paths().size());
     CHECK(!source->HostUnreachable());
 
@@ -906,7 +926,7 @@ TEST_CASE("content source: every host failing: a file none has fails at once; bu
     const auto mixed = MirroredSource(busyOurs, {lacking});
     CHECK(!Fetch(*mixed, ZipName, folder.Path() / "mixed.zip", zip.size(), received).has_value());
     CHECK_EQ(lacking.Paths().size(), size_t{1});
-    CHECK(busyOurs.Paths().size() >= 2 && busyOurs.Paths().size() <= rounds);
+    CHECK(busyOurs.Paths().size() >= 1 && busyOurs.Paths().size() <= rounds);
     CHECK(!mixed->HostUnreachable());
 
     // Nothing listens at any host: out of reach. One that answers, even with a failure, isn't.

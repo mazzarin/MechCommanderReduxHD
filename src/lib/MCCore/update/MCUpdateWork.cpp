@@ -61,8 +61,7 @@ namespace
         MCCountedSource(std::unique_ptr<MCContentStage::MCSource> inner, MCUpdateWork::MCProgress& progress)
             : _Inner(std::move(inner)), _Progress(progress)
         {
-            _Inner->WatchRetries([&progress](const std::optional<MCUpdateWork::MCRetrying>& retrying)
-                                 { progress.SetRetrying(retrying); });
+            _Inner->WatchRetries([&progress](bool retrying) { progress.SetRetrying(retrying); });
         }
 
         std::expected<void, std::string> Fetch(std::string_view name, const std::filesystem::path& to, uint64_t size,
@@ -122,7 +121,7 @@ namespace
         void Arrived(uint64_t bytes)
         {
             _Progress.AddNetwork(bytes);
-            _Progress.SetRetrying(std::nullopt);
+            _Progress.SetRetrying(false);
         }
 
         std::unique_ptr<MCContentStage::MCSource> _Inner;
@@ -307,18 +306,6 @@ MCUpdateWork::MCProgressReport MCUpdateWork::MCProgress::Report() const
 {
     const std::scoped_lock lock(_Mutex);
     return _Report;
-}
-
-void MCUpdateWork::MCProgress::SetRetrying(const std::optional<MCRetrying>& retrying)
-{
-    const std::scoped_lock lock(_Mutex);
-    _Retrying = retrying;
-}
-
-std::optional<MCUpdateWork::MCRetrying> MCUpdateWork::MCProgress::Retrying() const
-{
-    const std::scoped_lock lock(_Mutex);
-    return _Retrying;
 }
 
 MCUpdateWork::MCProgressCallback MCUpdateWork::Reporter(MCProgress& progress, std::stop_token stop)

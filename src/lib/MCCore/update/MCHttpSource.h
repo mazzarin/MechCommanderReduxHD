@@ -35,8 +35,9 @@ namespace MCHttpSource
     /// How a source tries again after failures that may pass, each a round of the hosts that all failed: waits doubling
     /// from <see cref="First"/> up to <see cref="Longest"/> (MCRetryDelay), each drawn from the last
     /// <see cref="Jitter"/> share of its longest, none past the ride-out, until <see cref="RideOut"/> has gone by since
-    /// the file's first try (every host tried by then): a connection that times out each try takes no longer than one
-    /// refused at once. A try that brought bytes starts it over, so a long download survives many cuts.
+    /// the file's first try (at a round's end): a connection that times out each try takes little longer than one
+    /// refused at once. A try that brought bytes further than any before starts it over from its end, so a long download
+    /// survives many cuts.
     /// </summary>
     struct MCRetries
     {

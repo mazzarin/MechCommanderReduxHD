@@ -922,11 +922,17 @@ namespace
             return GoOn();
         }
 
-        bool GoOn() const { return !_Progress || _Progress(_Report); }
+        /// <summary>Whether to go on: once told to stop, never again (a report whose answer went unread included).</summary>
+        bool GoOn()
+        {
+            _Stopped = _Stopped || (_Progress && !_Progress(_Report));
+            return !_Stopped;
+        }
 
     private:
         const MCUpdateWork::MCProgressCallback& _Progress;
         MCUpdateWork::MCProgressReport _Report;
+        bool _Stopped = false;
     };
 
     /// <summary>

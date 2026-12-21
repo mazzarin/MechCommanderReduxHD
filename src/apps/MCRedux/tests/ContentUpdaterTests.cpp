@@ -7,6 +7,7 @@
 #include "../MCGameFolder.h"
 #include "../MCHttpGet.h"
 #include "MCTest.h"
+#include "MCVersion.h"
 #include "MCTestGuest.h"
 #include "MCTestHost.h"
 #include "RemadeScreens.h"
@@ -3569,8 +3570,7 @@ namespace
 
     /// <summary>What the first start's window says when it can't reach the host: the likely cause, and the step.</summary>
     constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. A FIREWALL OR ANTIVIRUS MAY BE BLOCKING MECHCOMMANDER REDUX HD.\n\nALLOW IT "
-        "THERE, OR CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
+        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR CONNECTION, FIREWALL AND ANTIVIRUS, THEN TRY AGAIN.";
 
     /// <summary>The first start's windows for the tests: hidden, saved with --shots as <paramref name="shot"/>.</summary>
     MCFirstStart::MCWindowOptions TestWindow(std::optional<size_t> answer, std::string_view shot = {})
@@ -3598,35 +3598,86 @@ namespace
     }
 }
 
-TEST_CASE("first start: the window's line says what's going on: contacting the server, checking the files here and "
-          "what's downloaded, how much is in; a file tried again, why and when")
+TEST_CASE(
+    "first start: the window's line says what's going on: looking at what's needed (the files here too), checking "
+    "what's downloaded, how much is in")
 {
-    const auto line = [](const MCUpdateWork::MCProgressReport& report,
-                         const std::optional<MCUpdateWork::MCRetrying>& retrying = std::nullopt, bool stopping = false)
-    { return MCFirstStart::AmountLine(report, retrying, stopping); };
-    CHECK_EQ(line({}), std::string("CONTACTING THE DOWNLOAD SERVER."));
-    CHECK_EQ(line({.Received = 20'000'000, .Expected = 600'000'000, .Planning = true}),
-             std::string("CHECKING THE FILES ALREADY HERE."));
-    CHECK_EQ(line({.Planning = true}), std::string("CHECKING THE FILES ALREADY HERE."));
-    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000, .Checking = true}),
+    CHECK_EQ(MCFirstStart::AmountLine({}, false), std::string("LOOKING AT WHAT'S NEEDED."));
+    CHECK_EQ(MCFirstStart::AmountLine({.Received = 20'000'000, .Expected = 600'000'000, .Planning = true}, false),
+             std::string("LOOKING AT WHAT'S NEEDED."));
+    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1'200'000'000, .Expected = 6'500'000'000, .Checking = true}, false),
              std::string("CHECKING WHAT'S ALREADY DOWNLOADED."));
-    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000}), std::string("1.2 GB OF 6.5 GB"));
-    CHECK_EQ(line({.Received = 350'200'000, .Expected = 6'500'000'000}), std::string("350.2 MB OF 6.5 GB"));
-    CHECK_EQ(line({.Received = 1, .Expected = 2}, std::nullopt, true), std::string("STOPPING."));
+    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1'200'000'000, .Expected = 6'500'000'000}, false),
+             std::string("1.2 GB OF 6.5 GB"));
+    CHECK_EQ(MCFirstStart::AmountLine({.Received = 350'200'000, .Expected = 6'500'000'000}, false),
+             std::string("350.2 MB OF 6.5 GB"));
+    CHECK_EQ(MCFirstStart::AmountLine({.Received = 1, .Expected = 2}, true), std::string("STOPPING."));
+}
 
-    // Tried again: why, before or during a download, and when the next try starts.
-    const auto now = std::chrono::steady_clock::now();
-    const MCUpdateWork::MCRetrying unreachable{.Unreachable = true, .NextTry = now + 11'200ms, .GivesUp = now + 2min};
-    const MCUpdateWork::MCRetrying busy{.Unreachable = false, .NextTry = now + 900ms, .GivesUp = now + 2min};
-    CHECK_EQ(line({}, unreachable), std::string("CAN'T REACH THE DOWNLOAD SERVER."));
-    CHECK_EQ(line({.Received = 1'200'000'000, .Expected = 6'500'000'000}, unreachable),
-             std::string("CAN'T REACH THE DOWNLOAD SERVER."));
-    CHECK_EQ(line({}, busy), std::string("THE DOWNLOAD SERVER IS BUSY."));
-    CHECK_EQ(line({}, unreachable, true), std::string("STOPPING."));
-    CHECK_EQ(MCFirstStart::RetryLine(unreachable, now), std::string("TRYING AGAIN IN 12 SECONDS."));
-    CHECK_EQ(MCFirstStart::RetryLine(busy, now), std::string("TRYING AGAIN IN 1 SECOND."));
-    CHECK_EQ(MCFirstStart::RetryLine(busy, now + 1s), std::string("TRYING AGAIN."));
-    CHECK_EQ(MCFirstStart::RetryLine({.Unreachable = true, .GivesUp = now + 2min}, now), std::string("TRYING AGAIN."));
+/// <summary>
+/// The first start keeps no log file on Windows: A, B, C typed in its window copy the start's log for the player to send
+/// us. Only the three in a row count, any other key between starting them again.
+/// </summary>
+TEST_CASE("first start: A, B, C typed in a row ask for the log; another key between starts them again")
+{
+    MCFirstStart::MCCopyKeys keys;
+    CHECK(!keys.Pressed(SDLK_A));
+    CHECK(!keys.Pressed(SDLK_B));
+    CHECK(keys.Pressed(SDLK_C));
+    CHECK(!keys.Pressed(SDLK_C));
+    CHECK(!keys.Pressed(SDLK_A));
+    CHECK(!keys.Pressed(SDLK_RETURN));
+    CHECK(!keys.Pressed(SDLK_B));
+    CHECK(!keys.Pressed(SDLK_C));
+    // Typed again from A after a slip: the A starts them over.
+    CHECK(!keys.Pressed(SDLK_A));
+    CHECK(!keys.Pressed(SDLK_A));
+    CHECK(!keys.Pressed(SDLK_B));
+    CHECK(keys.Pressed(SDLK_C));
+}
+
+/// <summary>
+/// What a player sends us from the first start's window: the game's version and machine's basics, then the start's lines
+/// with their times, their home folder (their name in it) left out; SDL's log goes on as before, and is put back.
+/// </summary>
+TEST_CASE("first start: the start's log keeps SDL's lines with their times under the game's version and the machine, "
+          "the player's home folder written ~, and puts SDL's log back once stopped")
+{
+    SDL_LogOutputFunction before = nullptr;
+    void* beforeData = nullptr;
+    SDL_GetLogOutputFunction(&before, &beforeData);
+    const char* homeFolder = SDL_GetUserFolder(SDL_FOLDER_HOME);
+    REQUIRE(homeFolder != nullptr);
+    // SDL's ends with its separator.
+    std::string home = homeFolder;
+    const char separator = home.back();
+    home.pop_back();
+
+    {
+        MCFirstStart::MCStartLog log;
+        SDL_Log("Updates: keys.json from somewhere: no answer");
+        SDL_Log("Getting the content for %s%cGames%cRedux", home.c_str(), separator, separator);
+        log.Stop();
+        SDL_Log("Updates: a line after the log stopped");
+        const std::string text = log.Text();
+        CHECK(text.starts_with(std::format("MechCommander Redux HD {}\n", MC_VERSION_SHOWN)));
+        CHECK(text.find(" UTC\n") != std::string::npos);
+        CHECK(text.find("Updates: keys.json from somewhere: no answer\n") != std::string::npos);
+        CHECK(text.find("Getting the content for ~") != std::string::npos);
+        CHECK(text.find(home) == std::string::npos);
+        CHECK(text.find("after the log stopped") == std::string::npos);
+        SDL_LogOutputFunction stopped = nullptr;
+        void* stoppedData = nullptr;
+        SDL_GetLogOutputFunction(&stopped, &stoppedData);
+        CHECK(stopped == before);
+        CHECK(stoppedData == beforeData);
+    }
+
+    SDL_LogOutputFunction after = nullptr;
+    void* afterData = nullptr;
+    SDL_GetLogOutputFunction(&after, &afterData);
+    CHECK(after == before);
+    CHECK(afterData == beforeData);
 }
 
 TEST_CASE("first start: a failed download is told by its kind, in plain words, its detail left to the log: the host "
@@ -3727,9 +3778,16 @@ namespace
         static constexpr int Always = 1000;
         /// <summary>Each step's wait, and the tries' ride-out: a first start's minutes, in a test's moments.</summary>
         static constexpr auto Step = 200ms;
-        static constexpr MCHttpSource::MCRetries Retries{.First = 10ms, .Longest = 40ms, .RideOut = 600ms};
-        /// <summary>How far past the ride-out and the try then under way the work may end: a busy machine's scheduling.</summary>
-        static constexpr auto Slack = 1s;
+        /// <summary>
+        /// A ride-out past a try timed out by WinHTTP (a step of 200 ms ends a second or two late), so it's tried again.
+        /// </summary>
+        static constexpr MCHttpSource::MCRetries Retries{
+            .First = 150ms, .Longest = 150ms, .RideOut = 3000ms, .Jitter = 0};
+        /// <summary>
+        /// How far past the ride-out and the try then under way the work may end: a busy machine's scheduling, and
+        /// WinHTTP's late timeouts.
+        /// </summary>
+        static constexpr auto Slack = 4s;
 
         MCSilentHost() { Host.SilentNext(Always); }
 
@@ -3749,11 +3807,11 @@ namespace
 
 /// <summary>
 /// 0.9.1's first start sat on LOOKING AT WHAT'S NEEDED. with an empty bar on a network that swallowed its
-/// connections: every try timed out, unseen, and the waits alone counted towards giving up. Now the window is told each
-/// try again, and the tries end once the ride-out has gone by, their own time counted.
+/// connections: every try timed out, unseen, and the waits alone counted towards giving up. Now the window is told the
+/// server is tried again, and the tries end once the ride-out has gone by, their own time counted.
 /// </summary>
-TEST_CASE("first start: a host that answers nothing: the install tells the window it can't reach the server and when "
-          "it tries again, clears that once over, and fails as Unreachable once the ride-out has gone by")
+TEST_CASE("first start: a host that answers nothing: the install tells the window the server is tried again, clears "
+          "that once over, and fails as Unreachable once the ride-out has gone by")
 {
     MCHostedRelease release("silent-host");
     const MCContentUpdater::MCSetup setup = release.Setup();
@@ -3764,7 +3822,7 @@ TEST_CASE("first start: a host that answers nothing: the install tells the windo
     REQUIRE(source != nullptr);
     std::expected<void, MCFailure> installed;
     std::atomic<bool> finished = false;
-    std::optional<MCUpdateWork::MCRetrying> waiting;
+    bool retried = false;
     const auto start = std::chrono::steady_clock::now();
 
     {
@@ -3778,12 +3836,7 @@ TEST_CASE("first start: a host that answers nothing: the install tells the windo
 
         while (!finished)
         {
-            if (const std::optional<MCUpdateWork::MCRetrying> retrying = progress.Retrying();
-                retrying && retrying->NextTry)
-            {
-                waiting = retrying;
-            }
-
+            retried = retried || progress.Retrying();
             std::this_thread::sleep_for(LookAgain);
         }
     }
@@ -3794,12 +3847,9 @@ TEST_CASE("first start: a host that answers nothing: the install tells the windo
     CHECK_EQ(MCFirstStart::ProblemText(installed.error()), std::string(UnreachableText));
     CHECK(took >= MCSilentHost::Retries.RideOut);
     CHECK(took < MCSilentHost::Retries.RideOut + MCSilentHost::Step + MCSilentHost::Slack);
-    REQUIRE(waiting.has_value());
-    CHECK(waiting->Unreachable);
-    CHECK(*waiting->NextTry <= waiting->GivesUp);
-    CHECK_EQ(MCFirstStart::AmountLine(progress.Report(), waiting, false),
-             std::string("CAN'T REACH THE DOWNLOAD SERVER."));
-    CHECK(!progress.Retrying().has_value());
+    CHECK(retried);
+    CHECK_EQ(MCFirstStart::AmountLine(progress.Report(), false), std::string("LOOKING AT WHAT'S NEEDED."));
+    CHECK(!progress.Retrying());
     CHECK_EQ(progress.Report().Expected, uint64_t{0});
 }
 
@@ -3833,8 +3883,7 @@ TEST_CASE("first start: the game's files already here are checked with the bar m
     CHECK_EQ(planning.back().Received, whole);
     CHECK(std::ranges::all_of(planning, [&](const auto& report) { return report.Expected == whole; }));
     CHECK(std::ranges::is_sorted(planning, {}, &MCUpdateWork::MCProgressReport::Received));
-    CHECK_EQ(MCFirstStart::AmountLine(planning.front(), std::nullopt, false),
-             std::string("CHECKING THE FILES ALREADY HERE."));
+    CHECK_EQ(MCFirstStart::AmountLine(planning.front(), false), std::string("LOOKING AT WHAT'S NEEDED."));
 
     // Then the download's, which never says it's planning again.
     const auto staging = std::ranges::find_if(reports, [](const auto& report)

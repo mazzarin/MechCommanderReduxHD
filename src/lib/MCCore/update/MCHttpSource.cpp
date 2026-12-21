@@ -267,6 +267,15 @@ namespace
         std::string _Text;
     };
 
+    /// <summary>What a try brought, whether or not it succeeded.</summary>
+    struct MCBrought
+    {
+        /// <summary>Bytes of the file kept from the host (a download's, resumed from; a read's that succeeded).</summary>
+        bool Kept = false;
+        /// <summary>Bytes further into the file than any try before, kept or not (a read cut off past the last).</summary>
+        bool Further = false;
+    };
+
     /// <summary>
     /// The hosts a file may come from (a source's HostAt, ours 0), in the order they're tried, and where a
     /// try stands among them: which host is next, which are out for the file (a failure that won't pass), and the round
@@ -369,25 +378,30 @@ namespace
                 _Sent.erase(std::string(name));
             }
 
-            return Tried(name, Order(name), [&](const std::string& host, bool& progressed)
-                         { return FetchOnce(host, name, to, size, received, progressed); });
+            return Tried(name, Order(name), [&](const std::string& host, MCBrought& brought)
+                         { return FetchOnce(host, name, to, size, received, brought); });
         }
 
         std::expected<std::string, std::string> Read(std::string_view name, size_t most) override
         {
             std::string text;
+            // The most any try has read: a slow line's read cut off past it puts off giving up.
+            size_t furthest = 0;
             _Sent.erase(std::string(name));
             const auto read = Tried(name, Order(name),
-                                    [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
+                                    [&](const std::string& host, MCBrought& brought) -> std::expected<void, MCFailure>
                                     {
-                                        auto got = ReadOnce(host, name, most);
+                                        size_t arrived = 0;
+                                        auto got = ReadOnce(host, name, most, arrived);
+                                        brought.Further = arrived > furthest;
+                                        furthest = std::max(furthest, arrived);
 
                                         if (!got)
                                         {
                                             return std::unexpected(std::move(got.error()));
                                         }
 
-                                        progressed = true;
+                                        brought.Kept = true;
                                         text = std::move(*got);
                                         return {};
                                     });
@@ -413,12 +427,13 @@ namespace
             }
 
             const auto read = Tried(keyList, std::move(hosts),
-                                    [&](const std::string& host, bool& progressed) -> std::expected<void, MCFailure>
+                                    [&](const std::string& host, MCBrought& brought) -> std::expected<void, MCFailure>
                                     {
                                         for (const std::string_view name : {keyList, releases})
                                         {
                                             reading = name;
-                                            auto got = ReadOnce(host, name, most);
+                                            size_t arrived = 0;
+                                            auto got = ReadOnce(host, name, most, arrived);
 
                                             if (!got)
                                             {
@@ -428,7 +443,7 @@ namespace
                                             (name == keyList ? files.KeyList : files.Releases) = std::move(*got);
                                         }
 
-                                        progressed = true;
+                                        brought = {.Kept = true, .Further = true};
                                         return {};
                                     });
 
@@ -536,10 +551,16 @@ namespace
         }
 
         /// <summary>The hosted file <paramref name="name"/> whole from <paramref name="host"/>, in one try.</summary>
-        std::expected<std::string, MCFailure> ReadOnce(const std::string& host, std::string_view name, size_t most)
+        /// <summary>
+        /// One try at reading <paramref name="name"/> whole from <paramref name="host"/>; <paramref name="arrived"/>
+        /// the bytes that came, whether or not it succeeded.
+        /// </summary>
+        std::expected<std::string, MCFailure> ReadOnce(const std::string& host, std::string_view name, size_t most,
+                                                       size_t& arrived)
         {
             MCTextReply reply(most);
             const auto got = _Get->Get(Url(host, name), 0, reply);
+            arrived = reply.Text().size();
 
             if (reply.Failure())
             {
@@ -584,8 +605,8 @@ namespace
             return hosts;
         }
 
-        /// <summary>Tells the watch, if any, how the tries again stand.</summary>
-        void Tell(const std::optional<MCUpdateWork::MCRetrying>& retrying) const
+        /// <summary>Tells the watch, if any, whether a file is being tried again.</summary>
+        void Tell(bool retrying) const
         {
             if (_Watch)
             {
@@ -594,20 +615,20 @@ namespace
         }
 
         /// <summary>
-        /// Runs <paramref name="attempt"/> (given the host to try, of <paramref name="hosts"/> in their order, and whether
-        /// it brought bytes) until it succeeds. A failure moves on to the next host; one that won't pass leaves that host
-        /// out for the file, which fails once every host is out. Once every host still in has failed (a round), it waits
+        /// Runs <paramref name="attempt"/> (given the host to try, of <paramref name="hosts"/> in their order, and what
+        /// it brought) until it succeeds. A failure moves on to the next host; one that won't pass leaves that host out
+        /// for the file, which fails once every host is out. Once every host still in has failed (a round), it waits
         /// longer each time before the next round; it gives up at the end of a round once the ride-out has gone by since
-        /// the file's first try or its last bytes, the tries' own time counted (the wait before the last round cut short
-        /// at it). Giving up, it keeps whether the hosts were out of reach (HostUnreachable: every try of the last round,
-        /// and none out for answering); succeeding, it clears it. The watch is told each failure tried again, and the
-        /// waits' ends; none once it succeeds or gives up.
+        /// the file's first try or the end of the last try that brought bytes further, the tries' own time counted (the
+        /// wait before the last round cut short at it). Giving up, it keeps whether the hosts were out of reach
+        /// (HostUnreachable: every try of the last round, and none out for answering); succeeding, it clears it. The
+        /// watch is told each failure tried again, and the end of the tries once it succeeds or gives up.
         /// </summary>
         template <typename MCAttempt>
         std::expected<void, std::string> Tried(std::string_view name, std::vector<size_t> hosts,
                                                const MCAttempt& attempt)
         {
-            using MCClock = MCUpdateWork::MCRetrying::MCClock;
+            using MCClock = std::chrono::steady_clock;
             MCRound round(std::move(hosts));
             size_t failed = 0;
             MCClock::time_point givesUp = MCClock::now() + _Retries.RideOut;
@@ -617,7 +638,7 @@ namespace
             {
                 if (told)
                 {
-                    Tell(std::nullopt);
+                    Tell(false);
                 }
 
                 return result;
@@ -631,10 +652,10 @@ namespace
                 }
 
                 const std::string& host = HostAt(round.Host());
-                bool progressed = false;
-                const std::expected<void, MCFailure> done = attempt(host, progressed);
+                MCBrought brought;
+                const std::expected<void, MCFailure> done = attempt(host, brought);
 
-                if (progressed)
+                if (brought.Kept)
                 {
                     _Sent[std::string(name)].insert(host);
                 }
@@ -650,7 +671,7 @@ namespace
                     return ended(std::unexpected(std::string(StoppedError)));
                 }
 
-                if (progressed)
+                if (brought.Kept || brought.Further)
                 {
                     failed = 0;
                     givesUp = MCClock::now() + _Retries.RideOut;
@@ -671,19 +692,18 @@ namespace
                     return ended(std::unexpected(done.error().Reason));
                 }
 
-                MCUpdateWork::MCRetrying retrying{.Unreachable = done.error().Unreachable, .GivesUp = givesUp};
-
                 // On to the next host at once.
                 if (!round.Next())
                 {
-                    Tell(retrying);
+                    Tell(true);
                     told = true;
                     continue;
                 }
 
                 const MCClock::time_point now = MCClock::now();
+                const auto left = std::chrono::floor<std::chrono::milliseconds>(givesUp - now);
 
-                if (now >= givesUp)
+                if (left < ShortestRetryWait)
                 {
                     _Unreachable = roundUnreachable && !round.AnyOut();
                     SDL_Log("Updates: %.*s: %s; given up, %zu tries since its last bytes",
@@ -691,24 +711,21 @@ namespace
                     return ended(std::unexpected(done.error().Reason));
                 }
 
+                // Never past the ride-out.
                 const std::chrono::milliseconds wait = std::max(
                     std::min(_Delay.Wait(static_cast<int32_t>(std::min<size_t>(failed++, MCRetryDelay::MostDoublings))),
-                             std::chrono::ceil<std::chrono::milliseconds>(givesUp - now)),
+                             left),
                     ShortestRetryWait);
                 roundUnreachable = true;
                 SDL_Log("Updates: %.*s: %s; tried again in %lld ms", static_cast<int>(name.size()), name.data(),
                         done.error().Reason.c_str(), static_cast<long long>(wait.count()));
-                retrying.NextTry = now + wait;
-                Tell(retrying);
+                Tell(true);
                 told = true;
 
                 if (!_Stopper->Wait(wait))
                 {
                     return ended(std::unexpected(std::string(StoppedError)));
                 }
-
-                retrying.NextTry.reset();
-                Tell(retrying);
             }
         }
 
@@ -716,7 +733,7 @@ namespace
         std::expected<void, MCFailure> FetchOnce(const std::string& host, std::string_view name,
                                                  const std::filesystem::path& to, uint64_t size,
                                                  const std::function<bool(std::span<const char>)>& received,
-                                                 bool& progressed)
+                                                 MCBrought& brought)
         {
             std::error_code error;
             const uint64_t at = std::filesystem::exists(to, error) ? std::filesystem::file_size(to, error) : 0;
@@ -743,7 +760,8 @@ namespace
             MCFileReply reply(out, at, size, received);
             const auto got = _Get->Get(Url(host, name), at, reply);
             out.close();
-            progressed = reply.At() > at;
+            brought.Kept = reply.At() > at;
+            brought.Further = brought.Kept;
 
             if (reply.Failure())
             {
