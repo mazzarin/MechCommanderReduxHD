@@ -1432,6 +1432,9 @@
     <ClCompile Include="platform\MCServiceSignaling.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCShapeColumns.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCShapeRows.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3208,6 +3211,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCServiceSignaling.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCShapeColumns.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCShapeRows.h">

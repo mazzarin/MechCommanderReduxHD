@@ -2,6 +2,7 @@
 #include "platform/MCRenderer.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "vfx/MCVfxView.h"
 
@@ -511,7 +512,7 @@ namespace
 
         void Shape(MCWindow& target, const MCShapeCommand& command) override
         {
-            Save(target, MCShapeReach(command));
+            Save(target, MCShapeColumns::Instance().Reach(command));
             _Next->Shape(target, command);
         }
 
@@ -1708,6 +1709,7 @@ void MCRenderer::DataChanged(MCAddressKey begin, size_t size)
     // new bytes.
     auto& byTable = Tables().ByTable;
     byTable.erase(byTable.lower_bound(MCFirstTableReaching(begin)), byTable.lower_bound(begin + size));
+    MCShapeColumns::Instance().Forget(begin, size);
     ForEachRenderer([&](MCRenderer& renderer) { renderer.OnDataChanged(begin, size); });
 }
 

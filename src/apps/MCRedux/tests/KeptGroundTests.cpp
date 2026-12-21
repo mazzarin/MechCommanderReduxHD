@@ -16,6 +16,7 @@
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSlidingPixels.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMinimap.h"
@@ -739,6 +740,62 @@ namespace
         std::shared_ptr<MCSavedUnder> Under;
         std::vector<uint8_t> Pattern;
     };
+}
+
+/// <summary>
+/// A registered shape's columns are walked once and kept: drawn again, anywhere and cut any way, it saves every pixel it
+/// writes; its bytes changed, or its block gone and another's in its place, it's walked again. A shape that isn't
+/// registered, or whose rows below the pane run past its data, saves what it writes without them.
+/// </summary>
+TEST_CASE("platform: a shape's columns are kept until its bytes change, and its draws save every pixel")
+{
+    MCSavingWindow w;
+    const MCShapeColumns& columns = MCShapeColumns::Instance();
+    const std::vector<uint8_t> narrow =
+        MakeShapeTable(47, {{0x01, 5, 0x03, 9, 0}, {0x28, 9, 0}, {0x01, 30, 0x0c, 7, 0}});
+    // As many bytes, each row further right.
+    const std::vector<uint8_t> wide =
+        MakeShapeTable(47, {{0x01, 40, 0x03, 9, 0}, {0x4a, 9, 0}, {0x01, 41, 0x0c, 7, 0}});
+    REQUIRE(narrow.size() == wide.size());
+    std::vector<uint8_t> shape = narrow;
+    const auto draw = [&](std::string_view what)
+    {
+        w.Check(what, [&] { AGShapeDraw(w.Pane(), shape, 0, 20, 30); });
+        w.Check(
+            "its left cut", [&] { AGShapeDraw(w.Pane(27, 0, 199, 119), shape, 0, 20, 30); }, MCRect{27, 0, 199, 119});
+        w.Check("its right cut", [&] { AGShapeDraw(w.Pane(0, 0, 60, 119), shape, 0, 20, 60); }, MCRect{0, 0, 60, 119});
+        w.Check("its top cut", [&] { VfxShapeDraw(w.Pane(10, 31, 150, 119), shape, 0, 3, -1); });
+    };
+
+    int64_t walked = columns.Walked();
+    draw("a shape nobody registered");
+    CHECK_EQ(columns.Walked(), walked);
+
+    MCRenderer::RegisterData(shape, MCDataKind::Shapes);
+    draw("a registered shape");
+    CHECK_EQ(columns.Walked(), ++walked);
+    draw("the shape again");
+    CHECK_EQ(columns.Walked(), walked);
+
+    std::ranges::copy(wide, shape.begin());
+    MCRenderer::DataChanged(shape);
+    draw("the shape, its bytes changed");
+    CHECK_EQ(columns.Walked(), ++walked);
+
+    MCRenderer::UnregisterData(std::span(shape).first(1));
+    std::ranges::copy(narrow, shape.begin());
+    draw("the shape, its block gone");
+    CHECK_EQ(columns.Walked(), walked);
+    MCRenderer::RegisterData(shape, MCDataKind::Shapes);
+    draw("another block in its place");
+    CHECK_EQ(columns.Walked(), ++walked);
+    MCRenderer::UnregisterData(std::span(shape).first(1));
+
+    // The last row's end is missing: walked whole it would run past the data; the pane shows the rows above it alone.
+    std::vector<uint8_t> cut(narrow.begin(), narrow.end() - 1);
+    MCRenderer::RegisterData(cut, MCDataKind::Shapes);
+    w.Check("a shape cut short", [&] { AGShapeDraw(w.Pane(0, 0, 199, 31), cut, 0, 20, 30); }, MCRect{0, 0, 199, 31});
+    MCRenderer::UnregisterData(std::span(cut).first(1));
 }
 
 /// <summary>

@@ -526,6 +526,7 @@
     <ClCompile Include="platform\MCSecureFailure.cpp" />
     <ClCompile Include="platform\MCServices.cpp" />
     <ClCompile Include="platform\MCServiceSignaling.cpp" />
+    <ClCompile Include="platform\MCShapeColumns.cpp" />
     <ClCompile Include="platform\MCShapeRows.cpp" />
     <ClCompile Include="platform\MCSharpLines.cpp" />
     <ClCompile Include="platform\MCSharpPictures.cpp" />
@@ -1163,6 +1164,7 @@
     <ClInclude Include="platform\MCSecureFailure.h" />
     <ClInclude Include="platform\MCServices.h" />
     <ClInclude Include="platform\MCServiceSignaling.h" />
+    <ClInclude Include="platform\MCShapeColumns.h" />
     <ClInclude Include="platform\MCShapeRows.h" />
     <ClInclude Include="platform\MCSharpLines.h" />
     <ClInclude Include="platform\MCSharpPictures.h" />
