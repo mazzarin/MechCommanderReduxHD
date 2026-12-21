@@ -3,6 +3,7 @@
 
 #include "platform/MCSdlDirect3D.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <stop_token>
@@ -15,6 +16,7 @@ void MCScreenWaits::Begin()
     _Due = 1;
     _Paused = false;
     _Unproven = false;
+    _RaisedCounts = 0;
     _RetryNs = 0;
 }
 
@@ -33,6 +35,11 @@ void MCScreenWaits::Presented()
 void MCScreenWaits::Lowered(uint32_t frames)
 {
     _Due += static_cast<int32_t>(frames);
+}
+
+void MCScreenWaits::Raised(uint32_t frames)
+{
+    _RaisedCounts += frames;
 }
 
 bool MCScreenWaits::WaitDue(uint64_t nowNs) const
@@ -62,7 +69,15 @@ uint32_t MCScreenWaits::Run(const Wait& wait, uint64_t nowNs)
 
         --_Due;
         ++came;
-        _Unproven = false;
+
+        if (_RaisedCounts > 0)
+        {
+            --_RaisedCounts;
+        }
+        else
+        {
+            _Unproven = false;
+        }
     }
 
     return came;
@@ -86,7 +101,11 @@ uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
         }
     }
 
-    if (!emptied || (came == 0 && _Unproven))
+    // The counts a raised latency added aren't frames the screen took.
+    const uint32_t taken = came - std::min(came, _RaisedCounts);
+    _RaisedCounts = 0;
+
+    if (!emptied || (taken == 0 && _Unproven))
     {
         _RetryNs = nowNs + RetryEvery;
         return came;
@@ -95,7 +114,7 @@ uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
     // No frame queued and the count spent: the count builds back up to the latency as frames are shown unwaited.
     _Due = 1 - static_cast<int32_t>(frames);
     _Paused = false;
-    _Unproven = came == 0;
+    _Unproven = taken == 0;
     return came;
 }
 
@@ -445,6 +464,10 @@ bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
         {
             state.Waits.Lowered(was - frames);
         }
+        else if (frames > was)
+        {
+            state.Waits.Raised(frames - was);
+        }
 
         return true;
     }
@@ -498,10 +521,11 @@ bool MCSdlDirect3D::WaitForScreen()
 
     State& state = *_State;
     const bool wasPaused = state.Waits.Paused();
+    const uint64_t nowNs = SDL_GetTicksNS();
+    const bool drain = state.Waits.DrainDue(nowNs);
     // The game's thread waits here, so no frame is shown meanwhile: a drain ends with none left in the queue.
-    const uint32_t came =
-        state.Waits.WaitForScreen([&state](std::chrono::milliseconds longest)
-                                  { return WaitFor(state.Waitable, longest); }, state.Frames, SDL_GetTicksNS());
+    const uint32_t came = state.Waits.WaitForScreen([&state](std::chrono::milliseconds longest)
+                                                    { return WaitFor(state.Waitable, longest); }, state.Frames, nowNs);
 
     if (wasPaused && !state.Waits.Paused() && state.PauseLogged)
     {
@@ -518,7 +542,7 @@ bool MCSdlDirect3D::WaitForScreen()
             static_cast<long long>(MCScreenWaits::WaitLongest.count()));
     }
 
-    return true;
+    return !drain && came > 0 && !state.Waits.Paused();
 }
 
 void MCSdlDirect3D::Presented()

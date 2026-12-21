@@ -78,6 +78,8 @@ private:
     /// from its work since the last was shown; with vsync on, while the screen holds the frames.
     /// </summary>
     void PaceQueue();
+    /// <summary>Port-only: a wait for the screen ended, the screen having taken a frame (<paramref name="took"/>) or not.</summary>
+    void NoteTaken(bool took);
 
     /// <summary>The window shown in (the display's); destroyed after the renderer.</summary>
     std::shared_ptr<SDL_Window> _Window;
@@ -94,6 +96,12 @@ private:
     uint64_t _ShownEndNs = 0;
     /// <summary>Port-only: how long the waits for the screen since the last frame shown took (ms), the screen's hold.</summary>
     double _ScreenWaitMs = 0.0;
+    /// <summary>
+    /// Port-only: when a wait for the screen last saw it take a frame (SDL_GetTicksNS; 0: the last wait didn't), and the
+    /// time from the one before (ms; 0: none since the queue's pacing last read it).
+    /// </summary>
+    uint64_t _TakenNs = 0;
+    double _TakenGapMs = 0.0;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;

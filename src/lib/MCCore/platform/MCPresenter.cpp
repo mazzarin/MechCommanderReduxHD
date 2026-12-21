@@ -140,14 +140,14 @@ double MCScreenPacing::HoldMs() const
     return _Unheld ? refreshMs * UnheldShare : 0.0;
 }
 
-uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double screenWaitMs)
+uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double takenGapMs)
 {
     ++_Frame;
     const double refreshMs = 1000.0 / (refreshHz > 0.0 ? refreshHz : MCScreenPacing::FallbackHz);
-    // Work in time, the frame shown a refresh late: not a load's frame, nor a wait the screen made long (a stall).
-    const double frameMs = workMs + screenWaitMs;
-    const bool shownLate = _Frames == Fewest && workMs <= refreshMs * NearShare && frameMs > refreshMs * LateShare &&
-                           frameMs <= refreshMs * LateMostShare;
+    // The last frame, its work in time, taken a refresh late: not a load's frame nor a stall; only on a known refresh.
+    const bool shownLate = _Frames == Fewest && refreshHz > 0.0 && _LastWorkMs <= refreshMs * NearShare &&
+                           takenGapMs > refreshMs * LateShare && takenGapMs <= refreshMs * LateMostShare;
+    _LastWorkMs = workMs;
 
     if (workMs > refreshMs * ClearShare || shownLate)
     {

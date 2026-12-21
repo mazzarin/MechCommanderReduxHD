@@ -269,21 +269,20 @@ private:
 /// good time; <see cref="Most"/> while some of the last ones' work came near a refresh, so a frame that runs over is
 /// shown a refresh later rather than missing its refresh and holding up the one after (20 Dec, on the HP laptop: late
 /// frames 2.2% to 0.2%, the worst 49 to 30 ms). A frame of several refreshes (a load) isn't near: queueing doesn't
-/// cover it. With the fewest queued, a frame whose wait for the screen (the swap chain's waitable, MCSdlDirect3D) and
-/// work took more than <see cref="LateShare"/> of a refresh is near too: the screen took the last frame a refresh late
-/// though its work was in time, its time after the present (the chip's drawing, the compositor's cut-off) not fitting
-/// what was left of the refresh (21 Dec, the HP's menus: some 8 ms after a 2 ms frame, two in five frames a refresh
-/// late, 41-44 a second).
+/// cover it. With the fewest queued, a frame the screen took more than <see cref="LateShare"/> of a refresh after the one
+/// before (the waits for the swap chain's waitable, MCSdlDirect3D, seeing each taken) though its work was in time is
+/// near too: its time after the present (the chip's drawing, the compositor's cut-off) didn't fit what was left of the
+/// refresh (21 Dec, the HP's menus: some 8 ms after a 2 ms frame, two in five frames a refresh late, 41-44 a second).
 /// </summary>
 class MCFrameQueuePacing
 {
 public:
     /// <summary>
     /// A frame's work (from the last frame handed to the screen to this one, its waits for the screen left out) took
-    /// <paramref name="workMs"/>, after waiting <paramref name="screenWaitMs"/> for the screen, the screen at
-    /// <paramref name="refreshHz"/>: how many frames the screen may queue now.
+    /// <paramref name="workMs"/>, the screen at <paramref name="refreshHz"/>, having taken the last frame
+    /// <paramref name="takenGapMs"/> after the one before (0: not seen): how many frames the screen may queue now.
     /// </summary>
-    uint32_t Worked(double workMs, double refreshHz, double screenWaitMs = 0.0);
+    uint32_t Worked(double workMs, double refreshHz, double takenGapMs = 0.0);
 
     /// <summary>How many frames the screen may queue now.</summary>
     uint32_t Frames() const { return _Frames; }
@@ -294,8 +293,8 @@ public:
     static constexpr double NearShare = 0.85;
     static constexpr double StallShare = 2.0;
     /// <summary>
-    /// A frame with the fewest queued whose work was in time (at most near) and whose wait for the screen and work took
-    /// more than this share of a refresh, and at most <see cref="LateMostShare"/> (a refresh late, not a stall), is near.
+    /// A frame with the fewest queued whose work was in time (at most near) and that the screen took more than this share
+    /// of a refresh after the one before, and at most <see cref="LateMostShare"/> (a refresh late, not a stall), is near.
     /// </summary>
     static constexpr double LateShare = 1.5;
     static constexpr double LateMostShare = 2.5;
@@ -313,6 +312,8 @@ private:
     std::array<uint64_t, NearToQueue> _NearAt{};
     size_t _NextNear = 0;
     uint64_t _LastUnclear = 0;
+    /// <summary>The last frame's work (ms): the frame the screen took next.</summary>
+    double _LastWorkMs = 0.0;
 };
 
 /// <summary>

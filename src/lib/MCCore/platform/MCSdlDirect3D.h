@@ -36,6 +36,11 @@ public:
     void Presented();
     /// <summary>The latency lowered by <paramref name="frames"/>: as many waits more, as DXGI's count keeps them.</summary>
     void Lowered(uint32_t frames);
+    /// <summary>
+    /// The latency raised by <paramref name="frames"/>: DXGI's count gains as many, which aren't the screen taking frames
+    /// (a drain or a wait that comes on them doesn't show a screen that took none takes frames again).
+    /// </summary>
+    void Raised(uint32_t frames);
 
     /// <summary>Whether a wait, or a drain, is due at <paramref name="nowNs"/> (SDL_GetTicksNS).</summary>
     bool WaitDue(uint64_t nowNs) const;
@@ -70,6 +75,8 @@ private:
     bool _Paused = false;
     /// <summary>The waits started again by a drain that found nothing, and no wait has come since.</summary>
     bool _Unproven = false;
+    /// <summary>Counts a raised latency added that no wait or drain has spent yet.</summary>
+    uint32_t _RaisedCounts = 0;
     /// <summary>When a paused waitable is next drained (SDL_GetTicksNS).</summary>
     uint64_t _RetryNs = 0;
 };
@@ -105,8 +112,8 @@ public:
 
     /// <summary>
     /// Before the next frame's input is read, or before a frame is shown with no input read since the last: waits until
-    /// the screen can take another frame (the waits due, <see cref="MCScreenWaits"/>); whether there was one to wait
-    /// for. SDL's swap chain has three buffers and a frame latency waitable
+    /// the screen can take another frame (the waits due, <see cref="MCScreenWaits"/>); whether the screen took a frame
+    /// (a wait came: not a drain, a time-out or none due). SDL's swap chain has three buffers and a frame latency waitable
     /// (<see cref="WaitableHint"/>), as with SDL's two a frame that misses the compositor's refresh holds up the next too
     /// (20 Dec, the HP laptop: the menus at 51 frames a second, 19% late; battle 12% late); these waits keep the third
     /// buffer from letting frames queue ahead of the screen, so the input is no older when its frame is shown.
