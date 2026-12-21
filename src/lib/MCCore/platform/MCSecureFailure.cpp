@@ -50,45 +50,45 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="name"/> as the log takes it, unambiguous between its quotes: no longer than
-    /// <see cref="NameMostBytes"/> (cut between characters), its quotes and backslashes escaped, anything that breaks a
-    /// line (a control character, U+0085, U+2028, U+2029) written '?'.
+    /// <paramref name="name"/> as the log takes it, unambiguous between its quotes: its quotes and backslashes escaped,
+    /// anything that breaks a line (a control character, U+0085, U+2028, U+2029) written '?', and no longer than
+    /// <see cref="NameMostBytes"/> as written, cut between characters.
     /// </summary>
     std::string Logged(std::string_view name)
     {
-        if (name.size() > NameMostBytes)
-        {
-            size_t cut = NameMostBytes;
-
-            while (cut > 0 && Continues(name[cut]))
-            {
-                --cut;
-            }
-
-            name = name.substr(0, cut);
-        }
-
         std::string logged;
 
-        for (size_t at = 0; at < name.size(); ++at)
+        for (size_t at = 0; at < name.size();)
         {
-            const auto c = static_cast<unsigned char>(name[at]);
-            const std::string_view rest = name.substr(at);
+            // The character at hand, whole: its first byte and those that continue it.
+            size_t length = 1;
 
-            if (rest.starts_with(NextLine) || rest.starts_with(LineSeparator) || rest.starts_with(ParagraphSeparator))
+            while (at + length < name.size() && Continues(name[at + length]))
             {
-                logged += '?';
-                at += (rest.starts_with(NextLine) ? NextLine.size() : LineSeparator.size()) - 1;
+                ++length;
             }
-            else if (c < ' ' || c == Delete)
+
+            const std::string_view character = name.substr(at, length);
+            const auto first = static_cast<unsigned char>(character.front());
+            std::string written(character);
+
+            if (character == NextLine || character == LineSeparator || character == ParagraphSeparator || first < ' ' ||
+                first == Delete)
             {
-                logged += '?';
+                written = "?";
             }
-            else
+            else if (first == '"' || first == '\\')
             {
-                logged += c == '"' || c == '\\' ? "\\" : "";
-                logged += static_cast<char>(c);
+                written = {'\\', static_cast<char>(first)};
             }
+
+            if (logged.size() + written.size() > NameMostBytes)
+            {
+                break;
+            }
+
+            logged += written;
+            at += length;
         }
 
         return logged;

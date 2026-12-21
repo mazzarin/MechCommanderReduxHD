@@ -3736,6 +3736,16 @@ TEST_CASE("first start: a secure connection refused is logged once a host with w
     CHECK(line.find("\"Two?lines, \\\"quoted\\\" \\\\ and?more\"") != std::string::npos);
     CHECK(line.find('\n') == std::string::npos);
 
+    // The cap counts what's written: an escape that would pass it is left out whole.
+    const std::string quoteLast =
+        Line("host.example", SecureFailureError, InvalidCaFlag,
+             MCCertificate{.Subject = std::string(NameMostBytes - 1, 'x') + "\"", .Issuer = "Issuer"});
+    CHECK(quoteLast.find("for \"" + std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
+    const std::string backslashes =
+        Line("host.example", SecureFailureError, InvalidCaFlag,
+             MCCertificate{.Subject = std::string(NameMostBytes, '\\'), .Issuer = "Issuer"});
+    CHECK(backslashes.find("for \"" + std::string(NameMostBytes, '\\') + "\", issued by") != std::string::npos);
+
     size_t asked = 0;
     const auto shown = [&](std::optional<MCCertificate> certificate)
     {
