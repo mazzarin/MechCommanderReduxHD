@@ -115,7 +115,8 @@ namespace
         MCFrameLog::Scope part("hold");
         display.ShowPresented();
 
-        if (const double leftMs = holdMs - spentMs(); leftMs > 0.0)
+        // Read again: the frame shown may have reached the screen again (a window restored), which holds it no more.
+        if (const double leftMs = display.Presenter().HoldFrameMs() - spentMs(); leftMs > 0.0)
         {
             SDL_DelayPrecise(static_cast<uint64_t>(leftMs * 1e6));
         }

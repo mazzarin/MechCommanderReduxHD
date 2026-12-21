@@ -14,12 +14,14 @@ void MCScreenWaits::Begin()
 {
     _Due = 1;
     _Paused = false;
+    _Unproven = false;
     _RetryNs = 0;
 }
 
 void MCScreenWaits::Unsynced()
 {
     _Paused = true;
+    _Unproven = false;
     _RetryNs = 0;
 }
 
@@ -33,13 +35,23 @@ void MCScreenWaits::Lowered(uint32_t frames)
     _Due += static_cast<int32_t>(frames);
 }
 
-uint32_t MCScreenWaits::Run(const std::function<bool()>& wait, uint64_t nowNs)
+bool MCScreenWaits::WaitDue(uint64_t nowNs) const
+{
+    return DrainDue(nowNs) || (!_Paused && _Due > 0);
+}
+
+uint32_t MCScreenWaits::WaitForScreen(const Wait& wait, uint32_t frames, uint64_t nowNs)
+{
+    return DrainDue(nowNs) ? Drain(wait, frames, nowNs) : Run(wait, nowNs);
+}
+
+uint32_t MCScreenWaits::Run(const Wait& wait, uint64_t nowNs)
 {
     uint32_t came = 0;
 
     while (!_Paused && _Due > 0)
     {
-        if (!wait())
+        if (!wait(WaitLongest))
         {
             // Out of step, or the screen takes no frames: drained before anything more is waited for.
             _Due = 0;
@@ -50,23 +62,41 @@ uint32_t MCScreenWaits::Run(const std::function<bool()>& wait, uint64_t nowNs)
 
         --_Due;
         ++came;
+        _Unproven = false;
     }
 
     return came;
 }
 
-bool MCScreenWaits::Drained(bool emptied, uint32_t frames, uint64_t nowNs)
+uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
 {
-    if (!emptied)
+    // After a drain that found nothing, first a look without waiting: a screen still taking no frames costs nothing.
+    std::chrono::milliseconds longest = _Unproven ? std::chrono::milliseconds{0} : DrainWait;
+    uint32_t came = 0;
+    bool emptied = false;
+
+    while (came < DrainMost && !emptied)
+    {
+        emptied = !wait(longest);
+
+        if (!emptied)
+        {
+            ++came;
+            longest = DrainWait;
+        }
+    }
+
+    if (!emptied || (came == 0 && _Unproven))
     {
         _RetryNs = nowNs + RetryEvery;
-        return false;
+        return came;
     }
 
     // No frame queued and the count spent: the count builds back up to the latency as frames are shown unwaited.
     _Due = 1 - static_cast<int32_t>(frames);
     _Paused = false;
-    return true;
+    _Unproven = came == 0;
+    return came;
 }
 
 #ifdef _WIN32
@@ -129,6 +159,8 @@ struct MCSdlDirect3D::State
     void ReadSwapChain();
     /// <summary>Lets go of the swap chain as last read, and its waitable.</summary>
     void ForgetSwapChain();
+    /// <summary>The device's queue set to <see cref="Frames"/> (a swap chain made without a waitable); whether it took it.</summary>
+    bool SetDeviceLatency();
     /// <summary>SDL's event watch: notes the renderer's device reset or lost (on the thread that sent the event).</summary>
     static bool SDLCALL Watch(void* state, SDL_Event* event);
 
@@ -234,10 +266,27 @@ namespace
                                                                    SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER, nullptr));
     }
 
+    /// <summary>SDL's Direct3D 11 device now, as SDL gives it out.</summary>
+    ID3D11Device* DeviceOf(SDL_Renderer& renderer)
+    {
+        return static_cast<ID3D11Device*>(SDL_GetPointerProperty(SDL_GetRendererProperties(&renderer),
+                                                                 SDL_PROP_RENDERER_D3D11_DEVICE_POINTER, nullptr));
+    }
+
     /// <summary>One wait on the waitable, at most <paramref name="longest"/>: whether it came.</summary>
     bool WaitFor(HANDLE waitable, std::chrono::milliseconds longest)
     {
-        return WaitForSingleObjectEx(waitable, static_cast<DWORD>(longest.count()), FALSE) == WAIT_OBJECT_0;
+        const DWORD result = WaitForSingleObjectEx(waitable, static_cast<DWORD>(longest.count()), FALSE);
+
+        if (static bool failedLogged = false; result == WAIT_FAILED && !failedLogged)
+        {
+            failedLogged = true;
+            SDL_Log(
+                "MCSdlDirect3D: a wait on the screen's frame latency waitable failed (error %lu); taken as timed out",
+                static_cast<unsigned long>(GetLastError()));
+        }
+
+        return result == WAIT_OBJECT_0;
     }
 }
 
@@ -255,7 +304,10 @@ void MCSdlDirect3D::State::ReadSwapChain()
 
     if (Reset.exchange(false, std::memory_order_relaxed))
     {
+        // SDL made its device anew: the frames asked given to it (the swap chain made with it is SDL's own, unwaited).
         ForgetSwapChain();
+        Device = Renderer != nullptr ? DeviceOf(*Renderer) : nullptr;
+        SetDeviceLatency();
     }
 
     IDXGISwapChain* const swapChain = Renderer != nullptr ? SwapChainOf(*Renderer) : nullptr;
@@ -295,6 +347,12 @@ void MCSdlDirect3D::State::ReadSwapChain()
     Waits.Begin();
 }
 
+bool MCSdlDirect3D::State::SetDeviceLatency()
+{
+    ComPtr<IDXGIDevice1> dxgi;
+    return Device != nullptr && SUCCEEDED(Device.As(&dxgi)) && SUCCEEDED(dxgi->SetMaximumFrameLatency(Frames));
+}
+
 void MCSdlDirect3D::State::ForgetSwapChain()
 {
     if (Waitable != nullptr)
@@ -323,8 +381,7 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
 {
     _State->Renderer = &renderer;
 
-    auto* device = static_cast<ID3D11Device*>(
-        SDL_GetPointerProperty(SDL_GetRendererProperties(&renderer), SDL_PROP_RENDERER_D3D11_DEVICE_POINTER, nullptr));
+    ID3D11Device* const device = DeviceOf(renderer);
 
     if (device == nullptr)
     {
@@ -392,14 +449,7 @@ bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
         return true;
     }
 
-    ComPtr<IDXGIDevice1> dxgi;
-
-    if (state.Device == nullptr || FAILED(state.Device.As(&dxgi)))
-    {
-        return false;
-    }
-
-    return SUCCEEDED(dxgi->SetMaximumFrameLatency(frames));
+    return state.SetDeviceLatency();
 }
 
 void MCSdlDirect3D::SetVSync(bool on)
@@ -436,8 +486,7 @@ bool MCSdlDirect3D::ScreenDue()
     }
 
     state.ReadSwapChain();
-    return state.Waitable != nullptr &&
-           (state.Waits.DrainDue(SDL_GetTicksNS()) || (!state.Waits.Paused() && state.Waits.Due() > 0));
+    return state.Waitable != nullptr && state.Waits.WaitDue(SDL_GetTicksNS());
 }
 
 bool MCSdlDirect3D::WaitForScreen()
@@ -448,40 +497,25 @@ bool MCSdlDirect3D::WaitForScreen()
     }
 
     State& state = *_State;
-    const uint64_t nowNs = SDL_GetTicksNS();
+    const bool wasPaused = state.Waits.Paused();
+    // The game's thread waits here, so no frame is shown meanwhile: a drain ends with none left in the queue.
+    const uint32_t came =
+        state.Waits.WaitForScreen([&state](std::chrono::milliseconds longest)
+                                  { return WaitFor(state.Waitable, longest); }, state.Frames, SDL_GetTicksNS());
 
-    if (state.Waits.DrainDue(nowNs))
+    if (wasPaused && !state.Waits.Paused() && state.PauseLogged)
     {
-        // The game's thread waits here, so no frame is shown meanwhile: the drain ends with none left in the queue.
-        uint32_t came = 0;
-        bool emptied = false;
-
-        while (came < DrainMost && !emptied)
-        {
-            emptied = !WaitFor(state.Waitable, DrainWait);
-            came += emptied ? 0 : 1;
-        }
-
-        if (state.Waits.Drained(emptied, state.Frames, nowNs) && state.PauseLogged)
-        {
-            state.PauseLogged = false;
-            SDL_Log("MCSdlDirect3D: the screen's waitable drained (%u counts); frames are paced by it again",
-                    static_cast<unsigned>(came));
-        }
-
-        return true;
+        state.PauseLogged = false;
+        SDL_Log("MCSdlDirect3D: the screen's waitable drained (%u counts); frames are paced by it again",
+                static_cast<unsigned>(came));
     }
-
-    state.Waits.Run([&state] { return WaitFor(state.Waitable, ScreenWaitLongest); }, nowNs);
-
-    if (state.Waits.Paused() && !state.PauseLogged)
+    else if (state.Waits.Paused() && !state.PauseLogged)
     {
         state.PauseLogged = true;
         SDL_Log(
             "MCSdlDirect3D: the screen's frame latency waitable didn't come in %lld ms; its waits paused until it's "
-            "drained (at once, then every %llu ms until a drain ends empty)",
-            static_cast<long long>(ScreenWaitLongest.count()),
-            static_cast<unsigned long long>(MCScreenWaits::RetryEvery / 1'000'000));
+            "drained",
+            static_cast<long long>(MCScreenWaits::WaitLongest.count()));
     }
 
     return true;
