@@ -2613,7 +2613,13 @@ namespace
     /// </summary>
     void HostBattle(const std::filesystem::path& folder)
     {
-        ChatLeg(folder);
+        // perf-soft probe (scratch): the chat leg's burst of lines, typed at the match's real pace, trips its flood
+        // limit; skipped on both games when the probe times the battle.
+        if (std::getenv("MC_PERFSOFT_MATCH") == nullptr)
+        {
+            ChatLeg(folder);
+        }
+
         const std::vector<MCUnit> end = Battle();
         CheckLatencyLine();
 
@@ -2679,7 +2685,11 @@ namespace
             return;
         }
 
-        ChatLeg(folder);
+        if (std::getenv("MC_PERFSOFT_MATCH") == nullptr)
+        {
+            ChatLeg(folder);
+        }
+
         const std::vector<MCUnit> end = Battle();
         CheckLatencyLine();
 

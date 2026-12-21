@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCFrameLog.h"
+#include <thread>
 
 std::optional<MCRendererKind> MCRendererKindFromName(std::string_view name)
 {
@@ -177,28 +178,24 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
             view.y + std::min(static_cast<int32_t>(std::floor((y + 0.5) * stepY)), view.h - 1);
     }
 
-    // perf-soft probe (scratch): the compose's two passes timed apart.
-    std::optional<MCFrameLog::Scope> probePass(std::in_place, "present.frame.compose.screen");
-
-    for (int y = 0; y < outputHeight; ++y)
+    // perf-soft probe (scratch): the compose's two passes timed apart; MC_PERFSOFT_COMPOSE=fused composes each row's
+    // screen and underlays together, =2 does that on two threads, the rows split in half.
+    struct Layer
     {
-        const auto row = static_cast<size_t>(rows[static_cast<size_t>(y)]) * static_cast<size_t>(frame.Width);
-        const auto at = static_cast<size_t>(y) * static_cast<size_t>(outputWidth);
+        const MCUnderlay* Underlay;
+        std::shared_ptr<const MCWindow> Source;
+        std::vector<int32_t> SourceColumns;
+        double Top;
+        double ShownHeight;
+        int32_t SourceWidth;
+        int32_t SourceHeight;
+    };
 
-        for (int x = 0; x < outputWidth; ++x)
-        {
-            pixels[at + static_cast<size_t>(x)] =
-                frame.Pixels[row + static_cast<size_t>(columns[static_cast<size_t>(x)])];
-        }
-    }
-
-    const std::span<const uint8_t> tables = MCRenderer::OpTables();
-    probePass.emplace("present.frame.compose.underlays");
-    MCFrameLog::Count("perfsoft underlays composed", static_cast<int64_t>(frame.Underlays.size()));
+    std::vector<Layer> layers;
 
     for (const MCUnderlay& underlay : frame.Underlays)
     {
-        const std::shared_ptr<const MCWindow> source = underlay.Source.lock();
+        std::shared_ptr<const MCWindow> source = underlay.Source.lock();
 
         if (source == nullptr || source->Pixels == nullptr)
         {
@@ -208,21 +205,50 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
         // The underlay's rectangle in output pixels, and the source pixel under each output pixel's centre.
         const MCRect& shown = underlay.Rect;
         const double left = (shown.X0 - view.x) / stepX;
-        const double top = (shown.Y0 - view.y) / stepY;
         const double shownWidth = (shown.X1 - shown.X0 + 1) / stepX;
-        const double shownHeight = (shown.Y1 - shown.Y0 + 1) / stepY;
-        const int32_t sourceWidth = source->XMax + 1;
-        const int32_t sourceHeight = source->YMax + 1;
-        const std::span<const uint8_t> sourcePixels = source->Bytes();
-        std::vector<int32_t> sourceColumns(static_cast<size_t>(outputWidth));
+        Layer layer{&underlay,
+                    std::move(source),
+                    std::vector<int32_t>(static_cast<size_t>(outputWidth)),
+                    (shown.Y0 - view.y) / stepY,
+                    (shown.Y1 - shown.Y0 + 1) / stepY,
+                    0,
+                    0};
+        layer.SourceWidth = layer.Source->XMax + 1;
+        layer.SourceHeight = layer.Source->YMax + 1;
 
         for (int x = 0; x < outputWidth; ++x)
         {
-            sourceColumns[static_cast<size_t>(x)] = std::clamp(
-                static_cast<int32_t>(std::floor((x + 0.5 - left) * sourceWidth / shownWidth)), 0, sourceWidth - 1);
+            layer.SourceColumns[static_cast<size_t>(x)] =
+                std::clamp(static_cast<int32_t>(std::floor((x + 0.5 - left) * layer.SourceWidth / shownWidth)), 0,
+                           layer.SourceWidth - 1);
         }
 
-        for (int y = 0; y < outputHeight; ++y)
+        layers.push_back(std::move(layer));
+    }
+
+    const std::span<const uint8_t> tables = MCRenderer::OpTables();
+
+    auto screenRows = [&](int from, int to)
+    {
+        for (int y = from; y < to; ++y)
+        {
+            const auto row = static_cast<size_t>(rows[static_cast<size_t>(y)]) * static_cast<size_t>(frame.Width);
+            const auto at = static_cast<size_t>(y) * static_cast<size_t>(outputWidth);
+
+            for (int x = 0; x < outputWidth; ++x)
+            {
+                pixels[at + static_cast<size_t>(x)] =
+                    frame.Pixels[row + static_cast<size_t>(columns[static_cast<size_t>(x)])];
+            }
+        }
+    };
+
+    auto underlayRows = [&](const Layer& layer, int from, int to)
+    {
+        const MCRect& shown = layer.Underlay->Rect;
+        const std::span<const uint8_t> sourcePixels = layer.Source->Bytes();
+
+        for (int y = from; y < to; ++y)
         {
             const int32_t screenY = rows[static_cast<size_t>(y)];
 
@@ -231,9 +257,10 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
                 continue;
             }
 
-            const int32_t sourceY = std::clamp(
-                static_cast<int32_t>(std::floor((y + 0.5 - top) * sourceHeight / shownHeight)), 0, sourceHeight - 1);
-            const auto sourceRow = static_cast<size_t>(sourceY) * static_cast<size_t>(sourceWidth);
+            const int32_t sourceY =
+                std::clamp(static_cast<int32_t>(std::floor((y + 0.5 - layer.Top) * layer.SourceHeight / layer.ShownHeight)),
+                           0, layer.SourceHeight - 1);
+            const auto sourceRow = static_cast<size_t>(sourceY) * static_cast<size_t>(layer.SourceWidth);
             const auto screenRow = static_cast<size_t>(screenY) * static_cast<size_t>(frame.Width);
             const auto at = static_cast<size_t>(y) * static_cast<size_t>(outputWidth);
 
@@ -248,11 +275,57 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels)
                 }
 
                 const uint8_t world =
-                    sourcePixels[sourceRow + static_cast<size_t>(sourceColumns[static_cast<size_t>(x)])];
+                    sourcePixels[sourceRow + static_cast<size_t>(layer.SourceColumns[static_cast<size_t>(x)])];
                 const uint8_t op = !frame.Ops.empty() ? frame.Ops[screenRow + static_cast<size_t>(screenX)] : 0;
                 pixel = tables[static_cast<size_t>(op) * 256 + world];
             }
         }
+    };
+
+    // Each output row's screen, then its underlays in order: the same pixels as the two whole passes.
+    auto fusedRows = [&](int from, int to)
+    {
+        for (int y = from; y < to; ++y)
+        {
+            screenRows(y, y + 1);
+
+            for (const Layer& layer : layers)
+            {
+                underlayRows(layer, y, y + 1);
+            }
+        }
+    };
+
+    static const char* const probeCompose = std::getenv("MC_PERFSOFT_COMPOSE");
+    MCFrameLog::Count("perfsoft underlays composed", static_cast<int64_t>(layers.size()));
+
+    if (probeCompose != nullptr && std::string_view(probeCompose) == "2")
+    {
+        MCFrameLog::Scope probePass("present.frame.compose.threads");
+        const int half = outputHeight / 2;
+        std::thread other([&fusedRows, half, outputHeight] { fusedRows(half, outputHeight); });
+        fusedRows(0, half);
+        other.join();
+        return;
+    }
+
+    if (probeCompose != nullptr)
+    {
+        MCFrameLog::Scope probePass("present.frame.compose.fused");
+        fusedRows(0, outputHeight);
+        return;
+    }
+
+    {
+        MCFrameLog::Scope probePass("present.frame.compose.screen");
+        screenRows(0, outputHeight);
+    }
+
+    MCFrameLog::Scope probePass("present.frame.compose.underlays");
+
+    for (const Layer& layer : layers)
+    {
+        underlayRows(layer, 0, outputHeight);
     }
 }
 

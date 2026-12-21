@@ -2,6 +2,11 @@
 #include "platform/MCSdlPresenter.h"
 #include "platform/MCFrameLog.h"
 
+#ifdef _WIN32
+// perf-soft probe (scratch): in MCThreadPriority.cpp, which may include windows.h.
+unsigned MCPerfSoftFrameLatency(void* d3d11Device, unsigned latency);
+#endif
+
 namespace
 {
     std::string SdlError(std::string_view what)
@@ -26,6 +31,17 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
+#ifdef _WIN32
+    // perf-soft probe (scratch): MC_PERFSOFT_LATENCY=<n> lets DXGI queue n frames.
+    if (const char* latency = std::getenv("MC_PERFSOFT_LATENCY"); latency != nullptr)
+    {
+        const unsigned has =
+            MCPerfSoftFrameLatency(SDL_GetPointerProperty(SDL_GetRendererProperties(presenter->_Renderer.get()),
+                                                          SDL_PROP_RENDERER_D3D11_DEVICE_POINTER, nullptr),
+                                   static_cast<unsigned>(std::atoi(latency)));
+        MCFrameLog::Note(std::format("perfsoft: frame latency asked {}, has {}", latency, has));
+    }
+#endif
     presenter->_Palette.reset(SDL_CreatePalette(256));
 
     if (presenter->_Palette == nullptr)

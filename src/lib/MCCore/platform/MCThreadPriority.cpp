@@ -9,6 +9,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <d3d11.h>
+#include <cstdio>
 #elifdef __APPLE__
 #include <pthread/qos.h>
 #endif
@@ -55,3 +57,28 @@ bool MCSetCurrentThreadPriority(MCThreadPriority like, bool below)
     return true;
 #endif
 }
+
+#ifdef _WIN32
+// perf-soft probe (scratch, never to merge): lets DXGI queue <latency> frames on SDL's Direct3D 11 device (SDL sets 1).
+// Here, not in the presenter: this file is built without the precompiled header, so windows.h can be included.
+unsigned MCPerfSoftFrameLatency(void* d3d11Device, unsigned latency)
+{
+    auto* device = static_cast<ID3D11Device*>(d3d11Device);
+    IDXGIDevice1* dxgi = nullptr;
+
+    if (device == nullptr ||
+        FAILED(device->QueryInterface(__uuidof(IDXGIDevice1), reinterpret_cast<void**>(&dxgi))))
+    {
+        std::fprintf(stderr, "perfsoft: no DXGI device for the frame latency\n");
+        return 0;
+    }
+
+    const HRESULT set = dxgi->SetMaximumFrameLatency(latency);
+    UINT now = 0;
+    dxgi->GetMaximumFrameLatency(&now);
+    dxgi->Release();
+    std::fprintf(stderr, "perfsoft: frame latency asked %u, has %u (%08lx)\n", latency, now,
+                 static_cast<unsigned long>(set));
+    return SUCCEEDED(set) ? now : 0;
+}
+#endif
