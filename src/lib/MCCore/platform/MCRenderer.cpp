@@ -1456,6 +1456,14 @@ void MCRenderer::SetHardware(std::shared_ptr<MCRenderer> hardware, MCGpuDrawing 
         }
     }
 
+    for (const MCSaverOf& saver : SavedUnders())
+    {
+        if (saver.Live())
+        {
+            saver.Under->Changes.MarkAll();
+        }
+    }
+
     HardwareRenderer = hardware;
 }
 

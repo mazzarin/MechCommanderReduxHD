@@ -22,6 +22,11 @@ namespace
     /// <summary>Whether <paramref name="rect"/> of <paramref name="window"/> is all <paramref name="color"/>, with no op.</summary>
     bool IsWiped(const MCWindow& window, const MCRect& rect, uint8_t color)
     {
+        if (rect.X1 < rect.X0 || rect.Y1 < rect.Y0)
+        {
+            return true;
+        }
+
         const std::span<const uint8_t> pixels = window.Bytes();
         const std::span<const uint8_t> ops = MCRenderer::OpPlane(window);
         const auto stride = static_cast<size_t>(window.XMax + 1);

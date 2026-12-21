@@ -19,6 +19,7 @@
 #include "main/MCSystemConfig.h"
 #include "network/MCMultiPlayer.h"
 #include "lib/MCFatal.h"
+#include "platform/MCChangedBoxes.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameComposer.h"
@@ -564,13 +565,25 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
                 }
             }
 
+            if (up(59) == 0)
+            {
+                // The GPU drew for a while, marking nothing: a row of the world and one of the screen.
+                under->PutBack(*worldWindow);
+                std::fill_n(worldWindow->Pixels.get() + static_cast<ptrdiff_t>(up(399)) * 700, 700,
+                            static_cast<uint8_t>(up(255)));
+                std::fill_n(screenWindow.Pixels.get() + static_cast<ptrdiff_t>(up(ScreenHeight - 1)) * ScreenWidth,
+                            ScreenWidth, static_cast<uint8_t>(up(255)));
+                MCRenderer::SetHardware(nullptr, MCGpuDrawing::Off);
+            }
+
             const size_t shownUnderlays = up(49) == 0 ? 0 : underlays.size();
+            const bool shownOps = up(29) != 0;
             MCFrame frame{.Screen = screenWindow};
             frame.Pixels = screenWindow.Bytes();
             frame.Width = ScreenWidth;
             frame.Height = ScreenHeight;
             frame.View = SDL_Rect{0, 0, ScreenWidth, ScreenHeight};
-            frame.Ops = *ops;
+            frame.Ops = shownOps ? std::span<const uint8_t>(*ops) : std::span<const uint8_t>();
             frame.Underlays = std::span(underlays).first(shownUnderlays);
             frame.OutputWidth = outputWidth;
             frame.OutputHeight = outputHeight;
@@ -587,6 +600,7 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
                     MCRenderer::SetUnderlay(underlay);
                 }
 
+                MCRenderer::SetOpPlane(screenWindow, shownOps ? ops : nullptr);
                 expected.assign(frame.Pixels.begin(), frame.Pixels.end());
                 MCRenderer::ComposeUnderlays(screenWindow, expected, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1});
 
@@ -594,10 +608,13 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
                 {
                     MCRenderer::RemoveUnderlay(underlay.Owner);
                 }
+
+                MCRenderer::SetOpPlane(screenWindow, ops);
             }
 
             const MCFrameComposer::MCPicture picture = composer.Compose(frame);
             REQUIRE_EQ(picture.Pixels.size(), expected.size());
+            REQUIRE(picture.Changed.size() <= MCMostChangedBoxes);
             texture.resize(expected.size());
 
             if (up(24) == 0)
@@ -642,6 +659,7 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
             100.0 * static_cast<double>(after.Uploaded - before.Uploaded) /
                 static_cast<double>(std::max<int64_t>(after.PartPixels - before.PartPixels, 1)));
         CHECK(part * 2 > FrameCount);
+        CHECK((after.Uploaded - before.Uploaded) * 2 < after.PartPixels - before.PartPixels);
         MCRenderer::SaveUnder(*worldWindow, nullptr);
         MCRenderer::WatchChanges(screenWindow, nullptr);
         MCRenderer::SetOpPlane(screenWindow, nullptr);

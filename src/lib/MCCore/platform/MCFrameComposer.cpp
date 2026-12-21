@@ -134,6 +134,9 @@ namespace
         MCLayout() = default;
         MCLayout(const MCFrame& frame, std::span<const MCLiveUnderlay> live);
 
+        /// <summary>Whether the picture is the screen as it is: nothing to composite.</summary>
+        bool Plain() const { return !Scaled && Underlays.empty(); }
+
         /// <summary>Whether <paramref name="frame"/> is laid out so.</summary>
         bool Is(const MCFrame& frame, std::span<const MCLiveUnderlay> live) const
         {
@@ -356,6 +359,7 @@ void MCComposeScaled(const MCFrame& frame, std::vector<uint8_t>& pixels, MCOptio
 struct MCFrameComposer::MCState
 {
     MCLayout Layout;
+    /// <summary>The picture (a plain layout's is the frame's own pixels).</summary>
     std::vector<uint8_t> Picture;
     /// <summary>The boxes changed by the last Compose.</summary>
     std::vector<SDL_Rect> Boxes;
@@ -437,6 +441,7 @@ struct MCFrameComposer::MCState
     void MarkUnderlays(std::span<const MCLiveUnderlay> live);
     int64_t ComposeChanged(const MCFrame& frame, std::span<const MCLiveUnderlay> live,
                            MCOptionalRef<MCWorkers> workers);
+    std::span<const uint8_t> Shown(const MCFrame& frame) const;
     void Check(const MCFrame& frame, std::span<const MCLiveUnderlay> live) const;
 };
 
@@ -669,6 +674,11 @@ int64_t MCFrameComposer::MCState::ComposeChanged(const MCFrame& frame, std::span
         MCAddChangedBox(Boxes, ended);
     }
 
+    if (Layout.Plain())
+    {
+        return 0;
+    }
+
     EachCellRow(Layout, pixels, workers,
                 [&](size_t cellRow)
                 {
@@ -676,6 +686,13 @@ int64_t MCFrameComposer::MCState::ComposeChanged(const MCFrame& frame, std::span
                             { ComposeBox(frame, Layout, live, Picture, columns, RowsOfCells(Layout, cellRow)); });
                 });
     return pixels;
+}
+
+/// <summary>The picture's pixels.</summary>
+std::span<const uint8_t> MCFrameComposer::MCState::Shown(const MCFrame& frame) const
+{
+    const auto size = static_cast<size_t>(Layout.Width) * static_cast<size_t>(Layout.Height);
+    return Layout.Plain() ? frame.Pixels.first(size) : std::span<const uint8_t>(Picture);
 }
 
 /// <summary>For the tests: the picture against one composited whole, laid out anew.</summary>
@@ -686,19 +703,20 @@ void MCFrameComposer::MCState::Check(const MCFrame& frame, std::span<const MCLiv
     std::vector<uint8_t> whole;
     ComposeWhole(frame, layout, live, whole, std::nullopt);
     counts.Checked++;
+    const std::span<const uint8_t> shown = Shown(frame);
 
-    if (whole == Picture)
+    if (std::ranges::equal(whole, shown))
     {
         return;
     }
 
     if (counts.Different++ == 0)
     {
-        const size_t at = static_cast<size_t>(std::ranges::mismatch(whole, Picture).in1 - whole.begin());
+        const size_t at = static_cast<size_t>(std::ranges::mismatch(whole, shown).in1 - whole.begin());
         const auto width = static_cast<size_t>(std::max(layout.Width, 1));
         counts.First =
             std::format("picture {} at {}, {} of {}x{}: {} kept, {} made whole", counts.Checked, at % width, at / width,
-                        layout.Width, layout.Height, at < Picture.size() ? static_cast<int>(Picture[at]) : -1,
+                        layout.Width, layout.Height, at < shown.size() ? static_cast<int>(shown[at]) : -1,
                         at < whole.size() ? static_cast<int>(whole[at]) : -1);
     }
 }
@@ -722,6 +740,11 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
         state.Seen.assign(live.size(), {});
         state.Across = CellsOf(state.Layout.Width);
         state.Down = CellsOf(state.Layout.Height);
+        state.Kept = false;
+    }
+    else if (state.HasOps(frame) == state.Ops.empty())
+    {
+        // The screen's ops came or went: none are kept to compare with, or those kept no longer show.
         state.Kept = false;
     }
 
@@ -752,11 +775,16 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
 
     if (whole)
     {
-        ComposeWhole(frame, state.Layout, live, state.Picture, workers);
+        const bool plain = state.Layout.Plain();
+
+        if (!plain)
+        {
+            ComposeWhole(frame, state.Layout, live, state.Picture, workers);
+        }
+
         state.Boxes.push_back(SDL_Rect{0, 0, state.Layout.Width, state.Layout.Height});
         counts.Whole++;
-        MCFrameLog::Count(CompositedCount, area);
-        MCFrameLog::Count(UploadedCount, area);
+        MCFrameLog::Count(CompositedCount, plain ? 0 : area);
     }
     else
     {
@@ -764,16 +792,7 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
         counts.Part++;
         counts.PartPixels += area;
         counts.Composited += pixels;
-        int64_t uploaded = 0;
-
-        for (const SDL_Rect& box : state.Boxes)
-        {
-            uploaded += static_cast<int64_t>(box.w) * box.h;
-        }
-
-        counts.Uploaded += uploaded;
         MCFrameLog::Count(CompositedCount, pixels);
-        MCFrameLog::Count(UploadedCount, uploaded);
     }
 
     state.Look(frame, live);
@@ -784,13 +803,25 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
         state.Boxes.assign(1, SDL_Rect{0, 0, state.Layout.Width, state.Layout.Height});
     }
 
+    int64_t uploaded = 0;
+
+    for (const SDL_Rect& box : state.Boxes)
+    {
+        uploaded += static_cast<int64_t>(box.w) * box.h;
+    }
+
+    counts.Uploaded += whole ? 0 : uploaded;
+    MCFrameLog::Count(UploadedCount, uploaded);
+
     if (CheckingEveryFrame)
     {
         state.Check(frame, live);
     }
 
-    return MCPicture{
-        .Pixels = state.Picture, .Width = state.Layout.Width, .Height = state.Layout.Height, .Changed = state.Boxes};
+    return MCPicture{.Pixels = state.Shown(frame),
+                     .Width = state.Layout.Width,
+                     .Height = state.Layout.Height,
+                     .Changed = state.Boxes};
 }
 
 void MCFrameComposer::Forget()

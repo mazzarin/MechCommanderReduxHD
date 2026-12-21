@@ -41,7 +41,7 @@ struct MCFrameComposerCounts
 /// (<see cref="MCComposeScaled"/>'s, or the screen at its own size), kept between frames: only what changed is
 /// composited again. The screen and its ops are compared with the last frame's; an underlay's changes are its marks
 /// (<see cref="MCRenderer::ChangesOf"/>), all of it changed when it has none. A frame that changes most of the picture
-/// (a pan, a zoom) is composited whole.
+/// (a pan, a zoom) is composited whole. The screen at its own size with nothing under it is the picture as it is.
 /// </summary>
 class MCFrameComposer
 {
@@ -61,7 +61,7 @@ public:
     MCFrameComposer(const MCFrameComposer&) = delete;
     MCFrameComposer& operator=(const MCFrameComposer&) = delete;
 
-    /// <summary>The picture <paramref name="frame"/> shows (until the next call), its rows shared with <paramref name="workers"/>.</summary>
+    /// <summary>The picture <paramref name="frame"/> shows (while the frame's pixels stay, until the next call), its rows shared with <paramref name="workers"/>.</summary>
     MCPicture Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> workers = std::nullopt);
 
     /// <summary>The next picture is changed all over (the last wasn't uploaded, or the texture it was uploaded to is gone).</summary>

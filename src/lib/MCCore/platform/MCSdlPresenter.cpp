@@ -308,8 +308,6 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     if (!SDL_RenderPresent(_Renderer.get()))
     {
-        // Port-only: a lost graphics device may have lost the texture's pixels: all of them uploaded next.
-        _Composer.Forget();
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
 
