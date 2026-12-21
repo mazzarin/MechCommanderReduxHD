@@ -25,11 +25,12 @@ namespace
         return {.Kind = MCFailureKind::Other, .Reason = std::move(reason)};
     }
 
-    /// <summary>A fetch or read from <paramref name="source"/> that failed: Unreachable when the source says so.</summary>
+    /// <summary>A fetch or read from <paramref name="source"/> that failed: Unreachable, and why, when the source says so.</summary>
     MCFailure SourceFailure(std::string reason, const MCContentStage::MCSource& source)
     {
         return {.Kind = source.HostUnreachable() ? MCFailureKind::Unreachable : MCFailureKind::Other,
-                .Reason = std::move(reason)};
+                .Reason = std::move(reason),
+                .Why = source.Unreached()};
     }
 
     /// <summary>A file made and deleted in a folder to see whether this account can write there.</summary>

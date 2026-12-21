@@ -62,12 +62,17 @@ namespace
         std::string Reason;
         /// <summary>The host couldn't be reached, or the connection to it was lost (MCHttpSource::MCGetError's).</summary>
         bool Unreachable = false;
+        /// <summary>Unreachable: why (MCHttpSource::MCGetError's).</summary>
+        MCHttpSource::MCUnreached Why = MCHttpSource::MCUnreached::Network;
     };
 
     /// <summary>A transfer that failed: a failure that may pass, and the host out of reach when the transfer says.</summary>
     MCFailure TransferFailure(const MCHttpSource::MCGetError& error)
     {
-        return {.Kind = MCFailure::MCKind::Passing, .Reason = error.Reason, .Unreachable = error.Unreachable};
+        return {.Kind = MCFailure::MCKind::Passing,
+                .Reason = error.Reason,
+                .Unreachable = error.Unreachable,
+                .Why = error.Why};
     }
 
     using MCKind = MCFailure::MCKind;
@@ -471,6 +476,7 @@ namespace
         }
 
         bool HostUnreachable() const override { return _Unreachable; }
+        MCHttpSource::MCUnreached Unreached() const override { return _Why; }
 
         void WatchRetries(MCUpdateWork::MCRetryWatch watch) override { _Watch = std::move(watch); }
 
@@ -621,7 +627,8 @@ namespace
         /// longer each time before the next round; it gives up at the end of a round once the ride-out has gone by since
         /// the file's first try or the end of the last try that brought bytes further, the tries' own time counted (the
         /// wait before the last round cut short at it). Giving up, it keeps whether the hosts were out of reach
-        /// (HostUnreachable: every try of the last round, and none out for answering); succeeding, it clears it. The
+        /// (HostUnreachable: every try of the last round, and none out for answering) and why (Unreached: the cause the
+        /// round's tries agree on, else no answer); succeeding, it clears it. The
         /// watch is told each failure tried again, and the end of the tries once it succeeds or gives up.
         /// </summary>
         template <typename MCAttempt>
@@ -633,6 +640,7 @@ namespace
             size_t failed = 0;
             MCClock::time_point givesUp = MCClock::now() + _Retries.RideOut;
             bool roundUnreachable = true;
+            std::optional<MCHttpSource::MCUnreached> roundWhy;
             bool told = false;
             const auto ended = [&](std::expected<void, std::string> result)
             {
@@ -680,6 +688,12 @@ namespace
                 const bool lasting = done.error().Kind == MCKind::Lasting;
                 roundUnreachable = roundUnreachable && !lasting && done.error().Unreachable;
 
+                if (done.error().Unreachable)
+                {
+                    roundWhy = !roundWhy || *roundWhy == done.error().Why ? done.error().Why
+                                                                          : MCHttpSource::MCUnreached::Network;
+                }
+
                 if (round.Several())
                 {
                     SDL_Log("Updates: %.*s from %s: %s", static_cast<int>(name.size()), name.data(), host.c_str(),
@@ -701,22 +715,23 @@ namespace
                 }
 
                 const MCClock::time_point now = MCClock::now();
-                const auto left = std::chrono::floor<std::chrono::milliseconds>(givesUp - now);
 
-                if (left < ShortestRetryWait)
+                if (now >= givesUp)
                 {
+                    _Why = roundWhy.value_or(MCHttpSource::MCUnreached::Network);
                     _Unreachable = roundUnreachable && !round.AnyOut();
                     SDL_Log("Updates: %.*s: %s; given up, %zu tries since its last bytes",
                             static_cast<int>(name.size()), name.data(), done.error().Reason.c_str(), failed + 1);
                     return ended(std::unexpected(done.error().Reason));
                 }
 
-                // Never past the ride-out.
+                // Cut short at the ride-out, so the last round starts once it's gone by.
                 const std::chrono::milliseconds wait = std::max(
                     std::min(_Delay.Wait(static_cast<int32_t>(std::min<size_t>(failed++, MCRetryDelay::MostDoublings))),
-                             left),
+                             std::chrono::ceil<std::chrono::milliseconds>(givesUp - now)),
                     ShortestRetryWait);
                 roundUnreachable = true;
+                roundWhy.reset();
                 SDL_Log("Updates: %.*s: %s; tried again in %lld ms", static_cast<int>(name.size()), name.data(),
                         done.error().Reason.c_str(), static_cast<long long>(wait.count()));
                 Tell(true);
@@ -809,6 +824,8 @@ namespace
         std::map<std::string, std::set<std::string, std::less<>>, std::less<>> _PassedOver;
         /// <summary>Whether the last fetch or read given up on failed with the hosts out of reach.</summary>
         std::atomic<bool> _Unreachable = false;
+        /// <summary>Why, when _Unreachable.</summary>
+        std::atomic<MCHttpSource::MCUnreached> _Why = MCHttpSource::MCUnreached::Network;
         /// <summary>Told how the tries again stand (none: nothing is); the sources made from this one have it too.</summary>
         MCUpdateWork::MCRetryWatch _Watch;
     };

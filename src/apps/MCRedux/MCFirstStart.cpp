@@ -49,9 +49,15 @@ namespace
     constexpr size_t MostLogBytes = 256 * 1024;
     constexpr std::string_view HomeShown = "~";
 
-    /// <summary>What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText).</summary>
-    constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR CONNECTION, FIREWALL AND ANTIVIRUS, THEN TRY AGAIN.";
+    /// <summary>
+    /// What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText); the host out of reach,
+    /// by why: offline, a firewall here, the proxy, the network between.
+    /// </summary>
+    constexpr std::string_view OfflineText =
+        "THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN.";
+    constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
+    constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+    constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
     constexpr std::string_view DiskFullText =
         "NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY "
         "AGAIN.";
@@ -398,12 +404,13 @@ namespace
     }
 
     /// <summary>
-    /// The window's heading: <paramref name="heading"/>, or for a moment once the log is copied
-    /// (<paramref name="copiedUntil"/>), that it was.
+    /// The window's heading at <paramref name="now"/>: <paramref name="heading"/>, or for a moment once the log is
+    /// copied (until <paramref name="copiedUntil"/>), that it was.
     /// </summary>
-    std::string_view HeadingShown(std::string_view heading, std::chrono::steady_clock::time_point copiedUntil)
+    std::string_view HeadingShown(std::string_view heading, std::chrono::steady_clock::time_point copiedUntil,
+                                  std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now())
     {
-        return std::chrono::steady_clock::now() < copiedUntil ? LogCopiedText : heading;
+        return now < copiedUntil ? LogCopiedText : heading;
     }
 
     /// <summary><see cref="MCFirstStart::Run"/> in a window open already.</summary>
@@ -507,7 +514,21 @@ std::string MCFirstStart::ProblemText(const MCFailure& failure)
     switch (failure.Kind)
     {
         case MCFailureKind::Unreachable:
-            return std::string(UnreachableText);
+        {
+            switch (failure.Why)
+            {
+                case MCHttpSource::MCUnreached::Offline:
+                    return std::string(OfflineText);
+                case MCHttpSource::MCUnreached::Refused:
+                    return std::string(RefusedText);
+                case MCHttpSource::MCUnreached::Proxy:
+                    return std::string(ProxyText);
+                case MCHttpSource::MCUnreached::Network:
+                    break;
+            }
+
+            return std::string(NetworkText);
+        }
         case MCFailureKind::DiskFull:
             return std::format(DiskFullText, MCUpdateWork::SizeText(failure.BytesShort));
         case MCFailureKind::NewerProgram:
@@ -648,9 +669,10 @@ namespace
 
         for (;;)
         {
-            DrawQuestion(renderer, HeadingShown(heading, copiedUntil), lines, laidOut, lit, {});
-            SDL_Event event;
+            // The heading drawn and the wait that follows go by the same moment, so LOG COPIED never outstays it.
             const auto now = std::chrono::steady_clock::now();
+            DrawQuestion(renderer, HeadingShown(heading, copiedUntil, now), lines, laidOut, lit, {});
+            SDL_Event event;
 
             // While LOG COPIED shows, the window is drawn again once it's over, an event or not.
             if (now < copiedUntil)
@@ -882,32 +904,31 @@ namespace
         return folder;
     }
 
-    /// <summary><paramref name="line"/> with each <paramref name="home"/> in it (its letters' case aside) written "~".</summary>
-    std::string WithoutFolder(std::string line, std::string_view home)
+    /// <summary>
+    /// <paramref name="line"/> with each <paramref name="home"/> in it written "~": its letters' case aside, and either
+    /// separator for either (a path a player typed, or made of Windows' and SDL's parts, mixes them).
+    /// </summary>
+    std::string WithoutHome(std::string line, std::string_view home)
     {
         if (home.empty())
         {
             return line;
         }
 
-        const auto sameLetter = [](char a, char b)
-        { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+        const auto separator = [](char c) { return c == '/' || c == '\\'; };
+        const auto same = [&](char a, char b)
+        {
+            return (separator(a) && separator(b)) ||
+                   std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        };
 
-        for (auto at = std::ranges::search(line, home, sameLetter).begin(); at != line.end();
-             at = std::ranges::search(line, home, sameLetter).begin())
+        for (auto at = std::ranges::search(line, home, same).begin(); at != line.end();
+             at = std::ranges::search(line, home, same).begin())
         {
             line.replace(at, at + static_cast<std::ptrdiff_t>(home.size()), HomeShown);
         }
 
         return line;
-    }
-
-    /// <summary><paramref name="line"/> without <paramref name="home"/>, as written with either separator.</summary>
-    std::string WithoutHome(std::string line, const std::string& home)
-    {
-        std::string forward = home;
-        std::ranges::replace(forward, '\\', '/');
-        return WithoutFolder(WithoutFolder(std::move(line), home), forward);
     }
 }
 

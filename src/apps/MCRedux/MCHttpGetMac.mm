@@ -48,10 +48,31 @@ namespace
                                                              NSURLErrorServerCertificateUntrusted,
                                                              NSURLErrorServerCertificateHasUnknownRoot};
 
+    /// <summary>NSURLSession's errors for this Mac not on the internet: no connection, roaming off, a call on, no data allowed, the name not found.</summary>
+    constexpr std::array<NSInteger, 6> OfflineErrors = {NSURLErrorNotConnectedToInternet, NSURLErrorInternationalRoamingOff,
+                                                        NSURLErrorCallIsActive,           NSURLErrorDataNotAllowed,
+                                                        NSURLErrorCannotFindHost,         NSURLErrorDNSLookupFailed};
+
     /// <summary>Whether <paramref name="error"/> says the host couldn't be reached.</summary>
     bool IsUnreachable(NSError* error)
     {
         return [error.domain isEqualToString:NSURLErrorDomain] && std::ranges::contains(UnreachableErrors, error.code);
+    }
+
+    /// <summary>
+    /// Why <paramref name="error"/> (one <see cref="IsUnreachable"/>) left the host out of reach: offline, a connection
+    /// refused (MCTimedFailure tells one refused at once), or no answer.
+    /// </summary>
+    MCHttpSource::MCUnreached UnreachedBy(NSError* error)
+    {
+        using enum MCHttpSource::MCUnreached;
+
+        if (std::ranges::contains(OfflineErrors, error.code))
+        {
+            return Offline;
+        }
+
+        return error.code == NSURLErrorCannotConnectToHost ? Refused : Network;
     }
 
     /// <summary>A transfer's failure that isn't the host out of reach.</summary>
@@ -74,9 +95,10 @@ namespace
         int Status = 0;
         std::string ContentRange;
         NSData* Bytes = nil;
-        /// <summary>For Done: what failed (empty: the answer ended), and whether the host was out of reach.</summary>
+        /// <summary>For Done: what failed (empty: the answer ended), and whether the host was out of reach, and why.</summary>
         std::string Error;
         bool Unreachable = false;
+        MCHttpSource::MCUnreached Why = MCHttpSource::MCUnreached::Network;
     };
 
     /// <summary>
@@ -225,7 +247,8 @@ namespace
              .Error = error != nil ? std::format("{} ({} {})", error.localizedDescription.UTF8String,
                                                  error.domain.UTF8String, static_cast<long>(error.code))
                                    : std::string(),
-             .Unreachable = error != nil && IsUnreachable(error)});
+             .Unreachable = error != nil && IsUnreachable(error),
+             .Why = error != nil && IsUnreachable(error) ? UnreachedBy(error) : MCHttpSource::MCUnreached::Network});
     }
 }
 @end
@@ -342,8 +365,15 @@ namespace
             }
 
             [_Delegate follow:transfer];
+            const auto started = std::chrono::steady_clock::now();
             [transfer->Task resume];
-            const auto done = Follow(*transfer, reply);
+            auto done = Follow(*transfer, reply);
+
+            if (!done)
+            {
+                done = std::unexpected(MCTimedFailure(done.error(), std::chrono::steady_clock::now() - started));
+            }
+
             [_Delegate follow:nullptr];
             [transfer->Task cancel];
             const std::scoped_lock lock(_Lock);
@@ -391,8 +421,8 @@ namespace
                             return {};
                         }
 
-                        return std::unexpected(
-                            MCHttpSource::MCGetError{.Unreachable = event->Unreachable, .Reason = event->Error});
+                        return std::unexpected(MCHttpSource::MCGetError{
+                            .Unreachable = event->Unreachable, .Reason = event->Error, .Why = event->Why});
                 }
 
                 if (!goOn)

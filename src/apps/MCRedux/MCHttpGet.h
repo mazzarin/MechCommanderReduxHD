@@ -14,6 +14,27 @@
 /// </summary>
 constexpr std::chrono::milliseconds HttpStepTime = std::chrono::seconds(30);
 
+/// <summary>
+/// A connection refused within this long was refused at once: a firewall on this computer (Windows itself tries a
+/// refused connection again for a second or two). One refused later is the tries to connect running out unanswered
+/// (Windows' take about 21 seconds an address), or a refusal from far off, tried at every address.
+/// </summary>
+constexpr std::chrono::seconds RefusedWithin{5};
+
+/// <summary>
+/// <paramref name="error"/> as it was; or, a connection refused that took <see cref="RefusedWithin"/> or longer
+/// (<paramref name="took"/>), as no answer.
+/// </summary>
+inline MCHttpSource::MCGetError MCTimedFailure(MCHttpSource::MCGetError error, std::chrono::steady_clock::duration took)
+{
+    if (error.Unreachable && error.Why == MCHttpSource::MCUnreached::Refused && took >= RefusedWithin)
+    {
+        error.Why = MCHttpSource::MCUnreached::Network;
+    }
+
+    return error;
+}
+
 /// <summary>A transfer of its own (one at a time); its connections are kept for the next file.</summary>
 std::unique_ptr<MCHttpSource::MCGet> MCMakeHttpGet();
 

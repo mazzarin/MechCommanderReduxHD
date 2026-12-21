@@ -101,6 +101,9 @@ namespace MCContentStage
         /// </summary>
         virtual bool HostUnreachable() const { return false; }
 
+        /// <summary>Why the host was out of reach, when <see cref="HostUnreachable"/>. Here no answer.</summary>
+        virtual MCHttpSource::MCUnreached Unreached() const { return MCHttpSource::MCUnreached::Network; }
+
         /// <summary>
         /// From now on, <paramref name="watch"/> is told how this source's tries again stand as they change, and those of
         /// the sources made from it later (<see cref="Another"/>). Set before it fetches. Here nothing is told: the

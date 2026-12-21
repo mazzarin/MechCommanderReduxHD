@@ -5,7 +5,10 @@
 
 #include "MCWinHttp.h"
 
+#include <netlistmgr.h>
+
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "ole32.lib")
 
 #include <algorithm>
 #include <array>
@@ -44,11 +47,99 @@ namespace
                                                          ERROR_WINHTTP_SECURE_CERT_CN_INVALID,
                                                          ERROR_WINHTTP_SECURE_INVALID_CERT};
 
-    /// <summary>What failed, with WinHTTP's error, and whether that's the host out of reach.</summary>
+    /// <summary>The network connections that carry traffic, Windows' own view (Network List Manager).</summary>
+    constexpr NLM_CONNECTIVITY Connected = static_cast<NLM_CONNECTIVITY>(
+        NLM_CONNECTIVITY_IPV4_SUBNET | NLM_CONNECTIVITY_IPV4_LOCALNETWORK | NLM_CONNECTIVITY_IPV4_INTERNET |
+        NLM_CONNECTIVITY_IPV6_SUBNET | NLM_CONNECTIVITY_IPV6_LOCALNETWORK | NLM_CONNECTIVITY_IPV6_INTERNET);
+
+    /// <summary>Whether Windows says this computer has no network at all (not known: false).</summary>
+    bool NoNetwork()
+    {
+        // This thread's COM, if it has none yet (a thread with its own keeps it).
+        const HRESULT started = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+        if (FAILED(started) && started != RPC_E_CHANGED_MODE)
+        {
+            return false;
+        }
+
+        bool none = false;
+        INetworkListManager* manager = nullptr;
+
+        if (SUCCEEDED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&manager))))
+        {
+            NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY_DISCONNECTED;
+            none = SUCCEEDED(manager->GetConnectivity(&connectivity)) && (connectivity & Connected) == 0;
+            manager->Release();
+        }
+
+        if (SUCCEEDED(started))
+        {
+            CoUninitialize();
+        }
+
+        return none;
+    }
+
+    /// <summary>Whether a proxy is set for this Windows account (Settings' manual proxy), which WinHTTP goes through.</summary>
+    bool ProxySet()
+    {
+        WINHTTP_CURRENT_USER_IE_PROXY_CONFIG config{};
+
+        if (!WinHttpGetIEProxyConfigForCurrentUser(&config))
+        {
+            return false;
+        }
+
+        const bool set = config.lpszProxy != nullptr && config.lpszProxy[0] != L'\0';
+
+        for (const LPWSTR text : {config.lpszAutoConfigUrl, config.lpszProxy, config.lpszProxyBypass})
+        {
+            if (text != nullptr)
+            {
+                GlobalFree(text);
+            }
+        }
+
+        return set;
+    }
+
+    /// <summary>
+    /// Why WinHTTP's <paramref name="error"/> (one of <see cref="UnreachableErrors"/>) left the host out of reach: no
+    /// network, or the name not found, is offline; with a proxy set, a connection failing is the proxy's; a connection
+    /// refused is a firewall's (MCTimedFailure tells one refused at once); anything else, no answer.
+    /// </summary>
+    MCHttpSource::MCUnreached UnreachedBy(DWORD error)
+    {
+        using enum MCHttpSource::MCUnreached;
+        const bool connecting = error == ERROR_WINHTTP_CANNOT_CONNECT || error == ERROR_WINHTTP_TIMEOUT ||
+                                error == ERROR_WINHTTP_NAME_NOT_RESOLVED;
+
+        if (NoNetwork())
+        {
+            return Offline;
+        }
+
+        if (connecting && ProxySet())
+        {
+            return Proxy;
+        }
+
+        if (error == ERROR_WINHTTP_NAME_NOT_RESOLVED)
+        {
+            return Offline;
+        }
+
+        return error == ERROR_WINHTTP_CANNOT_CONNECT ? Refused : Network;
+    }
+
+    /// <summary>What failed, with WinHTTP's error, and whether that's the host out of reach, and why.</summary>
     MCHttpSource::MCGetError Failed(std::string_view what, DWORD error)
     {
-        return {.Unreachable = std::ranges::find(UnreachableErrors, error) != UnreachableErrors.end(),
-                .Reason = std::format("{} failed (WinHTTP error {})", what, error)};
+        const bool unreachable = std::ranges::find(UnreachableErrors, error) != UnreachableErrors.end();
+        return {.Unreachable = unreachable,
+                .Reason = std::format("{} failed (WinHTTP error {})", what, error),
+                .Why = unreachable ? UnreachedBy(error) : MCHttpSource::MCUnreached::Network};
     }
 
     /// <summary>A failure that isn't WinHTTP's: never the host out of reach.</summary>
@@ -289,7 +380,13 @@ namespace
 
             if (!cancelledBefore)
             {
+                const auto started = std::chrono::steady_clock::now();
                 done = Follow(state, send, context, reply);
+
+                if (!done)
+                {
+                    done = std::unexpected(MCTimedFailure(done.error(), std::chrono::steady_clock::now() - started));
+                }
             }
 
             bool cancelled = false;

@@ -3568,9 +3568,9 @@ namespace
         MCContentStage::MCSource& _Inner;
     };
 
-    /// <summary>What the first start's window says when it can't reach the host: the likely cause, and the step.</summary>
-    constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR CONNECTION, FIREWALL AND ANTIVIRUS, THEN TRY AGAIN.";
+    /// <summary>What the first start's window says when it can't reach the host, by why: the cause, and the step.</summary>
+    constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
+    constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
 
     /// <summary>The first start's windows for the tests: hidden, saved with --shots as <paramref name="shot"/>.</summary>
     MCFirstStart::MCWindowOptions TestWindow(std::optional<size_t> answer, std::string_view shot = {})
@@ -3641,7 +3641,7 @@ TEST_CASE("first start: A, B, C typed in a row ask for the log; another key betw
 /// with their times, their home folder (their name in it) left out; SDL's log goes on as before, and is put back.
 /// </summary>
 TEST_CASE("first start: the start's log keeps SDL's lines with their times under the game's version and the machine, "
-          "the player's home folder written ~, and puts SDL's log back once stopped")
+          "the player's home folder written ~ however it's written, and puts SDL's log back once stopped")
 {
     SDL_LogOutputFunction before = nullptr;
     void* beforeData = nullptr;
@@ -3652,11 +3652,18 @@ TEST_CASE("first start: the start's log keeps SDL's lines with their times under
     std::string home = homeFolder;
     const char separator = home.back();
     home.pop_back();
+    // The same folder in capitals, written with the other separator.
+    const char otherSeparator = separator == '/' ? '\\' : '/';
+    std::string other = home;
+    std::ranges::transform(
+        other, other.begin(), [&](char c)
+        { return c == separator ? otherSeparator : static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
 
     {
         MCFirstStart::MCStartLog log;
         SDL_Log("Updates: keys.json from somewhere: no answer");
         SDL_Log("Getting the content for %s%cGames%cRedux", home.c_str(), separator, separator);
+        SDL_Log("Saves in %s%cSaves", other.c_str(), separator);
         log.Stop();
         SDL_Log("Updates: a line after the log stopped");
         const std::string text = log.Text();
@@ -3665,6 +3672,8 @@ TEST_CASE("first start: the start's log keeps SDL's lines with their times under
         CHECK(text.find("Updates: keys.json from somewhere: no answer\n") != std::string::npos);
         CHECK(text.find("Getting the content for ~") != std::string::npos);
         CHECK(text.find(home) == std::string::npos);
+        CHECK(text.find("Saves in ~") != std::string::npos);
+        CHECK(text.find(other) == std::string::npos);
         CHECK(text.find("after the log stopped") == std::string::npos);
         SDL_LogOutputFunction stopped = nullptr;
         void* stoppedData = nullptr;
@@ -3699,7 +3708,16 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
     const MCFailure unreachable = failure(*disk, *nowhere);
     CHECK(unreachable.Kind == MCFailureKind::Unreachable);
     CHECK(!unreachable.Reason.empty());
-    CHECK_EQ(MCFirstStart::ProblemText(unreachable), std::string(UnreachableText));
+    CHECK(unreachable.Why == MCHttpSource::MCUnreached::Refused);
+    CHECK_EQ(MCFirstStart::ProblemText(unreachable), std::string(RefusedText));
+
+    // Each cause in its own words.
+    using enum MCHttpSource::MCUnreached;
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Offline}),
+             std::string("THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN."));
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}),
+             std::string("THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN."));
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Network}), std::string(NetworkText));
 
     // The host there, but without the release's files: anything else.
     MCFolderSource empty(release.Host.Path() / "nowhere");
@@ -3844,7 +3862,7 @@ TEST_CASE("first start: a host that answers nothing: the install tells the windo
     const auto took = std::chrono::steady_clock::now() - start;
     REQUIRE(!installed.has_value());
     CHECK(installed.error().Kind == MCFailureKind::Unreachable);
-    CHECK_EQ(MCFirstStart::ProblemText(installed.error()), std::string(UnreachableText));
+    CHECK_EQ(MCFirstStart::ProblemText(installed.error()), std::string(NetworkText));
     CHECK(took >= MCSilentHost::Retries.RideOut);
     CHECK(took < MCSilentHost::Retries.RideOut + MCSilentHost::Step + MCSilentHost::Slack);
     CHECK(retried);
@@ -4084,7 +4102,8 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
 }
 
 TEST_CASE_ISOLATED("first start: a host that answers nothing: --get-content's window gives up once the ride-out has "
-                   "gone by, names a firewall or antivirus over TRY AGAIN and QUIT, and QUIT ends it")
+                   "gone by, says the network isn't letting the game through over TRY AGAIN and QUIT, and QUIT ends "
+                   "it")
 {
     if (!WindowsOpen())
     {
