@@ -465,7 +465,9 @@ auto MCViewWindow::UpdateWorldSurface() -> void
         // A size's pixels start as zeros, in the pixels kept when they hold enough (a zoom easing doesn't make them again
         // each frame). Port-only (Redux HD): drawn by the software renderer, with room for a pan to move the kept ground
         // in (platform/MCSlidingPixels.h).
-        MCSlidingPixels::Make(*WorldWindow, surfaceWidth, surfaceHeight, MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+        MCSlidingPixels::Make(*WorldWindow, surfaceWidth, surfaceHeight,
+                              MCRenderer::GpuDrawing() == MCGpuDrawing::Off &&
+                                  SDL_getenv("MC_PERF_NO_SLIDE") == nullptr); // PROBE
         WorldPane->Window = WorldWindow;
         WorldPane->X0 = 0;
         WorldPane->Y0 = 0;
