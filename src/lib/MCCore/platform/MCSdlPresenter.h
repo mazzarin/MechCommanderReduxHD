@@ -86,8 +86,8 @@ private:
     MCFrameQueuePacing _QueuePacing;
     uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
     /// <summary>
-    /// Port-only: when the last frame shown was handed over, or the wait for the screen after it ended (SDL_GetTicksNS;
-    /// 0: not since one was held back): the next frame's work starts then.
+    /// Port-only: when the last frame shown was handed over, later by the waits for the screen since (SDL_GetTicksNS;
+    /// 0: not since one was held back): the next frame's work is measured from then.
     /// </summary>
     uint64_t _ShownEndNs = 0;
     /// <summary>Port-only: how long the waits for the screen since the last frame shown took (ms), the screen's hold.</summary>

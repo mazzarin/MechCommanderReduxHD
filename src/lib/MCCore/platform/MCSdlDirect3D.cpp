@@ -13,7 +13,6 @@
 void MCScreenWaits::Begin()
 {
     _Due = 1;
-    _TimeoutsInRow = 0;
     _Paused = false;
     _RetryNs = 0;
 }
@@ -42,26 +41,23 @@ uint32_t MCScreenWaits::Run(const std::function<bool()>& wait, uint64_t nowNs)
     {
         if (!wait())
         {
-            if (++_TimeoutsInRow >= TimeoutsToPause)
-            {
-                _Paused = true;
-                _RetryNs = nowNs + RetryEvery;
-            }
-
+            // Out of step, or the screen takes no frames: drained before anything more is waited for.
+            _Due = 0;
+            _Paused = true;
+            _RetryNs = nowNs;
             break;
         }
 
         --_Due;
-        _TimeoutsInRow = 0;
         ++came;
     }
 
     return came;
 }
 
-bool MCScreenWaits::Drained(uint32_t came, uint32_t frames, uint64_t nowNs)
+bool MCScreenWaits::Drained(bool emptied, uint32_t frames, uint64_t nowNs)
 {
-    if (came == 0)
+    if (!emptied)
     {
         _RetryNs = nowNs + RetryEvery;
         return false;
@@ -69,7 +65,6 @@ bool MCScreenWaits::Drained(uint32_t came, uint32_t frames, uint64_t nowNs)
 
     // No frame queued and the count spent: the count builds back up to the latency as frames are shown unwaited.
     _Due = 1 - static_cast<int32_t>(frames);
-    _TimeoutsInRow = 0;
     _Paused = false;
     return true;
 }
@@ -139,6 +134,11 @@ struct MCSdlDirect3D::State
 
     ~State()
     {
+        if (Watching)
+        {
+            SDL_RemoveEventWatch(Watch, this);
+        }
+
         if (Waitable != nullptr)
         {
             CloseHandle(Waitable);
@@ -358,13 +358,7 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
     _State->Awake = std::jthread(KeepAwake, std::move(adapter), std::ref(_State->PresentedNs), std::ref(_State->Wakes));
 }
 
-MCSdlDirect3D::~MCSdlDirect3D()
-{
-    if (_State->Watching)
-    {
-        SDL_RemoveEventWatch(State::Watch, _State.get());
-    }
-}
+MCSdlDirect3D::~MCSdlDirect3D() = default;
 
 bool MCSdlDirect3D::Has() const
 {
@@ -460,16 +454,19 @@ bool MCSdlDirect3D::WaitForScreen()
     {
         // The game's thread waits here, so no frame is shown meanwhile: the drain ends with none left in the queue.
         uint32_t came = 0;
+        bool emptied = false;
 
-        while (came < DrainMost && WaitFor(state.Waitable, DrainWait))
+        while (came < DrainMost && !emptied)
         {
-            ++came;
+            emptied = !WaitFor(state.Waitable, DrainWait);
+            came += emptied ? 0 : 1;
         }
 
-        if (state.Waits.Drained(came, state.Frames, nowNs) && state.PauseLogged)
+        if (state.Waits.Drained(emptied, state.Frames, nowNs) && state.PauseLogged)
         {
             state.PauseLogged = false;
-            SDL_Log("MCSdlDirect3D: the screen takes frames again; frames are paced by its waitable again");
+            SDL_Log("MCSdlDirect3D: the screen's waitable drained (%u counts); frames are paced by it again",
+                    static_cast<unsigned>(came));
         }
 
         return true;
@@ -480,11 +477,11 @@ bool MCSdlDirect3D::WaitForScreen()
     if (state.Waits.Paused() && !state.PauseLogged)
     {
         state.PauseLogged = true;
-        SDL_Log("MCSdlDirect3D: the screen's frame latency waitable timed out %u times in a row (%lld ms each); its "
-                "waits paused, tried again every %llu ms",
-                static_cast<unsigned>(MCScreenWaits::TimeoutsToPause),
-                static_cast<long long>(ScreenWaitLongest.count()),
-                static_cast<unsigned long long>(MCScreenWaits::RetryEvery / 1'000'000));
+        SDL_Log(
+            "MCSdlDirect3D: the screen's frame latency waitable didn't come in %lld ms; its waits paused until it's "
+            "drained (at once, then every %llu ms until a drain ends empty)",
+            static_cast<long long>(ScreenWaitLongest.count()),
+            static_cast<unsigned long long>(MCScreenWaits::RetryEvery / 1'000'000));
     }
 
     return true;

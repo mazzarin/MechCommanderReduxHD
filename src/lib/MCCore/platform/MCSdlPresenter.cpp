@@ -20,6 +20,8 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     // Port-only: on Direct3D 11, three buffers and a frame latency waitable (MCSdlDirect3D).
     SDL_SetHint(MCSdlDirect3D::WaitableHint, "1");
     presenter->_Renderer.reset(SDL_CreateRenderer(presenter->_Window.get(), nullptr));
+    // Only this renderer's: no other is waited for (a renderer SDL makes for itself, or this one's device remade).
+    SDL_ResetHint(MCSdlDirect3D::WaitableHint);
 
     if (presenter->_Renderer == nullptr)
     {
@@ -87,15 +89,14 @@ void MCSdlPresenter::ShowBeforeInput()
         _Direct3D->WaitForScreen();
     }
 
-    // The screen's hold, as a wait for an image is (MCScreenPacing); the next frame's work starts after it
-    // (MCFrameQueuePacing).
-    const uint64_t endNs = SDL_GetTicksNS();
+    // The screen's hold, as a wait for an image is (MCScreenPacing), and not the frame's work (MCFrameQueuePacing).
+    const uint64_t waitNs = SDL_GetTicksNS() - startNs;
     constexpr double NsPerMs = 1e6;
-    _ScreenWaitMs += static_cast<double>(endNs - startNs) / NsPerMs;
+    _ScreenWaitMs += static_cast<double>(waitNs) / NsPerMs;
 
     if (_ShownEndNs != 0)
     {
-        _ShownEndNs = endNs;
+        _ShownEndNs += waitNs;
     }
 }
 

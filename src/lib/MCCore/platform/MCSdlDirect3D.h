@@ -14,9 +14,11 @@ struct SDL_Renderer;
 /// frame shown leaves the queue, raising the latency adds to it and lowering it doesn't take away (DXGI's, as DXVK
 /// copies it). So each frame shown is waited for once, before the next frame's input is read or, with no input read
 /// between (a load's pictures), before the next is shown; lowering the latency is waited for once a frame lowered.
-/// A wait that times out stays due; <see cref="TimeoutsToPause"/> in a row (the screen taking no frames) pause the
-/// waits, and from then on, every <see cref="RetryEvery"/>, the waitable is drained (<see cref="DrainDue"/>): once it
-/// gives a count back, the waits start again from its count spent and no frame queued.
+/// A wait that times out (a frame leaves the queue within a refresh or two) means the count is out of step (a frame
+/// counted that never reached this swap chain) or the screen held a frame unusually long: the waits pause, and the
+/// waitable is drained (<see cref="DrainDue"/>) at once, waiting for counts until none comes for several refreshes,
+/// after which they start again from its count spent and no frame queued (DXGI gives the count back for a frame it
+/// never shows too, as DXVK's copy notes). A drain that doesn't end so is tried again every <see cref="RetryEvery"/>.
 /// </summary>
 class MCScreenWaits
 {
@@ -30,34 +32,30 @@ public:
     /// <summary>The latency lowered by <paramref name="frames"/>: as many waits more, as DXGI's count keeps them.</summary>
     void Lowered(uint32_t frames);
     /// <summary>
-    /// Runs the waits due through <paramref name="wait"/> (whether the waitable came within its time), stopping at one
-    /// that timed out, which stays due (<see cref="TimeoutsToPause"/> in a row pause the waits at
-    /// <paramref name="nowNs"/>); how many came.
+    /// Runs the waits due through <paramref name="wait"/> (whether the waitable came within its time); one that timed
+    /// out pauses the waits, a drain due at once (<paramref name="nowNs"/>). How many came.
     /// </summary>
     uint32_t Run(const std::function<bool()>& wait, uint64_t nowNs);
-    /// <summary>Whether the waitable is to be drained now (paused or unsynced, and its retry come).</summary>
+    /// <summary>Whether the waitable is to be drained now (paused, and its drain's time come).</summary>
     bool DrainDue(uint64_t nowNs) const { return _Paused && nowNs >= _RetryNs; }
     /// <summary>
-    /// The waitable drained at <paramref name="nowNs"/>, its <paramref name="came"/> counts spent with no frame left to
-    /// leave the queue: with any, the waits start again at a latency of <paramref name="frames"/> (the next frames - 1
-    /// frames shown unwaited, the count built back up); with none, the screen still isn't taking frames, tried again
-    /// after <see cref="RetryEvery"/>. Whether they started again.
+    /// The waitable drained at <paramref name="nowNs"/>: <paramref name="emptied"/>, its count spent with no frame left
+    /// to leave the queue (the drain ended on a wait that timed out), the waits start again at a latency of
+    /// <paramref name="frames"/> (the next frames - 1 frames shown unwaited, the count built back up); otherwise tried
+    /// again after <see cref="RetryEvery"/>. Whether they started again.
     /// </summary>
-    bool Drained(uint32_t came, uint32_t frames, uint64_t nowNs);
+    bool Drained(bool emptied, uint32_t frames, uint64_t nowNs);
 
     /// <summary>The waits due before the next frame is shown (none or fewer: as many frames shown unwaited).</summary>
     int32_t Due() const { return _Due; }
-    /// <summary>Whether the waits are paused (time-outs, or unsynced) until a drain gives a count back.</summary>
+    /// <summary>Whether the waits are paused until the waitable is drained.</summary>
     bool Paused() const { return _Paused; }
 
-    /// <summary>Waits timed out in a row that pause the waits.</summary>
-    static constexpr uint32_t TimeoutsToPause = 3;
-    /// <summary>How often a paused waitable is drained, to see whether the screen takes frames again.</summary>
+    /// <summary>How long after a drain that didn't end empty the waitable is drained again.</summary>
     static constexpr uint64_t RetryEvery = 1'000'000'000;
 
 private:
     int32_t _Due = 0;
-    uint32_t _TimeoutsInRow = 0;
     bool _Paused = false;
     /// <summary>When a paused waitable is next drained (SDL_GetTicksNS).</summary>
     uint64_t _RetryNs = 0;
@@ -119,8 +117,8 @@ public:
     static constexpr const char* WaitableHint = "SDL_RENDER_DIRECT3D11_FRAME_LATENCY_WAITABLE";
     /// <summary>The longest one wait for the screen lasts (a frame leaves the queue within a refresh or two).</summary>
     static constexpr std::chrono::milliseconds ScreenWaitLongest{100};
-    /// <summary>The wait that ends a drain of the waitable (no frame left to leave the queue).</summary>
-    static constexpr std::chrono::milliseconds DrainWait{50};
+    /// <summary>The wait that ends a drain of the waitable (no frame left to leave the queue: several refreshes).</summary>
+    static constexpr std::chrono::milliseconds DrainWait{100};
     /// <summary>The most counts one drain spends (a long run with vsync off may have built up many).</summary>
     static constexpr uint32_t DrainMost = 1 << 16;
 
