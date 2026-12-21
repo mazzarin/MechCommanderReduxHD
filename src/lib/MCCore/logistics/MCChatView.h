@@ -104,11 +104,20 @@ public:
     static std::string AsChatBytes(std::string_view typed);
     /// <summary>
     /// A player's name in the chat's 1998 bytes for the game's notices: as AsChatBytes, and a '%' kept as the chat
-    /// formatter's "%%" (the WIP 16 review: Ace% showed as Ace), not taken for a code.
+    /// formatter's "%%" (the WIP 16 review: Ace% showed as Ace), not taken for a code; Port fix: its Windows-1252
+    /// characters past the 1998 box's kept (™ 0x99, € ’ ©: the 1998 fonts draw them), as the 1998 game's names held them.
     /// </summary>
     static std::string AsNameBytes(std::string_view name);
+    /// <summary>
+    /// <paramref name="name"/> in capitals in the chat's 1998 bytes (AsNameBytes), put in capitals while UTF-8: in the
+    /// bytes an accented letter before a ™ looks like a UTF-8 sequence to MCUpperText ("RENé™"). An emoji's words too.
+    /// </summary>
+    static std::string AsUpperNameBytes(std::string_view name);
 
-    /// <summary>A line's bytes as the chat holds them, in UTF-8 for the remade screens (0xbf-0xfd the code points).</summary>
+    /// <summary>
+    /// A line's bytes as the chat holds them, in UTF-8 for the remade screens (0xa0-0xff the code points; 0x80-0x9f a
+    /// name's Windows-1252 characters, 0x99 ™).
+    /// </summary>
     static std::string AsUtf8(std::string_view bytes);
 
     /// <summary>

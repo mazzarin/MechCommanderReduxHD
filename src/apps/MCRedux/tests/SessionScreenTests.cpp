@@ -1426,6 +1426,35 @@ TEST_CASE("session screen: the chat says each emoji as short text, one each howe
 }
 
 /// <summary>
+/// Port fix (the user's 21 Dec): a player's name keeps its ™ in the chat's 1998 bytes (0x99, which the 1998 fonts draw),
+/// and the code page's other characters past the 1998 box's (€ ’ ©), as the 1998 game's names held them; the battle's
+/// chat showed "Ace" for "Ace™", which CLASSIC's screens showed whole. A C1 control or a character the
+/// code page lacks is left out as before; a typed line keeps to the 1998 box's characters. The chat's bytes back in
+/// UTF-8 for the remade screens give the ™ itself, not U+0099.
+/// </summary>
+TEST_CASE("session screen: a name keeps its trade mark sign in the chat's bytes; a typed line the 1998 box's own")
+{
+    const std::string name = std::string("Ace") + std::string(ChatTradeMark);
+    CHECK_EQ(MCChatView::AsNameBytes(name), std::string("Ace\x99"));
+    CHECK_EQ(MCChatView::AsNameBytes(std::string("Ace%") + std::string(ChatTradeMark)), std::string("Ace%%\x99"));
+    CHECK_EQ(MCChatView::AsNameBytes("\xc3\xa9\xe2\x82\xac\xe2\x80\x99\xc2\xa9"), std::string("\xe9\x80\x92\xa9"));
+    CHECK_EQ(MCChatView::AsNameBytes(std::string("A\xc2\x85") + "B\xe3\x81\x82"), std::string("AB"));
+
+    CHECK_EQ(MCChatView::AsChatBytes(std::string("5 ") + std::string(ChatTradeMark)), std::string("5 "));
+
+    CHECK_EQ(MCChatView::AsUtf8("Ace\x99"), name);
+    CHECK_EQ(MCChatView::AsUtf8("\xe9\x80"), std::string("\xc3\xa9\xe2\x82\xac"));
+    CHECK_EQ(MCChatView::AsUtf8("\x81"), std::string("\xc2\x81"));
+
+    // In capitals, put in capitals while UTF-8: the é before the ™ too ("RENé™" from the bytes' E9 99).
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ren\xc3\xa9\xe2\x84\xa2"), std::string("REN\xc9\x99"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ace%"), std::string("ACE%%"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes(std::string("Ace") + std::string(ChatThumbsUp)),
+             std::string("ACE (THUMBS UP)"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes("\xc3\xa3\xc2\xa9"), std::string("\xc3\xa9"));
+}
+
+/// <summary>
 /// The remade room's boxes take what the 1998 room's did. The chat sends what the 1998 chat box could
 /// (MCLogChatInput): its characters one byte each, the accented 0xbf-0xfd as those bytes, '%' (the chat formatter's
 /// code) and the rest left out, and shows that line back with its accents, as it does the chat's names and its own

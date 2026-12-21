@@ -38,6 +38,7 @@
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpSession.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
@@ -7336,9 +7337,20 @@ namespace
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
         const std::string id = CoopSessionHeld().Campaign.Id;
         const std::vector<uint8_t> saved = CoopSaveMade();
+
+        // Port fix (the user's 21 Dec): the host named in UTF-8 as typed, its ™ too (it was in the chat's bytes, not
+        // UTF-8): this game's copy of the host's name given one before the host leaves.
+        constexpr std::string_view TradeMarkUtf8 = "\xe2\x84\xa2";
+        MCSessionManager& session = *MultiPlayer()->SessionManager;
+        const auto host =
+            std::ranges::find(session.Players, CoopHostName, [](const auto& player) { return player->Name; });
+        REQUIRE(host != session.Players.end());
+        const std::string hostName = std::string(CoopHostName) + std::string(TradeMarkUtf8);
+        (*host)->Name = hostName;
+
         MCTwoGames::Say(ThreeWord(folder, ThreePlannedFile, name), "1");
         MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); });
-        CHECK(MCTestGuest::DialogText().contains(CoopHostName));
+        CHECK(MCTestGuest::DialogText().contains(hostName));
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
         REQUIRE(kept.has_value());
         CHECK(*kept == saved);

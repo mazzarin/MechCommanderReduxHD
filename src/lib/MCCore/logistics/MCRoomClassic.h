@@ -77,7 +77,10 @@ public:
         bool CanTeamChat = false;
         /// <summary>The host's button is LET IN, MCO's players waiting.</summary>
         bool LetsIn = false;
-        /// <summary>Port-only: whom or what the room waits for, in 1998's capitals; empty when it waits for nothing.</summary>
+        /// <summary>
+        /// Port-only: whom or what the room waits for, in 1998's capitals and the game fonts' characters
+        /// (MCFontGlyphs::TextOf); empty when it waits for nothing.
+        /// </summary>
         std::string Waits;
         /// <summary>Port-only: a co-op campaign's difficulty in 1998's capitals, the room being one's; none for a match's.</summary>
         std::optional<std::string> Difficulty;
@@ -104,6 +107,8 @@ public:
         int ChatOffset = 0;
         /// <summary>The times MATCH OPTIONS' rows were made.</summary>
         uint64_t OptionsMade = 0;
+        /// <summary>The foot's box's lines, as drawn (UTF-8); none while it waits for nothing.</summary>
+        std::vector<std::string> Waits;
     };
 
     MCSeen Seen() const;

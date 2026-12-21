@@ -19,4 +19,13 @@ namespace MCFontGlyphs
 
     /// <summary>Whether VFX font <paramref name="font"/> lists <paramref name="character"/> with a glyph that draws.</summary>
     bool Draws(std::span<const uint8_t> font, uint8_t character);
+
+    /// <summary>
+    /// <paramref name="utf8"/> in the characters the game's fonts list: a code point under 256 its own byte (Latin-1, and
+    /// the 1998 bytes the remade screens pass as code points, MCChatView::AsUtf8), any other its Windows-1252 byte (a
+    /// player's name from the network: ™ 0x99), '?' for one the code page lacks. Port fix: CLASSIC's screens
+    /// (MCRmlGameFonts::Characters) and the battle's own text drawing a name (a hover tag's owner line, the latencies
+    /// line) take it alike; the battle's drew the name's UTF-8 bytes, a ™ as "â„¢" (the user's 21 Dec).
+    /// </summary>
+    std::string TextOf(std::string_view utf8);
 }

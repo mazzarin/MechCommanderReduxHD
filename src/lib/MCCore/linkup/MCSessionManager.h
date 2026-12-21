@@ -549,7 +549,10 @@ public:
     std::function<MCSendFault(uint32_t toID, std::span<const uint8_t> message)> SendFault;
     /// <summary>Sends <paramref name="msg"/> the way its header says (group, guaranteed or plain).</summary>
     void SendMessageFromInfo(MCFidpMessage& msg);
-    /// <summary>The latency statistics line (null outside a session).</summary>
+    /// <summary>
+    /// The latency statistics line (null outside a session), drawn in a 1998 font: its names in the game fonts' characters
+    /// (MCFontGlyphs::TextOf).
+    /// </summary>
     std::optional<std::string> GetStats();
 
     /// <summary>The connections DirectPlay offers.</summary>
