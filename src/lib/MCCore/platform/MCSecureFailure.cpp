@@ -50,9 +50,31 @@ namespace
     }
 
     /// <summary>
+    /// The UTF-8 character starting <paramref name="text"/>'s bytes: as long as its first byte says, every byte after it
+    /// continuing it; none when it isn't one (a continuation alone, a first byte UTF-8 never has, a character cut short).
+    /// </summary>
+    std::string_view FirstCharacter(std::string_view text)
+    {
+        const auto first = static_cast<unsigned char>(text.front());
+        const size_t length = first < 0x80             ? 1
+                              : (first & 0xE0) == 0xC0 ? 2
+                              : (first & 0xF0) == 0xE0 ? 3
+                              : (first & 0xF8) == 0xF0 ? 4
+                                                       : 0;
+
+        if (length == 0 || length > text.size() ||
+            !std::ranges::all_of(text.substr(1, length - 1), [](char byte) { return Continues(byte); }))
+        {
+            return {};
+        }
+
+        return text.substr(0, length);
+    }
+
+    /// <summary>
     /// <paramref name="name"/> as the log takes it, unambiguous between its quotes: its quotes and backslashes escaped,
-    /// anything that breaks a line (a control character, U+0085, U+2028, U+2029) written '?', and no longer than
-    /// <see cref="NameMostBytes"/> as written, cut between characters.
+    /// anything that breaks a line (a control character, U+0085, U+2028, U+2029) and any byte that isn't UTF-8 written
+    /// '?', and no longer than <see cref="NameMostBytes"/> as written, cut between characters.
     /// </summary>
     std::string Logged(std::string_view name)
     {
@@ -60,20 +82,12 @@ namespace
 
         for (size_t at = 0; at < name.size();)
         {
-            // The character at hand, whole: its first byte and those that continue it.
-            size_t length = 1;
-
-            while (at + length < name.size() && Continues(name[at + length]))
-            {
-                ++length;
-            }
-
-            const std::string_view character = name.substr(at, length);
-            const auto first = static_cast<unsigned char>(character.front());
+            const std::string_view character = FirstCharacter(name.substr(at));
+            const auto first = static_cast<unsigned char>(name[at]);
             std::string written(character);
 
-            if (character == NextLine || character == LineSeparator || character == ParagraphSeparator || first < ' ' ||
-                first == Delete)
+            if (character.empty() || character == NextLine || character == LineSeparator ||
+                character == ParagraphSeparator || first < ' ' || first == Delete)
             {
                 written = "?";
             }
@@ -88,7 +102,7 @@ namespace
             }
 
             logged += written;
-            at += length;
+            at += std::max<size_t>(character.size(), 1);
         }
 
         return logged;

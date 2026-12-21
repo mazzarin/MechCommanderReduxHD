@@ -3736,6 +3736,12 @@ TEST_CASE("first start: a secure connection refused is logged once a host with w
     CHECK(line.find("\"Two?lines, \\\"quoted\\\" \\\\ and?more\"") != std::string::npos);
     CHECK(line.find('\n') == std::string::npos);
 
+    // Bytes that aren't UTF-8 written '?' each: a continuation alone (after a line separator, which stays caught), a
+    // character cut short.
+    CHECK(Line("host.example", SecureFailureError, InvalidCaFlag,
+               MCCertificate{.Subject = "a\xE2\x80\xA8\x80" "b\xE2\x80", .Issuer = "Issuer"})
+              .find("for \"a??b??\", issued by") != std::string::npos);
+
     // The cap counts what's written: an escape that would pass it is left out whole.
     const std::string quoteLast =
         Line("host.example", SecureFailureError, InvalidCaFlag,
