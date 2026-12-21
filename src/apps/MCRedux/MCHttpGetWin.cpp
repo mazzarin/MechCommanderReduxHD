@@ -222,14 +222,14 @@ namespace
 
     /// <summary>
     /// Whether this program's connections to <paramref name="host"/> are refused on this computer, before they leave
-    /// it: a firewall's rule. Asked of each of its addresses until one says, or <paramref name="stopped"/> (not known:
-    /// false).
+    /// it: a firewall's rule. Each of its addresses asked, in any order: refused here by one and let out by none (one
+    /// let out, or <paramref name="stopped"/>: false).
     /// </summary>
     bool BlockedHere(const std::wstring& host, INTERNET_PORT port, const std::function<bool()>& stopped)
     {
         WSADATA data{};
 
-        if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
+        if (stopped() || WSAStartup(MAKEWORD(2, 2), &data) != 0)
         {
             return false;
         }
@@ -238,20 +238,29 @@ namespace
         hints.ai_socktype = SOCK_STREAM;
         hints.ai_protocol = IPPROTO_TCP;
         ADDRINFOW* found = nullptr;
-        std::optional<bool> refused;
+        bool blocked = false;
 
         if (GetAddrInfoW(host.c_str(), std::to_wstring(port).c_str(), &hints, &found) == 0)
         {
-            for (const ADDRINFOW* at = found; at != nullptr && !refused && !stopped(); at = at->ai_next)
+            for (const ADDRINFOW* at = found; at != nullptr; at = at->ai_next)
             {
-                refused = RefusedHere(*at);
+                const std::optional<bool> refused = stopped() ? std::optional(false) : RefusedHere(*at);
+
+                // A connection let out (or a stop): not a block here, whatever another address said.
+                if (refused.has_value() && !*refused)
+                {
+                    blocked = false;
+                    break;
+                }
+
+                blocked = blocked || refused.value_or(false);
             }
 
             FreeAddrInfoW(found);
         }
 
         WSACleanup();
-        return refused.value_or(false);
+        return blocked;
     }
 
     /// <summary>What failed, with WinHTTP's error, and whether that's the host out of reach, and why.</summary>
