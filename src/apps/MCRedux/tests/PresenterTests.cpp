@@ -397,11 +397,15 @@ TEST_CASE("presenter: the graphics chip is given work only while no frame has be
 
     // A load: work from 35 ms after the last frame, then every 20 ms.
     CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, 0, Start + 1).value_or(0), Start + after);
+    CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, 0, Start + after / 2).value_or(0), Start + after);
     uint64_t woke = Start + after;
 
     for (int i = 0; i < 10; ++i)
     {
+        // Due from the last work, wherever in the wait it's asked (Astra: asked only at the work, a rule counting from
+        // now would pass too).
         CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, woke, woke).value_or(0), woke + every);
+        CHECK_EQ(MCSdlDirect3D::KeepAwakeDue(Start, woke, woke + every / 2).value_or(0), woke + every);
         woke += every;
     }
 
