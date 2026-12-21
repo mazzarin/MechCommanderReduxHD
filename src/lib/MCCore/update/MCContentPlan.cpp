@@ -42,6 +42,51 @@ namespace
         return std::unexpected(std::string(MCSha256::StoppedError));
     }
 
+    /// <summary>The bytes of the listed files a plan has looked at, told as it goes (<see cref="MCLooked"/>).</summary>
+    class MCLookedAt
+    {
+    public:
+        MCLookedAt(const MCLooked& tell, uint64_t whole) : _Tell(tell), _Whole(whole) { Tell(0); }
+
+        /// <summary>A file of <paramref name="size"/> bytes looked at.</summary>
+        void Done(uint64_t size)
+        {
+            _Done += size;
+            Tell(0);
+        }
+
+        /// <summary>
+        /// The goOn a hash of the next file, <paramref name="size"/> bytes in the list, takes: <paramref name="goOn"/>'s
+        /// answer, each read before it told as looked at (MCSha256::OfFile asks before each of its reads).
+        /// </summary>
+        std::function<bool()> Hashing(const std::function<bool()>& goOn, uint64_t size)
+        {
+            if (!_Tell)
+            {
+                return goOn;
+            }
+
+            return [this, &goOn, size, reads = uint64_t{0}]() mutable
+            {
+                Tell(std::min(size, reads++ * MCSha256::FileReadBytes));
+                return !Stopped(goOn);
+            };
+        }
+
+    private:
+        void Tell(uint64_t extra) const
+        {
+            if (_Tell)
+            {
+                _Tell(std::min(_Done + extra, _Whole), _Whole);
+            }
+        }
+
+        const MCLooked& _Tell;
+        uint64_t _Whole = 0;
+        uint64_t _Done = 0;
+    };
+
     /// <summary>
     /// The file at <paramref name="onDisk"/>: its recorded hash when its size and time are as <paramref name="had"/>
     /// recorded them, else the one <paramref name="hashes"/> kept when they're as it found them, else hashed now (counted
@@ -190,7 +235,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
                                                        const MCSha256::MCDigest& listHash,
                                                        const std::set<std::string, std::less<>>& sets,
                                                        const MCHashes& hashes, std::string_view platform,
-                                                       const std::function<bool()>& goOn)
+                                                       const std::function<bool()>& goOn, const MCLooked& looked)
 {
     MCPlan plan;
     plan.Record.Release = list.Release;
@@ -211,13 +256,13 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
     plan.Record.SetBytes = MCContentList::SetBytes(counted);
 
     // The files of the sets, each variant of one of them in its file's place.
-    for (const MCContentList::MCFile& file : MCContentList::ForSets(list, sets))
-    {
-        if (LeftToProgram(platform, file.Path))
-        {
-            continue;
-        }
+    std::vector<MCContentList::MCFile> files = MCContentList::ForSets(list, sets);
+    std::erase_if(files, programs);
+    MCLookedAt lookedAt(looked, std::ranges::fold_left(files, uint64_t{0},
+                                                       [](uint64_t sum, const auto& file) { return sum + file.Size; }));
 
+    for (const MCContentList::MCFile& file : files)
+    {
         if (Stopped(goOn))
         {
             return Stop();
@@ -259,7 +304,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
             case MCContentFolder::MCKind::File:
             {
                 step.OnDisk = found->Path;
-                const auto hashed = Hashed(folder, found->Path, had, hashes, plan, goOn);
+                const auto hashed = Hashed(folder, found->Path, had, hashes, plan, lookedAt.Hashing(goOn, file.Size));
 
                 if (!hashed)
                 {
@@ -306,6 +351,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
         record.Path = step.OnDisk;
         plan.Record.Files.insert_or_assign(folded, std::move(record));
         plan.Steps.push_back(std::move(step));
+        lookedAt.Done(file.Size);
     }
 
     for (const auto& [folded, had] : installed.Files)

@@ -1,7 +1,14 @@
 #include "stdafx.h"
 #include "MCFirstStart.h"
+#include "MCTelemetryBackend.h"
+#include "MCVersion.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSdlHandle.h"
+
+#include <array>
+#include <cctype>
+#include <deque>
+#include <mutex>
 
 namespace
 {
@@ -19,17 +26,38 @@ namespace
     constexpr float AmountTop = 30.0f;
     constexpr float BarTop = 48.0f;
     constexpr float BarHeight = 10.0f;
-    /// <summary>The speed and time left, under the bar.</summary>
+    /// <summary>The speed and time left, under the bar; or that a file is tried again.</summary>
     constexpr float RateTop = 66.0f;
 
-    /// <summary>What the line under the heading says before the bytes are known, while what's here is checked, and once closed.</summary>
+    /// <summary>
+    /// What the line under the heading says before the bytes are known and while the files already here are looked at,
+    /// while what's here is checked, and once closed.
+    /// </summary>
     constexpr std::string_view LookingText = "LOOKING AT WHAT'S NEEDED.";
     constexpr std::string_view CheckingText = "CHECKING WHAT'S ALREADY DOWNLOADED.";
     constexpr std::string_view StoppingText = "STOPPING.";
 
-    /// <summary>What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText).</summary>
-    constexpr std::string_view UnreachableText =
-        "CAN'T REACH THE DOWNLOAD SERVER. CHECK YOUR INTERNET CONNECTION, THEN TRY AGAIN.";
+    /// <summary>The line under the bar while a file is tried again.</summary>
+    constexpr std::string_view RetryingText = "TRYING THE DOWNLOAD SERVER AGAIN.";
+
+    /// <summary>The heading for a moment once the start's log is copied (A, B, C typed).</summary>
+    constexpr std::string_view LogCopiedText = "LOG COPIED.";
+    constexpr std::chrono::seconds LogCopiedFor{2};
+
+    /// <summary>The keys typed in a row that copy the log, the most of it kept, and its home folder's stand-in.</summary>
+    constexpr std::array<SDL_Keycode, 3> CopyKeys = {SDLK_A, SDLK_B, SDLK_C};
+    constexpr size_t MostLogBytes = 256 * 1024;
+    constexpr std::string_view HomeShown = "~";
+
+    /// <summary>
+    /// What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText); the host out of reach,
+    /// by why: offline, a firewall here, the proxy, the network between.
+    /// </summary>
+    constexpr std::string_view OfflineText =
+        "THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN.";
+    constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
+    constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+    constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
     constexpr std::string_view DiskFullText =
         "NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY "
         "AGAIN.";
@@ -51,6 +79,13 @@ namespace
 
     /// <summary>How often the window is drawn while the work goes on.</summary>
     constexpr int32_t FrameMilliseconds = 50;
+
+    /// <summary>
+    /// While nothing can be measured (the server contacted, a file tried again before any bytes are known), a block this
+    /// share of the bar's width goes from one end to the other and back in <see cref="SweepMilliseconds"/>.
+    /// </summary>
+    constexpr float SweepShare = 0.25f;
+    constexpr uint64_t SweepMilliseconds = 2400;
 
     /// <summary>
     /// How long a closed window draws itself STOPPING while the work stops (its transfer cancelled, it ends at once);
@@ -256,21 +291,49 @@ namespace
         Present(renderer, shot);
     }
 
-    /// <summary>The progress's report and the speed measured, as the window draws them.</summary>
+    /// <summary>The progress's report, whether a file is tried again and the speed measured, as the window draws them.</summary>
     struct MCShown
     {
         MCUpdateWork::MCProgressReport Report;
+        bool Retrying = false;
         const MCUpdateWork::MCRate& Rate;
         bool Stopping = false;
     };
 
     /// <summary>
-    /// Draws the window: the heading, the amount, the bar, and under it the speed and time left while bytes are to come
-    /// (not while checking or stopping); saved to <paramref name="shot"/> when given.
+    /// The bar's filled part, in the drawing's units, of a bar <paramref name="width"/> wide: the share in hand; or,
+    /// with nothing to measure yet (no bytes known, not stopping), a block going to and fro, so the window is plainly
+    /// at work.
+    /// </summary>
+    SDL_FRect FilledBar(const MCShown& shown, float width)
+    {
+        const uint64_t received = shown.Report.Received;
+        const uint64_t expected = shown.Report.Expected;
+
+        if (expected == 0 && !shown.Stopping)
+        {
+            // From 0 to 1 and back, by the clock.
+            const uint64_t at = SDL_GetTicks() % SweepMilliseconds;
+            const float half = static_cast<float>(SweepMilliseconds) / 2;
+            const float place =
+                at < SweepMilliseconds / 2 ? static_cast<float>(at) / half : 2 - static_cast<float>(at) / half;
+            const float block = width * SweepShare;
+            return {Margin + (width - block) * place, BarTop, block, BarHeight};
+        }
+
+        const double share =
+            expected > 0 ? std::min(1.0, static_cast<double>(received) / static_cast<double>(expected)) : 0.0;
+        return {Margin, BarTop, width * static_cast<float>(share), BarHeight};
+    }
+
+    /// <summary>
+    /// Draws the window: the heading, the amount (or what's going on), the bar, and under it that a file is tried again
+    /// or, while bytes are to come, the speed and time left (not while checking or stopping); saved to
+    /// <paramref name="shot"/> when given.
     /// </summary>
     void Draw(SDL_Renderer* renderer, std::string_view heading, const MCShown& shown, const std::filesystem::path& shot)
     {
-        const auto& [received, expected, checking] = shown.Report;
+        const auto& [received, expected, checking, planning] = shown.Report;
         SetColor(renderer, Background);
         SDL_RenderClear(renderer);
         SetColor(renderer, Amber);
@@ -278,17 +341,20 @@ namespace
         SDL_RenderDebugText(renderer, Margin, AmountTop,
                             MCFirstStart::AmountLine(shown.Report, shown.Stopping).c_str());
 
+        if (shown.Retrying && !shown.Stopping)
+        {
+            SDL_RenderDebugText(renderer, Margin, RateTop, std::string(RetryingText).c_str());
+        }
+
         // Once all is in (the files flushed, the update armed), there's no speed to tell.
-        if (!shown.Stopping && !checking && received < expected)
+        else if (!shown.Stopping && !checking && !planning && received < expected)
         {
             const std::string rate = shown.Rate.Text();
             SDL_RenderDebugText(renderer, Margin, RateTop, rate.c_str());
         }
 
         const float barWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
-        const double share =
-            expected > 0 ? std::min(1.0, static_cast<double>(received) / static_cast<double>(expected)) : 0.0;
-        const SDL_FRect filled{Margin, BarTop, barWidth * static_cast<float>(share), BarHeight};
+        const SDL_FRect filled = FilledBar(shown, barWidth);
         SDL_RenderFillRect(renderer, &filled);
         SetColor(renderer, BarEdge);
         const SDL_FRect edge{Margin, BarTop, barWidth, BarHeight};
@@ -303,7 +369,7 @@ namespace
     void Sample(MCUpdateWork::MCRate& rate, const MCUpdateWork::MCProgressReport& report,
                 const MCFirstStart::MCProgress& progress)
     {
-        if (report.Checking || report.Expected == 0)
+        if (report.Checking || report.Planning || report.Expected == 0)
         {
             rate.Reset();
             return;
@@ -311,6 +377,40 @@ namespace
 
         rate.Add(std::chrono::steady_clock::now(), progress.Network(),
                  report.Expected - std::min(report.Received, report.Expected));
+    }
+
+    /// <summary>
+    /// The start's log in <paramref name="options"/> copied to the clipboard, the player having asked for it (A, B, C
+    /// typed): whether it was.
+    /// </summary>
+    bool CopyLog(const MCFirstStart::MCWindowOptions& options)
+    {
+        if (!options.Log)
+        {
+            SDL_Log("First start: the log was asked for, but none is kept");
+            return false;
+        }
+
+        const std::string text = options.Log->get().Text();
+
+        if (!SDL_SetClipboardText(text.c_str()))
+        {
+            SDL_Log("First start: the log can't be copied: %s", SDL_GetError());
+            return false;
+        }
+
+        SDL_Log("First start: the log was copied (%zu bytes)", text.size());
+        return true;
+    }
+
+    /// <summary>
+    /// The window's heading at <paramref name="now"/>: <paramref name="heading"/>, or for a moment once the log is
+    /// copied (until <paramref name="copiedUntil"/>), that it was.
+    /// </summary>
+    std::string_view HeadingShown(std::string_view heading, std::chrono::steady_clock::time_point copiedUntil,
+                                  std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now())
+    {
+        return now < copiedUntil ? LogCopiedText : heading;
     }
 
     /// <summary><see cref="MCFirstStart::Run"/> in a window open already.</summary>
@@ -325,6 +425,8 @@ namespace
         bool closed = false;
         std::chrono::steady_clock::time_point stopBy;
         MCUpdateWork::MCRate rate;
+        MCFirstStart::MCCopyKeys copyKeys;
+        std::chrono::steady_clock::time_point copiedUntil;
 
         while (!running.Finished())
         {
@@ -339,6 +441,11 @@ namespace
                     stopBy = std::chrono::steady_clock::now() + StopWait;
                     running.Stop();
                 }
+                else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && copyKeys.Pressed(event.key.key) &&
+                         CopyLog(options))
+                {
+                    copiedUntil = std::chrono::steady_clock::now() + LogCopiedFor;
+                }
             }
 
             if (closed && std::chrono::steady_clock::now() >= stopBy)
@@ -348,12 +455,16 @@ namespace
 
             const MCUpdateWork::MCProgressReport report = running.Progress().Report();
             Sample(rate, report, running.Progress());
-            Draw(renderer, heading, {.Report = report, .Rate = rate, .Stopping = closed}, {});
+            Draw(renderer, HeadingShown(heading, copiedUntil),
+                 {.Report = report, .Retrying = running.Progress().Retrying(), .Rate = rate, .Stopping = closed}, {});
             SDL_WaitEventTimeout(nullptr, FrameMilliseconds);
         }
 
         Draw(renderer, heading,
-             {.Report = running.Progress().Report(), .Rate = rate, .Stopping = closed && !running.Finished()},
+             {.Report = running.Progress().Report(),
+              .Retrying = running.Progress().Retrying(),
+              .Rate = rate,
+              .Stopping = closed && !running.Finished()},
              options.Shot);
 
         if (closed && !running.Finished())
@@ -383,7 +494,7 @@ std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& repor
         return std::string(StoppingText);
     }
 
-    if (report.Expected == 0)
+    if (report.Expected == 0 || report.Planning)
     {
         return std::string(LookingText);
     }
@@ -403,7 +514,21 @@ std::string MCFirstStart::ProblemText(const MCFailure& failure)
     switch (failure.Kind)
     {
         case MCFailureKind::Unreachable:
-            return std::string(UnreachableText);
+        {
+            switch (failure.Why)
+            {
+                case MCHttpSource::MCUnreached::Offline:
+                    return std::string(OfflineText);
+                case MCHttpSource::MCUnreached::Refused:
+                    return std::string(RefusedText);
+                case MCHttpSource::MCUnreached::Proxy:
+                    return std::string(ProxyText);
+                case MCHttpSource::MCUnreached::Network:
+                    break;
+            }
+
+            return std::string(NetworkText);
+        }
         case MCFailureKind::DiskFull:
             return std::format(DiskFullText, MCUpdateWork::SizeText(failure.BytesShort));
         case MCFailureKind::NewerProgram:
@@ -533,6 +658,8 @@ namespace
         size_t lit = 0;
         // The button the mouse went down on: one pressed is one let go on where it went down.
         std::optional<size_t> pressedOn;
+        MCFirstStart::MCCopyKeys copyKeys;
+        std::chrono::steady_clock::time_point copiedUntil;
 
         if (options.Answer)
         {
@@ -542,10 +669,22 @@ namespace
 
         for (;;)
         {
-            DrawQuestion(renderer, heading, lines, laidOut, lit, {});
+            // The heading drawn and the wait that follows go by the same moment, so LOG COPIED never outstays it.
+            const auto now = std::chrono::steady_clock::now();
+            DrawQuestion(renderer, HeadingShown(heading, copiedUntil, now), lines, laidOut, lit, {});
             SDL_Event event;
 
-            if (!SDL_WaitEvent(&event))
+            // While LOG COPIED shows, the window is drawn again once it's over, an event or not.
+            if (now < copiedUntil)
+            {
+                const auto left = std::chrono::ceil<std::chrono::milliseconds>(copiedUntil - now);
+
+                if (!SDL_WaitEventTimeout(&event, static_cast<int32_t>(left.count())))
+                {
+                    continue;
+                }
+            }
+            else if (!SDL_WaitEvent(&event))
             {
                 SDL_Log("First start: the question's window gets no events: %s", SDL_GetError());
                 return std::nullopt;
@@ -595,6 +734,11 @@ namespace
                         if (event.key.repeat)
                         {
                             break;
+                        }
+
+                        if (copyKeys.Pressed(event.key.key) && CopyLog(options))
+                        {
+                            copiedUntil = std::chrono::steady_clock::now() + LogCopiedFor;
                         }
 
                         switch (event.key.key)
@@ -680,4 +824,148 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
         SDL_Log("First start: the player tries again");
         (*open)->SetHeight(WindowHeight);
     }
+}
+
+bool MCFirstStart::MCCopyKeys::Pressed(uint32_t key)
+{
+    // A key out of turn starts again, at the second when it's the first.
+    if (key == CopyKeys[_InRow])
+    {
+        ++_InRow;
+    }
+    else
+    {
+        _InRow = key == CopyKeys.front() ? 1 : 0;
+    }
+
+    if (_InRow < CopyKeys.size())
+    {
+        return false;
+    }
+
+    _InRow = 0;
+    return true;
+}
+
+struct MCFirstStart::MCStartLog::MCKept
+{
+    using MCClock = std::chrono::steady_clock;
+
+    /// <summary>SDL's log goes here: the line kept, then passed on as SDL's log was.</summary>
+    static void SDLCALL Keep(void* data, int category, SDL_LogPriority priority, const char* message)
+    {
+        auto& kept = *static_cast<MCKept*>(data);
+        const double seconds = std::chrono::duration<double>(MCClock::now() - kept.Start).count();
+        std::string line = std::format("{:8.3f} {}", seconds, message);
+
+        {
+            const std::scoped_lock lock(kept.Lock);
+            kept.Bytes += line.size();
+            kept.Lines.push_back(std::move(line));
+
+            while (kept.Bytes > MostLogBytes && kept.Lines.size() > 1)
+            {
+                kept.Bytes -= kept.Lines.front().size();
+                kept.Lines.pop_front();
+            }
+        }
+
+        if (kept.Before != nullptr)
+        {
+            kept.Before(kept.BeforeData, category, priority, message);
+        }
+    }
+
+    mutable std::mutex Lock;
+    std::deque<std::string> Lines;
+    size_t Bytes = 0;
+    SDL_LogOutputFunction Before = nullptr;
+    void* BeforeData = nullptr;
+    bool Keeping = false;
+    MCClock::time_point Start = MCClock::now();
+    std::chrono::sys_seconds Started = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    /// <summary>The player's home folder, without its last separator; empty when SDL can't say.</summary>
+    std::string Home;
+};
+
+namespace
+{
+    /// <summary>The player's home folder as SDL gives it, without its last separator: empty when it can't say.</summary>
+    std::string HomeFolder()
+    {
+        const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME);
+        std::string folder = home != nullptr ? home : "";
+
+        while (!folder.empty() && (folder.back() == '/' || folder.back() == '\\'))
+        {
+            folder.pop_back();
+        }
+
+        return folder;
+    }
+
+    /// <summary>
+    /// <paramref name="line"/> with each <paramref name="home"/> in it written "~": its letters' case aside, and either
+    /// separator for either (a path a player typed, or made of Windows' and SDL's parts, mixes them).
+    /// </summary>
+    std::string WithoutHome(std::string line, std::string_view home)
+    {
+        if (home.empty())
+        {
+            return line;
+        }
+
+        const auto separator = [](char c) { return c == '/' || c == '\\'; };
+        const auto same = [&](char a, char b)
+        {
+            return (separator(a) && separator(b)) ||
+                   std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        };
+
+        for (auto at = std::ranges::search(line, home, same).begin(); at != line.end();
+             at = std::ranges::search(line, home, same).begin())
+        {
+            line.replace(at, at + static_cast<std::ptrdiff_t>(home.size()), HomeShown);
+        }
+
+        return line;
+    }
+}
+
+MCFirstStart::MCStartLog::MCStartLog() : _Kept(std::make_unique<MCKept>())
+{
+    _Kept->Home = HomeFolder();
+    SDL_GetLogOutputFunction(&_Kept->Before, &_Kept->BeforeData);
+    SDL_SetLogOutputFunction(MCKept::Keep, _Kept.get());
+    _Kept->Keeping = true;
+}
+
+MCFirstStart::MCStartLog::~MCStartLog()
+{
+    Stop();
+}
+
+void MCFirstStart::MCStartLog::Stop()
+{
+    if (_Kept->Keeping)
+    {
+        SDL_SetLogOutputFunction(_Kept->Before, _Kept->BeforeData);
+        _Kept->Keeping = false;
+    }
+}
+
+std::string MCFirstStart::MCStartLog::Text() const
+{
+    std::string text = std::format("MechCommander Redux HD {}\n{} {}, {} cores, {} MB\nstarted {:%F %T} UTC\n",
+                                   MC_VERSION_SHOWN, SDL_GetPlatform(), MCSystemVersion(), SDL_GetNumLogicalCPUCores(),
+                                   SDL_GetSystemRAM(), _Kept->Started);
+    const std::scoped_lock lock(_Kept->Lock);
+
+    for (const std::string& line : _Kept->Lines)
+    {
+        text += WithoutHome(line, _Kept->Home);
+        text += '\n';
+    }
+
+    return text;
 }

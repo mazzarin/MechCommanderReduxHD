@@ -26,6 +26,19 @@ namespace MCHttpSource
         virtual bool Body(std::span<const char> bytes) = 0;
     };
 
+    /// <summary>Why a host couldn't be reached, as far as this computer can tell (MCGetError::Why).</summary>
+    enum class MCUnreached : uint8_t
+    {
+        /// <summary>No answer, or the secure connection refused: something between blocks it (a network's filter).</summary>
+        Network,
+        /// <summary>This computer isn't on the internet: no network, or no name found.</summary>
+        Offline,
+        /// <summary>The connection refused at once: a firewall on this computer.</summary>
+        Refused,
+        /// <summary>The proxy set on this computer didn't answer.</summary>
+        Proxy,
+    };
+
     /// <summary>Why a transfer failed, and whether it's because the host couldn't be reached.</summary>
     struct MCGetError
     {
@@ -35,6 +48,8 @@ namespace MCHttpSource
         /// </summary>
         bool Unreachable = false;
         std::string Reason;
+        /// <summary>Unreachable: why, as the platform's error and the computer's network say.</summary>
+        MCUnreached Why = MCUnreached::Network;
     };
 
     /// <summary>What a POST sends (MCGet::Post): its body, the body's type, and the user agent it names.</summary>

@@ -54,7 +54,8 @@ namespace MCTestHosts
     /// ("Range: bytes=N-"), one connection at a time, each closed after its answer. It can ignore ranges, as a host
     /// may, cut the next answer off after some bytes, as a lost connection does, answer the next requests with a
     /// failure, as a busy host does, send a file's requests on to another address, as GitHub does, stall the next
-    /// answer after some bytes, and send its answers slowly.
+    /// answer after some bytes, send its answers slowly, answer nothing at all, as a firewall or proxy that swallows a
+    /// connection does, and close a connection without answering, as one that drops it does.
     /// </summary>
     class MCTestHost
     {
@@ -114,6 +115,18 @@ namespace MCTestHosts
             _FailStatus = status;
             _FailCount = count;
         }
+
+        /// <summary>
+        /// The next <paramref name="count"/> requests get no answer at all: each connection is held, silent, until the
+        /// client gives up on it (or a long while). Those dropped (DropNext) come first.
+        /// </summary>
+        void SilentNext(int count) { _SilentCount = count; }
+
+        /// <summary>
+        /// The next <paramref name="count"/> requests' connections are closed at once, with no answer (before any
+        /// SilentNext holds).
+        /// </summary>
+        void DropNext(int count) { _DropCount = count; }
 
         /// <summary>Requests for <paramref name="name"/> are sent on to <paramref name="address"/> (302), from now on.</summary>
         void Redirect(std::string name, std::string address)
@@ -219,6 +232,17 @@ namespace MCTestHosts
                 {
                     redirect = sentOn->second;
                 }
+            }
+
+            if (_DropCount.fetch_sub(1) > 0)
+            {
+                return;
+            }
+
+            if (_SilentCount.fetch_sub(1) > 0)
+            {
+                Hold(client);
+                return;
             }
 
             if (_FailCount.fetch_sub(1) > 0)
@@ -359,6 +383,8 @@ namespace MCTestHosts
         std::atomic<std::chrono::milliseconds> _PaceWait{};
         std::atomic<int> _FailStatus = 0;
         std::atomic<int> _FailCount = 0;
+        std::atomic<int> _SilentCount = 0;
+        std::atomic<int> _DropCount = 0;
         std::mutex _Lock;
         std::vector<std::string> _Ranges;
         std::vector<std::string> _Paths;

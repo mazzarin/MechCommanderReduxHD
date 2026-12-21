@@ -576,15 +576,20 @@ namespace
     }
 #endif
 
-    /// <summary>The start's content step (MCContentAtStart.h) for the copy in <paramref name="options"/>.</summary>
+    /// <summary>
+    /// The start's content step (MCContentAtStart.h) for the copy in <paramref name="options"/>, its windows copying
+    /// <paramref name="log"/> for the player who asks (MCFirstStart::MCCopyKeys).
+    /// </summary>
     MCContentAtStart::MCStart StartFor(const MCLaunchOptions& options,
-                                       const std::vector<MCSignedFile::MCPublicKey>& rootKeys)
+                                       const std::vector<MCSignedFile::MCPublicKey>& rootKeys,
+                                       const MCFirstStart::MCStartLog& log)
     {
         return {.GameFolder = options.DataFolder,
                 .RunningBuild = MC_VERSION_BUILD,
                 .Content = rootKeys.empty() ? std::nullopt : std::optional(ContentSetup(options, rootKeys)),
                 .Source = MakeContentSource,
-                .LowestContentRelease = LowestContentRelease};
+                .LowestContentRelease = LowestContentRelease,
+                .Window = {.Log = log}};
     }
 
     /// <summary>
@@ -606,12 +611,14 @@ namespace
             return 1;
         }
 
+        const MCFirstStart::MCStartLog log;
         const std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
         const std::unique_ptr<MCUpdateLock> gameLock =
             rootKeys.empty() ? nullptr : MCUpdateLock::Open(options.DataFolder, MCUpdateLock::GameLock);
         SDL_Log("Getting the content for %s", MCFileSystem::ToUtf8(options.DataFolder).c_str());
-        return MCContentAtStart::GetContentOnly(
-            StartFor(options, rootKeys), gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock) : std::nullopt);
+        return MCContentAtStart::GetContentOnly(StartFor(options, rootKeys, log),
+                                                gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock)
+                                                                    : std::nullopt);
     }
 
     /// <summary>
@@ -898,7 +905,9 @@ int main(int argc, char** argv)
         updates ? MCUpdateLock::Open(options->DataFolder, MCUpdateLock::GameLock) : nullptr;
     const MCOptionalRef<MCUpdateLock> heldLock =
         gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock) : std::nullopt;
-    const MCContentAtStart::MCStart start = StartFor(*options, rootKeys);
+    // The start's log, kept until the game opens, for its windows to copy (the game keeps none on Windows).
+    MCFirstStart::MCStartLog startLog;
+    const MCContentAtStart::MCStart start = StartFor(*options, rootKeys, startLog);
 
     if (played.Updates && !MCContentAtStart::SwapStaged(start, options->GameCommandLine, heldLock))
     {
@@ -950,6 +959,7 @@ int main(int argc, char** argv)
         }
     }
 
+    startLog.Stop();
     MCFileSystem::SetGameRoot(options->DataFolder);
     MCFileSystem::SetUserRoot(options->UserFolder);
     MCFileSystem::SetLauncherRoot(played.Launcher);

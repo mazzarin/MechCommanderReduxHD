@@ -163,6 +163,7 @@ namespace
         /// which made the workers' (MCSource::Another), never fetched those files, so it can't say so itself.
         /// </summary>
         bool WorkerUnreachable() const { return _WorkerUnreachable; }
+        MCHttpSource::MCUnreached WorkerUnreached() const { return _WorkerWhy; }
 
         std::expected<void, std::string> Run()
         {
@@ -929,6 +930,9 @@ namespace
 
                 if (!fetched && source.HostUnreachable())
                 {
+                    // Workers out of reach for different causes: something between, as a source's round has it.
+                    const MCHttpSource::MCUnreached why = source.Unreached();
+                    _WorkerWhy = !_WorkerUnreachable || _WorkerWhy == why ? why : MCHttpSource::MCUnreached::Network;
                     _WorkerUnreachable = true;
                 }
 
@@ -1251,6 +1255,7 @@ namespace
         std::atomic<bool> _Damaged = false;
         /// <summary>A worker's fetch failed with the host out of reach (<see cref="WorkerUnreachable"/>).</summary>
         std::atomic<bool> _WorkerUnreachable = false;
+        std::atomic<MCHttpSource::MCUnreached> _WorkerWhy = MCHttpSource::MCUnreached::Network;
         /// <summary>How many zips are fetched at once: as many as the disk has room for, at most ZipWorkers (CheckSpace).</summary>
         size_t _ZipsAhead = 1;
         /// <summary>The workers' sources while they fetch ahead.</summary>
@@ -1546,18 +1551,20 @@ std::expected<void, MCUpdateWork::MCFailure> MCContentStage::Stage(MCUpdateDisk&
     }
 
     MCFailureKind kind = MCFailureKind::Other;
+    MCHttpSource::MCUnreached why = MCHttpSource::MCUnreached::Network;
 
     // A worker's source too: zips or patches fetched at once each come over a source of their own.
     if (source.HostUnreachable() || stager.WorkerUnreachable())
     {
         kind = MCFailureKind::Unreachable;
+        why = source.HostUnreachable() ? source.Unreached() : stager.WorkerUnreached();
     }
     else if (stager.Damaged())
     {
         kind = MCFailureKind::Damaged;
     }
 
-    return std::unexpected(MCUpdateWork::MCFailure{.Kind = kind, .Reason = std::move(staged.error())});
+    return std::unexpected(MCUpdateWork::MCFailure{.Kind = kind, .Reason = std::move(staged.error()), .Why = why});
 }
 
 std::expected<void, std::string> MCContentStage::Arm(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,

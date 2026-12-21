@@ -409,6 +409,11 @@ namespace
     };
 }
 
+std::string MCSystemVersion()
+{
+    return SystemVersion();
+}
+
 std::unique_ptr<MCTelemetry::MCBackend> MCMakeTelemetryBackend(const std::filesystem::path& userFolder)
 {
     return MCMakeTelemetryBackend(userFolder, ServerUrl);
