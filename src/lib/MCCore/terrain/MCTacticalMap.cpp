@@ -1669,15 +1669,22 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
 {
     auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
+    // Port fix: only a unit that moves is DATA's, open or closed; anything else leaves the unit shown before. Asked
+    // before the pictures go: a train's car (an ally's, so clicked) left the unit shown before on the page without its
+    // pilot's picture, and drawing it crashed. A building taken while DATA was closed (an enemy's, clicked to attack)
+    // opened on an empty page under the unit before's buttons and pictures, which a save's load showed without them.
+    if (obj != nullptr && !IsMoverClass(obj->ObjectClass))
+    {
+        return;
+    }
+
     if (DisplayType() != MCTacmapPage::Info)
     {
         TacticalInterface()->Battle().DataObject = obj;
         return;
     }
 
-    // Port fix: asked before the pictures go. A train's car (an ally's, so clicked) left the unit shown before on the
-    // page without its pilot's picture, and drawing it crashed.
-    if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
+    if (obj == nullptr)
     {
         return;
     }

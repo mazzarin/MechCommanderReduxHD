@@ -162,6 +162,11 @@ auto MCMechBar::CleanUp() -> void
         CloseGuiObject(lanceIcon);
         lanceIcon.reset();
     }
+
+    // Port fix: no card lit for the next mission (the bar is the game's, for every mission). The radio's red frame and
+    // the mouse's stayed on their part ids, shown on the next mission's units of those ids.
+    VideoId = -1;
+    HighlightId = -1;
 }
 
 auto MCMechBar::Buttons() const -> std::vector<std::shared_ptr<MCFriendlyMechIcon>>

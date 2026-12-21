@@ -417,6 +417,14 @@ namespace
                 // Nothing moves until the battlefield is in full view (tell). The keys held before the load are let go.
                 GamePaused = true;
                 MCInput::LetGoOfKeys();
+
+                // And the battle's own: a scroll key's release went with the screen the load left, and the view
+                // scrolled on.
+                if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
+                {
+                    tactical->ReleaseHeldKeys();
+                }
+
                 return;
             }
 

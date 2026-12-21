@@ -115,6 +115,24 @@ TEST_CASE_ISOLATED("game: DATA draws a pilot who comes aboard the vehicle it sho
     CHECK(TacticalInterface()->Battle().DataObject.lock().get() == vehicle.get());
 }
 
+namespace
+{
+    /// <summary>An object that doesn't move with a part of its own (a building), the first in the default list.</summary>
+    std::shared_ptr<MCBaseObject> FixedObject()
+    {
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            if (!IsMoverClass(object->ObjectClass) && object->PartId > 0 &&
+                ObjectList()->FindObjectFromPart(object->PartId) == object)
+            {
+                return object;
+            }
+        }
+
+        return nullptr;
+    }
+}
+
 /// <summary>
 /// DATA open on a 'Mech, then asked for something that doesn't move (a click on a friendly train's car): the 'Mech stays
 /// on the page with its pilot's picture, where the picture went and the next draw crashed.
@@ -131,23 +149,44 @@ TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when asked for an object that isn
     REQUIRE(mech != nullptr);
     TacticalInterface()->ShowUnitData(mech->PartId);
     Frames(DrawnFrames);
-    std::shared_ptr<MCBaseObject> fixed;
-
-    for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
-    {
-        if (!IsMoverClass(object->ObjectClass) && object->PartId > 0 &&
-            ObjectList()->FindObjectFromPart(object->PartId) == object)
-        {
-            fixed = object;
-            break;
-        }
-    }
-
+    const std::shared_ptr<MCBaseObject> fixed = FixedObject();
     REQUIRE(fixed != nullptr);
     TacticalInterface()->SetDataUnit(fixed->PartId);
     TacticalMap()->RefreshPage();
     Frames(DrawnFrames);
     CHECK(TacticalInterface()->Battle().DataObject.lock().get() == mech.get());
+}
+
+/// <summary>
+/// DATA on a 'Mech, closed, and something that doesn't move taken (an enemy building clicked to attack on the map
+/// page): DATA keeps its 'Mech, and opens on it with its pilot's picture. It took the building and opened on an empty
+/// page under the 'Mech's buttons and picture, which a save's load showed without them.
+/// </summary>
+TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when an object that isn't a unit is taken while DATA is closed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    MCTacticalInterface& iface = *TacticalInterface();
+    iface.ShowUnitData(mech->PartId);
+    Frames(DrawnFrames);
+    iface.ShowPage(MCTacmapPage::Map);
+    Frames(DrawnFrames);
+    const std::shared_ptr<MCBaseObject> fixed = FixedObject();
+    REQUIRE(fixed != nullptr);
+
+    iface.SetDataUnit(fixed->PartId);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
+    iface.ShowPage(MCTacmapPage::Info);
+    Frames(DrawnFrames);
+    CHECK(iface.Battle().DataObject.lock().get() == mech.get());
+    REQUIRE(TacticalMap()->InfoPorts[0] != nullptr);
+    CHECK(TacticalMap()->InfoPorts[0]->SharedFrame() != nullptr);
 }
 
 /// <summary>
@@ -186,4 +225,27 @@ TEST_CASE_ISOLATED("game: a pilot's video plays on when the mission takes the pi
     CHECK_EQ(TacticalInterface()->MechBar->VideoId, -1);
     map->VideoWindow->SetStar(nullptr);
     pilot->Vehicle = vehicle;
+}
+
+/// <summary>
+/// A mission ends with a pilot's card lit red for the radio and another under the mouse: the 'Mech bar, the game's for
+/// every mission, starts the next (RETRY, REPLAY or the next) with no card lit. Its frames stayed on their part ids,
+/// and the next mission's units of those ids showed them till the radio or the mouse changed them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's end leaves no card lit on the 'Mech bar for the next")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMechBar> bar = TacticalInterface()->MechBar.Lock();
+    REQUIRE(bar != nullptr);
+    bar->VideoId = MCMover::FirstPartId;
+    bar->HighlightId = MCMover::FirstPartId + 1;
+    // As the mission's end (EndScenario) has it.
+    bar->CleanUp();
+    CHECK_EQ(bar->VideoId, -1);
+    CHECK_EQ(bar->HighlightId, -1);
 }

@@ -1294,6 +1294,35 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// A scroll key held as F8 loads this mission's quick save, its release lost with the screen the load leaves: the view
+/// doesn't scroll on after it. The load let go of the keys the platform holds, not the battle's own, and the view
+/// scrolled on till the key was pressed and let go again.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't scroll the view on after it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    REQUIRE(WaitFor([] { return !Scenario()->StartingUp; }));
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+
+    // Held, as a scroll key's press leaves it.
+    TacticalInterface()->ScrollKeysHeld[0] = true;
+    TacticalInterface()->ScrollDirection = 0;
+    MCQuickSave::Load();
+    REQUIRE(MCScreenChange::Running());
+    REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+    CHECK_EQ(TacticalInterface()->ScrollDirection, -1);
+    CHECK(std::ranges::none_of(TacticalInterface()->ScrollKeysHeld, std::identity()));
+}
+
+/// <summary>
 /// OB-297 (fixed): a weapon in none of a 'Mech's critical spaces (LosTech lists some) fires from hot spot 0, not from
 /// whatever number lay past its body's locations: a loaded battle's shots left from another place than the unbroken's.
 /// </summary>
