@@ -23,6 +23,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCRegisteredBlock.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
@@ -301,16 +302,19 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
     std::mt19937 random(20'12'2026);
     std::vector<uint8_t> screen(static_cast<size_t>(ScreenWidth) * ScreenHeight);
     std::vector<uint8_t> ops(screen.size(), 0);
-    std::array<uint8_t, 256> inverse{};
+    // (Registered as draw data, as a colour table's owner registers it: one that isn't is a fault, asserted.)
+    const MCRegisteredBlock inverse(MCColorTable::extent, MCDataKind::Tables);
 
-    for (size_t i = 0; i < inverse.size(); ++i)
+    for (size_t i = 0; i < inverse.Size(); ++i)
     {
-        inverse[i] = static_cast<uint8_t>(255 - i);
+        inverse.Bytes()[i] = static_cast<uint8_t>(255 - i);
     }
 
+    const int64_t unregistered = MCRenderer::UnregisteredDraws();
     MCRenderer::ResetOpTables();
-    const uint8_t inverted = MCRenderer::OpFor(MCColorTable(inverse));
+    const uint8_t inverted = MCRenderer::OpFor(MCColorTable(inverse.Bytes().first<MCColorTable::extent>()));
     REQUIRE(inverted != 0);
+    CHECK_EQ(MCRenderer::UnregisteredDraws(), unregistered);
     std::uniform_int_distribution<int> percent(0, 99);
 
     for (size_t i = 0; i < screen.size(); ++i)
@@ -863,11 +867,168 @@ TEST_CASE("presenter: AUTO's screen in its own pixels takes a whole number of th
         CHECK_EQ(screen.y, wholeCase.ScreenHeight);
     }
 
-    // Shown three times its size, centred: a column (and a row) of the window to spare.
-    CHECK(SameViewport(MCPresentViewport(2560, 1440, 853, 480, {}), MCViewport{0.5f, 0.0f, 2559.0f, 1440.0f}));
-    CHECK(SameViewport(MCPresentViewport(2561, 1201, 1280, 600, {}), MCViewport{0.5f, 0.5f, 2560.0f, 1200.0f}));
+    // Shown three times its size, centred from a whole window pixel: a column (and a row) of the window to spare, after it.
+    CHECK(SameViewport(MCPresentViewport(2560, 1440, 853, 480, {}), MCViewport{0.0f, 0.0f, 2559.0f, 1440.0f}));
+    CHECK(SameViewport(MCPresentViewport(2561, 1201, 1280, 600, {}), MCViewport{0.0f, 0.0f, 2560.0f, 1200.0f}));
     // A screen that doesn't fit a whole number of times is letterboxed as before.
     CHECK(SameViewport(MCPresentViewport(2560, 1440, 960, 540, {}), MCViewport{0.0f, 0.0f, 2560.0f, 1440.0f}));
+}
+
+namespace
+{
+    /// <summary>The colour SDL clears the window to around the view: no view pixel's (their green is under 256's).</summary>
+    constexpr SDL_Color OutsideView{255, 255, 255, 255};
+
+    /// <summary>
+    /// The view pixel (<paramref name="x"/>, <paramref name="y"/>)'s colour in the coded picture: its column in red
+    /// and green, its row in blue and alpha.
+    /// </summary>
+    SDL_Color CodedPixel(int x, int y)
+    {
+        constexpr int Byte = 256;
+        return SDL_Color{static_cast<uint8_t>(x % Byte), static_cast<uint8_t>(x / Byte), static_cast<uint8_t>(y % Byte),
+                         static_cast<uint8_t>(y / Byte)};
+    }
+
+    /// <summary>The view pixel a window pixel of the coded picture shows, or none outside the view.</summary>
+    std::optional<SDL_Point> CodedPoint(SDL_Color color)
+    {
+        if (color.r == OutsideView.r && color.g == OutsideView.g && color.b == OutsideView.b &&
+            color.a == OutsideView.a)
+        {
+            return std::nullopt;
+        }
+
+        constexpr int Byte = 256;
+        return SDL_Point{color.r + (color.g * Byte), color.b + (color.a * Byte)};
+    }
+}
+
+/// <summary>
+/// Port fix (Astra's review of 0.9.2's soft-frame, #6): a view with an odd window pixel to spare (AUTO's 853 lines across
+/// 2560, three each) is shown, pointed at and read from one whole window pixel. SDL's logical presentation (the software
+/// renderer's) draws a coded picture; at the view's first and last pixels and just outside them, each window pixel, at
+/// its left edge, middle and right, maps the mouse to the view pixel SDL shows there (none outside), and the viewport the
+/// GPU blits to and a screenshot reads (rounded) starts on that pixel. The view's origin was .5: SDL drew from 0, the
+/// GPU and a screenshot from 1, and the mouse took a pixel's left third as the view pixel before.
+/// </summary>
+TEST_CASE("presenter: a view with an odd pixel to spare is shown, pointed at and read from one whole window pixel")
+{
+    /// <summary>A window's pixels and the view shown in it.</summary>
+    struct MCOddCase
+    {
+        int OutputWidth = 0;
+        int OutputHeight = 0;
+        int ViewWidth = 0;
+        int ViewHeight = 0;
+    };
+
+    // A column to spare (AUTO at 1440 lines), three (four each), a column and a row.
+    for (const MCOddCase& odd :
+         {MCOddCase{2560, 1440, 853, 480}, MCOddCase{2563, 1920, 640, 480}, MCOddCase{2561, 1201, 1280, 600}})
+    {
+        const MCViewport viewport =
+            MCPresentViewport(odd.OutputWidth, odd.OutputHeight, odd.ViewWidth, odd.ViewHeight, {});
+        MCTest::Scope scope(std::format("{}x{} in {}x{}, from {},{}", odd.ViewWidth, odd.ViewHeight, odd.OutputWidth,
+                                        odd.OutputHeight, viewport.X, viewport.Y));
+        CHECK_EQ(viewport.X, std::floor(viewport.X));
+        CHECK_EQ(viewport.Y, std::floor(viewport.Y));
+
+        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> output(
+            SDL_CreateSurface(odd.OutputWidth, odd.OutputHeight, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+        REQUIRE(output != nullptr);
+        std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(SDL_CreateSoftwareRenderer(output.get()),
+                                                                               SDL_DestroyRenderer);
+        REQUIRE(renderer != nullptr);
+        std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> picture(
+            SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, odd.ViewWidth,
+                              odd.ViewHeight),
+            SDL_DestroyTexture);
+        REQUIRE(picture != nullptr);
+        std::vector<SDL_Color> coded(static_cast<size_t>(odd.ViewWidth) * static_cast<size_t>(odd.ViewHeight));
+
+        for (int y = 0; y < odd.ViewHeight; y++)
+        {
+            for (int x = 0; x < odd.ViewWidth; x++)
+            {
+                coded[(static_cast<size_t>(y) * static_cast<size_t>(odd.ViewWidth)) + static_cast<size_t>(x)] =
+                    CodedPixel(x, y);
+            }
+        }
+
+        REQUIRE(SDL_UpdateTexture(picture.get(), nullptr, coded.data(),
+                                  odd.ViewWidth * static_cast<int>(sizeof(SDL_Color))));
+        REQUIRE(SDL_SetTextureBlendMode(picture.get(), SDL_BLENDMODE_NONE));
+        REQUIRE(SDL_SetTextureScaleMode(picture.get(), SDL_SCALEMODE_NEAREST));
+
+        // As MCSdlPresenter shows a frame composited at the window's pixels: whole, SDL's integer scale.
+        REQUIRE(SDL_SetRenderLogicalPresentation(renderer.get(), odd.ViewWidth, odd.ViewHeight,
+                                                 SDL_LOGICAL_PRESENTATION_INTEGER_SCALE));
+        REQUIRE(SDL_SetRenderDrawColor(renderer.get(), OutsideView.r, OutsideView.g, OutsideView.b, OutsideView.a));
+        REQUIRE(SDL_RenderClear(renderer.get()));
+        REQUIRE(SDL_RenderTexture(renderer.get(), picture.get(), nullptr, nullptr));
+        REQUIRE(SDL_FlushRenderer(renderer.get()));
+
+        const auto shownAt = [&output](int x, int y)
+        {
+            const auto* const row = static_cast<const SDL_Color*>(output->pixels) +
+                                    (static_cast<ptrdiff_t>(y) * output->pitch / static_cast<int>(sizeof(SDL_Color)));
+            return CodedPoint(row[x]);
+        };
+
+        const auto first = static_cast<int>(viewport.X);
+        const auto top = static_cast<int>(viewport.Y);
+        const auto last = static_cast<int>(viewport.X + viewport.W) - 1;
+        const auto bottom = static_cast<int>(viewport.Y + viewport.H) - 1;
+        CHECK(shownAt(first, top).has_value());
+        CHECK(shownAt(last, bottom).has_value());
+
+        // Across a middle row, and down a middle column: the first and last pixels, the ones beside them, and those
+        // just outside, where the window has them.
+        const int middleY = (top + bottom) / 2;
+        const int middleX = (first + last) / 2;
+
+        for (const bool across : {true, false})
+        {
+            const int from = across ? first : top;
+            const int to = across ? last : bottom;
+            const int most = across ? odd.OutputWidth : odd.OutputHeight;
+
+            for (const int at : {from - 1, from, from + 1, from + 2, from + 3, to - 3, to - 2, to - 1, to, to + 1})
+            {
+                if (at < 0 || at >= most)
+                {
+                    continue;
+                }
+
+                const int windowX = across ? at : middleX;
+                const int windowY = across ? middleY : at;
+                const std::optional<SDL_Point> shown = shownAt(windowX, windowY);
+
+                for (const float within : {0.0f, 0.5f, 0.99f})
+                {
+                    MCTest::Scope pixelScope(std::format("window {},{} +{}", windowX, windowY, within));
+                    const float pointX = static_cast<float>(windowX) + (across ? within : 0.5f);
+                    const float pointY = static_cast<float>(windowY) + (across ? 0.5f : within);
+                    float logicalX = 0.0f;
+                    float logicalY = 0.0f;
+                    const bool inside = MCDisplay::MapToLogical(viewport, odd.ViewWidth, odd.ViewHeight, pointX, pointY,
+                                                                logicalX, logicalY);
+                    REQUIRE_EQ(inside, shown.has_value());
+
+                    if (shown.has_value())
+                    {
+                        CHECK_EQ(static_cast<int>(std::floor(logicalX)), shown->x);
+                        CHECK_EQ(static_cast<int>(std::floor(logicalY)), shown->y);
+                    }
+                }
+            }
+        }
+
+        // The GPU blits to, and a screenshot reads from, the viewport rounded: the same pixel.
+        CHECK_EQ(static_cast<int>(std::lround(viewport.X)), first);
+        CHECK_EQ(static_cast<int>(std::lround(viewport.Y)), top);
+    }
 }
 
 /// <summary>

@@ -422,6 +422,11 @@ MCViewport MCPresentViewport(int outputWidth, int outputHeight, int viewWidth, i
         view.X = (outW - view.W) / 2.0f;
     }
 
+    // Port fix: from a whole window pixel, where SDL's logical presentation draws it (it floors the offset), so the GPU's
+    // blit, the mouse and a screenshot take the same one. An odd pixel to spare (AUTO's 853 lines across 2560, three
+    // each) left the offset at .5: the GPU drew from 1, the mouse took it as .5, SDL from 0.
+    view.X = std::floor(view.X);
+    view.Y = std::floor(view.Y);
     return view;
 }
 
