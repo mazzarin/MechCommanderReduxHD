@@ -169,11 +169,17 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     if (frame.ScaledOutput())
     {
         // The view at the window's pixels: the UI taken nearest, the underlays at their own resolution.
-        MCComposeScaled(frame, _Composed, _ComposeWorkers);
+        // soft-frame probe (scratch): MC_SOFTFRAME_OFF=threads composites on the game's thread alone.
+        static const bool probeNoThreads = std::getenv("MC_SOFTFRAME_OFF") != nullptr &&
+                                           std::strstr(std::getenv("MC_SOFTFRAME_OFF"), "threads") != nullptr;
+        MCFrameLog::Scope probePart("present.frame.compose");
+        MCComposeScaled(frame, _Composed,
+                        probeNoThreads ? MCOptionalRef<MCWorkers>() : MCOptionalRef<MCWorkers>(_ComposeWorkers));
         pixels = _Composed;
     }
     else if (!frame.Underlays.empty())
     {
+        MCFrameLog::Scope probePart("present.frame.compose");
         _Composed.assign(frame.Pixels.begin(),
                          frame.Pixels.begin() + static_cast<ptrdiff_t>(frame.Width) * frame.Height);
         MCRenderer::ComposeUnderlays(frame.Screen.get(), _Composed, MCRect{0, 0, frame.Width - 1, frame.Height - 1});
@@ -421,8 +427,12 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
 
 void MCSdlPresenter::PaceQueue()
 {
+    // soft-frame probe (scratch): MC_SOFTFRAME_OFF=queue leaves the screen's queue as SDL set it.
+    static const bool probeNoQueue = std::getenv("MC_SOFTFRAME_OFF") != nullptr &&
+                                     std::strstr(std::getenv("MC_SOFTFRAME_OFF"), "queue") != nullptr;
+
     // The loop's own holds would count as the frames' work.
-    if (!_Direct3D->Has() || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
+    if (probeNoQueue || !_Direct3D->Has() || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
     {
         return;
     }

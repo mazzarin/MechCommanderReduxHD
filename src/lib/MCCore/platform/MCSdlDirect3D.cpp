@@ -5,6 +5,8 @@
 
 #include <array>
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <stop_token>
 #include <thread>
 
@@ -138,6 +140,13 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer& renderer) : _State(std::make_unique<S
     if (FAILED(_State->Device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)))
     {
         SDL_Log("MCSdlDirect3D: SDL's Direct3D 11 device has no adapter to read; the graphics chip isn't kept awake");
+        return;
+    }
+
+    // soft-frame probe (scratch): MC_SOFTFRAME_OFF=awake leaves the chip to Windows.
+    if (const char* off = std::getenv("MC_SOFTFRAME_OFF"); off != nullptr && std::strstr(off, "awake") != nullptr)
+    {
+        SDL_Log("soft-frame probe: the graphics chip isn't kept awake");
         return;
     }
 

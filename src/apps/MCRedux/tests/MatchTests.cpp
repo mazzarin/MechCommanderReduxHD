@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "platform/MCFrameLog.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
@@ -864,6 +865,13 @@ namespace
     /// <summary>A frame paced by the clock (MCTwoGames::PacedFrame), the computer units and the third side watched.</summary>
     void PlayFrame()
     {
+        // perf-soft probe (scratch): the host's frames counted in its frame log while one is open.
+        if (MCFrameLog::Enabled())
+        {
+            constexpr double ProbeRefreshHz = 60.0;
+            MCFrameLog::NextFrame(ProbeRefreshHz, GVSync);
+        }
+
         if (LooksAt.has_value() && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr &&
             Mission()->State != MCMissionState::Results)
         {
@@ -2561,7 +2569,13 @@ namespace
     /// </summary>
     void HostBattle(const std::filesystem::path& folder)
     {
-        ChatLeg(folder);
+        // perf-soft probe (scratch): the chat leg's burst of lines, typed at the match's real pace, trips its flood
+        // limit; skipped on both games when the probe times the battle.
+        if (std::getenv("MC_PERFSOFT_MATCH") == nullptr)
+        {
+            ChatLeg(folder);
+        }
+
         const std::vector<MCUnit> end = Battle();
 
         if (!Over())
@@ -2626,7 +2640,11 @@ namespace
             return;
         }
 
-        ChatLeg(folder);
+        if (std::getenv("MC_PERFSOFT_MATCH") == nullptr)
+        {
+            ChatLeg(folder);
+        }
+
         const std::vector<MCUnit> end = Battle();
 
         // Port-only (Redux HD): what it saw of the computer units and the third side, however the battle ended (they
@@ -2987,6 +3005,22 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     }
 
     MCScratchFolder folder("mc_tests_match", port);
+    // perf-soft probe (scratch): MC_PERFSOFT_WINDOW=<w>x<h> sizes the host's window (MC_PERF092_SHOWN shows it).
+    const char* probeLog = std::getenv("MC_PERFSOFT_MATCH");
+
+    if (const char* size = std::getenv("MC_PERFSOFT_WINDOW"); size != nullptr)
+    {
+        int width = 0;
+        int height = 0;
+
+        if (std::sscanf(size, "%dx%d", &width, &height) == 2 && width > 0 && height > 0)
+        {
+            MCTestGame::BootOptions.WindowWidth = width;
+            MCTestGame::BootOptions.WindowHeight = height;
+            MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+        }
+    }
+
     // Before this game opens its sockets, which the peer would hold too.
     MCTestGuest::PeerProcess ann(GuestName, {{std::string(GuestFolderOption), MCFileSystem::ToUtf8(folder.Path())}});
     // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
@@ -3001,7 +3035,14 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     MakeThirdSideMap(made);
     RoomToPlanning(folder.Path(), port, made.has_value() ? std::string(ThirdSideMapName) : map, ann);
 
+    if (probeLog != nullptr)
+    {
+        REQUIRE(MCFrameLog::Open(MCFileSystem::FromUtf8(probeLog)));
+        MCFrameLog::Note("perfsoft: the match's BEGIN MISSION");
+    }
+
     IntoTheBattle();
+    MCFrameLog::Note("perfsoft: the match's battle starts");
 
     // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
     if (HoldLimit().has_value())
@@ -3013,6 +3054,8 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
         HostBattle(folder.Path());
     }
 
+    MCFrameLog::Note("perfsoft: the match's battle ends");
+    MCFrameLog::Close();
     const std::string places = Leave();
     CHECK(ann.Passed(MCTest::Option(MapOption).has_value()));
     std::ifstream guestPlaces(folder.Path() / GuestPlacesFile);
