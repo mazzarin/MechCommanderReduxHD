@@ -362,6 +362,14 @@ public:
     void ReadSetUpPictures();
     /// <summary>Whether those are in (<see cref="PicturesIn"/>'s too), or the tab set up has waited too long.</summary>
     bool SetUpPicturesIn() const;
+    /// <summary>
+    /// Port-only (0.9.2's menus' delays): CLASSIC's page as set up, its pictures read ahead and waited for in the
+    /// change's dark before its first layout (<see cref="PagePicturesIn"/>), which made them on the game's thread (the
+    /// HP laptop's first briefing: 43 to 47 ms). MODERN's document names its own, read ahead as it's shown.
+    /// </summary>
+    void ReadPagePictures();
+    /// <summary>Whether those are in, or they've waited the longest a choice waits.</summary>
+    bool PagePicturesIn() const;
 
     /// <summary>What shows (the tests read it).</summary>
     const std::string& Eyebrow() const { return _Eyebrow; }
@@ -645,6 +653,9 @@ private:
     std::optional<MCKindChoice> _WantedKind;
     MCPicturesWait _KindWait;
     bool _SetUpWaits = false;
+    /// <summary>Port-only (0.9.2's menus' delays): CLASSIC's page's pictures before its first layout, and whether they wait.</summary>
+    MCPicturesWait _PageWait;
+    bool _PageWaits = false;
     size_t _PictureLists = 0;
     /// <summary>The units READY AREA's cards stand for, in the cards' order.</summary>
     std::vector<std::weak_ptr<MCLogPart>> _ReadyUnits;

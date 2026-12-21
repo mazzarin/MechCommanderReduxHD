@@ -133,6 +133,12 @@ public:
     /// </summary>
     const std::vector<std::string>& PagesPictures() const { return _PagesPictures; }
     /// <summary>
+    /// Port-only (0.9.2's menus' delays): the pictures every part of the page draws as painted now, each once, so the
+    /// change to the campaign reads them off the game's thread before its first layout would make them there
+    /// (MCCampaignScreen::ReadPagePictures).
+    /// </summary>
+    std::vector<std::string> ShownPictures() const;
+    /// <summary>
     /// Port-only: the page's list under the window's pixel <paramref name="point"/> (MCRmlScreen::DrawnListAt), while
     /// nothing is held or stands over the page; and it scrolled (MCRmlScreen::ScrollDrawnList).
     /// </summary>

@@ -1655,6 +1655,17 @@ bool MCCampaignScreen::SetUpPicturesIn() const
     return PicturesIn() && (!_SetUpWaits || _TabWait.Over());
 }
 
+void MCCampaignScreen::ReadPagePictures()
+{
+    constexpr std::string_view PageWaitName = "the page as set up";
+    _PageWaits = _Classic != nullptr && !_PageWait.Begin(_Classic->ShownPictures(), std::string(PageWaitName));
+}
+
+bool MCCampaignScreen::PagePicturesIn() const
+{
+    return !_PageWaits || _PageWait.Over();
+}
+
 void MCCampaignScreen::ShowTab(MCTab tab)
 {
     // Port-only (CLASSIC): release 12's page shown (its own set-up, its slide from a press of the bar).
@@ -2751,6 +2762,15 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
                       {
                           SetUpToShow();
                           *setUp = true;
+                      }});
+    // Port-only (0.9.2's menus' delays): CLASSIC's page's pictures as set-up painted them read off the game's thread, the
+    // dark held until they're in, so its first layout makes none.
+    pieces.push_back({.Part = "change.campaign page pictures",
+                      .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPagePictures(); }),
+                      .Until = []
+                      {
+                          const MCOptionalRef<MCCampaignScreen> screen = Screen();
+                          return !screen.has_value() || screen->get().PagePicturesIn();
                       }});
     pieces.push_back({.Part = "change.campaign layout", .Run = ifSetUp(LayOut)});
     // Port-only (SPEC-menus.md: no late read): what set-up put in (the mission's map, its pilots' faces) read off the

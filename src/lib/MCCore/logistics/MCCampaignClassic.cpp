@@ -2660,3 +2660,26 @@ void MCCampaignClassic::Show(MCRmlModel& model)
 
     Keep(model, "c_dialog", _DialogDrawn, std::move(dialog));
 }
+
+std::vector<std::string> MCCampaignClassic::ShownPictures() const
+{
+    std::vector<std::string> pictures;
+
+    for (const std::vector<MCDrawn>* const part :
+         {&_Look, &_Bar, &_MissionDrawn, &_ReadyDrawn, &_InventoryDrawn, &_PaneDrawn, &_StoreDrawn, &_Icon,
+          &_SlideStageDrawn, &_SlideDrawn, &_SlideOverDrawn, &_DialogDrawn})
+    {
+        for (const MCDrawn& thing : *part)
+        {
+            if (thing.Kind == MCPainter::PictureKind && !thing.Source.empty())
+            {
+                pictures.push_back(thing.Source);
+            }
+        }
+    }
+
+    std::ranges::sort(pictures);
+    const auto [end, last] = std::ranges::unique(pictures);
+    pictures.erase(end, last);
+    return pictures;
+}

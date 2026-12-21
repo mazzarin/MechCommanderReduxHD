@@ -791,6 +791,26 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     CHECK(screen.Tab() == MCCampaignScreen::MCTab::MechBay);
 }
 
+TEST_CASE_ISOLATED("menus: CLASSIC's NEW CAMPAIGN reads and decodes no picture on the game's thread")
+{
+    // Port-only (0.9.2's menus' delays): release 12's pages name their pictures as set-up paints them, so the first
+    // layout made them on the game's thread (the HP laptop's first briefing: 43 to 47 ms); the change reads them ahead
+    // in its dark (MCCampaignScreen::ReadPagePictures).
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    REQUIRE(MCTestGame::StartLogistics());
+    PressReadsNoPicture(
+        "NEW CAMPAIGN", [] { MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original); }, CampaignLoadMarks);
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    CHECK(campaign->get().Classic().has_value());
+}
+
 namespace
 {
     /// <summary>The longest the menus' readers are held (a test's REQUIRE failing before it lets them go).</summary>
