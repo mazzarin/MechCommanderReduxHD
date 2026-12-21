@@ -7,6 +7,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiChatWindow.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCChooseCampaignWindow.h"
@@ -87,6 +88,7 @@ namespace
     constexpr std::string_view MapsAddress = "127.0.0.1:29138";
     constexpr std::string_view HandoverAddress = "127.0.0.1:29490";
     constexpr std::string_view NoticesAddress = "127.0.0.1:29701";
+    constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1686,6 +1688,48 @@ namespace
 /// entered the mission." (1998's, unmarked: by its text), none with its sayer's name in front; a player's own line keeps
 /// it. The match's chat box takes them so too (red before: "Commander: is now the server.").
 /// </summary>
+/// <summary>
+/// Port fix (the user's 21 Dec): a player's line in CLASSIC's chat history and the battle's chat box names its sayer with
+/// the name's ™ (the 1998 fonts' 0x99) and a '%' (the formatter's "%%", drawn as one), as the room shows the name: the
+/// typed line's bytes left both out ("Commander:" for "Commander%™:"). The room's foot names MCO's waiting player with
+/// its ™ too, an accented letter in capitals (it showed the ™'s three UTF-8 bytes: "ACEâ„¢ IS WAITING IN MECHCOMMANDER
+/// ONLINE.", and "é" as it was).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a name's trade mark sign shows in CLASSIC's room: a sayer's in the chat, MCO's waiting player's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(SayerNameAddress, true);
+    MCLogChat& chat = *GlobalLog()->Chat;
+    const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::shared_ptr<MCFidpPlayer> player = MultiPlayer()->SessionManager->MyPlayer();
+    REQUIRE(player != nullptr);
+    // The name's ™ as UTF-8, and as the game fonts list it; kept out of std::format's format strings (not UTF-8).
+    player->Name = std::string(HostName) + "%\xe2\x84\xa2";
+    chat.ProcessChatString(me, std::string(ChatLine), ChatToAll, MCChatKind::Said);
+    Settle();
+
+    const std::vector<std::string> rows = ClassicRows(chat);
+    REQUIRE(!rows.empty());
+    CHECK(rows.back().starts_with(std::string(HostName) + "%\x99:"));
+    CHECK(rows.back().ends_with(ChatLine));
+
+    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll);
+    CHECK(battleLine.find(std::string(HostName) + "%%\x99: ") != std::string::npos);
+
+    MCMcoSeats::SetWaitingForTests(std::vector{MCMcoSeats::MCWaiting{.Name = "Ac\xc3\xa9\xe2\x84\xa2", .Ready = true}});
+    Settle();
+    const std::vector<std::string> foot = Classic().Waits;
+    MCMcoSeats::SetWaitingForTests(std::nullopt);
+    REQUIRE(!foot.empty());
+    CHECK(foot.front().starts_with("AC\xc3\x89\xe2\x84\xa2 IS WAITING"));
+}
+
 TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's, no sayer's name in front")
 {
     if (!MCTestGame::Available())

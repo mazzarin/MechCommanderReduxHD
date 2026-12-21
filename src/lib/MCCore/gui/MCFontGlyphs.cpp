@@ -1,9 +1,14 @@
 #include "stdafx.h"
 #include "gui/MCFontGlyphs.h"
+#include "platform/MCInput.h"
 #include "vfx/MCVfxClip.h"
 
 namespace
 {
+    /// <summary>The characters a font lists: a byte's.</summary>
+    constexpr uint32_t FontCharacters = 256;
+    /// <summary>What TextOf puts for a character the code page lacks.</summary>
+    constexpr char UnknownCharacter = '?';
     /// <summary>What a glyph's clear pixels hold: the fonts' colour tables keep 255 as transparent.</summary>
     constexpr uint8_t Clear = 0xff;
     /// <summary>The font header's words: how many characters it lists, and their height; then each one's offset.</summary>
@@ -1104,4 +1109,34 @@ void MCFontGlyphs::AddMissing(std::vector<uint8_t>& font)
         font.insert(font.end(), glyph.Pixels.begin(), glyph.Pixels.end());
         Write32(font, TableAt + character * WordBytes, static_cast<uint32_t>(at));
     }
+}
+
+std::string MCFontGlyphs::TextOf(std::string_view utf8)
+{
+    std::string text;
+    const char* at = utf8.data();
+    size_t left = utf8.size();
+
+    while (left > 0)
+    {
+        const Uint32 point = SDL_StepUTF8(&at, &left);
+
+        if (point == 0)
+        {
+            break;
+        }
+
+        if (point < FontCharacters)
+        {
+            text.push_back(static_cast<char>(point));
+            continue;
+        }
+
+        // Port fix: a character past Latin-1 by the game's code page (a name's ™ was '?' on CLASSIC's screens, its
+        // UTF-8 bytes in the battle's own text).
+        const int windows = MCInput::CodePointToWindows1252(point);
+        text.push_back(windows >= 0 ? static_cast<char>(windows) : UnknownCharacter);
+    }
+
+    return text;
 }

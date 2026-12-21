@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "linkup/MCSessionManager.h"
+#include "gui/MCFontGlyphs.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
@@ -538,7 +539,8 @@ std::optional<std::string> MCSessionManager::GetStats()
             return std::nullopt;
         }
 
-        return std::format("Latency to server ({}) = {}", server->Name, server->LastLatency);
+        // Port fix: the names (UTF-8) in the font's characters, a ™ its 0x99, not "â„¢" (the user's 21 Dec).
+        return std::format("Latency to server ({}) = {}", MCFontGlyphs::TextOf(server->Name), server->LastLatency);
     }
 
     std::string stats = "Latencies -- ";
@@ -547,7 +549,7 @@ std::optional<std::string> MCSessionManager::GetStats()
     {
         if (!IsMyPlayer(*player))
         {
-            stats += std::format("<{}: {:4}> ", player->Name, player->LastLatency);
+            stats += std::format("<{}: {:4}> ", MCFontGlyphs::TextOf(player->Name), player->LastLatency);
         }
     }
 

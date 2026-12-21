@@ -750,6 +750,19 @@ TEST_CASE("game: the fonts get glyphs for the characters they leave blank")
 /// Windows-1252: its ™ the fonts' 0x99, which WHITE.FNT draws (MCFontGlyphs), not '?'. The 1998 bytes the screens pass
 /// as code points (MCChatView::AsUtf8) keep their bytes; a character the code page lacks is '?'.
 /// </summary>
+/// <summary>
+/// Port fix (the user's 21 Dec): the battle's own text drawing a player's name (a hover tag's owner line, the latencies
+/// line) takes it in the game fonts' characters as CLASSIC's screens do: "Ace™" with the fonts' 0x99, which showed as
+/// "â„¢" (its UTF-8 bytes); Latin-1 its own bytes, a character the code page lacks '?'.
+/// </summary>
+TEST_CASE("game: the battle's own text has a name's trade mark sign as the game fonts' 0x99, not its UTF-8 bytes")
+{
+    CHECK_EQ(MCFontGlyphs::TextOf("Ace\xe2\x84\xa2"), std::string("Ace\x99"));
+    CHECK_EQ(MCFontGlyphs::TextOf("Ren\xc3\xa9 \xe2\x82\xac"), std::string("Ren\xe9 \x80"));
+    CHECK_EQ(MCFontGlyphs::TextOf("Ace \xe3\x81\x82"), std::string("Ace ?"));
+    CHECK_EQ(MCFontGlyphs::TextOf("Latencies -- <Bob:   40> "), std::string("Latencies -- <Bob:   40> "));
+}
+
 TEST_CASE("game: a name's trademark sign is the game fonts' 0x99, drawn; a character past the code page '?'")
 {
     constexpr uint8_t TradeMark = 0x99;
