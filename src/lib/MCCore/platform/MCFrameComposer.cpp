@@ -729,7 +729,9 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
     bool whole = true;
     state.Boxes.clear();
 
-    if (state.UnderlayChangedMost(live))
+    static const bool NoPart = SDL_getenv("MC_PERF_NO_PART") != nullptr;
+
+    if (NoPart || state.UnderlayChangedMost(live))
     {
         // All of the world changed, as it does each frame of a pan: nothing is kept to compare, for as long as it does.
         state.Kept = false;

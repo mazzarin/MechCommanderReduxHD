@@ -60,7 +60,9 @@ void MCKeptWipe::Wipe(const MCPane& pane, uint8_t color)
                       _Rect.Y0 == rect.Y0 && _Rect.X1 == rect.X1 && _Rect.Y1 == rect.Y1;
     MCKeptWipeCounts& counts = Made();
 
-    if (rect.X1 < rect.X0 || rect.Y1 < rect.Y0 || !changes.has_value() ||
+    static const bool NoPart = SDL_getenv("MC_PERF_NO_PART") != nullptr;
+
+    if (NoPart || rect.X1 < rect.X0 || rect.Y1 < rect.Y0 || !changes.has_value() ||
         !changes->get().Is(window->XMax + 1, window->YMax + 1) || !same || changes->get().AllSince(_Seen))
     {
         VfxPaneWipe(pane, color);
