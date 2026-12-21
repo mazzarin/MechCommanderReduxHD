@@ -37,17 +37,57 @@ namespace
     /// <summary>A certificate's name kept to this many bytes: it's someone else's text.</summary>
     constexpr size_t NameMostBytes = 200;
     constexpr std::string_view Separator = ", ";
+    /// <summary>The characters past ASCII that break a line (U+0085, U+2028, U+2029), as UTF-8.</summary>
+    constexpr std::string_view NextLine = "\xC2\x85";
+    constexpr std::string_view LineSeparator = "\xE2\x80\xA8";
+    constexpr std::string_view ParagraphSeparator = "\xE2\x80\xA9";
+    constexpr unsigned char Delete = 0x7F;
 
-    /// <summary><paramref name="name"/> as the log takes it: on one line, no longer than <see cref="NameMostBytes"/>.</summary>
+    /// <summary>Whether <paramref name="byte"/> continues a UTF-8 character.</summary>
+    bool Continues(char byte)
+    {
+        return (static_cast<unsigned char>(byte) & 0xC0) == 0x80;
+    }
+
+    /// <summary>
+    /// <paramref name="name"/> as the log takes it, unambiguous between its quotes: no longer than
+    /// <see cref="NameMostBytes"/> (cut between characters), its quotes and backslashes escaped, anything that breaks a
+    /// line (a control character, U+0085, U+2028, U+2029) written '?'.
+    /// </summary>
     std::string Logged(std::string_view name)
     {
-        std::string logged(name.substr(0, NameMostBytes));
-
-        for (char& c : logged)
+        if (name.size() > NameMostBytes)
         {
-            if (static_cast<unsigned char>(c) < ' ' || c == '\x7f')
+            size_t cut = NameMostBytes;
+
+            while (cut > 0 && Continues(name[cut]))
             {
-                c = '?';
+                --cut;
+            }
+
+            name = name.substr(0, cut);
+        }
+
+        std::string logged;
+
+        for (size_t at = 0; at < name.size(); ++at)
+        {
+            const auto c = static_cast<unsigned char>(name[at]);
+            const std::string_view rest = name.substr(at);
+
+            if (rest.starts_with(NextLine) || rest.starts_with(LineSeparator) || rest.starts_with(ParagraphSeparator))
+            {
+                logged += '?';
+                at += (rest.starts_with(NextLine) ? NextLine.size() : LineSeparator.size()) - 1;
+            }
+            else if (c < ' ' || c == Delete)
+            {
+                logged += '?';
+            }
+            else
+            {
+                logged += c == '"' || c == '\\' ? "\\" : "";
+                logged += static_cast<char>(c);
             }
         }
 

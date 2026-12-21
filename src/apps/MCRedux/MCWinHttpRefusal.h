@@ -85,18 +85,48 @@ namespace MCWinHttp
     }
 
     /// <summary>
-    /// <paramref name="request"/> refused with <paramref name="error"/>: when it's a secure connection refused, logs why
-    /// and the certificate shown, once per host per start (MCSecureFailure::Log). From the thread that may call on the
-    /// request.
+    /// The host <paramref name="request"/> was at when it failed: where a redirect took it (WINHTTP_OPTION_URL), or
+    /// <paramref name="asked"/> when WinHTTP can't say.
     /// </summary>
-    inline void LogSecureFailure(HINTERNET request, std::wstring_view host, DWORD error, DWORD flags)
+    inline std::wstring HostAt(HINTERNET request, std::wstring_view asked)
     {
-        MCSecureFailure::Log(Narrow(host), error, flags,
-                             [request]
-                             {
-                                 return request != nullptr ? ShownCertificate(request)
-                                                           : std::optional<MCSecureFailure::MCCertificate>();
-                             });
+        DWORD bytes = 0;
+        WinHttpQueryOption(request, WINHTTP_OPTION_URL, nullptr, &bytes);
+
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || bytes == 0)
+        {
+            return std::wstring(asked);
+        }
+
+        std::wstring url(bytes / sizeof(wchar_t), L'\0');
+        URL_COMPONENTS parts{};
+        parts.dwStructSize = sizeof(parts);
+        parts.dwHostNameLength = static_cast<DWORD>(-1);
+
+        if (!WinHttpQueryOption(request, WINHTTP_OPTION_URL, url.data(), &bytes) ||
+            !WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.dwHostNameLength == 0)
+        {
+            return std::wstring(asked);
+        }
+
+        return std::wstring(parts.lpszHostName, parts.dwHostNameLength);
+    }
+
+    /// <summary>
+    /// <paramref name="request"/> (asked of <paramref name="asked"/>) refused with <paramref name="error"/>: when it's a
+    /// secure connection refused, logs why and the certificate shown, once per host per start (MCSecureFailure::Log),
+    /// the host the one it was at. No request (closed by a cancel): nothing, so its host's next refusal is logged. From
+    /// the thread that may call on the request.
+    /// </summary>
+    inline void LogSecureFailure(HINTERNET request, std::wstring_view asked, DWORD error, DWORD flags)
+    {
+        if (request == nullptr || !MCSecureFailure::Refused(error))
+        {
+            return;
+        }
+
+        MCSecureFailure::Log(Narrow(HostAt(request, asked)), error, flags,
+                             [request] { return ShownCertificate(request); });
     }
 }
 

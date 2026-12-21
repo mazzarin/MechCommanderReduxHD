@@ -3723,13 +3723,17 @@ TEST_CASE("first start: a secure connection refused is logged once a host with w
     CHECK(!Refused(CannotConnect));
     CHECK(!Refused(TimedOut));
 
-    // A certificate's names are someone else's text: on one line, and not too long.
+    // A certificate's names are someone else's text: unambiguous between their quotes, on one line, not too long, and
+    // cut between characters.
     constexpr size_t NameMostBytes = 200;
+    const std::string accented = "\xC3\xA9";
     const std::string line =
         Line("host.example", SecureFailureError, InvalidCaFlag,
-             MCCertificate{.Subject = std::string(NameMostBytes * 2, 'x'), .Issuer = "Two\nlines"});
-    CHECK(line.find(std::string(NameMostBytes, 'x') + "\"") != std::string::npos);
-    CHECK(line.find("Two?lines") != std::string::npos);
+             MCCertificate{.Subject = std::string(NameMostBytes - 1, 'x') + accented + std::string(NameMostBytes, 'y'),
+                           .Issuer = "Two\nlines, \"quoted\" \\ and\xE2\x80\xA8more"});
+    CHECK(line.find(std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
+    CHECK(line.find(accented.front()) == std::string::npos);
+    CHECK(line.find("\"Two?lines, \\\"quoted\\\" \\\\ and?more\"") != std::string::npos);
     CHECK(line.find('\n') == std::string::npos);
 
     size_t asked = 0;

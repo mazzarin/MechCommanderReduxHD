@@ -4,7 +4,11 @@
 #ifdef _WIN32
 
 #include "MCWinHttp.h"
+
+// The shared installer, which builds this file too, keeps no log (MCInstaller.vcxproj).
+#ifndef MC_SHARED_INSTALLER
 #include "MCWinHttpRefusal.h"
+#endif
 
 #include <objbase.h>
 #include <netlistmgr.h>
@@ -633,10 +637,14 @@ namespace
 
         /// <summary>
         /// A step failed with <paramref name="error"/>: a secure connection refused is logged, why and the certificate
-        /// shown, once per host per start (the request asked under the lock, while a cancel hasn't closed it).
+        /// shown, once per host per start (the request asked under the lock; closed by a cancel, it isn't logged).
         /// </summary>
         void LogRefusal(MCRequestState& state, DWORD error)
         {
+#ifdef MC_SHARED_INSTALLER
+            static_cast<void>(state);
+            static_cast<void>(error);
+#else
             if (!MCSecureFailure::Refused(error))
             {
                 return;
@@ -651,6 +659,7 @@ namespace
 
             const std::scoped_lock lock(_Lock);
             MCWinHttp::LogSecureFailure(_Request, state.Host, error, flags);
+#endif
         }
 
         /// <summary>Sends the request and passes the answer to the reply, until it ends or the reply stops it.</summary>
