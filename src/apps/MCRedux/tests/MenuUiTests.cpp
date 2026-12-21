@@ -11,6 +11,7 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCGpuLimits.h"
 #include "platform/MCInput.h"
+#include "platform/MCSdlPresenter.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
@@ -3430,11 +3431,9 @@ TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics c
 /// <summary>
 /// Port-only (Astra's review of the chip's menus): a live picture's frame of the same size with the other scaling is
 /// drawn with its own (not the last frame's); CLASSIC's exact draws at a half pixel land on the CPU's whole pixels (the
-/// picture read back is the one shown); a reset of the chip (Direct3D 11 lets go of every texture's texels) has every
-/// draw converted and every picture uploaded again. Each compared with the CPU's picture.
+/// picture read back is the one shown). Each compared with the CPU's picture.
 /// </summary>
-TEST_CASE_ISOLATED(
-    "menus: the chip's menus keep a live picture's scaling, CLASSIC's places and a reset chip's pictures")
+TEST_CASE_ISOLATED("menus: the chip's menus keep a live picture's scaling and CLASSIC's places")
 {
     constexpr int32_t Width = 32;
     constexpr int32_t Height = 16;
@@ -3499,20 +3498,123 @@ TEST_CASE_ISOLATED(
 
             // CLASSIC's draw at a half pixel: on the CPU's whole pixels.
             CHECK_EQ(off(stretched(false, HalfPixel, true)), 0);
-
-            // The chip reset: the same draws converted and uploaded again, drawn as before.
-            const std::shared_ptr<const MCUiDraws> kept = stretched(false);
-            CHECK_EQ(off(kept), 0);
-            const uint64_t converted = chip.Converted();
-            SDL_Event reset{};
-            reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
-            reset.render.windowID = SDL_GetWindowID(window.get());
-            REQUIRE(SDL_PushEvent(&reset));
-            CHECK_EQ(off(kept), 0);
-            CHECK_EQ(chip.Converted(), converted + kept->Draws.size());
-            CHECK_EQ(chip.TexturesKept(), 1u);
-            SDL_FlushEvent(SDL_EVENT_RENDER_DEVICE_RESET);
         }
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port fix (Astra's second look at the chip's menus): the graphics device reset (its driver restarted: Direct3D 11 lets
+/// go of every texture's texels, and the window froze) has the software presenter make every picture it keeps again, the
+/// menus' with them. Menus the chip fails to draw are the CPU's until a reset, Direct3D 9's of its targets too, gives the
+/// chip them back. SDL's event stands for the reset: the textures themselves are only gone on Windows.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "menus: a reset graphics device has the software presenter's pictures made again, the menus on the chip")
+{
+    constexpr int32_t Width = 32;
+    constexpr int32_t Height = 16;
+    constexpr uint8_t Opaque = 255;
+    constexpr uint8_t Shade = 0x40;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    {
+        const std::shared_ptr<SDL_Window> window(
+            SDL_CreateWindow("reset device", Width, Height, SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY),
+            SDL_DestroyWindow);
+        REQUIRE(window != nullptr);
+        auto made = MCSdlPresenter::Create(window, false, MCPresentation{});
+        REQUIRE_EQ(WhyNot(made), "");
+        MCSdlPresenter& presenter = **made;
+
+        // A grey screen, each index its own shade.
+        const std::shared_ptr<MCWindow> screen = MCWindow::Make(Width, Height);
+        std::ranges::fill(screen->Bytes(), Shade);
+        std::array<SDL_Color, 256> colors{};
+
+        for (size_t i = 0; i < colors.size(); ++i)
+        {
+            const auto shade = static_cast<uint8_t>(i);
+            colors[i] = SDL_Color{shade, shade, shade, Opaque};
+        }
+
+        bool colorsChanged = true;
+        const auto presented = [&](const std::shared_ptr<const MCUiDraws>& menus)
+        {
+            MCFrame frame{.Screen = *screen};
+            frame.Pixels = screen->Bytes();
+            frame.Width = Width;
+            frame.Height = Height;
+            frame.View = SDL_Rect{0, 0, Width, Height};
+            frame.Colors = colors;
+            frame.ColorsChanged = std::exchange(colorsChanged, false);
+            frame.Overlay = menus;
+            const std::string why = WhyNot(presenter.Present(frame));
+            const auto read = presenter.ReadFrame(frame);
+            REQUIRE_EQ(WhyNot(read), "");
+            // The screen as shown, its colours the palette's: each made again from what the presenter keeps itself.
+            CHECK(std::ranges::all_of(*read, [&](const SDL_Color& pixel) { return pixel.r == Shade; }));
+            return why;
+        };
+
+        const auto menusOf = [&](size_t texels)
+        {
+            auto draws = std::make_shared<MCUiDraws>();
+            draws->Width = Width;
+            draws->Height = Height;
+            draws->Draws.push_back(
+                MCUiDraw{.Geometry = MCUiPictureRectangle(Width, Height),
+                         .Texture = MCUiMakeTexture(1, 1, std::vector<uint8_t>(texels, Opaque), false)});
+            return draws;
+        };
+
+        const auto reset = [&](SDL_EventType type)
+        {
+            SDL_Event event{};
+            event.type = type;
+            event.render.windowID = SDL_GetWindowID(window.get());
+            REQUIRE(SDL_PushEvent(&event));
+        };
+
+        constexpr size_t WholeTexel = 4;
+        const std::shared_ptr<const MCUiDraws> menus = menusOf(WholeTexel);
+        CHECK_EQ(presented(menus), "");
+        const bool chip = presenter.MenusOnChip();
+        std::cout << std::format("  {}: the menus are the {}'s\n", presenter.Name(), chip ? "chip" : "CPU");
+        CHECK_EQ(presenter.OverlayRedraws(), 1u);
+        CHECK_EQ(presented(menus), "");
+        CHECK_EQ(presenter.OverlayRedraws(), 1u);
+
+        // The device reset: the same menus drawn anew.
+        reset(SDL_EVENT_RENDER_DEVICE_RESET);
+        CHECK_EQ(presented(menus), "");
+        CHECK_EQ(presenter.OverlayRedraws(), 2u);
+        CHECK_EQ(presenter.MenusOnChip(), chip);
+
+        // Menus nothing can draw (a picture cut short): the CPU's from here on, counted once.
+        CHECK(!presented(menusOf(WholeTexel - 1)).empty());
+        CHECK(!presenter.MenusOnChip());
+        CHECK_EQ(presented(menus), "");
+        CHECK(!presenter.MenusOnChip());
+        CHECK_EQ(presenter.OverlayRedraws(), 3u);
+
+        // A reset gives the chip another try: of the targets alone (Direct3D 9), then of the device after another failure.
+        for (const SDL_EventType type : {SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET})
+        {
+            reset(type);
+            CHECK_EQ(presented(menus), "");
+            CHECK_EQ(presenter.MenusOnChip(), chip);
+            CHECK(!presented(menusOf(WholeTexel - 1)).empty());
+            CHECK(!presenter.MenusOnChip());
+        }
+
+        SDL_FlushEvents(SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

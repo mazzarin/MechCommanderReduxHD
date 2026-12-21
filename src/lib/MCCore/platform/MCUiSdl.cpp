@@ -53,42 +53,6 @@ namespace
     };
 }
 
-MCUiSdl::MCUiSdl(SDL_Renderer& renderer) : _Renderer(renderer)
-{
-    if (SDL_Window* window = SDL_GetRenderWindow(&renderer); window != nullptr)
-    {
-        _WindowId = SDL_GetWindowID(window);
-    }
-
-    _Watching = SDL_AddEventWatch(Watch, this);
-
-    if (!_Watching)
-    {
-        SDL_Log("Menus: the graphics chip's resets can't be watched (%s): a reset leaves the menus undrawn",
-                SDL_GetError());
-    }
-}
-
-MCUiSdl::~MCUiSdl()
-{
-    if (_Watching)
-    {
-        SDL_RemoveEventWatch(Watch, this);
-    }
-}
-
-bool SDLCALL MCUiSdl::Watch(void* self, SDL_Event* event)
-{
-    auto& ui = *static_cast<MCUiSdl*>(self);
-
-    if (event->type == SDL_EVENT_RENDER_DEVICE_RESET && event->render.windowID == ui._WindowId)
-    {
-        ui._Reset.store(true, std::memory_order_relaxed);
-    }
-
-    return true;
-}
-
 bool MCUiSdl::DrawsOnChip(SDL_Renderer& renderer)
 {
     const char* name = SDL_GetRendererName(&renderer);
@@ -111,13 +75,6 @@ std::expected<void, MCUiSdl::MCFailure> MCUiSdl::Draw(const std::shared_ptr<cons
     if (draws == nullptr)
     {
         return {};
-    }
-
-    // The chip reset: its textures hold nothing, so everything is made again.
-    if (_Reset.exchange(false, std::memory_order_relaxed))
-    {
-        SDL_Log("Menus: the graphics chip was reset: its pictures are uploaded again");
-        Forget();
     }
 
     if (draws != _ConvertedDraws)
@@ -147,9 +104,11 @@ std::expected<void, MCUiSdl::MCFailure> MCUiSdl::Draw(const std::shared_ptr<cons
 
             if (found == _Textures.end())
             {
+                // Said before the runs, this one with them, are let go of.
+                MCFailure gone{
+                    .What = std::format("the menus' drawing on the graphics chip: texture {} is gone", *run.Texture)};
                 Forget();
-                return std::unexpected(MCFailure{
-                    .What = std::format("the menus' drawing on the graphics chip: texture {} is gone", *run.Texture)});
+                return std::unexpected(std::move(gone));
             }
 
             texture = found->second.Texture.get();

@@ -8,6 +8,15 @@ namespace
     {
         return std::format("{}: {}", what, SDL_GetError());
     }
+
+    /// <summary>
+    /// Port-only: the menus drawn by <paramref name="renderer"/>'s graphics chip where it has one, as the GPU renderer's
+    /// are; none on SDL's software one.
+    /// </summary>
+    std::unique_ptr<MCUiSdl> ChipFor(SDL_Renderer& renderer)
+    {
+        return MCUiSdl::DrawsOnChip(renderer) ? std::make_unique<MCUiSdl>(renderer) : nullptr;
+    }
 }
 
 std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Create(std::shared_ptr<SDL_Window> window,
@@ -31,11 +40,14 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
+    presenter->_UiChip = ChipFor(*presenter->_Renderer);
+    presenter->_WindowId = SDL_GetWindowID(presenter->_Window.get());
+    presenter->_Watching = SDL_AddEventWatch(Watch, presenter.get());
 
-    // Port-only: the menus drawn by the renderer's graphics chip where it has one, as the GPU renderer's are.
-    if (MCUiSdl::DrawsOnChip(*presenter->_Renderer))
+    if (!presenter->_Watching)
     {
-        presenter->_UiChip = std::make_unique<MCUiSdl>(*presenter->_Renderer);
+        SDL_Log("MCSdlPresenter: no watch on SDL's events (%s): the picture stops if the graphics device is reset",
+                SDL_GetError());
     }
 
     presenter->_Direct3D->SetVSync(vsync);
@@ -51,7 +63,49 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
 // The textures go first, then the palette, the renderer and (if the display let it go) the window: the members'
 // order.
-MCSdlPresenter::~MCSdlPresenter() = default;
+MCSdlPresenter::~MCSdlPresenter()
+{
+    if (_Watching)
+    {
+        SDL_RemoveEventWatch(Watch, this);
+    }
+}
+
+bool SDLCALL MCSdlPresenter::Watch(void* self, SDL_Event* event)
+{
+    auto& presenter = *static_cast<MCSdlPresenter*>(self);
+
+    if ((event->type == SDL_EVENT_RENDER_DEVICE_RESET || event->type == SDL_EVENT_RENDER_TARGETS_RESET) &&
+        event->render.windowID == presenter._WindowId)
+    {
+        (event->type == SDL_EVENT_RENDER_DEVICE_RESET ? presenter._DeviceReset : presenter._TargetsReset)
+            .store(true, std::memory_order_relaxed);
+    }
+
+    return true;
+}
+
+void MCSdlPresenter::TakeResets()
+{
+    const bool device = _DeviceReset.exchange(false, std::memory_order_relaxed);
+    const bool targets = _TargetsReset.exchange(false, std::memory_order_relaxed);
+
+    if (device)
+    {
+        SDL_Log("MCSdlPresenter: the graphics device was reset: its pictures are made again");
+        // The palette's own texture goes with the last texture that takes it (SDL's), so it's made again too.
+        _Target.reset();
+        _Texture.reset();
+        _Overlay.reset();
+        _OverlayDrawn.reset();
+        _UiChip.reset();
+    }
+
+    if ((device || targets) && _UiChip == nullptr)
+    {
+        _UiChip = ChipFor(*_Renderer);
+    }
+}
 
 std::string MCSdlPresenter::Name() const
 {
@@ -187,6 +241,7 @@ SDL_Rect MCSdlPresenter::ShownRect(const MCFrame& frame)
 
 std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 {
+    TakeResets();
     const int width = frame.ScaledOutput() ? frame.OutputWidth : frame.Width;
     const int height = frame.ScaledOutput() ? frame.OutputHeight : frame.Height;
 
@@ -421,18 +476,14 @@ std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_p
 
         ApplyPresentation(_View, _ViewComposited);
 
-        // A redraw, as the CPU's are counted: the draws changed, converted again.
-        if (_UiChip->Converted() != converted)
-        {
-            ++_OverlayUploads;
-        }
-
         if (drawn)
         {
+            // A redraw, as the CPU's are counted: the draws changed, converted again.
+            _OverlayUploads += _UiChip->Converted() != converted ? 1 : 0;
             return {};
         }
 
-        // Drawn by the CPU from now on, the whole picture, said once: from this frame when the chip drew none of them,
+        // Drawn by the CPU until the device is reset, the whole picture, said once: from this frame when the chip drew none of them,
         // else from the next (never both in one frame: the CPU's picture over the chip's part would show it twice).
         const bool partly = drawn.error().PartlyDrawn;
         SDL_Log("MCSdlPresenter: %s; the menus are drawn by the CPU from %s", drawn.error().What.c_str(),

@@ -18,15 +18,15 @@
 /// A frame's draws are converted to SDL's vertices when they change (the menus hand out the same draws while nothing
 /// changes), only from the first that differs from the last frame's (a mouse move: the cursor, drawn last), and pictures
 /// are uploaded once, kept while their picture is (a live picture's frames written over one texture). A movie's frame
-/// (<see cref="MCUiTexture::Movie"/>), which only the GPU renderer's menus are given, is left out. A reset of the chip
-/// (SDL_EVENT_RENDER_DEVICE_RESET: Direct3D 11 lets go of every texture's texels) has them all made again.
+/// (<see cref="MCUiTexture::Movie"/>), which only the GPU renderer's menus are given, is left out. A reset
+/// of the chip (SDL_EVENT_RENDER_DEVICE_RESET: Direct3D 11 lets go of every texture's texels) leaves it nothing to draw
+/// with: its owner makes another (MCSdlPresenter::TakeResets).
 /// </remarks>
 class MCUiSdl
 {
 public:
     /// <summary>Draws with <paramref name="renderer"/>, which outlives this.</summary>
-    explicit MCUiSdl(SDL_Renderer& renderer);
-    ~MCUiSdl();
+    explicit MCUiSdl(SDL_Renderer& renderer) : _Renderer(renderer) {}
     MCUiSdl(const MCUiSdl&) = delete;
     MCUiSdl& operator=(const MCUiSdl&) = delete;
 
@@ -61,9 +61,6 @@ public:
     size_t TexturesKept() const { return _Textures.size(); }
 
 private:
-    /// <summary>SDL's events as they're sent: a reset of this renderer's chip noted in <see cref="_Reset"/>.</summary>
-    static bool SDLCALL Watch(void* self, SDL_Event* event);
-
     /// <summary>A picture's texture, kept while the picture is (by its number, or its live picture's).</summary>
     struct MCKept
     {
@@ -118,11 +115,6 @@ private:
     std::expected<MCSdlHandle<SDL_Texture>, std::string> Upload(const MCUiTexture& picture, bool live);
 
     SDL_Renderer& _Renderer;
-    /// <summary>The renderer's window, whose resets are this chip's.</summary>
-    SDL_WindowID _WindowId = 0;
-    bool _Watching = false;
-    /// <summary>Set by <see cref="Watch"/> (on whichever thread sent the event): every texture is made again.</summary>
-    std::atomic<bool> _Reset{false};
     std::unordered_map<uint64_t, MCKept> _Textures;
     /// <summary>The draws converted last (the menus hand the same ones out again while nothing changes).</summary>
     std::shared_ptr<const MCUiDraws> _ConvertedDraws;

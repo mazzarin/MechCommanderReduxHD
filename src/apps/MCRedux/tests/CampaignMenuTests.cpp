@@ -8834,7 +8834,11 @@ namespace
             // As the CPU's but for a nearest texel's tie rounded the other way (1998's art scaled by a fraction: a row or
             // column of its pixels one window pixel over) and a smooth picture's blend (the 'Mechs': the chip's own
             // weights), measured at 1600x900 within 16 levels of a CPU pixel one away (8 Dec's 1998 art, both styles).
-            const int64_t off = MCMenusPictures::PixelsOffNear(**onChip, *cpu.Picture(), ShiftedLevels);
+            // Both ways: a pixel the chip adds, and one of the CPU's it leaves out (a thin rule missing).
+            const int64_t off = MCMenusPictures::PixelsOffNear(**onChip, *cpu.Picture(), ShiftedLevels) +
+                                MCMenusPictures::PixelsOffNear(*cpu.Picture(), **onChip, ShiftedLevels);
+            CHECK_EQ(std::format("{}x{}", (*onChip)->w, (*onChip)->h),
+                     std::format("{}x{}", cpu.Picture()->get().w, cpu.Picture()->get().h));
             std::cout << std::format(
                 "  {} ({} draws, {}x{}): {} pixels past {} levels of the CPU's within a pixel ({} past "
                 "{} where they lie)\n",

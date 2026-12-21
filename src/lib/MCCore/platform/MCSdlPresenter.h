@@ -51,6 +51,14 @@ public:
     MCViewport Viewport(int viewWidth, int viewHeight) const override;
 
 private:
+    /// <summary>SDL's events as they're sent: this renderer's resets noted for <see cref="TakeResets"/>.</summary>
+    static bool SDLCALL Watch(void* self, SDL_Event* event);
+    /// <summary>
+    /// Port fix: after a reset of the graphics device (its driver restarted: Direct3D 11 lets go of every texture's
+    /// texels) every picture kept on it is let go of, made again as it's next drawn: the frame's went on being written to a
+    /// dead texture, and the window froze. The menus go back to the chip after any reset, had it failed to draw them.
+    /// </summary>
+    void TakeResets();
     /// <summary>Remakes the textures for a screen of <paramref name="width"/> x <paramref name="height"/>.</summary>
     std::expected<void, std::string> EnsureTextures(int width, int height);
     /// <summary>
@@ -104,6 +112,14 @@ private:
     /// </summary>
     uint64_t _TakenNs = 0;
     double _TakenGapMs = 0.0;
+    /// <summary>
+    /// Port-only: SDL's word of a reset (set on whichever thread sent the event): of the device, or of its render targets
+    /// alone (Direct3D 9, its textures kept).
+    /// </summary>
+    std::atomic<bool> _DeviceReset{false};
+    std::atomic<bool> _TargetsReset{false};
+    SDL_WindowID _WindowId = 0;
+    bool _Watching = false;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;
@@ -130,7 +146,7 @@ private:
     MCWorkers _ComposeWorkers{MCWorkers::HelpersFor(MostComposeHelpers)};
     /// <summary>
     /// Port-only: the menus' draws drawn by the graphics chip behind SDL's renderer, when it isn't SDL's software one
-    /// (MCUiSdl::DrawsOnChip); none: by the CPU (<see cref="_Ui"/>), as after the chip failed to draw them once.
+    /// (MCUiSdl::DrawsOnChip); none: by the CPU (<see cref="_Ui"/>), as after the chip failed to draw them, until a reset.
     /// </summary>
     std::unique_ptr<MCUiSdl> _UiChip;
     /// <summary>

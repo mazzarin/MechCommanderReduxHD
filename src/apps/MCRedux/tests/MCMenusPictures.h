@@ -351,7 +351,11 @@ namespace MCMenusPictures
             return std::unexpected(std::format("the chip's target: {}", SDL_GetError()));
         }
 
-        SDL_SetRenderTarget(&renderer, target.get());
+        if (!SDL_SetRenderTarget(&renderer, target.get()))
+        {
+            return std::unexpected(std::format("the chip's target set: {}", SDL_GetError()));
+        }
+
         SDL_SetRenderDrawBlendMode(&renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 0);
         SDL_RenderClear(&renderer);
