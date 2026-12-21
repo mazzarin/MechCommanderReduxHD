@@ -507,6 +507,7 @@ TEST_CASE("draw bands: shapes, sprites, fills and rows drawn in bands are the on
         }
 
         CHECK(counts.Runs > 1);
+        CHECK(counts.Failed == 0);
         CHECK(counts.Bands == counts.Runs * bands);
 
         if (!std::ranges::equal(banded->Bytes(), once->Bytes()))
@@ -803,6 +804,133 @@ TEST_CASE_ISOLATED("draw bands: the alpha table remade after a translucent draw 
 }
 
 /// <summary>
+/// A shape table let go (UnregisterData) while a draw of it is recorded: the draw is drawn then, before the memory can be
+/// used again, as it was.
+/// </summary>
+TEST_CASE("draw bands: a shape table let go while a draw of it is recorded is drawn first")
+{
+    std::mt19937 dice(0x90e5);
+    constexpr int32_t Width = 24;
+    constexpr int32_t Height = 30;
+    constexpr size_t Bands = 2;
+    const MCBandsForTest exactly(Bands);
+    MCTestTable table = ShapeTable(Width, Height, dice);
+    MCRenderer::RegisterData(table.Bytes, MCDataKind::Shapes);
+    MCShapeCommand command{};
+    command.ShapeTable = table.Bytes;
+    command.Rows = Height;
+    command.Hi = Width - 1;
+    command.Op = MCShapeOp::Draw;
+
+    const std::shared_ptr<MCWindow> once = Picture(Width, Height, 16);
+    MCSoftwareRenderer::Instance().Shape(*once, command);
+    const std::shared_ptr<MCWindow> banded = Picture(Width, Height, 16);
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(banded);
+        MCRenderer::For(*banded).Shape(*banded, command);
+        MCRenderer::UnregisterData(table.Bytes);
+        CHECK(MCDrawBands::Counts().Runs == 1);
+        // The memory used again.
+        std::ranges::fill(table.Bytes, uint8_t{0});
+    }
+
+    CHECK(std::ranges::equal(banded->Bytes(), once->Bytes()));
+}
+
+/// <summary>
+/// A picture's pixels read straight from it while fills of it are recorded (VfxShapeScan's size, VfxColorScan, a
+/// key-transparent view's write from them): what was recorded is drawn first, so the reads see the fills.
+/// </summary>
+TEST_CASE("draw bands: a picture's pixels read straight from it see the fills recorded on it")
+{
+    constexpr int32_t Width = 16;
+    constexpr int32_t Height = 32;
+    constexpr uint8_t Key = 0xff;
+    constexpr uint8_t Filled = 0x33;
+    constexpr uint8_t Under = 0x44;
+    const MCBandsForTest exactly(2);
+    const MCRect whole{0, 0, Width - 1, Height - 1};
+    const auto fill = [&](const std::shared_ptr<MCWindow>& picture, uint8_t color)
+    { MCRenderer::For(*picture).Clear(*picture, whole, color); };
+
+    // The size of the shape VfxShapeScan would make: of an all-transparent picture, filled.
+    const std::shared_ptr<MCWindow> filledOnce = Picture(Width, Height, 17);
+    std::ranges::fill(filledOnce->Bytes(), Filled);
+    const int sizeFilled = VfxShapeScan(MCPane::Over(filledOnce), Key, 0, 0, {});
+    const std::shared_ptr<MCWindow> scanned = Picture(Width, Height, 17);
+    std::ranges::fill(scanned->Bytes(), Key);
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(scanned);
+        fill(scanned, Filled);
+        CHECK(VfxShapeScan(MCPane::Over(scanned), Key, 0, 0, {}) == sizeFilled);
+        CHECK(MCDrawBands::Counts().Reads == 1);
+    }
+
+    // The colours VfxColorScan finds: the fill's alone.
+    const std::shared_ptr<MCWindow> colored = Picture(Width, Height, 18);
+    std::ranges::fill(colored->Bytes(), Under);
+    std::array<uint32_t, 256> colors{};
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(colored);
+        fill(colored, Filled);
+        CHECK(VfxColorScan(MCPane::Over(colored), colors) == 1);
+        CHECK(colors[0] == Filled);
+        CHECK(MCDrawBands::Counts().Reads == 1);
+    }
+
+    // A key-transparent view's write from the picture's pixels, filled with the key: nothing written.
+    const std::shared_ptr<MCWindow> source = Picture(Width, Height, 19);
+    std::ranges::fill(source->Bytes(), Under);
+    const std::shared_ptr<MCWindow> shown = Picture(Width, Height, 20);
+    const std::vector<uint8_t> wasShown(shown->Bytes().begin(), shown->Bytes().end());
+    const auto view = std::make_shared<MCWindow>();
+    view->XMax = Width - 1;
+    view->YMax = Height - 1;
+    view->View = MCView{.Target = shown, .Scissor = whole, .KeyTransparent = true};
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(source);
+        fill(source, Key);
+        MCRenderer::For(*view).Write(*view, 0, 0, source->Bytes().first(static_cast<size_t>(Width)));
+        CHECK(MCDrawBands::Counts().Reads >= 1);
+    }
+
+    CHECK(std::ranges::equal(shown->Bytes(), wasShown));
+}
+
+/// <summary>A short picture's run, as the helpers suit, takes no band under sixteen rows.</summary>
+TEST_CASE("draw bands: a short picture's run takes no band under sixteen rows")
+{
+    constexpr int32_t Width = 32;
+    constexpr int32_t Height = 40;
+    const std::shared_ptr<MCWindow> picture = Picture(Width, Height, 15);
+    MCDrawBands::ResetCounts();
+
+    {
+        const MCDrawBands recording(picture);
+        MCRenderer::For(*picture).Clear(*picture, MCRect{0, 0, Width - 1, Height - 1}, 1);
+    }
+
+    const MCDrawBands::MCCounts& counts = MCDrawBands::Counts();
+
+    if (MCWorkers::Shared().Helpers() == 0 || std::getenv("MC_DRAW_ONE_THREAD") != nullptr)
+    {
+        CHECK(counts.Recorders == 0);
+        return;
+    }
+
+    CHECK(counts.Runs == 1);
+    CHECK(counts.Bands == static_cast<uint64_t>(Height / MCDrawBands::LeastBandRows));
+}
+
+/// <summary>
 /// Nothing is recorded where the draw doesn't split: a picture with an op plane (the screen's, read through
 /// MCSeeThrough's op tables), a view, a window without pixels. Their draws land as they come.
 /// </summary>
@@ -884,6 +1012,8 @@ namespace
         REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
         const std::shared_ptr<MCViewWindow> view = MCMainView();
         REQUIRE(view != nullptr);
+        // The mission's start drew in bands too (no check yet): none failed.
+        CHECK(MCDrawBands::Counts().Failed == 0);
         MCDrawBands::CheckBands(true);
         MCDrawBands::ResetCounts();
 
@@ -914,7 +1044,7 @@ namespace
         CHECK(counts.Recorders >= static_cast<uint64_t>(StageTurns));
         CHECK(counts.Recorded[Index(MCKind::Shape)] > 0);
         CHECK(counts.Recorded[Index(MCKind::ShapeBlit)] > 0);
-        CHECK(counts.Checked >= counts.Recorders);
+        CHECK(counts.Checked == counts.Runs);
 
         if (forced == 0)
         {
