@@ -185,6 +185,13 @@ int32_t MCFile::Open(std::string_view fileName, MCFileMode mode)
 
         if (held)
         {
+            // Port-only (the Astra review of 0.9.2's menus): looked for in the copy's archives, as below in the game's,
+            // so a match's own files are read ahead next time too (MCFilesAhead reads them from the copy).
+            if (held.InArchive)
+            {
+                MCFilesAhead::Looked(_FileName);
+            }
+
             if (auto entry = held.InArchive ? MCReleaseData::ReadArchived(_FileName) : std::nullopt; entry.has_value())
             {
                 return inRam(std::move(*entry));

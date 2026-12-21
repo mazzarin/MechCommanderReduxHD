@@ -8,6 +8,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTextObject.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFilesAhead.h"
 #include "lib/MCReleaseData.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
@@ -24,6 +25,7 @@
 #include "sound/MCMusicAhead.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
+#include "ui/MCRmlArt.h"
 
 namespace
 {
@@ -162,6 +164,11 @@ MCGameSession::~MCGameSession()
         MCGameContext::Current().SetMultiPlayer(nullptr);
     }
 
+    // Port-only (the Astra review of 0.9.2's menus): the menus' pictures read on their readers, and the files read
+    // ahead on their own thread, which read the archives below, done before they're closed, as a fan campaign's change
+    // waits for them (MCFanCampaign).
+    MCRmlArt::SettleReaders();
+    MCFilesAhead::Forget();
     // Port-only (the WIP 15 review): the maps' look (CHOOSE MAP's, off the game's thread) ended before the files it
     // reads are closed.
     MCMatchMapCatalogue::Game().Finish();

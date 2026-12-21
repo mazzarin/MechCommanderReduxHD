@@ -183,6 +183,14 @@ namespace
                 continue;
             }
 
+            // Port-only (the Astra review of 0.9.2's menus): a version 2 archive (an HD pack's, put among the game's)
+            // keeps no directory to read an entry by here (MCFastFile::GetEntries is empty): its entry left to
+            // MCFile::Open, which reads it the archive's own way, not looked for further on.
+            if (fastFile.IsVersion2())
+            {
+                return std::nullopt;
+            }
+
             const MCFileEntry& entry = fastFile.GetEntries()[static_cast<size_t>(*index)];
             const auto size = static_cast<size_t>(std::max(entry.RealSize, 0));
             size_t left = room.load();
@@ -248,9 +256,10 @@ namespace
 
             for (size_t archive = 0; archive < files.size(); ++archive)
             {
+                // A version 2 archive's entries by their rows (it keeps no directory: MCFastFile::EntryAt).
                 if (const std::optional<int32_t> index = files[archive]->Find(gamePath); index.has_value())
                 {
-                    place = {archive, files[archive]->GetEntries()[static_cast<size_t>(*index)].Offset};
+                    place = {archive, files[archive]->EntryAt(*index).Offset};
                     break;
                 }
             }

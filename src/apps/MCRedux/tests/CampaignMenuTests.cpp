@@ -4892,6 +4892,60 @@ TEST_CASE_ISOLATED("game: the MECH BAY's structure and engine sliders draw their
 }
 
 /// <summary>
+/// Port-only (the Astra review of 0.9.2's menus): a MECH BAY slider moved where the 'Mech can't go (no points, below
+/// where it arrived) is drawn back where it stands, though nothing changed (RmlUi left it where it was moved); and one
+/// keeping the keys' focus as E goes to BRIEFING, which hides it, repairs nothing by BRIEFING's arrows (it spent points
+/// and took the 'Mech out of the drop), the focus going to BRIEFING's own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MECH BAY slider refused is drawn back, and one hidden by BRIEFING repairs nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    ArriveDamaged(*mech);
+    ResourcePoints = 0;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+
+    // No points: refused, drawn back. Below where it arrived: the same.
+    const int32_t arrived = tabs.ArmorRepair().Knob;
+    REQUIRE_EQ(ShownKnob(screen, "armor"), arrived);
+    KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_RIGHT);
+    CHECK_EQ(tabs.ArmorRepair().Knob, arrived);
+    CHECK_EQ(ShownKnob(screen, "armor"), arrived);
+    KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_LEFT);
+    CHECK_EQ(tabs.ArmorRepair().Knob, arrived);
+    CHECK_EQ(ShownKnob(screen, "armor"), arrived);
+
+    // Points to spend, the slider keeping the focus, E to BRIEFING, then its arrows.
+    constexpr int32_t Points = 100000;
+    ResourcePoints = Points;
+    const int32_t armorPoints = MCMechBay::Points(mech->Armor, false);
+    ElementOf(screen, "armor").Focus(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_E);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(screen.Tab() == MCCampaignScreen::MCTab::Briefing);
+    CHECK(!tabs.FocusInRows());
+
+    for (int32_t press = 0; press < RepairSteps; ++press)
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    CHECK_EQ(ResourcePoints, Points);
+    CHECK_EQ(MCMechBay::Points(mech->Armor, false), armorPoints);
+}
+
+/// <summary>
 /// The 'MECH BAY moves parts and MechWarriors as 1998's drags: a fitted part taken out by the right button goes to the
 /// INVENTORY, its tons freed; ENTER on its INVENTORY card fits it back; a part too heavy is dim with its reason and
 /// stays; the MechWarrior out by the right button joins the INVENTORY's MechWarriors and boards again by its card.

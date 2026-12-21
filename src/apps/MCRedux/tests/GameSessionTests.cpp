@@ -42,6 +42,7 @@
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrainTiles.h"
+#include "ui/MCRmlArt.h"
 
 namespace
 {
@@ -152,6 +153,9 @@ namespace
         REQUIRE_EQ(file.Open("prefs.cfg"), 0);
         ReadPreferences(file);
     }
+
+    /// <summary>How long the stop's test keeps a menus' reader at work, as a picture's read of a slow disk.</summary>
+    constexpr std::chrono::milliseconds ReaderAtWork{1500};
 }
 
 /// <summary>
@@ -333,7 +337,19 @@ TEST_CASE_ISOLATED("game: the game session holds the game's systems and the stop
     maps.Look();
     REQUIRE(maps.Looking());
 
+    // Port-only (the Astra review of 0.9.2's menus): a menu picture's read under way (on a menus' reader, reading the
+    // archives) as the game stops: done before the archives are closed. And the files read ahead let go with them.
+    const auto readerDone = std::make_shared<std::atomic<bool>>(false);
+    MCRmlArt::OnReader(
+        [readerDone]
+        {
+            std::this_thread::sleep_for(ReaderAtWork);
+            readerDone->store(true);
+        });
+
     gui.Stop();
+    CHECK(readerDone->load());
+    CHECK_EQ(MCFilesAhead::HeldCount(), size_t{0});
     CHECK(!maps.Looking());
     CHECK(gui.Session == nullptr);
     CHECK(Mission() == nullptr);
