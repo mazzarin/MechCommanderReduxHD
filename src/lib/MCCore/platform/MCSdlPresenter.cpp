@@ -302,7 +302,18 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
 
-    if (auto uploaded = Upload(frame); !uploaded)
+    auto uploaded = Upload(frame);
+
+    // Port fix: a device gone since the last frame (its driver restarted) fails the upload first, and SDL makes another
+    // only as it shows a frame: shown then, and the frame uploaded again, or none would ever be.
+    if (!uploaded && _Direct3D->DeviceGone())
+    {
+        SDL_Log("MCSdlPresenter: %s; the graphics device is gone, SDL makes another", uploaded.error().c_str());
+        SDL_RenderPresent(_Renderer.get());
+        uploaded = Upload(frame);
+    }
+
+    if (!uploaded)
     {
         return uploaded;
     }

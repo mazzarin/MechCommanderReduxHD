@@ -3597,12 +3597,13 @@ TEST_CASE_ISOLATED(
         CHECK_EQ(presenter.OverlayRedraws(), 2u);
         CHECK_EQ(presenter.MenusOnChip(), chip);
 
-        // Menus nothing can draw (a picture cut short): the CPU's from here on, counted once.
+        // Menus nothing can draw (a picture cut short): the CPU's from here on, drawn once more by it (on SDL's software
+        // renderer it has them drawn already).
         CHECK(!presented(menusOf(WholeTexel - 1)).empty());
         CHECK(!presenter.MenusOnChip());
         CHECK_EQ(presented(menus), "");
         CHECK(!presenter.MenusOnChip());
-        CHECK_EQ(presenter.OverlayRedraws(), 3u);
+        CHECK_EQ(presenter.OverlayRedraws(), chip ? 3u : 2u);
 
         // A reset gives the chip another try: of the targets alone (Direct3D 9), then of the device after another failure.
         for (const SDL_EventType type : {SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET})
