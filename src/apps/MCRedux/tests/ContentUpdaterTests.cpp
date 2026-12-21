@@ -3692,6 +3692,16 @@ TEST_CASE("first start: the start's log keeps SDL's lines with their times under
     CHECK(afterData == beforeData);
 }
 
+namespace
+{
+    /// <summary>The log's line for host.example refused for an invalid CA, its certificate of these names.</summary>
+    std::string RefusedLine(const std::string& subject, const std::string& issuer)
+    {
+        using namespace MCSecureFailure;
+        return Line("host.example", SecureFailureError, InvalidCaFlag, MCCertificate{subject, issuer});
+    }
+}
+
 // Port-only (0.9.3: a player's every download refused with WinHTTP error 12175, which the log couldn't explain).
 TEST_CASE("first start: a secure connection refused is logged once a host with why, in words, and the certificate "
           "shown, its issuer naming what stood between")
@@ -3727,10 +3737,8 @@ TEST_CASE("first start: a secure connection refused is logged once a host with w
     // cut between characters.
     constexpr size_t NameMostBytes = 200;
     const std::string accented = "\xC3\xA9";
-    const std::string line =
-        Line("host.example", SecureFailureError, InvalidCaFlag,
-             MCCertificate{.Subject = std::string(NameMostBytes - 1, 'x') + accented + std::string(NameMostBytes, 'y'),
-                           .Issuer = "Two\nlines, \"quoted\" \\ and\xE2\x80\xA8more"});
+    const std::string longName = std::string(NameMostBytes - 1, 'x') + accented + std::string(NameMostBytes, 'y');
+    const std::string line = RefusedLine(longName, "Two\nlines, \"quoted\" \\ and\xE2\x80\xA8more");
     CHECK(line.find(std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
     CHECK(line.find(accented.front()) == std::string::npos);
     CHECK(line.find("\"Two?lines, \\\"quoted\\\" \\\\ and?more\"") != std::string::npos);
@@ -3738,18 +3746,13 @@ TEST_CASE("first start: a secure connection refused is logged once a host with w
 
     // Bytes that aren't UTF-8 written '?' each: a continuation alone (after a line separator, which stays caught), a
     // character cut short.
-    CHECK(Line("host.example", SecureFailureError, InvalidCaFlag,
-               MCCertificate{.Subject = "a\xE2\x80\xA8\x80" "b\xE2\x80", .Issuer = "Issuer"})
-              .find("for \"a??b??\", issued by") != std::string::npos);
+    const std::string malformed = RefusedLine(std::string("a\xE2\x80\xA8\x80") + "b\xE2\x80", "Issuer");
+    CHECK(malformed.find("for \"a??b??\", issued by") != std::string::npos);
 
     // The cap counts what's written: an escape that would pass it is left out whole.
-    const std::string quoteLast =
-        Line("host.example", SecureFailureError, InvalidCaFlag,
-             MCCertificate{.Subject = std::string(NameMostBytes - 1, 'x') + "\"", .Issuer = "Issuer"});
+    const std::string quoteLast = RefusedLine(std::string(NameMostBytes - 1, 'x') + "\"", "Issuer");
     CHECK(quoteLast.find("for \"" + std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
-    const std::string backslashes =
-        Line("host.example", SecureFailureError, InvalidCaFlag,
-             MCCertificate{.Subject = std::string(NameMostBytes, '\\'), .Issuer = "Issuer"});
+    const std::string backslashes = RefusedLine(std::string(NameMostBytes, '\\'), "Issuer");
     CHECK(backslashes.find("for \"" + std::string(NameMostBytes, '\\') + "\", issued by") != std::string::npos);
 
     size_t asked = 0;
