@@ -4934,6 +4934,9 @@ TEST_CASE_ISOLATED("game: a MECH BAY slider refused is drawn back, and one hidde
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(screen.Tab() == MCCampaignScreen::MCTab::Briefing);
     CHECK(!tabs.FocusInRows());
+    const Rml::Element* focus = screen.Layer().Context().GetFocusElement();
+    REQUIRE(focus != nullptr);
+    CHECK_EQ(focus->GetId(), std::string("ready0"));
 
     for (int32_t press = 0; press < RepairSteps; ++press)
     {

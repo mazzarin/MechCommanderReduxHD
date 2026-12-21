@@ -338,14 +338,25 @@ TEST_CASE_ISOLATED("game: the game session holds the game's systems and the stop
     REQUIRE(maps.Looking());
 
     // Port-only (the Astra review of 0.9.2's menus): a menu picture's read under way (on a menus' reader, reading the
-    // archives) as the game stops: done before the archives are closed. And the files read ahead let go with them.
+    // archives) as the game stops: done before the archives are closed. And a file read ahead from them let go.
+    const std::expected<std::vector<std::string>, std::string> names =
+        MCGameContext::Current().FastFiles().Files().front()->Names();
+    REQUIRE(names.has_value());
+    REQUIRE(!names->empty());
+    MCFilesAhead::ReadAhead({names->front()}, MCGameContext::Current().FastFiles());
+    REQUIRE(MCFilesAhead::Take(names->front()).has_value());
+    REQUIRE(MCFilesAhead::HeldCount() > 0);
     const auto readerDone = std::make_shared<std::atomic<bool>>(false);
+    std::promise<void> readerStarted;
+    std::future<void> started = readerStarted.get_future();
     MCRmlArt::OnReader(
-        [readerDone]
+        [readerDone, &readerStarted]
         {
+            readerStarted.set_value();
             std::this_thread::sleep_for(ReaderAtWork);
             readerDone->store(true);
         });
+    started.wait();
 
     gui.Stop();
     CHECK(readerDone->load());

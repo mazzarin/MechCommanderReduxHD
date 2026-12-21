@@ -1714,12 +1714,17 @@ void MCCampaignScreen::ShowTab(MCTab tab)
 
     // Port-only (the Astra review of 0.9.2's menus): the keys' focus left in the rows BRIEFING hides (a 'MECH BAY
     // slider, Q or E pressed on it) goes to BRIEFING's own first card, as the screen's showing puts it, or the screen.
-    if (tab == MCTab::Briefing && _Logistics->FocusInRows())
+    if (const MCOptionalRef<Rml::ElementDocument> document = Document();
+        tab == MCTab::Briefing && document.has_value() && _Logistics->FocusInRows())
     {
-        FocusListAfter({});
+        // BRIEFING's cards made first (the model's change), as FocusListAfter makes a list's rows.
+        Layer().Context().Update();
 
-        if (const MCOptionalRef<Rml::ElementDocument> document = Document();
-            document.has_value() && _Logistics->FocusInRows())
+        if (const MCOptionalRef<Rml::Element> first = FirstFocus(document->get()); first.has_value())
+        {
+            first->get().Focus(true);
+        }
+        else
         {
             document->get().Focus();
         }
