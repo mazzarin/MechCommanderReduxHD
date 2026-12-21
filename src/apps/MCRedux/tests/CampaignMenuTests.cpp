@@ -9202,6 +9202,9 @@ namespace
         constexpr int32_t DragMoves = 6;
         constexpr size_t TopParts = 10;
         constexpr size_t ListedFrames = 16;
+        /// <summary>The slowest first uses an act names, those of at least a millisecond.</summary>
+        constexpr size_t SlowUses = 5;
+        constexpr double SlowUseMs = 1.0;
         constexpr double ShownPartMs = 0.05;
         constexpr int32_t Points = 5000000;
         constexpr int32_t StockEach = 20;
@@ -9585,6 +9588,19 @@ namespace
             }
 
             Say(std::format("   first uses: {} in all, {:.1f} ms:{}", uses.size(), usesMs, kindsText));
+            std::vector<MCFirstUse> slowest = uses;
+            std::ranges::sort(slowest, std::ranges::greater{}, &MCFirstUse::Ms);
+            std::string slowText;
+
+            for (const MCFirstUse& use : slowest | std::views::take(SlowUses))
+            {
+                if (use.Ms >= SlowUseMs)
+                {
+                    slowText += std::format(" {} {} {:.1f} ms;", MCFirstUses::KindName(use.Kind), use.What, use.Ms);
+                }
+            }
+
+            Say(std::format("   slowest first uses:{}", slowText));
             Say(std::format("   held: {} -> {}", Text(before), Text(Held(screen))));
             return shownAt.has_value();
         }
