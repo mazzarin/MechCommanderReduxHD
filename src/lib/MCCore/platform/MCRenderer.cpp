@@ -1479,11 +1479,123 @@ void MCRenderer::ResetOpTables()
     Tables().Reset();
 }
 
+namespace
+{
+    /// <summary>Pixels a row's ops are looked at together: where none has one, the row is taken as it is.</summary>
+    constexpr size_t OpsRun = 64;
+    /// <summary>The low seven bits of each byte of a word.</summary>
+    constexpr uint64_t LowSeven = 0x7f7f7f7f7f7f7f7fULL;
+    static_assert(MCRenderer::UnderlayKey == 0xff, "KeyBytes finds the key as a byte of all ones");
+
+    /// <summary>The key's bytes of <paramref name="word"/> all ones, the others zero.</summary>
+    uint64_t KeyBytes(uint64_t word)
+    {
+        // A key byte's complement is 0; this finds those bytes with no carry from one byte into the next.
+        const uint64_t inverse = ~word;
+        const uint64_t zero = ~(((inverse & LowSeven) + LowSeven) | inverse | LowSeven);
+        return (zero >> 7) * 0xff;
+    }
+
+    /// <summary>Each key pixel of <paramref name="out"/> becomes the pixel of <paramref name="under"/> in its place.</summary>
+    void ShowUnder(std::span<uint8_t> out, std::span<const uint8_t> under)
+    {
+        constexpr size_t Word = sizeof(uint64_t);
+        size_t i = 0;
+
+        // A word of pixels at a time.
+        for (; i + Word <= out.size(); i += Word)
+        {
+            uint64_t shown = 0;
+            std::memcpy(&shown, out.data() + i, Word);
+            const uint64_t key = KeyBytes(shown);
+
+            if (key != 0)
+            {
+                uint64_t world = 0;
+                std::memcpy(&world, under.data() + i, Word);
+                shown = (shown & ~key) | (world & key);
+                std::memcpy(out.data() + i, &shown, Word);
+            }
+        }
+
+        for (; i < out.size(); ++i)
+        {
+            if (out[i] == MCRenderer::UnderlayKey)
+            {
+                out[i] = under[i];
+            }
+        }
+    }
+}
+
+MCRenderer::UnderlayColumns::UnderlayColumns(int32_t begin, std::vector<int32_t> source, std::vector<int32_t> screen)
+    : Begin(begin), Source(std::move(source)), Screen(std::move(screen))
+{
+    Contiguous = true;
+
+    for (size_t i = 1; i < Source.size() && Contiguous; ++i)
+    {
+        Contiguous = Source[i] == Source[0] + static_cast<int32_t>(i);
+    }
+}
+
+void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
+                                    const UnderlayColumns& columns, std::span<const uint8_t> opsRow)
+{
+    // Spans of its own, so the stores to the row don't make the loops read the vectors' places again.
+    const std::span<const int32_t> source = columns.Source;
+    const std::span<const int32_t> screen = columns.Screen;
+    const std::span<const uint8_t> tables = OpTables();
+    const size_t count = std::min({out.size(), source.size(), screen.size()});
+
+    for (size_t start = 0; start < count; start += OpsRun)
+    {
+        const size_t end = std::min(start + OpsRun, count);
+        uint8_t ops = 0;
+
+        if (!opsRow.empty())
+        {
+            // The screen's pixels under these: one run of its row, as its columns never step back.
+            for (int32_t x = screen[start]; x <= screen[end - 1]; ++x)
+            {
+                ops |= opsRow[static_cast<size_t>(x)];
+            }
+        }
+
+        if (ops == 0 && columns.Contiguous)
+        {
+            // Op 0 is the identity table: the world as it is, a run of its row.
+            ShowUnder(out.subspan(start, end - start),
+                      sourceRow.subspan(static_cast<size_t>(source[start]), end - start));
+        }
+        else if (ops == 0)
+        {
+            for (size_t i = start; i < end; ++i)
+            {
+                if (out[i] == UnderlayKey)
+                {
+                    out[i] = sourceRow[static_cast<size_t>(source[i])];
+                }
+            }
+        }
+        else
+        {
+            for (size_t i = start; i < end; ++i)
+            {
+                if (out[i] == UnderlayKey)
+                {
+                    const uint8_t op = opsRow[static_cast<size_t>(screen[i])];
+                    out[i] = tables[static_cast<size_t>(op) * 256 + sourceRow[static_cast<size_t>(source[i])]];
+                }
+            }
+        }
+    }
+}
+
 void MCRenderer::ComposeUnderlays(const MCWindow& target, std::span<uint8_t> pixels, const MCRect& rect)
 {
     const int32_t stride = target.XMax + 1;
     const std::span<const uint8_t> ops = OpPlane(target);
-    const std::span<const uint8_t> tables = OpTables();
     const MCAddressKey targetPixels = PixelsOf(target);
 
     for (const MCUnderlay& underlay : UnderlayList())
@@ -1508,32 +1620,34 @@ void MCRenderer::ComposeUnderlays(const MCWindow& target, std::span<uint8_t> pix
         }
 
         // The source pixel under each target pixel's centre: (2 * offset + 1) * source / (2 * shown), as a GPU's
-        // nearest sampling picks it.
+        // nearest sampling picks it; each column's worked out once for every row.
         const int64_t shownWidth = shown.X1 - shown.X0 + 1;
         const int64_t shownHeight = shown.Y1 - shown.Y0 + 1;
         const int64_t sourceWidth = source->XMax + 1;
         const int64_t sourceHeight = source->YMax + 1;
-        const int32_t sourceStride = source->XMax + 1;
+        const auto sourceStride = static_cast<size_t>(source->XMax + 1);
         const std::span<const uint8_t> sourcePixels = source->Bytes();
+        const auto width = static_cast<size_t>(x1 - x0 + 1);
+        std::vector<int32_t> sourceColumns(width);
+        std::vector<int32_t> screenColumns(width);
+
+        for (int32_t x = x0; x <= x1; ++x)
+        {
+            const auto i = static_cast<size_t>(x - x0);
+            sourceColumns[i] = static_cast<int32_t>((2 * (x - shown.X0) + 1) * sourceWidth / (2 * shownWidth));
+            screenColumns[i] = x;
+        }
+
+        const UnderlayColumns columns(x0, std::move(sourceColumns), std::move(screenColumns));
 
         for (int32_t y = y0; y <= y1; ++y)
         {
             const auto row = static_cast<size_t>(static_cast<intptr_t>(y) * stride);
-            const auto sourceY = static_cast<int32_t>((2 * (y - shown.Y0) + 1) * sourceHeight / (2 * shownHeight));
-            const auto sourceRow = static_cast<size_t>(static_cast<intptr_t>(sourceY) * sourceStride);
-
-            for (int32_t x = x0; x <= x1; ++x)
-            {
-                const size_t at = row + static_cast<size_t>(x);
-
-                if (pixels[at] == UnderlayKey)
-                {
-                    const uint8_t world = sourcePixels[sourceRow + static_cast<size_t>((2 * (x - shown.X0) + 1) *
-                                                                                       sourceWidth / (2 * shownWidth))];
-                    const uint8_t op = !ops.empty() ? ops[at] : 0;
-                    pixels[at] = tables[static_cast<size_t>(op) * 256 + world];
-                }
-            }
+            const auto sourceY = static_cast<size_t>((2 * (y - shown.Y0) + 1) * sourceHeight / (2 * shownHeight));
+            ComposeUnderlayRow(pixels.subspan(row + static_cast<size_t>(x0), width),
+                               sourcePixels.subspan(sourceY * sourceStride, sourceStride), columns,
+                               ops.empty() ? std::span<const uint8_t>()
+                                           : ops.subspan(row, static_cast<size_t>(stride)));
         }
     }
 }

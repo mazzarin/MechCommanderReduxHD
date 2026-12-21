@@ -10,6 +10,7 @@
 #include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCWorkers.h"
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCGameContext.h"
@@ -27,6 +28,8 @@
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+
+#include <random>
 
 namespace
 {
@@ -196,6 +199,206 @@ TEST_CASE("presenter: a scaled-up screen composites its underlay at the output's
     };
 
     CHECK(composed == expected);
+}
+
+namespace
+{
+    /// <summary>
+    /// MCComposeScaled's rule taken pixel by pixel, as it was written before its rows were split between threads: the
+    /// screen pixel under each output pixel's centre; where that's the key over an underlay, the underlay's pixel under
+    /// it, mapped through the screen pixel's op.
+    /// </summary>
+    std::vector<uint8_t> ComposedPixelByPixel(const MCFrame& frame)
+    {
+        const int outputWidth = frame.OutputWidth;
+        const int outputHeight = frame.OutputHeight;
+        const SDL_Rect& view = frame.View;
+        std::vector<uint8_t> pixels(static_cast<size_t>(outputWidth) * static_cast<size_t>(outputHeight));
+        const double stepX = static_cast<double>(view.w) / outputWidth;
+        const double stepY = static_cast<double>(view.h) / outputHeight;
+        const auto screenX = [&](int x)
+        { return view.x + std::min(static_cast<int>(std::floor((x + 0.5) * stepX)), view.w - 1); };
+        const auto screenY = [&](int y)
+        { return view.y + std::min(static_cast<int>(std::floor((y + 0.5) * stepY)), view.h - 1); };
+
+        for (int y = 0; y < outputHeight; ++y)
+        {
+            for (int x = 0; x < outputWidth; ++x)
+            {
+                pixels[static_cast<size_t>(y * outputWidth + x)] =
+                    frame.Pixels[static_cast<size_t>(screenY(y) * frame.Width + screenX(x))];
+            }
+        }
+
+        for (const MCUnderlay& underlay : frame.Underlays)
+        {
+            const std::shared_ptr<const MCWindow> source = underlay.Source.lock();
+            const MCRect& shown = underlay.Rect;
+            const double left = (shown.X0 - view.x) / stepX;
+            const double top = (shown.Y0 - view.y) / stepY;
+            const double shownWidth = (shown.X1 - shown.X0 + 1) / stepX;
+            const double shownHeight = (shown.Y1 - shown.Y0 + 1) / stepY;
+            const int sourceWidth = source->XMax + 1;
+            const int sourceHeight = source->YMax + 1;
+
+            for (int y = 0; y < outputHeight; ++y)
+            {
+                for (int x = 0; x < outputWidth; ++x)
+                {
+                    uint8_t& pixel = pixels[static_cast<size_t>(y * outputWidth + x)];
+                    const int sx = screenX(x);
+                    const int sy = screenY(y);
+
+                    if (sx < shown.X0 || sx > shown.X1 || sy < shown.Y0 || sy > shown.Y1 ||
+                        pixel != MCRenderer::UnderlayKey)
+                    {
+                        continue;
+                    }
+
+                    const int u = std::clamp(static_cast<int>(std::floor((x + 0.5 - left) * sourceWidth / shownWidth)),
+                                             0, sourceWidth - 1);
+                    const int v = std::clamp(static_cast<int>(std::floor((y + 0.5 - top) * sourceHeight / shownHeight)),
+                                             0, sourceHeight - 1);
+                    const uint8_t world = source->Pixels[static_cast<size_t>(v * sourceWidth + u)];
+                    const uint8_t op = frame.Ops.empty() ? 0 : frame.Ops[static_cast<size_t>(sy * frame.Width + sx)];
+                    pixel = MCRenderer::OpTables()[static_cast<size_t>(op) * 256 + world];
+                }
+            }
+        }
+
+        return pixels;
+    }
+
+    /// <summary>A window of random pixels, <paramref name="width"/> x <paramref name="height"/>.</summary>
+    std::shared_ptr<MCWindow> RandomWindow(int width, int height, std::mt19937& random)
+    {
+        auto window = std::make_shared<MCWindow>();
+        window->Pixels = std::make_shared<uint8_t[]>(static_cast<size_t>(width) * static_cast<size_t>(height));
+        window->XMax = width - 1;
+        window->YMax = height - 1;
+        std::uniform_int_distribution<int> byte(0, 255);
+
+        for (size_t i = 0; i < static_cast<size_t>(width) * static_cast<size_t>(height); ++i)
+        {
+            window->Pixels[i] = static_cast<uint8_t>(byte(random));
+        }
+
+        return window;
+    }
+}
+
+/// <summary>
+/// Port-only (20 Dec, the HP laptop's software renderer): the composite's rows are taken a run at a time where the
+/// screen's ops are none and an underlay shows at the output's resolution, and shared between threads; every pixel
+/// comes out as the rule taken pixel by pixel gives it, at a whole and an uneven scale, the key and the ops anywhere
+/// (a world pixel of the key's colour included), two underlays overlapping.
+/// </summary>
+TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite taken pixel by pixel")
+{
+    constexpr uint8_t Key = MCRenderer::UnderlayKey;
+    constexpr int ScreenWidth = 320;
+    constexpr int ScreenHeight = 200;
+    std::mt19937 random(20'12'2026);
+    std::vector<uint8_t> screen(static_cast<size_t>(ScreenWidth) * ScreenHeight);
+    std::vector<uint8_t> ops(screen.size(), 0);
+    std::array<uint8_t, 256> inverse{};
+
+    for (size_t i = 0; i < inverse.size(); ++i)
+    {
+        inverse[i] = static_cast<uint8_t>(255 - i);
+    }
+
+    MCRenderer::ResetOpTables();
+    const uint8_t inverted = MCRenderer::OpFor(MCColorTable(inverse));
+    REQUIRE(inverted != 0);
+    std::uniform_int_distribution<int> percent(0, 99);
+
+    for (size_t i = 0; i < screen.size(); ++i)
+    {
+        // Mostly the key (the world showing), the rest the interface; a band of rows and a corner have ops.
+        screen[i] = percent(random) < 70 ? Key : static_cast<uint8_t>(percent(random));
+        const auto x = static_cast<int>(i % ScreenWidth);
+        const auto y = static_cast<int>(i / ScreenWidth);
+
+        if ((y >= 150 && y < 170 && percent(random) < 50) || (x < 10 && y < 10))
+        {
+            ops[i] = inverted;
+        }
+    }
+
+    MCWindow screenWindow;
+    MCUnderlay world;
+    MCUnderlay map;
+    world.Rect = MCRect{0, 0, ScreenWidth - 1, 179};
+    map.Rect = MCRect{200, 100, 299, 189};
+
+    for (const auto& [outputWidth, outputHeight] : {std::pair{640, 400}, std::pair{800, 500}})
+    {
+        // The world at the output's resolution, as the camera draws it; the map smaller than it's shown.
+        const auto worldWindow =
+            RandomWindow(outputWidth, static_cast<int>(std::lround(180.0 * outputHeight / ScreenHeight)), random);
+        const auto mapWindow = RandomWindow(64, 48, random);
+        world.Source = worldWindow;
+        map.Source = mapWindow;
+        const std::array<MCUnderlay, 2> underlays = {world, map};
+        MCFrame frame{.Screen = screenWindow};
+        frame.Pixels = screen;
+        frame.Width = ScreenWidth;
+        frame.Height = ScreenHeight;
+        frame.View = SDL_Rect{0, 0, ScreenWidth, ScreenHeight};
+        frame.Ops = ops;
+        frame.Underlays = underlays;
+        frame.OutputWidth = outputWidth;
+        frame.OutputHeight = outputHeight;
+        const std::vector<uint8_t> expected = ComposedPixelByPixel(frame);
+        std::vector<uint8_t> alone;
+        MCComposeScaled(frame, alone);
+        CHECK(alone == expected);
+        MCWorkers workers(1);
+        std::vector<uint8_t> shared;
+        MCComposeScaled(frame, shared, workers);
+        CHECK(shared == expected);
+    }
+
+    MCRenderer::ResetOpTables();
+}
+
+/// <summary>
+/// Port-only (20 Dec): the screen queues one frame while the frames are made in good time, two once a few frames' work
+/// came near a refresh, and one again after a long run of frames well within it; a load's long frame isn't near.
+/// </summary>
+TEST_CASE("presenter: the screen queues a second frame while the frames' work comes near a refresh")
+{
+    MCFrameQueuePacing pacing;
+    constexpr double RefreshHz = 60.0;
+    constexpr double RefreshMs = 1000.0 / RefreshHz;
+    const auto work = [&](double share, uint64_t frames)
+    {
+        for (uint64_t i = 0; i < frames; ++i)
+        {
+            pacing.Worked(RefreshMs * share, RefreshHz);
+        }
+
+        return pacing.Frames();
+    };
+
+    CHECK_EQ(work(0.6, 1000), MCFrameQueuePacing::Fewest);
+    // Loads: several refreshes a frame.
+    CHECK_EQ(work(30.0, MCFrameQueuePacing::NearToQueue * 2), MCFrameQueuePacing::Fewest);
+
+    // Near frames too far apart.
+    for (size_t i = 0; i < MCFrameQueuePacing::NearToQueue * 2; ++i)
+    {
+        CHECK_EQ(work(0.9, 1), MCFrameQueuePacing::Fewest);
+        CHECK_EQ(work(0.6, MCFrameQueuePacing::NearWithin), MCFrameQueuePacing::Fewest);
+    }
+
+    CHECK_EQ(work(0.9, MCFrameQueuePacing::NearToQueue - 1), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(work(0.9, 1), MCFrameQueuePacing::Most);
+    // Frames between the clear share and near keep it.
+    CHECK_EQ(work(0.75, MCFrameQueuePacing::ClearFor * 2), MCFrameQueuePacing::Most);
+    CHECK_EQ(work(0.6, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(work(0.6, 1), MCFrameQueuePacing::Fewest);
 }
 
 namespace

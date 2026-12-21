@@ -4,6 +4,18 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUiDraws.h"
 
+class MCWorkers;
+
+/// <summary>A picture's pixels (RGBA32, premultiplied) as <see cref="MCUiBlend"/> reads them.</summary>
+struct MCUiTexels
+{
+    std::span<const uint8_t> Pixels;
+    /// <summary>A row's bytes.</summary>
+    size_t Pitch = 0;
+    /// <summary>The texel drawn on the box's first pixel.</summary>
+    SDL_Point From{};
+};
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): the remade menus' draws (platform/MCUiDraws.h) drawn by the CPU, for
 /// the software renderer (MCSdlPresenter): onto a picture of the window's size, transparent where nothing is drawn
@@ -35,9 +47,10 @@ public:
     /// <summary>
     /// Draws <paramref name="draws"/> onto a transparent picture of their window's size: wholly the first time, after
     /// <see cref="Forget"/> and when the window's size changes; else only where they differ from the draws drawn last
-    /// (<see cref="Changed"/>).
+    /// (<see cref="Changed"/>). With <paramref name="workers"/>, a tall box's rows are shared between its threads, a
+    /// band each, when none of its draws goes through SDL's renderer (nearly none do): the same pixels.
     /// </summary>
-    std::expected<void, std::string> Draw(const MCUiDraws& draws);
+    std::expected<void, std::string> Draw(const MCUiDraws& draws, MCOptionalRef<MCWorkers> workers = std::nullopt);
 
     /// <summary>The picture drawn last (RGBA32, premultiplied; none before the first).</summary>
     MCOptionalRef<const SDL_Surface> Picture() const { return MCOptionalOf<const SDL_Surface>(_Surface.get()); }
@@ -52,8 +65,40 @@ public:
     size_t TexturesKept() const { return _Textures.size(); }
     /// <summary>The scaled copies made so far (tests: a picture still shown isn't scaled again).</summary>
     uint64_t ScaledMade() const { return _ScaledMade; }
+    /// <summary>The boxes drawn so far in bands on several threads (tests).</summary>
+    uint64_t SplitBoxes() const { return _SplitBoxes; }
 
 private:
+    /// <summary>A piece of a draw as a box's redraw draws it (<see cref="PlanOne"/>), in the draws' order.</summary>
+    struct MCStep
+    {
+        enum class MCKind : uint8_t
+        {
+            /// <summary>A box of one colour (<see cref="MCUiFill"/>).</summary>
+            Fill,
+            /// <summary>A picture's texels (<see cref="MCUiBlend"/>).</summary>
+            Blend,
+            /// <summary>An untextured triangle drawn here (<see cref="MCUiTriangle"/>).</summary>
+            Triangle,
+            /// <summary>Triangles for SDL's renderer (SDL_RenderGeometry): its queue, on one thread.</summary>
+            Sdl,
+        };
+
+        MCKind Kind = MCKind::Fill;
+        /// <summary>The draw's cut: its scissor inside the box.</summary>
+        SDL_Rect Clip{};
+        /// <summary>A fill's or picture's rectangle (cut when drawn).</summary>
+        SDL_Rect Target{};
+        std::array<uint8_t, 4> Color{};
+        /// <summary>A picture's texels, <c>From</c> the one on the target's first pixel.</summary>
+        MCUiTexels Texels;
+        /// <summary>A triangle's or SDL's triangles' corners in <see cref="_StepCorners"/>.</summary>
+        size_t First = 0;
+        size_t Corners = 0;
+        /// <summary>SDL's triangles' texture.</summary>
+        SDL_Texture* Texture = nullptr;
+    };
+
     /// <summary>
     /// The renderer's copy of <paramref name="texture"/>, for its textured triangles, made the first time it's drawn so.
     /// </summary>
@@ -69,11 +114,25 @@ private:
     /// <summary>A picture of <paramref name="width"/> x <paramref name="height"/> and its renderer, made anew.</summary>
     std::expected<void, std::string> MakePicture(int width, int height);
     /// <summary>
-    /// <paramref name="box"/> cleared and every draw of <paramref name="draws"/> over it drawn again, cut to it.
+    /// <paramref name="box"/> cleared and every draw of <paramref name="draws"/> over it drawn again, cut to it: its
+    /// rows in bands on <paramref name="workers"/>' threads when it's tall and none of its steps is SDL's.
     /// </summary>
-    std::expected<void, std::string> DrawBox(const MCUiDraws& draws, const SDL_Rect& box);
-    /// <summary>One draw cut to <paramref name="clip"/>.</summary>
-    std::expected<void, std::string> DrawOne(const MCUiDraw& draw, const SDL_Rect& clip);
+    std::expected<void, std::string> DrawBox(const MCUiDraws& draws, const SDL_Rect& box,
+                                             MCOptionalRef<MCWorkers> workers);
+    /// <summary>
+    /// <paramref name="draw"/>'s pieces cut to <paramref name="clip"/> added to <see cref="_Steps"/>, the copies of its
+    /// picture they draw from made now.
+    /// </summary>
+    std::expected<void, std::string> PlanOne(const MCUiDraw& draw, const SDL_Rect& clip);
+    /// <summary><see cref="_Steps"/> drawn in order, SDL's among them, on this thread.</summary>
+    std::expected<void, std::string> RunSteps();
+    /// <summary>
+    /// The rows of <paramref name="band"/> cleared and <see cref="_Steps"/> (none SDL's) drawn over them, cut to it:
+    /// they write only the band's pixels and read only what nothing writes, so bands apart run on threads of their own.
+    /// </summary>
+    void DrawBand(const SDL_Rect& band);
+    /// <summary>A step other than SDL's drawn cut to <paramref name="clip"/> (inside its own).</summary>
+    void DrawStep(const MCStep& step, const SDL_Rect& clip);
     /// <summary>Runs SDL's queued draws, before the picture is drawn on or read directly.</summary>
     std::expected<void, std::string> RunQueue();
     /// <summary>Lets go of the copies of pictures nothing holds any more.</summary>
@@ -143,6 +202,12 @@ private:
     /// <summary>A draw's pieces (scratch, kept for its room).</summary>
     std::vector<MCUiPiece> _Pieces;
     std::vector<SDL_Vertex> _Vertices;
+    /// <summary>The box being drawn's steps (scratch, kept for its room).</summary>
+    std::vector<MCStep> _Steps;
+    std::vector<SDL_Vertex> _StepCorners;
+    /// <summary>Whether a step of the box is SDL's, which keeps the box on one thread.</summary>
+    bool _StepsUseSdl = false;
+    uint64_t _SplitBoxes = 0;
 };
 
 /// <summary>
@@ -207,16 +272,6 @@ void MCUiTriangle(SDL_Surface& picture, const SDL_Rect& clip, std::span<const SD
 /// The same bytes, several times sooner.
 /// </summary>
 void MCUiFill(SDL_Surface& picture, const SDL_Rect& box, const std::array<uint8_t, 4>& color);
-
-/// <summary>A picture's pixels (RGBA32, premultiplied) as <see cref="MCUiBlend"/> reads them.</summary>
-struct MCUiTexels
-{
-    std::span<const uint8_t> Pixels;
-    /// <summary>A row's bytes.</summary>
-    size_t Pitch = 0;
-    /// <summary>The texel drawn on the box's first pixel.</summary>
-    SDL_Point From{};
-};
 
 /// <summary>
 /// <paramref name="texels"/> over <paramref name="box"/> of <paramref name="picture"/> (RGBA32), texel for pixel, coloured

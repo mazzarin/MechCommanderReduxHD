@@ -1265,6 +1265,30 @@ public:
     /// </summary>
     static void ComposeUnderlays(const MCWindow& target, std::span<uint8_t> pixels, const MCRect& rect);
 
+    /// <summary>
+    /// Port-only: where an underlay lies on its rows of a composite (<see cref="ComposeUnderlays"/>, MCComposeScaled),
+    /// worked out once for all of them: output pixels <c>Begin</c> on, each showing pixel <c>Source[i]</c> of the
+    /// underlay's row and mapped by the op of pixel <c>Screen[i]</c> of the screen's row (which never steps back).
+    /// </summary>
+    struct UnderlayColumns
+    {
+        UnderlayColumns(int32_t begin, std::vector<int32_t> source, std::vector<int32_t> screen);
+
+        int32_t Begin = 0;
+        std::vector<int32_t> Source;
+        std::vector<int32_t> Screen;
+        /// <summary>Each pixel shows the source pixel after the last one's: the source taken a run at a time.</summary>
+        bool Contiguous = false;
+    };
+
+    /// <summary>
+    /// Port-only: one row of an underlay's composite. Each key pixel of <paramref name="out"/> (the row's pixels from
+    /// <c>columns.Begin</c>, one a column) becomes its pixel of <paramref name="sourceRow"/>, mapped through the table
+    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty).
+    /// </summary>
+    static void ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
+                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow);
+
 private:
     /// <summary>Logs <paramref name="what"/> (once) and counts it in <see cref="StaleCpuReads"/>.</summary>
     static void NoteStale(std::string_view what);
