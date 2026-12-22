@@ -799,7 +799,12 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
     const bool targetPointValid =
         order.Code != MCTacticalOrderCode::AttackPoint || OnMap(order.AttackParams.TargetPoint);
 
-    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid)
+    // Port fix: a queued order at a target that isn't here is dropped: the queue has nothing to keep of it. No game of
+    // ours queues one at an object; an order at a target this game has lost, not queued, goes to its unit as ever.
+    const int fromGroup = (message.Flags & MCMPPlayerOrderMessage::FromGroup) != 0 ? 1 : 0;
+    const bool queuedAtNothing = fromGroup != 0 && order.IsToObject() && LockObject(order.Target) == nullptr;
+
+    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid || queuedAtNothing)
     {
         Dropped("an order the game can't carry out", fromID);
         return;
@@ -861,8 +866,6 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
         CalcJumpGoals(order.GetWayPoint(0), std::min(numGoals, static_cast<int32_t>(jumpGoals.size())), jumpGoals,
                       order.GetJumpTarget());
     }
-
-    const int fromGroup = (message.Flags & 0x20) != 0 ? 1 : 0;
 
     if (numMovers > 0)
     {

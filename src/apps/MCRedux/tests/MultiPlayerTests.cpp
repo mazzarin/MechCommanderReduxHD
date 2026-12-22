@@ -2382,6 +2382,66 @@ namespace
         order.Reset(MCOrderOrigin::Player, code);
         return order;
     }
+
+    /// <summary>
+    /// A host in a running match on a small map: player 1, a guest, whose one unit keeps the orders it is given, and a
+    /// mover for them to name.
+    /// </summary>
+    struct OrderedHost
+    {
+        static constexpr uint32_t GuestId = 5;
+        static constexpr int32_t Guest = 1;
+        static constexpr int32_t MapTiles = 8;
+
+        OrderedHost()
+        {
+            MCGameContext& context = Host.Scope.Context();
+            context.SetNet(std::make_unique<MCLoopbackTransport>());
+            context.SetForces(std::make_unique<MCForces>(true));
+            context.SetObjectSystem(std::make_unique<MCObjectSystem>(nullptr));
+            Forces().MakeCommanders(MaxLinkupPlayers);
+            Map.emplace(MapTiles);
+            MCMultiPlayer& game = *Host.Game;
+            REQUIRE_EQ(game.Start(), 0);
+            game.IsServer = true;
+            const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
+            guest->PlayerNumber = Guest;
+            game.SessionManager->Players.push_back(guest);
+            game.AddToMoverRoster(Target);
+            game.AddToMoverRoster(Mover);
+            game.AddToPlayerMoverRoster(Guest, Mover);
+        }
+
+        /// <summary>
+        /// The guest's message of a packed order (<paramref name="packed"/>), with <paramref name="wayPoint"/> beside it
+        /// and <paramref name="flags"/> (MCMPPlayerOrderMessage::Flags).
+        /// </summary>
+        static void SendPacked(const std::array<uint32_t, 2>& packed, const std::array<uint32_t, 2>& wayPoint,
+                               uint8_t flags = 0)
+        {
+            MCMPPlayerOrderMessage message{};
+            message.Header = GuaranteedHeader(MCMPMessageType::PlayerOrder);
+            message.CheckInId = Guest;
+            message.Flags = flags;
+            message.OrderParam1 = wayPoint[0];
+            message.OrderParam2 = wayPoint[1];
+            message.PackedOrder = packed;
+            HandleAppPlayerOrder(GuestId, LinkupBytes(message));
+        }
+
+        /// <summary>The guest's message of <paramref name="order"/> for its unit.</summary>
+        static void Send(MCTacticalOrder order, const std::array<uint32_t, 2>& wayPoint, uint8_t flags = 0)
+        {
+            order.SetGroupFlag(0, true);
+            order.Pack();
+            SendPacked({order.Data[0], order.Data[1]}, wayPoint, flags);
+        }
+
+        ClientGame Host;
+        std::optional<MCTinyMap> Map;
+        std::shared_ptr<FakeMover> Target = std::make_shared<FakeMover>();
+        std::shared_ptr<OrderedMover> Mover = std::make_shared<OrderedMover>();
+    };
 }
 
 /// <summary>
@@ -2391,38 +2451,11 @@ namespace
 /// </summary>
 TEST_CASE("network: the host takes a guest's attack and stop orders whatever the last message left in them")
 {
-    constexpr uint32_t GuestId = 5;
-    constexpr int32_t Guest = 1;
-    constexpr int32_t MapTiles = 8;
-    ClientGame host;
-    host.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
-    host.Scope.Context().SetForces(std::make_unique<MCForces>(true));
-    Forces().MakeCommanders(MaxLinkupPlayers);
-    const MCTinyMap map(MapTiles);
-    MCMultiPlayer& game = *host.Game;
-    REQUIRE_EQ(game.Start(), 0);
-    game.IsServer = true;
-    const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
-    guest->PlayerNumber = Guest;
-    game.SessionManager->Players.push_back(guest);
-    const auto target = std::make_shared<FakeMover>();
-    const auto mover = std::make_shared<OrderedMover>();
-    game.AddToMoverRoster(target);
-    game.AddToMoverRoster(mover);
-    game.AddToPlayerMoverRoster(Guest, mover);
-
-    const auto send = [&](MCTacticalOrder order, const std::array<uint32_t, 2>& wayPoint)
-    {
-        order.SetGroupFlag(0, true);
-        order.Pack();
-        MCMPPlayerOrderMessage message{};
-        message.Header = GuaranteedHeader(MCMPMessageType::PlayerOrder);
-        message.CheckInId = Guest;
-        message.OrderParam1 = wayPoint[0];
-        message.OrderParam2 = wayPoint[1];
-        message.PackedOrder = {order.Data[0], order.Data[1]};
-        HandleAppPlayerOrder(GuestId, LinkupBytes(message));
-    };
+    const OrderedHost host;
+    const std::shared_ptr<FakeMover>& target = host.Target;
+    const std::shared_ptr<OrderedMover>& mover = host.Mover;
+    const auto send = [](const MCTacticalOrder& order, const std::array<uint32_t, 2>& wayPoint)
+    { OrderedHost::Send(order, wayPoint); };
 
     MCTacticalOrder attack = PlayerOrder(MCTacticalOrderCode::AttackObject);
     attack.Target = target;
@@ -2436,7 +2469,7 @@ TEST_CASE("network: the host takes a guest's attack and stop orders whatever the
     CHECK(mover->Orders[1].Code == MCTacticalOrderCode::Stop);
 
     // A guard order's point is the packed order's own.
-    const MCVector3D post = map.CellCentre(4, 7);
+    const MCVector3D post = host.Map->CellCentre(4, 7);
     MCTacticalOrder guard = PlayerOrder(MCTacticalOrderCode::Guard);
     guard.SetWayPoint(0, post);
     send(guard, Leftovers);
@@ -2453,6 +2486,73 @@ TEST_CASE("network: the host takes a guest's attack and stop orders whatever the
     CHECK_EQ(mover->Orders[3].GetWayPoint(0).Y, post.Y);
     send(move, Leftovers);
     CHECK_EQ(mover->Orders.size(), size_t{4});
+}
+
+/// <summary>
+/// A queued order at an object that names none here (no kind of target, a unit past the roster, a part not on the map)
+/// is dropped, for a unit and for a lance: the host packs a queued order again, and read its target's class through
+/// nothing, which ended the battle. No game of ours sends one: a queued order goes to a point. What 0.9.3's guests do
+/// send is taken as before: a queued move, an order at a target, and one whose target the host has lost, which its unit
+/// gets and sorts out.
+/// </summary>
+TEST_CASE("network: the host drops a guest's queued order at no target, a unit's or a lance's, and takes the rest")
+{
+    // MCMPPlayerOrderMessage::Flags: the queued order's bit and the first lance's.
+    constexpr uint8_t Queued = 0x20;
+    constexpr uint8_t FirstLance = 0x02;
+    // The packed order's second word: its target from bit 9, whose low two bits are the kind (0 a mover's roster index,
+    // 1 a terrain object's part, 3 none).
+    constexpr int32_t TargetShift = 9;
+    constexpr uint32_t MoveBits = (1u << TargetShift) - 1;
+    constexpr uint32_t PastTheRoster = 200u << 2;
+    constexpr uint32_t NoSuchPart = 1;
+    constexpr uint32_t NoKind = 3;
+    constexpr std::array<uint32_t, 2> NoWayPoint = {};
+    const OrderedHost host;
+    const std::shared_ptr<OrderedMover>& mover = host.Mover;
+    CommanderById(OrderedHost::Guest)->GetGroup(0)->Add(mover);
+
+    for (const uint8_t flags : {Queued, static_cast<uint8_t>(Queued | FirstLance)})
+    {
+        for (const MCTacticalOrderCode code :
+             {MCTacticalOrderCode::MoveToObject, MCTacticalOrderCode::AttackObject, MCTacticalOrderCode::Capture,
+              MCTacticalOrderCode::Refit, MCTacticalOrderCode::GetFixed})
+        {
+            for (const uint32_t target : {PastTheRoster, NoSuchPart, NoKind})
+            {
+                const MCTest::Scope scope(
+                    std::format("flags {}, order {}, target bits {}", flags, std::to_underlying(code), target));
+                MCTacticalOrder order = PlayerOrder(code);
+                order.Target = host.Target;
+                order.SetGroupFlag(0, (flags & FirstLance) == 0);
+                order.Pack();
+                OrderedHost::SendPacked({order.Data[0], (order.Data[1] & MoveBits) | target << TargetShift}, NoWayPoint,
+                                        flags);
+                CHECK(mover->Orders.empty());
+                mover->Orders.clear();
+            }
+        }
+    }
+
+    // What a guest's game sends: the waypoints it queues, and its orders at a target.
+    const MCVector3D post = host.Map->CellCentre(4, 7);
+    MCTacticalOrder move = PlayerOrder(MCTacticalOrderCode::MoveToPoint);
+    move.SetWayPoint(0, post);
+    OrderedHost::Send(move, {std::bit_cast<uint32_t>(post.X), std::bit_cast<uint32_t>(post.Y)}, Queued);
+    REQUIRE_EQ(mover->Orders.size(), size_t{1});
+    CHECK(mover->Orders[0].Code == MCTacticalOrderCode::MoveToPoint);
+    MCTacticalOrder attack = PlayerOrder(MCTacticalOrderCode::AttackObject);
+    attack.Target = host.Target;
+    OrderedHost::Send(attack, NoWayPoint);
+    REQUIRE_EQ(mover->Orders.size(), size_t{2});
+    CHECK(LockObject(mover->Orders[1].Target) == host.Target);
+
+    // One at a target the host has lost, not queued, reaches its unit. An order at none packs as one.
+    attack.Target.reset();
+    OrderedHost::Send(attack, NoWayPoint);
+    REQUIRE_EQ(mover->Orders.size(), size_t{3});
+    CHECK(mover->Orders[2].Code == MCTacticalOrderCode::AttackObject);
+    CHECK(LockObject(mover->Orders[2].Target) == nullptr);
 }
 
 /// <summary>

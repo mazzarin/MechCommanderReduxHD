@@ -550,6 +550,9 @@ static_assert(sizeof(MCMPHandoverMessage) == 0x3a);
 /// <remarks>Fixed layout.</remarks>
 struct MCMPPlayerOrderMessage : public MCFIGuaranteedMessageHeader
 {
+    /// <summary><see cref="Flags"/>' bit 5.</summary>
+    static constexpr uint8_t FromGroup = 0x20;
+
     int8_t CheckInId = 0;
     /// <summary>Bit 0: queued; bit 5: the order came from a group; bits 1-4: 1 &lt;&lt; (group id + 1) per group.</summary>
     uint8_t Flags = 0;
