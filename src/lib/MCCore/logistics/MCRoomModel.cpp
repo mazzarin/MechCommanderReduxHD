@@ -1827,6 +1827,12 @@ auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
     // (MCMultiPlayer::UpdateMatchOptions), which would send this game's own as the room's before the look below.
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
     {
+        // Its own from before the first room it took over, for the next game it joins or hosts (MCGameJoin::Begin).
+        if (!game->OptionsBeforeTakeOver.has_value())
+        {
+            game->OptionsBeforeTakeOver = game->OwnOptions;
+        }
+
         game->MatchOptions = game->Played;
         game->OwnOptions = game->Played;
         game->MapOptionsFrom = game->RoomMap.Packet;

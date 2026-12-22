@@ -36,6 +36,7 @@
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
+#include "sprite/MCWeather.h"
 #include "ui/MCRmlDialog.h"
 
 #include <thread>
@@ -1752,6 +1753,55 @@ TEST_CASE_ISOLATED(
     CHECK(MultiPlayer()->IsHost);
     CHECK_EQ(MultiPlayer()->HostID, ann);
     CHECK(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room its host leaves to this game goes on with that host's match options; the next room this
+/// player hosts from the games starts at its own. Red before: every room it hosted after kept the old host's, his RAIN
+/// and bans.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player a room was left to hosts its next one with match options of its own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29361";
+    constexpr std::string_view OwnPort = "29363";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    const MCMatchOptions own{.Rules = MCMatchRule::NoMines};
+    MultiPlayer()->OwnOptions = MultiPlayer()->MatchOptions = own;
+
+    // BOB's room, in RAIN with SENSORS off, and this game in it (the numbers and the host as a host's game gives them).
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    JoinFromLan(Port, "ANN");
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    bob->SendNumbers(manager.MyPlayerID, {bob->Id(), manager.MyPlayerID});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+    game.HostID = game.ServerID = bob->Id();
+    MCMPMatchOptionsMessage bobs{};
+    bobs.Header = PlainHeader(MCMPMessageType::MatchOptions);
+    bobs.Weather = static_cast<int8_t>(MCWeatherKind::Rain);
+    bobs.Rules = MCMatchRule::NoSensors;
+    bob->SendTo(manager.MyPlayerID, bobs);
+    REQUIRE(SettleUntil([&] { return game.Played.Weather == MCWeatherKind::Rain; }));
+
+    // BOB leaves it to this game: the room plays on as it did.
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0; }));
+    CHECK(game.MatchOptions.Weather == MCWeatherKind::Rain);
+    CHECK(game.MatchOptions.Rules == std::optional<uint32_t>(MCMatchRule::NoSensors));
+
+    // Its LEAVE, then a room of its own.
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    HostFromLan(OwnPort);
+    CHECK(MultiPlayer()->OwnOptions == own);
+    CHECK(MultiPlayer()->MatchOptions == own);
 }
 
 namespace

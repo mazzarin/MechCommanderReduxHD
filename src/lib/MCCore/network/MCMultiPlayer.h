@@ -1485,6 +1485,12 @@ public:
     /// </summary>
     MCMatchOptions OwnOptions = GameConfiguration.Options;
     /// <summary>
+    /// Port-only (Redux HD): this player's own match options (<see cref="OwnOptions"/>) from before it took a room over,
+    /// whose options are the room's: back for the next game it joins or hosts (MCGameJoin::Begin). None with no room taken
+    /// over since.
+    /// </summary>
+    std::optional<MCMatchOptions> OptionsBeforeTakeOver;
+    /// <summary>
     /// Port: the match options the match plays (MCScenarioLoad, the session screen's MATCH OPTIONS): those the host last
     /// sent, on a guest its last match options message; none (the mission's own, no rules) until then. Port-only (Redux
     /// HD): none again as the games list joins or hosts a game (MCGameJoin::Begin), a REMATCH's room keeping them.
