@@ -1788,6 +1788,12 @@ void MCRenderer::SetOpPlane(const MCWindow& target, std::shared_ptr<std::vector<
     {
         planes.push_back(OpPlaneEntry{key, PixelsOf(target), ops});
     }
+
+    // Port-only: what a kept screen's pixels stand for changed with it, so all of them are drawn again.
+    if (const std::shared_ptr<MCChangedCells> changes = WatchOf(target); changes != nullptr)
+    {
+        changes->MarkAll();
+    }
 }
 
 std::span<uint8_t> MCRenderer::OpPlane(const MCWindow& target)

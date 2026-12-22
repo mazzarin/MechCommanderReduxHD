@@ -659,6 +659,30 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
 }
 
 /// <summary>
+/// The see-through pixels' plane emptied and set again between two screens: the second is drawn whole, its pixels' rows
+/// with it, though its draws are the first's.
+/// </summary>
+TEST_CASE("platform: a kept screen given its see-through pixels' plane again is drawn whole")
+{
+    std::array<uint8_t, TableSize> table{};
+
+    for (size_t i = 0; i < table.size(); ++i)
+    {
+        table[i] = static_cast<uint8_t>(i ^ 1);
+    }
+
+    const MCTwoScreens screens;
+    const std::array<MCDraw, 2> draws = {[](const auto& w) { VfxPaneWipe(MCPane::Over(w), MCRenderer::UnderlayKey); },
+                                         [&table](const auto& w)
+                                         { VfxTranslateRect(MCPane::Over(w), MCRect{20, 20, 90, 70}, table); }};
+    screens.Frame(draws, "the first");
+    screens.Frame(draws, "the same");
+    std::ranges::fill(*screens.KeptOps, uint8_t{0});
+    MCRenderer::SetOpPlane(*screens.Kept, screens.KeptOps);
+    screens.Frame(draws, "after its plane was set");
+}
+
+/// <summary>
 /// A renderer kept from one screen's holding draws on that screen, though another is held by then: nothing of it lands on
 /// the one held.
 /// </summary>
