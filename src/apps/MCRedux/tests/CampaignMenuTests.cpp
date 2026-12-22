@@ -5235,6 +5235,61 @@ TEST_CASE_ISOLATED("game: BRIEFING's 'Mech row draws 1998's outline and height l
 }
 
 /// <summary>
+/// BRIEFING's REPAIR ALL and REFIT ALL mend the 'Mech they mended last after PURCHASING was shown too (one a mission or a
+/// part taken off damaged again): lit, their click did nothing, the 'MECH BAY's sliders gone as PURCHASING was filled.
+/// </summary>
+TEST_CASE_ISOLATED("game: BRIEFING's REPAIR ALL and REFIT ALL mend the same 'Mech again after PURCHASING")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    ResourcePoints = RepairPoints;
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    const auto shown = std::ranges::find_if(force, [&screen](const auto& in) { return in == screen.PickedUnit(); });
+    REQUIRE(shown != force.end());
+    const std::shared_ptr<MCLogMech> mech = *shown;
+    const auto repair = [&screen, &mech]
+    {
+        HalveArmor(*mech);
+        MCDeploy::Changed();
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(!OnRow(screen, "bf-foot", ".repair").IsClassSet("dark"));
+        ClickOn(OnRow(screen, "bf-foot", ".repair"));
+        MCTestGame::RunFrame(FlowFrame);
+        return !MCMechBay::StructureDamaged(*mech);
+    };
+
+    REQUIRE(repair());
+    REQUIRE(screen.Logistics().LabUnit() == mech);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(repair());
+
+    // A weapon damaged with none to be had: REFIT ALL's window says it comes off.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    const std::shared_ptr<MCLogInventoryItem> weapon = WeaponOf(*mech, true);
+    REQUIRE(weapon != nullptr);
+    weapon->Stats.front()->Hits = 1;
+    NoneToBeHad(weapon->MasterID);
+    MCDeploy::Changed();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!OnRow(screen, "bf-foot", ".refit").IsClassSet("dark"));
+    ClickOn(OnRow(screen, "bf-foot", ".refit"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(MCRmlDialogs::Shown());
+}
+
+/// <summary>
 /// MODERN's PURCHASING and 'MECH BAY draw a 'Mech as 1998's outline, as CLASSIC's do (the user's, 14 Dec: "the outline
 /// view on purchasing and mech bay too, just like classic"): a store 'Mech's well's picture, whole, its height line
 /// beside it; a force 'Mech's row in its damage's shades. Where CLASSIC draws the filled 'Mech, so does MODERN (the

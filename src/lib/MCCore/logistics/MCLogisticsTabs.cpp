@@ -3355,7 +3355,8 @@ void MCLogisticsTabs::RepairAll()
 {
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
-    if (mech == nullptr || !_Repairs || !MCMechBay::StructureDamaged(*mech) || Held())
+    // Asked here, not of the lab as last filled: BRIEFING's button repairs too, after PURCHASING (which has no lab).
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::StructureDamaged(*mech) || Held())
     {
         return;
     }
@@ -3447,8 +3448,8 @@ void MCLogisticsTabs::RefitAll()
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
     // Only with a weapon, equipment or jammer damaged, as 1998's button (its CanRepairItems): otherwise nothing, the
-    // mech left in the drop.
-    if (mech == nullptr || !_Repairs || !MCMechBay::ItemsDamaged(*mech) || Held())
+    // mech left in the drop. Whether the 'Mechs are repaired here is asked as RepairAll asks it.
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::ItemsDamaged(*mech) || Held())
     {
         return;
     }
