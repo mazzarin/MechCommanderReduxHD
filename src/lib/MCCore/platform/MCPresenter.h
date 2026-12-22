@@ -418,6 +418,11 @@ public:
     /// the menus' draws are the same), or their vertices uploaded again (the GPU renderer keeps them).
     /// </summary>
     virtual uint64_t OverlayRedraws() const { return 0; }
+    /// <summary>
+    /// Port-only, for the tests: whether the menus are drawn by a graphics chip (the GPU renderer's, or the one behind the
+    /// software renderer's SDL renderer: MCUiSdl), not the CPU.
+    /// </summary>
+    virtual bool MenusOnChip() const { return false; }
 
     /// <summary>
     /// A frame that isn't shown (the window is minimised): a GPU renderer still runs what was drawn for it, so what it

@@ -552,6 +552,7 @@
     <ClCompile Include="platform\MCTlsThreading.cpp" />
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
+    <ClCompile Include="platform\MCUiSdl.cpp" />
     <ClCompile Include="platform\MCUiSoftware.cpp" />
     <ClCompile Include="platform\MCUploadSlots.cpp" />
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
@@ -1181,6 +1182,7 @@
     <ClInclude Include="platform\MCTlsThreading.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />
+    <ClInclude Include="platform\MCUiSdl.h" />
     <ClInclude Include="platform\MCUiSoftware.h" />
     <ClInclude Include="platform\MCUploadSlots.h" />
     <ClInclude Include="platform\MCUtf8Path.h" />

@@ -10,6 +10,15 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: the menus drawn by <paramref name="renderer"/>'s graphics chip where it has one, as the GPU renderer's
+    /// are; none on SDL's software one.
+    /// </summary>
+    std::unique_ptr<MCUiSdl> ChipFor(SDL_Renderer& renderer)
+    {
+        return MCUiSdl::DrawsOnChip(renderer) ? std::make_unique<MCUiSdl>(renderer) : nullptr;
+    }
+
+    /// <summary>
     /// Whether <paramref name="renderer"/> takes the screen's 8-bit texture itself: else SDL converts all of it to
     /// another format after an upload of any size.
     /// </summary>
@@ -49,6 +58,16 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     presenter->_VSync = vsync;
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
+    presenter->_UiChip = ChipFor(*presenter->_Renderer);
+    presenter->_WindowId = SDL_GetWindowID(presenter->_Window.get());
+    presenter->_Watching = SDL_AddEventWatch(Watch, presenter.get());
+
+    if (!presenter->_Watching)
+    {
+        SDL_Log("MCSdlPresenter: no watch on SDL's events (%s): the picture stops if the graphics device is reset",
+                SDL_GetError());
+    }
+
     presenter->_Direct3D->SetVSync(vsync);
     presenter->_Palette.reset(SDL_CreatePalette(256));
 
@@ -62,7 +81,53 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
 // The textures go first, then the palette, the renderer and (if the display let it go) the window: the members'
 // order.
-MCSdlPresenter::~MCSdlPresenter() = default;
+MCSdlPresenter::~MCSdlPresenter()
+{
+    if (_Watching)
+    {
+        SDL_RemoveEventWatch(Watch, this);
+    }
+}
+
+bool SDLCALL MCSdlPresenter::Watch(void* self, SDL_Event* event)
+{
+    auto& presenter = *static_cast<MCSdlPresenter*>(self);
+
+    // The event's window is read only from the renderer's own events.
+    std::atomic<bool>* const noted = event->type == SDL_EVENT_RENDER_DEVICE_RESET    ? &presenter._DeviceReset
+                                     : event->type == SDL_EVENT_RENDER_TARGETS_RESET ? &presenter._TargetsReset
+                                     : event->type == SDL_EVENT_RENDER_DEVICE_LOST   ? &presenter._DeviceLost
+                                                                                     : nullptr;
+
+    if (noted != nullptr && event->render.windowID == presenter._WindowId)
+    {
+        noted->store(true, std::memory_order_relaxed);
+    }
+
+    return true;
+}
+
+void MCSdlPresenter::TakeResets()
+{
+    const bool device = _DeviceReset.exchange(false, std::memory_order_relaxed);
+    const bool targets = _TargetsReset.exchange(false, std::memory_order_relaxed);
+
+    if (device)
+    {
+        SDL_Log("MCSdlPresenter: the graphics device was reset: its pictures are made again");
+        // The palette's own texture goes with the last texture that takes it (SDL's), so it's made again too.
+        _Target.reset();
+        _Texture.reset();
+        _Overlay.reset();
+        _OverlayDrawn.reset();
+        _UiChip.reset();
+    }
+
+    if ((device || targets) && _UiChip == nullptr)
+    {
+        _UiChip = ChipFor(*_Renderer);
+    }
+}
 
 std::string MCSdlPresenter::Name() const
 {
@@ -199,6 +264,13 @@ SDL_Rect MCSdlPresenter::ShownRect(const MCFrame& frame)
 
 std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 {
+    TakeResets();
+
+    if (_DeviceLost.load(std::memory_order_relaxed))
+    {
+        return std::unexpected(std::string("the graphics device is lost, and SDL couldn't make another"));
+    }
+
     const int width = frame.ScaledOutput() ? frame.OutputWidth : frame.Width;
     const int height = frame.ScaledOutput() ? frame.OutputHeight : frame.Height;
 
@@ -261,7 +333,18 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
 
-    if (auto uploaded = Upload(frame); !uploaded)
+    auto uploaded = Upload(frame);
+
+    // Port fix: a device gone since the last frame (its driver restarted) fails the upload first, and SDL makes another
+    // only as it shows a frame: shown then, and the frame uploaded again, or none would ever be.
+    if (!uploaded && _Direct3D->DeviceGone())
+    {
+        SDL_Log("MCSdlPresenter: %s; the graphics device is gone, SDL makes another", uploaded.error().c_str());
+        SDL_RenderPresent(_Renderer.get());
+        uploaded = Upload(frame);
+    }
+
+    if (!uploaded)
     {
         return uploaded;
     }
@@ -419,6 +502,44 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadFrame(con
 std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay,
                                                              float shown)
 {
+    if (_UiChip != nullptr)
+    {
+        MCFrameLog::Scope part("present.menus.chip");
+        const uint64_t converted = _UiChip->Converted();
+        SDL_SetRenderLogicalPresentation(_Renderer.get(), 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+        auto drawn = _UiChip->Draw(overlay, shown);
+
+        // The renderer runs what it was given only later, and the present says nothing of a failure then (Direct3D 11's
+        // vertices not made): run here, the frame's work up to the menus, its failure the menus'.
+        if (drawn && !SDL_FlushRenderer(_Renderer.get()))
+        {
+            drawn = std::unexpected(MCUiSdl::MCFailure{.What = SdlError("SDL_FlushRenderer"), .PartlyDrawn = true});
+        }
+
+        ApplyPresentation(_View, _ViewComposited);
+
+        if (drawn)
+        {
+            // A redraw, as the CPU's are counted: the draws changed, converted again.
+            _OverlayUploads += _UiChip->Converted() != converted ? 1 : 0;
+            return {};
+        }
+
+        // Drawn by the CPU until the device is reset, the whole picture, said once: from this frame when the chip drew none of them,
+        // else from the next (never both in one frame: the CPU's picture over the chip's part would show it twice).
+        const bool partly = drawn.error().PartlyDrawn;
+        SDL_Log("MCSdlPresenter: %s; the menus are drawn by the CPU from %s", drawn.error().What.c_str(),
+                partly ? "the next frame" : "now on");
+        _UiChip.reset();
+        _OverlayDrawn.reset();
+        _OverlayWhole = true;
+
+        if (partly)
+        {
+            return {};
+        }
+    }
+
     // The menus' picture is drawn by the CPU where it changed (a tall change's rows shared with the composite's
     // threads) and uploaded there; else the one kept is shown again.
     if (overlay != _OverlayDrawn || _Overlay == nullptr)
@@ -549,12 +670,16 @@ std::expected<std::vector<SDL_Color>, std::string> MCSdlPresenter::ReadOverlay(c
         return std::unexpected(drawn.error());
     }
 
-    // What it drew is uploaded with the next frame's menus (the overlay drawn last is drawn again then).
-    _OverlayStale.insert(_OverlayStale.end(), _Ui.Changed().begin(), _Ui.Changed().end());
-
-    if (!_Ui.Changed().empty())
+    // What it drew is uploaded with the next frame's menus drawn by the CPU (the overlay drawn last is drawn again
+    // then); the chip's draw their own.
+    if (_UiChip == nullptr)
     {
-        _OverlayDrawn.reset();
+        _OverlayStale.insert(_OverlayStale.end(), _Ui.Changed().begin(), _Ui.Changed().end());
+
+        if (!_Ui.Changed().empty())
+        {
+            _OverlayDrawn.reset();
+        }
     }
 
     const SDL_Surface& picture = *_Ui.Picture();
