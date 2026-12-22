@@ -297,7 +297,9 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 
     // The view at the window's pixels when it's scaled (the UI taken nearest, the underlays at their own resolution),
     // else the screen at its size; uploaded where it changed.
+    std::optional<MCFrameLog::Scope> piece(std::in_place, "present.make");
     const MCFrameComposer::MCPicture picture = _Composer.Compose(frame, _ComposeWorkers);
+    piece.emplace("present.send");
     SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
     // Port-only: with nothing changed, a pixel is sent all the same: SDL refuses it when the graphics device is gone,
@@ -327,8 +329,29 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     return {};
 }
 
+namespace
+{
+    /// <summary>PROBE: the game's thread's speed now: the time a fixed run of dependent multiplies takes it.</summary>
+    void ProbeClock(std::string_view name)
+    {
+        constexpr uint32_t Steps = 20'000;
+        static volatile uint32_t seed = 1;
+        const uint64_t start = SDL_GetTicksNS();
+        uint32_t x = seed;
+
+        for (uint32_t step = 0; step < Steps; ++step)
+        {
+            x = x * 0x5bd1e995U + step;
+        }
+
+        seed = x;
+        MCFrameLog::Count(name, static_cast<int64_t>(SDL_GetTicksNS() - start));
+    }
+}
+
 std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 {
+    ProbeClock("probe clock drawn ns");
     // The frame log's parts: the frame, the menus over it and the show (with the log open, the renderer's queue is run
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
@@ -418,6 +441,9 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
+
+    part.reset();
+    ProbeClock("probe clock shown ns");
 
     part.reset();
     _ShownEndNs = SDL_GetTicksNS();
