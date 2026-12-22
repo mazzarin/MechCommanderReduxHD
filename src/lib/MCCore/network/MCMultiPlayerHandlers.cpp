@@ -800,11 +800,15 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
         order.Code != MCTacticalOrderCode::AttackPoint || OnMap(order.AttackParams.TargetPoint);
 
     // Port fix: a queued order at a target that isn't here is dropped: the queue has nothing to keep of it. No game of
-    // ours queues one at an object; an order at a target this game has lost, not queued, goes to its unit as ever.
+    // ours queues one at an object; an order at a target this game has lost, not queued, goes to its unit as ever. A
+    // guard on one, queued or not, is dropped too: its unit would take it for a guard at a point, and walk to the map's
+    // middle. One at a point has its point (Unpack).
     const int fromGroup = (message.Flags & MCMPPlayerOrderMessage::FromGroup) != 0 ? 1 : 0;
-    const bool queuedAtNothing = fromGroup != 0 && order.IsToObject() && LockObject(order.Target) == nullptr;
+    const bool guardsObject = order.Code == MCTacticalOrderCode::Guard && order.MoveParams.WayPath.NumPoints == 0;
+    const bool atNothing =
+        LockObject(order.Target) == nullptr && (guardsObject || (fromGroup != 0 && order.IsToObject()));
 
-    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid || queuedAtNothing)
+    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid || atNothing)
     {
         Dropped("an order the game can't carry out", fromID);
         return;
