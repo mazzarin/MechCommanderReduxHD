@@ -1384,6 +1384,11 @@ auto MCLobbyUpdate::KeepPlacesFor(std::span<const MCPlace> guests) -> void
     PlacesChanged();
 }
 
+auto MCLobbyUpdate::ForgetPlaces() -> void
+{
+    Coming.clear();
+}
+
 auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
 {
     MCSessionManager& manager = *MultiPlayer()->SessionManager;

@@ -381,6 +381,11 @@ void MCInternetGame::TakeOver(std::chrono::milliseconds wait)
     }
 }
 
+bool MCInternetGame::TakingOver()
+{
+    return _Hosting && _Signaling != nullptr && _Signaling->TakingOver();
+}
+
 bool MCInternetGame::HostReached()
 {
     if (_Hosting || _Signaling == nullptr || _Transport == nullptr)

@@ -1261,9 +1261,16 @@ public:
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
-    /// a room's next session handed on while its games are on their results, where a leave moves nothing else.
+    /// a room's next session handed on while its games are on their results, where a leave moves nothing else. Hosting it,
+    /// this game sets itself up when the old host's set-up never came.
     /// </summary>
     void TakeSessionHost();
+
+    /// <summary>
+    /// Port-only (Redux HD): the room's host has gone and this game hosts it now: the match options the room played are
+    /// this host's own, its player's kept for the next game it joins or hosts (<see cref="OptionsBeforeTakeOver"/>).
+    /// </summary>
+    void TakeRoomOptions();
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the co-op mission ends on this game, its host's

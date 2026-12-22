@@ -759,6 +759,12 @@ bool MCServiceSignaling::TakeOver(std::string_view game, std::chrono::millisecon
     return true;
 }
 
+bool MCServiceSignaling::TakingOver()
+{
+    const std::scoped_lock lock(_Lock);
+    return _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value();
+}
+
 int32_t MCServiceSignaling::HostMoves(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);

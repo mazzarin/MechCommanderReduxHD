@@ -395,8 +395,9 @@ public:
     bool Lingering() const;
 
     /// <summary>
-    /// Port-only (Redux HD): a joiner's host as it reached it ("address:port"), while in its session; none otherwise. A
-    /// guest found on the LAN joins its host's next room there (network/MCRoomEnd.h's REMATCH).
+    /// Port-only (Redux HD): a joiner's host as it reached it ("address:port", the port the session's own, after a
+    /// rollover too), while in its session; none otherwise. A guest found on the LAN joins its host's next room there
+    /// (network/MCRoomEnd.h's REMATCH).
     /// </summary>
     std::optional<std::string> JoinedAddress() const;
     /// <summary>

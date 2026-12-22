@@ -5596,6 +5596,66 @@ TEST_CASE("network: two rematch players of one name each have their own choice")
     MCRematch::Forget();
 }
 
+/// <summary>
+/// Port-only (SPEC-rematch.md): two guests of one name, the first's game gone in the battle. An ALEX who joins the next
+/// session may be the second, following it still on his results: he isn't taken for the first, back for the rematch, until
+/// his room opens (red before: he was, the host seating him and starting without a word). With both gone, whoever comes
+/// back chose REMATCH.
+/// </summary>
+TEST_CASE("network: a rematch player who joins isn't taken for another of its name who had left")
+{
+    constexpr uint32_t HostId = 1;
+    constexpr uint32_t FirstId = 2;
+    constexpr uint32_t SecondId = 3;
+    constexpr uint32_t NextId = 12;
+    constexpr uint32_t LastId = 13;
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    const auto comes = [&game](uint32_t id)
+    { game.SessionManager->Players.push_back(std::make_shared<MCFidpPlayer>(id, DPNAME{"ALEX", "ALEX"}, 0)); };
+    const auto choiceOf = [](uint32_t id)
+    {
+        const MCRematch::MCPlayer* player = MCRematch::OtherOf(id);
+        REQUIRE(player != nullptr);
+        return player->Choice;
+    };
+
+    const auto matchStarts = [&]
+    {
+        game.SessionManager->Players.clear();
+        comes(FirstId);
+        comes(SecondId);
+        MCRematch::MatchStarts({{.Name = "HOST", .Me = true, .HeardFrom = HostId},
+                                {.Name = "ALEX", .Chooses = true, .HeardFrom = FirstId},
+                                {.Name = "ALEX", .Chooses = true, .HeardFrom = SecondId}});
+    };
+
+    matchStarts();
+    MCRematch::PlayerLeft(FirstId);
+    game.SessionManager->Players.clear();
+    comes(NextId);
+    MCRematch::JoinedAgain(NextId);
+    CHECK(choiceOf(NextId) != MCRematch::MCChoice::Rematch);
+    MCRematch::RoomOpenedBy(NextId);
+    CHECK(choiceOf(NextId) == MCRematch::MCChoice::Rematch);
+
+    // The other's room opens too.
+    comes(LastId);
+    MCRematch::JoinedAgain(LastId);
+    MCRematch::RoomOpenedBy(LastId);
+    CHECK(choiceOf(LastId) == MCRematch::MCChoice::Rematch);
+
+    matchStarts();
+    MCRematch::PlayerLeft(FirstId);
+    MCRematch::PlayerLeft(SecondId);
+    game.SessionManager->Players.clear();
+    comes(NextId);
+    MCRematch::JoinedAgain(NextId);
+    CHECK(choiceOf(NextId) == MCRematch::MCChoice::Rematch);
+    MCRematch::Forget();
+}
+
 namespace
 {
     /// <summary>A map tile's mine bits, the Inner Sphere's and the Clans', and each side's when its mine is spent.</summary>

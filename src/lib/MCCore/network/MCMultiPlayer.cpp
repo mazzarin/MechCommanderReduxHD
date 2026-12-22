@@ -2102,6 +2102,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (InMission)
     {
+        // Port-only (Redux HD): the match's host gone, its match options are this game's as it becomes the host, for the
+        // room its REMATCH opens, as for a room left to it (MCRoomModel::TakeOverRoom).
+        if (IsHost && !wasHost)
+        {
+            TakeRoomOptions();
+        }
+
         if (IsServer && !wasServer)
         {
             TakeOverMovers(*this);
@@ -2171,12 +2178,55 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     }
 }
 
+void MCMultiPlayer::TakeRoomOptions()
+{
+    // Its own from before the first room it took over, for the next game it joins or hosts (MCGameJoin::Begin).
+    if (!OptionsBeforeTakeOver.has_value())
+    {
+        OptionsBeforeTakeOver = OwnOptions;
+    }
+
+    MatchOptions = Played;
+    OwnOptions = Played;
+    MapOptionsFrom = RoomMap.Packet;
+}
+
 void MCMultiPlayer::TakeSessionHost()
 {
+    const bool wasHost = IsHost;
     IsHost = SessionManager->IsHost;
     IsServer = SessionManager->IsHost;
     ServerID = SessionManager->ServerID;
     HostID = SessionManager->ServerID;
+
+    if (IsHost && !wasHost)
+    {
+        TakeRoomOptions();
+    }
+
+    if (!IsHost || AllPlayerGroupID != 0)
+    {
+        return;
+    }
+
+    // The old host's set-up of this game went with it: a leave is handled before what was sent just before it. The groups
+    // it made are the session's still, by their names.
+    const auto named = [this](std::string_view name)
+    {
+        const auto group = std::ranges::find(SessionManager->Groups, name, &MCFidpGroup::Name);
+        return group != SessionManager->Groups.end() ? (*group)->Id : 0;
+    };
+
+    if (named(AllPlayerGroupName) != 0)
+    {
+        SDL_Log("MultiPlayer: hosting the session without its old host's set-up: its groups by their names");
+        MCMPPlayerSetupMessage setup{};
+        setup.Header = GuaranteedHeader(MCMPMessageType::PlayerSetup);
+        setup.AllPlayerGroupID = named(AllPlayerGroupName);
+        setup.InnerSphereGroupID = named(InnerSphereGroupName);
+        setup.ClanGroupID = named(ClanGroupName);
+        HandleAppPlayerSetup(HostID, LinkupBytes(setup));
+    }
 }
 
 void MCMultiPlayer::LeaveSession()

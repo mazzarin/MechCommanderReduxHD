@@ -942,6 +942,13 @@ namespace
         if (MatchRoom->From == MCRoomEnd::MCGames::Internet)
         {
             const std::unique_ptr<MCInternetGame>& internet = game->SessionManager->Internet;
+
+            // Taken over from a host just gone, and the service hasn't answered yet: begun once it has (NextDue).
+            if (internet != nullptr && internet->TakingOver())
+            {
+                return;
+            }
+
             MatchRoom->Place = internet != nullptr ? internet->Place() : std::nullopt;
 
             if (!MatchRoom->Place.has_value())
@@ -1492,11 +1499,12 @@ auto MCRoomEnd::ShowGames(MCGames games, std::string_view line, std::function<vo
 {
     MCLogistics& logistics = *GlobalLog();
     // Back at the games, no rematch is pending (JoinAgain has taken its own before), nor its picks to seat returning
-    // players by; port-only (SPEC-rematch.md): nor a room's next session, nor the match's choices.
+    // players by; port-only (SPEC-rematch.md): nor a room's next session, nor the match's choices, nor the room's places.
     Rejoin.reset();
     Returning.reset();
     ForgetNext();
     MCRematch::Forget();
+    MCLobbyUpdate::ForgetPlaces();
 
     // MCO's match is over for this game: its player is back in MCO's room, which INTERNET shows.
     if (games == MCGames::Mco && MCMcoRooms::Available())
@@ -2460,6 +2468,7 @@ auto MCRoomEnd::LeaveToGames() -> void
     ForgetNext();
     MCRematch::Forget();
     MatchRoom.reset();
+    MCLobbyUpdate::ForgetPlaces();
 
     GlobalLog()->ResetPlayerLights();
 
