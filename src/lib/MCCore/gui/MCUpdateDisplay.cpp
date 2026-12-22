@@ -18,6 +18,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
+#include "platform/MCKeptScreen.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCHdArt.h"
 #include "vfx/MCVfxFunctions.h"
@@ -297,6 +298,9 @@ namespace
     /// </summary>
     void DrawScreenWindow()
     {
+        // Port-only (Redux HD): where the software renderer draws it, only what changed on it is drawn again.
+        const MCKeptScreen kept(ScreenWindow()->Frame().Window.lock());
+
         if (const std::shared_ptr<MCWindow> screen = ScreenWindow()->Frame().Window.lock();
             GlobalLog() != nullptr && screen != nullptr && screen->Pixels != nullptr)
         {
@@ -451,8 +455,9 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
 
     std::scoped_lock lock(MouseCritSec);
     InMouseCritSec = 1;
-    // Port: a new frame's op tables (translucent UI over the world view; see MCUnderlay).
-    MCRenderer::ResetOpTables();
+    // Port: a new frame's op tables (translucent UI over the world view; see MCUnderlay), but where the last frame's
+    // screen is kept.
+    MCKeptScreen::NextFrame();
     // Port-only: the HD pictures read ahead kept, before the frame's draws look for them.
     MCHdArt::KeepReadAhead();
     // Port-only (lib/MCFirstUse.h): the frame its first uses in play are noted in.

@@ -630,16 +630,32 @@ namespace
         return bytes;
     }
 
-    /// <summary>Puts back pixels <see cref="ReadLanded"/> read.</summary>
-    void WriteLanded(const MCLanding& landing, const MCRect& box, std::span<const uint8_t> bytes)
+    /// <summary>
+    /// For the check: <paramref name="window"/> landing on a picture of its own as large as <paramref name="landing"/>'s,
+    /// of pixels alike to none beside them.
+    /// </summary>
+    std::shared_ptr<MCWindow> WindowOnAnother(const MCWindow& window, const MCLanding& landing)
     {
-        size_t at = 0;
-        EachLandedRow(landing, box,
-                      [&](std::span<uint8_t> row)
-                      {
-                          std::ranges::copy(bytes.subspan(at, row.size()), row.begin());
-                          at += row.size();
-                      });
+        // (Each row starts a few colours on from the last, so neither rows nor columns are alike.)
+        constexpr size_t RowStep = 3;
+        constexpr size_t PixelStep = 7;
+        const int32_t width = landing.Pixels->XMax + 1;
+        const std::shared_ptr<MCWindow> picture = MCWindow::Make(width, landing.Pixels->YMax + 1);
+        const std::span<uint8_t> bytes = picture->Bytes();
+
+        for (size_t i = 0; i < bytes.size(); i++)
+        {
+            bytes[i] = static_cast<uint8_t>(i * PixelStep + i / static_cast<size_t>(width) * RowStep);
+        }
+
+        if (!window.View.has_value())
+        {
+            return picture;
+        }
+
+        auto view = std::make_shared<MCWindow>(window);
+        view->View->Target = picture;
+        return view;
     }
 }
 
@@ -743,10 +759,6 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
     const bool pictureKept = kept.Valid && kept.From == from;
     const bool fogKept = pictureKept && std::ranges::equal(fog, kept.Fog);
     const MCRect region{x0, y0, x1, y1};
-    // With the check on (every frame laid, kept or drawn again): the region as it lies now, to draw the picture and fog
-    // on as the original does.
-    const bool checking = CheckingKeptSquare();
-    const std::vector<uint8_t> under = checking ? ReadLanded(*landing, region) : std::vector<uint8_t>();
 
     if (!pictureKept)
     {
@@ -769,18 +781,24 @@ auto MCMinimap::LayKeptSquare(const MCPane& frame) -> bool
         counts.Kept++;
     }
 
-    VfxPaneCopy(MCPane{kept.Drawn, x0, y0, x1, y1}, 0, 0, MCPane{window, x0, y0, x1, y1}, 0, 0, CopyLeavingOut);
+    const auto layOn = [&](const std::shared_ptr<MCWindow>& on)
+    { VfxPaneCopy(MCPane{kept.Drawn, x0, y0, x1, y1}, 0, 0, MCPane{on, x0, y0, x1, y1}, 0, 0, CopyLeavingOut); };
+    layOn(window);
     kept.From = from;
     kept.Valid = true;
 
-    if (checking)
+    if (CheckingKeptSquare())
     {
-        // What was laid, against the picture and fog drawn as the original draws them over what lay there.
-        const std::vector<uint8_t> laid = ReadLanded(*landing, region);
-        WriteLanded(*landing, region, under);
-        DrawPicture(frame);
-        DrawFog(frame);
-        const std::vector<uint8_t> drawn = ReadLanded(*landing, region);
+        // Every frame laid, kept or drawn again: what's laid on a picture, against the picture and fog drawn as the
+        // original draws them on one like it (not on the screen, whose draws may be held back: MCKeptScreen).
+        const std::shared_ptr<MCWindow> laidOn = WindowOnAnother(*window, *landing);
+        const std::shared_ptr<MCWindow> drawnOn = WindowOnAnother(*window, *landing);
+        const std::vector<uint8_t> under = ReadLanded(*LandingOf(laidOn), region);
+        layOn(laidOn);
+        DrawPicture(paneOn(drawnOn));
+        DrawFog(paneOn(drawnOn));
+        const std::vector<uint8_t> laid = ReadLanded(*LandingOf(laidOn), region);
+        const std::vector<uint8_t> drawn = ReadLanded(*LandingOf(drawnOn), region);
         counts.Checked++;
 
         if (const auto [at, other] = std::ranges::mismatch(laid, drawn); at != laid.end() && counts.Different++ == 0)

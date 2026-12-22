@@ -4,7 +4,6 @@
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
-#include "camera/MCKeptWipe.h"
 #include "camera/MCViewWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "iface/MCTacticalInterface.h"
@@ -13,9 +12,11 @@
 #include "mission/MCTrailerMission.h"
 #include "object/MCMover.h"
 #include "platform/MCFrameComposer.h"
+#include "platform/MCKeptScreen.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSlidingPixels.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMinimap.h"
@@ -43,7 +44,6 @@ namespace
         {
             MCKeptGround::CheckEveryFrame(true);
             MCFrameComposer::CheckEveryFrame(true);
-            MCKeptWipe::CheckEveryWipe(true);
             MCMinimap::CheckEveryFrame(true);
         }
 
@@ -51,7 +51,6 @@ namespace
         {
             MCKeptGround::CheckEveryFrame(false);
             MCFrameComposer::CheckEveryFrame(false);
-            MCKeptWipe::CheckEveryWipe(false);
             MCMinimap::CheckEveryFrame(false);
         }
 
@@ -96,6 +95,9 @@ namespace
     /// <summary>A stretch's pans run out of room to move the ground in at most once in this many of their frames, and once more.</summary>
     constexpr int64_t MostOutOfRoomOf = 8;
 
+    /// <summary>A stretch's screens drawn as they came, from a draw that couldn't be held back: at most one in this many.</summary>
+    constexpr int64_t MostSettledOf = 10;
+
     /// <summary>Whether a stretch shows the minimap (the CLASSIC map page): then it's laid, and checked, every frame.</summary>
     enum class MCMinimapShown
     {
@@ -113,7 +115,7 @@ namespace
             , _Ground(MCKeptGround::Counts())
             , _Square(MCMinimap::KeptCounts())
             , _Picture(MCFrameComposer::Counts())
-            , _Wipes(MCKeptWipe::Counts())
+            , _Screen(MCKeptScreen::Counts())
         {
         }
 
@@ -177,27 +179,43 @@ namespace
 
             CHECK_EQ(square.Different - _Square.Different, 0);
             EndPicture();
-            EndWipes();
+            EndScreen();
             return made;
         }
 
     private:
-        /// <summary>The view's wipes over the stretch: each checked pixel by pixel, nothing left behind.</summary>
-        void EndWipes() const
+        /// <summary>
+        /// The screens over the stretch: each checked against one drawn as it came, none different; few draws ever end the
+        /// holding back.
+        /// </summary>
+        void EndScreen() const
         {
-            const MCKeptWipeCounts& now = MCKeptWipe::Counts();
-            const int64_t whole = now.Whole - _Wipes.Whole;
-            const int64_t part = now.Part - _Wipes.Part;
-            const int64_t checked = now.Checked - _Wipes.Checked;
-            const int64_t different = now.Different - _Wipes.Different;
-            const double pixels = static_cast<double>(std::max<int64_t>(now.PartPixels - _Wipes.PartPixels, 1));
-            std::cout << std::format(
-                "    the view's wipe: {} in part ({:.0f}% of it), {} whole, {} checked, {} different\n", part,
-                100.0 * static_cast<double>(now.Wiped - _Wipes.Wiped) / pixels, whole, checked, different);
+            const MCKeptScreenCounts& now = MCKeptScreen::Counts();
+            const int64_t same = now.Same - _Screen.Same;
+            const int64_t part = now.Part - _Screen.Part;
+            const int64_t whole = now.Whole - _Screen.Whole;
+            const int64_t settled = now.Settled - _Screen.Settled;
+            const int64_t outOfOps = now.OutOfOps - _Screen.OutOfOps;
+            const int64_t checked = now.Checked - _Screen.Checked;
+            const int64_t kept = std::max<int64_t>(same + part + whole, 1);
+            const double pixels = static_cast<double>(std::max<int64_t>(now.Pixels - _Screen.Pixels, 1));
+            std::cout << std::format("    the screen: {} the same, {} in part, {} whole ({:.1f}% drawn), {} settled{}, "
+                                     "{} out of ops; {} draws "
+                                     "a screen, {} made; {} checked, {} different\n",
+                                     same, part, whole, 100.0 * static_cast<double>(now.Drawn - _Screen.Drawn) / pixels,
+                                     settled, settled != 0 ? std::format(" ({})", now.Why) : "", outOfOps,
+                                     (now.Held - _Screen.Held) / kept, (now.Made - _Screen.Made) / kept, checked,
+                                     now.Different - _Screen.Different);
+
+            if (now.Different != _Screen.Different)
+            {
+                std::cout << "    the first difference: " << now.First << "\n";
+            }
+
             CHECK(checked > 0);
-            CHECK_EQ(checked, whole + part);
-            CHECK_EQ(different, 0);
-            CHECK(part > whole);
+            CHECK_EQ(checked, same + part + whole + settled - outOfOps);
+            CHECK_EQ(now.Different - _Screen.Different, 0);
+            CHECK(settled * MostSettledOf <= checked);
         }
 
         /// <summary>The window's pictures over the stretch: each checked against one composited whole, none different.</summary>
@@ -208,14 +226,16 @@ namespace
             const int64_t part = now.Part - _Picture.Part;
             const int64_t checked = now.Checked - _Picture.Checked;
             const double pixels = static_cast<double>(std::max<int64_t>(now.PartPixels - _Picture.PartPixels, 1));
-            std::cout << std::format("    the picture: {} composited in part ({:.0f}% of it, {:.0f}% uploaded), {} "
-                                     "whole ({} new, {} moved, {} "
-                                     "after a move, {} busy), {} checked, {} different\n",
-                                     part, 100.0 * static_cast<double>(now.Composited - _Picture.Composited) / pixels,
-                                     100.0 * static_cast<double>(now.Uploaded - _Picture.Uploaded) / pixels, whole,
-                                     now.WholeNew - _Picture.WholeNew, now.WholeUnderlay - _Picture.WholeUnderlay,
-                                     now.WholeUnkept - _Picture.WholeUnkept, now.WholeBusy - _Picture.WholeBusy,
-                                     checked, now.Different - _Picture.Different);
+            std::cout << std::format(
+                "    the picture: {} composited in part ({:.0f}% of it, {:.0f}% uploaded), {} "
+                "whole ({} new, {} moved, {} "
+                "after a move, {} busy), {} with a table changed ({} tables now), {} checked, {} different\n",
+                part, 100.0 * static_cast<double>(now.Composited - _Picture.Composited) / pixels,
+                100.0 * static_cast<double>(now.Uploaded - _Picture.Uploaded) / pixels, whole,
+                now.WholeNew - _Picture.WholeNew, now.WholeUnderlay - _Picture.WholeUnderlay,
+                now.WholeUnkept - _Picture.WholeUnkept, now.WholeBusy - _Picture.WholeBusy,
+                now.TablesChanged - _Picture.TablesChanged, MCRenderer::OpTableCount(), checked,
+                now.Different - _Picture.Different);
 
             if (now.Different != _Picture.Different)
             {
@@ -232,7 +252,7 @@ namespace
         MCKeptGroundCounts _Ground;
         MCKeptSquareCounts _Square;
         MCFrameComposerCounts _Picture;
-        MCKeptWipeCounts _Wipes;
+        MCKeptScreenCounts _Screen;
     };
 
     /// <summary>
@@ -739,6 +759,62 @@ namespace
         std::shared_ptr<MCSavedUnder> Under;
         std::vector<uint8_t> Pattern;
     };
+}
+
+/// <summary>
+/// A registered shape's columns are walked once and kept: drawn again, anywhere and cut any way, it saves every pixel it
+/// writes; its bytes changed, or its block gone and another's in its place, it's walked again. A shape that isn't
+/// registered, or whose rows below the pane run past its data, saves what it writes without them.
+/// </summary>
+TEST_CASE("platform: a shape's columns are kept until its bytes change, and its draws save every pixel")
+{
+    MCSavingWindow w;
+    const MCShapeColumns& columns = MCShapeColumns::Instance();
+    const std::vector<uint8_t> narrow =
+        MakeShapeTable(47, {{0x01, 5, 0x03, 9, 0}, {0x28, 9, 0}, {0x01, 30, 0x0c, 7, 0}});
+    // As many bytes, each row further right.
+    const std::vector<uint8_t> wide =
+        MakeShapeTable(47, {{0x01, 40, 0x03, 9, 0}, {0x4a, 9, 0}, {0x01, 41, 0x0c, 7, 0}});
+    REQUIRE(narrow.size() == wide.size());
+    std::vector<uint8_t> shape = narrow;
+    const auto draw = [&](std::string_view what)
+    {
+        w.Check(what, [&] { AGShapeDraw(w.Pane(), shape, 0, 20, 30); });
+        w.Check(
+            "its left cut", [&] { AGShapeDraw(w.Pane(27, 0, 199, 119), shape, 0, 20, 30); }, MCRect{27, 0, 199, 119});
+        w.Check("its right cut", [&] { AGShapeDraw(w.Pane(0, 0, 60, 119), shape, 0, 20, 60); }, MCRect{0, 0, 60, 119});
+        w.Check("its top cut", [&] { VfxShapeDraw(w.Pane(10, 31, 150, 119), shape, 0, 3, -1); });
+    };
+
+    int64_t walked = columns.Walked();
+    draw("a shape nobody registered");
+    CHECK_EQ(columns.Walked(), walked);
+
+    MCRenderer::RegisterData(shape, MCDataKind::Shapes);
+    draw("a registered shape");
+    CHECK_EQ(columns.Walked(), ++walked);
+    draw("the shape again");
+    CHECK_EQ(columns.Walked(), walked);
+
+    std::ranges::copy(wide, shape.begin());
+    MCRenderer::DataChanged(shape);
+    draw("the shape, its bytes changed");
+    CHECK_EQ(columns.Walked(), ++walked);
+
+    MCRenderer::UnregisterData(std::span(shape).first(1));
+    std::ranges::copy(narrow, shape.begin());
+    draw("the shape, its block gone");
+    CHECK_EQ(columns.Walked(), walked);
+    MCRenderer::RegisterData(shape, MCDataKind::Shapes);
+    draw("another block in its place");
+    CHECK_EQ(columns.Walked(), ++walked);
+    MCRenderer::UnregisterData(std::span(shape).first(1));
+
+    // The last row's end is missing: walked whole it would run past the data; the pane shows the rows above it alone.
+    std::vector<uint8_t> cut(narrow.begin(), narrow.end() - 1);
+    MCRenderer::RegisterData(cut, MCDataKind::Shapes);
+    w.Check("a shape cut short", [&] { AGShapeDraw(w.Pane(0, 0, 199, 31), cut, 0, 20, 30); }, MCRect{0, 0, 199, 31});
+    MCRenderer::UnregisterData(std::span(cut).first(1));
 }
 
 /// <summary>

@@ -85,7 +85,6 @@
     <ClCompile Include="appear\MCAppearanceTypeList.cpp" />
     <ClCompile Include="camera\MCCamera.cpp" />
     <ClCompile Include="camera\MCCameraList.cpp" />
-    <ClCompile Include="camera\MCKeptWipe.cpp" />
     <ClCompile Include="camera\MCMainWindow.cpp" />
     <ClCompile Include="camera\MCViewWindow.cpp" />
     <ClCompile Include="color\MCPalette.cpp" />
@@ -493,6 +492,7 @@
     <ClCompile Include="platform\MCCursor.cpp" />
     <ClCompile Include="platform\MCDirectPlay.cpp" />
     <ClCompile Include="platform\MCDisplay.cpp" />
+    <ClCompile Include="platform\MCDrawReach.cpp" />
     <ClCompile Include="platform\MCFileSystem.cpp" />
     <ClCompile Include="platform\MCFlac.cpp" />
     <ClCompile Include="platform\MCFrameComposer.cpp" />
@@ -509,6 +509,7 @@
     </ClCompile>
     <ClCompile Include="platform\MCIceTransport.cpp" />
     <ClCompile Include="platform\MCInput.cpp" />
+    <ClCompile Include="platform\MCKeptScreen.cpp" />
     <ClCompile Include="platform\MCMemoryLedger.cpp" />
     <ClCompile Include="platform\MCMemoryRoom.cpp" />
     <ClCompile Include="platform\MCNetSwitch.cpp" />
@@ -526,6 +527,7 @@
     <ClCompile Include="platform\MCSecureFailure.cpp" />
     <ClCompile Include="platform\MCServices.cpp" />
     <ClCompile Include="platform\MCServiceSignaling.cpp" />
+    <ClCompile Include="platform\MCShapeColumns.cpp" />
     <ClCompile Include="platform\MCShapeRows.cpp" />
     <ClCompile Include="platform\MCSharpLines.cpp" />
     <ClCompile Include="platform\MCSharpPictures.cpp" />
@@ -752,7 +754,6 @@
     <ClInclude Include="appear\MCAppearanceTypeList.h" />
     <ClInclude Include="camera\MCCamera.h" />
     <ClInclude Include="camera\MCCameraList.h" />
-    <ClInclude Include="camera\MCKeptWipe.h" />
     <ClInclude Include="camera\MCMainWindow.h" />
     <ClInclude Include="camera\MCViewWindow.h" />
     <ClInclude Include="color\MCPalette.h" />
@@ -1140,6 +1141,7 @@
     <ClInclude Include="platform\MCCursor.h" />
     <ClInclude Include="platform\MCDirectPlay.h" />
     <ClInclude Include="platform\MCDisplay.h" />
+    <ClInclude Include="platform\MCDrawReach.h" />
     <ClInclude Include="platform\MCFileSystem.h" />
     <ClInclude Include="platform\MCFlac.h" />
     <ClInclude Include="platform\MCFrameComposer.h" />
@@ -1149,6 +1151,7 @@
     <ClInclude Include="platform\MCIceLink.h" />
     <ClInclude Include="platform\MCIceTransport.h" />
     <ClInclude Include="platform\MCInput.h" />
+    <ClInclude Include="platform\MCKeptScreen.h" />
     <ClInclude Include="platform\MCMemoryLedger.h" />
     <ClInclude Include="platform\MCMemoryRoom.h" />
     <ClInclude Include="platform\MCNetSwitch.h" />
@@ -1164,6 +1167,7 @@
     <ClInclude Include="platform\MCSecureFailure.h" />
     <ClInclude Include="platform\MCServices.h" />
     <ClInclude Include="platform\MCServiceSignaling.h" />
+    <ClInclude Include="platform\MCShapeColumns.h" />
     <ClInclude Include="platform\MCShapeRows.h" />
     <ClInclude Include="platform\MCSharpLines.h" />
     <ClInclude Include="platform\MCSharpPictures.h" />

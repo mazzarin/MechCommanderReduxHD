@@ -26,6 +26,8 @@ struct MCFrameComposerCounts
     int64_t WholeUnderlay = 0;
     int64_t WholeUnkept = 0;
     int64_t WholeBusy = 0;
+    /// <summary>Frames where an op table's row changed, so all of the screen was compared.</summary>
+    int64_t TablesChanged = 0;
     /// <summary>The Part frames' pixels, those composited again and those in the boxes to upload.</summary>
     int64_t PartPixels = 0;
     int64_t Composited = 0;
