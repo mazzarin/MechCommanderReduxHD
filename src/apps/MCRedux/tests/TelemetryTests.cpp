@@ -30,8 +30,6 @@
 #include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCSdlHandle.h"
-#include "platform/MCSdlDirect3D.h"
-#include "platform/MCSdlPresenter.h"
 #include "platform/MCVulkanShaders.h"
 #include "ui/MCRmlDialog.h"
 #include "update/MCInstalled.h"
@@ -1006,142 +1004,19 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     CHECK(Holds(reports.Log->Requests[3].second, R"("kind":"missions")"));
     CHECK(Holds(reports.Log->Requests[3].second, Results));
 
-    // REPORTS off: the menus' frames since are dropped with the copy's ID, and none are measured while it's off.
+    // REPORTS off: the menus' frames since are dropped with the copy's ID, and none are measured while it's off, nor
+    // while the switch is on and not yet kept.
     reports.Reply(3, HttpOk);
     frames(MenuFrames, MenuFrame);
     GReports = 0;
     MCTelemetry::Chosen();
     frames(MenuFrames, MenuFrame);
     GReports = 1;
+    frames(MenuFrames, MenuFrame);
     MCTelemetry::Chosen();
     match("mc2mp_04");
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{5});
     CHECK(!Holds(reports.Log->Requests[4].second, MenusKey));
-}
-
-/// <summary>
-/// Port-only (Redux HD): what a report's display says of the renderers SDL passed over (the software renderer's, made
-/// past Direct3D 11), in SDL's order: each driver's name, its error's calls and codes and its HRESULT, never the error's
-/// words; whole drivers only, the whole at most the server's text.
-/// </summary>
-TEST_CASE("reports: the renderers SDL passed over are said by their calls and codes, never an error's words")
-{
-    constexpr uint32_t Unsupported = 0x887A0004;
-    const std::vector<MCRendererMiss> missed{
-        {"direct3d11",
-         "D3D11CreateDevice: The specified device interface or feature level is not supported on this "
-         "system.",
-         Unsupported},
-        {"direct3d12", "Failed loading C:\\Users\\Bob Smith\\AppData\\d3d12.dll: Le module sp\xc3\xa9"
-                       "cifi\xc3\xa9 est introuvable."},
-        {"direct3d", "CreateDevice(): D3DERR_NOTAVAILABLE"},
-    };
-
-    CHECK_EQ(MCTelemetry::PassedOverText(missed),
-             std::string(
-                 "direct3d11 D3D11CreateDevice 0x887A0004; direct3d12; direct3d CreateDevice() D3DERR_NOTAVAILABLE"));
-    CHECK_EQ(MCTelemetry::PassedOverText({}), std::string());
-
-    // Whole drivers only, as many as fit: three of 52 characters (a fourth would pass 200).
-    constexpr size_t ManyDrivers = 10;
-    constexpr size_t DriversThatFit = 3;
-    const std::vector<MCRendererMiss> many(ManyDrivers, {"opengl", "SDL_GL_CreateContext: E_OUTOFMEMORY (0x8007000E)"});
-    const std::string capped = MCTelemetry::PassedOverText(many);
-    CHECK(capped.size() <= MCTelemetry::MaxPassedOverLength);
-    CHECK_EQ(static_cast<size_t>(std::ranges::count(capped, ';')), DriversThatFit - 1);
-    CHECK(capped.ends_with("opengl SDL_GL_CreateContext E_OUTOFMEMORY 0x8007000E"));
-
-    // A Windows path (with a space in it), a home folder and a web address: none of them, only the calls and codes.
-    const std::string vulkan = MCTelemetry::ErrorCodes(
-        "SDL_CreateGPUDevice(vulkan): vkCreateInstance: couldn't read C:\\Users\\Bob "
-        "Smith\\AppData\\Local\\vulkan-1.dll "
-        "or /Users/bob/Library/Vulkan (~/.config/vulkan, see https://example.invalid/bob?id=7): "
-        "VK_ERROR_INCOMPATIBLE_DRIVER (0x887A0004)",
-        MCTelemetry::MaxGpuErrorLength);
-    CHECK_EQ(vulkan,
-             std::string("SDL_CreateGPUDevice(vulkan) vkCreateInstance VK_ERROR_INCOMPATIBLE_DRIVER 0x887A0004"));
-
-    for (const std::string_view part :
-         {"Users", "Bob", "bob", "Smith", "AppData", "Library", "config", "example", "https", "id=", "dll", "couldn't"})
-    {
-        CHECK(!Holds(vulkan, part));
-    }
-
-    // A path where a call would be, and words alone: nothing.
-    CHECK_EQ(MCTelemetry::ErrorCodes("C:\\Users\\Bob: E_FAIL", MCTelemetry::MaxGpuErrorLength), std::string("E_FAIL"));
-    CHECK_EQ(MCTelemetry::ErrorCodes("/Users/bob/vulkan: failed", MCTelemetry::MaxGpuErrorLength), std::string());
-    CHECK_EQ(MCTelemetry::ErrorCodes("Bob Smith's folder Library", MCTelemetry::MaxGpuErrorLength), std::string());
-    CHECK_EQ(MCTelemetry::ErrorCodes("D3D11CreateDevice: E_FAIL 0x80004005", 24),
-             std::string("D3D11CreateDevice E_FAIL"));
-
-    // Windows: SDL says a call's HRESULT by its system message alone; the message is read back to the code.
-    CHECK(!MCSdlDirect3D::ResultOf("D3D11CreateDevice: not a system message").has_value());
-    CHECK(!MCSdlDirect3D::ResultOf("no call").has_value());
-#ifdef _WIN32
-    const std::string message = MCSdlDirect3D::SystemMessage(Unsupported);
-    REQUIRE(!message.empty());
-    CHECK(MCSdlDirect3D::ResultOf("D3D11CreateDevice: " + message) == std::optional<uint32_t>(Unsupported));
-#else
-    CHECK(MCSdlDirect3D::SystemMessage(Unsupported).empty());
-#endif
-}
-
-/// <summary>
-/// Port-only (Redux HD): the software renderer made past SDL's first driver (SDL's dummy screen, which no driver but
-/// SDL's own software one draws to) says each it passed over, in SDL's order, with SDL's error; drivers a hint names
-/// (not SDL's order) are tried as SDL tries them, and none again.
-/// </summary>
-TEST_CASE_ISOLATED("reports: a software renderer made past SDL's first driver says which it passed over, and why")
-{
-    constexpr int32_t Width = 640;
-    constexpr int32_t Height = 480;
-    REQUIRE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
-
-    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
-    {
-        std::cout << std::format("  (skipped: no dummy video: {})\n", SDL_GetError());
-        CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
-        return;
-    }
-
-    std::shared_ptr<SDL_Window> window(SDL_CreateWindow("passed over", Width, Height, SDL_WINDOW_HIDDEN),
-                                       &SDL_DestroyWindow);
-    REQUIRE(window != nullptr);
-
-    {
-        auto presenter = MCSdlPresenter::Create(window, false, MCPresentation{});
-
-        if (!presenter.has_value())
-        {
-            FAIL(std::format("no software renderer on SDL's dummy screen: {}", presenter.error()));
-        }
-
-        const std::span<const MCRendererMiss> missed = (*presenter)->PassedOver();
-        std::cout << std::format("  {}: {}\n", (*presenter)->Name(), MCTelemetry::PassedOverText(missed));
-        REQUIRE(!missed.empty());
-
-        for (size_t i = 0; i < missed.size(); i++)
-        {
-            CHECK_EQ(missed[i].Driver, std::string(SDL_GetRenderDriver(static_cast<int>(i))));
-            CHECK(!missed[i].Error.empty());
-        }
-
-        CHECK_EQ((*presenter)->Name(),
-                 std::format("software ({})", SDL_GetRenderDriver(static_cast<int>(missed.size()))));
-        CHECK(MCTelemetry::PassedOverText(missed).size() <= MCTelemetry::MaxPassedOverLength);
-    }
-
-    {
-        REQUIRE(SDL_SetHint(SDL_HINT_RENDER_DRIVER, SDL_SOFTWARE_RENDERER));
-        auto presenter = MCSdlPresenter::Create(window, false, MCPresentation{});
-        REQUIRE(presenter.has_value());
-        CHECK((*presenter)->PassedOver().empty());
-        CHECK(SDL_ResetHint(SDL_HINT_RENDER_DRIVER));
-    }
-
-    window.reset();
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
 }
 
 namespace

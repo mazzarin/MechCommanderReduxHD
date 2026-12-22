@@ -133,12 +133,6 @@ public:
     /// <summary>The renderer in use, for logs.</summary>
     std::string RendererName() const { return _Presenter->Name(); }
 
-    /// <summary>Port-only (the reports' display): the renderers SDL passed over before the one in use (MCPresenter).</summary>
-    std::span<const MCRendererMiss> RenderersPassedOver() const { return _Presenter->PassedOver(); }
-
-    /// <summary>Port-only (the reports' display): why Vulkan couldn't start, when it was asked for and the CPU draws.</summary>
-    const std::string& GpuError() const { return _GpuError; }
-
     /// <summary>The presenter showing the frames.</summary>
     const MCPresenter& Presenter() const { return *_Presenter; }
 
@@ -633,8 +627,6 @@ private:
     /// <summary>The window; the presenter shares it, so it outlives what draws into it.</summary>
     std::shared_ptr<SDL_Window> _Window;
     std::unique_ptr<MCPresenter> _Presenter;
-    /// <summary>Port-only: Vulkan's error when it couldn't start and the software renderer drew instead ("" none).</summary>
-    std::string _GpuError;
     /// <summary>The screen's op plane (see <see cref="MCRenderer::SetOpPlane"/>).</summary>
     std::shared_ptr<std::vector<uint8_t>> _Ops = std::make_shared<std::vector<uint8_t>>();
     /// <summary>Port-only (Redux HD): where the software renderer drew on the screen (<see cref="MCRenderer::WatchChanges"/>).</summary>

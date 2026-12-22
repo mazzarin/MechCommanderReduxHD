@@ -14,7 +14,6 @@
 #include <vector>
 
 class MCUpdateDisk;
-struct MCRendererMiss;
 
 namespace MCInstalled
 {
@@ -32,8 +31,7 @@ namespace MCInstalled
 // Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
 // load refused, as it does (why, and what was read of it: never its name); single-player
 // missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
-// a match's or missions' report also has the menus' frame times since the last one, and its display says why the GPU
-// or SDL's first renderer couldn't start); an open report
+// a match's or missions' report also has the menus' frame times since the last one); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
 // crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
 // by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path or address is in
@@ -380,27 +378,6 @@ namespace MCTelemetry
 
     /// <summary>The frame times' percentile <paramref name="share"/> (0.5, 0.95...) of a histogram, in milliseconds.</summary>
     double Percentile(std::span<const uint32_t> histogram, double share);
-
-    /// <summary>
-    /// Port-only (Redux HD): what a report's display ("passedOver") says of the renderers SDL passed over, in SDL's
-    /// order: each driver's name, then its error's calls and codes (<see cref="ErrorCodes"/>) and its HRESULT
-    /// ("direct3d11 D3D11CreateDevice 0x887A0004; direct3d12 D3D12CreateDevice"), the whole at most
-    /// <see cref="MaxPassedOverLength"/> characters.
-    /// </summary>
-    std::string PassedOverText(std::span<const MCRendererMiss> missed);
-
-    /// <summary>
-    /// Port-only (Redux HD): what a report says of an error from SDL or the system: never its words (a path or an
-    /// address can be in them, and a folder's name can be the player's), only what code wrote: the calls it starts
-    /// with as SDL and the game name them ("SDL_CreateGPUDevice(vulkan): vkCreateInstance: ..."), and the codes in
-    /// it, a number in hex or a result's name (VK_ERROR_*, D3DERR_*, DXGI_ERROR_*, E_*), at most
-    /// <paramref name="most"/> characters; "" when it has none.
-    /// </summary>
-    std::string ErrorCodes(std::string_view error, size_t most);
-
-    /// <summary>The most a report says of the renderers passed over, and of Vulkan's error (display's "gpuError").</summary>
-    inline constexpr size_t MaxPassedOverLength = 200;
-    inline constexpr size_t MaxGpuErrorLength = 160;
 
     /// <summary>Whether the law where <paramref name="country"/> is wants consent first, on day <paramref name="day"/>.</summary>
     bool AskFirst(std::string_view country, int64_t day);
