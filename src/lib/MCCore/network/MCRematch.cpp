@@ -224,6 +224,17 @@ auto MCRematch::PlayerLeft(uint32_t playerId) -> void
     }
 }
 
+auto MCRematch::JoinedAgain(uint32_t playerId) -> void
+{
+    MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
+
+    if (player != nullptr && !player->Me && player->Choice == MCChoice::Done && SpeaksFor(*player, playerId))
+    {
+        SDL_Log("Rematch: %s had left and joins again: it chose REMATCH", player->Name.c_str());
+        Set(*player, MCChoice::Rematch);
+    }
+}
+
 auto MCRematch::RoomOpenedBy(uint32_t playerId) -> void
 {
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));

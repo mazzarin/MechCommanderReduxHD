@@ -79,6 +79,13 @@ namespace MCRematch
     /// </summary>
     void PlayerLeft(uint32_t playerId);
 
+    /// <summary>
+    /// Player <paramref name="playerId"/> joins this game's session: one of the match's who had left it (DONE, or its game
+    /// gone) comes back as any player joins, its room opening, so it chose REMATCH after all. (A game still on its results
+    /// follows without having left: its choice stands.)
+    /// </summary>
+    void JoinedAgain(uint32_t playerId);
+
     /// <summary>This game's own choice told again, to everyone in the session it has just joined (the room's next).</summary>
     void TellAgain();
 

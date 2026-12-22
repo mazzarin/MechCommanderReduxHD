@@ -325,6 +325,8 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
 
     // Port (personal): a guest back from its update (network/MCLobbyUpdate.h), by the player its card says it was.
     MCLobbyUpdate::PlayerJoined(msg.dpId, MCJoinCardWas(card));
+    // Port-only (Redux HD; SPEC-rematch.md): a match's player back in its room after leaving it is seated as any newcomer.
+    MCRematch::JoinedAgain(msg.dpId);
     // Port-only (Redux HD; SPEC-rematch.md): a player joining the room's next session hears each game's choice again.
     MCRematch::TellAgain();
 }

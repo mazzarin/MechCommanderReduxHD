@@ -1532,6 +1532,118 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest who couldn't rea
 
 namespace
 {
+    /// <summary>Port-only (SPEC-rematch.md): <paramref name="name"/>'s game, of this build, in this game's session.</summary>
+    std::unique_ptr<Guest> JoinAs(std::string_view name, std::string_view address)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
+        guest->SayItHas(MCMatchFeature::Supported);
+        REQUIRE(guest->Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest->Id()) != nullptr; }));
+        return guest;
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): <paramref name="guest"/>'s game leaves this game's session.</summary>
+    void LeaveSession(Guest& guest)
+    {
+        guest.Leave();
+        REQUIRE(SettleUntil([&] { return MultiPlayer()->SessionManager->GetPlayer(guest.Id()) == nullptr; }));
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): this game's match on <paramref name="address"/> with the players
+    /// <paramref name="names"/> (the campaign mission standing in for it), played to its results: they've left the
+    /// battle's session on its word, and the room's next session is hosted under them.
+    /// </summary>
+    void HostNextSession(const std::string& address, std::initializer_list<std::string_view> names)
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        HostMatchRoom(address);
+        std::vector<std::unique_ptr<Guest>> guests;
+
+        for (const std::string_view name : names)
+        {
+            guests.push_back(JoinAs(name, address));
+        }
+
+        MCRoomEnd::MatchStarts();
+        MultiPlayer()->InMission = true;
+        IsMPlayerGame = true;
+        REQUIRE(PlayToResults() != nullptr);
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                return std::ranges::none_of(guests, [](const std::unique_ptr<Guest>& guest)
+                                            { return guest->RoomEnds().empty(); });
+            }));
+
+        for (const std::unique_ptr<Guest>& guest : guests)
+        {
+            guest->Leave();
+        }
+
+        REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): this game's REMATCH in the room's next session: its room opens on it.</summary>
+    void OpenRematchRoom()
+    {
+        MCRoomEnd::Rematch();
+        REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+        IsMPlayerGame = false;
+        Settle();
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): a match's player who left its rematch (CAL's DONE, DAN's game closed on its results) and
+/// joins the room again before START, the host still on its results or its room open, is seated as any newcomer: nobody is
+/// on the results. Red before: the room showed them "On results" and gave them no seat, and START removed them.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a player who had left the rematch joins its room again and is "
+                   "seated")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29351";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(std::string(Address), {"ANN", "CAL", "DAN"});
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", Address);
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", Address);
+    const std::unique_ptr<Guest> dan = JoinAs("DAN", Address);
+    ann->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+    cal->SendTo(host, RematchChoice(MCRematch::MCChoice::Done));
+    REQUIRE(SettleUntil(
+        []
+        {
+            return MCRematch::ChoiceOf("ANN") == MCRematch::MCChoice::Rematch &&
+                   MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Done;
+        }));
+    LeaveSession(*cal);
+    LeaveSession(*dan);
+
+    // DAN's game back while the host is still on its results: seated as its room opens.
+    const std::unique_ptr<Guest> danAgain = JoinAs("DAN", Address);
+    OpenRematchRoom();
+    CHECK(MCTestGuest::RoomShows(ann->Id()));
+    CHECK(MCTestGuest::RoomShows(danAgain->Id()));
+
+    // CAL back in the open room.
+    Guest calAgain("CAL", MCMatchRule::Supported);
+    calAgain.SayItHas(MCMatchFeature::Supported);
+    CHECK(MCTestGuest::JoinSeatingInPlace(calAgain, Address));
+    CHECK(!MCRoomEnd::AnyOnResults());
+    CHECK(MCRoomEnd::AwayPlaces().empty());
+    CHECK(MCRoomEnd::StartQuestion().empty());
+}
+
+namespace
+{
     /// <summary>
     /// This game in BOB's co-op mission on <paramref name="port"/> (<see cref="JoinBobsMatch"/>), joined from the menus,
     /// played to its results: NEXT MISSION pressed there, waiting for BOB.
