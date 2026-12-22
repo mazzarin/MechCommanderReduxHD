@@ -467,7 +467,9 @@ TEST_CASE_ISOLATED("probe: the forest timed")
 {
     const bool battle = std::getenv("MC_PROBE_BATTLE") != nullptr;
 
-    if (!battle && std::getenv("MC_PROBE_FOREST") == nullptr)
+    const bool canyon = std::getenv("MC_PROBE_CANYON") != nullptr;
+
+    if (!battle && !canyon && std::getenv("MC_PROBE_FOREST") == nullptr)
     {
         return;
     }
@@ -515,10 +517,39 @@ TEST_CASE_ISOLATED("probe: the forest timed")
         times.clear();
     };
 
-    REQUIRE(MCTestGame::StartMission(battle ? MCBusyBattle::StageSegment : 29));
+    const std::expected<MCBattleSpec, std::string> spec = MCBattleSpec::Parse(*MCBattleSpec::BuiltIn("canyon"));
+    REQUIRE(spec.has_value());
+
+    if (canyon)
+    {
+        REQUIRE(MCTrailerMission::Put(spec->Force).has_value());
+    }
+
+    REQUIRE(MCTestGame::StartMission(canyon ? spec->Mission : battle ? MCBusyBattle::StageSegment : 29));
     MCInput::Display()->SetVSync(false);
     MCKeptScreen::CheckEveryFrame(false);
     MCKeptWorld::CheckEveryFrame(false);
+
+    if (canyon)
+    {
+        MCStagedBattle staged(*spec, [](MCBattleLine, std::string_view) {});
+        REQUIRE(staged.Begin().has_value());
+
+        for (int32_t frame = 0; frame < 2100; ++frame)
+        {
+            staged.Stage(frame);
+            timed([] { MCTestGame::RunFrame(1.0f / MCBattleSpec::FramesPerSecond); });
+            staged.Staged(frame);
+
+            if (frame == 899)
+            {
+                say("canyon, before the fight");
+            }
+        }
+
+        say("canyon, the fight");
+        return;
+    }
 
     if (battle)
     {
