@@ -937,6 +937,12 @@ public:
     /// </summary>
     void SetServer(uint32_t serverID);
 
+    /// <summary>
+    /// Port-only (Redux HD): as the battle starts, takes over the movers' orders on a game that became the server while it
+    /// loaded: its start file, written as a guest's, left the players' units to another game's updates.
+    /// </summary>
+    void TakeOverAtStart();
+
     /// <summary>The server starts the scenario on every machine.</summary>
     int32_t SendStartScenario(std::span<const int32_t> playerValues, std::string_view missionName);
 

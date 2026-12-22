@@ -4185,19 +4185,23 @@ namespace
     class ControlledMover : public FakeMover
     {
     public:
-        int32_t SetControl(uint32_t controlType, uint32_t, int32_t) override
+        int32_t SetControl(uint32_t controlType, uint32_t controlData, int32_t) override
         {
             Controls(controlType);
+            Data(controlData);
             return 0;
         }
 
         std::shared_ptr<MCMechWarrior> GetPilot() override { return nullptr; }
 
         MCMock::Calls<uint32_t> Controls;
+        MCMock::Calls<uint32_t> Data;
     };
 
     /// <summary>The control type of a unit the server runs (MCMover::SetControl's).</summary>
     constexpr uint32_t ServerControl = 2;
+    /// <summary>The control data an Elemental takes, and no other unit (MCElemental::SetControl).</summary>
+    constexpr uint32_t ElementalData = 3;
 
     /// <summary>Pumps <paramref name="machines"/>' session managers until <paramref name="done"/> (at most four seconds).</summary>
     bool ExchangeAmong(std::initializer_list<std::reference_wrapper<MCSessionManager>> machines,
@@ -4297,8 +4301,11 @@ TEST_CASE(
     game.HostID = bob->MyPlayerID;
     const auto annsMech = std::make_shared<ControlledMover>();
     const auto catsMech = std::make_shared<ControlledMover>();
+    const auto elemental = std::make_shared<ControlledMover>();
+    elemental->ObjectClass = MCObjectClass::Elemental;
     game.AddToMoverRoster(annsMech);
     game.AddToMoverRoster(catsMech);
+    game.AddToMoverRoster(elemental);
     std::vector<std::pair<uint32_t, uint16_t>> served;
     ann.ApplicationCallback = [&](MCFidpMessage& msg)
     {
@@ -4345,6 +4352,8 @@ TEST_CASE(
     CHECK_EQ(game.HostID, ann.MyPlayerID);
     CHECK_CALLED_WITH(annsMech->Controls, ServerControl);
     CHECK_CALLED_WITH(catsMech->Controls, ServerControl);
+    // Port fix (Redux HD): a computer's Elemental takes its own control data: any other's ended the game.
+    CHECK_CALLED_WITH(elemental->Data, ElementalData);
     // Its updates run on from now, not from the match's start (one a frame until they caught up: OB-194).
     CHECK(game.NextMoverUpdateTime >= tenMinutes);
     CHECK(game.NextTurretUpdateTime >= tenMinutes);
@@ -4365,6 +4374,49 @@ TEST_CASE(
                                 served, std::pair(cat.MyPlayerID, static_cast<uint16_t>(MCMPMessageType::PlayerOrder)));
                         }));
     NumLanPlayers = 1;
+}
+
+/// <summary>
+/// Port fix (Redux HD): the match's host gone while the battle loads, the game that became the server holds the
+/// players' units as another game's (its start file a guest's): it takes them over as the battle starts. A game that
+/// loaded as the server, or is a guest still, takes none. Red before: no unit moved on any screen.
+/// </summary>
+TEST_CASE("network: a game that became the server as the battle loaded runs every unit from its start")
+{
+    class HeldByAnother : public MCControl
+    {
+    public:
+        using MCControl::MCControl;
+        uint32_t GetControlClass() override { return 3; }
+    };
+
+    const auto start = [](bool server, bool loadedAsGuest)
+    {
+        ClientGame client;
+        MCMultiPlayer& game = *client.Game;
+        game.InMission = false;
+        game.PrepareScenarioReceived = true;
+        game.IsServer = server;
+        const auto mech = std::make_shared<ControlledMover>();
+
+        if (loadedAsGuest)
+        {
+            mech->Control = std::make_unique<HeldByAnother>(mech);
+        }
+
+        game.AddToMoverRoster(mech);
+        constexpr uint32_t Server = 7;
+        game.ServerID = Server;
+        MCMPStartScenarioMessage message{};
+        message.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+        Deliver(Server, LinkupBytes(message));
+        CHECK(game.InMission);
+        return mech->Controls.Count();
+    };
+
+    CHECK_EQ(start(true, true), size_t{1});
+    CHECK_EQ(start(true, false), size_t{0});
+    CHECK_EQ(start(false, true), size_t{0});
 }
 
 /// <summary>

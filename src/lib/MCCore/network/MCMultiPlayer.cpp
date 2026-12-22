@@ -30,6 +30,7 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "object/MCControl.h"
 #include "object/MCGameObject.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
@@ -90,6 +91,13 @@ namespace
         return false;
     }
 
+    /// <summary>A unit's control (MCMover::SetControl): the server's own, or another game's (GetControlClass).</summary>
+    constexpr uint32_t ServerControl = 2;
+    constexpr uint32_t NetworkControl = 3;
+    /// <summary>The control data MCMover::SetControl takes: a 'Mech's and a vehicle's by their own class, an Elemental's.</summary>
+    constexpr uint32_t OwnControlData = 0xffffffff;
+    constexpr uint32_t ElementalControlData = 3;
+
     /// <summary>
     /// A machine that just became the server takes over the movers: each gets the server's control (SetControl 2) and
     /// its pilot's current order is cleared. Its updates to the guests run from now (OB-194).
@@ -114,7 +122,11 @@ namespace
                 continue;
             }
 
-            if (const int32_t result = mover->SetControl(2, 0xffffffff, -1); result != 0)
+            // Port fix (Redux HD): an Elemental takes its own data alone: any other's ended the game below.
+            const uint32_t data =
+                mover->ObjectClass == MCObjectClass::Elemental ? ElementalControlData : OwnControlData;
+
+            if (const int32_t result = mover->SetControl(ServerControl, data, -1); result != 0)
             {
                 Fatal(result, " MPlayer.setServer: unable to set control ");
             }
@@ -1789,6 +1801,28 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
 
     if (InMission && IsServer && !wasServer)
     {
+        TakeOverMovers(*this);
+    }
+}
+
+void MCMultiPlayer::TakeOverAtStart()
+{
+    if (!IsServer)
+    {
+        return;
+    }
+
+    const bool loadedAsGuest = std::ranges::any_of(std::span(MoverRoster).first(static_cast<size_t>(NumMovers)),
+                                                   [](const std::weak_ptr<MCMover>& held)
+                                                   {
+                                                       const std::shared_ptr<MCMover> mover = LockObject(held);
+                                                       return mover != nullptr && mover->Control != nullptr &&
+                                                              mover->Control->GetControlClass() == NetworkControl;
+                                                   });
+
+    if (loadedAsGuest)
+    {
+        SDL_Log("MultiPlayer: this game became the server while the battle loaded: it runs every unit from the start");
         TakeOverMovers(*this);
     }
 }
