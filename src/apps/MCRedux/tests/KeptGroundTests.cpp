@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "BusyBattle.h"
 #include "MCTest.h"
+#include "MCTestDraws.h"
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
@@ -19,6 +20,7 @@
 #include "platform/MCSavedUnder.h"
 #include "platform/MCShapeColumns.h"
 #include "platform/MCSlidingPixels.h"
+#include "platform/MCSoftwareRenderer.h"
 #include "platform/MCWindowShade.h"
 #include "sprite/MCPaletteNight.h"
 #include "sprite/MCSceneLights.h"
@@ -832,6 +834,77 @@ namespace
         std::shared_ptr<MCSavedUnder> Under;
         std::vector<uint8_t> Pattern;
     };
+}
+
+/// <summary>
+/// Any rows of a registered shape drawn from where they're known to start are the rows drawn by stepping over those above;
+/// the starts go with its bytes, and none are given of a shape nobody registered or whose rows run past its data.
+/// </summary>
+TEST_CASE("platform: a shape's rows drawn from their kept starts are those drawn by stepping over the rows above")
+{
+    constexpr int32_t ShapeWidth = 70;
+    constexpr int32_t ShapeHeight = 41;
+    constexpr int32_t WindowWidth = 90;
+    std::mt19937 dice(41);
+    MCShapeColumns& columns = MCShapeColumns::Instance();
+
+    for (const bool blended : {false, true})
+    {
+        std::vector<uint8_t> table = MCTestDraws::SomeShape(ShapeWidth, ShapeHeight, blended, dice);
+        MCShapeCommand command{.ShapeTable = table,
+                               .ShapeNum = 0,
+                               .SkipRows = 0,
+                               .Rows = ShapeHeight,
+                               .Top = 0,
+                               .Left = 5,
+                               .Lo = 0,
+                               .Hi = WindowWidth - 1,
+                               .Op = blended ? MCShapeOp::Alpha : MCShapeOp::Draw};
+        columns.Reach(command);
+        CHECK(columns.RowStarts(command).empty());
+
+        MCRenderer::RegisterData(table, MCDataKind::Shapes);
+        CHECK(columns.RowStarts(command).empty());
+        columns.Reach(command);
+        const std::span<const uint32_t> starts = columns.RowStarts(command);
+        REQUIRE_EQ(starts.size(), static_cast<size_t>(ShapeHeight));
+
+        for (int32_t skip = 0; skip < ShapeHeight; ++skip)
+        {
+            const std::shared_ptr<MCWindow> stepped = MCWindow::Make(WindowWidth, ShapeHeight);
+            const std::shared_ptr<MCWindow> known = MCWindow::Make(WindowWidth, ShapeHeight);
+            std::ranges::generate(stepped->Bytes(), [&dice] { return static_cast<uint8_t>(dice()); });
+            std::ranges::copy(stepped->Bytes(), known->Bytes().begin());
+            command.SkipRows = skip;
+            command.Rows = std::min(1 + static_cast<int32_t>(dice() % ShapeHeight), ShapeHeight - skip);
+            command.RowStarts = {};
+            MCSoftwareRenderer::Instance().Shape(*stepped, command);
+            command.RowStarts = starts;
+            MCSoftwareRenderer::Instance().Shape(*known, command);
+
+            if (!std::ranges::equal(stepped->Bytes(), known->Bytes()))
+            {
+                FAIL_CHECK(std::format("{} rows from row {} aren't the same", command.Rows, skip));
+            }
+        }
+
+        MCRenderer::DataChanged(table);
+        CHECK(columns.RowStarts(command).empty());
+        columns.Reach(command);
+        CHECK_EQ(columns.RowStarts(command).size(), static_cast<size_t>(ShapeHeight));
+        MCRenderer::UnregisterData(std::span(table).first(1));
+        CHECK(columns.RowStarts(command).empty());
+
+        // Its last row's end is missing.
+        std::vector<uint8_t> cut(table.begin(), table.end() - 1);
+        MCRenderer::RegisterData(cut, MCDataKind::Shapes);
+        command.ShapeTable = cut;
+        command.SkipRows = 0;
+        command.Rows = 1;
+        columns.Reach(command);
+        CHECK(columns.RowStarts(command).empty());
+        MCRenderer::UnregisterData(std::span(cut).first(1));
+    }
 }
 
 /// <summary>

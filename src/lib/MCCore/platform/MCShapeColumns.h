@@ -2,10 +2,10 @@
 #include "platform/MCRenderer.h"
 
 /// <summary>
-/// Port-only (Redux HD; the software renderer): the columns each run-length shape writes, walked from its rows the first
-/// time it's drawn and kept while its bytes stay as registered (MCRenderer::RegisterData, as the hardware renderer keeps
-/// the pictures it makes of them), so a draw that saves or marks what it covers doesn't walk the shape twice. The game
-/// thread's alone.
+/// Port-only (Redux HD; the software renderer): the columns each run-length shape writes and where its rows start, walked
+/// from its rows the first time it's drawn and kept while its bytes stay as registered (MCRenderer::RegisterData, as the
+/// hardware renderer keeps the pictures it makes of them), so a draw that saves or marks what it covers doesn't walk the
+/// shape twice, and one cut to some of its rows doesn't step over those above. The game thread's alone.
 /// </summary>
 class MCShapeColumns
 {
@@ -18,6 +18,12 @@ public:
     /// every registered block, or whose rows run past its data, is walked each time, the drawn rows alone.
     /// </summary>
     MCRect Reach(const MCShapeCommand& command);
+
+    /// <summary>
+    /// Where each row of <paramref name="command"/>'s shape starts, in bytes from its first, for as long as its bytes stay
+    /// as they are (until <see cref="Forget"/>); none where <see cref="Reach"/> hasn't walked it whole.
+    /// </summary>
+    std::span<const uint32_t> RowStarts(const MCShapeCommand& command) const;
 
     /// <summary>The <paramref name="size"/> bytes from <paramref name="begin"/> changed or went: their shapes are walked again.</summary>
     void Forget(MCAddressKey begin, size_t size);
@@ -36,13 +42,17 @@ private:
         Broken
     };
 
-    /// <summary>A shape's columns, first and last, from the one its rows start at (last before first: it writes none).</summary>
+    /// <summary>
+    /// A shape's columns, first and last, from the one its rows start at (last before first: it writes none), and where
+    /// each row starts.
+    /// </summary>
     struct Shape
     {
         Known State = Known::Nothing;
         int32_t Rows = 0;
         int32_t First = 0;
         int32_t Last = -1;
+        std::vector<uint32_t> RowStarts;
     };
 
     /// <summary>A shape table's shapes, by number, and its bytes (to the end of its block).</summary>

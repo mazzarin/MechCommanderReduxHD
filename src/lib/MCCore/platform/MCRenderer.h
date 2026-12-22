@@ -164,6 +164,11 @@ struct MCShapeCommand
     /// </summary>
     int32_t ClipTop = 0;
     int32_t ClipBottom = -1;
+    /// <summary>
+    /// Port-only: where each encoded row starts, in bytes from the first (MCShapeColumns::RowStarts), so the rows skipped
+    /// aren't stepped over one by one; none where that isn't known. The software renderer's alone.
+    /// </summary>
+    std::span<const uint32_t> RowStarts;
 };
 
 /// <summary>

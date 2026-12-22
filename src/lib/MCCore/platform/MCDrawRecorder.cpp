@@ -2,6 +2,7 @@
 #include "platform/MCDrawRecorder.h"
 
 #include "lib/MCWorkers.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 // xxHash, header-only: its functions inline in this file alone (the held draws).
 #define XXH_INLINE_ALL
@@ -820,7 +821,10 @@ void MCDrawRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
     const auto [table, tableHash] = CopyTable(command.Table);
     HeldShape held{command, table};
     held.Command.Table = std::nullopt;
-    Hold(held, MCReachOf(command),
+    const MCRect reach = MCReachOf(command);
+    // Known now its reach is; gone only with the shape's bytes, and what's held is made before they change or go.
+    held.Command.RowStarts = MCShapeColumns::Instance().RowStarts(command);
+    Hold(held, reach,
          DrawKey(DrawKind::Shape, *stamp, command.ShapeNum, PlacedX(command.Left),
                  PlacedY(command.Top - command.SkipRows), command.Op, tableHash)
              .Hash());
