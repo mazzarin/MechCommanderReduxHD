@@ -5,6 +5,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCLoopbackTransport.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
@@ -1532,6 +1533,9 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest who couldn't rea
 
 namespace
 {
+    /// <summary>The flags of a session a game hosts: another game can take it over (SPEC-host-rollover.md).</summary>
+    constexpr uint32_t GameSessionFlags = DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST;
+
     /// <summary>Port-only (SPEC-rematch.md): <paramref name="name"/>'s game, of this build, in this game's session.</summary>
     std::unique_ptr<Guest> JoinAs(std::string_view name, std::string_view address)
     {
@@ -1687,6 +1691,67 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its
     CHECK(MCTestGuest::JoinSeatingInPlace(again, std::format("127.0.0.1:{}", NextPort)));
     CHECK(MCRoomEnd::StartQuestion().empty());
     again.Leave();
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): BOB hosts the rematch's room and leaves it (his DONE) to this game, ANN's, still on its
+/// results. DAN joins before ANN's REMATCH: he's set up as in any room (his number and the team groups, his build's
+/// rules and features known), and ANN's REMATCH opens the room with him in it. Red before: nobody set him up, and the
+/// match couldn't start with him there.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a player joining the room handed to a guest still on its results is "
+    "set up")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29359";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    // The process's own network from here: DAN's search below reaches every machine on the port.
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    REQUIRE(PlayToResults() != nullptr);
+    bob->Lock();
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+
+    // His next session, this game in it on its results; then his DONE: his game leaves it to this one.
+    auto bobNext = std::make_unique<Host>();
+    REQUIRE(bobNext->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    const uint32_t ann = manager.MyPlayerID;
+    bobNext->SendNumbers(ann, {bobNext->Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bobNext->Id() && manager.HasPlayerNumber; }));
+    bobNext.reset();
+    REQUIRE(SettleUntil([&] { return manager.IsHost && manager.ServerID == ann; }));
+    CHECK(Mission()->State == MCMissionState::Results);
+
+    // DAN comes in, by LAN's search: a game that has taken a room over takes joins on a port of its own, which an address
+    // typed doesn't give.
+    Guest dan("DAN", MCMatchRule::Supported);
+    dan.SayItHas(MCMatchFeature::Supported);
+    dan.Watch(MCMPMessageType::PlayerSetup);
+    REQUIRE(dan.Join(*manager.DirectPlay, std::format(":{}", Port)));
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(dan.Id()) != nullptr; }));
+    CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::PlayerSetup).empty(); }));
+    CHECK(MultiPlayer()->PlayerFeatures.contains(dan.Id()));
+    CHECK(MultiPlayer()->PlayerRules.contains(dan.Id()));
+
+    // ANN's REMATCH: the room is hers, DAN in it.
+    OpenRematchRoom();
+    CHECK(MultiPlayer()->IsHost);
+    CHECK_EQ(MultiPlayer()->HostID, ann);
+    CHECK(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
 }
 
 namespace

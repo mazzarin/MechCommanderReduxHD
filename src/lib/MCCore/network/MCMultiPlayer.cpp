@@ -2001,6 +2001,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (EventsToMissionResultsScreen != 0)
     {
+        // Port-only (SPEC-rematch.md): the room's next session, its host gone: this game may host it now, still on its
+        // results, and a player who joins before its room opens is set up by it as by any host (HandleSysCreatePlayer).
+        if (MCRoomEnd::InNextSession())
+        {
+            TakeSessionHost();
+        }
+
         return;
     }
 
@@ -2180,6 +2187,14 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         SendStartScenario(PlayerCheckedIn, "");
         HandleOwnMessages = false;
     }
+}
+
+void MCMultiPlayer::TakeSessionHost()
+{
+    IsHost = SessionManager->IsHost;
+    IsServer = SessionManager->IsHost;
+    ServerID = SessionManager->ServerID;
+    HostID = SessionManager->ServerID;
 }
 
 void MCMultiPlayer::LeaveSession()

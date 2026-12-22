@@ -1262,6 +1262,12 @@ public:
     void PlayerLeftGame(uint32_t playerID);
 
     /// <summary>
+    /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
+    /// a room's next session handed on while its games are on their results, where a leave moves nothing else.
+    /// </summary>
+    void TakeSessionHost();
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the co-op mission ends on this game, its host's
     /// (or its server's) game gone: player <paramref name="playerID"/>, <paramref name="leaving"/> while the session still
     /// has it; the progress lost, the copy from before kept.

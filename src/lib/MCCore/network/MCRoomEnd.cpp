@@ -1192,11 +1192,7 @@ namespace
         }
 
         MCSessionManager& manager = *game->SessionManager;
-        // The session's host as the transport has it (one handed the room at the results heard no leave there).
-        game->IsHost = manager.IsHost;
-        game->IsServer = manager.IsHost;
-        game->ServerID = manager.ServerID;
-        game->HostID = manager.ServerID;
+        game->TakeSessionHost();
         game->InMission = false;
 
         if (game->IsHost && !Returning.has_value() && MatchRoom.has_value())
