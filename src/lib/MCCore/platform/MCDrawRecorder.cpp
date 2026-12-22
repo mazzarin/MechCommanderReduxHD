@@ -151,7 +151,6 @@ void MCDrawRecorder::BeforeRead(std::span<const uint8_t> bytes)
 void MCDrawRecorder::Begin(const std::shared_ptr<MCWindow>& window, const MCCellGrid& grid, const MCWindow& before)
 {
     SDL_assert(!Holding() && grid.Width == window->XMax + 1 && grid.Height == window->YMax + 1);
-    _Window = window;
     _Grid = grid;
     _Draws.clear();
     _Bytes.clear();
@@ -185,7 +184,9 @@ void MCDrawRecorder::Begin(const std::shared_ptr<MCWindow>& window, const MCCell
         }
     }
 
+    // (Holding once nothing can fail any more.)
     Active().push_back(*this);
+    _Window = window;
 }
 
 std::shared_ptr<MCWindow> MCDrawRecorder::End()
@@ -614,9 +615,6 @@ void MCDrawRecorder::Copy(MCWindow& target, const MCCopyCommand& command)
 
 void MCDrawRecorder::AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& command)
 {
-    // (Pixels of a window held for: its draws are made first.)
-    BeforeRead(command.Sprite);
-
     if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.AlphaBlit(on, command); }))
     {
         return;
@@ -667,9 +665,6 @@ void MCDrawRecorder::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& comma
 
 void MCDrawRecorder::Write(MCWindow& target, int32_t x, int32_t y, std::span<const uint8_t> pixels)
 {
-    // (Pixels of a window held for: its draws are made first.)
-    BeforeRead(pixels);
-
     if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Write(on, x, y, pixels); }))
     {
         return;

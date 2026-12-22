@@ -99,8 +99,8 @@ public:
     void Lose();
 
     /// <summary>
-    /// Whether what the window holds isn't known: it was cleared (<see cref="Cleared"/>), or drawn into as another size
-    /// (<see cref="Save"/>).
+    /// Whether what the window holds isn't known: it was cleared (<see cref="Cleared"/>), drawn into as another size
+    /// (<see cref="Save"/>), or blended through a table that changed (MCRenderer::AlphaTableChanged).
     /// </summary>
     bool Lost() const { return _Lost; }
 
