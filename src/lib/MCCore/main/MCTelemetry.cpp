@@ -2,6 +2,7 @@
 #include "main/MCTelemetry.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
 #include "main/MCHdSettings.h"
@@ -100,6 +101,16 @@ namespace
         Match,
         Results,
     };
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a frame in <paramref name="phase"/> is the menus' (a report's "menus"): the main
+    /// menu, campaigns, logistics, the rooms, preferences and a mission's results, until a scenario loads; never a
+    /// scenario loading or played.
+    /// </summary>
+    constexpr bool InMenus(MCPhase phase)
+    {
+        return phase == MCPhase::Menus || phase == MCPhase::Results;
+    }
 
     enum class MCEventKind : uint16_t
     {
@@ -276,6 +287,11 @@ namespace
     // Current-version play waiting for its HTTP reply. The on-disk tally includes it until acknowledged.
     std::vector<std::shared_ptr<const MCTally>> SendingMissions;
     MCPlay Play;
+    /// <summary>
+    /// Port-only (Redux HD): the frames in the menus (<see cref="InMenus"/>) while reports go, since a report last
+    /// carried them: the next of this version's missions or match reports takes them (TakeMenus).
+    /// </summary>
+    MCTally Menus;
     MCPrompt Pending = MCPrompt::None;
     Clock::time_point RunStart = Clock::now();
     /// <summary>When the last frame began, by the backend's clock of the time awake; none for a frame not measured.</summary>
@@ -416,6 +432,14 @@ namespace
         return std::min(static_cast<size_t>(std::max(milliseconds, 0.0) / BucketMilliseconds), Buckets - 1);
     }
 
+    /// <summary>A frame of <paramref name="milliseconds"/> in <paramref name="tally"/>: its bucket, its time, the worst.</summary>
+    void CountFrame(MCTally& tally, double milliseconds)
+    {
+        tally.Histogram[Bucket(milliseconds)]++;
+        tally.Seconds += milliseconds / MillisecondsPerSecond;
+        tally.WorstMilliseconds = std::max(tally.WorstMilliseconds, milliseconds);
+    }
+
     /// <summary>The frames of <paramref name="milliseconds"/> or longer (to the bucket).</summary>
     uint64_t FramesOver(std::span<const uint32_t> histogram, double milliseconds)
     {
@@ -472,6 +496,7 @@ namespace
         State.Missions = {};
         State.MissionsApp.clear();
         SendingMissions.clear();
+        Menus = {};
         return true;
     }
 
@@ -748,21 +773,30 @@ namespace
     }
 
     /// <summary>
+    /// A tally's frame times, added to <paramref name="json"/>: how long, the percentiles, the worst, and the frames as
+    /// long as a hitch and a stall.
+    /// </summary>
+    MCJsonObject& FrameTimes(MCJsonObject& json, const MCTally& tally)
+    {
+        return json.Number("minutes", tally.Seconds / SecondsPerMinute)
+            .Number("p50", MCTelemetry::Percentile(tally.Histogram, 0.5))
+            .Number("p95", MCTelemetry::Percentile(tally.Histogram, 0.95))
+            .Number("p99", MCTelemetry::Percentile(tally.Histogram, 0.99))
+            .Number("worst", tally.WorstMilliseconds)
+            .Integer("over33", static_cast<int64_t>(FramesOver(tally.Histogram, HitchMilliseconds)))
+            .Integer("over100", static_cast<int64_t>(FramesOver(tally.Histogram, StallMilliseconds)));
+    }
+
+    /// <summary>
     /// A tally's play: how much, the loads, the frame times, what fell back to keep up, and the computer's heat and
     /// power.
     /// </summary>
     MCJsonObject PlayJson(const MCTally& tally)
     {
         MCJsonObject play;
-        play.Integer("count", tally.Count)
-            .Number("minutes", tally.Seconds / SecondsPerMinute)
+        play.Integer("count", tally.Count);
+        FrameTimes(play, tally)
             .Number("loadSeconds", tally.Count > 0 ? tally.LoadSeconds / tally.Count : 0.0)
-            .Number("p50", MCTelemetry::Percentile(tally.Histogram, 0.5))
-            .Number("p95", MCTelemetry::Percentile(tally.Histogram, 0.95))
-            .Number("p99", MCTelemetry::Percentile(tally.Histogram, 0.99))
-            .Number("worst", tally.WorstMilliseconds)
-            .Integer("over33", static_cast<int64_t>(FramesOver(tally.Histogram, HitchMilliseconds)))
-            .Integer("over100", static_cast<int64_t>(FramesOver(tally.Histogram, StallMilliseconds)))
             .Integer("moviesBehind", tally.MoviesBehind)
             .Number("weatherThinnedMinutes", tally.WeatherThinnedSeconds / SecondsPerMinute)
             .Number("weatherLeast", tally.WeatherLeast)
@@ -770,6 +804,42 @@ namespace
             .Flag("battery", tally.Battery)
             .Flag("lowPower", tally.LowPower);
         return play;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the menus' frames (<see cref="Menus"/>) for a report of this version's play to carry; none
+    /// when none were measured since the last report that carried them.
+    /// </summary>
+    std::shared_ptr<const MCTally> TakeMenus()
+    {
+        if (Menus.Seconds <= 0.0)
+        {
+            return nullptr;
+        }
+
+        return std::make_shared<const MCTally>(std::exchange(Menus, MCTally{}));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): adds the menus' frames <paramref name="menus"/> (TakeMenus) to <paramref name="report"/>
+    /// as its "menus": their frame times alone.
+    /// </summary>
+    void AddMenus(MCJsonObject& report, const std::shared_ptr<const MCTally>& menus)
+    {
+        if (menus != nullptr)
+        {
+            MCJsonObject json;
+            report.Raw("menus", FrameTimes(json, *menus).Close());
+        }
+    }
+
+    /// <summary>Port-only (Redux HD): a report not taken: the menus' frames it carried wait for the next.</summary>
+    void KeepMenus(const std::shared_ptr<const MCTally>& menus)
+    {
+        if (menus != nullptr)
+        {
+            Menus.Add(*menus);
+        }
     }
 
     /// <summary>Sends <paramref name="report"/>; <paramref name="done"/> learns whether the server took it.</summary>
@@ -828,15 +898,22 @@ namespace
         }
 
         WriteState();
-        const std::string report = ReportStart("missions", app)
-                                       .Raw("display", DisplayJson())
-                                       .Raw("settings", SettingsJson())
-                                       .Raw("play", PlayJson(*missions).Close())
-                                       .Close();
-        SendReport(report,
-                   [missions = std::move(missions), app = std::move(app)](bool sent)
+        // Port-only (Redux HD): the menus' frames go with this run's version's play only.
+        const std::shared_ptr<const MCTally> menus = app == Machine.AppVersion ? TakeMenus() : nullptr;
+        MCJsonObject report = ReportStart("missions", app)
+                                  .Raw("display", DisplayJson())
+                                  .Raw("settings", SettingsJson())
+                                  .Raw("play", PlayJson(*missions).Close());
+        AddMenus(report, menus);
+        SendReport(report.Close(),
+                   [missions = std::move(missions), menus, app = std::move(app)](bool sent)
                    {
                        std::erase(SendingMissions, missions);
+
+                       if (!sent)
+                       {
+                           KeepMenus(menus);
+                       }
 
                        if (!sent && State.MissionsApp != app)
                        {
@@ -857,18 +934,26 @@ namespace
     /// <summary>The match just played, sent.</summary>
     void SendMatch()
     {
-        const std::string report = ReportStart("match", Machine.AppVersion)
-                                       .Raw("display", DisplayJson())
-                                       .Raw("settings", SettingsJson())
-                                       .Raw("play", PlayJson(Play.Tally)
-                                                        .Text("mission", Play.Mission)
-                                                        .Integer("players", Play.Players)
-                                                        .Flag("server", Play.Server)
-                                                        .Integer("playersLost", Play.PlayersLost)
-                                                        .Integer("coopDrifts", Play.CoopDrifts)
-                                                        .Close())
-                                       .Close();
-        SendReport(report);
+        const std::shared_ptr<const MCTally> menus = TakeMenus();
+        MCJsonObject report = ReportStart("match", Machine.AppVersion)
+                                  .Raw("display", DisplayJson())
+                                  .Raw("settings", SettingsJson())
+                                  .Raw("play", PlayJson(Play.Tally)
+                                                   .Text("mission", Play.Mission)
+                                                   .Integer("players", Play.Players)
+                                                   .Flag("server", Play.Server)
+                                                   .Integer("playersLost", Play.PlayersLost)
+                                                   .Integer("coopDrifts", Play.CoopDrifts)
+                                                   .Close());
+        AddMenus(report, menus);
+        SendReport(report.Close(),
+                   [menus](bool sent)
+                   {
+                       if (!sent)
+                       {
+                           KeepMenus(menus);
+                       }
+                   });
     }
 
     /// <summary>A link's path as its report says it.</summary>
@@ -1194,6 +1279,7 @@ auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
     Machine = {};
     State = {};
     Play = {};
+    Menus = {};
     Pending = MCPrompt::None;
     LastFrame.reset();
     LinkReports = 0;
@@ -1369,12 +1455,18 @@ auto MCTelemetry::Frame(double milliseconds) -> void
 
     if (!Play.Running)
     {
+        // Port-only (Redux HD): a frame of the menus (a report's "menus"), once reports go (the copy has its ID: a switch
+        // turned on and not yet kept isn't leave), and not while a screen fades into another or into a load.
+        if (InMenus(Box.get().Phase) && Reporting() && !State.Id.empty() && !MCScreenChange::Running())
+        {
+            CountFrame(Menus, milliseconds);
+        }
+
         return;
     }
 
     MCTally& tally = Play.Tally;
-    tally.Histogram[Bucket(milliseconds)]++;
-    tally.Seconds += milliseconds / MillisecondsPerSecond;
+    CountFrame(tally, milliseconds);
 
     if (weather < 1.0f)
     {
@@ -1382,7 +1474,6 @@ auto MCTelemetry::Frame(double milliseconds) -> void
         tally.WeatherLeast = std::min(tally.WeatherLeast, weather);
     }
 
-    tally.WorstMilliseconds = std::max(tally.WorstMilliseconds, milliseconds);
     Box.get().PlaySeconds = static_cast<float>(tally.Seconds);
     Play.SincePower += milliseconds / MillisecondsPerSecond;
 
@@ -1444,6 +1535,10 @@ auto MCTelemetry::PlayStarted(int32_t players, bool server) -> void
 
 auto MCTelemetry::PlayEnded() -> void
 {
+    // Port-only (Redux HD): the frame the play ends in (the battle's last, or its world taken down) isn't the menus':
+    // they're measured from the next.
+    LastFrame.reset();
+
     if (!Play.Running)
     {
         Play = {};

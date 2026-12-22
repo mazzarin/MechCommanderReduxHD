@@ -30,7 +30,8 @@ namespace MCInstalled
 //
 // Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
 // load refused, as it does (why, and what was read of it: never its name); single-player
-// missions at the end of each qualifying play, with any pending tally under the build it came from; an open report
+// missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
+// a match's or missions' report also has the menus' frame times since the last one); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
 // crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
 // by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path or address is in
