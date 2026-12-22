@@ -379,6 +379,32 @@ TEST_CASE("reports: an internet game's link is reported as it ends, with no addr
     CHECK_EQ(reports.Log->Requests.size(), mostLinks);
 }
 
+/// <summary>
+/// Port-only (Redux HD): a battle's save refused says the build that made it, and where its battle didn't read, in the
+/// save format's own names.
+/// </summary>
+TEST_CASE("reports: a refused battle's save says the build that made it and the part of its battle that didn't read")
+{
+    using MCTelemetry::MCLoadRefusal;
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::LoadRefused({.Reason = MCLoadRefusal::BattleUnread,
+                              .Kind = "battle",
+                              .Player = true,
+                              .Save = {.Format = 1,
+                                       .MadeVersion = "0.9.2",
+                                       .MadeCommit = "46967488a",
+                                       .Quick = false,
+                                       .Fault = "doesntFit",
+                                       .Section = "pilot 3",
+                                       .Field = "MoveOrders.GlobalPath.0.GoalDoor"}});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("load":{"reason":"battleUnread","file":"battle","player":true,"format":1,"made":"0.9.2",)"
+                R"("commit":"46967488a","quick":false,"fault":"doesntFit","section":"pilot 3",)"
+                R"("field":"MoveOrders.GlobalPath.0.GoalDoor"}})"));
+}
+
 TEST_CASE("reports: a refused load is reported at once, saying why and what was read of it, and the black box notes it")
 {
     using MCTelemetry::MCLoadRefusal;
@@ -923,6 +949,100 @@ TEST_CASE("reports: frame-time percentiles, and who's asked first")
     CHECK(!MCTelemetry::AskFirst("CH", day));
     CHECK(!MCTelemetry::AskFirst("IN", indiaDay - 1));
     CHECK(MCTelemetry::AskFirst("IN", indiaDay));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the frames in the menus (the main menu, logistics, the rooms, a mission's results) while reports
+/// go, in the next report of this version's play, as its "menus": the same frame times as its play's; a load's frames,
+/// a battle's, and those before reports go never; a report not taken leaves them for the next.
+/// </summary>
+TEST_CASE("reports: the menus' frame times go with the next match or missions report, and a load's or a battle's never")
+{
+    constexpr double MenuFrame = 8.0;
+    constexpr int32_t MenuFrames = 2500;
+    constexpr double Stall = 150.0;
+    constexpr double LoadFrame = 500.0;
+    constexpr int32_t LoadFrames = 3;
+    constexpr double UnreportedFrame = 200.0;
+    constexpr int32_t UnreportedFrames = 10;
+    constexpr double ResultsFrame = 12.0;
+    constexpr int32_t ResultsFrames = 1000;
+    constexpr std::string_view MenusKey = R"("menus":{)";
+    // 2500 frames of 8 ms and one of 150: 20.15 s.
+    constexpr std::string_view Menus =
+        R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1})";
+    // 2000 frames of 12 ms, the results' and the menus' after them: 24 s.
+    constexpr std::string_view Results =
+        R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0})";
+    const auto frames = [](int32_t count, double milliseconds)
+    {
+        for (int32_t i = 0; i < count; i++)
+        {
+            MCTelemetry::Frame(milliseconds);
+        }
+    };
+
+    // A match's load (its frames), then 130 s of its play, and its end.
+    const auto match = [&frames](std::string_view mission)
+    {
+        MCTelemetry::PlayLoading(mission, true);
+        frames(LoadFrames, LoadFrame);
+        MCTelemetry::PlayStarted(2, true);
+        Play(130.0);
+        MCTelemetry::PlayEnded();
+    };
+
+    MCFakeReports reports;
+    // The menus before the reports go: not measured.
+    frames(UnreportedFrames, UnreportedFrame);
+    StartReporting(reports);
+    frames(MenuFrames, MenuFrame);
+    MCTelemetry::Frame(Stall);
+    match("mc2mp_01");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& first = reports.Log->Requests[0].second;
+    CHECK(first.ends_with(std::string(Menus) + "}"));
+    CHECK(Holds(first, R"("play":{"count":1,"minutes":2.17,"p50":16.50,"p95":40.50,"p99":40.50,"worst":40.00,)"));
+
+    // Not taken: the next report has them, though its match came straight after the last (nothing more of the menus).
+    reports.Reply(0, ServerError);
+    match("mc2mp_02");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, Menus));
+
+    // Taken: a match straight after has a battle's frames and a load's alone, and no menus.
+    reports.Reply(1, HttpOk);
+    match("mc2mp_03");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{3});
+    CHECK(!Holds(reports.Log->Requests[2].second, MenusKey));
+    CHECK(Holds(reports.Log->Requests[2].second, R"("play":{"count":1,)"));
+
+    // The results, then the menus after them (the mission's world taken down): a mission's report has them.
+    reports.Reply(2, HttpOk);
+    frames(ResultsFrames, ResultsFrame);
+    MCTelemetry::PlayEnded();
+    frames(ResultsFrames, ResultsFrame);
+    MCTelemetry::PlayLoading("mis0101", false);
+    MCTelemetry::PlayStarted(1, false);
+    Play(130.0);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{4});
+    CHECK(Holds(reports.Log->Requests[3].second, R"("kind":"missions")"));
+    CHECK(Holds(reports.Log->Requests[3].second, Results));
+
+    // REPORTS off: the menus' frames since are dropped with the copy's ID, and none are measured while it's off, nor
+    // while the switch is on and not yet kept.
+    reports.Reply(3, HttpOk);
+    frames(MenuFrames, MenuFrame);
+    GReports = 0;
+    MCTelemetry::Chosen();
+    frames(MenuFrames, MenuFrame);
+    GReports = 1;
+    frames(MenuFrames, MenuFrame);
+    MCTelemetry::Chosen();
+    match("mc2mp_04");
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{5});
+    CHECK(!Holds(reports.Log->Requests[4].second, MenusKey));
 }
 
 namespace

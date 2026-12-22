@@ -30,7 +30,8 @@ namespace MCInstalled
 //
 // Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
 // load refused, as it does (why, and what was read of it: never its name); single-player
-// missions at the end of each qualifying play, with any pending tally under the build it came from; an open report
+// missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
+// a match's or missions' report also has the menus' frame times since the last one); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
 // crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
 // by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path or address is in
@@ -223,6 +224,32 @@ namespace MCTelemetry
         BattleUnread,
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): a battle's save (save/MCMissionSave.h) the reports say more of: the build that made it, and
+    /// what part of its battle didn't read. Never a value from it, nor a name a player gave.
+    /// </summary>
+    struct MCSaveDetail
+    {
+        /// <summary>Its format (MCMissionSave::FormatVersion's then), once its header read.</summary>
+        std::optional<int32_t> Format;
+        /// <summary>
+        /// The build that made it, its version and commit as its header says them: held to a version's and a commit's
+        /// characters, "other" for anything else; empty when unread.
+        /// </summary>
+        std::string MadeVersion;
+        std::string MadeCommit;
+        /// <summary>Whether QUICK SAVE made it.</summary>
+        std::optional<bool> Quick;
+        /// <summary>
+        /// What part of its battle didn't read (BattleUnread): the kind (save/MCSaveText.h's MCSaveFaultName), and the
+        /// section and field in the save format's own names, held to the form the reports take (MCSaveReportSection,
+        /// MCSaveReportField); all empty for another refusal.
+        /// </summary>
+        std::string Fault;
+        std::string Section;
+        std::string Field;
+    };
+
     /// <summary>A file the campaign's load refused: never its name, nor what it holds.</summary>
     struct MCRefusedLoad
     {
@@ -245,6 +272,8 @@ namespace MCTelemetry
         /// <summary>The component entry that didn't read, of the entries the file says it has (Components).</summary>
         std::optional<int32_t> At;
         std::optional<int32_t> Entries;
+        /// <summary>A battle's save's maker, and what part of its battle didn't read.</summary>
+        MCSaveDetail Save = {};
     };
 
     /// <summary>
