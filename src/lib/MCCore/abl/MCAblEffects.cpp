@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <ranges>
 
 namespace
 {
@@ -78,6 +79,50 @@ namespace
     bool KeepsEffects()
     {
         return MCCoopIds::InForce() && MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0;
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="effect"/>, one of this turn's, for the guests. What a script says again every turn (X3-1's
+    /// alarm: 21 turrets brought in, the ground round each shown) goes once a batch: a fast host's 80 turns' worth is
+    /// 94 messages, and a guest with 128 unanswered is dropped.
+    /// </summary>
+    void KeepForGuests(const MCAblEffect& effect)
+    {
+        switch (effect.Routine)
+        {
+            case Key::SetObjectActive:
+            {
+                // One waiting stands, until something is set the other way or a unit it may name is made.
+                for (const MCAblEffect& kept : std::views::reverse(Kept))
+                {
+                    if (kept == effect)
+                    {
+                        return;
+                    }
+
+                    if (kept.Routine == Key::ObjectCreate ||
+                        (kept.Routine == effect.Routine && kept.Integers.back() != effect.Integers.back()))
+                    {
+                        break;
+                    }
+                }
+
+                break;
+            }
+            case Key::SetRevealed:
+                // The ground shown again, last: it shows what came between too.
+                std::erase(Kept, effect);
+                break;
+            case Key::SetObjectivePos:
+                // An objective is where it was last put.
+                std::erase_if(Kept, [&effect](const MCAblEffect& kept)
+                              { return kept.Routine == effect.Routine && kept.Integers == effect.Integers; });
+                break;
+            default:
+                break;
+        }
+
+        Kept.push_back(effect);
     }
 
     /// <summary>The object the script names <paramref name="partId"/> (ScriptObject).</summary>
@@ -515,7 +560,7 @@ auto MCAblEffects::Make(const MCAblEffect& effect) -> int32_t
 {
     if (KeepsEffects())
     {
-        Kept.push_back(effect);
+        KeepForGuests(effect);
     }
 
     return Apply(effect);

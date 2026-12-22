@@ -46,15 +46,18 @@ namespace MCAblEffects
     int32_t Apply(const MCAblEffect& effect);
 
     /// <summary>
-    /// Makes <paramref name="effect"/>, a routine's own, keeping it for the guests on a co-op host's game: what the routine
-    /// answers the script.
+    /// Makes <paramref name="effect"/>, a routine's own, keeping it for the guests on a co-op host's game (a unit's
+    /// activation, a reveal or an objective's place made again while it waits, once): what the routine answers the script.
     /// </summary>
     int32_t Make(const MCAblEffect& effect);
 
     /// <summary>Keeps <paramref name="effect"/> for the guests without making it again here: a co-op host's resend.</summary>
     void Keep(const MCAblEffect& effect);
 
-    /// <summary>The effects kept for the guests since the last take, in the order made; none kept after.</summary>
+    /// <summary>
+    /// The effects kept for the guests since the last take, in the order made (a reveal or an objective's place where it
+    /// was last made); none kept after.
+    /// </summary>
     std::vector<MCAblEffect> TakeKept();
 
     /// <summary>Forgets the effects kept: a mission's start, none of the last mission's sent in it.</summary>

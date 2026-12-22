@@ -661,6 +661,102 @@ TEST_CASE("co-op: the effects message carries the host's effects in order, and a
 }
 
 /// <summary>
+/// What a co-op mission's script says again every turn goes to the guests once a batch. X3-1's alarm brings its 21
+/// pop-up turrets in and shows the ground round each, every turn while it sounds: a host at 240 frames a second sent
+/// each 80 times a batch, 94 messages, and one that has 128 unanswered drops its guest. An objective's place goes as it
+/// was last set. What was undone between is said again in its order, and a sound is played as often as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn to its guests once a batch")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // Numbers mission 1-1 has no unit by: only what is sent counts here.
+    constexpr int32_t FirstTurret = 3000;
+    constexpr int32_t Turrets = 21;
+    constexpr int32_t InnerSphere = 1;
+    constexpr float RevealMeters = 75.0f;
+    constexpr float Apart = 100.0f;
+    // A batch, 0.33 s (MCMultiPlayer::WorldStateUpdateFrequency), at 240 frames a second.
+    constexpr int32_t BatchTurns = 80;
+    constexpr size_t MostMessages = 2;
+    const auto game = std::make_shared<MCMultiPlayer>();
+    game->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(game);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    MCAblEffects::ForgetKept();
+    const auto active = [](int32_t part, int32_t on)
+    { return MCAblEffect{.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {part, on}}; };
+    const auto reveal = [](float x)
+    {
+        return MCAblEffect{
+            .Routine = MCAblRoutineKey::SetRevealed, .Integers = {InnerSphere}, .Reals = {RevealMeters, x, x}};
+    };
+
+    const auto place = [](int32_t objective, float x)
+    {
+        return MCAblEffect{.Routine = MCAblRoutineKey::SetObjectivePos, .Integers = {objective}, .Reals = {x, x, 0.0f}};
+    };
+
+    // What the script made in a batch, and what of it goes to the guests.
+    const auto sent = [](const std::vector<MCAblEffect>& made, int32_t turns = 1)
+    {
+        for (int32_t turn = 0; turn < turns; turn++)
+        {
+            for (const MCAblEffect& effect : made)
+            {
+                static_cast<void>(MCAblEffects::Make(effect));
+            }
+        }
+
+        return MCAblEffects::TakeKept();
+    };
+
+    std::vector<MCAblEffect> alarm;
+    std::vector<MCAblEffect> eachInTurn;
+
+    for (int32_t turret = 0; turret < Turrets; turret++)
+    {
+        alarm.push_back(active(FirstTurret + turret, 1));
+        eachInTurn.push_back(active(FirstTurret + turret, 1));
+        eachInTurn.push_back(reveal(Apart * static_cast<float>(turret)));
+    }
+
+    for (int32_t turret = 0; turret < Turrets; turret++)
+    {
+        alarm.push_back(reveal(Apart * static_cast<float>(turret)));
+    }
+
+    const std::vector<MCAblEffect> kept = sent(alarm, BatchTurns);
+    CHECK(kept == alarm);
+    CHECK(MCCoopEffectsMessages(kept).size() <= MostMessages);
+
+    // The next batch says it again; a script that takes the turrets one by one sends as little.
+    CHECK(sent(alarm) == alarm);
+    CHECK_EQ(sent(eachInTurn, BatchTurns).size(), eachInTurn.size());
+
+    // An objective that follows a unit (1-3's, 2-5's): where it is now, the other's place its own.
+    CHECK((sent({place(0, 1.0f), place(1, 5.0f), place(0, 2.0f), place(0, 3.0f)}) ==
+           std::vector{place(1, 5.0f), place(0, 3.0f)}));
+
+    // Undone between, or a unit made between that the first found missing: said again, in its order. The ground is
+    // shown once, last, whatever came between.
+    const MCAblEffect made{.Routine = MCAblRoutineKey::ObjectCreate, .Integers = {FirstTurret}};
+    const std::vector undone = {active(FirstTurret, 1), active(FirstTurret, 0), active(FirstTurret, 1)};
+    CHECK(sent(undone) == undone);
+    CHECK((sent({active(FirstTurret, 1), reveal(Apart), made, active(FirstTurret, 1), reveal(Apart)}) ==
+           std::vector{active(FirstTurret, 1), made, active(FirstTurret, 1), reveal(Apart)}));
+
+    const MCAblEffect betty{.Routine = MCAblRoutineKey::PlayBetty, .Integers = {5}};
+    CHECK((sent({betty, betty}) == std::vector{betty, betty}));
+    MCSetMatchFeaturesInForce(0);
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): an objective's timer the host's script starts
 /// carries the host's scenario time it started at, so a guest's game, which has the effect a moment later (more after a
 /// resend), counts down to the host's deadline rather than from the effect's arrival. A timer started here counts from
