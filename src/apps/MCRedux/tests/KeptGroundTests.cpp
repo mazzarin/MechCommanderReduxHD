@@ -11,6 +11,10 @@
 #include "mission/MCStagedBattle.h"
 #include "mission/MCTrailerMission.h"
 #include "object/MCMover.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
+#include <chrono>
+#include <cstdlib>
 #include "platform/MCFrameComposer.h"
 #include "platform/MCKeptScreen.h"
 #include "platform/MCKeptWorld.h"
@@ -455,6 +459,102 @@ TEST_CASE_ISOLATED(
     CHECK(counts.UnderPixels > 0);
 
     all.End();
+}
+
+// SCRATCH PROBE (never to merge): frames' medians and 95th percentiles, idle and panning in mission 29's forest, and the
+// busy battle; MC_PROBE_OLD=1 as before the kept world.
+TEST_CASE_ISOLATED("probe: the forest timed")
+{
+    const bool battle = std::getenv("MC_PROBE_BATTLE") != nullptr;
+
+    if (!battle && std::getenv("MC_PROBE_FOREST") == nullptr)
+    {
+        return;
+    }
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootAsPlayer();
+    MCTestGame::BootOptions.WindowWidth = 1600;
+    MCTestGame::BootOptions.WindowHeight = 900;
+    MCKeptScreen::CheckEveryFrame(false);
+    MCKeptWorld::CheckEveryFrame(false);
+    std::vector<double> times;
+    const auto timed = [&](const auto& frame)
+    {
+#ifdef __APPLE__
+        const auto now = [] { return static_cast<double>(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6; };
+#else
+        const auto now = []
+        {
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        };
+#endif
+        const double start = now();
+        frame();
+        times.push_back(now() - start);
+    };
+
+    const auto say = [&](std::string_view what)
+    {
+        std::ranges::sort(times);
+        double sum = 0.0;
+
+        for (const double t : times)
+        {
+            sum += t;
+        }
+
+        std::cout << std::format("PROBE {} {}: median {:.3f} mean {:.3f} p95 {:.3f} of {}\n",
+                                 std::getenv("MC_PROBE_OLD") != nullptr ? "old" : "new", what, times[times.size() / 2],
+                                 sum / static_cast<double>(times.size()), times[times.size() * 95 / 100], times.size());
+        times.clear();
+    };
+
+    REQUIRE(MCTestGame::StartMission(battle ? MCBusyBattle::StageSegment : 29));
+    MCInput::Display()->SetVSync(false);
+    MCKeptScreen::CheckEveryFrame(false);
+    MCKeptWorld::CheckEveryFrame(false);
+
+    if (battle)
+    {
+        for (int32_t turn = 0; turn < MCBusyBattle::StageTurns; turn++)
+        {
+            MCBusyBattle::Stage(turn);
+            ActiveMainCamera()->SetPosition(MCBusyBattle::InView(turn));
+            timed([] { MCTestGame::RunFrame(MCBusyBattle::TurnSeconds); });
+        }
+
+        say("busy battle");
+        return;
+    }
+
+    Eye()->ChangeTarget(nullptr, false);
+    MCTestGame::ParkCursor();
+
+    for (int32_t frame = 0; frame < 30; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    for (int32_t frame = 0; frame < 500; frame++)
+    {
+        timed([] { MCTestGame::RunFrame(FrameSeconds); });
+    }
+
+    say("idle");
+
+    for (int32_t frame = 0; frame < 1000; frame++)
+    {
+        const float way = frame / 250 % 2 == 0 ? 1.0f : -1.0f;
+        timed([way] { PanFrame(4.0f * way, 2.0f * way); });
+    }
+
+    say("pan");
 }
 
 /// <summary>
