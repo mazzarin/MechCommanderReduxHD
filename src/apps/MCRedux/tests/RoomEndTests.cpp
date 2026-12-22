@@ -1965,6 +1965,65 @@ TEST_CASE_ISOLATED("game: a co-op guest's NEXT MISSION goes from its results wit
 }
 
 /// <summary>
+/// Port-only (SPEC-rematch.md): this game took its internet game over from BOB, whose computer went without a word just
+/// before the match's end, and is at its results before the service has let it: its REMATCH waits, and the room goes on to
+/// its next session once the service has. Red before: "Couldn't open your room again." at once, and no REMATCH after. ANN
+/// is in the match on the loopback, this game's internet game a join of Bob's on the stand-in service.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: an internet host's REMATCH waits for the service to give it the game "
+    "it took over")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:29371";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCSessionManager& manager = HostMatchRoom(address);
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann->Id()); }));
+
+    // The match's internet game, Bob's, his socket still in to the service: it won't hand the game on yet.
+    MCInternetSpots::MCBobsGame bobsGame;
+    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    MCRoomEnd::MatchStarts();
+    MultiPlayer()->InMission = true;
+    IsMPlayerGame = true;
+    manager.Internet->TakeOver(MCTestGuest::AnswerWait);
+    REQUIRE(SettleUntil([&] { return service.TakeoversRefused() > 0; }));
+
+    // The results, and REMATCH: it waits.
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    MCRoomEnd::Rematch();
+    Settle();
+    CHECK(MCRoomEnd::ResultsLine().empty());
+    CHECK(results->RematchShown());
+    CHECK(ann->RoomEnds().empty());
+
+    // The service lets it: ANN is told, and once she has left the room's next session is hosted, its room open.
+    service.HostSilent = true;
+    REQUIRE(SettleUntil([&] { return !ann->RoomEnds().empty(); }));
+    CHECK(ann->RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Rematch)});
+    ann->Leave();
+    IsMPlayerGame = false;
+}
+
+/// <summary>
 /// Port-only (SPEC-rematch.md): the host's DONE as its results show, its step to the room's next session under way:
 /// its results stay until the step is over and ANN's game is in the next session, then close, handing the room on.
 /// </summary>

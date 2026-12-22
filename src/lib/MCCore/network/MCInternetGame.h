@@ -178,6 +178,11 @@ public:
     /// </summary>
     void TakeOver(std::chrono::milliseconds wait);
     /// <summary>
+    /// Port-only (Redux HD): whether the service has yet to answer this game's takeover (<see cref="TakeOver"/>): it has no
+    /// <see cref="Place"/> until then.
+    /// </summary>
+    bool TakingOver();
+    /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
     /// game's new host is open, opening one once the service says the game has a new host.
     /// </summary>
