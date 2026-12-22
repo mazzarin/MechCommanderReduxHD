@@ -1642,6 +1642,53 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a player who had left the re
     CHECK(MCRoomEnd::StartQuestion().empty());
 }
 
+/// <summary>
+/// Port-only (SPEC-rematch.md): a host's LEAVE from its rematch's room lets the match go: ANN, who had pressed DONE, is
+/// just another player in the next room, one of hers this game joins or one this game hosts. Red before: every room after
+/// it showed her "On results", and this game's gave her no seat.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its LEAVE keeps nothing of the match for "
+                   "the next room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view AnnsPort = "29355";
+    constexpr std::string_view NextPort = "29357";
+    const std::string address = "127.0.0.1:29353";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(address, {"ANN"});
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+    ann->SendTo(MultiPlayer()->SessionManager->MyPlayerID, RematchChoice(MCRematch::MCChoice::Done));
+    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("ANN") == MCRematch::MCChoice::Done; }));
+    LeaveSession(*ann);
+    OpenRematchRoom();
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    CHECK(!MCRoomEnd::InNextSession());
+    CHECK(!MCRematch::Kept());
+
+    // ANN's own room, joined from the LAN games.
+    Host annsRoom;
+    REQUIRE(annsRoom.Open(AnnsPort, "ANN", "ANN'S GAME"));
+    JoinFromLan(AnnsPort, "COMMANDER");
+    CHECK(!MCRoomEnd::OnResults(annsRoom.Id()));
+    CHECK(MCRoomEnd::AwayPlaces().empty());
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    annsRoom.Close();
+
+    // This game's next room, ANN joining it.
+    HostFromLan(NextPort);
+    Guest again("ANN", MCMatchRule::Supported);
+    again.SayItHas(MCMatchFeature::Supported);
+    CHECK(MCTestGuest::JoinSeatingInPlace(again, std::format("127.0.0.1:{}", NextPort)));
+    CHECK(MCRoomEnd::StartQuestion().empty());
+    again.Leave();
+}
+
 namespace
 {
     /// <summary>

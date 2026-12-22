@@ -2459,6 +2459,11 @@ auto MCRoomEnd::LeaveToGames() -> void
 
     MultiPlayer()->LeaveSession();
     MCCoopSession::LetGo();
+    // Port-only (SPEC-rematch.md): a rematch's room left, its match's choices and places go with it, as on every way back
+    // to the games (ShowGames), or the next room would take itself for that match's.
+    ForgetNext();
+    MCRematch::Forget();
+    MatchRoom.reset();
 
     GlobalLog()->ResetPlayerLights();
 
