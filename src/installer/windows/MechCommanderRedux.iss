@@ -1733,8 +1733,8 @@ begin
   if not GetSpaceOnDisk64(ExistingFolder(Folder), FreeBytes, TotalBytes) then
     Log(Format('The free space of %s''s drive can''t be read', [Folder]))
   else if FreeBytes < NeededBytes then
-    Result := FmtMessage(CustomMessage('FolderSpace'),
-      [Folder, ShownGB(IntToStr(FreeBytes)), ShownGB(IntToStr(NeededBytes))]);
+    Result := FmtMessage(CustomMessage('FolderSpace'), [Folder, ShownGB(IntToStr(FreeBytes)),
+      ShownGB(IntToStr(NeededBytes))]);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
