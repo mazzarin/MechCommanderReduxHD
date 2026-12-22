@@ -715,6 +715,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In an internet co-op game, a player let in from MechCommander Online goes on with the others at the
   host's NEXT MISSION, if everyone who joined from the menus has this version too. Before, they stayed behind on their
   results.
+- **Redux HD.** When the last player let in from MechCommander Online leaves the room, the host can let others in at
+  once. Before, not until a battle had been played.
 - **Redux HD.** A co-op player whose launcher started their game has NEXT MISSION on their results too, which waits for
   the host's. Before, they had DONE alone, which closes their game.
 - **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as

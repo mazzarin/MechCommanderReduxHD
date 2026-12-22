@@ -1501,6 +1501,8 @@ auto MCRoomEnd::ShowGames(MCGames games, std::string_view line, std::function<vo
 
     RejoinHeard = false;
     Way.reset();
+    GoingOn.reset();
+    GoOnHeard = false;
 
     // The games screens find and join games through the multiplayer game, as MULTIPLAYER makes it.
     if (MultiPlayer() == nullptr)
@@ -2538,8 +2540,22 @@ auto MCRoomEnd::AfterMatch() -> bool
             }
             case MCRoomWay::SameSession:
             {
+                const MCGames from = MatchRoom.has_value() ? MatchRoom->From : MCGames::None;
                 MatchRoom.reset();
-                return OpenRoomInSession();
+
+                if (OpenRoomInSession())
+                {
+                    return true;
+                }
+
+                // The session gone meanwhile: a game from the menus goes back to its games, told so; a launcher's ends.
+                if (LaunchedFromLobby || from == MCGames::None)
+                {
+                    return false;
+                }
+
+                NotReopened(from);
+                return true;
             }
             case MCRoomWay::NextSession:
             {
