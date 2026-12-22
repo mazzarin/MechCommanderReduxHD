@@ -280,6 +280,11 @@ namespace
     constexpr std::chrono::seconds GoesOnAgain{1};
 
     std::optional<MCGoingOn> GoingOn;
+    /// <summary>
+    /// Port-only (the same): the guests the host's room opened again without (MCRoomEnd::ReturnWait up), by id, until each
+    /// one's room opens (MCRoomEnd::RoomOpenedBy).
+    /// </summary>
+    std::vector<uint32_t> LateBack;
     /// <summary>Port-only (the same): a co-op guest told its launcher's host goes on: its results close into its room.</summary>
     bool GoOnHeard = false;
     /// <summary>Port-only (the same): a launcher's co-op game chose DONE: its game ends, whatever its host says after.</summary>
@@ -1364,6 +1369,7 @@ namespace
             SDL_Log("Room end: not waiting longer for %zu guests' rooms to open again", GoingOn->Told.size());
         }
 
+        LateBack = std::move(GoingOn->Told);
         GoingOn.reset();
         Ask(MCRoomWay::SameSession);
     }
@@ -1389,6 +1395,9 @@ namespace
         const bool hosting = game->IsHost;
         SDL_Log("Room end: the co-op room again in the same session, as its %s", hosting ? "host" : "guest");
         game->ResetForNewGame();
+        // The battle's end said this game's leave ends the session for everyone (MCMissionEnd::LeaveBattle): in the room
+        // again, a host's leave hands it on, as any room's.
+        game->SessionManager->HandsOn = true;
 
         if (hosting && !game->SessionManager->ReopenSession())
         {
@@ -2400,8 +2409,18 @@ auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void
         SDL_Log("Room end: player %u's room is open again in the session", playerId);
     }
 
-    // A guest whose room opened after its host's (it was still on its results) lost the seats it was told meanwhile.
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && GoesOnInSession(*game))
+    // A guest whose room opened after its host's (it was still on its results) lost the seats it was told meanwhile, and
+    // its team and the mission with them: everyone is shown the room again (MCRoomModel::WatchRoom), as for a guest shown
+    // it before its game was up. Without a team its planning had no drop slots.
+    const bool late = std::erase(LateBack, playerId) != 0;
+
+    if (late && GlobalLog() != nullptr)
+    {
+        SDL_Log("Room end: player %u's room opened after this one: shown the room again", playerId);
+        GlobalLog()->Room.ShownReady.erase(playerId);
+    }
+
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && (late || GoesOnInSession(*game)))
     {
         MCCoopSession::TellSeatsAgain(playerId);
     }
