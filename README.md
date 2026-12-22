@@ -37,12 +37,11 @@ the `-setup.exe` for Windows 10 or later, and the `-mac.pkg` for a Mac (Apple si
 
 ### Installing
 
-The installers aren't signed, so Windows and macOS may stop them the first time:
+The Windows installer is signed. The Mac's isn't yet, so macOS may stop it the first time:
 
-- **Windows:** if you see *Windows protected your PC*, click **More info**, then **Run anyway**. Windows 11's Smart App
-  Control may block it outright. It can be turned off in Windows Security.
 - **Mac:** if you see *Not Opened*, click **Done**, not Move to Trash. Then open System Settings, **Privacy &
   Security**, and click **Open Anyway** next to the installer.
+- **Windows:** if you still see *Windows protected your PC*, click **More info**, then **Run anyway**.
 
 ## More
 
