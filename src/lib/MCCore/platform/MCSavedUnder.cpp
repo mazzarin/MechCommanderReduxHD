@@ -222,8 +222,3 @@ auto MCSavedUnder::Drop() -> void
     _Lost = false;
     _Zeroed = false;
 }
-
-auto MCSavedUnder::Forget() -> void
-{
-    std::ranges::replace_if(_Drawn, [](uint64_t drawn) { return drawn != Bare; }, Unknown);
-}

@@ -426,5 +426,7 @@ TEST_CASE("platform: the kept world draws what it held back before what it reads
     MCRenderer::BeforeChange();
     std::ranges::reverse(AlphaTable);
     MCRenderer::AlphaTableChanged();
-    drawsAgain("the blend changed");
+    // (The ground may have been blended through it too.)
+    CHECK(worlds.Under->Lost());
+    worlds.Frame(still, true, "the blend changed");
 }

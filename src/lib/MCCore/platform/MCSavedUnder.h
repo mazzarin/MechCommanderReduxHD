@@ -95,9 +95,6 @@ public:
     /// <summary>Forgets what was saved (the window is to be drawn whole), whether it was lost and whether it was cleared.</summary>
     void Drop();
 
-    /// <summary>What's drawn on the saved cells isn't known any more: each is drawn again.</summary>
-    void Forget();
-
     /// <summary>What the window holds isn't known: it's to be drawn whole.</summary>
     void Lose();
 

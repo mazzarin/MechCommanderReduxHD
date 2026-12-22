@@ -1646,7 +1646,7 @@ void MCRenderer::AlphaTableChanged()
     {
         if (saver.Live())
         {
-            saver.Under->Forget();
+            saver.Under->Lose();
         }
     }
 

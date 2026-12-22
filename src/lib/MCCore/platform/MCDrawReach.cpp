@@ -39,8 +39,10 @@ MCRect MCReachOf(const MCCopyCommand& command)
 
 MCRect MCReachOf(const MCAlphaBlitCommand& command)
 {
-    // Columns x Rows from its corner (a half-size blit writes a quarter of it).
-    return MCRect{command.Left, command.Top, command.Left + command.Columns - 1, command.Top + command.Rows - 1};
+    // Columns x Rows from its corner, or half of each.
+    const int32_t halved = command.FullSize ? 0 : 1;
+    return MCRect{command.Left, command.Top, command.Left + (command.Columns >> halved) - 1,
+                  command.Top + (command.Rows >> halved) - 1};
 }
 
 MCRect MCReachOf(const MCShapeBlitCommand& command)

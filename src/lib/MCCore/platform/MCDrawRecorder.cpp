@@ -305,6 +305,12 @@ void MCDrawRecorder::MakeDraws(MCWindow& target)
 
         for (const MCRect& box : _Boxes)
         {
+            // (Each starts no higher than the one before.)
+            if (box.Y0 > held.Box.Y1)
+            {
+                break;
+            }
+
             if (const MCRect cut = MCCommonBox(held.Box, box); !MCIsEmpty(cut))
             {
                 MakeHeld(target, held, cut);
@@ -491,8 +497,8 @@ template <typename Draw, typename Walk> void MCDrawRecorder::HoldWalked(Draw&& d
 
     if (held.CellCount != 0)
     {
-        _Wholes.push_back(_Draws.size());
         _Draws.push_back(std::move(held));
+        _Wholes.push_back(_Draws.size() - 1);
         ++Counts.Held;
     }
 }
@@ -608,12 +614,8 @@ void MCDrawRecorder::Copy(MCWindow& target, const MCCopyCommand& command)
 
 void MCDrawRecorder::AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& command)
 {
-    if (ReadsWindow(command.Sprite))
-    {
-        DrawNow(target, "a sprite of the window itself",
-                [&](MCRenderer& renderer) { renderer.AlphaBlit(target, command); });
-        return;
-    }
+    // (Pixels of a window held for: its draws are made first.)
+    BeforeRead(command.Sprite);
 
     if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.AlphaBlit(on, command); }))
     {
@@ -665,12 +667,8 @@ void MCDrawRecorder::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& comma
 
 void MCDrawRecorder::Write(MCWindow& target, int32_t x, int32_t y, std::span<const uint8_t> pixels)
 {
-    if (ReadsWindow(pixels))
-    {
-        DrawNow(target, "a row of the window itself",
-                [&](MCRenderer& renderer) { renderer.Write(target, x, y, pixels); });
-        return;
-    }
+    // (Pixels of a window held for: its draws are made first.)
+    BeforeRead(pixels);
 
     if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Write(on, x, y, pixels); }))
     {
