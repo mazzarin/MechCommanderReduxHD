@@ -2429,7 +2429,7 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     CHECK_EQ(guest.MissionsLoaded(), 2);
 
     // Port-only (Redux HD): its game says what its hash is of. With this game's release, an update changes nothing: the
-    // room says to take mods out and names the file. The project hears of the file once, never of whose it is.
+    // room names the file instead. The project hears of the file once, never of whose it is.
     const std::string ownFile = GamePath(MissionPath, "gamesys", ".fit");
     MCDataAnswer answer{.Release = InstalledRelease,
                         .Copy = true,
@@ -2466,11 +2466,9 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
 
     reports.Log->Requests.clear();
     reports.Log->Replies.clear();
-    const std::string removeMods =
-        std::format("Guest's game data differs from yours. Remove any mods or added files from "
-                    "both games.\nWhat differs: {}.",
-                    ownFile);
-    isRefusedSaying(removeMods);
+    // An update changes nothing between games of one release: the room says what differs, and leaves it at that.
+    const std::string whatDiffers = std::format("Guest's game data differs from yours.\nWhat differs: {}.", ownFile);
+    isRefusedSaying(whatDiffers);
     SaveShot("data check 0b same release", ScreenHash());
     SaveWindowShot("same release differs");
     ClickOk();
@@ -2488,17 +2486,33 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     CHECK(!sent.contains("Guest"));
 
     // The same again: refused, reported no more. A guest who sends no reports: named here, and nothing of its game sent.
-    isRefusedSaying(removeMods);
+    isRefusedSaying(whatDiffers);
     ClickOk();
     Settle();
     CHECK_EQ(dataReports().size(), size_t{1});
     answer.MayReport = false;
-    isRefusedSaying(removeMods);
+    isRefusedSaying(whatDiffers);
     ClickOk();
     Settle();
     REQUIRE_EQ(dataReports().size(), size_t{2});
     CHECK(!dataReports().back().contains("theirs\":{"));
     CHECK(!dataReports().back().contains("1a2b3c4d"));
+    CHECK(!dataReports().back().contains("gamesys"));
+
+    // Called off while the guest's game works out its answer: it refuses nothing, and nothing of it is sent.
+    answer.MayReport = true;
+    answer.Files.front().Hash++;
+    guest.AnswerData(MCDataAnswerBytes(answer));
+    guest.HoldFileAnswers();
+    GlobalLog()->Room.LoadMission(Mission);
+    REQUIRE(SettleUntil([&] { return !MultiPlayer()->HeldInquiry.has_value() && dialog.IsShowing(); }));
+    ClickOk();
+    Settle();
+    CHECK(!GlobalLog()->Room.AskingFiles());
+    guest.ReleaseFileAnswers();
+    Settle();
+    CHECK(!dialog.IsShowing());
+    CHECK_EQ(dataReports().size(), size_t{2});
 
     // Another release's: an update is what helps, as for a build that says nothing.
     answer.Release = InstalledRelease - 1;

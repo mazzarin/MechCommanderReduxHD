@@ -2121,11 +2121,9 @@ void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)
     const size_t nameEnd = sizeof(MCMPFileNameMessage) + fileName.size() + 1;
     Game().TakeDataAnswer(fromID, msg.size() > nameEnd ? msg.subspan(nameEnd) : std::span<const uint8_t>());
 
-    // An answer about another map, asked before this one, says nothing of this one's data.
-    if (check == MCFileCheck::Differs && MCIEquals(fileName, Game().AskedFile))
+    if (check == MCFileCheck::Differs)
     {
         SDL_Log("Multiplayer: player %u's mission or game data differ from this game's", fromID);
-        Game().NoteDataDiffers(fromID);
     }
 
     // Port: a configured match asked (it has no session screen to count the answers).

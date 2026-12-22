@@ -14,6 +14,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCReleaseData.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
@@ -1656,6 +1657,18 @@ MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) co
     return check;
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether game file <paramref name="gamePath"/> is one the release has: in its copy, or (a game without one, or not
+    /// in a match) in the game's own archives.
+    /// </summary>
+    bool ReleaseHolds(const std::string& gamePath)
+    {
+        return MCReleaseData::Find(gamePath) || MCInStockArchive(gamePath);
+    }
+}
+
 void MCMultiPlayer::TakeDataAnswer(uint32_t playerId, std::span<const uint8_t> answer)
 {
     if (std::optional<MCDataAnswer> read = MCReadDataAnswer(answer); read.has_value())
@@ -1677,7 +1690,7 @@ bool MCMultiPlayer::HasThisRelease(uint32_t playerId) const
 std::vector<MCDataDifference> MCMultiPlayer::DataDifferences(uint32_t playerId) const
 {
     const auto said = PlayerData.find(playerId);
-    return said != PlayerData.end() ? MCDataDifferences(AskedFileData, said->second) : MCDataOthers(AskedFileData);
+    return said != PlayerData.end() ? MCDataDifferences(AskedFileData, said->second) : std::vector<MCDataDifference>();
 }
 
 void MCMultiPlayer::NoteDataDiffers(uint32_t playerId) const
@@ -1710,6 +1723,9 @@ void MCMultiPlayer::NoteDataDiffers(uint32_t playerId) const
     // What a player who sends no reports has said is for this player's eyes and log alone.
     const bool sayTheirs = said != PlayerData.end() && said->second.MayReport;
     const std::vector<MCDataDifference> differences = DataDifferences(playerId);
+    // A name as the project hears it: the release's, never one a player gave a file.
+    const auto reported = [](const std::string& path)
+    { return MCDataPathReported(path, [](const std::string& known) { return ReleaseHolds(known); }); };
     MCTelemetry::MCDataRefusal refusal{.Mission = std::string(name.substr(0, name.rfind('.'))),
                                        .Ours = sideOf(AskedFileData, MCDataOthers(AskedFileData).size())};
 
@@ -1723,17 +1739,27 @@ void MCMultiPlayer::NoteDataDiffers(uint32_t playerId) const
     for (const MCDataDifference& difference : differences | std::views::take(MostNamed))
     {
         const std::string ours = fileText(difference.Ours);
-        const std::string theirs = said == PlayerData.end() ? "unsaid" : fileText(difference.Theirs);
+        const std::string theirs = fileText(difference.Theirs);
         SDL_Log("Multiplayer: player %u's data differ in %s: ours %s, theirs %s", playerId, difference.Path.c_str(),
                 ours.c_str(), theirs.c_str());
 
-        if (!MCDataPathSayable(difference.Path) || (!sayTheirs && !difference.Ours.has_value()))
+        if (sayTheirs && MCDataPathSayable(difference.Path))
         {
-            continue;
+            refusal.Files.push_back({.Path = reported(difference.Path), .Ours = ours, .Theirs = theirs});
         }
+    }
 
-        refusal.Files.push_back(
-            {.Path = difference.Path, .Ours = ours, .Theirs = sayTheirs ? theirs : std::string("unsaid")});
+    // Which files differ would tell of theirs: without it, this game's own that aren't the release's, whoever joins.
+    if (!sayTheirs)
+    {
+        for (const MCDataDifference& other : MCDataOthers(AskedFileData) | std::views::take(MostNamed))
+        {
+            if (MCDataPathSayable(other.Path))
+            {
+                refusal.Files.push_back(
+                    {.Path = reported(other.Path), .Ours = fileText(other.Ours), .Theirs = "unsaid"});
+            }
+        }
     }
 
     MCTelemetry::DataRefused(refusal);

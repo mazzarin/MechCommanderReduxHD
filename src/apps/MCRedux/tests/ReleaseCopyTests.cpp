@@ -685,12 +685,9 @@ TEST_CASE("release copy: in a match a stray file of the release's map counts onl
 
         for (const MCDataFileSaid& file : MCDataAnswerOf(said, false).Files)
         {
-            // (The test's small release has no shops of its own: missing from every game alike.)
-            if (file.From != MCDataFrom::Missing)
-            {
-                CHECK(file.From == MCDataFrom::Loose);
-                paths.push_back(file.Path);
-            }
+            // (Never a missing one: the test's small release has no shops of its own, missing from every game alike.)
+            CHECK(file.From == MCDataFrom::Loose);
+            paths.push_back(file.Path);
         }
 
         return paths;
@@ -708,6 +705,7 @@ TEST_CASE("release copy: in a match a stray file of the release's map counts onl
     const std::filesystem::path terrain = user.Path() / "data" / "terrain";
     Write(terrain / "stock.new", "the editor's");
     Write(terrain / "stock.fit.bak", "a mod's");
+    Write(terrain / "stock.old.fit", "a mod's");
     Write(terrain / "stock.dat", "a mod's cells");
     CHECK((matchReport().first == hashes));
 

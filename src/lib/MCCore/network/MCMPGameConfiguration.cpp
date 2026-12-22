@@ -629,6 +629,13 @@ bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check)
         if (file.PlayerId == playerId)
         {
             file.State = check;
+
+            // Port-only (Redux HD): what differs, logged and reported once the match takes the answer.
+            if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                check == MCFileCheck::Differs && game != nullptr)
+            {
+                game->NoteDataDiffers(playerId);
+            }
         }
     }
 

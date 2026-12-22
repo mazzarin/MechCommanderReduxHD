@@ -1583,7 +1583,8 @@ void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint3
     {
         const std::vector<uint8_t> bytes = MCDataAnswerBytes(*answer);
 
-        if (bytes.size() <= MsgBufferSize - size)
+        // The hash alone when a longer name leaves no room: past a message's most, the answer would be cut.
+        if (size + bytes.size() <= MaxWireMessage)
         {
             std::ranges::copy(bytes, MsgBuffer.begin() + static_cast<ptrdiff_t>(size));
             size += bytes.size();

@@ -1172,13 +1172,13 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD), the host: the files player <paramref name="playerId"/>'s data differ in from this game's, as
-    /// its last file report says; of a game that says nothing, this game's that aren't the release's own.
+    /// its last file report says; none of a game that says nothing.
     /// </summary>
     [[nodiscard]] std::vector<MCDataDifference> DataDifferences(uint32_t playerId) const;
 
     /// <summary>
     /// Port-only (Redux HD), the host: logs and reports (MCTelemetry::DataRefused) what keeps player
-    /// <paramref name="playerId"/> out, its report on the file last asked about having differed.
+    /// <paramref name="playerId"/> out, the room (or the configured match) having taken its report as differing.
     /// </summary>
     void NoteDataDiffers(uint32_t playerId) const;
 

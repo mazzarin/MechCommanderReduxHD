@@ -114,18 +114,17 @@ namespace
 
     /// <summary>
     /// Port: names the players whose game data differ from the host's (as good as without the mission), as a sentence
-    /// names them, and what to do (port-only, Redux HD; your wording, 9 Dec): both games updated, or every game where
-    /// several differ.
+    /// names them; and what to do unless every game named has this one's release (port-only, Redux HD; your wording,
+    /// 9 Dec): both games updated, or every game where several differ.
     /// </summary>
-    constexpr std::string_view DiffersFormat = "{}'s game data differs from yours. {}";
-    constexpr std::string_view OneDiffersDo = "Update both games to the latest Redux HD.";
-    constexpr std::string_view ManyDifferDo = "Update every game to the latest Redux HD.";
+    constexpr std::string_view DiffersFormat = "{}'s game data differs from yours.";
+    constexpr std::string_view OneDiffersDo = " Update both games to the latest Redux HD.";
+    constexpr std::string_view ManyDifferDo = " Update every game to the latest Redux HD.";
     /// <summary>
-    /// Port-only (Redux HD): what to do when every game named has this one's release, so an update changes nothing; and
-    /// the files known to differ, by name, at most <see cref="MostDifferingNamed"/> of them.
+    /// Port-only (Redux HD): when every game named has this one's release, so an update changes nothing: the files known
+    /// to differ, by name, at most <see cref="MostDifferingNamed"/> of them. Said, never what to do about them: a
+    /// player's files are theirs (your call, 22 Dec).
     /// </summary>
-    constexpr std::string_view OneDiffersSameReleaseDo = "Remove any mods or added files from both games.";
-    constexpr std::string_view ManyDifferSameReleaseDo = "Remove any mods or added files from every game.";
     constexpr std::string_view DifferingFilesFormat = "What differs: {}.";
     constexpr std::string_view MoreDifferingFormat = " and {} more";
     constexpr size_t MostDifferingNamed = 2;
@@ -1995,6 +1994,13 @@ auto MCRoomModel::FileReport(uint32_t playerId, MCFileCheck check, std::string_v
         };
 
         reporter->get().Files = statusOf(check);
+
+        // Port-only (Redux HD): what differs, logged and reported once the room takes the answer (one to an inquiry
+        // called off says nothing).
+        if (check == MCFileCheck::Differs)
+        {
+            MultiPlayer()->NoteDataDiffers(playerId);
+        }
     }
 
     FilesAnswered();
@@ -2126,10 +2132,12 @@ auto MCRoomModel::FilesAnswered() -> void
 
     if (!differing.empty())
     {
-        const std::string_view toDo = sameRelease
-                                          ? (differingCount == 1 ? OneDiffersSameReleaseDo : ManyDifferSameReleaseDo)
-                                          : (differingCount == 1 ? OneDiffersDo : ManyDifferDo);
-        text += (text.empty() ? "" : "\n") + std::format(DiffersFormat, differing, toDo);
+        text += (text.empty() ? "" : "\n") + std::format(DiffersFormat, differing);
+
+        if (!sameRelease)
+        {
+            text += differingCount == 1 ? OneDiffersDo : ManyDifferDo;
+        }
 
         if (!MCReleaseData::Whole())
         {
@@ -2147,7 +2155,8 @@ auto MCRoomModel::FilesAnswered() -> void
 
             text += "\n" + std::format(LackingText, lacking);
         }
-        else if (sameRelease && !differingFiles.empty())
+
+        if (sameRelease && !differingFiles.empty())
         {
             std::string named;
 

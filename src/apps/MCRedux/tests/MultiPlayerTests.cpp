@@ -4093,7 +4093,8 @@ TEST_CASE("network: a file report's answer names the files that aren't the relea
     CHECK(!isReadWith(FirstFileAt, 6));
 
     // A path that could be one on a computer, or draw something: left out, and still counted.
-    for (const std::string_view path : {"C:\\Users\\Pat\\data\\a.fit", "data\\<b>.fit", "data\\a\nb.fit", "data\\", ""})
+    for (const std::string_view path : {"C:\\Users\\Pat\\data\\a.fit", "data\\<b>.fit", "data\\a\nb.fit",
+                                        "data\\..\\..\\Users\\Pat\\a.fit", "data\\", ""})
     {
         CHECK(!MCDataPathSayable(path));
         MCDataAnswer forged = answer;
@@ -4107,10 +4108,35 @@ TEST_CASE("network: a file report's answer names the files that aren't the relea
     CHECK(MCDataPathSayable("DATA\\terrain\\my map (2).fit"));
     CHECK(!MCDataPathSayable("data\\" + std::string(92, 'x')));
 
-    // The most files said.
-    data.Files.assign(40, bridges);
-    CHECK_EQ(MCDataAnswerOf(data, true).Files.size(), MCDataAnswerMostFiles);
-    CHECK_EQ(MCDataAnswerOf(data, true).Others, 40u);
+    // What the project hears: a file of the release's or of its map by name, another's folder and kind alone.
+    const auto reported = [](std::string_view path)
+    {
+        return MCDataPathReported(
+            path, [](const std::string& known)
+            { return known == "data\\terrain\\m0101.fit" || known == "data\\objects\\compbas.csv"; });
+    };
+
+    CHECK_EQ(reported("data\\objects\\compbas.csv"), std::string("data\\objects\\compbas.csv"));
+    CHECK_EQ(reported("data\\terrain\\m0101.new"), std::string("data\\terrain\\m0101.new"));
+    CHECK_EQ(reported("data\\terrain\\pats map.fit"), std::string("data\\terrain\\*.fit"));
+    CHECK_EQ(reported("data\\terrain\\m0101.pat.fit"), std::string("data\\terrain\\*.fit"));
+    CHECK_EQ(reported("data\\objects\\pats copy"), std::string("data\\objects\\*"));
+
+    // As many files as fit a message, with the report's own bytes and the longest name before them.
+    constexpr size_t LongestName = 96;
+    CHECK(sizeof(MCMPFileNameMessage) + LongestName + 1 + MCDataAnswerMostBytes <= MCMultiPlayer::MaxWireMessage);
+    constexpr size_t FileBytes = 10;
+    data.Files.assign(100, bridges);
+    CHECK_EQ(MCDataAnswerOf(data, true).Files.size(),
+             (MCDataAnswerMostBytes - FirstFileAt) / (FileBytes + bridges.Path.size()));
+    CHECK_EQ(MCDataAnswerOf(data, true).Others, 100u);
+    CHECK(MCReadDataAnswer(MCDataAnswerBytes(MCDataAnswerOf(data, true))) == std::optional(MCDataAnswerOf(data, true)));
+
+    // Long names: as many as its bytes take, never more than the message holds.
+    data.Files.assign(100, {.Path = "data\\" + std::string(91, 'x'), .From = MCDataFrom::Loose});
+    const std::vector<uint8_t> longest = MCDataAnswerBytes(MCDataAnswerOf(data, true));
+    CHECK(longest.size() <= MCDataAnswerMostBytes);
+    CHECK(longest.size() > MCDataAnswerMostBytes - (FileBytes + LongestName));
 
     // Held against the host's: a file whose contents differ, one the host counts not at all, and one of the host's own.
     const auto paths = [](const std::vector<MCDataDifference>& differences)
@@ -4135,6 +4161,18 @@ TEST_CASE("network: a file report's answer names the files that aren't the relea
     CHECK(!all[1].Ours.has_value());
     CHECK(!all[2].Theirs.has_value());
     CHECK((paths(MCDataOthers(host)) == std::vector{hostOwn.Path}));
+
+    // A file missing on one side is named when the other has it, and never when the other says nothing of it (the
+    // scripts name some no game has); said after those there.
+    const MCDataFileSaid nowhere{.Path = "data\\missions\\oconst.abi", .From = MCDataFrom::Missing};
+    MCDataFileSaid lost = system;
+    lost.From = MCDataFrom::Missing;
+    const MCDataAnswer lacking = MCDataAnswerOf({.Release = 21, .Copy = true, .Files = {nowhere, lost, added}}, true);
+    CHECK((lacking.Files == std::vector{added, nowhere, lost}));
+    CHECK((paths(MCDataDifferences({.Release = 21, .Copy = true, .Files = {system}}, lacking)) ==
+           std::vector{added.Path, system.Path}));
+    CHECK((paths(MCDataDifferences({.Release = 21, .Copy = true, .Files = {system, nowhere, hostOwn}},
+                                   MCDataAnswer{.Release = 21, .Copy = true})) == std::vector{hostOwn.Path}));
 
     // The host's own aren't told apart from the player's when the answer couldn't say every file, or without the copy.
     MCDataAnswer cut = answer;

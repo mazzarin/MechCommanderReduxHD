@@ -155,6 +155,9 @@ struct MCDataSaid
     std::vector<MCDataFileSaid> Files;
 };
 
+/// <summary>Port-only (Redux HD): whether one of the game's own archives (ART.FST and the like) has <paramref name="gamePath"/>.</summary>
+bool MCInStockArchive(std::string_view gamePath);
+
 /// <summary>The game paths of every match's gameplay files, as the game finds them now, by name (case ignored).</summary>
 std::vector<std::string> MCSharedDataFiles();
 

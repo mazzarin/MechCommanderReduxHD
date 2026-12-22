@@ -11,10 +11,18 @@ namespace
     constexpr uint8_t MayReportFlag = 2;
     /// <summary>The longest path said.</summary>
     constexpr size_t LongestPath = 96;
+    /// <summary>An answer's bytes before its files, and a file's before its path.</summary>
+    constexpr size_t HeadBytes = 28;
+    constexpr size_t FileBytes = 10;
     /// <summary>The folder every file of the hash is in.</summary>
     constexpr std::string_view DataFolder = "data\\";
     /// <summary>What a sayable path has besides ASCII letters and digits.</summary>
     constexpr std::string_view PathMarks = "\\ _.-()";
+    /// <summary>A folder's parent, in a path.</summary>
+    constexpr std::string_view ParentFolder = "..";
+    /// <summary>What stands for a name a report doesn't give, and a map's own file, which the release has with the map.</summary>
+    constexpr std::string_view AnyName = "*";
+    constexpr std::string_view MapFileKind = ".fit";
 
     /// <summary>Whether <paramref name="file"/> isn't the release's own, as the game reading its copy or not tells.</summary>
     bool IsOther(const MCDataFileSaid& file, bool copy)
@@ -88,7 +96,26 @@ bool MCDataPathSayable(std::string_view path)
     };
 
     return path.size() > DataFolder.size() && path.size() <= LongestPath &&
-           MCIEquals(path.substr(0, DataFolder.size()), DataFolder) && std::ranges::all_of(path, sayable);
+           MCIEquals(path.substr(0, DataFolder.size()), DataFolder) && std::ranges::all_of(path, sayable) &&
+           !path.contains(ParentFolder);
+}
+
+std::string MCDataPathReported(std::string_view path, const std::function<bool(const std::string&)>& released)
+{
+    const size_t name = path.rfind('\\') + 1;
+    const std::string_view folder = path.substr(0, name);
+    const size_t kind = path.rfind('.');
+    // Named after the map alone: a longer name ("m0101.mine.fit") has a player's own words in it.
+    const bool mapsOwn = kind != std::string_view::npos && kind == path.find('.', name) &&
+                         released(std::format("{}{}", path.substr(0, kind), MapFileKind));
+
+    if (mapsOwn || released(std::string(path)))
+    {
+        return std::string(path);
+    }
+
+    return std::format("{}{}{}", folder, AnyName,
+                       kind != std::string_view::npos && kind >= name ? path.substr(kind) : std::string_view());
 }
 
 MCDataAnswer MCDataAnswerOf(const MCDataSaid& data, bool mayReport)
@@ -98,19 +125,25 @@ MCDataAnswer MCDataAnswerOf(const MCDataSaid& data, bool mayReport)
                         .MayReport = mayReport,
                         .Shared = data.Shared,
                         .Mission = data.Mission};
+    size_t bytes = HeadBytes;
 
-    for (const MCDataFileSaid& file : data.Files)
+    // The missing last: most are names in the scripts that no game has a file for.
+    for (const bool missing : {false, true})
     {
-        if (!IsOther(file, data.Copy))
+        for (const MCDataFileSaid& file : data.Files)
         {
-            continue;
-        }
+            if (!IsOther(file, data.Copy) || (file.From == MCDataFrom::Missing) != missing)
+            {
+                continue;
+            }
 
-        answer.Others++;
+            answer.Others++;
 
-        if (answer.Files.size() < MCDataAnswerMostFiles && MCDataPathSayable(file.Path))
-        {
-            answer.Files.push_back(file);
+            if (MCDataPathSayable(file.Path) && bytes + FileBytes + file.Path.size() <= MCDataAnswerMostBytes)
+            {
+                bytes += FileBytes + file.Path.size();
+                answer.Files.push_back(file);
+            }
         }
     }
 
@@ -158,7 +191,7 @@ std::optional<MCDataAnswer> MCReadDataAnswer(std::span<const uint8_t> bytes)
                         .Others = reader.Take<uint32_t>()};
     const auto files = reader.Take<uint8_t>();
 
-    if (files > MCDataAnswerMostFiles || files > answer.Others)
+    if (files > answer.Others)
     {
         return std::nullopt;
     }
@@ -193,19 +226,21 @@ std::vector<MCDataDifference> MCDataDifferences(const MCDataSaid& ours, const MC
     {
         std::optional<MCDataFileSaid> own = FileAt(ours.Files, file.Path);
 
-        if (!own.has_value() || !own->SameContents(file))
+        // (Missing there and not counted here: neither has it.)
+        if (own.has_value() ? !own->SameContents(file) : file.From != MCDataFrom::Missing)
         {
             differences.push_back({.Path = file.Path, .Ours = std::move(own), .Theirs = file});
         }
     }
 
     // What this game has beside its copy, which the player's game would have said if it had it. (Without the copy, a
-    // loose file may be the release's own, which the player's game reads from its copy.)
+    // loose file may be the release's own, which the player's game reads from its copy. One missing here is most often
+    // missing there too, which a game with the whole release doesn't say.)
     if (theirs.SaysAll() && ours.Copy)
     {
         for (MCDataDifference& other : MCDataOthers(ours))
         {
-            if (!FileAt(theirs.Files, other.Path).has_value())
+            if (other.Ours->From != MCDataFrom::Missing && !FileAt(theirs.Files, other.Path).has_value())
             {
                 differences.push_back(std::move(other));
             }

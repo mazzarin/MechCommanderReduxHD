@@ -778,12 +778,18 @@ namespace
 
         const auto ofTheCopy = [](const std::string& path) { return static_cast<bool>(MCReleaseData::Find(path)); };
         const bool mapOfTheCopy = std::ranges::any_of(paths, ofTheCopy);
+        // As the game opens each: the map's name and the kind, nothing between ("m0101.old.fit" is never read).
+        const auto isRead = [map](const std::string& key)
+        {
+            return std::ranges::any_of(ReadMapKinds, [&](std::string_view kind)
+                                       { return key == Key(GamePath(TerrainPath, map, kind)); });
+        };
 
         for (const std::string& path : paths)
         {
             const std::string key = Key(path);
 
-            if (mapOfTheCopy && !ofTheCopy(path) && !OfKind(key, ReadMapKinds))
+            if (mapOfTheCopy && !ofTheCopy(path) && !isRead(key))
             {
                 SDL_Log("Game data: %s isn't counted: it's not the release's, and the game never reads it",
                         path.c_str());
@@ -1263,6 +1269,8 @@ MCDataSaid MCDataHashJob::Said() const
     said.Files.reserve(mission->Files.size() + shared->Files.size());
     // A file in both parts (a pilot the mission names) once.
     std::set<std::string> missions;
+    // Nowhere in a match that reads the whole release: a file the release hasn't, as every game's scripts name some.
+    const bool allThere = work.Playing && MCReleaseData::Whole();
 
     for (const std::shared_ptr<const MCKeptPart>& part : {mission, shared})
     {
@@ -1270,6 +1278,11 @@ MCDataSaid MCDataHashJob::Said() const
         {
             if ((file.Versions & FromV3) == 0 ||
                 (part == mission ? !missions.insert(Key(file.Path)).second : missions.contains(Key(file.Path))))
+            {
+                continue;
+            }
+
+            if (allThere && !file.Digest.has_value())
             {
                 continue;
             }
@@ -1318,6 +1331,14 @@ bool MCSharedDataHashJob::Step(std::chrono::steady_clock::duration budget)
 void MCSharedDataHashJob::Finish()
 {
     _Work->Shared.Step(std::nullopt);
+}
+
+bool MCInStockArchive(std::string_view gamePath)
+{
+    const std::string key = Key(gamePath);
+    return std::ranges::any_of(MCGameContext::Current().FastFiles().Files(),
+                               [&key](const std::unique_ptr<MCFastFile>& archive)
+                               { return IsStockArchive(*archive) && archive->Find(key).has_value(); });
 }
 
 std::vector<std::string> MCSharedDataFiles()

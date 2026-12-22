@@ -3,6 +3,7 @@
 #include "network/MCGameDataHash.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,7 +28,7 @@ struct MCDataAnswer
     uint64_t Mission = 0;
     /// <summary>How many of its files aren't the release's own.</summary>
     uint32_t Others = 0;
-    /// <summary>Those that fit the message (<see cref="MCDataAnswerMostFiles"/>), the mission's own first.</summary>
+    /// <summary>Those that fit the message (<see cref="MCDataAnswerMostBytes"/>), the mission's own first.</summary>
     std::vector<MCDataFileSaid> Files;
 
     /// <summary>Whether every one of them is in <see cref="Files"/>.</summary>
@@ -36,8 +37,11 @@ struct MCDataAnswer
     bool operator==(const MCDataAnswer&) const = default;
 };
 
-/// <summary>The most files an answer carries.</summary>
-inline constexpr size_t MCDataAnswerMostFiles = 16;
+/// <summary>
+/// The most bytes an answer takes: with the file report's own and a mission file's name, a message's
+/// (MCMultiPlayer::MaxWireMessage), about nine files. A longer one was cut on its way and read as none.
+/// </summary>
+inline constexpr size_t MCDataAnswerMostBytes = 384;
 
 /// <summary>A file two games' data differ in.</summary>
 struct MCDataDifference
@@ -50,10 +54,17 @@ struct MCDataDifference
 };
 
 /// <summary>
-/// Whether <paramref name="path"/> is one a report may name: a file of the game's data (<c>data\</c>) spelled with
-/// letters, digits, spaces and <c>_.-()</c>, no longer than an answer carries.
+/// Whether <paramref name="path"/> is one an answer may name: a file of the game's data (<c>data\</c>) spelled with
+/// letters, digits, spaces and <c>_.-()</c>, no folder's parent (<c>..</c>) in it, no longer than an answer carries.
 /// </summary>
 bool MCDataPathSayable(std::string_view path);
+
+/// <summary>
+/// <paramref name="path"/> as a report to the project names it: whole when <paramref name="released"/> says the release
+/// has it, or has the map it's named after (<c>data\terrain\m0101.new</c>); else its folder and kind alone
+/// (<c>data\objects\*.fit</c>), as a player's own file may be named anything.
+/// </summary>
+std::string MCDataPathReported(std::string_view path, const std::function<bool(const std::string&)>& released);
 
 /// <summary>What this game answers of <paramref name="data"/>; <paramref name="mayReport"/>: see MCDataAnswer::MayReport.</summary>
 MCDataAnswer MCDataAnswerOf(const MCDataSaid& data, bool mayReport);
@@ -70,5 +81,5 @@ std::optional<MCDataAnswer> MCReadDataAnswer(std::span<const uint8_t> bytes);
 /// <summary>The files <paramref name="ours"/> (this host's) and <paramref name="theirs"/> differ in, as far as both say.</summary>
 std::vector<MCDataDifference> MCDataDifferences(const MCDataSaid& ours, const MCDataAnswer& theirs);
 
-/// <summary>As above, of a player whose game says nothing: this host's files that aren't the release's own.</summary>
+/// <summary>This game's files that aren't the release's own.</summary>
 std::vector<MCDataDifference> MCDataOthers(const MCDataSaid& ours);
