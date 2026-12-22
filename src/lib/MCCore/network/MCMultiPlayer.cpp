@@ -1660,12 +1660,13 @@ MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) co
 namespace
 {
     /// <summary>
-    /// Whether game file <paramref name="gamePath"/> is one the release has: in its copy, or (a game without one, or not
-    /// in a match) in the game's own archives.
+    /// Whether game file <paramref name="gamePath"/> is one the release has: in its copy, or, where that lacks some (a
+    /// game without one lacks them all), in the game's own archives, which a mod may have added to.
     /// </summary>
     bool ReleaseHolds(const std::string& gamePath)
     {
-        return MCReleaseData::Find(gamePath) || MCInStockArchive(gamePath);
+        const bool wholeCopy = MCReleaseData::Has() && MCReleaseData::Whole();
+        return MCReleaseData::Find(gamePath) || (!wholeCopy && MCInStockArchive(gamePath));
     }
 }
 
@@ -1695,6 +1696,7 @@ std::vector<MCDataDifference> MCMultiPlayer::DataDifferences(uint32_t playerId) 
 
 void MCMultiPlayer::NoteDataDiffers(uint32_t playerId) const
 {
+    SDL_Log("Multiplayer: player %u's mission or game data differ from this game's", playerId);
     // The files a log or a report names, at most.
     constexpr size_t MostNamed = 16;
     // The mission file's name, its folder and kind off, as a match's report names a mission.
