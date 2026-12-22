@@ -253,12 +253,21 @@ public:
     /// Puts each side's units in force groups (<see cref="assignForceGroups"/>), then writes a MissionAssignments row per
     /// unit, side by side in the order the rows are read back (MCUnitSidePasses, force group, role), and its orders to
     /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit). Port-only (Redux HD): there on a
-    /// full <paramref name="save"/> only, as the mission FIT that numbers the warriors is; a Quick Save's orders go to a
-    /// file of their own (QuickOrdersPath), which a full save deletes.
+    /// full <paramref name="save"/> only, as the mission FIT that numbers the warriors is; a Quick Save's orders go
+    /// beside a file of their own (QuickOrdersPath), which they replace once the rows are kept (<see cref="keepOrders"/>).
     /// </summary>
     /// <returns>true.</returns>
-    /// <remarks>0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.</remarks>
+    /// <remarks>
+    /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written, or the last Quick Save's
+    /// couldn't be replaced.
+    /// </remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): once a save's rows are kept, puts a Quick Save's orders in the last one's place, or deletes
+    /// the last one's after a full save, whose orders the mission's warrior FIT has.
+    /// </summary>
+    /// <remarks>Throws <see cref="DaoException"/> when it can't.</remarks>
+    void keepOrders(MissionSave save);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -639,6 +648,11 @@ public:
     /// NewMissions row; not in the original's layout.
     /// </summary>
     long weather = MISSION_WEATHER_CLEAR;
+    /// <summary>
+    /// Port-only (Redux HD): the mission's Quick Save orders file (QuickOrdersPath), as the last <see cref="writeUnits"/>
+    /// named it for <see cref="keepOrders"/>; not in the original's layout.
+    /// </summary>
+    CString quickOrdersPath;
 
     /// <summary>
     /// The global map's area of the tile of cell (<paramref name="col"/>, <paramref name="row"/>): 0 without a global
