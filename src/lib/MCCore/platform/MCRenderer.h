@@ -904,7 +904,7 @@ public:
     static bool DrawingSunShadow();
 
     /// <summary>
-    /// Port-only (MCDrawBands, MCKeptScreen): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
+    /// Port-only (MCKeptScreen): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
     /// outside one, drawn while a unit's shadow is being made.
     /// </summary>
     class NoSunShadowScope
@@ -1276,6 +1276,12 @@ public:
     /// held back to be made later (<see cref="MCKeptScreen"/>) are made first.
     /// </summary>
     static void BeforeChange();
+
+    /// <summary>
+    /// Port-only: <paramref name="bytes"/>, a window's pixels, are about to be read other than by a renderer
+    /// (<see cref="NoteCpuRead"/>): draws held back onto them are made first.
+    /// </summary>
+    static void BeforeRead(std::span<const uint8_t> bytes);
 
     /// <summary>Tells every renderer the alpha table changed (InitAlphaLookup).</summary>
     static void AlphaTableChanged();

@@ -14,8 +14,8 @@ struct MCKeptScreenCounts
     /// first.
     /// </summary>
     int64_t Settled = 0;
-    std::string Why;
-    /// <summary>Screens drawn whole again because the op tables ran out over what was kept.</summary>
+    std::string_view Why;
+    /// <summary>Screens that took the op tables' last row (their last see-through draws may be mapped for good), unchecked.</summary>
     int64_t OutOfOps = 0;
     /// <summary>The draws held back, and those made (in whole or in part).</summary>
     int64_t Held = 0;
@@ -74,8 +74,8 @@ public:
     /// </summary>
     static void NextFrame();
 
-    /// <summary>The renderer that holds back a draw into <paramref name="window"/> (MCRenderer::For), or null.</summary>
-    static MCRenderer* Taking(const MCWindow& window);
+    /// <summary>The renderer that holds back a draw into <paramref name="window"/> (MCRenderer::For), if one does.</summary>
+    static MCOptionalRef<MCRenderer> Taking(const MCWindow& window);
 
     /// <summary>Data a held draw may read is about to change: they're made now.</summary>
     static void BeforeChange();

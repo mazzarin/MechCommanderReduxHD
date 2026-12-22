@@ -21,6 +21,8 @@ namespace
     /// tables, so the op tables' rows never run out (which a test of its own sees to).
     /// </summary>
     constexpr size_t TurnedBits = 5;
+    /// <summary>The colour the test's ellipses and bars are blended with.</summary>
+    constexpr int32_t BlendedColor = AlphaColorCount - 1;
 
     /// <summary>A number from 0 to <paramref name="most"/>.</summary>
     int32_t UpTo(std::mt19937& dice, int32_t most)
@@ -35,11 +37,14 @@ namespace
         return bytes;
     }
 
-    /// <summary>AlphaTable a blend that turns some of the screen colour's bits, and put back as it was at the end.</summary>
+    /// <summary>
+    /// AlphaTable a blend that turns some of the screen colour's bits, <see cref="BlendedColor"/> drawn through it; both
+    /// put back as they were at the end.
+    /// </summary>
     class MCBlendForTest
     {
     public:
-        MCBlendForTest() : _Was(AlphaTable)
+        MCBlendForTest() : _Was(AlphaTable), _WasSpecial(SpecialColor)
         {
             MCRenderer::BeforeChange();
 
@@ -49,6 +54,7 @@ namespace
                 AlphaTable[i] = static_cast<uint8_t>(i % TableSize ^ turned);
             }
 
+            SpecialColor[BlendedColor] = 1;
             MCRenderer::AlphaTableChanged();
         }
 
@@ -56,6 +62,7 @@ namespace
         {
             MCRenderer::BeforeChange();
             AlphaTable = _Was;
+            SpecialColor = _WasSpecial;
             MCRenderer::AlphaTableChanged();
         }
 
@@ -64,6 +71,7 @@ namespace
 
     private:
         decltype(AlphaTable) _Was;
+        decltype(SpecialColor) _WasSpecial;
     };
 
     /// <summary>Data registered as the game's is, while it lives.</summary>
@@ -303,6 +311,8 @@ namespace
     MCDraw SomeDraw(const MCStock& stock, std::mt19937& dice)
     {
         constexpr int32_t Kinds = 20;
+        // (A copy that leaves out colour 0x1f; without the high bit it fills with it.)
+        constexpr int32_t KeyedCopy = 0x11f;
         const MCRect box = SomeBox(dice, 90, 70);
         const MCRect clip = dice() % 2 == 0 ? MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1} : SomeBox(dice, 200, 150);
         const auto pane = [clip](const std::shared_ptr<MCWindow>& window)
@@ -329,7 +339,7 @@ namespace
             }
             case 2:
             {
-                return [=, picture = stock.Picture, key = one != 0 ? int32_t{0x1f} : VfxNoColor](const auto& w)
+                return [=, picture = stock.Picture, key = one != 0 ? KeyedCopy : VfxNoColor](const auto& w)
                 { VfxPaneCopy(MCPane::Over(picture), 3, 5, pane(w), box.X0, box.Y0, key); };
             }
             case 3:
@@ -358,17 +368,20 @@ namespace
             }
             case 9:
             {
-                // Straight across or down, either way.
+                // Straight across or down, each way.
                 return [=](const auto& w)
                 {
                     VfxLineDraw(pane(w), box.X0, box.Y0, one != 0 ? box.X1 : box.X0, one != 0 ? box.Y0 : box.Y1, color);
-                    VfxLineDraw(pane(w), one != 0 ? box.X1 : box.X0, one != 0 ? box.Y1 : box.Y0 - 9, box.X0,
-                                one != 0 ? box.Y1 : box.Y0, color);
+                    VfxLineDraw(pane(w), box.X1, box.Y1, one != 0 ? box.X0 : box.X1, one != 0 ? box.Y1 : box.Y0, color);
                 };
             }
             case 10:
             {
-                return [=](const auto& w) { VfxLineTranslate(pane(w), box.X0, box.Y0, box.X1, box.Y0, table); };
+                return [=](const auto& w)
+                {
+                    VfxLineTranslate(pane(w), box.X0, box.Y0, box.X1, box.Y0, table);
+                    VfxLineTranslate(pane(w), box.X1, box.Y1, box.X1, box.Y0, table);
+                };
             }
             case 11:
             {
@@ -379,7 +392,7 @@ namespace
                 return [=](const auto& w)
                 {
                     const auto draw = one != 0 ? AGEllipseFill : AGEllipseDraw;
-                    draw(pane(w), box.X0, box.Y0, radiusX, radiusY, other != 0 ? AlphaColorCount - 1 : color);
+                    draw(pane(w), box.X0, box.Y0, radiusX, radiusY, other != 0 ? BlendedColor : color);
                 };
             }
             case 13:
@@ -397,7 +410,7 @@ namespace
             case 16:
             {
                 return [=](const auto& w)
-                { AGStatusBar(pane(w), box.X0, box.Y0, box.X0 + 40, box.Y0 + 6, AlphaColorCount - 1, radiusX); };
+                { AGStatusBar(pane(w), box.X0, box.Y0, box.X0 + 40, box.Y0 + 6, BlendedColor, radiusX); };
             }
             case 17:
             {
@@ -547,6 +560,48 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
                  VfxMapPolygon(MCPane::Over(w), SomeCorners(corners), *stock.Picture, 0);
              }},
             1);
+    settles("a lighting polygon",
+            {[](const auto& w)
+             {
+                 std::mt19937 corners(4);
+                 VfxIlluminatePolygon(MCPane::Over(w), 1 << 15, SomeCorners(corners));
+             },
+             shape},
+            1);
+    std::map<std::shared_ptr<MCWindow>, std::vector<uint32_t>> colors;
+    settles("the screen's colours counted",
+            {[&](const auto& w)
+             {
+                 colors[w].assign(TableSize, 0);
+                 VfxColorScan(MCPane::Over(w), colors[w]);
+             },
+             shape},
+            1);
+    CHECK(colors[screens.Kept] == colors[screens.Plain]);
+    settles("a renderer kept past what ended it",
+            {[](const auto& w)
+             {
+                 MCRenderer& renderer = MCRenderer::For(*w);
+                 renderer.Clear(*w, MCRect{10, 10, 80, 80}, 3);
+                 MCRenderer::NoteCpuRead(*w, "the test");
+                 renderer.Clear(*w, MCRect{40, 40, 120, 120}, 4);
+                 renderer.Write(*w, 50, 60, std::array<uint8_t, 3>{7, 8, 9});
+             },
+             shape},
+            1);
+    settles("a window on some of the screen's rows",
+            {[](const auto& w)
+             {
+                 constexpr int32_t FirstRow = 20;
+                 MCWindow rows;
+                 rows.Pixels =
+                     std::shared_ptr<uint8_t[]>(w->Pixels, w->Pixels.get() + ptrdiff_t{FirstRow} * ScreenWidth);
+                 rows.XMax = ScreenWidth - 1;
+                 rows.YMax = ScreenHeight - 1 - FirstRow;
+                 MCRenderer::For(rows).Clear(rows, MCRect{5, 5, 60, 60}, 6);
+             },
+             shape},
+            1);
     settles("a shape nobody registered",
             {[&](const auto& w) { VfxShapeDraw(MCPane::Over(w), first, 0, 20, 30); }, shape}, 1);
     settles("the screen copied onto itself",
@@ -566,7 +621,7 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
              [&](const auto& w) { VfxTranslateRect(MCPane::Over(w), MCRect{50, 50, 149, 149}, table); }},
             0);
     settles("the blend changed",
-            {[](const auto& w) { AGEllipseFill(MCPane::Over(w), 90, 90, 40, 30, AlphaColorCount - 1); },
+            {[](const auto& w) { AGEllipseFill(MCPane::Over(w), 90, 90, 40, 30, BlendedColor); },
              [&](const auto& w)
              {
                  if (w == screens.Plain)
@@ -576,7 +631,7 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
                      MCRenderer::AlphaTableChanged();
                  }
              },
-             [](const auto& w) { AGEllipseFill(MCPane::Over(w), 120, 90, 40, 30, AlphaColorCount - 1); }},
+             [](const auto& w) { AGEllipseFill(MCPane::Over(w), 120, 90, 40, 30, BlendedColor); }},
             1);
 
     // A block gone, its memory holding another's shape next: what was held back is made while it's there.
@@ -600,56 +655,77 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
 }
 
 /// <summary>
-/// The see-through pixels' tables: rows live on with the kept pixels that name them, are taken again by bytes, and start
-/// anew once they near their limit or run out, each pixel's row its draw's table all along.
+/// The see-through pixels' tables: rows live on with the kept pixels that name them and are taken again by their bytes;
+/// past half their limit the next screen starts them anew, so one with room in that half has every pixel's row its draw's
+/// table. A screen that takes them all is the only one that may not, and the one after it is right again.
 /// </summary>
 TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and get them again when they run out")
 {
-    // Strips 1 pixel high, so each frame uses this many tables: two frames' overrun the 256 rows.
-    constexpr int32_t Strips = 160;
-    constexpr int32_t Frames = 7;
+    struct MCFrameOfStrips
+    {
+        /// <summary>The strips drawn, each a pixel high through a table of its own.</summary>
+        size_t Strips = 0;
+        /// <summary>Whether their tables are new, not the last frame's.</summary>
+        bool New = false;
+        /// <summary>Whether they take more rows than are left.</summary>
+        bool RunsOut = false;
+    };
+
+    constexpr std::array<MCFrameOfStrips, 11> Frames = {{{100, true},
+                                                         {100, false},
+                                                         {120, true},
+                                                         {120, false},
+                                                         {30, true},
+                                                         {30, true},
+                                                         {90, true},
+                                                         {90, false},
+                                                         {100, true},
+                                                         {170, true, true},
+                                                         {170, false}}};
     std::mt19937 dice(256);
     const MCTwoScreens screens;
-    std::vector<std::array<uint8_t, TableSize>> tables(Strips);
-    const MCKeptScreenCounts before = MCKeptScreen::Counts();
+    std::vector<std::array<uint8_t, TableSize>> tables;
 
-    for (int32_t frame = 0; frame < Frames; ++frame)
+    for (size_t frame = 0; frame < Frames.size(); ++frame)
     {
-        // Every other frame but the first two all the tables change; else the screen is the last's.
-        if (frame < 2 || frame % 2 == 0)
+        const auto [strips, isNew, runsOut] = Frames[frame];
+        tables.resize(strips);
+
+        for (std::array<uint8_t, TableSize>& table : tables)
         {
-            for (std::array<uint8_t, TableSize>& table : tables)
+            if (isNew)
             {
-                std::ranges::generate(table, [&dice] { return static_cast<uint8_t>(dice() % 255); });
+                std::ranges::generate(table,
+                                      [&dice] { return static_cast<uint8_t>(dice() % MCRenderer::UnderlayKey); });
             }
         }
 
+        const int64_t outOfOps = MCKeptScreen::Counts().OutOfOps;
         MCKeptScreen::NextFrame();
 
         {
             const MCKeptScreen kept(screens.Kept);
             VfxPaneWipe(MCPane::Over(screens.Kept), MCRenderer::UnderlayKey);
 
-            for (int32_t strip = 0; strip < Strips; ++strip)
+            for (size_t strip = 0; strip < strips; ++strip)
             {
-                VfxTranslateRect(MCPane::Over(screens.Kept), MCRect{0, strip, ScreenWidth - 1, strip},
-                                 tables[static_cast<size_t>(strip)]);
+                const auto y = static_cast<int32_t>(strip);
+                VfxTranslateRect(MCPane::Over(screens.Kept), MCRect{0, y, ScreenWidth - 1, y}, tables[strip]);
             }
         }
 
-        for (int32_t strip = 0; strip < Strips; ++strip)
-        {
-            const size_t row = (*screens.KeptOps)[static_cast<size_t>(strip) * ScreenWidth];
+        CHECK_EQ(MCKeptScreen::Counts().OutOfOps - outOfOps, runsOut ? 1 : 0);
 
-            if (!std::ranges::equal(MCRenderer::OpTables().subspan(row * TableSize, TableSize),
-                                    tables[static_cast<size_t>(strip)]))
+        for (size_t strip = 0; strip < strips && !runsOut; ++strip)
+        {
+            const size_t at = strip * ScreenWidth;
+            const size_t row = (*screens.KeptOps)[at];
+
+            if (screens.Kept->Bytes()[at] != MCRenderer::UnderlayKey ||
+                !std::ranges::equal(MCRenderer::OpTables().subspan(row * TableSize, TableSize), tables[strip]))
             {
                 FAIL(std::format("frame {}: strip {}'s row {} isn't its table", frame, strip, row));
             }
         }
     }
-
-    const MCKeptScreenCounts& now = MCKeptScreen::Counts();
-    CHECK(now.OutOfOps - before.OutOfOps > 0);
-    CHECK(now.Same - before.Same > 0);
 }

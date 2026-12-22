@@ -877,7 +877,7 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
     }
 
     // Port-only (Redux HD): the screen's draws, held back to the end of its drawing (platform/MCKeptScreen.h).
-    if (MCRenderer* recorder = MCKeptScreen::Taking(window); recorder != nullptr)
+    if (const MCOptionalRef<MCRenderer> recorder = MCKeptScreen::Taking(window); recorder.has_value())
     {
         return *recorder;
     }
@@ -949,6 +949,8 @@ MCOptionalRef<MCChangedCells> MCRenderer::ChangesOf(const MCWindow& window)
 
 void MCRenderer::WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes)
 {
+    // Port-only: the screen's draws held back mark the changes watched until now.
+    BeforeChange();
     const MCAddressKey key = MCAddressKey::Of(window);
     std::erase_if(Watches(), [key](const MCWatchOf& watch) { return watch.Window == key || watch.Changes.expired(); });
 
@@ -1594,8 +1596,7 @@ void MCRenderer::NoteStale(std::string_view what)
 
 void MCRenderer::NoteCpuRead(const MCWindow& source, std::string_view command)
 {
-    // Port-only: the screen's pixels read with the draws held back made.
-    MCKeptScreen::BeforeRead(source.Bytes());
+    BeforeRead(source.Bytes());
 
     if (const std::shared_ptr<MCTexture> texture = source.Texture.lock(); texture != nullptr && texture->CpuStale)
     {
@@ -1621,6 +1622,11 @@ int64_t MCRenderer::StaleCpuReads()
 void MCRenderer::BeforeChange()
 {
     MCKeptScreen::BeforeChange();
+}
+
+void MCRenderer::BeforeRead(std::span<const uint8_t> bytes)
+{
+    MCKeptScreen::BeforeRead(bytes);
 }
 
 void MCRenderer::AlphaTableChanged()
@@ -1855,14 +1861,9 @@ uint8_t MCRenderer::ComposeOps(uint8_t first, uint8_t second)
     const std::span<const uint8_t> b = rows.subspan(static_cast<size_t>(second) * 256, 256);
     std::array<uint8_t, 256> composed{};
     std::ranges::transform(a, composed.begin(), [b](uint8_t mapped) { return b[mapped]; });
+    // (0, every row taken, is kept too: the pair gets one once the tables start anew.)
     const uint8_t op = OpFor(composed);
-
-    // (Every row taken: the pair may get one once the tables start anew.)
-    if (op != 0)
-    {
-        tables.Composed.emplace(key, op);
-    }
-
+    tables.Composed.emplace(key, op);
     return op;
 }
 

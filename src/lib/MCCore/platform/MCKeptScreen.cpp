@@ -15,10 +15,11 @@
 namespace
 {
     /// <summary>
-    /// The op tables' rows from which a kept screen starts them anew: a frame's own take a few dozen of the
-    /// <see cref="MCRenderer::OpTableLimit"/>.
+    /// The op tables' rows above which the next screen starts them anew, drawn whole: at least as many of the
+    /// <see cref="MCRenderer::OpTableLimit"/> are left for the frame's own (a battle's take about a dozen). A frame that
+    /// takes more has its last see-through draws mapped for good, as when a frame started from none, until the next.
     /// </summary>
-    constexpr int32_t OpRowsKept = 192;
+    constexpr int32_t OpRowsKept = MCRenderer::OpTableLimit / 2;
 
     /// <summary>Why a shape's draw isn't held: its owner says nothing before its bytes change or go.</summary>
     constexpr std::string_view UnregisteredShape = "an unregistered shape";
@@ -216,22 +217,19 @@ namespace
             _Known = false;
         }
 
-        /// <summary>Whether <paramref name="window"/> lies over the screen's pixels.</summary>
-        bool IsOver(const MCWindow& window) const
-        {
-            return window.Pixels != nullptr && window.Pixels == _Screen->Pixels;
-        }
+        /// <summary>Whether <paramref name="window"/> lies over any of the screen's pixels.</summary>
+        bool IsOver(const MCWindow& window) const { return window.Pixels != nullptr && ReadsScreen(window.Bytes()); }
 
-        /// <summary>Whether <paramref name="window"/> is laid out as the screen.</summary>
+        /// <summary>Whether <paramref name="window"/> is the screen's pixels, laid out as it is.</summary>
         bool IsLaidOutAs(const MCWindow& window) const
         {
-            return window.XMax == _Screen->XMax && window.YMax == _Screen->YMax;
+            return window.Pixels == _Screen->Pixels && window.XMax == _Screen->XMax && window.YMax == _Screen->YMax;
         }
 
-        /// <summary>Whether <paramref name="bytes"/> lie in the screen's pixels, any of them.</summary>
+        /// <summary>Whether <paramref name="bytes"/> lie in the pixels of the screen held back for, any of them.</summary>
         bool ReadsScreen(std::span<const uint8_t> bytes) const
         {
-            if (bytes.empty())
+            if (!Holding() || bytes.empty())
             {
                 return false;
             }
@@ -298,6 +296,27 @@ namespace
             }
 
             draw(MCRenderer::For(target));
+        }
+
+        /// <summary>
+        /// Whether a draw onto the screen (<paramref name="draw"/>, by the renderer and on the window it's given) is to be
+        /// held; with the checks on, it's made on the check's copy as it comes. A caller that kept this renderer past the
+        /// holding's end (a draw or read of its own settled it) has it made on <paramref name="target"/> now.
+        /// </summary>
+        template <typename Draw> bool Takes(MCWindow& target, Draw&& draw)
+        {
+            if (!Holding())
+            {
+                draw(MCRenderer::For(target), target);
+                return false;
+            }
+
+            if (_Check != nullptr)
+            {
+                draw(Cpu(), *_Check);
+            }
+
+            return true;
         }
 
         // What the held draws read, copied.
@@ -433,18 +452,12 @@ namespace
 
         void StartCheck();
 
-        /// <summary>With the checks on: the draw made as it comes, on the check's copy.</summary>
-        template <typename Draw> void MakeForCheck(Draw&& draw)
-        {
-            if (_Check != nullptr)
-            {
-                draw(Cpu(), *_Check);
-            }
-        }
-
         void EndCheck(const MCWindow& screen);
 
-        /// <summary>The screen its draws are held back for (none: they aren't), and its changes.</summary>
+        /// <summary>
+        /// The screen its draws are held back for (none: they aren't), and its changes (the watch's: it settles before
+        /// another takes its place, MCRenderer::WatchChanges).
+        /// </summary>
         std::shared_ptr<MCWindow> _Screen;
         MCOptionalRef<MCChangedCells> _Changes;
         /// <summary>The cells across and down.</summary>
@@ -481,8 +494,6 @@ namespace
         MCChangedCells::MCSeen _Seen;
         /// <summary>Whether a screen was kept since the frame started.</summary>
         bool _KeptInFrame = false;
-        /// <summary>Whether this screen's op tables hold rows of screens before it.</summary>
-        bool _OldOps = false;
 
         /// <summary>With the checks on: the screen drawn as it comes, and its ops.</summary>
         std::shared_ptr<MCWindow> _Check;
@@ -520,7 +531,6 @@ void ScreenRecorder::Start(const std::shared_ptr<MCWindow>& screen, MCChangedCel
                              });
     }
 
-    _OldOps = MCRenderer::OpTableCount() > 1;
     _Known = false;
     _KeptPixels = pixels;
     _Changes = changes;
@@ -683,21 +693,6 @@ void ScreenRecorder::Finish()
         MakeDraws(*_Screen);
     }
 
-    const bool outOfOps = _OldOps && MCRenderer::OpTableCount() == MCRenderer::OpTableLimit;
-
-    if (outOfOps)
-    {
-        // The rows ran out over the kept screen's, and a pixel may have been mapped for good: the tables anew, and all of
-        // it drawn again.
-        MCRenderer::ResetOpTables();
-        std::ranges::transform(_Now, _Changed.begin(),
-                               [](uint64_t hash) { return hash != 0 ? uint8_t{1} : uint8_t{0}; });
-        TakeWholes();
-        GatherBoxes();
-        MakeDraws(*_Screen);
-        ++Counts.OutOfOps;
-    }
-
     const auto drawn = std::accumulate(_Boxes.begin(), _Boxes.end(), int64_t{0}, [](int64_t sum, const MCRect& box)
                                        { return sum + int64_t{box.X1 - box.X0 + 1} * (box.Y1 - box.Y0 + 1); });
     const auto pixels = static_cast<int64_t>(_Screen->Size());
@@ -715,12 +710,7 @@ void ScreenRecorder::Finish()
     _Known = true;
     _KeptInFrame = true;
     const std::shared_ptr<MCWindow> screen = std::exchange(_Screen, nullptr);
-
-    // (Out of rows, the check's own draws were mapped by the old ones.)
-    if (!outOfOps)
-    {
-        EndCheck(*screen);
-    }
+    EndCheck(*screen);
 }
 
 void ScreenRecorder::Settle(std::string_view why)
@@ -822,9 +812,13 @@ template <typename Draw> void ScreenRecorder::HoldWhole(Draw&& draw, const MCRec
 
 // The draws, held -------------------------------------------------------------------------------------------------------
 
-void ScreenRecorder::Clear(MCWindow& /*target*/, const MCRect& rect, uint8_t color)
+void ScreenRecorder::Clear(MCWindow& target, const MCRect& rect, uint8_t color)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Clear(check, rect, color); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Clear(on, rect, color); }))
+    {
+        return;
+    }
+
     const MCRect cells = CellsOf(rect);
     // A cell it fills is this colour, whatever was drawn there before and whatever else it fills.
     const uint64_t filled = DrawKey(DrawKind::Clear, color).Hash();
@@ -857,15 +851,23 @@ void ScreenRecorder::Clear(MCWindow& /*target*/, const MCRect& rect, uint8_t col
     }
 }
 
-void ScreenRecorder::Hash(MCWindow& /*target*/, const MCRect& rect, uint8_t color)
+void ScreenRecorder::Hash(MCWindow& target, const MCRect& rect, uint8_t color)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Hash(check, rect, color); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Hash(on, rect, color); }))
+    {
+        return;
+    }
+
     HoldWhole(HeldHash{rect, color}, rect, DrawKey(DrawKind::Hash, color, rect).Hash());
 }
 
-void ScreenRecorder::Translate(MCWindow& /*target*/, const MCRect& rect, MCColorTable table)
+void ScreenRecorder::Translate(MCWindow& target, const MCRect& rect, MCColorTable table)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Translate(check, rect, table); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Translate(on, rect, table); }))
+    {
+        return;
+    }
+
     const CopiedTable copied = CopyTable(table);
     Hold(HeldTranslate{copied.Bytes}, rect, DrawKey(DrawKind::Translate, rect, copied.Hash).Hash());
 }
@@ -882,7 +884,11 @@ void ScreenRecorder::Copy(MCWindow& target, const MCCopyCommand& command)
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Copy(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Copy(on, command); }))
+    {
+        return;
+    }
+
     const MCRect& from = command.SourceRect;
 
     if (MCIsEmpty(from))
@@ -895,13 +901,11 @@ void ScreenRecorder::Copy(MCWindow& target, const MCCopyCommand& command)
     const auto stride = static_cast<size_t>(source.XMax + 1);
     const std::span<const uint8_t> pixels = source.Bytes();
     const Copied copied{_Bytes.size(), width * height};
-    _Bytes.resize(_Bytes.size() + copied.Count);
 
     for (size_t row = 0; row < height; ++row)
     {
         const size_t at = (static_cast<size_t>(from.Y0) + row) * stride + static_cast<size_t>(from.X0);
-        std::ranges::copy(pixels.subspan(at, width),
-                          _Bytes.begin() + static_cast<ptrdiff_t>(copied.First + row * width));
+        CopyBytes(pixels.subspan(at, width));
     }
 
     const uint8_t key = command.ColorKey ? command.Key : uint8_t{0};
@@ -918,7 +922,11 @@ void ScreenRecorder::AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& comma
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.AlphaBlit(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.AlphaBlit(on, command); }))
+    {
+        return;
+    }
+
     HeldSprite sprite{command, CopyBytes(command.Sprite)};
     sprite.Command.Texture = std::nullopt;
     sprite.Command.Sprite = {};
@@ -944,7 +952,11 @@ void ScreenRecorder::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& comma
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.ShapeBlit(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.ShapeBlit(on, command); }))
+    {
+        return;
+    }
+
     const auto [table, tableHash] = CopyTable(command.Table);
     const MCAlphaBlitCommand& blit = command.Blit;
     HeldShapeBlit held{command, table};
@@ -965,7 +977,10 @@ void ScreenRecorder::Write(MCWindow& target, int32_t x, int32_t y, std::span<con
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Write(check, x, y, pixels); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Write(on, x, y, pixels); }))
+    {
+        return;
+    }
 
     if (!pixels.empty())
     {
@@ -997,7 +1012,11 @@ void ScreenRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Shape(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Shape(on, command); }))
+    {
+        return;
+    }
+
     const auto [table, tableHash] = CopyTable(command.Table);
     HeldShape held{command, table};
     held.Command.Table = std::nullopt;
@@ -1019,13 +1038,19 @@ void ScreenRecorder::Tile(MCWindow& target, const MCTileCommand& command)
 
 void ScreenRecorder::Polygon(MCWindow& target, const MCPolygonCommand& command)
 {
-    if (command.Texture.has_value())
+    // (A lighting polygon adds to pairs of pixels, carrying from one to the next: into another cell at an edge.)
+    if (command.Texture.has_value() || command.Kind == MCPolygonKind::Illuminate)
     {
-        DrawNow(target, "a texture's polygon", [&](MCRenderer& renderer) { renderer.Polygon(target, command); });
+        DrawNow(target, "a texture's or a lighting polygon",
+                [&](MCRenderer& renderer) { renderer.Polygon(target, command); });
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Polygon(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Polygon(on, command); }))
+    {
+        return;
+    }
+
     static_assert(std::has_unique_object_representations_v<MCScreenVertex>);
     const uint64_t vertices = XXH3_64bits(command.Vertices.data(), command.Vertices.size_bytes());
     const auto [table, tableHash] = CopyTable(command.Table);
@@ -1044,9 +1069,12 @@ void ScreenRecorder::MapQuad(MCWindow& target, const MCMapQuadCommand& command)
     DrawNow(target, "a texture's quadrilateral", [&](MCRenderer& renderer) { renderer.MapQuad(target, command); });
 }
 
-void ScreenRecorder::Line(MCWindow& /*target*/, const MCLineCommand& command)
+void ScreenRecorder::Line(MCWindow& target, const MCLineCommand& command)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Line(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Line(on, command); }))
+    {
+        return;
+    }
 
     if (command.Count <= 0)
     {
@@ -1072,9 +1100,13 @@ void ScreenRecorder::Line(MCWindow& /*target*/, const MCLineCommand& command)
         { MCLinePixels(command, [&reach](int32_t x, int32_t y) { reach(MCRect{x, y, x, y}); }); }, hash);
 }
 
-void ScreenRecorder::Ellipse(MCWindow& /*target*/, const MCEllipseCommand& command)
+void ScreenRecorder::Ellipse(MCWindow& target, const MCEllipseCommand& command)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Ellipse(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Ellipse(on, command); }))
+    {
+        return;
+    }
+
     HoldWalked(
         command, [&command](auto&& reach)
         { MCEllipseRuns(command, [&reach](int32_t y, int32_t x0, int32_t x1) { reach(MCRect{x0, y, x1, y}); }); },
@@ -1083,9 +1115,13 @@ void ScreenRecorder::Ellipse(MCWindow& /*target*/, const MCEllipseCommand& comma
             .Hash());
 }
 
-void ScreenRecorder::StatusBar(MCWindow& /*target*/, const MCStatusBarCommand& command)
+void ScreenRecorder::StatusBar(MCWindow& target, const MCStatusBarCommand& command)
 {
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.StatusBar(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.StatusBar(on, command); }))
+    {
+        return;
+    }
+
     HoldWhole(command, command.Box,
               DrawKey(DrawKind::StatusBar, command.Box, command.FrameTop, command.FrameBottom, command.BarLength,
                       command.AlphaColor)
@@ -1102,7 +1138,11 @@ void ScreenRecorder::Glyph(MCWindow& target, const MCGlyphCommand& command)
         return;
     }
 
-    MakeForCheck([&](MCRenderer& cpu, MCWindow& check) { cpu.Glyph(check, command); });
+    if (!Takes(target, [&](MCRenderer& by, MCWindow& on) { by.Glyph(on, command); }))
+    {
+        return;
+    }
+
     const auto [table, tableHash] = CopyTable(command.Table);
     HeldGlyph held{command, table};
     held.Command.Table = std::nullopt;
@@ -1259,6 +1299,13 @@ void ScreenRecorder::StartCheck()
 
 void ScreenRecorder::EndCheck(const MCWindow& screen)
 {
+    // (Out of op rows, which draws got one and which didn't is another matter for the check's copy.)
+    if (MCRenderer::OpTableCount() == MCRenderer::OpTableLimit)
+    {
+        ++Counts.OutOfOps;
+        return;
+    }
+
     if (_Check == nullptr)
     {
         return;
@@ -1336,22 +1383,22 @@ void MCKeptScreen::NextFrame()
     }
 }
 
-MCRenderer* MCKeptScreen::Taking(const MCWindow& window)
+MCOptionalRef<MCRenderer> MCKeptScreen::Taking(const MCWindow& window)
 {
     ScreenRecorder& recorder = Recorder();
 
     if (!recorder.Holding() || !recorder.IsOver(window))
     {
-        return nullptr;
+        return std::nullopt;
     }
 
     if (!recorder.IsLaidOutAs(window))
     {
         recorder.Settle("a window laid out otherwise over the screen's pixels");
-        return nullptr;
+        return std::nullopt;
     }
 
-    return &recorder;
+    return recorder;
 }
 
 void MCKeptScreen::BeforeChange()

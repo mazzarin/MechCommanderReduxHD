@@ -514,6 +514,7 @@ int32_t VfxShapeScanAsm(const MCPane& pane, uint8_t transparentColor, int32_t ho
     hotY += clip.PaneY;
     const int32_t width = clip.X1 + 1 - clip.X0;
 
+    MCRenderer::BeforeRead(clip.Window->Bytes());
     // Pass 1: the bounding box of the non-transparent pixels.
     int32_t minX = INT32_MAX;
     int32_t minY = INT32_MAX;

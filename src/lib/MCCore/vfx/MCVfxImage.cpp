@@ -687,6 +687,7 @@ void VfxWindowFade(const MCWindow& window, std::span<const MCVfxRgb, 256> palett
     uint8_t used[0x100];
 
     // The colours the window uses, in the order met, with their current DAC values.
+    MCRenderer::BeforeRead(window.Bytes());
     int32_t count = 0;
 
     for (const uint8_t color : window.Bytes())
@@ -810,6 +811,7 @@ int32_t VfxColorScan(const MCPane& pane, std::span<uint32_t> colors)
         return 0;
     }
 
+    MCRenderer::BeforeRead(clip.Window->Bytes());
     // OB-123: rows y0..y1 and columns x1 down to x0; the asm didn't clip them to the window.
     const int32_t lastColumn = clip.X1 - clip.X0;
     int32_t count = 0;
