@@ -21,6 +21,8 @@ namespace
 {
     /// <summary>"Couldn't open the %s file."</summary>
     inline constexpr UINT FILE_OPEN_FAILED = 0xe006;
+    /// <summary>Port-only: what's said of a file that didn't open or wasn't all written.</summary>
+    const char* const FILE_WRITE_FAILED = "Couldn't write %s.";
     /// <summary>The caption of the editor's message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
     /// <summary>The working files without a document path, under the current folder.</summary>
@@ -73,7 +75,10 @@ namespace
                    : path;
     }
 
-    /// <summary>Tells that <paramref name="fileName"/> didn't open, by the format string <paramref name="format"/>.</summary>
+    /// <summary>
+    /// Tells that <paramref name="fileName"/> didn't open or wasn't written, by the format string
+    /// <paramref name="format"/>.
+    /// </summary>
     void reportOpenFailure(const CString& format, const CString& fileName)
     {
         CString message;
@@ -172,10 +177,13 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const char* const tileSet = objectLibrary->gTiles ? "GTiles" : "Tiles";
 
     // Original behaviour (EB-097): the lowest elevation goes in as HighestPoint and the highest as LowestPoint.
-    if (fit != nullptr)
+    const bool printed = fit != nullptr && fprintf(fit, templateText, blocks, lowest + 1, highest + 1, tileSet) >= 0;
+
+    // Port: a file that didn't open (read-only) or isn't all written (a full disk) fails the save, as the two above do.
+    if (fit == nullptr || fclose(fit) != 0 || !printed)
     {
-        fprintf(fit, templateText, blocks, lowest + 1, highest + 1, tileSet);
-        fclose(fit);
+        reportOpenFailure(FILE_WRITE_FAILED, fitName);
+        return false;
     }
 
     if (withMission)

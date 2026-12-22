@@ -153,7 +153,7 @@ public:
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
     /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
-    /// that doesn't open is named in a message box.
+    /// that doesn't open, or settings that can't be written, is named in a message box.
     /// </summary>
     /// <returns>Whether it was saved.</returns>
     /// <remarks>

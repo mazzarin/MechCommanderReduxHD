@@ -806,6 +806,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
   closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
   cells.
+- A save that can't write the map's `.fit` (a read-only file, a full disk) says so and fails, instead of counting as
+  saved.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.
