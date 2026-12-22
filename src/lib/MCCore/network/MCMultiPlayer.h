@@ -615,8 +615,8 @@ public:
 
     /// <summary>
     /// Reads the mover, turret and world-state update periods from prefs.cfg's Multiplayer block; a missing one or one
-    /// outside 0-5 seconds takes the default for the connection (0.2/0.5/0.33 on a LAN outside a lobby, else
-    /// 0.33/1/0.75).
+    /// outside 0-5 seconds takes the default for the connection (0.2/0.5/0.33 over IPX or TCP/IP, a launcher's game's
+    /// too, else 0.33/1/0.75).
     /// </summary>
     void InitUpdateFrequencies();
 

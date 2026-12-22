@@ -4420,6 +4420,34 @@ TEST_CASE("network: a game that became the server as the battle loaded runs ever
 }
 
 /// <summary>
+/// Port-only (Redux HD): a launcher's host (-host) sends a match's updates as often as a host from the menus does: the
+/// units' moves, their hits and the turrets. Red before: 1998's slower ones for a lobby's modems, a hit showing up to
+/// 0.75 s late on the others' screens.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's host sends a match's updates as often as a host from the menus")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct LauncherScope
+    {
+        ~LauncherScope() { LaunchedFromLobby = false; }
+    } const back;
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMultiPlayer game;
+    REQUIRE_EQ(game.Start(), 0);
+    game.SessionManager->CurrentConnection = MCNetProtocol::TcpIp;
+    game.InitUpdateFrequencies();
+    const std::array menus = game.BroadcastFrequencies;
+    LaunchedFromLobby = true;
+    game.InitUpdateFrequencies();
+    CHECK(game.BroadcastFrequencies == menus);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a launcher's game (-host, -join) says it isn't one from the menus, in its join card and its own
 /// rules. As the host, whose results have no REMATCH (SPEC-rematch.md), it tells its room it takes none for every player;
 /// as a guest it says it does, or the host takes it for an older build's and hosts no next session until someone chooses.

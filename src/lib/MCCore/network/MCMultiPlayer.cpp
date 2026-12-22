@@ -251,11 +251,11 @@ void MCMultiPlayer::InitUpdateFrequencies()
 
     prefsFile.Close();
 
-    // A period outside 0-5 seconds (or missing) takes the default: shorter ones on a LAN (IPX or TCP/IP) outside a
-    // lobby.
-    const bool lan = SessionManager->CurrentConnection == MCNetProtocol::Ipx ||
-                     SessionManager->CurrentConnection == MCNetProtocol::TcpIp;
-    const bool fast = lan && !LaunchedFromLobby;
+    // A period outside 0-5 seconds (or missing) takes the default: shorter ones over IPX or TCP/IP. Port-only (Redux HD):
+    // a launcher's game's too. 1998 slowed a lobby's for its players' modems, so a hit in a launcher's host's match
+    // showed up to 0.75 s late on the others' screens, and 0.33 s in one hosted from the menus.
+    const bool fast = SessionManager->CurrentConnection == MCNetProtocol::Ipx ||
+                      SessionManager->CurrentConnection == MCNetProtocol::TcpIp;
     auto settle = [](float& frequency, float fallback)
     {
         if (frequency < 0.0f || frequency > 5.0f)

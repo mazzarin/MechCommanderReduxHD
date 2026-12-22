@@ -712,6 +712,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Elementals no longer end the next host's game as it takes over, in the battle too.
 - **Redux HD.** Two players joining a co-op room at the same moment both get their seats. Before, one could be left
   without.
+- **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as
+  in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
 
 ### Graphics and Text
 
