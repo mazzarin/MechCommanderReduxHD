@@ -3064,7 +3064,18 @@ namespace
     }};
     /// <summary>The LAN room's port in the hosting test (the two-game tests' ports run to 29081).</summary>
     constexpr std::string_view CoopLanAddress = "127.0.0.1:29082";
+    constexpr std::string_view CoopNameAddress = "127.0.0.1:29673";
     constexpr std::string_view CoopGameName = "Co-op night";
+
+    /// <summary>A room hosted on a test's own address, the LAN games' own again after.</summary>
+    struct MCLanAddress
+    {
+        explicit MCLanAddress(std::string_view address) { MCCoopHostMenu::SetLanAddressForTests(std::string(address)); }
+
+        ~MCLanAddress() { MCCoopHostMenu::SetLanAddressForTests(std::nullopt); }
+        MCLanAddress(const MCLanAddress&) = delete;
+        MCLanAddress& operator=(const MCLanAddress&) = delete;
+    };
 
     /// <summary>The co-op HOST GAME, made and shown with nothing over it.</summary>
     MCCoopHostWindow& CoopWindowShown()
@@ -3113,6 +3124,7 @@ TEST_CASE_ISOLATED(
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
+    SaveUserName(CoopNames[0]);
     const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
     const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
     REQUIRE_EQ(copies.size(), size_t{1});
@@ -3234,6 +3246,7 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME's co-op campaigns past four scroll
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
+    SaveUserName(CoopNames[0]);
     MCTestGuest::KeepCoopCopies(MCTestGuest::CoopListLongCopies, CoopNames);
     REQUIRE(OnMainMenu());
     Press(SDL_SCANCODE_RETURN);
@@ -3272,14 +3285,8 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
-    // The room hosted on the test's own port, the LAN games' own again after.
-    struct MCLanAddress
-    {
-        MCLanAddress() { MCCoopHostMenu::SetLanAddressForTests(std::string(CoopLanAddress)); }
-        ~MCLanAddress() { MCCoopHostMenu::SetLanAddressForTests(std::nullopt); }
-        MCLanAddress(const MCLanAddress&) = delete;
-        MCLanAddress& operator=(const MCLanAddress&) = delete;
-    } const lanAddress;
+    SaveUserName(CoopNames[0]);
+    const MCLanAddress lanAddress(CoopLanAddress);
     REQUIRE(OnMainMenu());
 
     Click(MCMainPanel::Main, "campaigns");
@@ -3288,7 +3295,11 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
     MCCoopHostWindow& window = CoopWindowShown();
     REQUIRE_EQ(window.Rows().size(), size_t{1});
     CHECK_EQ(window.Rows()[0].Name, "New campaign");
-    window.SetChoices({.Where = MCGamesWhere::Lan, .GameName = std::string(CoopGameName), .Public = true});
+    CHECK_EQ(window.Choices().PlayerName, CoopNames[0]);
+    window.SetChoices({.Where = MCGamesWhere::Lan,
+                       .PlayerName = std::string(CoopNames[0]),
+                       .GameName = std::string(CoopGameName),
+                       .Public = true});
     Rml::Element* host = MCTestGuest::ElementOf(window, "host");
     REQUIRE(host != nullptr);
     MCTestGuest::RealClickOn(*host);
@@ -3310,6 +3321,66 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
     CHECK_EQ(session->get().Campaign.Mission, 0);
     CHECK_EQ(session->get().Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
     CHECK(MCTestGuest::DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the co-op HOST GAME asks for the player's name as INTERNET does: with none entered before, its
+/// box is empty and has the keys, and HOST GAME waits for one (spaces aren't one); the name typed is the player's in the
+/// room and the first seat's, and is remembered. The game was hosted under no name at all.
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME asks a player with no name for one, and hosts under it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    // No name entered before (the worker's user folder may hold an earlier test's).
+    SaveUserName("");
+    const MCLanAddress lanAddress(CoopNameAddress);
+    REQUIRE(OnMainMenu());
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    const Rml::Element* name = MCTestGuest::ElementOf(window, "player-name");
+    REQUIRE(name != nullptr);
+    CHECK(Focused() == name);
+    CHECK_EQ(name->GetAttribute<Rml::String>("placeholder", ""), std::string("Type your name"));
+    MCCoopHostWindow::MCChoices choices = window.Choices();
+    choices.Where = MCGamesWhere::Lan;
+    window.SetChoices(choices);
+    Rml::Element* host = MCTestGuest::ElementOf(window, "host");
+    REQUIRE(host != nullptr);
+
+    // HOST GAME waits: no name, then spaces; cancelled and opened again, the box has the keys again.
+    CHECK(host->IsClassSet("off"));
+    MCTestGuest::RealClickOn(*host);
+    RunWhileChanging();
+    CHECK(window.Shown());
+    window.PressCancel();
+    SettleWindow();
+    ClickCampaigns("coop");
+    CHECK(Focused() == name);
+    MCTestGuest::RealType(" ");
+    RunWhileChanging();
+    CHECK(host->IsClassSet("off"));
+    Press(SDL_SCANCODE_BACKSPACE);
+
+    // A name: hosted under it, and remembered.
+    MCTestGuest::RealType("Fox");
+    RunWhileChanging();
+    CHECK(!host->IsClassSet("off"));
+    MCTestGuest::RealClickOn(*host);
+    RunWhileChanging();
+    REQUIRE(MCTestGuest::SettleUntil(MCTestGuest::InRoom));
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+    REQUIRE(session.has_value());
+    CHECK_EQ(session->get().Campaign.Seats[0].Name, "Fox");
+    CHECK_EQ(SavedPlayerName().value_or(std::string()), "Fox");
 }
 
 namespace
@@ -3480,6 +3551,7 @@ TEST_CASE_ISOLATED("tool: --coop-shots saves CAMPAIGNS' CO-OP and the co-op HOST
     REQUIRE(display != nullptr);
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
     RunWhileChanging();
+    SaveUserName(ShotNames[0]);
     SaveFirstMission();
     MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ShotNames, ShotMission);
     Panel(MCMainPanel::Main).Refresh();
@@ -3527,6 +3599,7 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME's DELETE asks, then deletes this g
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
+    SaveUserName(CoopNames[0]);
     const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
     REQUIRE(OnMainMenu());
 
