@@ -10,6 +10,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCMainMenuModel.h"
@@ -669,6 +670,44 @@ TEST_CASE_ISOLATED("screen flow: Escape on the campaign's first end movie leads 
     CHECK(!Mission()->GameOver);
     CHECK_EQ(EscapedSmackerMovie, 0);
     CHECK(StackNow() == std::vector{MCMenuScreens::Main()});
+    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Main));
+}
+
+/// <summary>
+/// With no mission current (a campaign's end leaves -1), none is read: ORIGINAL CINEMA from the main menu asked for one
+/// as its movies ended, by an index outside the campaign's list.
+/// </summary>
+TEST_CASE_ISOLATED("screen flow: ORIGINAL CINEMA after a campaign's end reads no mission")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    std::vector<std::string>& scenarios = Mission()->Scenarios;
+    REQUIRE(!scenarios.empty());
+    constexpr int32_t Unread = -12345;
+
+    // Past the list's end first: the place there still names a mission, so a read of it shows.
+    scenarios.push_back(scenarios.front());
+    scenarios.pop_back();
+    Mission()->CurrentScenario = static_cast<int32_t>(scenarios.size());
+    MaxDeployTonnage = Unread;
+    GlobalLog()->GetCurrentMission();
+    REQUIRE_EQ(MaxDeployTonnage, Unread);
+
+    // As the campaign's end leaves it, ORIGINAL CINEMA's movies over.
+    Mission()->CurrentScenario = -1;
+    Mission()->State = MCMissionState::PlayMovie;
+    Mission()->NextState = MCMissionState::Logistics;
+    Mission()->CurrentMovie = 1;
+    EscapedSmackerMovie = -1;
+    MCTestGame::RunFrame(FrameSeconds);
+    RunWhileChanging();
+    CHECK(Mission()->State == MCMissionState::Logistics);
+    CHECK_EQ(MaxDeployTonnage, Unread);
     CHECK(MCMainMenuScreens::Shown(MCMainPanel::Main));
 }
 
