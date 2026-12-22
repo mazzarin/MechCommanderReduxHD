@@ -5,9 +5,11 @@
 #include "logistics/MCRoomScreen.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlLayer.h"
 #include "logistics/MCUpdateModel.h"
 #include "network/MCLobbyUpdate.h"
 
+#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
@@ -38,6 +40,8 @@ namespace
     constexpr const char* ActId = "act";
 
     constexpr const char* HiddenClass = "hidden";
+    /// <summary>The pseudo-class of a focus that shows its ring (MCRmlLayer: from a key on, until the mouse moves).</summary>
+    constexpr const char* FocusVisible = "focus-visible";
 
     /// <summary>The title bar's words, and the notes' head.</summary>
     constexpr std::string_view RunningFormat = "Running {}";
@@ -464,6 +468,7 @@ void MCUpdateScreen::Refresh()
         return;
     }
 
+    const bool appears = _Main == MCAct::None;
     _Main = main;
     _Second = second;
     SetWords(document, ActId, std::string(Word(main)));
@@ -479,6 +484,13 @@ void MCUpdateScreen::Refresh()
 
     Keys.push_back({"Esc", "Back"});
     ShowKeys();
+
+    // The keys' focus, on BACK while there was nothing to do, goes to what there is now: Enter does what its hint says.
+    if (Rml::Element* act = document.GetElementById(ActId); act != nullptr && appears && main != MCAct::None && Shown())
+    {
+        const Rml::Element* focused = Layer().Context().GetFocusElement();
+        act->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
+    }
 }
 
 void MCUpdateScreen::ShowNotes(const MCStatus& status)
