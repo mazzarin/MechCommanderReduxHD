@@ -472,6 +472,88 @@ TEST_CASE_ISOLATED(
     sally.Leave();
 }
 
+namespace
+{
+    /// <summary>When BOB leaves the match before its battle starts.</summary>
+    enum class MCGone : uint8_t
+    {
+        /// <summary>In the planning, his mechs in the drop: the others start the battle later.</summary>
+        InThePlanning,
+        /// <summary>As it loads, every other player checked in: his leave starts the battle.</summary>
+        AsItLoads
+    };
+
+    /// <summary>
+    /// The same match on <paramref name="port"/>, BOB gone before its battle starts: the start hands his mechs to ANN, his
+    /// teammate, as a battle's leaver's are.
+    /// </summary>
+    void CheckHandedAtTheStart(std::string_view port, MCGone gone)
+    {
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCMultiPlayer> game = HostMatch(port, "ANN");
+        MCSessionManager& manager = *game->SessionManager;
+        MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+        MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+        REQUIRE_EQ(JoinMatch(sally, port), 1);
+        REQUIRE_EQ(JoinMatch(bob, port), 2);
+
+        const std::array forces = {MCForce{.Player = 0, .Team = InnerSphereTeam(), .Parts = {512}},
+                                   MCForce{.Player = 1, .Team = ClanTeam(), .Parts = {896, 908, 909}},
+                                   MCForce{.Player = 2, .Team = InnerSphereTeam(), .Parts = {513, 514}}};
+        MakeMatch(*game, forces);
+        game->InMission = false;
+        sally.Watch(MCMPMessageType::Handover);
+
+        if (gone == MCGone::AsItLoads)
+        {
+            game->InLogistics = true;
+            game->PrepareScenarioReceived = true;
+            game->PlayerCheckedIn[0] = static_cast<int32_t>(manager.MyPlayerID);
+            game->PlayerCheckedIn[1] = static_cast<int32_t>(sally.Id());
+        }
+
+        bob.Leave();
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayers(nullptr).size() == 2; }));
+
+        if (gone == MCGone::InThePlanning)
+        {
+            MCTestGuest::Settle();
+            CHECK(sally.Watched(MCMPMessageType::Handover).empty());
+            game->HandleOwnMessages = true;
+            game->SendStartScenario(game->PlayerCheckedIn, "");
+            game->HandleOwnMessages = false;
+        }
+
+        REQUIRE(MCTestGuest::SettleUntil([&] { return !sally.Watched(MCMPMessageType::Handover).empty(); }));
+        CHECK(game->InMission);
+        const std::vector<std::vector<uint8_t>> told = sally.Watched(MCMPMessageType::Handover);
+        REQUIRE_EQ(told.size(), size_t{1});
+        CHECK_EQ(int{ReadLinkupMessage<MCMPHandoverMessage>(told[0]).Leaver}, 2);
+        CHECK((HandedIn(told[0]) == std::vector<MCHanded>{{513, 0, 1}, {514, 0, 2}}));
+        CHECK((RosterParts(*game, 0) == std::array<int32_t, MCMultiPlayer::MaxLocalMovers>{512, 513, 514}));
+        REQUIRE(MCTestGuest::SettleUntil([] { return !TacticalInterface()->MechBar->Dancing; }));
+        CHECK((BarParts() == std::vector<int32_t>{512, 513, 514}));
+    }
+}
+
+/// <summary>A match's player gone in its planning, their mechs in the drop. Red before: they stood on the field, no one's.</summary>
+TEST_CASE_ISOLATED("game: a player who left in the planning has their mechs handed to a teammate as the battle starts")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedAtTheStart("29446", MCGone::InThePlanning);
+    }
+}
+
+/// <summary>The last player still loading, gone: the leave itself starts the battle. Red before: as in the planning.</summary>
+TEST_CASE_ISOLATED("game: a player whose leave as the battle loads starts it has their mechs handed to a teammate")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedAtTheStart("29447", MCGone::AsItLoads);
+    }
+}
+
 /// <summary>
 /// Mission 1 as a match of five on the loopback, this game (SALLY, the Inner Sphere's) its host and server; BOB, ANN,
 /// DAN and EVE on the clan's side, ANN's game without the rule. BOB drops: ANN has the fewest units, but is passed over;

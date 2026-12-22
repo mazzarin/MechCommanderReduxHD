@@ -63,6 +63,12 @@ namespace MCMechHandover
     /// <returns>What it handed on.</returns>
     std::vector<MCHanded> HandOn(MCMultiPlayer& game, int32_t leaver);
 
+    /// <summary>
+    /// The server, as the battle starts: hands on the units of each player who left in the planning or as the battle loaded
+    /// (<see cref="HandOn"/>), which every game's start file has. They stood on the field, no one's.
+    /// </summary>
+    void HandOnTheGone(MCMultiPlayer& game);
+
     /// <summary>Sends every game the handover of player <paramref name="leaver"/>'s <paramref name="units"/>.</summary>
     void Send(MCMultiPlayer& game, int32_t leaver, std::span<const MCHanded> units);
 

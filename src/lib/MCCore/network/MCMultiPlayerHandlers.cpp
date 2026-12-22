@@ -650,6 +650,13 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
     {
         AblGetDebugger()->Print(MessageText(msg, sizeof(MCMPStartScenarioMessage)));
     }
+
+    // Port-only (Redux HD): a player who left in the planning, their units in the drop: a teammate's from the start, as a
+    // battle's leaver's are. (Last: its own message goes in the buffer the server's start is read from.)
+    if (game.IsServer)
+    {
+        MCMechHandover::HandOnTheGone(game);
+    }
 }
 
 void HandleAppEndScenario(uint32_t, std::span<const uint8_t> msg)
