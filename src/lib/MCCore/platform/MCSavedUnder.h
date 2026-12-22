@@ -1,21 +1,22 @@
 #pragma once
 
-#include "platform/MCChangedCells.h"
+#include "platform/MCCellGrid.h"
 #include "vfx/MCVfx.h"
 
 /// <summary>
-/// Port-only (Redux HD; the software renderer): what a window held under the draws made into it since it was last put
-/// back, kept a cell at a time. While <see cref="On"/>, each software draw into the window first saves the cells it
-/// reaches that it hasn't saved yet (MCRenderer::SaveUnder); <see cref="PutBack"/> writes them back. The kept ground
-/// uses it: the world surface keeps the ground between frames, and only where the units and effects were drawn over it
-/// is it put back.
+/// Port-only (Redux HD; the software renderer): the ground under what's drawn over it on the world surface, kept a cell
+/// at a time. While <see cref="On"/>, the first draw to reach a cell saves its ground, and the cell knows what was drawn
+/// on it (<see cref="Drawn"/>). The kept world (MCKeptWorld) puts the ground back and draws again only the cells whose
+/// draws changed; the kept ground (terrain/MCKeptGround.h) puts back those it draws in. The cells move with the ground
+/// (<see cref="Move"/>), so what stands on it stays saved as the view pans.
 /// </summary>
 class MCSavedUnder
 {
 public:
-    /// <summary>A cell's width and height, as shifts (32 x 32 pixels).</summary>
-    static constexpr int32_t CellShiftX = MCChangedCells::ShiftX;
-    static constexpr int32_t CellShiftY = MCChangedCells::ShiftY;
+    /// <summary>What's drawn on a cell: nothing, so its ground isn't saved and lies bare.</summary>
+    static constexpr uint64_t Bare = 0;
+    /// <summary>... or draws made as they came, not known (see <see cref="Save"/>). Anything else: a hash of its draws.</summary>
+    static constexpr uint64_t Unknown = 1;
 
     /// <summary>Whether draws into the window save what they cover.</summary>
     bool On = false;
@@ -27,8 +28,14 @@ public:
     bool Keeping = false;
 
     /// <summary>
-    /// Where the window's pixels changed: the cells saved (something is drawn there) and put back, what its keeper marks,
-    /// and all of it while draws aren't seen (<see cref="DrawnUnseen"/>).
+    /// Whether the window holds the last frame's picture where its keeper didn't draw: what's drawn over the ground is
+    /// worth holding back (MCKeptWorld). Not where the whole ground was drawn.
+    /// </summary>
+    bool Kept = false;
+
+    /// <summary>
+    /// Where the window's pixels changed: where something is drawn as it comes and where ground is put back, what its
+    /// keepers mark, and all of it while draws aren't seen (<see cref="DrawnUnseen"/>).
     /// </summary>
     MCChangedCells Changes;
 
@@ -44,18 +51,20 @@ public:
     /// <summary>Sizes it for a window of <paramref name="width"/> x <paramref name="height"/>, nothing saved.</summary>
     void Size(int32_t width, int32_t height);
 
+    /// <summary>Whether it's sized for <paramref name="window"/>, which has pixels.</summary>
+    bool Fits(const MCWindow& window) const
+    {
+        return window.Pixels != nullptr && window.XMax + 1 == _Grid.Width && window.YMax + 1 == _Grid.Height;
+    }
+
     /// <summary>
-    /// Saves the cells of <paramref name="window"/> that <paramref name="box"/> reaches (cut to the window) and that
-    /// haven't been saved since the last put-back. When they would take the cells saved past half the window's, or the
-    /// window isn't the size this was made for, it saves nothing, stops saving and is <see cref="Lost"/>: the window is
-    /// to be drawn whole.
+    /// A draw made as it comes reaches <paramref name="box"/> of <paramref name="window"/>: the bare cells there are
+    /// saved, and what's drawn on all of them is <see cref="Unknown"/>. In a window this wasn't sized for it saves
+    /// nothing, stops saving and is <see cref="Lost"/>: the window is to be drawn whole.
     /// </summary>
     void Save(const MCWindow& window, const MCRect& box) { Save(window, std::span<const MCRect>(&box, 1)); }
 
-    /// <summary>
-    /// <see cref="Save"/> for all of <paramref name="boxes"/> together (a line's pixels, an ellipse's runs): their cells
-    /// are all saved, or, past the limit, none.
-    /// </summary>
+    /// <summary><see cref="Save"/> for each of <paramref name="boxes"/> (a line's pixels, an ellipse's runs).</summary>
     void Save(const MCWindow& window, std::span<const MCRect> boxes);
 
     /// <summary>
@@ -65,40 +74,76 @@ public:
     /// </summary>
     void Cleared();
 
-    /// <summary>Writes the saved cells back into <paramref name="window"/>; then nothing is saved. Returns the pixels written.</summary>
+    /// <summary>
+    /// The window's picture moved by (<paramref name="dx"/>, <paramref name="dy"/>), what's saved with it. A cell the move
+    /// brings further into view has saved only what was in view.
+    /// </summary>
+    void Move(int32_t dx, int32_t dy);
+
+    /// <summary>Puts all of the saved ground back into <paramref name="window"/>: every cell is bare. Returns the pixels written.</summary>
     int64_t PutBack(MCWindow& window);
+
+    /// <summary><see cref="PutBack"/> for the cells <paramref name="box"/> reaches.</summary>
+    int64_t PutBack(MCWindow& window, const MCRect& box);
+
+    /// <summary>
+    /// The window as its ground alone: <paramref name="window"/> copied into <paramref name="ground"/> (of its size), the
+    /// saved ground put back there; nothing changes here.
+    /// </summary>
+    void CopyGround(const MCWindow& window, MCWindow& ground) const;
 
     /// <summary>Forgets what was saved (the window is to be drawn whole), whether it was lost and whether it was cleared.</summary>
     void Drop();
 
+    /// <summary>What's drawn on the saved cells isn't known any more: each is drawn again.</summary>
+    void Forget();
+
+    /// <summary>What the window holds isn't known: it's to be drawn whole.</summary>
+    void Lose();
+
     /// <summary>
-    /// Whether a draw reached more than it could save since the last put-back (see <see cref="Save"/>), or the window
-    /// was cleared (<see cref="Cleared"/>).
+    /// Whether what the window holds isn't known: it was cleared (<see cref="Cleared"/>), or drawn into as another size
+    /// (<see cref="Save"/>).
     /// </summary>
     bool Lost() const { return _Lost; }
 
     /// <summary>Whether the window holds only zeros: cleared, and nothing drawn into it since (see <see cref="Cleared"/>).</summary>
     bool Zeroed() const { return _Zeroed; }
 
-private:
-    /// <summary>Copies the rows of <paramref name="box"/> (in the window) from one picture of the window's size to another.</summary>
-    void CopyBox(const uint8_t* from, uint8_t* to, const MCRect& box) const;
+    // For the window's kept draws (MCKeptWorld).
+
+    const MCCellGrid& Grid() const { return _Grid; }
+
+    /// <summary>What's drawn on a cell (<see cref="Bare"/>, <see cref="Unknown"/> or its draws' hash).</summary>
+    uint64_t Drawn(size_t cell) const { return _Drawn[cell]; }
 
     /// <summary>
-    /// Calls <paramref name="each"/>(cell row, its flags, first column, last column) for each row of cells each of
-    /// <paramref name="boxes"/> reaches (cut to the window).
+    /// Makes a cell of <paramref name="window"/> its ground, saved when <paramref name="draws"/> are to come
+    /// (<see cref="Bare"/>: none).
     /// </summary>
-    template <typename Each> void EachCellRow(std::span<const MCRect> boxes, Each&& each);
+    void Start(MCWindow& window, int32_t column, int32_t row, uint64_t draws);
 
-    int32_t _Width = 0;
-    int32_t _Height = 0;
-    int32_t _Across = 0;
-    int32_t _Down = 0;
-    /// <summary>Per cell, whether it's saved (or, within a Save, being taken).</summary>
-    std::vector<uint8_t> _Saved;
-    size_t _SavedCount = 0;
-    /// <summary>The saved cells' pixels, where they lie in the window (the rest unused).</summary>
+private:
+    /// <summary>A cell's pixels, saved (where it's cut by the window's edge, only those in it).</summary>
+    static constexpr size_t CellPixels = size_t{1} << (MCCellGrid::ShiftX + MCCellGrid::ShiftY);
+
+    /// <summary>Saves a cell's ground.</summary>
+    void Take(const MCWindow& window, int32_t column, int32_t row);
+
+    /// <summary>Writes a cell's saved ground into <paramref name="window"/>. Returns the pixels written.</summary>
+    int64_t Lay(MCWindow& window, int32_t column, int32_t row) const;
+
+    /// <summary>Calls <paramref name="each"/>(a row of the cell in the window, in what's saved, its pixels).</summary>
+    template <typename Each> int64_t EachRow(int32_t column, int32_t row, Each&& each) const;
+
+    MCCellGrid _Grid;
+    /// <summary>Per cell, what's drawn on it, and where its saved ground lies in <c>_Pixels</c> (a cell's worth each).</summary>
+    std::vector<uint64_t> _Drawn;
+    std::vector<uint32_t> _Slots;
     std::vector<uint8_t> _Pixels;
+    /// <summary>Room to move the cells' rows in.</summary>
+    std::vector<uint64_t> _DrawnThen;
+    std::vector<uint32_t> _SlotsThen;
     bool _Lost = false;
     bool _Zeroed = false;
 };

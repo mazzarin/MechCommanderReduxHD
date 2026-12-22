@@ -26,7 +26,7 @@ namespace
     constexpr std::string_view WholeCount = "ground whole";
     constexpr std::string_view BoxesCount = "ground boxes";
     constexpr std::string_view BoxPixelsCount = "ground box pixels";
-    /// <summary>... and the pixels of ground put back where the last frame's units and effects were drawn.</summary>
+    /// <summary>... and the pixels of ground put back under the boxes, where something stood.</summary>
     constexpr std::string_view UnderPixelsCount = "ground under pixels";
     /// <summary>... and the moved frames that had to move the pixels themselves, out of room.</summary>
     constexpr std::string_view OutOfRoomCount = "ground out of room";
@@ -233,13 +233,14 @@ namespace
 
 struct MCKeptGround::MCState
 {
-    /// <summary>What the units and effects drew over on the world surface since the ground was drawn (MCSavedUnder).</summary>
+    /// <summary>The ground under what's drawn over it on the world surface (MCSavedUnder).</summary>
     std::shared_ptr<MCSavedUnder> Under = std::make_shared<MCSavedUnder>();
     /// <summary>A view onto the world surface cut to a box (its scissor), and a pane over all of it.</summary>
     std::shared_ptr<MCWindow> Cut;
     std::shared_ptr<MCPane> CutPane;
-    /// <summary>The ground drawn whole, to compare with (CheckEveryFrame).</summary>
+    /// <summary>The ground drawn whole, and the kept ground without what stands on it, to compare (CheckEveryFrame).</summary>
     MCPicture Checked;
+    MCPicture Bare;
 
     /// <summary>
     /// Whether the world surface holds the last frame's ground (under what's saved in Under), drawn as the fields below
@@ -704,8 +705,8 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         state.Valid = false;
     }
 
-    // Whether the last frame's units and effects covered too much to save (or the surface was cleared since).
-    const bool covered = under.Lost();
+    // Whether the surface was cleared since, or drawn into as another size.
+    const bool lost = under.Lost();
 
     // This frame's looks, of the quads on the pane.
     state.Now.resize(quads);
@@ -721,7 +722,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
                        state.HazeFactor != ground.HazeFactor || state.HazeInc != hazeInc ||
                        state.HazeTables != hazeTables || state.Cache != &ground.Cache ||
                        state.QuadsSide != ground.QuadsSide;
-    bool whole = fresh || covered;
+    bool whole = fresh || lost;
     int32_t dx = 0;
     int32_t dy = 0;
     const int32_t rowStep = row - state.Row;
@@ -731,7 +732,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     if (whole)
     {
-        (fresh ? counts.WholeNew : counts.WholeCovered)++;
+        (fresh ? counts.WholeNew : counts.WholeLost)++;
         state.Boxes.clear();
     }
     else
@@ -747,12 +748,12 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         }
     }
 
-    // What the last frame's units and effects drew over the ground: put back when the ground is kept.
-    const int64_t putBack = whole ? 0 : under.PutBack(*target);
-    under.Drop();
+    // The ground put back under this frame's boxes.
+    int64_t putBack = 0;
 
     if (whole)
     {
+        under.Drop();
         const MCGlobalPaneScope drawing(pane);
 
         // A cleared surface holds Uncovered (zeros) already.
@@ -778,6 +779,9 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
                 counts.OutOfRoom++;
                 MCFrameLog::Count(OutOfRoomCount);
             }
+
+            // What stands on the ground moves with it.
+            under.Move(dx, dy);
         }
 
         const MCGlobalPaneScope drawing(state.CutPane);
@@ -792,6 +796,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
         for (const MCRect& box : state.Boxes)
         {
+            putBack += under.PutBack(*target, box);
             under.Changes.Mark(box);
             state.Cut->View->Scissor = box;
             VfxPaneWipe(*state.CutPane, Uncovered);
@@ -837,7 +842,10 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         if (!state.Checked.Is(width, height))
         {
             state.Checked.Make(width, height);
+            state.Bare.Make(width, height);
         }
+
+        under.CopyGround(*target, *state.Bare.Window);
 
         {
             const MCGlobalPaneScope drawing(state.Checked.Pane);
@@ -847,7 +855,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
         counts.Checked++;
 
-        if (const std::optional<MCDifference> difference = FirstDifference(*target, *state.Checked.Window);
+        if (const std::optional<MCDifference> difference = FirstDifference(*state.Bare.Window, *state.Checked.Window);
             difference.has_value() && counts.Different++ == 0)
         {
             counts.First = std::format(
@@ -876,5 +884,6 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     // From here to the next frame's ground, what's drawn over it is saved.
     under.Keeping = false;
     under.On = true;
+    under.Kept = !whole;
     return true;
 }

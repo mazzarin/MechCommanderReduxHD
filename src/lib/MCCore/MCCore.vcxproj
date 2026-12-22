@@ -493,6 +493,7 @@
     <ClCompile Include="platform\MCDirectPlay.cpp" />
     <ClCompile Include="platform\MCDisplay.cpp" />
     <ClCompile Include="platform\MCDrawReach.cpp" />
+    <ClCompile Include="platform\MCDrawRecorder.cpp" />
     <ClCompile Include="platform\MCFileSystem.cpp" />
     <ClCompile Include="platform\MCFlac.cpp" />
     <ClCompile Include="platform\MCFrameComposer.cpp" />
@@ -510,6 +511,7 @@
     <ClCompile Include="platform\MCIceTransport.cpp" />
     <ClCompile Include="platform\MCInput.cpp" />
     <ClCompile Include="platform\MCKeptScreen.cpp" />
+    <ClCompile Include="platform\MCKeptWorld.cpp" />
     <ClCompile Include="platform\MCMemoryLedger.cpp" />
     <ClCompile Include="platform\MCMemoryRoom.cpp" />
     <ClCompile Include="platform\MCNetSwitch.cpp" />
@@ -1136,12 +1138,14 @@
     <ClInclude Include="platform\MCAllocator.h" />
     <ClInclude Include="platform\MCAudio.h" />
     <ClInclude Include="platform\MCBlockStore.h" />
+    <ClInclude Include="platform\MCCellGrid.h" />
     <ClInclude Include="platform\MCChangedBoxes.h" />
     <ClInclude Include="platform\MCChangedCells.h" />
     <ClInclude Include="platform\MCCursor.h" />
     <ClInclude Include="platform\MCDirectPlay.h" />
     <ClInclude Include="platform\MCDisplay.h" />
     <ClInclude Include="platform\MCDrawReach.h" />
+    <ClInclude Include="platform\MCDrawRecorder.h" />
     <ClInclude Include="platform\MCFileSystem.h" />
     <ClInclude Include="platform\MCFlac.h" />
     <ClInclude Include="platform\MCFrameComposer.h" />
@@ -1152,6 +1156,7 @@
     <ClInclude Include="platform\MCIceTransport.h" />
     <ClInclude Include="platform\MCInput.h" />
     <ClInclude Include="platform\MCKeptScreen.h" />
+    <ClInclude Include="platform\MCKeptWorld.h" />
     <ClInclude Include="platform\MCMemoryLedger.h" />
     <ClInclude Include="platform\MCMemoryRoom.h" />
     <ClInclude Include="platform\MCNetSwitch.h" />

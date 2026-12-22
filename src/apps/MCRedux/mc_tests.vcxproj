@@ -944,6 +944,7 @@
     <ClCompile Include="tests\InternetScreenTests.cpp" />
     <ClCompile Include="tests\KeptGroundTests.cpp" />
     <ClCompile Include="tests\KeptScreenTests.cpp" />
+    <ClCompile Include="tests\KeptWorldTests.cpp" />
     <ClCompile Include="tests\LauncherFolderTests.cpp" />
     <ClCompile Include="tests\LibTests.cpp" />
     <ClCompile Include="tests\LinkupTests.cpp" />
@@ -1086,6 +1087,7 @@
     <ClInclude Include="tests\MCScratchFolder.h" />
     <ClInclude Include="tests\MCTest.h" />
     <ClInclude Include="tests\MCTestArchive.h" />
+    <ClInclude Include="tests\MCTestDraws.h" />
     <ClInclude Include="tests\MCTestFans.h" />
     <ClInclude Include="tests\MCTestGuest.h" />
     <ClInclude Include="tests\MCTestHost.h" />

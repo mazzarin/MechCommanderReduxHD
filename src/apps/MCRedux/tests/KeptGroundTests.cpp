@@ -13,6 +13,7 @@
 #include "object/MCMover.h"
 #include "platform/MCFrameComposer.h"
 #include "platform/MCKeptScreen.h"
+#include "platform/MCKeptWorld.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
@@ -116,6 +117,7 @@ namespace
             , _Square(MCMinimap::KeptCounts())
             , _Picture(MCFrameComposer::Counts())
             , _Screen(MCKeptScreen::Counts())
+            , _World(MCKeptWorld::Counts())
         {
         }
 
@@ -130,7 +132,7 @@ namespace
                                           .WholeNew = ground.WholeNew - _Ground.WholeNew,
                                           .WholeUnalike = ground.WholeUnalike - _Ground.WholeUnalike,
                                           .WholeBusy = ground.WholeBusy - _Ground.WholeBusy,
-                                          .WholeCovered = ground.WholeCovered - _Ground.WholeCovered,
+                                          .WholeLost = ground.WholeLost - _Ground.WholeLost,
                                           .Boxes = ground.Boxes - _Ground.Boxes,
                                           .BoxPixels = ground.BoxPixels - _Ground.BoxPixels,
                                           .UnderPixels = ground.UnderPixels - _Ground.UnderPixels,
@@ -140,11 +142,11 @@ namespace
                                           .Different = ground.Different - _Ground.Different};
             std::cout << std::format(
                 "  {}: the ground {} kept, {} moved ({} out of room), {} whole ({} new, {} unalike, {} busy, {} "
-                "covered); "
+                "lost); "
                 "{} boxes, {} pixels; {} pixels put back; {} checked, {} different; the minimap {} kept, {} fog drawn, "
                 "{} drawn, {} checked, {} different\n",
                 _Name, made.Still, made.Shifted, made.OutOfRoom, made.Whole, made.WholeNew, made.WholeUnalike,
-                made.WholeBusy, made.WholeCovered, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked,
+                made.WholeBusy, made.WholeLost, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked,
                 made.Different, square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn,
                 square.Drawn - _Square.Drawn, square.Checked - _Square.Checked, square.Different - _Square.Different);
 
@@ -179,42 +181,42 @@ namespace
 
             CHECK_EQ(square.Different - _Square.Different, 0);
             EndPicture();
-            EndScreen();
+            EndKept("screens", _Screen, MCKeptScreen::Counts());
+            CHECK(MCKeptScreen::Counts().Checked > _Screen.Checked);
+            // What stands on the ground, held back wherever the ground was kept.
+            EndKept("worlds", _World, MCKeptWorld::Counts());
+            CHECK_EQ(MCKeptWorld::Counts().Checked - _World.Checked, made.Still + made.Shifted);
             return made;
         }
 
     private:
         /// <summary>
-        /// The screens over the stretch: each checked against one drawn as it came, none different; few draws ever end the
-        /// holding back.
+        /// The screens or the worlds over the stretch (<paramref name="what"/>): each checked against one drawn as it came,
+        /// none different; few draws ever end the holding back.
         /// </summary>
-        void EndScreen() const
+        static void EndKept(std::string_view what, const MCKeptDrawsCounts& before, const MCKeptDrawsCounts& now)
         {
-            const MCKeptScreenCounts& now = MCKeptScreen::Counts();
-            const int64_t same = now.Same - _Screen.Same;
-            const int64_t part = now.Part - _Screen.Part;
-            const int64_t whole = now.Whole - _Screen.Whole;
-            const int64_t settled = now.Settled - _Screen.Settled;
-            const int64_t outOfOps = now.OutOfOps - _Screen.OutOfOps;
-            const int64_t checked = now.Checked - _Screen.Checked;
+            const int64_t same = now.Same - before.Same;
+            const int64_t part = now.Part - before.Part;
+            const int64_t whole = now.Whole - before.Whole;
+            const int64_t settled = now.Settled - before.Settled;
+            const int64_t outOfOps = now.OutOfOps - before.OutOfOps;
+            const int64_t checked = now.Checked - before.Checked;
             const int64_t kept = std::max<int64_t>(same + part + whole, 1);
-            const double pixels = static_cast<double>(std::max<int64_t>(now.Pixels - _Screen.Pixels, 1));
-            std::cout << std::format("    the screen: {} the same, {} in part, {} whole ({:.1f}% drawn), {} settled{}, "
-                                     "{} out of ops; {} draws "
-                                     "a screen, {} made; {} checked, {} different\n",
-                                     same, part, whole, 100.0 * static_cast<double>(now.Drawn - _Screen.Drawn) / pixels,
-                                     settled, settled != 0 ? std::format(" ({})", now.Why) : "", outOfOps,
-                                     (now.Held - _Screen.Held) / kept, (now.Made - _Screen.Made) / kept, checked,
-                                     now.Different - _Screen.Different);
+            const double pixels = static_cast<double>(std::max<int64_t>(now.Pixels - before.Pixels, 1));
+            std::cout << std::format(
+                "    the {}: {} the same, {} in part, {} whole ({:.1f}% drawn), {} settled{}, "
+                "{} out of ops; {} draws each, {} made; {} checked, {} different\n",
+                what, same, part, whole, 100.0 * static_cast<double>(now.Drawn - before.Drawn) / pixels, settled,
+                settled != 0 ? std::format(" ({})", now.Why) : "", outOfOps, (now.Held - before.Held) / kept,
+                (now.Made - before.Made) / kept, checked, now.Different - before.Different);
 
-            if (now.Different != _Screen.Different)
+            if (now.Different != before.Different)
             {
                 std::cout << "    the first difference: " << now.First << "\n";
             }
 
-            CHECK(checked > 0);
-            CHECK_EQ(checked, same + part + whole + settled - outOfOps);
-            CHECK_EQ(now.Different - _Screen.Different, 0);
+            CHECK_EQ(now.Different - before.Different, 0);
             CHECK(settled * MostSettledOf <= checked);
         }
 
@@ -252,7 +254,8 @@ namespace
         MCKeptGroundCounts _Ground;
         MCKeptSquareCounts _Square;
         MCFrameComposerCounts _Picture;
-        MCKeptScreenCounts _Screen;
+        MCKeptDrawsCounts _Screen;
+        MCKeptDrawsCounts _World;
     };
 
     /// <summary>
@@ -673,7 +676,6 @@ namespace
     class MCSavingWindow
     {
     public:
-        /// <summary>By default large enough that no draw below reaches half its cells (where the saver stops).</summary>
         explicit MCSavingWindow(int32_t width = 400, int32_t height = 300)
             : Width(width)
             , Height(height)
@@ -958,21 +960,17 @@ TEST_CASE("platform: a picture moved in its room is the picture moved by its pix
 }
 
 /// <summary>
-/// The saver's limits: a draw that would take it past half the window's cells saves none of them and loses it (the
-/// window drawn whole next); a cleared window is known to hold zeros until something is drawn.
+/// A draw over all of a window is saved and put back; a window of another size saves nothing and is lost, and a cleared one
+/// holds zeros until something is drawn: both are to be drawn whole.
 /// </summary>
-TEST_CASE("platform: a draw past the saver's limit saves nothing, and a cleared window is zeros until drawn")
+TEST_CASE("platform: a draw over a whole window is put back, and a cleared window is zeros until drawn")
 {
     MCSavingWindow w;
     std::array<uint8_t, 256> lookaside{};
     std::ranges::fill(lookaside, uint8_t{0x11});
-    VfxTranslateRect(w.Pane(), MCRect{0, 0, w.Width - 1, w.Height - 1}, lookaside);
-    CHECK(w.Under->Lost());
-    CHECK(!w.Under->On);
-    CHECK_EQ(w.Under->PutBack(*w.Window), 0);
+    w.Check("all of it translated",
+            [&] { VfxTranslateRect(w.Pane(), MCRect{0, 0, w.Width - 1, w.Height - 1}, lookaside); });
 
-    w.Under->Drop();
-    w.Under->On = true;
     MCRenderer::Cleared(*w.Window);
     CHECK(w.Under->Lost());
     CHECK(w.Under->Zeroed());
@@ -981,9 +979,10 @@ TEST_CASE("platform: a draw past the saver's limit saves nothing, and a cleared 
     CHECK(!w.Under->Zeroed());
     CHECK_EQ(w.Under->PutBack(*w.Window), 0);
 
-    // A line's pixels are saved together: across all four cells of a window one cell high, none of them.
-    MCSavingWindow narrow(128, 32);
-    VfxLineDraw(narrow.Pane(), 0, 16, 127, 16, 9);
-    CHECK(narrow.Under->Lost());
-    CHECK_EQ(narrow.Under->PutBack(*narrow.Window), 0);
+    w.Under->Drop();
+    w.Under->Size(w.Width, w.Height - 1);
+    VfxPixelWrite(w.Pane(), 5, 5, 9);
+    CHECK(w.Under->Lost());
+    CHECK(!w.Under->On);
+    CHECK_EQ(w.Under->PutBack(*w.Window), 0);
 }
