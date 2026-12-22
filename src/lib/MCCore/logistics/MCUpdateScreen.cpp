@@ -63,6 +63,8 @@ namespace
     constexpr std::string_view InstallingText = "Installing. The game will restart by itself.";
     constexpr std::string_view UnreachableText = "Couldn't reach the update server.";
     constexpr std::string_view NoSpaceFormat = "Not enough space: {} needed, {} free.";
+    /// <summary>After it, where the room was for an HD pack no longer chosen (MCUpdater::MCStatus::HdLeftOut).</summary>
+    constexpr std::string_view WithoutHdText = " Retry to update without the HD pack.";
     constexpr std::string_view DamagedText = "The download was damaged.";
     constexpr std::string_view FailedFormat = "The update failed: {}";
 
@@ -143,7 +145,8 @@ namespace
                 if (status.NeededBytes != 0)
                 {
                     return std::format(NoSpaceFormat, MCUpdateWork::SizeText(status.NeededBytes),
-                                       MCUpdateWork::SizeText(status.FreeBytes));
+                                       MCUpdateWork::SizeText(status.FreeBytes)) +
+                           std::string(status.HdLeftOut ? WithoutHdText : std::string_view());
                 }
 
                 break;

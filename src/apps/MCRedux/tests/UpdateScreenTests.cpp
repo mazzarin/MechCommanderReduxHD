@@ -180,6 +180,12 @@ TEST_CASE("update screen: the status line says each state in the game's words")
                    .NeededBytes = 74 * Gigabyte / 10,
                    .FreeBytes = 21 * Gigabyte / 10}),
              "Not enough space: 7.4 GB needed, 2.1 GB free.");
+    CHECK_EQ(text({.Stage = MCStage::Failed,
+                   .Failure = MCFailureKind::DiskFull,
+                   .NeededBytes = 74 * Gigabyte / 10,
+                   .FreeBytes = 21 * Gigabyte / 10,
+                   .HdLeftOut = true}),
+             "Not enough space: 7.4 GB needed, 2.1 GB free. Retry to update without the HD pack.");
     CHECK_EQ(text({.Stage = MCStage::Failed, .Failure = MCFailureKind::Damaged}), "The download was damaged.");
     CHECK_EQ(text({.Stage = MCStage::Failed, .Error = "another copy of the game is installing it"}),
              "The update failed: another copy of the game is installing it.");

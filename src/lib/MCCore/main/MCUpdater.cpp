@@ -960,6 +960,13 @@ namespace
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
         ChangeSets = MCContentUpdater::Wanted(*Content, *disk, Record);
         SetsFailure.reset();
+
+        // The HD pack the disk had no room for isn't chosen any more (LeaveHdOut): this change isn't its.
+        if (Hd.Stage == MCStage::Failed && !HdChangeWanted())
+        {
+            Hd.Stage = MCStage::None;
+        }
+
         HdInChange = HdChangeWanted() || Hd.Stage != MCStage::None;
         Hd.Stopping = false;
         // A new change: what the start said of another copy is past (ReadHd reads it again).
@@ -1097,6 +1104,35 @@ namespace
     }
 
     /// <summary>
+    /// A download failed for the disk's room (<paramref name="failure"/>) with an HD pack the copy doesn't have: HD is no
+    /// longer chosen, or every update and change of packages from now on would bring it too, and fail as this one did.
+    /// Its row says the room it needs.
+    /// </summary>
+    /// <returns>Whether HD was left out.</returns>
+    bool LeaveHdOut(const MCUpdateWork::MCFailure& failure)
+    {
+        if (failure.Kind != MCUpdateWork::MCFailureKind::DiskFull || !Hd.Chosen || Hd.Installed)
+        {
+            return false;
+        }
+
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+
+        if (const auto kept = MCContentUpdater::ChooseWithoutHd(*Content, *disk, Record); !kept)
+        {
+            SDL_Log("Updater: the HD pack stays chosen: %s", kept.error().c_str());
+            return false;
+        }
+
+        SDL_Log("Updater: the HD pack doesn't fit the disk: it's no longer chosen");
+        Hd.Chosen = false;
+        SharedHdChosen = MCContentUpdater::Wanted(*Content, *disk, Record).contains(MCContentList::CampaignsHdSet);
+        Hd.Stage = MCStage::Failed;
+        Hd.Error = std::format("it needs {} free", MCUpdateWork::SizeText(failure.BytesNeeded));
+        return true;
+    }
+
+    /// <summary>
     /// The change of sets' end: in at once, armed for the next start, nothing to change, stopped for a new choice, or
     /// failed.
     /// </summary>
@@ -1166,6 +1202,7 @@ namespace
                 Hd.Error.clear();
             }
 
+            LeaveHdOut(*SetsFailure);
             Changed();
             LookAfterChange();
             return;
@@ -1381,7 +1418,10 @@ namespace
                 Backend->Answer(MCAnswer::Later);
             }
 
-            Fail(error, true, StagingFailure != nullptr ? *StagingFailure : MCUpdateWork::MCFailure{});
+            const MCUpdateWork::MCFailure failure =
+                StagingFailure != nullptr ? *StagingFailure : MCUpdateWork::MCFailure{};
+            Current.HdLeftOut = LeaveHdOut(failure);
+            Fail(error, true, failure);
             return;
         }
 
@@ -1962,6 +2002,17 @@ auto MCUpdater::ChooseHd(bool chosen) -> void
     if (chosen)
     {
         sets.emplace(MCContentList::HdSet);
+
+        // One the disk had no room for comes at the art's size the player picked for it, which wasn't kept.
+        if (Hd.DownloadFailed() && Hd.PlayerPicked)
+        {
+            picked = MCContentUpdater::MCPicked::Player;
+
+            if (Hd.TwoXChosen)
+            {
+                sets.emplace(MCContentList::Hd2xSet);
+            }
+        }
     }
     else
     {
@@ -1976,13 +2027,15 @@ auto MCUpdater::ChooseHd(bool chosen) -> void
 
 auto MCUpdater::ChooseHdArt(bool twoX) -> void
 {
-    // The art's size is HD's: with no HD chosen there's nothing to size.
-    if (!Content || !Hd.Managed || !Hd.Chosen || (twoX == Hd.TwoXChosen && Hd.Stage != MCStage::Failed))
+    // The art's size is HD's: with no HD chosen, nor one that just didn't fit the disk, there's nothing to size.
+    if (!Content || !Hd.Managed || (!Hd.Chosen && !Hd.DownloadFailed()) ||
+        (twoX == Hd.TwoXChosen && Hd.Stage != MCStage::Failed))
     {
         return;
     }
 
     MCContentUpdater::MCSets sets = MCContentUpdater::Wanted(*Content, *MakeDisk(), Record);
+    sets.emplace(MCContentList::HdSet);
 
     if (twoX)
     {

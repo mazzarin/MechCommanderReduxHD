@@ -1464,6 +1464,45 @@ namespace
         release.SetList(std::move(list));
     }
 
+    /// <summary>More than any disk holds: a file listed at this size finds no room, before a byte of it downloads.</summary>
+    constexpr uint64_t PastAnyDisk = uint64_t{1} << 50;
+
+    /// <summary>
+    /// The release's list with its <paramref name="path"/> bigger than any disk, whole and with the 2x art's too when
+    /// <paramref name="twoXToo"/>.
+    /// </summary>
+    void MakePastAnyDisk(MCHostedRelease& release, std::string_view path, bool twoXToo = false)
+    {
+        MCContentList::MCList list = release.List;
+
+        for (MCContentList::MCFile& file : list.Files)
+        {
+            if (file.Path == path)
+            {
+                file.Size = PastAnyDisk;
+                file.Patches.clear();
+            }
+        }
+
+        for (MCContentList::MCFile& file : list.Variants)
+        {
+            if (twoXToo && file.Path == path)
+            {
+                file.Size = PastAnyDisk;
+            }
+        }
+
+        release.SetList(std::move(list));
+    }
+
+    /// <summary>The copy brought to release 2 without HD, as the player chose.</summary>
+    void UpdateWithoutHd(const MCHostedRelease& release)
+    {
+        REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd).has_value());
+        UpdateToRelease2(release);
+        REQUIRE(InstalledSets(release) == WithoutHd);
+    }
+
     /// <summary>The sets the update <paramref name="release"/>'s copy is offered plans for.</summary>
     MCContentUpdater::MCSets OfferedSets(const MCHostedRelease& release)
     {
@@ -4701,6 +4740,45 @@ TEST_CASE_ISOLATED("game: HD OPTIONS says a failed HD art download in a player's
 }
 
 /// <summary>
+/// GET of an HD pack the disk has no room for says the room it needs, with GET to try again, and its art's size can
+/// still be picked: the 2x art may fit.
+/// </summary>
+TEST_CASE_ISOLATED("game: HD OPTIONS says the room the HD pack needs when it doesn't fit, and the 2x art can be got "
+                   "instead")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("hd-options-no-room");
+    AddTwoX(release);
+    MakePastAnyDisk(release, "HD/terrain.hda");
+    release.Machine = BigMachine;
+    UpdateWithoutHd(release);
+    MCUpdaterScope scope(release, false);
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenHdOptions();
+    REQUIRE(MCRemadeTest::Press(*prefs, HdPackRow));
+    REQUIRE(ScreenFramesUntil(MCStage::Failed));
+    ScreenFrames();
+    const std::string line = Line(*prefs, HdPackRow);
+    CHECK(line.starts_with("The download failed: it needs "));
+    CHECK(line.ends_with(" free."));
+    CHECK_EQ(HdPackButton(*prefs), "Get");
+
+    CHECK(!Held(*prefs, HdArtSizeRow));
+    REQUIRE(MCRemadeTest::ClickChoice(*prefs, HdArtSizeRow, 1));
+    Answer(std::format("Download the 2x HD art ({})?", MCUpdateWork::SizeText(TerrainAt2x.size() + Palette.size())),
+           true);
+    REQUIRE(ScreenFramesUntil(MCStage::Ready));
+    const std::optional<MCContentUpdater::MCChoice> choice = MCContentUpdater::Choice(*MakeDisk(), release.Game.Path());
+    REQUIRE(choice.has_value());
+    CHECK(choice->Sets == WithHd2x);
+    CHECK(choice->Picked == MCContentUpdater::MCPicked::Player);
+}
+
+/// <summary>
 /// HD that a start couldn't put in, another copy of the game running from the folder (one left out of sight in another
 /// Wine prefix: the fork's issue 5), says so, with RESTART to try again: it said the download failed, and GET failed
 /// again, the change being ready already.
@@ -5575,6 +5653,99 @@ TEST_CASE("updater: GET on a fan campaign's package downloads it while the game 
     CHECK_EQ(Read(save), std::string("the player's save"));
     CHECK_EQ(Read(game / "Campaigns" / "mine" / "own.fit"), std::string("the player's own file"));
     CHECK(InstallOwn(game) == own);
+}
+
+TEST_CASE("updater: HD the disk has no room for isn't kept chosen: its row says the room it needs, and a fan "
+          "campaign's REMOVE and the next release go in without it, one chosen by an earlier game too")
+{
+    MCHostedRelease release("hd-no-room");
+    const std::filesystem::path& game = release.Game.Path();
+    release.SetList(WithPackage(release, release.List, Dh42, "v1"));
+    MakePastAnyDisk(release, "HD/terrain.hda");
+    UpdateWithoutHd(release);
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        MCUpdater::GetCampaign(Dh42);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+        REQUIRE(FramesUntilIdle());
+
+        MCUpdater::ChooseHd(true);
+        REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Failed; }));
+        CHECK(!MCUpdater::HdPack().Chosen);
+        CHECK(MCUpdater::HdPack().Error.starts_with("it needs "));
+        CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == (MCContentUpdater::MCSets{"campaign:dh42", "game"}));
+
+        // The campaign goes at once, and the HD pack's row has nothing under way.
+        MCUpdater::RemoveCampaign(Dh42);
+        REQUIRE(FramesUntilIdle());
+        CHECK(!Row(Dh42).Installed);
+        CHECK(Row(Dh42).Stage == MCStage::None);
+        CHECK(MCUpdater::HdPack().Stage == MCStage::None);
+        CHECK(!release.Armed());
+    }
+
+    // Release 3, in a copy where a game before this one kept HD chosen: its first INSTALL has no room for HD too, and
+    // RETRY gets the release without it.
+    MCContentList::MCList next = release.List;
+    const std::string zip = StoredZip({{"data/third.fit", "new in v3"}});
+    Write(release.Host.Path() / "update-3.zip", zip);
+    next.Release = 3;
+    next.Zips.push_back({"update-3.zip", zip.size(), MCSha256::Of(zip)});
+    next.Files.push_back({.Path = "data/third.fit",
+                          .Set = "game",
+                          .Size = 9,
+                          .Sha256 = MCSha256::Of("new in v3"),
+                          .Zip = "update-3.zip"});
+    release.SetList(std::move(next), 2, 3);
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, WithHd).has_value());
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Failed; }));
+        CHECK(MCUpdater::Status().Failure == MCFailureKind::DiskFull);
+        CHECK(MCUpdateScreen::StatusText(MCUpdater::Status(), MCUpdater::RunningVersion())
+                  .ends_with(" free. Retry to update without the HD pack."));
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed; }));
+        CHECK(Stage() == MCStage::Ready);
+        CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithoutHd);
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(game / "data" / "third.fit"), std::string("new in v3"));
+    CHECK(InstalledSets(release) == WithoutHd);
+}
+
+TEST_CASE("updater: HD the disk has no room for is got again at the art's size the player picked for it")
+{
+    MCHostedRelease release("hd-no-room-size");
+    AddTwoX(release);
+    MakePastAnyDisk(release, "HD/terrain.hda", true);
+    release.Machine = BigMachine;
+    UpdateWithoutHd(release);
+    MCUpdaterScope scope(release, false);
+    const auto failed = [] { return MCUpdater::HdPack().Stage == MCStage::Failed; };
+    MCUpdater::ChooseHd(true);
+    REQUIRE(FramesUntil(failed));
+    CHECK(!MCUpdater::HdPack().TwoXChosen);
+    MCUpdater::ChooseHdArt(true);
+    REQUIRE(FramesUntil(failed));
+    CHECK(MCUpdater::HdPack().TwoXChosen);
+    CHECK(MCUpdater::HdPack().PlayerPicked);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), release.Game.Path()) == WithoutHd);
+
+    // GET again: the 2x art the player picked, not the machine's full.
+    MCUpdater::ChooseHd(true);
+    CHECK(MCUpdater::HdPack().Stage == MCStage::Downloading);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), release.Game.Path()) == WithHd2x);
+    REQUIRE(FramesUntil(failed));
+    CHECK(MCUpdater::HdPack().TwoXChosen);
 }
 
 TEST_CASE("updater: a package's change waits for the next start (RESTART) while its campaign plays or another copy of "

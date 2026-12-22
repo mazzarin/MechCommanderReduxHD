@@ -1265,6 +1265,15 @@ MCContentUpdater::MCSets MCContentUpdater::Wanted(const MCSetup& setup, MCUpdate
     return sets;
 }
 
+std::expected<void, std::string> MCContentUpdater::ChooseWithoutHd(const MCSetup& setup, MCUpdateDisk& disk,
+                                                                   const MCInstalled::MCRecord& installed)
+{
+    MCSets sets = Wanted(setup, disk, installed);
+    sets.erase(std::string(MCContentList::HdSet));
+    sets.erase(std::string(MCContentList::Hd2xSet));
+    return Choose(disk, setup.GameFolder, WithCampaignsHd(std::move(sets), installed));
+}
+
 bool MCContentUpdater::AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder)
 {
     if (!disk.Stat(ChosenPath(gameFolder)).Exists)

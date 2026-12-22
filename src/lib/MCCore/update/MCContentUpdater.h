@@ -319,6 +319,13 @@ namespace MCContentUpdater
                   MCFor purpose = MCFor::Keeping);
 
     /// <summary>
+    /// Keeps the sets the copy is to have (<see cref="Wanted"/>) but the HD pack, with its art's size: one the copy, whose
+    /// record is <paramref name="installed"/>, doesn't have and has no room for. A GET later takes the machine's size.
+    /// </summary>
+    std::expected<void, std::string> ChooseWithoutHd(const MCSetup& setup, MCUpdateDisk& disk,
+                                                     const MCInstalled::MCRecord& installed);
+
+    /// <summary>
     /// Port-only (Redux HD): <paramref name="sets"/> with the fan campaigns' HD sets as <see cref="Wanted"/> settles them
     /// for a copy keeping its release (<paramref name="installed"/>): each package's HD, and the shared HD the packages
     /// need, with HD alone. The packages are <paramref name="sets"/>' own (no definitive one added).

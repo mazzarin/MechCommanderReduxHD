@@ -159,6 +159,12 @@ namespace MCUpdater
         /// </summary>
         bool CopyRunning = false;
         MCHdHold Hold = MCHdHold::None;
+
+        /// <summary>
+        /// Whether the change that failed was a download, not a removal. One the disk had no room for is no longer
+        /// <see cref="Chosen"/>, but GET, or a pick of its art's size, tries again.
+        /// </summary>
+        bool DownloadFailed() const { return Stage == MCStage::Failed && (Chosen || !Installed); }
     };
 
     /// <summary>
@@ -241,6 +247,11 @@ namespace MCUpdater
         /// <summary>Failed for the disk's room (DiskFull): the bytes free the update needs, and the bytes the disk had.</summary>
         uint64_t NeededBytes = 0;
         uint64_t FreeBytes = 0;
+        /// <summary>
+        /// Failed for the disk's room with an HD pack the copy doesn't have, which is no longer chosen: INSTALL tries
+        /// again without it.
+        /// </summary>
+        bool HdLeftOut = false;
         /// <summary>Ready: how it goes in.</summary>
         MCGoesIn GoesIn = MCGoesIn::AsItQuits;
     };
