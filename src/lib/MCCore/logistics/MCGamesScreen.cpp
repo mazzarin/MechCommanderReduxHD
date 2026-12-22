@@ -1682,6 +1682,8 @@ void MCGamesScreen::OpenUpdate(std::optional<MCListedGame> joinAfter)
     }
 
     MCLobbyUpdate::JoinAfterUpdate(std::move(after));
+    // The start's check may have found none (one out since, skipped, or the server out of reach): UPDATE looks again.
+    MCUpdater::LookNow();
 }
 
 void MCGamesScreen::CallOff()

@@ -286,6 +286,9 @@ namespace MCContentUpdater
     /// <summary>The player skipped <paramref name="offer"/>: its release isn't offered again (a higher one is).</summary>
     std::expected<void, std::string> Skip(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer);
 
+    /// <summary>The player asks for an update: the release they skipped, if any, is offered again.</summary>
+    std::expected<void, std::string> ForgetSkip(const MCSetup& setup, MCUpdateDisk& disk);
+
     /// <summary>The sets a copy with no record has: the game's data, and HD when its folder is in the game folder.</summary>
     MCSets SetsFound(const std::filesystem::path& gameFolder);
 

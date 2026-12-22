@@ -21,6 +21,7 @@ namespace
 {
     using MCContentUpdater::MCOffer;
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCLook;
     using MCUpdater::MCStage;
 
     /// <summary>
@@ -125,6 +126,8 @@ namespace
     uint64_t ListChanges = 0;
     /// <summary>The start's check was made: once a run.</summary>
     bool CheckedAtStart = false;
+    /// <summary>The look the player asked for (<see cref="MCUpdater::LookNow"/>).</summary>
+    MCLook Asked = MCLook::None;
 
     /// <summary>The content's updater: the copy, its host, where it is and the update offered.</summary>
     std::optional<MCContentUpdater::MCSetup> Content;
@@ -242,6 +245,18 @@ namespace
         }
     }
 
+    /// <summary>
+    /// The look the player asked for, when it's at <paramref name="from"/>, is at <paramref name="to"/>: UPDATE says so.
+    /// </summary>
+    void MoveLook(MCLook from, MCLook to)
+    {
+        if (Asked == from)
+        {
+            Asked = to;
+            Changed();
+        }
+    }
+
     /// <summary>The program's backend looks for the build release.json gives this copy, told its entry there first.</summary>
     void CheckProgram()
     {
@@ -295,6 +310,7 @@ namespace
         LookAfterSets = false;
         SetsToldProgress = {};
         PackagesRecorded = nullptr;
+        Asked = MCLook::None;
     }
 
     /// <summary>Who chose the HD art's size, as the copy keeps it on <paramref name="disk"/> (the machine's without a choice kept).</summary>
@@ -495,6 +511,7 @@ namespace
     {
         const bool again = InstallAgain == MCAgain::Looking;
         InstallAgain = again ? MCAgain::Found : MCAgain::No;
+        Asked = MCLook::None;
         Step = MCStep::Offered;
         Current = {.Stage = again ? MCStage::Downloading : MCStage::Found,
                    .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
@@ -533,6 +550,7 @@ namespace
                 static_cast<unsigned long long>(Offer->Release.Number));
         Step = MCStep::Idle;
         LookAfterSets = true;
+        MoveLook(MCLook::Looking, MCLook::AfterDownload);
         LetOfferGo();
     }
 
@@ -1066,9 +1084,14 @@ namespace
             });
     }
 
-    /// <summary>INSTALL again found nothing to install (the release gone, or armed by another copy): nothing is shown.</summary>
+    /// <summary>
+    /// INSTALL again found nothing to install (the release gone, or armed by another copy): nothing is shown. Nor did a
+    /// look the player asked for find any, which UPDATE says.
+    /// </summary>
     void LookedInVain()
     {
+        MoveLook(MCLook::Looking, MCLook::Nothing);
+
         if (std::exchange(InstallAgain, MCAgain::No) != MCAgain::No && Current.Stage == MCStage::Downloading)
         {
             SDL_Log("Updater: the fresh check found nothing to install");
@@ -1168,6 +1191,7 @@ namespace
             SDL_Log("Updater: the change of sets goes in at the next start");
             Step = MCStep::SetsArmed;
             LookAfterSets = false;
+            MoveLook(MCLook::AfterDownload, MCLook::NextStart);
 
             if (HdInChange)
             {
@@ -1233,12 +1257,22 @@ namespace
     void LookForUpdate()
     {
         Step = MCStep::CheckingContent;
+        MoveLook(MCLook::AfterDownload, MCLook::Looking);
         PackagesRecorded = std::make_shared<std::optional<MCInstalled::MCRecord>>();
         RunWork(
             "the update's check",
             [setup = *Content, makeSource = MakeSource, recordPackages = Record.Release != 0 && !Record.PackagesKnown,
-             recorded = PackagesRecorded](MCUpdateWork::MCContext& context)
+             recorded = PackagesRecorded, asked = Asked == MCLook::Looking](MCUpdateWork::MCContext& context)
             {
+                // The player asks for it: a release they skipped is offered after all.
+                if (asked)
+                {
+                    if (const auto forgotten = MCContentUpdater::ForgetSkip(setup, *MakeDisk()); !forgotten)
+                    {
+                        SDL_Log("Updater: a release skipped stays skipped: %s", forgotten.error().c_str());
+                    }
+                }
+
                 return MCUpdateWork::WithSource<std::optional<MCOffer>>(
                     makeSource, context.Stop,
                     [&](MCContentStage::MCSource& source) -> MCWorkResult
@@ -1354,6 +1388,7 @@ namespace
             // No news for the player (offline, say): the next start looks again. A change of sets the player chose
             // still tries, and says so if it fails too.
             SDL_Log("Updater: the check failed: %s", error.c_str());
+            MoveLook(MCLook::Looking, MCLook::Failed);
             Settle();
             return;
         }
@@ -1850,6 +1885,45 @@ auto MCUpdater::CheckAtStart() -> void
     }
 
     LookForUpdate();
+}
+
+auto MCUpdater::LookNow() -> void
+{
+    if (!Available() || Waiting())
+    {
+        return;
+    }
+
+    SDL_Log("Updater: the player asks for a newer version than %s", RunningVersion().c_str());
+    CheckedAtStart = true;
+    Asked = MCLook::Looking;
+
+    if (!Content)
+    {
+        Backend->Check(std::nullopt);
+    }
+    else if (Step == MCStep::ChangingSets)
+    {
+        LookAfterSets = true;
+        Asked = MCLook::AfterDownload;
+    }
+    else if (Step == MCStep::SetsArmed)
+    {
+        Asked = MCLook::NextStart;
+    }
+    else if (Step == MCStep::Idle || Step == MCStep::CheckingContent)
+    {
+        // The start's check still running starts again, as it may have passed a release the player skipped. One further
+        // on (the program's look, a record catching up) ends as this one.
+        LookForUpdate();
+    }
+
+    Changed();
+}
+
+auto MCUpdater::Look() -> MCLook
+{
+    return Asked;
 }
 
 namespace
@@ -2527,6 +2601,7 @@ auto MCUpdater::Found(std::string version, std::string notes) -> void
     // After INSTALL again, it shows downloading and installs at the next frame.
     const bool again = InstallAgain == MCAgain::Looking;
     InstallAgain = again ? MCAgain::Found : MCAgain::No;
+    Asked = MCLook::None;
     Current = {.Stage = again ? MCStage::Downloading : MCStage::Found,
                .Version = Printable(version, MaxVersionLength, false),
                .Notes = Printable(notes, MaxNotesLength, true)};
@@ -2612,10 +2687,12 @@ auto MCUpdater::Installing() -> void
 
 auto MCUpdater::Failed(std::string error) -> void
 {
-    // The check itself failing (offline, say) is no news for the player: the next start looks again.
+    // The check itself failing (offline, say) is no news for the player, unless they asked for it: the next start looks
+    // again.
     if (Current.Stage == MCStage::None)
     {
         SDL_Log("Updater: the check failed: %s", error.c_str());
+        MoveLook(MCLook::Looking, MCLook::Failed);
 
         if (Content && Step == MCStep::CheckingProgram)
         {
@@ -2680,6 +2757,8 @@ auto MCUpdater::Closed() -> void
 
         return;
     }
+
+    MoveLook(MCLook::Looking, MCLook::Nothing);
 
     // Only an update not yet downloaded goes: one ready or installing installs when the game quits (Sparkle ends its
     // session once the install is armed), and a failure stays shown until the next start.

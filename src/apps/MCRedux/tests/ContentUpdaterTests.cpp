@@ -75,6 +75,7 @@ namespace
 {
     using namespace MCContentFixture;
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCLook;
     using MCUpdater::MCStage;
 
     constexpr std::string_view Group = "mc_content_updater_tests";
@@ -1032,6 +1033,69 @@ TEST_CASE("updater: a skip: kept, and the program's backend let go for now")
     REQUIRE(FramesUntilIdle());
     CHECK(Stage() == MCStage::None);
     CHECK(next.Program->Checks.empty());
+}
+
+TEST_CASE("updater: an update the player asks for: one skipped is offered again, one looked for while another download "
+          "runs comes after it, and a check that fails says so")
+{
+    MCHostedRelease release("asked");
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+        MCUpdater::Answer(MCAnswer::Skip);
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::None);
+        CHECK(MCUpdater::Look() == MCLook::None);
+
+        MCUpdater::LookNow();
+        CHECK(MCUpdater::Look() == MCLook::Looking);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+        CHECK(MCUpdater::Look() == MCLook::None);
+        MCUpdater::Answer(MCAnswer::Skip);
+    }
+
+    // Asked while the start's own check runs, past the skip or not.
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        MCUpdater::LookNow();
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+    }
+
+    // The release in, a change of the HD pack under way: the look waits for it, then for the start it goes in at.
+    UpdateToRelease2(release);
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::LookNow();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::Look() == MCLook::Nothing);
+        MCUpdater::ChooseHd(false);
+        REQUIRE(MCUpdater::HdPack().Stage == MCStage::Downloading);
+        MCUpdater::LookNow();
+        CHECK(MCUpdater::Look() == MCLook::AfterDownload);
+        REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+        CHECK(MCUpdater::Look() == MCLook::NextStart);
+        MCUpdater::LookNow();
+        CHECK(MCUpdater::Look() == MCLook::NextStart);
+    }
+
+    // The host answers nothing readable: said, once asked for.
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+    Write(release.Host.Path() / "release.json", "{");
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::Look() == MCLook::None);
+        MCUpdater::LookNow();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::Look() == MCLook::Failed);
+        CHECK(!MCUpdater::Waiting());
+    }
 }
 
 TEST_CASE("updater: the program's build isn't out yet: nothing is offered")

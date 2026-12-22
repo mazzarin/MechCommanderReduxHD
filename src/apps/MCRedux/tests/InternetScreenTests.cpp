@@ -1642,6 +1642,73 @@ TEST_CASE_ISOLATED("game: INTERNET's UPDATE comes back to INTERNET")
 }
 
 /// <summary>
+/// INTERNET's UPDATE with no update known (one out since the game started, one skipped, a check that failed) looks for
+/// one, and UPDATE says where that is: looking, none found, or that it failed over RETRY; one found is offered as any
+/// other. The page said nothing at all.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET's UPDATE with no update known looks for one and says how that goes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestUpdater::MCFakeUpdater updater;
+    MCServiceScript::ListScript list;
+    std::string asked;
+    MCServiceScript::SetupScope scope(MCServiceScript::ListOpener(list),
+                                      MCServiceScript::Answering(R"({"online":2})", asked), Service, Version);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    // The start's own check, which found nothing.
+    REQUIRE_EQ(updater.Log->Checks.size(), size_t{1});
+    MCUpdater::Closed();
+
+    const auto openUpdate = [&]
+    {
+        screen.PressUpdate();
+        REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
+        Settle();
+        const std::shared_ptr<MCUpdateScreen> update = MCRemadeTest::OnTop<MCUpdateScreen>();
+        REQUIRE(update != nullptr);
+        return update;
+    };
+
+    std::shared_ptr<MCUpdateScreen> update = openUpdate();
+    CHECK_EQ(updater.Log->Checks.size(), size_t{2});
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("Looking for an update."));
+    CHECK(!MCRemadeTest::Visible(*update, "act"));
+    MCUpdater::Closed();
+    Settle();
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("No newer version was found."));
+    CHECK(!MCRemadeTest::Visible(*update, "act"));
+    SaveWindowShot("internet no update found");
+    CHECK(!MCUpdater::Waiting());
+
+    // Opened again, it looks again; failing, RETRY does.
+    CHECK(MCScreenFlow::Back());
+    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    update = openUpdate();
+    CHECK_EQ(updater.Log->Checks.size(), size_t{3});
+    MCUpdater::Failed("the host can't be reached");
+    Settle();
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("Couldn't look for an update."));
+    REQUIRE(MCRemadeTest::Visible(*update, "act"));
+    CHECK_EQ(MCRemadeTest::Words(*update, "act"), std::string("Retry"));
+    REQUIRE(MCRemadeTest::Press(*update, "act"));
+    Settle();
+    CHECK_EQ(updater.Log->Checks.size(), size_t{4});
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("Looking for an update."));
+
+    // Found, it's offered as any update is.
+    MCUpdater::Found(std::string(NewerVersion), "Rooms come back after an update.");
+    Settle();
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("A newer version is out."));
+    REQUIRE(MCRemadeTest::Visible(*update, "act"));
+    CHECK_EQ(MCRemadeTest::Words(*update, "act"), std::string("Install"));
+}
+
+/// <summary>
 /// Port-only (Redux HD): an internet host's REMATCH (network/MCRoomEnd.h): its game keeps its place on the service
 /// through the match's session's end and comes back to it (the same code, no game hosted afresh), and its room is
 /// hosted again, a new session with the same name and the match's mission, listed out of battle (the match's start
