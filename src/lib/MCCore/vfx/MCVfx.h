@@ -10,6 +10,7 @@
 // and knows its texture; a pane refers to its window.
 
 struct MCWindow;
+struct MCWindowShade;
 struct MCTexture;
 
 /// <summary>A 256-byte colour table (fade, haze, remap, translate), borrowed for one call.</summary>
@@ -82,6 +83,11 @@ struct MCWindow
 
     /// <summary>Port: the room a picture that moves by its first pixel's place has (platform/MCSlidingPixels.h); none for others.</summary>
     MCRoom Room;
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): what the window is darkened through as it's shown under the screen, its
+    /// pixels staying as drawn (platform/MCWindowShade.h: the world by night); none for others. Whoever draws the window sets it.
+    /// </summary>
+    std::shared_ptr<const MCWindowShade> Shade;
 
     /// <summary>The number of pixels, <c>(x_max + 1) * (y_max + 1)</c> (0 for an empty window).</summary>
     size_t Size() const

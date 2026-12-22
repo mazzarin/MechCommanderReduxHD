@@ -42,8 +42,9 @@ struct MCFrameComposerCounts
 /// Port-only (Redux HD; the software renderer): the picture the window shows, the screen with its underlays under it
 /// (<see cref="MCComposeScaled"/>'s, or the screen at its own size), kept between frames: only what changed is
 /// composited again. The screen and its ops are compared with the last frame's; an underlay's changes are its marks
-/// (<see cref="MCRenderer::ChangesOf"/>), all of it changed when it has none. A frame that changes most of the picture
-/// (a pan, a zoom) is composited whole. The screen at its own size with nothing under it is the picture as it is.
+/// (<see cref="MCRenderer::ChangesOf"/>), all of it changed when it has none, and where its shade (MCWindowShade: the
+/// night) isn't the last frame's. A frame that changes most of the picture (a pan, a zoom) is composited whole. The
+/// screen at its own size with nothing under it is the picture as it is.
 /// </summary>
 class MCFrameComposer
 {

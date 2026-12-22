@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "sprite/MCPaletteNight.h"
 #include "color/MCPalette.h"
+#include "platform/MCRenderer.h"
 #include "vfx/MCVfxFunctions.h"
 
 namespace
@@ -17,7 +18,7 @@ namespace
     /// The beams' lift is worked out once a cell this many pixels square, at its middle: its levels' steps are too
     /// faint for the cells' stairs to show, and it's a quarter of the work.
     /// </summary>
-    constexpr int32_t LiftCell = 2;
+    constexpr int32_t LiftCell = MCWindowShade::CellSize;
     constexpr float CellMiddle = static_cast<float>(LiftCell) * 0.5f;
     /// <summary>
     /// A beam in the air, from the lamp to where its middle meets the ground, lifts at most this share of the night
@@ -193,6 +194,42 @@ namespace
 
         return std::max(air, MCSceneLights::GroundLight(beam, atX, atY, aspect) / MCSceneLights::HeadlightLight());
     }
+
+    /// <summary>
+    /// Whether the night over the world in <paramref name="pane"/> is laid over the picture made of it (its window's shade):
+    /// the CPU draws the world, and the pane is all of its window.
+    /// </summary>
+    bool LaidOver(const MCPane& pane)
+    {
+        const std::shared_ptr<const MCWindow> window = pane.Window.lock();
+        return MCRenderer::GpuDrawing() == MCGpuDrawing::Off && window != nullptr && window->Pixels != nullptr &&
+               !window->View.has_value() && pane.X0 == 0 && pane.Y0 == 0 && pane.X1 == window->XMax &&
+               pane.Y1 == window->YMax;
+    }
+
+    /// <summary>The night's tables, by their numbers: the art as drawn, then the palette's darkening ones.</summary>
+    std::vector<uint8_t> NightTables(const MCPalette& palette)
+    {
+        std::vector<uint8_t> tables(static_cast<size_t>(MCPaletteNight::NightDim + 1) * MCWindowShade::TableSize);
+
+        for (int32_t dim = 0; dim <= MCPaletteNight::NightDim; dim++)
+        {
+            const auto table =
+                tables.begin() + static_cast<ptrdiff_t>(dim) * static_cast<ptrdiff_t>(MCWindowShade::TableSize);
+
+            // The palette's second haze set darkens (the first lightens, as haze).
+            if (const std::optional<MCColorTable> darker = palette.GetHazePalette(-dim); darker.has_value())
+            {
+                std::ranges::copy(*darker, table);
+            }
+            else
+            {
+                std::iota(table, table + static_cast<ptrdiff_t>(MCWindowShade::TableSize), uint8_t{0});
+            }
+        }
+
+        return tables;
+    }
 }
 
 namespace MCPaletteNight
@@ -232,18 +269,13 @@ namespace MCPaletteNight
         return static_cast<int32_t>(std::lround(static_cast<float>(NightDim) * (1.0f - std::clamp(lift, 0.0f, 1.0f))));
     }
 
-    std::vector<MCShade> Shades(int32_t width, int32_t height, std::span<const MCSceneLight> beams, float aspect)
+    MCWindowShade NightOf(int32_t width, int32_t height, std::span<const MCSceneLight> beams, float aspect)
     {
-        std::vector<MCShade> shades;
-
-        if (width <= 0 || height <= 0 || aspect <= 0.0f)
-        {
-            return shades;
-        }
-
+        MCWindowShade night = MCWindowShade::Even(width, height, static_cast<uint8_t>(NightDim));
         std::vector<BeamBox> boxes;
 
-        for (const MCSceneLight& beam : beams)
+        // (A ground seen edge on has no beams on it.)
+        for (const MCSceneLight& beam : aspect > 0.0f ? beams : std::span<const MCSceneLight>())
         {
             if (const std::optional<BeamBox> box = BoxOf(beam, width, height, aspect); box.has_value())
             {
@@ -253,61 +285,76 @@ namespace MCPaletteNight
 
         const float spread = (MCSceneLights::HeadlightDegrees + BoxMoreDegrees) * std::numbers::pi_v<float> / 180.0f;
         const float spreadTan2 = std::tan(spread) * std::tan(spread);
-        std::vector<uint8_t> dims(static_cast<size_t>(width));
-        // The shades the row above ended (each row's runs carry on down while they keep their place and table).
-        std::vector<size_t> open;
-        std::vector<size_t> next;
 
-        // The pixels the beams may reach on the rows being drawn (the rest is the night).
-        int32_t lo = width;
-        int32_t hi = -1;
-
-        for (int32_t y = 0; y < height; y++)
+        for (size_t at = 0; at < night.Rows.size(); at++)
         {
-            // Each cell's lift, at its middle, for its rows.
-            if (y % LiftCell == 0)
+            const auto cellRow = static_cast<int32_t>(at);
+            const auto columnsOf = [](const BeamBox& box)
+            { return std::pair(box.Box.X0 / LiftCell, box.Box.X1 / LiftCell); };
+            const auto crosses = [cellRow](const BeamBox& box)
+            { return box.Box.Y0 / LiftCell <= cellRow && box.Box.Y1 / LiftCell >= cellRow; };
+            // The cells the beams may reach on the row (the rest is the night).
+            int32_t first = width;
+            int32_t last = -1;
+
+            for (const BeamBox& box : boxes | std::views::filter(crosses))
             {
-                const auto crosses = [y](const BeamBox& box) { return box.Box.Y0 < y + LiftCell && box.Box.Y1 >= y; };
-                lo = width;
-                hi = -1;
+                const auto [left, right] = columnsOf(box);
+                first = std::min(first, left);
+                last = std::max(last, right);
+            }
 
-                for (const BeamBox& box : boxes | std::views::filter(crosses))
+            if (last < first)
+            {
+                continue;
+            }
+
+            MCWindowShade::MCRow& row = night.Rows[at];
+            row = MCWindowShade::MCRow{.First = first, .Count = last - first + 1, .At = night.Own.size()};
+            night.Own.resize(night.Own.size() + static_cast<size_t>(row.Count), night.Rest);
+            const std::span<uint8_t> own = std::span(night.Own).subspan(row.At);
+            const float atY = static_cast<float>(cellRow * LiftCell) + CellMiddle;
+
+            // Each cell's lift, at its middle.
+            for (const BeamBox& box : boxes | std::views::filter(crosses))
+            {
+                const auto [left, right] = columnsOf(box);
+
+                for (int32_t column = left; column <= right; column++)
                 {
-                    lo = std::min(lo, box.Box.X0 - box.Box.X0 % LiftCell);
-                    hi = std::max(hi, std::min(box.Box.X1 - box.Box.X1 % LiftCell + LiftCell - 1, width - 1));
-                }
+                    const float atX = static_cast<float>(column * LiftCell) + CellMiddle;
 
-                if (hi >= lo)
-                {
-                    std::fill(dims.begin() + lo, dims.begin() + hi + 1, static_cast<uint8_t>(NightDim));
-                }
-
-                const float atY = static_cast<float>(y) + CellMiddle;
-
-                for (const BeamBox& box : boxes | std::views::filter(crosses))
-                {
-                    for (int32_t x = box.Box.X0 - box.Box.X0 % LiftCell; x <= box.Box.X1; x += LiftCell)
+                    if (const float lift = LiftAt(box, atX, atY, aspect, spreadTan2); lift > 0.0f)
                     {
-                        const float lift = LiftAt(box, static_cast<float>(x) + CellMiddle, atY, aspect, spreadTan2);
-
-                        if (lift <= 0.0f)
-                        {
-                            continue;
-                        }
-
-                        const auto dim = static_cast<uint8_t>(DimFor(lift));
-
-                        for (int32_t cell = x; cell < std::min(x + LiftCell, width); cell++)
-                        {
-                            uint8_t& at = dims[static_cast<size_t>(cell)];
-                            at = std::min(at, dim);
-                        }
+                        uint8_t& dim = own[static_cast<size_t>(column - first)];
+                        dim = std::min(dim, static_cast<uint8_t>(DimFor(lift)));
                     }
                 }
             }
+        }
 
-            const auto dimAt = [&](int32_t x)
-            { return x < lo || x > hi ? static_cast<uint8_t>(NightDim) : dims[static_cast<size_t>(x)]; };
+        return night;
+    }
+
+    std::vector<MCShade> Shades(int32_t width, int32_t height, std::span<const MCSceneLight> beams, float aspect)
+    {
+        const MCWindowShade night = NightOf(width, height, beams, aspect);
+        std::vector<MCShade> shades;
+
+        if (width <= 0)
+        {
+            return shades;
+        }
+
+        // The shades the row of cells above ended (each row's runs carry on down while they keep their place and table).
+        std::vector<size_t> open;
+        std::vector<size_t> next;
+
+        for (size_t at = 0; at < night.Rows.size(); at++)
+        {
+            const MCWindowShade::MCRow& row = night.Rows[at];
+            const int32_t top = static_cast<int32_t>(at) * LiftCell;
+            const int32_t bottom = std::min(top + LiftCell, height) - 1;
             // The row above's shades, in their order across, and the next that may carry on into this row.
             size_t above = 0;
             const auto addRun = [&](int32_t x0, int32_t x1, uint8_t dim)
@@ -320,26 +367,26 @@ namespace MCPaletteNight
                 if (above < open.size() && shades[open[above]].Rect.X0 == x0 && shades[open[above]].Rect.X1 == x1 &&
                     shades[open[above]].Dim == dim)
                 {
-                    shades[open[above]].Rect.Y1 = y;
+                    shades[open[above]].Rect.Y1 = bottom;
                     next.push_back(open[above]);
                 }
                 else
                 {
-                    shades.push_back(MCShade{MCRect{x0, y, x1, y}, dim});
+                    shades.push_back(MCShade{MCRect{x0, top, x1, bottom}, dim});
                     next.push_back(shades.size() - 1);
                 }
             };
 
-            // The row's runs: outside the beams' pixels it holds the night throughout.
+            // The row's runs: outside its own cells it holds the night throughout.
             int32_t x0 = 0;
-            uint8_t run = dimAt(0);
+            uint8_t run = night.TableOf(row, 0);
 
-            for (int32_t x = std::max(lo, 1); x <= std::min(hi + 1, width - 1); x++)
+            for (int32_t column = std::max(row.First, 1); column <= row.End() && column * LiftCell < width; column++)
             {
-                if (const uint8_t dim = dimAt(x); dim != run)
+                if (const uint8_t dim = night.TableOf(row, column); dim != run)
                 {
-                    addRun(x0, x - 1, run);
-                    x0 = x;
+                    addRun(x0, column * LiftCell - 1, run);
+                    x0 = column * LiftCell;
                     run = dim;
                 }
             }
@@ -350,6 +397,11 @@ namespace MCPaletteNight
         }
 
         return shades;
+    }
+
+    bool Darkens(const MCPane& pane)
+    {
+        return Shown() && !LaidOver(pane);
     }
 
     void Begin()
@@ -366,15 +418,37 @@ namespace MCPaletteNight
     {
         const std::vector<MCSceneLight> beams = std::exchange(Beams(), {});
         const MCPalette& palette = GamePalette();
-
+        const std::shared_ptr<MCWindow> window = pane.Window.lock();
         // A palette without darkening tables (none of the game's) has nothing to dim with.
-        if (!Shown() || palette.NumBitmapHazeLevels <= 0)
+        const bool dims = Shown() && palette.NumBitmapHazeLevels > 0;
+        const int32_t width = pane.X1 - pane.X0 + 1;
+        const int32_t height = pane.Y1 - pane.Y0 + 1;
+
+        if (dims && LaidOver(pane))
+        {
+            MCWindowShade night = NightOf(width, height, beams, MCSceneLights::GroundAspect());
+            night.Tables = NightTables(palette);
+
+            // The last frame's stays while it's the same, so what follows it sees no change.
+            if (window->Shade == nullptr || !night.Same(*window->Shade))
+            {
+                window->Shade = std::make_shared<const MCWindowShade>(std::move(night));
+            }
+
+            return;
+        }
+
+        if (window != nullptr)
+        {
+            window->Shade = nullptr;
+        }
+
+        if (!dims)
         {
             return;
         }
 
-        const std::vector<MCShade> shades =
-            Shades(pane.X1 - pane.X0 + 1, pane.Y1 - pane.Y0 + 1, beams, MCSceneLights::GroundAspect());
+        const std::vector<MCShade> shades = Shades(width, height, beams, MCSceneLights::GroundAspect());
 
         for (const MCShade& shade : shades)
         {

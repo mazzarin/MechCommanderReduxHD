@@ -14,12 +14,14 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCWindowShade.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCPaletteNight.h"
 #include "sprite/MCSceneLights.h"
 #include "terrain/MCTerrain.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCViewWindow.h"
+#include <random>
 
 // Port-only (Redux HD): the units' headlights at night change sight (mission/MCNightLights.h).
 
@@ -322,6 +324,134 @@ TEST_CASE("palette night: the world is dimmed through the night's table and a be
 }
 
 /// <summary>
+/// The night laid over a world as it's shown (MCWindowShade) is the world darkened in its own pixels, rectangle by
+/// rectangle, over beams that come, go and turn: whole, and a row's pixels taken at any zoom. What changes from one frame's
+/// night to the next is within the boxes it says.
+/// </summary>
+TEST_CASE("palette night: laid over the world as it's shown, it's the world darkened in its own pixels")
+{
+    // Odd sizes: the last column and row of cells are cut.
+    constexpr int32_t Width = 401;
+    constexpr int32_t Height = 203;
+    constexpr float Aspect = 0.5f;
+    constexpr int32_t FrameCount = 60;
+    constexpr size_t MostBeams = 4;
+    std::mt19937 random(21'12'2026);
+    const auto up = [&random](int32_t most) { return std::uniform_int_distribution<int32_t>(0, most)(random); };
+    // A table a dim, none alike.
+    std::vector<uint8_t> tables(static_cast<size_t>(MCPaletteNight::NightDim + 1) * MCWindowShade::TableSize);
+    std::ranges::generate(tables, [&] { return static_cast<uint8_t>(up(255)); });
+    const std::shared_ptr<MCWindow> world = MCWindow::Make(Width, Height);
+    std::ranges::generate(world->Bytes(), [&] { return static_cast<uint8_t>(up(255)); });
+    std::vector<MCSceneLight> beams;
+    MCWindowShade last;
+
+    for (int32_t frame = 0; frame < FrameCount; frame++)
+    {
+        if (beams.size() < MostBeams && up(3) == 0)
+        {
+            beams.push_back(BeamAt(static_cast<float>(up(Width + 80) - 40), static_cast<float>(up(Height + 80) - 40),
+                                   static_cast<float>(up(140) - 70)));
+        }
+        else if (!beams.empty() && up(9) == 0)
+        {
+            beams.pop_back();
+        }
+        else if (!beams.empty())
+        {
+            MCSceneLight& beam = beams[static_cast<size_t>(up(static_cast<int32_t>(beams.size()) - 1))];
+            beam.X0 = beam.X1 = beam.X0 + static_cast<float>(up(6) - 3);
+            beam.SpotY = static_cast<float>(up(40) - 20);
+        }
+
+        MCWindowShade night = MCPaletteNight::NightOf(Width, Height, beams, Aspect);
+        night.Tables = tables;
+        const std::vector<MCPaletteNight::MCShade> shades = MCPaletteNight::Shades(Width, Height, beams, Aspect);
+        const std::vector<int32_t> dims = DimsOf(shades, Width, Height);
+        REQUIRE(std::ranges::all_of(dims, [](int32_t dim) { return dim >= 0; }));
+        std::vector<uint8_t> darkened(world->Bytes().begin(), world->Bytes().end());
+
+        for (size_t p = 0; p < darkened.size(); p++)
+        {
+            darkened[p] = tables[static_cast<size_t>(dims[p]) * MCWindowShade::TableSize + darkened[p]];
+        }
+
+        world->Shade = std::make_shared<const MCWindowShade>(night);
+        REQUIRE(MCWindowShade::Shown(*world) == darkened);
+
+        // A row's pixels, some twice or passed over, as a zoom shows them; and a part of it.
+        const int32_t y = up(Height - 1);
+        const std::span<const uint8_t> row = world->Bytes().subspan(static_cast<size_t>(y * Width), Width);
+        std::vector<int32_t> columns;
+
+        for (int32_t x = up(Width - 1); x < Width; x += up(2))
+        {
+            columns.push_back(x);
+        }
+
+        std::vector<uint8_t> shown(columns.size());
+        night.Map(shown, row, columns, y);
+        size_t different = 0;
+
+        for (size_t i = 0; i < columns.size(); i++)
+        {
+            different += shown[i] != darkened[static_cast<size_t>(y * Width + columns[i])] ? 1 : 0;
+        }
+
+        REQUIRE_EQ(different, 0u);
+
+        // The changes from the last frame's.
+        std::vector<uint8_t> boxed(darkened.size(), uint8_t{0});
+        night.EachChange(last,
+                         [&](const MCRect& box)
+                         {
+                             REQUIRE(box.X0 >= 0);
+                             REQUIRE(box.Y0 >= 0);
+                             REQUIRE(box.X1 < Width);
+                             REQUIRE(box.Y1 < Height);
+
+                             for (int32_t boxY = box.Y0; boxY <= box.Y1; boxY++)
+                             {
+                                 std::fill_n(boxed.begin() + static_cast<ptrdiff_t>(boxY) * Width + box.X0,
+                                             box.X1 - box.X0 + 1, uint8_t{1});
+                             }
+                         });
+
+        if (frame == 0)
+        {
+            // From nothing: all of it.
+            CHECK(std::ranges::all_of(boxed, [](uint8_t in) { return in == 1; }));
+        }
+        else
+        {
+            bool alike = true;
+            size_t missed = 0;
+
+            for (size_t p = 0; p < boxed.size(); p++)
+            {
+                const auto x = static_cast<int32_t>(p) % Width >> MCWindowShade::CellShift;
+                const size_t at = p / Width >> MCWindowShade::CellShift;
+                const bool same = night.TableOf(night.Rows[at], x) == last.TableOf(last.Rows[at], x);
+                alike = alike && same;
+                missed += !same && boxed[p] == 0 ? 1 : 0;
+            }
+
+            REQUIRE_EQ(missed, 0u);
+            // (Rows that name more cells for the same tables aren't the same shade, but nothing of them changed.)
+            CHECK((alike || !night.Same(last)));
+            CHECK((!alike || std::ranges::none_of(boxed, [](uint8_t in) { return in == 1; })));
+        }
+
+        CHECK(night.Same(night));
+        last = std::move(night);
+    }
+
+    // A world sized again isn't shown through the last size's night.
+    world->YMax -= 2;
+    CHECK(MCWindowShade::Of(*world) == nullptr);
+}
+
+/// <summary>
 /// The palette draws the night where the mission plays at night (its own time, or the match's host's) and HD lighting
 /// doesn't draw it: HD LIGHTING off, or on with the CPU drawing.
 /// </summary>
@@ -346,8 +476,9 @@ TEST_CASE("palette night: shown at night where HD lighting doesn't draw it")
 }
 
 /// <summary>
-/// Mission 1 at night on the CPU, HD lighting off: the world is the day's through the night's darkening table, but for
-/// the ground the lead mech's headlight shows as drawn. With --shots, the day's and the night's pictures.
+/// Mission 1 at night on the CPU, HD lighting off: the world is shown as the day's through the night's darkening table,
+/// but for the ground the lead mech's headlight shows as drawn; its own pixels stay the day's. With --shots, the day's
+/// and the night's pictures.
 /// </summary>
 TEST_CASE_ISOLATED(
     "palette night: mission 1 at night is dimmed through the palette and a lit mech's beam shows the art")
@@ -378,20 +509,25 @@ TEST_CASE_ISOLATED(
     MCScreenInput::SaveShot("palette_night_day", MCScreenInput::ScreenHash());
     MCSceneLights::SetMissionTime(MCTimeOfDay::Night);
     MCTestGame::RunFrame(frame);
-    const std::span<const uint8_t> night = view->WorldWindow->Bytes();
+    REQUIRE(MCWindowShade::Of(*view->WorldWindow) != nullptr);
+    const std::vector<uint8_t> night = MCWindowShade::Shown(*view->WorldWindow);
+    const std::span<const uint8_t> drawn = view->WorldWindow->Bytes();
     MCScreenInput::SaveShot("palette_night", MCScreenInput::ScreenHash());
     REQUIRE_EQ(night.size(), day.size());
 
     // Most of the world (all but the beams and what moved): the day's through the night's table.
     const MCColorTable table = *GamePalette().GetHazePalette(-MCPaletteNight::NightDim);
     size_t dimmed = 0;
+    size_t same = 0;
 
     for (size_t p = 0; p < day.size(); p++)
     {
         dimmed += night[p] == table[day[p]] ? 1 : 0;
+        same += drawn[p] == day[p] ? 1 : 0;
     }
 
     CHECK(static_cast<double>(dimmed) > 0.9 * static_cast<double>(day.size()));
+    CHECK(static_cast<double>(same) > 0.9 * static_cast<double>(day.size()));
 
     // The ground just short of where the lead's beam's middle meets the ground (its pool's brightest): as drawn.
     const auto actor = std::static_pointer_cast<MCMechActor>(lead->Appearance);
@@ -418,4 +554,25 @@ TEST_CASE_ISOLATED(
     }
 
     CHECK_EQ(asDrawn, looked);
+
+    // The game's tables and the lead's beam laid over the world as it's shown are the world darkened in its own pixels, as a
+    // pane that isn't all of its window is.
+    const int32_t height = view->WorldHeight();
+    const std::shared_ptr<MCWindow> laidOver = MCWindow::Make(width, height);
+    const std::shared_ptr<MCWindow> darkened = MCWindow::Make(width, height + 1);
+    std::ranges::copy(day, laidOver->Bytes().begin());
+    std::ranges::copy(day, darkened->Bytes().begin());
+
+    for (const std::shared_ptr<MCWindow>& window : {laidOver, darkened})
+    {
+        const MCPane pane{window, 0, 0, width - 1, height - 1};
+        CHECK_EQ(MCPaletteNight::Darkens(pane), window == darkened);
+        MCPaletteNight::Begin();
+        MCPaletteNight::AddBeam(beam);
+        MCPaletteNight::Draw(pane);
+    }
+
+    CHECK(std::ranges::equal(laidOver->Bytes(), day));
+    CHECK(darkened->Shade == nullptr);
+    CHECK(std::ranges::equal(MCWindowShade::Shown(*laidOver), darkened->Bytes().first(day.size())));
 }

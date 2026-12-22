@@ -7,6 +7,7 @@
 #include "platform/MCSavedUnder.h"
 #include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "platform/MCWindowShade.h"
 #include "vfx/MCVfxView.h"
 // xxHash, header-only: its functions inline in this file alone (the op tables' rows).
 #define XXH_INLINE_ALL
@@ -1960,13 +1961,23 @@ MCRenderer::UnderlayColumns::UnderlayColumns(int32_t begin, std::vector<int32_t>
     }
 }
 
-void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
+MCRenderer::UnderlayRow::UnderlayRow(const MCWindow& source, MCOptionalRef<const MCWindowShade> shade, int32_t y)
+    : Pixels(source.Bytes().subspan(static_cast<size_t>(y) * static_cast<size_t>(source.XMax + 1),
+                                    static_cast<size_t>(source.XMax + 1)))
+    , Shade(shade)
+    , Y(y)
+{
+}
+
+void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, const UnderlayRow& sourceRow,
                                     const UnderlayColumns& columns, std::span<const uint8_t> opsRow, size_t first)
 {
     // Spans of its own, so the stores to the row don't make the loops read the vectors' places again.
     const std::span<const int32_t> source = std::span(columns.Source).subspan(first);
     const std::span<const int32_t> screen = std::span(columns.Screen).subspan(first);
+    const std::span<const uint8_t> sourcePixels = sourceRow.Pixels;
     const std::span<const uint8_t> tables = OpTables();
+    std::array<uint8_t, OpsRun> shaded;
     const size_t count = std::min({out.size(), source.size(), screen.size()});
 
     for (size_t start = 0; start < count; start += OpsRun)
@@ -1983,11 +1994,31 @@ void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint
             }
         }
 
-        if (ops == 0 && columns.Contiguous)
+        // The source's pixels under these, where they lie in a row: a run of its own, or as it's shown through its shade.
+        std::span<const uint8_t> run;
+
+        if (sourceRow.Shade.has_value())
         {
-            // Op 0 is the identity table: the world as it is, a run of its row.
-            ShowUnder(out.subspan(start, end - start),
-                      sourceRow.subspan(static_cast<size_t>(source[start]), end - start));
+            // (Behind a panel none of it shows.)
+            if (const std::span<const uint8_t> over = out.subspan(start, end - start);
+                std::ranges::find(over, UnderlayKey) == over.end())
+            {
+                continue;
+            }
+
+            const std::span<uint8_t> mapped = std::span(shaded).first(end - start);
+            sourceRow.Shade->get().Map(mapped, sourcePixels, source.subspan(start, end - start), sourceRow.Y);
+            run = mapped;
+        }
+        else if (columns.Contiguous)
+        {
+            run = sourcePixels.subspan(static_cast<size_t>(source[start]), end - start);
+        }
+
+        if (ops == 0 && !run.empty())
+        {
+            // Op 0 is the identity table: the world as it is.
+            ShowUnder(out.subspan(start, end - start), run);
         }
         else if (ops == 0)
         {
@@ -1995,7 +2026,7 @@ void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint
             {
                 if (out[i] == UnderlayKey)
                 {
-                    out[i] = sourceRow[static_cast<size_t>(source[i])];
+                    out[i] = sourcePixels[static_cast<size_t>(source[i])];
                 }
             }
         }
@@ -2006,7 +2037,8 @@ void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint
                 if (out[i] == UnderlayKey)
                 {
                     const uint8_t op = opsRow[static_cast<size_t>(screen[i])];
-                    out[i] = tables[static_cast<size_t>(op) * 256 + sourceRow[static_cast<size_t>(source[i])]];
+                    const uint8_t under = run.empty() ? sourcePixels[static_cast<size_t>(source[i])] : run[i - start];
+                    out[i] = tables[static_cast<size_t>(op) * 256 + under];
                 }
             }
         }
@@ -2046,8 +2078,7 @@ void MCRenderer::ComposeUnderlays(const MCWindow& target, std::span<uint8_t> pix
         const int64_t shownHeight = shown.Y1 - shown.Y0 + 1;
         const int64_t sourceWidth = source->XMax + 1;
         const int64_t sourceHeight = source->YMax + 1;
-        const auto sourceStride = static_cast<size_t>(source->XMax + 1);
-        const std::span<const uint8_t> sourcePixels = source->Bytes();
+        const std::shared_ptr<const MCWindowShade> shade = MCWindowShade::Of(*source);
         const auto width = static_cast<size_t>(x1 - x0 + 1);
         std::vector<int32_t> sourceColumns(width);
         std::vector<int32_t> screenColumns(width);
@@ -2064,9 +2095,9 @@ void MCRenderer::ComposeUnderlays(const MCWindow& target, std::span<uint8_t> pix
         for (int32_t y = y0; y <= y1; ++y)
         {
             const auto row = static_cast<size_t>(static_cast<intptr_t>(y) * stride);
-            const auto sourceY = static_cast<size_t>((2 * (y - shown.Y0) + 1) * sourceHeight / (2 * shownHeight));
+            const auto sourceY = static_cast<int32_t>((2 * (y - shown.Y0) + 1) * sourceHeight / (2 * shownHeight));
             ComposeUnderlayRow(pixels.subspan(row + static_cast<size_t>(x0), width),
-                               sourcePixels.subspan(sourceY * sourceStride, sourceStride), columns,
+                               UnderlayRow(*source, MCOptionalOf(shade.get()), sourceY), columns,
                                ops.empty() ? std::span<const uint8_t>()
                                            : ops.subspan(row, static_cast<size_t>(stride)));
         }
