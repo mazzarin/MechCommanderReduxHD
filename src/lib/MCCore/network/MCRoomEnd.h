@@ -178,6 +178,13 @@ namespace MCRoomEnd
     bool SessionLost();
 
     /// <summary>
+    /// Port-only (Redux HD): the host's game, its player <paramref name="name"/> (none unknown), has left, and this one's
+    /// session goes with it, taken a moment later (TakeHeldSessionLoss): its end names that host, though the session is
+    /// another's by then.
+    /// </summary>
+    void HostLeft(std::optional<std::string> name);
+
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 2): what a guest says as its room ends under it ("BOB CLOSED THE GAME.", or
     /// "LOST THE CONNECTION TO BOB'S GAME."): for a launcher's guest, whose room is the stack's end, the original's
     /// message's text, its OK ending the game. Asked before <see cref="SessionLost"/>, which takes the host's word.

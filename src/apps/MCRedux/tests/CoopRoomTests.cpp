@@ -173,6 +173,7 @@ namespace
     constexpr std::string_view PickAgainFromClassicPort = "29487";
     constexpr std::string_view PickAgainFromModernPort = "29488";
     constexpr std::string_view SwitchedShopPort = "29489";
+    constexpr std::string_view HostLeavesLoadingPort = "29444";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -5320,6 +5321,41 @@ TEST_CASE_ISOLATED("game: a ready co-op guest picks again till the host starts t
     CHECK_EQ(game.CoopDropTons[ironside->Id()], GuestDropTons);
     CHECK(!MCDeploy::PickAgain());
     CHECK(MCDeploy::Locked());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission's host leaving as it loads: this game,
+/// its guest's, loads on and goes back to the LAN games, saying whose game was lost. Ironside, whose game the
+/// mission waits for, is made the host to it, as in CampaignMenuTests' match whose host leaves. Red before: the game
+/// crashed on the planning's way out, whose screens had gone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission whose host leaves as it loads goes back to the LAN games, saying so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    std::unique_ptr<Guest> ironside = PlanWithIronside(HostLeavesLoadingPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    DropOne();
+    MaxDeployTonnage = CurDeployTonnage + GuestDropTons;
+    GuestDrop(*ironside, GuestDropTons, true);
+    PressBeginMission();
+    REQUIRE(game.PrepareScenarioReceived);
+    REQUIRE(SettleUntil([] { return Scenario() != nullptr && GlobalLog() == nullptr; }));
+    REQUIRE(!game.InMission);
+    game.HostID = ironside->Id();
+    game.ServerID = ironside->Id();
+    game.IsHost = false;
+    game.IsServer = false;
+    ironside->Leave();
+    REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty(); }));
+    CHECK(Scenario() == nullptr);
+    CHECK_EQ(MCTestGuest::DialogText(), std::format("Lost the connection to {}'s game.", IronsideName));
 }
 
 /// <summary>

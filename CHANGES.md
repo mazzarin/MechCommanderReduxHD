@@ -706,6 +706,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too, while anyone from the menus is still in it. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
   as that game ends after its match.
+- **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
+  Before, their game crashed.
 
 ### Graphics and Text
 

@@ -1877,7 +1877,16 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's planning ends on every game as its
     // host leaves: the campaign is the host's, and no other game answers an order, so the guests left waited on no one.
     // Each keeps the host's last save, to host it again. A launcher's game ends as its host leaves anyway
-    // (MCLogistics::HandleLostPlayer).
+    // (MCLogistics::HandleLostPlayer). With the mission loading, its screens gone, the loss waits for the scenario as a
+    // session's does (TakeHeldSessionLoss): the planning's way out crashed there, a launcher's game waited for good.
+    if (InLogistics && !InMission && PrepareScenarioReceived && playerID == hostId && MCCoopSession::Playing())
+    {
+        SDL_Log("Co-op: player %u, the mission's host, has left as it loads: it ends here once loaded", playerID);
+        MCRoomEnd::HostLeft(leaving != nullptr ? std::optional(leaving->Name) : std::nullopt);
+        SessionLostHeld = true;
+        return;
+    }
+
     if (InLogistics && !InMission && playerID == hostId && !LaunchedFromLobby && MCCoopSession::Playing())
     {
         // Port fix: the line said over the remade screens (the games screen, or a dialog) in UTF-8, as GuestLine's: the
