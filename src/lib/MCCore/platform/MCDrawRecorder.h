@@ -24,7 +24,7 @@ struct MCKeptDrawsCounts
     /// <summary>The draws held back, and those made (in whole or in part).</summary>
     int64_t Held = 0;
     int64_t Made = 0;
-    /// <summary>The runs of draws made in bands, on the game's thread and its helpers, and the bands the helpers made.</summary>
+    /// <summary>The runs of draws made in bands, on the game's thread and its helpers, and the bands a helper drew in.</summary>
     int64_t Banded = 0;
     int64_t Helped = 0;
     /// <summary>The Same, Part and Whole pictures' pixels, and those drawn again.</summary>

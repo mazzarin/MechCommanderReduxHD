@@ -386,15 +386,18 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
                                     band + 1 < _Starts.size() ? _Starts[band + 1] - 1 : _Grid.Height - 1;
                                 const MCRect rows{0, _Starts[band], _Grid.Width - 1, last};
 
+                                bool drew = false;
+
                                 for (const Cut& cut : _Cuts)
                                 {
                                     if (const MCRect box = MCCommonBox(cut.Box, rows); !MCIsEmpty(box))
                                     {
                                         MakeHeld(target, _Draws[cut.Draw], box);
+                                        drew = true;
                                     }
                                 }
 
-                                if (std::this_thread::get_id() != game)
+                                if (drew && std::this_thread::get_id() != game)
                                 {
                                     ++helped;
                                 }

@@ -275,6 +275,7 @@ namespace
         constexpr int32_t Runs = 12;
         constexpr int32_t Frames = 80;
         constexpr size_t DrawsAtFirst = 30;
+        constexpr auto HelperWait = std::chrono::seconds(30);
         const MCSharedAs shared(helpers);
         std::mt19937 dice(22'12'2026);
         const MCBlendForTest blend;
@@ -369,7 +370,24 @@ namespace
         else
         {
             CHECK(now.Banded - before.Banded > Frames);
-            // (Which thread takes a band is chance; over all of these the helpers take some.)
+            // Which thread takes a band is chance, and a busy machine may keep the helpers waiting: until one has drawn.
+            MCTwoWorlds worlds(dice);
+            std::vector<MCDraw> draws;
+
+            while (draws.size() < DrawsAtFirst)
+            {
+                draws.push_back(SomeDraw(stock, dice));
+            }
+
+            worlds.Frame(draws, true, "for a helper, the first");
+
+            for (const auto end = std::chrono::steady_clock::now() + HelperWait;
+                 now.Helped == before.Helped && std::chrono::steady_clock::now() < end;)
+            {
+                std::ranges::reverse(draws);
+                worlds.Frame(draws, false, "for a helper");
+            }
+
             CHECK(now.Helped > before.Helped);
         }
     }
