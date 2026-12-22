@@ -235,18 +235,17 @@ void MCDrawRecorder::TakeWholes()
     }
 }
 
-void MCDrawRecorder::GatherBoxes()
+void MCDrawRecorder::GatherBoxes(const MCRect& cells, std::vector<MCRect>& boxes)
 {
-    _Boxes.clear();
+    boxes.clear();
     // The boxes that reach the row of cells above: a run of the same columns under one lengthens it.
-    std::vector<size_t> above;
-    std::vector<size_t> here;
+    _Above.clear();
 
-    for (int32_t row = 0; row < _Grid.Down; ++row)
+    for (int32_t row = cells.Y0; row <= cells.Y1; ++row)
     {
-        here.clear();
+        _Here.clear();
 
-        for (int32_t column = 0; column < _Grid.Across; ++column)
+        for (int32_t column = cells.X0; column <= cells.X1; ++column)
         {
             if (_Changed[_Grid.At(column, row)] == 0)
             {
@@ -255,7 +254,7 @@ void MCDrawRecorder::GatherBoxes()
 
             const int32_t first = column;
 
-            while (column + 1 < _Grid.Across && _Changed[_Grid.At(column + 1, row)] != 0)
+            while (column < cells.X1 && _Changed[_Grid.At(column + 1, row)] != 0)
             {
                 ++column;
             }
@@ -268,22 +267,22 @@ void MCDrawRecorder::GatherBoxes()
                 continue;
             }
 
-            const auto same = std::ranges::find_if(
-                above, [&](size_t index) { return _Boxes[index].X0 == box.X0 && _Boxes[index].X1 == box.X1; });
+            const auto same = std::ranges::find_if(_Above, [&](size_t index)
+                                                   { return boxes[index].X0 == box.X0 && boxes[index].X1 == box.X1; });
 
-            if (same != above.end())
+            if (same != _Above.end())
             {
-                _Boxes[*same].Y1 = box.Y1;
-                here.push_back(*same);
+                boxes[*same].Y1 = box.Y1;
+                _Here.push_back(*same);
             }
             else
             {
-                here.push_back(_Boxes.size());
-                _Boxes.push_back(box);
+                _Here.push_back(boxes.size());
+                boxes.push_back(box);
             }
         }
 
-        std::swap(above, here);
+        std::swap(_Above, _Here);
     }
 }
 
@@ -302,24 +301,10 @@ void MCDrawRecorder::MakeDraws(MCWindow& target)
             continue;
         }
 
-        bool made = false;
-
-        for (const MCRect& box : _Boxes)
-        {
-            // (Each starts no higher than the one before.)
-            if (box.Y0 > held.Box.Y1)
-            {
-                break;
-            }
-
-            if (const MCRect cut = MCCommonBox(held.Box, box); !MCIsEmpty(cut))
-            {
-                MakeHeld(target, held, cut);
-                made = true;
-            }
-        }
-
-        Counts.Made += made ? 1 : 0;
+        // Its own cells' boxes, not the picture's: one that's all in changed cells is made at once.
+        GatherBoxes(_Grid.CellsOf(held.Box), _Pieces);
+        std::ranges::for_each(_Pieces, [&](const MCRect& box) { MakeHeld(target, held, MCCommonBox(held.Box, box)); });
+        Counts.Made += _Pieces.empty() ? 0 : 1;
     }
 }
 

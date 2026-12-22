@@ -232,9 +232,9 @@ protected:
     void TakeWholes();
 
     /// <summary>The changed cells as boxes of the window (<c>_Boxes</c>), none over another.</summary>
-    void GatherBoxes();
+    void GatherBoxes() { GatherBoxes(MCRect{0, 0, _Grid.Across - 1, _Grid.Down - 1}, _Boxes); }
 
-    /// <summary>Makes the held draws in <c>_Boxes</c>, and those taken whole, onto <paramref name="target"/>.</summary>
+    /// <summary>Makes the held draws in the changed cells, and those taken whole, onto <paramref name="target"/>.</summary>
     void MakeDraws(MCWindow& target);
 
     /// <summary>Makes every held draw on <paramref name="target"/>.</summary>
@@ -268,6 +268,12 @@ private:
 
     /// <summary>Settles for <paramref name="why"/> each recorder that holds and for which <paramref name="which"/> is true.</summary>
     template <typename Which> static void SettleWhere(std::string_view why, Which&& which);
+
+    /// <summary>
+    /// The changed of <paramref name="cells"/> (columns and rows, inclusive) as boxes of the window, none over another, in
+    /// <paramref name="boxes"/>.
+    /// </summary>
+    void GatherBoxes(const MCRect& cells, std::vector<MCRect>& boxes);
 
     /// <summary>Whether <paramref name="window"/> is this one's pixels, laid out as it is.</summary>
     bool IsLaidOutAs(const MCWindow& window) const
@@ -432,6 +438,10 @@ private:
     std::vector<size_t> _Cells;
     /// <summary>Each cell's last draw made whole that was added to it (its place in <c>_Draws</c>, from 1).</summary>
     std::vector<size_t> _AddedBy;
+    /// <summary>The boxes the draw being made is cut to, and, gathering boxes, those that reach the row of cells above and this one.</summary>
+    std::vector<MCRect> _Pieces;
+    std::vector<size_t> _Above;
+    std::vector<size_t> _Here;
 
     /// <summary>With the checks on: the window drawn as it comes, and its ops.</summary>
     std::shared_ptr<MCWindow> _Check;
