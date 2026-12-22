@@ -27,6 +27,8 @@ struct MCKeptDrawsCounts
     /// <summary>The runs of draws made in bands, on the game's thread and its helpers, and the bands a helper drew in.</summary>
     int64_t Banded = 0;
     int64_t Helped = 0;
+    /// <summary>The shapes held with where their rows start known.</summary>
+    int64_t RowsKnown = 0;
     /// <summary>The Same, Part and Whole pictures' pixels, and those drawn again.</summary>
     int64_t Pixels = 0;
     int64_t Drawn = 0;

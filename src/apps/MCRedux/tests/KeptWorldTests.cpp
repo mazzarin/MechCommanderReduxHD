@@ -370,6 +370,7 @@ namespace
         else
         {
             CHECK(now.Banded - before.Banded > Frames);
+            CHECK(now.RowsKnown > before.RowsKnown);
             // Which thread takes a band is chance, and a busy machine may keep the helpers waiting: until one has drawn.
             MCTwoWorlds worlds(dice);
             std::vector<MCDraw> draws;
@@ -406,6 +407,52 @@ TEST_CASE("platform: the kept world is the world drawn whole with a helper shari
 TEST_CASE("platform: the kept world is the world drawn whole with two helpers sharing the draws")
 {
     KeptAsDrawnWhole(2);
+}
+
+/// <summary>
+/// A shape's bytes changed, or its block gone and its memory used again, in the middle of a frame that holds draws of it: they
+/// are made first, by the helpers too, as it was; the draws after it are of the new bytes.
+/// </summary>
+TEST_CASE("platform: a shape changed or gone while the kept world holds it is drawn as it was")
+{
+    constexpr uint8_t First = 3;
+    constexpr uint8_t Second = 4;
+    std::mt19937 dice(94);
+    const MCSharedAs shared(2);
+    MCTwoWorlds worlds(dice);
+    MCRegistered shape(PlainShape(First), MCDataKind::Shapes);
+    const auto at = [&shape](int32_t x, int32_t y)
+    { return [&shape, x, y](const auto& w) { VfxShapeDraw(MCPane::Over(w), shape.Bytes, 0, x, y); }; };
+    // (Each draw is made on the kept world, then on the plain one: what it changes the first time stays the second.)
+    const MCDraw changes = [&shape](const auto& /*w*/)
+    {
+        MCRenderer::BeforeChange();
+        std::ranges::copy(PlainShape(Second), shape.Bytes.begin());
+        MCRenderer::DataChanged(shape.Bytes);
+    };
+
+    const MCDraw goes = [&shape](const auto& /*w*/)
+    {
+        MCRenderer::UnregisterData(std::span(shape.Bytes).first(1));
+        std::ranges::copy(PlainShape(First), shape.Bytes.begin());
+        MCRenderer::RegisterData(shape.Bytes, MCDataKind::Shapes);
+    };
+
+    const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
+    worlds.Frame(std::vector<MCDraw>{at(10, 10), at(40, 30)}, true, "the first");
+
+    const std::array<std::pair<std::string_view, MCDraw>, 2> cases = {
+        {{"its bytes changed", changes}, {"its block gone", goes}}};
+
+    for (const auto& [what, change] : cases)
+    {
+        const int64_t settled = now.Settled;
+        const int64_t known = now.RowsKnown;
+        worlds.Frame(std::vector<MCDraw>{at(12, 14), at(44, 33), change, at(70, 60)}, false, what);
+        CHECK_EQ(now.Settled - settled, 1);
+        CHECK(now.RowsKnown > known);
+        worlds.Frame(std::vector<MCDraw>{at(12, 14), at(44, 33)}, false, std::format("after {}", what));
+    }
 }
 
 /// <summary>

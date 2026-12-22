@@ -824,6 +824,7 @@ void MCDrawRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
     const MCRect reach = MCReachOf(command);
     // Known now its reach is; gone only with the shape's bytes, and what's held is made before they change or go.
     held.Command.RowStarts = MCShapeColumns::Instance().RowStarts(command);
+    Counts.RowsKnown += held.Command.RowStarts.empty() ? 0 : 1;
     Hold(held, reach,
          DrawKey(DrawKind::Shape, *stamp, command.ShapeNum, PlacedX(command.Left),
                  PlacedY(command.Top - command.SkipRows), command.Op, tableHash)

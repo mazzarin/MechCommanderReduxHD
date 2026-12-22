@@ -166,7 +166,16 @@ auto MCShapeColumns::RowStarts(const MCShapeCommand& command) const -> std::span
         return {};
     }
 
-    return found->second.Shapes[number].RowStarts;
+    const std::vector<uint32_t>& starts = found->second.Shapes[number].RowStarts;
+
+    // (Walked, so its header lies in the table; the command's may be a shorter part of it.)
+    if (starts.empty() ||
+        MCShapeOffset(command.ShapeTable, command.ShapeNum) + RowsAt + starts.back() >= command.ShapeTable.size())
+    {
+        return {};
+    }
+
+    return starts;
 }
 
 auto MCShapeColumns::Forget(MCAddressKey begin, size_t size) -> void

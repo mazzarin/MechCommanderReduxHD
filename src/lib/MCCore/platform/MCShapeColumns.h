@@ -21,7 +21,8 @@ public:
 
     /// <summary>
     /// Where each row of <paramref name="command"/>'s shape starts, in bytes from its first, for as long as its bytes stay
-    /// as they are (until <see cref="Forget"/>); none where <see cref="Reach"/> hasn't walked it whole.
+    /// as they are (until <see cref="Forget"/>); none where <see cref="Reach"/> hasn't walked it whole, or the command's
+    /// table ends before its last row.
     /// </summary>
     std::span<const uint32_t> RowStarts(const MCShapeCommand& command) const;
 
