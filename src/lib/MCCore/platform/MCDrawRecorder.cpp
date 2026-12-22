@@ -2,6 +2,7 @@
 #include "platform/MCDrawRecorder.h"
 
 #include "lib/MCWorkers.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 #if defined(_WIN32)
 // PROBE: the two calls it needs, without windows.h.
@@ -29,7 +30,7 @@ namespace
 #if defined(_WIN32)
         thread_local bool pinned = false;
 
-        if (const bool pins = MCDrawRecorder::Probe::Way == 2; pins != pinned)
+        if (const bool pins = false; pins != pinned)
         {
             pinned = pins;
             SetThreadAffinityMask(GetCurrentThread(), !pins ? 0xf : game ? 0x3 : 0xc);
@@ -384,7 +385,7 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
 
     ProbePin(true);
 
-    if (Probe::Way != 0 && pixels >= Sharing().Bands.LeastPixels && MCRenderer::OpPlane(target).empty())
+    if (Probe::Way % 2 != 0 && pixels >= Sharing().Bands.LeastPixels && MCRenderer::OpPlane(target).empty())
     {
         if (const size_t helpers = Sharing().Helpers().Helpers(); helpers != 0)
         {
@@ -873,7 +874,11 @@ void MCDrawRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
     const auto [table, tableHash] = CopyTable(command.Table);
     HeldShape held{command, table};
     held.Command.Table = std::nullopt;
-    Hold(held, MCReachOf(command),
+    const MCRect reach = MCReachOf(command);
+    // PROBE: ways 2 and 3 know where the rows start.
+    held.Command.RowStarts =
+        Probe::Way >= 2 ? MCShapeColumns::Instance().RowStarts(command) : std::span<const uint32_t>();
+    Hold(held, reach,
          DrawKey(DrawKind::Shape, *stamp, command.ShapeNum, PlacedX(command.Left),
                  PlacedY(command.Top - command.SkipRows), command.Op, tableHash)
              .Hash());

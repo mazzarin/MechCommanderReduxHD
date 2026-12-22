@@ -22,6 +22,12 @@ public:
     /// <summary>The <paramref name="size"/> bytes from <paramref name="begin"/> changed or went: their shapes are walked again.</summary>
     void Forget(MCAddressKey begin, size_t size);
 
+    /// <summary>
+    /// Where the rows of <paramref name="command"/>'s shape start, from its first, while its bytes stay as they are; none
+    /// where <see cref="Reach"/> hasn't walked it whole.
+    /// </summary>
+    std::span<const uint32_t> RowStarts(const MCShapeCommand& command) const;
+
     /// <summary>How many shapes were walked whole so far.</summary>
     int64_t Walked() const { return _Walked; }
 
@@ -43,6 +49,7 @@ private:
         int32_t Rows = 0;
         int32_t First = 0;
         int32_t Last = -1;
+        std::vector<uint32_t> Starts;
     };
 
     /// <summary>A shape table's shapes, by number, and its bytes (to the end of its block).</summary>

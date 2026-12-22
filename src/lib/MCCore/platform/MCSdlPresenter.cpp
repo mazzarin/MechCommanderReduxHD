@@ -353,7 +353,7 @@ namespace
         using Probe = MCDrawRecorder::Probe;
         static constexpr int64_t Block = 8;
         static constexpr int64_t Settling = 2;
-        static constexpr int64_t Ways = 3;
+        static constexpr int64_t Ways = 4;
         uint64_t Shown = 0;
         uint64_t Begun = 0;
         int64_t WorkNs = 0;

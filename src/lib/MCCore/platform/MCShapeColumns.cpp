@@ -47,9 +47,13 @@ auto MCShapeColumns::Walk(std::span<const uint8_t> table, int32_t shapeNum) -> S
     int64_t first = INT32_MAX;
     int64_t last = -1;
     size_t at = RowsAt;
+    std::vector<uint32_t> starts;
+    starts.reserve(static_cast<size_t>(rows));
 
     for (int64_t row = 0; row < rows; ++row)
     {
+        starts.push_back(static_cast<uint32_t>(at - RowsAt));
+
         for (int64_t x = 0;;)
         {
             if (at >= data.size())
@@ -92,7 +96,16 @@ auto MCShapeColumns::Walk(std::span<const uint8_t> table, int32_t shapeNum) -> S
     return Shape{.State = Known::Columns,
                  .Rows = static_cast<int32_t>(rows),
                  .First = static_cast<int32_t>(first),
-                 .Last = static_cast<int32_t>(last)};
+                 .Last = static_cast<int32_t>(last),
+                 .Starts = std::move(starts)};
+}
+
+auto MCShapeColumns::RowStarts(const MCShapeCommand& command) const -> std::span<const uint32_t>
+{
+    const auto found = _Tables.find(MCAddressKey::OfData(command.ShapeTable));
+    const auto number = static_cast<size_t>(command.ShapeNum);
+    return found != _Tables.end() && number < found->second.Shapes.size() ? found->second.Shapes[number].Starts
+                                                                          : std::span<const uint32_t>();
 }
 
 auto MCShapeColumns::Reach(const MCShapeCommand& command) -> MCRect

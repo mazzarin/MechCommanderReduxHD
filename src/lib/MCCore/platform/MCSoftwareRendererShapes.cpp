@@ -590,9 +590,16 @@ void MCSoftwareRenderer::Shape(MCWindow& target, const MCShapeCommand& command)
     std::span<const uint8_t> data =
         command.ShapeTable.subspan(MCShapeOffset(command.ShapeTable, command.ShapeNum) + 0x18);
 
-    for (int32_t i = 0; i < command.SkipRows; ++i)
+    if (const auto skipped = static_cast<size_t>(command.SkipRows); skipped < command.RowStarts.size())
     {
-        data = data.subspan(SkipRow(data));
+        data = data.subspan(command.RowStarts[skipped]);
+    }
+    else
+    {
+        for (int32_t i = 0; i < command.SkipRows; ++i)
+        {
+            data = data.subspan(SkipRow(data));
+        }
     }
 
     switch (command.Op)

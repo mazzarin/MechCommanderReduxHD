@@ -164,6 +164,10 @@ struct MCShapeCommand
     /// </summary>
     int32_t ClipTop = 0;
     int32_t ClipBottom = -1;
+    /// <summary>
+    /// Port-only: where each of the shape's rows starts, from the first (none: not known, the rows skipped are walked).
+    /// </summary>
+    std::span<const uint32_t> RowStarts;
 };
 
 /// <summary>
