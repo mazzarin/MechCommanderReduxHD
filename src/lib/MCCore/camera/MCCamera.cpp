@@ -22,6 +22,7 @@
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCKeptWorld.h"
 #include "platform/MCNeverDestroyed.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
@@ -781,6 +782,8 @@ auto MCCamera::Render() -> void
     // for their first draws, not read again.
 
     ElementList().Reset();
+    // Port-only (Redux HD): what stands on the software renderer's kept ground, drawn again only where it changed.
+    std::optional<MCKeptWorld> standing;
     // Port-only (HD lighting): the shots, fires and explosions drawn now light the world they're drawn into.
     MCSceneLights::Begin(*GlobalPane);
     MCPaletteNight::Begin();
@@ -789,6 +792,7 @@ auto MCCamera::Render() -> void
     {
         MCFrameLog::Scope part("draw.terrain");
         terrainWindow->Render(HazeLevel);
+        standing.emplace(GlobalPane->Window.lock());
         // OB-192 (fixed): the blocks whose objects can reach into the view with no vertex of theirs on it.
         Terrain()->MarkEdgeBlocks(*this);
 
@@ -825,6 +829,8 @@ auto MCCamera::Render() -> void
         ElementList().Draw();
         MCSceneLights::Finish();
     }
+
+    standing.reset();
 
     // Port-only (Redux HD): where HD lighting doesn't draw the night, the palette does, over the world on its own
     // surface (the units' overlays are on the screen, over the view, so they stay as bright).

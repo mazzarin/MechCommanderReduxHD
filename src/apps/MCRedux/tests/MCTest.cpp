@@ -32,6 +32,7 @@
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCKeptScreen.h"
+#include "platform/MCKeptWorld.h"
 #include "platform/MCUtf8Path.h"
 #include "sprite/MCHdArt.h"
 
@@ -930,27 +931,28 @@ int main(int argc, char** argv)
         }
     };
 
-    // Every screen any test shows on the software renderer is the one drawn as it comes, whatever the test is about.
-    MCKeptScreenCounts screens = MCKeptScreen::Counts();
+    // Every screen and world any test shows on the software renderer is the one drawn as it comes, whatever the test is
+    // about.
+    MCKeptDrawsCounts screens = MCKeptScreen::Counts();
+    MCKeptDrawsCounts worlds = MCKeptWorld::Counts();
 
-    const auto endScreens = [&screens](const MCTest::TestCase& test)
+    const auto endKept =
+        [](const MCTest::TestCase& test, std::string_view what, MCKeptDrawsCounts& before, const MCKeptDrawsCounts& now)
     {
-        const MCKeptScreenCounts& now = MCKeptScreen::Counts();
-
-        if (const int64_t different = now.Different - screens.Different; different != 0)
+        if (const int64_t different = now.Different - before.Different; different != 0)
         {
             MCTest::ReportFailure(test.File, test.Line,
-                                  std::format("{} of {} kept screens aren't as drawn whole; the first ever: {}",
-                                              different, now.Checked - screens.Checked, now.First));
+                                  std::format("{} of {} kept {} aren't as drawn whole; the first ever: {}", different,
+                                              now.Checked - before.Checked, what, now.First));
         }
 
-        if (const int64_t settled = now.Settled - screens.Settled; settled != 0)
+        if (const int64_t settled = now.Settled - before.Settled; settled != 0)
         {
-            std::cout << std::format("    {} of {} screens drawn as they came, the last for {}\n", settled,
-                                     now.Checked - screens.Checked, now.Why);
+            std::cout << std::format("    {} of {} {} drawn as they came, the last for {}\n", settled,
+                                     now.Checked - before.Checked, what, now.Why);
         }
 
-        screens = now;
+        before = now;
     };
 
     for (const MCTest::TestCase& test : here)
@@ -980,6 +982,7 @@ int main(int argc, char** argv)
             }
 
             MCKeptScreen::CheckEveryFrame(true);
+            MCKeptWorld::CheckEveryFrame(true);
             test.Body();
         }
         catch (const MCTest::RequireFailed&)
@@ -995,7 +998,8 @@ int main(int argc, char** argv)
         }
 
         state.Scopes.clear();
-        endScreens(test);
+        endKept(test, "screens", screens, MCKeptScreen::Counts());
+        endKept(test, "worlds", worlds, MCKeptWorld::Counts());
         state.Current = {};
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();

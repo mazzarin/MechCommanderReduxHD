@@ -17,16 +17,16 @@ struct MCKeptGroundCounts
     /// <summary>
     /// Why they did: nothing kept (the first frame, a new world surface, the haze or the block cache changed); the quads
     /// not all moved alike, or none drawn both frames (a zoom, a jump); too much changed (half the pane or more); the
-    /// units and effects covered too much of the ground to save what was under them (MCSavedUnder).
+    /// surface cleared since, or drawn into as another size (<see cref="MCSavedUnder::Lost"/>).
     /// </summary>
     int64_t WholeNew = 0;
     int64_t WholeUnalike = 0;
     int64_t WholeBusy = 0;
-    int64_t WholeCovered = 0;
+    int64_t WholeLost = 0;
     /// <summary>The boxes drawn into the kept ground (Still and Shifted frames), and their pixels.</summary>
     int64_t Boxes = 0;
     int64_t BoxPixels = 0;
-    /// <summary>The pixels of ground put back where the last frame's units and effects were drawn over it.</summary>
+    /// <summary>The pixels of ground put back under the boxes, where something stood on it.</summary>
     int64_t UnderPixels = 0;
     /// <summary>The Shifted frames whose pixels had to be moved, the world surface out of room (MCSlidingPixels).</summary>
     int64_t OutOfRoom = 0;
@@ -46,16 +46,16 @@ struct MCKeptGroundCounts
 /// Port-only (Redux HD; the software renderer): a terrain window's ground (its tiles and overlays) kept between frames on
 /// the world surface itself, where the units and effects are drawn over it. The 1998 game kept the ground on the screen,
 /// redrawing what a scroll uncovered (MCVertex's Redraw and EdgeRedraw, MCTerrainBlock's LastVisibleCount); the port
-/// drew every tile every frame instead. Here what the units and effects draw over the ground is saved first, a cell at a
-/// time (MCSavedUnder, MCRenderer::SaveUnder), and put back as the next frame starts; then that frame draws only what
-/// differs from the last: when the view pans, the ground moves by the whole pixels every vertex moved and the strips it
-/// uncovered are drawn; a quad whose look changed (the fog of war, a mine, a bridge's overlay), or that came onto or
-/// left the pane, is drawn again within its box. Each box is cleared and every quad reaching into it drawn, tiles then
-/// overlays in the grid's order, cut to the box, so the ground is the one drawn whole, pixel for pixel. A frame the view
-/// jumped, zoomed or changed its haze on, where most of the ground changed, or after the units and effects covered too
-/// much of it to save, draws it whole. MCTerrain::ForceRedraw, the original's call for the whole ground, isn't read: what
-/// it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's overlay, a load)
-/// moves the grid, changes the surface, or changes a quad's look.
+/// drew every tile every frame instead. Here what the units and effects draw over the ground is saved first, a cell at
+/// a time (MCSavedUnder, MCRenderer::SaveUnder), and the next frame draws only what differs from the last: when the
+/// view pans, the ground moves by the whole pixels every vertex moved, what stands on it and what's saved with it
+/// (MCKeptWorld), and the strips it uncovered are drawn; a quad whose look changed (the fog of war, a mine, a bridge's
+/// overlay), or that came onto or left the pane, is drawn again within its box. The ground is put back under each box,
+/// the box cleared and every quad reaching into it drawn, tiles then overlays in the grid's order, cut to the box, so
+/// the ground is the one drawn whole, pixel for pixel. A frame the view jumped, zoomed or changed its haze on, or where
+/// most of the ground changed, draws it whole. MCTerrain::ForceRedraw, the original's call for the whole ground, isn't
+/// read: what it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's
+/// overlay, a load) moves the grid, changes the surface, or changes a quad's look.
 /// </summary>
 class MCKeptGround
 {

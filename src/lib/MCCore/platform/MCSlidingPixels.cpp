@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "platform/MCSlidingPixels.h"
 
+#include "platform/MCRenderer.h"
+
 namespace
 {
     /// <summary>
@@ -21,6 +23,12 @@ namespace
 
 auto MCSlidingPixels::Make(MCWindow& window, int32_t width, int32_t height, bool withRoom) -> void
 {
+    if (window.Pixels != nullptr)
+    {
+        // (Draws held onto them are for the size they have.)
+        MCRenderer::BeforeRead(window.Bytes());
+    }
+
     const size_t held = window.Pixels != nullptr ? window.Room.Before + window.Size() + window.Room.After : 0;
     window.XMax = width - 1;
     window.YMax = height - 1;

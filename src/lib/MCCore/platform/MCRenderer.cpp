@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCDrawReach.h"
+#include "platform/MCDrawRecorder.h"
 #include "platform/MCKeptScreen.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCSavedUnder.h"
@@ -876,8 +877,9 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
         }
     }
 
-    // Port-only (Redux HD): the screen's draws, held back to the end of its drawing (platform/MCKeptScreen.h).
-    if (const MCOptionalRef<MCRenderer> recorder = MCKeptScreen::Taking(window); recorder.has_value())
+    // Port-only (Redux HD): the screen's and the world's draws, held back to the end of their drawing
+    // (platform/MCKeptScreen.h, platform/MCKeptWorld.h).
+    if (const MCOptionalRef<MCRenderer> recorder = MCDrawRecorder::Taking(window); recorder.has_value())
     {
         return *recorder;
     }
@@ -930,6 +932,12 @@ bool MCRenderer::SavesUnder(const MCWindow& window, const MCSavedUnder& under)
 {
     const MCSaverOf* saver = SaverOf(window);
     return saver != nullptr && saver->Under == &under;
+}
+
+std::shared_ptr<MCSavedUnder> MCRenderer::SavedUnderOf(const MCWindow& window)
+{
+    const MCSaverOf* saver = SaverOf(window);
+    return saver != nullptr ? saver->Held.lock() : nullptr;
 }
 
 MCOptionalRef<MCChangedCells> MCRenderer::ChangesOf(const MCWindow& window)
@@ -1621,18 +1629,27 @@ int64_t MCRenderer::StaleCpuReads()
 
 void MCRenderer::BeforeChange()
 {
-    MCKeptScreen::BeforeChange();
+    MCDrawRecorder::BeforeChange();
 }
 
 void MCRenderer::BeforeRead(std::span<const uint8_t> bytes)
 {
-    MCKeptScreen::BeforeRead(bytes);
+    MCDrawRecorder::BeforeRead(bytes);
 }
 
 void MCRenderer::AlphaTableChanged()
 {
-    // Port-only: what the screen keeps was blended through the old one.
+    // Port-only: what the screen and the worlds keep was blended through the old one.
     MCKeptScreen::Forget();
+
+    for (const MCSaverOf& saver : SavedUnders())
+    {
+        if (saver.Live())
+        {
+            saver.Under->Lose();
+        }
+    }
+
     ForEachRenderer([](MCRenderer& renderer) { renderer.OnAlphaTableChanged(); });
 }
 
@@ -1696,7 +1713,7 @@ void MCRenderer::DataChanged(std::span<const uint8_t> bytes)
 void MCRenderer::DataChanged(MCAddressKey begin, size_t size)
 {
     // Port-only: draws held back read the bytes before they go.
-    MCKeptScreen::BeforeChange(begin, size);
+    MCDrawRecorder::BeforeChange(begin, size);
     LastDataBlock.reset();
     auto& blocks = DataBlocks();
     auto block = blocks.upper_bound(begin);

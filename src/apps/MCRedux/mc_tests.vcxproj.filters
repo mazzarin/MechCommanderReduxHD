@@ -254,6 +254,9 @@
     <ClCompile Include="tests\KeptScreenTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\KeptWorldTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\LauncherFolderTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -646,6 +649,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestArchive.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestDraws.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestFans.h">
