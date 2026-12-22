@@ -5851,3 +5851,56 @@ TEST_CASE_ISOLATED("game: a strike's mines go off once on a guest's game, at the
     CHECK_EQ(MineBlastsOf(land).size(), 0u);
     CHECK_EQ(tile.Overlay & MineBits, MineBits);
 }
+
+/// <summary>
+/// The host takes a guest's strike at a delay its word to the other games carries (the type's own time, which every
+/// guest's strike asks for, up to 30 seconds), and drops one past it: the word's five bits lost it, and the host's game
+/// ended with an error, the battle with it. Mission 1-1's commander 1 stands in for the guest's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the host drops a guest's strike with a delay past its word to the other games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t GuestId = 5;
+    constexpr int32_t Guest = 1;
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t Strikes = 9;
+    // The strike's word: its seconds, and one, in its top six bits.
+    constexpr uint32_t SecondsShift = 26;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCCommander> commander = CommanderById(Guest);
+    REQUIRE(commander != nullptr);
+    commander->SetNumSmallStrikes(Strikes);
+    const MineGame match;
+    MCGameContext::Current().SetNet(std::make_unique<MCLoopbackTransport>());
+    REQUIRE_EQ(match.Game->Start(), 0);
+    match.Game->IsServer = true;
+    match.Game->InMission = true;
+    const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
+    guest->PlayerNumber = Guest;
+    match.Game->SessionManager->Players.push_back(guest);
+    const MCVector3D target = MapTileCellToWorldPos(GameMap().Height / 2, GameMap().Width / 2, 1, 1);
+    int32_t left = Strikes;
+
+    for (const auto& [seconds, taken] :
+         {std::pair(-1, true), std::pair(0, true), std::pair(30, true), std::pair(31, false), std::pair(62, false)})
+    {
+        const MCTest::Scope scope(std::format("{} seconds", seconds));
+        MCArtilleryChunk chunk;
+        chunk.Build(Guest, SmallStrike, target, -1);
+        chunk.Pack();
+        MCMPPlayerArtilleryMessage message;
+        message.Header = GuaranteedHeader(MCMPMessageType::PlayerArtillery);
+        message.TargetX = target.X;
+        message.TargetY = target.Y;
+        message.ArtilleryData = chunk.Data | static_cast<uint32_t>(seconds + 1) << SecondsShift;
+        match.Game->WorldStateChunks.clear();
+        HandleAppPlayerArtillery(GuestId, LinkupBytes(message));
+        left -= taken ? 1 : 0;
+        CHECK_EQ(commander->NumSmallStrikes, left);
+        CHECK_EQ(match.Game->WorldStateChunks.size(), taken ? size_t{1} : size_t{0});
+    }
+}

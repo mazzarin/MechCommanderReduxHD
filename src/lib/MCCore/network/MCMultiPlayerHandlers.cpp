@@ -1016,10 +1016,12 @@ void HandleAppPlayerArtillery(uint32_t fromID, std::span<const uint8_t> msg)
     location.Y = message.TargetY;
 
     // The strike is the sender's own, with a side here, on the map (its type is three bits, all of them kinds of
-    // strike).
-    if (!IsSendersOwn(fromID, chunk.CommanderId) || !HasArtillerySide(chunk.CommanderId) || !OnMap(location))
+    // strike), at a delay the strike's world-state chunk carries to the other games: one past it ended the host's game.
+    if (!IsSendersOwn(fromID, chunk.CommanderId) || !HasArtillerySide(chunk.CommanderId) || !OnMap(location) ||
+        !MCWorldStateChunk::CarriesStrikeSeconds(chunk.Seconds))
     {
-        Dropped("an artillery call for another player, with no side here or off the map", fromID);
+        Dropped("an artillery call for another player, with no side here, off the map or at no delay it can have",
+                fromID);
         return;
     }
 
