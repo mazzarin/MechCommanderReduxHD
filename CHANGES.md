@@ -807,6 +807,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.
+- A new map saved under another map's name on closing (or on **File > Open**) no longer deletes that map when the save
+  is refused or fails, and a map takes a new name only once it's saved under it. The original deleted the other map's
+  `.fit`, so it couldn't be opened again.
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.

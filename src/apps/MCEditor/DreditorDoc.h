@@ -198,15 +198,18 @@ public:
     /// Port: the 1998 editor named a map before its first save wrote it (SetPathName(path, TRUE)); MFC's recent files
     /// list now takes only a file that exists (on Windows 7 and later CRecentFileList::Add makes a shell item of it and
     /// throws CInvalidArgException, "Encountered an improper argument.", when it can't), so a new map's save stopped
-    /// before writing anything. A save names it again once written.
+    /// before writing anything. A save names it once written (EB-140).
     /// </remarks>
     void nameDocument(const CString& path);
-    /// <summary>Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path.</summary>
+    /// <summary>
+    /// Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path once saved.
+    /// </summary>
     /// <remarks>0x00448670 (virtual table slot 30).</remarks>
     BOOL OnSaveDocument(LPCTSTR lpszPathName) override;
     /// <summary>
     /// MFC's DoSave with the editor's <see cref="SaveDialog"/> in place of the file dialog: without
-    /// <paramref name="lpszPathName"/>, asks for the name; then saves, deleting a new file that failed to save.
+    /// <paramref name="lpszPathName"/>, asks for the name; then saves, deleting a new file that failed to save (never
+    /// one that was there before, EB-140).
     /// </summary>
     /// <remarks>0x0044d6b0 (virtual table slot 38).</remarks>
     BOOL DoSave(LPCTSTR lpszPathName, BOOL bReplace = TRUE) override;

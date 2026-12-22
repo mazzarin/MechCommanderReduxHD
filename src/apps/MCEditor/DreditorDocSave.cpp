@@ -459,13 +459,14 @@ void DreditorDoc::nameDocument(const CString& path)
 BOOL DreditorDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
     const CString path = lpszPathName;
-    nameDocument(path);
 
     if (!saveAll(path, true))
     {
         return FALSE;
     }
 
+    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
+    // next one went over the map of that name without asking.
     nameDocument(path);
     return TRUE;
 }
@@ -504,17 +505,18 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
             return FALSE;
         }
 
-        nameDocument(dialog.mapPath);
         newName = dialog.mapPath;
     }
 
     CWaitCursor wait;
+    const bool isNewFile = GetFileAttributesA(newName) == INVALID_FILE_ATTRIBUTES;
 
     if (!OnSaveDocument(newName))
     {
-        if (lpszPathName == nullptr)
+        if (lpszPathName == nullptr && isNewFile)
         {
-            // MFC's DoSave: a new file that failed to save is deleted.
+            // MFC's DoSave: a new file that failed to save is deleted. EB-140 fixed: the original deletes the map it was
+            // told to save over too, even when the mission was refused before anything was written.
             try
             {
                 CFile::Remove(newName);
@@ -550,7 +552,6 @@ void DreditorDoc::OnQuickSave()
         }
 
         path = dialog.mapPath;
-        nameDocument(path);
     }
 
     // Port-only (Redux HD): the missions' folder, as a full save makes it: a new map's first save has files to put there.
@@ -591,7 +592,6 @@ bool DreditorDoc::saveChecked()
         return false;
     }
 
-    nameDocument(dialog.mapPath);
     return OnSaveDocument(dialog.mapPath) != FALSE;
 }
 
@@ -611,14 +611,15 @@ void DreditorDoc::OnFileSaveAs()
 
     if (dialog.DoModal() == IDOK)
     {
-        nameDocument(dialog.mapPath);
         OnSaveDocument(dialog.mapPath);
     }
 }
 
 void DreditorDoc::OnFileSaveMapOnly()
 {
-    if (m_strPathName.IsEmpty())
+    CString path = m_strPathName;
+
+    if (path.IsEmpty())
     {
         SaveDialog dialog(&database, true);
 
@@ -627,12 +628,12 @@ void DreditorDoc::OnFileSaveMapOnly()
             return;
         }
 
-        nameDocument(dialog.mapPath);
+        path = dialog.mapPath;
     }
 
-    if (saveAll(m_strPathName, false))
+    if (saveAll(path, false))
     {
-        nameDocument(m_strPathName);
+        nameDocument(path);
     }
     else
     {
