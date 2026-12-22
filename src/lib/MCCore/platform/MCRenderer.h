@@ -20,6 +20,9 @@
 #include "sprite/MCSpriteTurn.h"
 #include "vfx/MCVfx.h"
 
+class MCChangedCells;
+class MCSavedUnder;
+
 namespace MCHdArt
 {
     struct Frame;
@@ -682,6 +685,37 @@ public:
     /// </summary>
     static MCRenderer& For(const MCWindow& window);
 
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): while <paramref name="under"/> is on, each software draw into
+    /// <paramref name="window"/> (itself or through a view onto it) first saves into it the cells it reaches
+    /// (MCSavedUnder). Replaces the window's saver, and the saver's window; the window is known by its address, the
+    /// saver held weakly (gone, it saves nothing).
+    /// </summary>
+    static void SaveUnder(const MCWindow& window, const std::shared_ptr<MCSavedUnder>& under);
+
+    /// <summary>Port-only (Redux HD): whether <paramref name="under"/> is <paramref name="window"/>'s saver (<see cref="SaveUnder"/>).</summary>
+    static bool SavesUnder(const MCWindow& window, const MCSavedUnder& under);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="window"/>'s pixels were cleared to zeros or replaced outside the renderers
+    /// (the world surface resized): its saver (<see cref="SaveUnder"/>), if any, puts nothing back.
+    /// </summary>
+    static void Cleared(const MCWindow& window);
+
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): each software draw into <paramref name="window"/> (itself, another
+    /// window over its pixels or a view onto it) marks the cells it reaches in <paramref name="changes"/>, sized for it, which is held weakly
+    /// (null: no more). While the GPU draws the window its draws aren't marked: all of it is, once it stops.
+    /// </summary>
+    static void WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes);
+
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): where <paramref name="window"/>'s pixels changed, as its saver
+    /// (<see cref="SaveUnder"/>) or its watch (<see cref="WatchChanges"/>) marks it; absent for a window without
+    /// either, whose changes aren't known, and while the GPU draws.
+    /// </summary>
+    static MCOptionalRef<MCChangedCells> ChangesOf(const MCWindow& window);
+
     // Textures ----------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -1284,10 +1318,11 @@ public:
     /// <summary>
     /// Port-only: one row of an underlay's composite. Each key pixel of <paramref name="out"/> (the row's pixels from
     /// <c>columns.Begin</c>, one a column) becomes its pixel of <paramref name="sourceRow"/>, mapped through the table
-    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty).
+    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty). A part of the row starts at
+    /// column <paramref name="first"/> of <paramref name="columns"/>.
     /// </summary>
     static void ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
-                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow);
+                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow, size_t first = 0);
 
 private:
     /// <summary>Logs <paramref name="what"/> (once) and counts it in <see cref="StaleCpuReads"/>.</summary>

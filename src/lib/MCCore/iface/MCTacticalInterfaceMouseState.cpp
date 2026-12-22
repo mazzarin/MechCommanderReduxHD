@@ -4,6 +4,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCFloatHelp.h"
+#include "gui/MCFontGlyphs.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "linkup/MCFidpPlayer.h"
@@ -65,7 +66,8 @@ namespace
 /// <summary>
 /// The name of the network player whose mover roster holds <paramref name="unit"/>, or an empty string; Port-only
 /// (Redux HD): the map's third side's name for one of its units (MCMatchFeature::Renegades), by its commander
-/// (MCForces::RenegadesCommander), whichever team it fights alongside.
+/// (MCForces::RenegadesCommander), whichever team it fights alongside. Port fix: the player's name in the game fonts'
+/// characters (MCFontGlyphs::TextOf), as the hover tag draws it: its UTF-8 showed a ™ as "â„¢" (the user's 21 Dec).
 /// </summary>
 std::string MCOwnerLineName(MCMover& unit)
 {
@@ -90,7 +92,7 @@ std::string MCOwnerLineName(MCMover& unit)
             if (mover.get() == &unit)
             {
                 const auto entry = MultiPlayer()->SessionManager->GetPlayerNumber(player);
-                return entry != nullptr ? std::string(entry->Name) : std::string();
+                return entry != nullptr ? MCFontGlyphs::TextOf(entry->Name) : std::string();
             }
         }
     }

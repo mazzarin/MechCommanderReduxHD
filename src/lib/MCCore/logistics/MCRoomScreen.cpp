@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "main/MCTelemetry.h"
 #include "logistics/MCRoomScreen.h"
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
@@ -215,12 +216,13 @@ namespace
     /// <summary>A co-op guest's foot line in CLASSIC's room: the host, then what it's waited for ("to begin planning").</summary>
     constexpr std::string_view WaitingForFormat = "Waiting for {} {}";
 
-    /// <summary><paramref name="text"/> in 1998's capitals (its plain letters).</summary>
-    std::string Capitals(std::string text)
+    /// <summary>
+    /// <paramref name="text"/> (UTF-8) in 1998's capitals; Port fix: a name's accented letters too (MCUpperText), as the
+    /// players away are named ("RENé™" otherwise, the 21 Dec review).
+    /// </summary>
+    std::string Capitals(std::string_view text)
     {
-        std::ranges::transform(text, text.begin(),
-                               [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
-        return text;
+        return MCUpperText(text);
     }
 
     /// <summary>
@@ -668,13 +670,15 @@ MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
                               : _Coop.Shown() && !_Hosting && !_WaitName.empty()
                                   ? Capitals(std::format(WaitingForFormat, _WaitName, _Coop.Model().WaitWhat()))
                                   : std::string();
+    // Port fix: the foot draws the 1998 fonts' characters, and these lines are UTF-8 with names as typed: a name's ™
+    // was its three UTF-8 bytes ("ACEâ„¢ IS WAITING...", the user's 21 Dec).
     return MCRoomClassic::MCFoot{.Hosting = _Hosting,
                                  .CanTeams = _CanTeams,
                                  .CanForces = _CanForces,
                                  .CanBegin = _LetsIn ? _CanLetIn : _CanBegin,
                                  .CanTeamChat = _CanTeamChat,
                                  .LetsIn = _LetsIn,
-                                 .Waits = waits,
+                                 .Waits = MCFontGlyphs::TextOf(waits),
                                  .Difficulty =
                                      _Coop.Shown() ? std::optional(Capitals(_Coop.Model().Difficulty())) : std::nullopt,
                                  .CanDifficulty = _Coop.Shown() && MCCoopSession::CanSetDifficulty(),

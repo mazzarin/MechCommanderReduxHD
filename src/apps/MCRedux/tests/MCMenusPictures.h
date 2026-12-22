@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlMenus.h"
@@ -260,5 +261,153 @@ namespace MCMenusPictures
 
         REQUIRE(SetWindowPixels(display, width, height));
         settle();
+    }
+
+    /// <summary>An RGBA32 pixel's bytes.</summary>
+    inline constexpr size_t ChipPixelBytes = 4;
+    /// <summary>
+    /// A byte off by four levels between the graphics chip's menus (MCUiSdl) and the CPU's is rounding: the chip blends
+    /// in floats, SDL's software renderer in bytes, rounding down (letters' edges, on this Mac: 4 levels at most).
+    /// </summary>
+    inline constexpr int ChipRoundingLevels = 4;
+
+    /// <summary>
+    /// The pixels the chip's menus may have past rounding in a window: where its rule for a triangle's edge pixels differs
+    /// from SDL's software one, a thousandth of the window at most.
+    /// </summary>
+    constexpr int64_t ChipEdgePixelsMost(int32_t width, int32_t height)
+    {
+        constexpr int64_t Thousandth = 1000;
+        return static_cast<int64_t>(width) * height / Thousandth;
+    }
+
+    /// <summary>
+    /// How many pixels of <paramref name="first"/> differ by more than <paramref name="levels"/> in some byte from every
+    /// pixel of <paramref name="second"/> (the same size) within one pixel of it: the same picture but for a row or
+    /// column one pixel over.
+    /// </summary>
+    inline int64_t PixelsOffNear(const SDL_Surface& first, const SDL_Surface& second, int levels)
+    {
+        const auto pixel = [](const SDL_Surface& picture, int x, int y)
+        {
+            return static_cast<const uint8_t*>(picture.pixels) + static_cast<ptrdiff_t>(y) * picture.pitch +
+                   static_cast<ptrdiff_t>(x) * static_cast<ptrdiff_t>(ChipPixelBytes);
+        };
+
+        const auto within = [levels](const uint8_t* a, const uint8_t* b)
+        {
+            for (size_t byte = 0; byte < ChipPixelBytes; ++byte)
+            {
+                if (std::abs(static_cast<int>(a[byte]) - static_cast<int>(b[byte])) > levels)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        const int width = std::min(first.w, second.w);
+        const int height = std::min(first.h, second.h);
+        int64_t off = 0;
+
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                bool near = false;
+
+                for (int dy = -1; dy <= 1 && !near; ++dy)
+                {
+                    for (int dx = -1; dx <= 1 && !near; ++dx)
+                    {
+                        const int nx = x + dx;
+                        const int ny = y + dy;
+                        near = nx >= 0 && ny >= 0 && nx < width && ny < height &&
+                               within(pixel(first, x, y), pixel(second, nx, ny));
+                    }
+                }
+
+                off += near ? 0 : 1;
+            }
+        }
+
+        return off;
+    }
+
+    /// <summary>
+    /// <paramref name="draws"/> drawn by <paramref name="ui"/> on <paramref name="renderer"/>'s graphics chip over a
+    /// transparent picture of their window's size, their colours times <paramref name="shown"/>, read back (RGBA32).
+    /// </summary>
+    inline std::expected<MCSdlHandle<SDL_Surface>, std::string> ChipDrawn(SDL_Renderer& renderer, MCUiSdl& ui,
+                                                                          const std::shared_ptr<const MCUiDraws>& draws,
+                                                                          float shown = 1.0f)
+    {
+        MCSdlHandle<SDL_Texture> target(SDL_CreateTexture(&renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET,
+                                                          draws->Width, draws->Height));
+
+        if (target == nullptr)
+        {
+            return std::unexpected(std::format("the chip's target: {}", SDL_GetError()));
+        }
+
+        if (!SDL_SetRenderTarget(&renderer, target.get()))
+        {
+            return std::unexpected(std::format("the chip's target set: {}", SDL_GetError()));
+        }
+
+        SDL_SetRenderDrawBlendMode(&renderer, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(&renderer, 0, 0, 0, 0);
+        SDL_RenderClear(&renderer);
+        const auto drawn = ui.Draw(draws, shown);
+        MCSdlHandle<SDL_Surface> read(SDL_RenderReadPixels(&renderer, nullptr));
+        SDL_SetRenderTarget(&renderer, nullptr);
+
+        if (!drawn)
+        {
+            return std::unexpected(drawn.error().What);
+        }
+
+        if (read == nullptr)
+        {
+            return std::unexpected(std::format("the chip's picture read: {}", SDL_GetError()));
+        }
+
+        MCSdlHandle<SDL_Surface> rgba(SDL_ConvertSurface(read.get(), SDL_PIXELFORMAT_RGBA32));
+
+        if (rgba == nullptr)
+        {
+            return std::unexpected(std::format("the chip's picture converted: {}", SDL_GetError()));
+        }
+
+        return rgba;
+    }
+
+    /// <summary>How many pixels of two pictures the same size differ by more than <paramref name="levels"/> in any byte.</summary>
+    inline int64_t PixelsOff(const SDL_Surface& first, const SDL_Surface& second, int levels)
+    {
+        int64_t off = 0;
+
+        for (int y = 0; y < first.h && y < second.h; ++y)
+        {
+            const auto* a = static_cast<const uint8_t*>(first.pixels) + static_cast<ptrdiff_t>(y) * first.pitch;
+            const auto* b = static_cast<const uint8_t*>(second.pixels) + static_cast<ptrdiff_t>(y) * second.pitch;
+
+            for (int x = 0; x < first.w && x < second.w; ++x)
+            {
+                const size_t at = static_cast<size_t>(x) * ChipPixelBytes;
+                bool differs = false;
+
+                for (size_t byte = 0; byte < ChipPixelBytes; ++byte)
+                {
+                    differs =
+                        differs || std::abs(static_cast<int>(a[at + byte]) - static_cast<int>(b[at + byte])) > levels;
+                }
+
+                off += differs ? 1 : 0;
+            }
+        }
+
+        return off;
     }
 }

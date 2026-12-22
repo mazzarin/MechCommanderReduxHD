@@ -365,6 +365,69 @@ TEST_CASE("font: letters are found, scaled and measured as the stroke font's rul
     CHECK_EQ(empty.FontHeight, 0);
 }
 
+/// <summary>
+/// Port fix (the user's 21 Dec): a font that lists ™ as its '|' (the game's font.bin: a player's name's ™ showed as a bar
+/// in the battle's hover tags) draws it as a small T and M on its capitals' top line, 3 rows high; a font with a ™ of its
+/// own keeps it, as does one without a '|' to tell.
+/// </summary>
+TEST_CASE("font: a trade mark sign the font lists as its bar is drawn as a small TM; one of its own kept")
+{
+    constexpr uint8_t TradeMark = 0x99;
+    constexpr uint8_t Ink = 9;
+    constexpr int32_t Cell = 8;
+    constexpr int32_t TradeMarkWidth = 10;
+    const std::vector<uint8_t> bar = {1, 3, 0, 3, 7};
+    const auto fontOf = [](std::initializer_list<std::vector<uint8_t>> letters)
+    {
+        std::vector<uint8_t> data;
+
+        for (const std::vector<uint8_t>& letter : letters)
+        {
+            data.insert(data.end(), letter.begin(), letter.end());
+        }
+
+        data.push_back(0);
+        return data;
+    };
+
+    MCFont game(fontOf({Letter('|', Cell, Cell, bar), Letter(TradeMark, Cell, Cell, bar), Letter('A', 4, 6)}));
+    game.Scaled = false;
+    CHECK_EQ(game.PrintWidth(TradeMark), TradeMarkWidth);
+    CHECK_EQ(game.PrintWidth('|'), Cell);
+    CHECK_EQ(game.PrintWidth('A'), 4);
+    CHECK_EQ(game.FontHeight, Cell);
+
+    const std::shared_ptr<MCWindow> window = MCWindow::Make(TradeMarkWidth, Cell);
+    const std::span<uint8_t> pixels = window->Bytes();
+    MCPane pane = MCPane::Over(window);
+    game.Print(0, 0, std::string(1, static_cast<char>(TradeMark)), Ink, pane);
+    std::vector<std::string> drawn;
+
+    for (int32_t y = 0; y < Cell; y++)
+    {
+        std::string row;
+
+        for (int32_t x = 0; x < TradeMarkWidth; x++)
+        {
+            row.push_back(pixels[static_cast<size_t>(y * TradeMarkWidth + x)] == Ink ? '#' : '.');
+        }
+
+        drawn.push_back(row);
+    }
+
+    // The 1998 bitmap fonts' 8-line ™ (MCFontGlyphs), on the capitals' top line.
+    const std::vector<std::string> tradeMark = {"..........", "###.#...#.", ".#..##.##.", ".#..#.#.#.",
+                                                "..........", "..........", "..........", ".........."};
+    CHECK_EQ(drawn, tradeMark);
+
+    MCFont own(fontOf({Letter('|', Cell, Cell, bar), Letter(TradeMark, 5, Cell, {1, 0, 0, 4, 0})}));
+    own.Scaled = false;
+    CHECK_EQ(own.PrintWidth(TradeMark), 5);
+    MCFont barless(fontOf({Letter(TradeMark, Cell, Cell, bar)}));
+    barless.Scaled = false;
+    CHECK_EQ(barless.PrintWidth(TradeMark), Cell);
+}
+
 TEST_CASE("font: a pixel stroke draws a line at the cursor and the cursor moves on")
 {
     std::vector<uint8_t> data = Letter('A', 4, 6, {1, 0, 0, 3, 0});

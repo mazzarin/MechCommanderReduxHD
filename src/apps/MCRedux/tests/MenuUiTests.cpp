@@ -12,6 +12,7 @@
 #include "platform/MCGpuLimits.h"
 #include "platform/MCInput.h"
 #include "platform/MCUiGpu.h"
+#include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
 #include "platform/MCUtf8Path.h"
 #include "platform/MCVulkanShaders.h"
@@ -2858,6 +2859,10 @@ TEST_CASE_ISOLATED("game: the probe screen draws over the game with the 1998 art
         }
     }
 
+    // Port-only: drawn by the graphics chip behind SDL's renderer where it has one (its picture read by the CPU, above).
+    std::cout << std::format("  the software renderer's SDL renderer: {}\n", display->RendererName());
+    CHECK_EQ(display->MenusOnChip(), display->RendererName().find("(software)") == std::string::npos);
+
     // Nothing changes: the software presenter keeps its picture of the menus.
     const uint64_t redraws = display->OverlayRedraws();
     RunFrames(SettleFrames);
@@ -3113,8 +3118,18 @@ TEST_CASE_ISOLATED("tool: --rml-probe pictures and times the RmlUi probe screen"
     std::cout << std::format("  the present's parts, ms a frame, with the menus: {}; without: {}\n",
                              PresentParts(withParts, frames), PresentParts(withoutParts, frames));
 
-    // The software path: a redraw's time (only the boxes changed), and a whole picture's drawn on the CPU.
-    if (software && redraws > 0 && lastDraws != nullptr)
+    // The software path on a graphics chip (MCUiSdl): its time a frame, the draws handed over and converted where they
+    // changed. On the CPU: a redraw's time (only the boxes changed), and a whole picture's.
+    if (software && display->MenusOnChip())
+    {
+        const auto chipPart = std::ranges::find(withParts.PartsMs, std::string("present.menus.chip"),
+                                                &std::pair<std::string, double>::first);
+        const double chipMs = chipPart != withParts.PartsMs.end() ? chipPart->second / frames : 0.0;
+        std::cout << std::format(
+            "  the software path, on the graphics chip: {:.3f} ms a frame ({} of {} frames' draws converted again)\n",
+            chipMs, redraws, frames);
+    }
+    else if (software && redraws > 0 && lastDraws != nullptr)
     {
         const auto drawPart = std::ranges::find(withParts.PartsMs, std::string("present.menus.draw"),
                                                 &std::pair<std::string, double>::first);
@@ -3291,4 +3306,199 @@ TEST_CASE_ISOLATED("menus: a finger dragged on a list scrolls it and a tap picks
     CHECK(SDL_ResetHint(SDL_HINT_MOUSE_TOUCH_EVENTS));
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
+}
+
+/// <summary>
+/// Port-only: on a machine without Vulkan whose SDL renderer draws on a graphics chip (Direct3D, Metal, OpenGL), the
+/// menus are drawn by that chip (MCUiSdl), as the GPU renderer's are, not by the CPU: the probe screen, over a hover, a
+/// tab and a fade, comes out as the CPU's picture within rounding, but for the odd edge pixel (the chip's triangles' rule, not SDL's
+/// software one); the same draws again convert nothing, and a change converts only from the first draw it changed (a
+/// cursor's move, drawn last: one). Skipped where SDL's renderer is its software one.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics chip, as the CPU draws them")
+{
+    constexpr MCWindowSize Window = FrameWindows[1];
+    constexpr int64_t EdgePixelsMost = ChipEdgePixelsMost(Window.Width, Window.Height);
+    constexpr float Half = 0.5f;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    {
+        MCSdlHandle<SDL_Window> window(SDL_CreateWindow("chip menus", Window.Width, Window.Height, SDL_WINDOW_HIDDEN));
+        REQUIRE(window != nullptr);
+        MCSdlHandle<SDL_Renderer> renderer(SDL_CreateRenderer(window.get(), nullptr));
+        REQUIRE(renderer != nullptr);
+
+        if (!MCUiSdl::DrawsOnChip(*renderer))
+        {
+            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+        }
+        else
+        {
+            MCHeadlessProbe probe(Window.Width, Window.Height);
+            REQUIRE_EQ(probe.Error, "");
+            MCUiSdl chip(*renderer);
+            MCUiSoftware cpu;
+
+            // A step's settled frame drawn by the chip and by the CPU, compared; the draws converted for it.
+            const auto compared = [&](std::string_view step, float shown = 1.0f)
+            {
+                const std::shared_ptr<const MCUiDraws> draws = probe.Frames();
+                REQUIRE(draws != nullptr);
+                const uint64_t before = chip.Converted();
+                auto onChip = ChipDrawn(*renderer, chip, draws, shown);
+                REQUIRE_EQ(WhyNot(onChip), "");
+                cpu.Forget();
+                REQUIRE_EQ(WhyNot(cpu.Draw(*draws)), "");
+                const SDL_Surface& picture = *cpu.Picture();
+                MCSdlHandle<SDL_Surface> faded;
+
+                // The CPU's picture faded as the presenter shows it (its colours times the fade, coverage kept).
+                if (shown < 1.0f)
+                {
+                    faded.reset(SDL_DuplicateSurface(const_cast<SDL_Surface*>(&picture)));
+                    REQUIRE(faded != nullptr);
+                    auto* pixels = static_cast<uint8_t*>(faded->pixels);
+
+                    for (int y = 0; y < faded->h; ++y)
+                    {
+                        for (int x = 0; x < faded->w; ++x)
+                        {
+                            uint8_t* pixel = pixels + static_cast<ptrdiff_t>(y) * faded->pitch + x * PixelBytes;
+
+                            for (size_t c = 0; c < 3; ++c)
+                            {
+                                pixel[c] = static_cast<uint8_t>(std::lround(pixel[c] * shown));
+                            }
+                        }
+                    }
+                }
+
+                const SDL_Surface& cpuPicture = faded != nullptr ? *faded : picture;
+                const int64_t off = PixelsOff(**onChip, cpuPicture, ChipRoundingLevels);
+                std::cout << std::format("  {}: {} pixels past rounding\n", step, off);
+
+                if (off > EdgePixelsMost)
+                {
+                    FAIL_CHECK(std::format("{}: {} pixels off, more than {}; first: {}", step, off, EdgePixelsMost,
+                                           PictureDifference(**onChip, cpuPicture)));
+                }
+
+                return chip.Converted() - before;
+            };
+
+            const uint64_t first = compared("first");
+            CHECK(first > 0);
+
+            // The same draws again, and the same draws in a new list: nothing converted.
+            const std::shared_ptr<const MCUiDraws> settled = probe.Frames();
+            CHECK_EQ(compared("again"), 0u);
+            auto copied = std::make_shared<MCUiDraws>(*settled);
+            const uint64_t converted = chip.Converted();
+            REQUIRE_EQ(WhyNot(ChipDrawn(*renderer, chip, copied)), "");
+            CHECK_EQ(chip.Converted(), converted);
+
+            // The last draw moved down a pixel (as the cursor, drawn last, moves): it alone converted.
+            REQUIRE(!copied->Draws.empty());
+            auto moved = std::make_shared<MCUiDraws>(*copied);
+            moved->Draws.back().Y += 1.0f;
+            REQUIRE_EQ(WhyNot(ChipDrawn(*renderer, chip, moved)), "");
+            CHECK_EQ(chip.Converted(), converted + 1);
+
+            // A hover: drawn as the CPU draws it.
+            const std::vector<Rml::Element*> rows = probe.Rows();
+            REQUIRE(rows.size() > 2);
+            const Rml::Vector2f at = MiddleOf(*rows[2]);
+            probe.MouseTo(at.x, at.y);
+            CHECK(compared("hover") > 0);
+
+            // The next tab, then faded by half.
+            probe.Key(SDLK_E);
+            CHECK(compared("tab") > 0);
+            compared("faded", Half);
+            CHECK(chip.TexturesKept() > 0);
+        }
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port-only (Astra's review of the chip's menus): a live picture's frame of the same size with the other scaling is
+/// drawn with its own (not the last frame's); CLASSIC's exact draws at a half pixel land on the CPU's whole pixels (the
+/// picture read back is the one shown). Each compared with the CPU's picture.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the chip's menus keep a live picture's scaling and CLASSIC's places")
+{
+    constexpr int32_t Width = 32;
+    constexpr int32_t Height = 16;
+    constexpr float HalfPixel = 0.5f;
+    constexpr uint8_t Opaque = 255;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    {
+        MCSdlHandle<SDL_Window> window(SDL_CreateWindow("chip menus", Width, Height, SDL_WINDOW_HIDDEN));
+        REQUIRE(window != nullptr);
+        MCSdlHandle<SDL_Renderer> renderer(SDL_CreateRenderer(window.get(), nullptr));
+        REQUIRE(renderer != nullptr);
+
+        if (!MCUiSdl::DrawsOnChip(*renderer))
+        {
+            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+        }
+        else
+        {
+            MCUiSdl chip(*renderer);
+
+            // Drawn by the chip and, afresh, by the CPU: the pixels past rounding.
+            const auto off = [&](const std::shared_ptr<const MCUiDraws>& draws)
+            {
+                auto onChip = ChipDrawn(*renderer, chip, draws);
+                REQUIRE_EQ(WhyNot(onChip), "");
+                MCUiSoftware cpu;
+                REQUIRE_EQ(WhyNot(cpu.Draw(*draws)), "");
+                const int64_t count = PixelsOff(**onChip, *cpu.Picture(), ChipRoundingLevels);
+
+                if (count > 0)
+                {
+                    std::cout << std::format("  first: {}\n", PictureDifference(**onChip, *cpu.Picture()));
+                }
+
+                return count;
+            };
+
+            // A live picture two texels wide (black, white) stretched over the window: smooth, then the same size
+            // nearest.
+            const std::vector<uint8_t> texels{0, 0, 0, Opaque, Opaque, Opaque, Opaque, Opaque};
+            const uint64_t live = MCUiNewLive();
+            const auto stretched = [&](bool smooth, float x = 0.0f, bool exact = false)
+            {
+                auto draws = std::make_shared<MCUiDraws>();
+                draws->Width = Width;
+                draws->Height = Height;
+                draws->Draws.push_back(MCUiDraw{.Geometry = MCUiPictureRectangle(Width / 2, Height),
+                                                .X = x,
+                                                .Texture = MCUiMakeTexture(2, 1, texels, smooth, live),
+                                                .Exact = exact});
+                return draws;
+            };
+
+            CHECK_EQ(off(stretched(true)), 0);
+            CHECK_EQ(off(stretched(false)), 0);
+
+            // CLASSIC's draw at a half pixel: on the CPU's whole pixels.
+            CHECK_EQ(off(stretched(false, HalfPixel, true)), 0);
+        }
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }

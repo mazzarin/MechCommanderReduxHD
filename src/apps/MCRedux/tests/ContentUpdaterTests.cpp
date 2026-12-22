@@ -36,6 +36,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCServices.h"
 #include "platform/MCInput.h"
+#include "platform/MCSecureFailure.h"
 #include "platform/MCSocket.h"
 #include "update/MCContentRemoval.h"
 #include "update/MCContentSwap.h"
@@ -3689,6 +3690,100 @@ TEST_CASE("first start: the start's log keeps SDL's lines with their times under
     SDL_GetLogOutputFunction(&after, &afterData);
     CHECK(after == before);
     CHECK(afterData == beforeData);
+}
+
+namespace
+{
+    /// <summary>The log's line for host.example refused for an invalid CA, its certificate of these names.</summary>
+    std::string RefusedLine(const std::string& subject, const std::string& issuer)
+    {
+        using namespace MCSecureFailure;
+        return Line("host.example", SecureFailureError, InvalidCaFlag, MCCertificate{subject, issuer});
+    }
+}
+
+// Port-only (0.9.3: a player's every download refused with WinHTTP error 12175, which the log couldn't explain).
+TEST_CASE("first start: a secure connection refused is logged once a host with why, in words, and the certificate "
+          "shown, its issuer naming what stood between")
+{
+    using namespace MCSecureFailure;
+    const MCCertificate interceptor{.Subject = "refused-downloads.example",
+                                    .Issuer = "Example Antivirus Web Shield Root"};
+
+    // Each reason in words, in turn; bits WinHTTP doesn't name as a number; none said.
+    CHECK_EQ(Words(InvalidCaFlag), "invalid CA");
+    CHECK_EQ(Words(RevokedFlag), "revoked");
+    CHECK_EQ(Words(RevocationFailedFlag), "revocation check failed");
+    CHECK_EQ(Words(WrongNameFlag), "wrong name");
+    CHECK_EQ(Words(DateFlag), "expired or not yet valid");
+    CHECK_EQ(Words(ChannelErrorFlag), "channel error");
+    CHECK_EQ(Words(WrongNameFlag | InvalidCaFlag), "invalid CA, wrong name");
+    CHECK_EQ(Words(InvalidCaFlag | 0x100), "invalid CA, other flags 0x100");
+    CHECK_EQ(Words(0), "no reason given");
+
+    // The secure connection's refusals only (a certificate out of date too), never a host out of reach otherwise.
+    for (const uint32_t error :
+         {SecureFailureError, ChannelError, InvalidCaError, WrongNameError, InvalidCertificateError, DateError})
+    {
+        CHECK(Refused(error));
+    }
+
+    constexpr uint32_t CannotConnect = 12029;
+    constexpr uint32_t TimedOut = 12002;
+    CHECK(!Refused(CannotConnect));
+    CHECK(!Refused(TimedOut));
+
+    // A certificate's names are someone else's text: unambiguous between their quotes, on one line, not too long, and
+    // cut between characters.
+    constexpr size_t NameMostBytes = 200;
+    const std::string accented = "\xC3\xA9";
+    const std::string longName = std::string(NameMostBytes - 1, 'x') + accented + std::string(NameMostBytes, 'y');
+    const std::string line = RefusedLine(longName, "Two\nlines, \"quoted\" \\ and\xE2\x80\xA8more");
+    CHECK(line.find(std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
+    CHECK(line.find(accented.front()) == std::string::npos);
+    CHECK(line.find("\"Two?lines, \\\"quoted\\\" \\\\ and?more\"") != std::string::npos);
+    CHECK(line.find('\n') == std::string::npos);
+
+    // Bytes that aren't UTF-8 written '?' each: a continuation alone (after a line separator, which stays caught), a
+    // character cut short.
+    const std::string malformed = RefusedLine(std::string("a\xE2\x80\xA8\x80") + "b\xE2\x80", "Issuer");
+    CHECK(malformed.find("for \"a??b??\", issued by") != std::string::npos);
+
+    // The cap counts what's written: an escape that would pass it is left out whole.
+    const std::string quoteLast = RefusedLine(std::string(NameMostBytes - 1, 'x') + "\"", "Issuer");
+    CHECK(quoteLast.find("for \"" + std::string(NameMostBytes - 1, 'x') + "\", issued by") != std::string::npos);
+    const std::string backslashes = RefusedLine(std::string(NameMostBytes, '\\'), "Issuer");
+    CHECK(backslashes.find("for \"" + std::string(NameMostBytes, '\\') + "\", issued by") != std::string::npos);
+
+    size_t asked = 0;
+    const auto shown = [&](std::optional<MCCertificate> certificate)
+    {
+        return [&asked, certificate]
+        {
+            ++asked;
+            return certificate;
+        };
+    };
+
+    MCFirstStart::MCStartLog log;
+    CHECK(Log("Refused-Downloads.example", SecureFailureError, InvalidCaFlag, shown(interceptor)));
+    // Tried again, in any case: not logged again, nor the certificate asked for again.
+    CHECK(!Log("refused-downloads.EXAMPLE", SecureFailureError, InvalidCaFlag, shown(interceptor)));
+    CHECK_EQ(asked, size_t{1});
+    // Out of reach otherwise: not logged, and the host's first refusal still is.
+    CHECK(!Log("refused-reports.example", CannotConnect, 0, shown(std::nullopt)));
+    CHECK_EQ(asked, size_t{1});
+    CHECK(Log("refused-reports.example", ChannelError, ChannelErrorFlag, shown(std::nullopt)));
+    log.Stop();
+
+    // What A, B, C copies: why, in words, and the certificate shown, its issuer the interceptor's.
+    const std::string text = log.Text();
+    CHECK(text.find("Secure connection: Windows refused Refused-Downloads.example (WinHTTP error 12175): invalid CA "
+                    "(flags 0x8); the certificate shown is for \"refused-downloads.example\", issued by \"Example "
+                    "Antivirus Web Shield Root\"\n") != std::string::npos);
+    CHECK(text.find("Secure connection: Windows refused refused-reports.example (WinHTTP error 12157): channel error "
+                    "(flags 0x80000000); WinHTTP gave no certificate\n") != std::string::npos);
+    CHECK(text.find("refused-downloads.EXAMPLE") == std::string::npos);
 }
 
 TEST_CASE("first start: a failed download is told by its kind, in plain words, its detail left to the log: the host "

@@ -829,3 +829,39 @@ TEST_CASE("game: a help tag sizes itself to its widest line and its line count")
     CHECK_EQ(tag->Width(), font->PrintWidth(longText, true) + 4);
     CHECK_EQ(tag->Height(), font->FontHeight + 2);
 }
+
+/// <summary>
+/// Port fix (the user's 21 Dec): the game's line font (font.bin), which the hover tags and the latencies line draw in,
+/// lists ™ as its '|'; it draws a small TM (MCFont), so a player's name's ™ shows there as a ™, not a bar.
+/// </summary>
+TEST_CASE("game: the line font draws a name's trade mark sign, not the bar the game's font lists")
+{
+    ControlScreen screen;
+
+    if (!screen.LoadRetail())
+    {
+        return;
+    }
+
+    constexpr uint8_t TradeMark = 0x99;
+    constexpr size_t StrokeBytes = 5;
+    constexpr size_t TradeMarkStrokes = 6;
+    constexpr int32_t TradeMarkWidth = 10;
+    std::expected<std::unique_ptr<MCFont>, std::string> lineFont = MCFont::Create("font");
+    REQUIRE(lineFont.has_value());
+    MCFont& font = **lineFont;
+    font.Scaled = false;
+    CHECK_EQ(font.PrintWidth(TradeMark), TradeMarkWidth);
+    CHECK_EQ(font.PrintWidth('|'), 8);
+
+    const std::span<const uint8_t> mark = font.FindLetter(TradeMark);
+    REQUIRE(mark.size() > 3);
+    size_t strokes = 0;
+
+    for (size_t at = 3; at < mark.size() && mark[at] != 0; at += StrokeBytes)
+    {
+        strokes++;
+    }
+
+    CHECK_EQ(strokes, TradeMarkStrokes);
+}

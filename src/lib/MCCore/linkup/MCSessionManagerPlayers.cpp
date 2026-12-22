@@ -152,7 +152,10 @@ void MCSessionManager::AddPlayerOrGroup(uint32_t playerType, uint32_t id, const 
         return;
     }
 
-    // The server tells the new player (or, in a lobby game, everyone) who has which number.
+    // The server tells everyone who has which number. Port fix (Redux HD): the original's, outside a lobby game, told the
+    // new player alone, the others numbering it themselves; a room hosted from the menus can have guests whose launcher
+    // started them, as a lobby game's, who wait for the server's word: never told, two of them ignored each other (no
+    // chat, no force, and in the battle the other's units missing, so the host's movers' updates were dropped).
     MCFIPlayerNumbersMessage numbers;
     numbers.Header = LinkupHeader(MCLinkupMessageType::PlayerNumbers, FIMSG_GUARANTEED);
 
@@ -173,15 +176,7 @@ void MCSessionManager::AddPlayerOrGroup(uint32_t playerType, uint32_t id, const 
         }
     }
 
-    if (!LaunchedFromLobby)
-    {
-        SendMessageToPlayerGuaranteed(player->Id, LinkupBytes(numbers), true);
-    }
-    else
-    {
-        SendMessageToGroup(0, LinkupBytes(numbers));
-    }
-
+    SendMessageToGroup(0, LinkupBytes(numbers));
     SendPlayersInGroupMessages(player->Id);
 }
 

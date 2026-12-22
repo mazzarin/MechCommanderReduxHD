@@ -376,4 +376,10 @@ namespace MCInput
 
     /// <summary>A Unicode code point as a Windows-1252 byte, or -1 when the code page has no such character.</summary>
     int CodePointToWindows1252(uint32_t codePoint);
+
+    /// <summary>
+    /// A Windows-1252 byte's Unicode code point (0x99 ™ U+2122); one of the five the code page leaves undefined is its own
+    /// byte, as Windows maps it.
+    /// </summary>
+    uint32_t Windows1252ToCodePoint(uint8_t byte);
 }

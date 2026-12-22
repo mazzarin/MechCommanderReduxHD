@@ -147,6 +147,15 @@ void MCMapQuadSpans(const MCMapQuadCommand& command, MCSpanState& state,
 /// </summary>
 void MCEllipseRuns(const MCEllipseCommand& command, const std::function<void(int32_t y, int32_t x0, int32_t x1)>& emit);
 
+/// <summary>
+/// Port-only (Redux HD): the columns and rows a run-length shape's command writes, as the software renderer walks its
+/// rows (empty, X1 &lt; X0, when it writes none).
+/// </summary>
+MCRect MCShapeReach(const MCShapeCommand& command);
+
+/// <summary>Port-only (Redux HD): the columns and rows a tile's command writes, as the software renderer walks its rows.</summary>
+MCRect MCTileReach(const MCTileCommand& command);
+
 /// <summary>A run of pixels: row <c>Y</c> from <c>X0</c> to <c>X1</c>.</summary>
 struct MCPixelRun
 {

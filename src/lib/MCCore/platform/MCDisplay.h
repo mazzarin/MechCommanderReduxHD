@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/MCChangedCells.h"
 #include "platform/MCPresenter.h"
 
 /// <summary>How <see cref="MCDisplay::Create"/> opens the window.</summary>
@@ -243,8 +244,11 @@ public:
     /// </summary>
     MCWindow& Screen() { return *_Screen; }
 
-    /// <summary>The screen's pixels, <see cref="Width"/> bytes per row.</summary>
-    std::span<uint8_t> Pixels() const { return _Screen->Bytes(); }
+    /// <summary>
+    /// The screen's pixels, <see cref="Width"/> bytes per row, to read: what's drawn goes through
+    /// <see cref="MCRenderer::For"/>, which marks where the screen changed.
+    /// </summary>
+    std::span<const uint8_t> Pixels() const { return _Screen->Bytes(); }
 
     /// <summary>
     /// Changes the logical screen (the game's mode switch, <c>aSystem::resetDirectDraw</c>). The buffer is
@@ -491,6 +495,10 @@ public:
 
     /// <summary>Port-only, for the tests: the presenter's <see cref="MCPresenter::OverlayRedraws"/>.</summary>
     uint64_t OverlayRedraws() const { return _Presenter->OverlayRedraws(); }
+    /// <summary>Port-only, for the tests: the presenter's <see cref="MCPresenter::MenusOnChip"/>.</summary>
+    bool MenusOnChip() const { return _Presenter->MenusOnChip(); }
+    /// <summary>Port-only, for the tests: the menus' draws last asked of the overlay's source (the cursor not among them).</summary>
+    std::shared_ptr<const MCUiDraws> MenusDraws() const { return _Overlay; }
 
     /// <summary>Port-only: writes <see cref="ReadWindow"/>'s picture as an RGBA PNG.</summary>
     std::expected<void, std::string> SaveWindowScreenshot(const std::filesystem::path& path);
@@ -629,6 +637,8 @@ private:
     std::string _GpuError;
     /// <summary>The screen's op plane (see <see cref="MCRenderer::SetOpPlane"/>).</summary>
     std::shared_ptr<std::vector<uint8_t>> _Ops = std::make_shared<std::vector<uint8_t>>();
+    /// <summary>Port-only (Redux HD): where the software renderer drew on the screen (<see cref="MCRenderer::WatchChanges"/>).</summary>
+    std::shared_ptr<MCChangedCells> _ScreenChanges = std::make_shared<MCChangedCells>();
     /// <summary>This frame's underlays on the screen, and the colours as shown.</summary>
     std::vector<MCUnderlay> _FrameUnderlays;
     std::array<SDL_Color, 256> _ShownColors{};

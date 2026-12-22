@@ -15,6 +15,7 @@
 #include "object/MCBaseObject.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCSlidingPixels.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
@@ -274,7 +275,7 @@ auto MCViewWindow::Display() -> void
                                            ? MCAddressKey::Of(shownWindow->Pixels[0])
                                            : MCAddressKey(),
                                        MCRect{shown.X0, shown.Y0, shown.X1, shown.Y1}, WorldWindow});
-    VfxPaneWipe(Frame(), MCRenderer::UnderlayKey);
+    ShownWipe.Wipe(Frame(), MCRenderer::UnderlayKey);
 
     if (Scenario() != nullptr && (ScenarioEndTurn == -1 || Turn < ScenarioEndTurn))
     {
@@ -461,21 +462,10 @@ auto MCViewWindow::UpdateWorldSurface() -> void
 
     if (WorldWindow->Pixels == nullptr || surfaceWidth != WorldWidth() || surfaceHeight != WorldHeight())
     {
-        // A size's pixels start as zeros, in the pixels kept when they hold enough (WorldBytes).
-        const size_t bytes = static_cast<size_t>(surfaceWidth) * static_cast<size_t>(surfaceHeight);
-
-        if (WorldWindow->Pixels == nullptr || bytes > WorldBytes)
-        {
-            WorldWindow->Pixels = std::make_shared<uint8_t[]>(bytes);
-            WorldBytes = bytes;
-        }
-        else
-        {
-            std::fill_n(WorldWindow->Pixels.get(), bytes, uint8_t{0});
-        }
-
-        WorldWindow->XMax = surfaceWidth - 1;
-        WorldWindow->YMax = surfaceHeight - 1;
+        // A size's pixels start as zeros, in the pixels kept when they hold enough (a zoom easing doesn't make them again
+        // each frame). Port-only (Redux HD): drawn by the software renderer, with room for a pan to move the kept ground
+        // in (platform/MCSlidingPixels.h).
+        MCSlidingPixels::Make(*WorldWindow, surfaceWidth, surfaceHeight, MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
         WorldPane->Window = WorldWindow;
         WorldPane->X0 = 0;
         WorldPane->Y0 = 0;
@@ -483,6 +473,8 @@ auto MCViewWindow::UpdateWorldSurface() -> void
         WorldPane->Y1 = surfaceHeight - 1;
         MCTerrain::ForceRedraw = true;
         MCRenderer::AddFrameSurface(WorldWindow);
+        // Port-only (Redux HD): the kept ground (terrain/MCKeptGround.h) puts nothing back into the cleared pixels.
+        MCRenderer::Cleared(*WorldWindow);
     }
 }
 

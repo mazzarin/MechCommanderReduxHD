@@ -85,6 +85,7 @@
     <ClCompile Include="appear\MCAppearanceTypeList.cpp" />
     <ClCompile Include="camera\MCCamera.cpp" />
     <ClCompile Include="camera\MCCameraList.cpp" />
+    <ClCompile Include="camera\MCKeptWipe.cpp" />
     <ClCompile Include="camera\MCMainWindow.cpp" />
     <ClCompile Include="camera\MCViewWindow.cpp" />
     <ClCompile Include="color\MCPalette.cpp" />
@@ -487,11 +488,14 @@
     <ClCompile Include="platform\MCAllocator.cpp" />
     <ClCompile Include="platform\MCAudio.cpp" />
     <ClCompile Include="platform\MCBlockStore.cpp" />
+    <ClCompile Include="platform\MCChangedBoxes.cpp" />
+    <ClCompile Include="platform\MCChangedCells.cpp" />
     <ClCompile Include="platform\MCCursor.cpp" />
     <ClCompile Include="platform\MCDirectPlay.cpp" />
     <ClCompile Include="platform\MCDisplay.cpp" />
     <ClCompile Include="platform\MCFileSystem.cpp" />
     <ClCompile Include="platform\MCFlac.cpp" />
+    <ClCompile Include="platform\MCFrameComposer.cpp" />
     <ClCompile Include="platform\MCFrameLog.cpp" />
     <ClCompile Include="platform\MCGpuCounted.cpp" />
     <ClCompile Include="platform\MCGpuLimits.cpp">
@@ -512,18 +516,21 @@
     <ClCompile Include="platform\MCRegisteredBlock.cpp" />
     <ClCompile Include="platform\MCRegistry.cpp" />
     <ClCompile Include="platform\MCRenderer.cpp" />
+    <ClCompile Include="platform\MCSavedUnder.cpp" />
     <ClCompile Include="platform\MCSdlDirect3D.cpp">
       <!-- Direct3D's headers come with windows.h, which must not meet the game's Win32 stand-ins in the precompiled
            header. -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="platform\MCSdlPresenter.cpp" />
+    <ClCompile Include="platform\MCSecureFailure.cpp" />
     <ClCompile Include="platform\MCServices.cpp" />
     <ClCompile Include="platform\MCServiceSignaling.cpp" />
     <ClCompile Include="platform\MCShapeRows.cpp" />
     <ClCompile Include="platform\MCSharpLines.cpp" />
     <ClCompile Include="platform\MCSharpPictures.cpp" />
     <ClCompile Include="platform\MCSharpText.cpp" />
+    <ClCompile Include="platform\MCSlidingPixels.cpp" />
     <ClCompile Include="platform\MCSmacker.cpp" />
     <ClCompile Include="platform\MCSocket.cpp">
       <!-- The socket wrapper includes the system socket headers (winsock2.h drags in windows.h), which must not meet
@@ -543,6 +550,7 @@
     <ClCompile Include="platform\MCTlsThreading.cpp" />
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
+    <ClCompile Include="platform\MCUiSdl.cpp" />
     <ClCompile Include="platform\MCUiSoftware.cpp" />
     <ClCompile Include="platform\MCUploadSlots.cpp" />
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
@@ -606,6 +614,7 @@
     <ClCompile Include="terrain\MCArtilleryButton.cpp" />
     <ClCompile Include="terrain\MCGroundMesh.cpp" />
     <ClCompile Include="terrain\MCGroundNames.cpp" />
+    <ClCompile Include="terrain\MCKeptGround.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
     <ClCompile Include="terrain\MCMapPictureData.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
@@ -743,6 +752,7 @@
     <ClInclude Include="appear\MCAppearanceTypeList.h" />
     <ClInclude Include="camera\MCCamera.h" />
     <ClInclude Include="camera\MCCameraList.h" />
+    <ClInclude Include="camera\MCKeptWipe.h" />
     <ClInclude Include="camera\MCMainWindow.h" />
     <ClInclude Include="camera\MCViewWindow.h" />
     <ClInclude Include="color\MCPalette.h" />
@@ -1125,11 +1135,14 @@
     <ClInclude Include="platform\MCAllocator.h" />
     <ClInclude Include="platform\MCAudio.h" />
     <ClInclude Include="platform\MCBlockStore.h" />
+    <ClInclude Include="platform\MCChangedBoxes.h" />
+    <ClInclude Include="platform\MCChangedCells.h" />
     <ClInclude Include="platform\MCCursor.h" />
     <ClInclude Include="platform\MCDirectPlay.h" />
     <ClInclude Include="platform\MCDisplay.h" />
     <ClInclude Include="platform\MCFileSystem.h" />
     <ClInclude Include="platform\MCFlac.h" />
+    <ClInclude Include="platform\MCFrameComposer.h" />
     <ClInclude Include="platform\MCFrameLog.h" />
     <ClInclude Include="platform\MCGpuCounted.h" />
     <ClInclude Include="platform\MCGpuLimits.h" />
@@ -1144,15 +1157,18 @@
     <ClInclude Include="platform\MCRegisteredBlock.h" />
     <ClInclude Include="platform\MCRegistry.h" />
     <ClInclude Include="platform\MCRenderer.h" />
+    <ClInclude Include="platform\MCSavedUnder.h" />
     <ClInclude Include="platform\MCSdlDirect3D.h" />
     <ClInclude Include="platform\MCSdlHandle.h" />
     <ClInclude Include="platform\MCSdlPresenter.h" />
+    <ClInclude Include="platform\MCSecureFailure.h" />
     <ClInclude Include="platform\MCServices.h" />
     <ClInclude Include="platform\MCServiceSignaling.h" />
     <ClInclude Include="platform\MCShapeRows.h" />
     <ClInclude Include="platform\MCSharpLines.h" />
     <ClInclude Include="platform\MCSharpPictures.h" />
     <ClInclude Include="platform\MCSharpText.h" />
+    <ClInclude Include="platform\MCSlidingPixels.h" />
     <ClInclude Include="platform\MCSmacker.h" />
     <ClInclude Include="platform\MCSocket.h" />
     <ClInclude Include="platform\MCSoftwareRenderer.h" />
@@ -1162,6 +1178,7 @@
     <ClInclude Include="platform\MCTlsThreading.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />
+    <ClInclude Include="platform\MCUiSdl.h" />
     <ClInclude Include="platform\MCUiSoftware.h" />
     <ClInclude Include="platform\MCUploadSlots.h" />
     <ClInclude Include="platform\MCUtf8Path.h" />
@@ -1227,6 +1244,7 @@
     <ClInclude Include="terrain\MCGroundMesh.h" />
     <ClInclude Include="terrain\MCGroundNames.h" />
     <ClInclude Include="terrain\MCGroundNamesKnown.h" />
+    <ClInclude Include="terrain\MCKeptGround.h" />
     <ClInclude Include="terrain\MCMapBlockManager.h" />
     <ClInclude Include="terrain\MCMapPictureData.h" />
     <ClInclude Include="terrain\MCMapPictureParts.h" />

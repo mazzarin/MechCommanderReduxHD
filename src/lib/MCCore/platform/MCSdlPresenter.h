@@ -1,9 +1,11 @@
 #pragma once
 
 #include "lib/MCWorkers.h"
+#include "platform/MCFrameComposer.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
 
 /// <summary>
@@ -47,14 +49,23 @@ public:
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
     uint64_t OverlayRedraws() const override { return _OverlayUploads; }
+    bool MenusOnChip() const override { return _UiChip != nullptr; }
     MCViewport Viewport(int viewWidth, int viewHeight) const override;
 
 private:
+    /// <summary>SDL's events as they're sent: this renderer's resets noted for <see cref="TakeResets"/>.</summary>
+    static bool SDLCALL Watch(void* self, SDL_Event* event);
+    /// <summary>
+    /// Port fix: after a reset of the graphics device (its driver restarted: Direct3D 11 lets go of every texture's
+    /// texels) every picture kept on it is let go of, made again as it's next drawn: the frame's went on being written to a
+    /// dead texture, and the window froze. The menus go back to the chip after any reset, had it failed to draw them.
+    /// </summary>
+    void TakeResets();
     /// <summary>Remakes the textures for a screen of <paramref name="width"/> x <paramref name="height"/>.</summary>
     std::expected<void, std::string> EnsureTextures(int width, int height);
     /// <summary>
-    /// Uploads the frame's palette and pixels (composited by the CPU when it has underlays, at the window's pixels
-    /// when <see cref="MCFrame::ScaledOutput"/>).
+    /// Uploads the frame's palette and pixels (composited by the CPU, at the window's pixels when
+    /// <see cref="MCFrame::ScaledOutput"/>); port-only: only the pixels that changed since the last upload.
     /// </summary>
     std::expected<void, std::string> Upload(const MCFrame& frame);
     /// <summary>The part of the uploaded texture that is shown: the view, or the whole composite at the output's size.</summary>
@@ -66,8 +77,8 @@ private:
     void ApplyPresentation(const SDL_Rect& view, bool composited);
     /// <summary>
     /// Port-only: draws the menus' <paramref name="overlay"/> over the whole window, its colours times
-    /// <paramref name="shown"/> (the fade): drawn by the CPU when it isn't the overlay drawn last, the boxes it
-    /// changed uploaded.
+    /// <paramref name="shown"/> (the fade): by the graphics chip behind SDL's renderer (<see cref="_UiChip"/>), else by
+    /// the CPU when it isn't the overlay drawn last, the boxes it changed uploaded.
     /// </summary>
     std::expected<void, std::string> DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay, float shown);
     /// <summary>Port-only: the menus' picture uploaded to <see cref="_Overlay"/> where it changed since the last.</summary>
@@ -105,9 +116,24 @@ private:
     /// </summary>
     uint64_t _TakenNs = 0;
     double _TakenGapMs = 0.0;
+    /// <summary>
+    /// Port-only: SDL's word of a reset (set on whichever thread sent the event): of the device, or of its render targets
+    /// alone (Direct3D 9, its textures kept).
+    /// </summary>
+    std::atomic<bool> _DeviceReset{false};
+    std::atomic<bool> _TargetsReset{false};
+    /// <summary>
+    /// Port-only: SDL's word that the device is gone and it couldn't make another: nothing is drawn from then on (a
+    /// texture made on no device crashes in SDL's Direct3D 11).
+    /// </summary>
+    std::atomic<bool> _DeviceLost{false};
+    SDL_WindowID _WindowId = 0;
+    bool _Watching = false;
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;
+    /// <summary>Port-only: whether the renderer takes INDEX8 itself (else SDL converts the texture).</summary>
+    bool _TakesIndexed = false;
     /// <summary>With linear filtering: the screen converted to RGBA at its size, which is then scaled.</summary>
     MCSdlHandle<SDL_Texture> _Target;
     int _Width = 0;
@@ -123,13 +149,21 @@ private:
     int _Fade = 0;
     /// <summary>Port-only: whether that fade scaled the colours (<see cref="MCFrame::FadeScales"/>).</summary>
     bool _FadeScales = false;
-    /// <summary>The CPU's composite of the screen.</summary>
-    std::vector<uint8_t> _Composed;
+    /// <summary>Port-only: the CPU's composite of the screen, kept: only what changed is composited and uploaded.</summary>
+    MCFrameComposer _Composer;
     /// <summary>The most threads beside the game's that composite a scaled frame's rows.</summary>
     static constexpr size_t MostComposeHelpers = 3;
     /// <summary>Port-only: the threads that share a scaled frame's composite with the game's (MCComposeScaled).</summary>
     MCWorkers _ComposeWorkers{MCWorkers::HelpersFor(MostComposeHelpers)};
-    /// <summary>Port-only: the menus' draws, drawn by the CPU, and their picture's texture (premultiplied RGBA).</summary>
+    /// <summary>
+    /// Port-only: the menus' draws drawn by the graphics chip behind SDL's renderer, when it isn't SDL's software one
+    /// (MCUiSdl::DrawsOnChip); none: by the CPU (<see cref="_Ui"/>), as after the chip failed to draw them, until a reset.
+    /// </summary>
+    std::unique_ptr<MCUiSdl> _UiChip;
+    /// <summary>
+    /// Port-only: the menus' draws, drawn by the CPU (for the window only without <see cref="_UiChip"/>; else for reads:
+    /// tests and screenshots), and their picture's texture (premultiplied RGBA).
+    /// </summary>
     MCUiSoftware _Ui;
     MCSdlHandle<SDL_Texture> _Overlay;
     /// <summary>Port-only: the menus' draws <see cref="_Overlay"/> holds (MCRmlMenus hands the same ones out again
@@ -141,6 +175,9 @@ private:
     /// </summary>
     std::vector<SDL_Rect> _OverlayStale;
     bool _OverlayWhole = true;
-    /// <summary>Port-only, for the tests: how many times the menus' picture was drawn and uploaded.</summary>
+    /// <summary>
+    /// Port-only, for the tests: how many times the menus' picture was drawn anew (by the CPU: drawn and uploaded; by
+    /// the chip: new draws converted).
+    /// </summary>
     uint64_t _OverlayUploads = 0;
 };
