@@ -4143,7 +4143,8 @@ void MCLogisticsTabs::FootClick(Rml::Event& event, const std::shared_ptr<MCLogPa
 {
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (unit == nullptr || unit->PartType != MechPart || logistics == nullptr)
+    // Port-only (co-op): a ready player's drop held, asked at the press: the buttons go dark a frame after BEGIN MISSION.
+    if (unit == nullptr || unit->PartType != MechPart || logistics == nullptr || MCDeploy::Locked())
     {
         return;
     }
