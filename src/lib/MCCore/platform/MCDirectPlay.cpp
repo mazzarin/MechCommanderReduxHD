@@ -598,6 +598,11 @@ struct MCDirectPlay::Impl
     /// <summary>Host: the listening TCP socket. Host and searcher: the UDP socket.</summary>
     MCSocket::Handle Listener = MCSocket::InvalidHandle;
     MCSocket::Handle Udp = MCSocket::InvalidHandle;
+    /// <summary>
+    /// Port-only (Redux HD), a new hub: its listening socket on the session's own port, where new machines join, as they
+    /// did at the old hub's; the session's machines come back to <see cref="Listener"/>.
+    /// </summary>
+    MCSocket::Handle SessionListener = MCSocket::InvalidHandle;
     /// <summary>Host: one per joiner (slots are never reused while hosting, so owners stay valid).</summary>
     std::vector<Link> Joiners;
     /// <summary>
@@ -1635,15 +1640,26 @@ struct MCDirectPlay::Impl
 
     /// <summary>
     /// Takes the connections waiting on <see cref="Listener"/> as joiners' links, not yet joined: a host's, or (Port-only,
-    /// Redux HD) a joiner's own, kept for when it takes the session over.
+    /// Redux HD) a joiner's own, kept for when it takes the session over; then those on a new hub's
+    /// <see cref="SessionListener"/>.
     /// </summary>
     void AcceptJoiners()
+    {
+        AcceptJoinersOn(Listener);
+
+        if (SessionListener != MCSocket::InvalidHandle)
+        {
+            AcceptJoinersOn(SessionListener);
+        }
+    }
+
+    void AcceptJoinersOn(MCSocket::Handle listener)
     {
         MCSocket::Address from;
 
         for (;;)
         {
-            const MCSocket::Handle socket = MCSocket::AcceptTcp(Listener, from);
+            const MCSocket::Handle socket = MCSocket::AcceptTcp(listener, from);
 
             if (socket == MCSocket::InvalidHandle)
             {
@@ -1819,8 +1835,9 @@ struct MCDirectPlay::Impl
             Writer reply;
             reply.U32(ProtocolMagic);
             reply.U8(DatagramReply);
-            // The port it takes joins on: the session's, or (Port-only, Redux HD) a new hub's own.
-            reply.U16(ListenPort);
+            // The port it takes joins on: the session's, or (Port-only, Redux HD) the own port of a new hub that couldn't
+            // listen on it.
+            reply.U16(SessionListener != MCSocket::InvalidHandle ? Port : ListenPort);
             Session.Desc.dwCurrentPlayers = PlayerCount();
             Session.Write(reply, false);
             std::vector<std::reference_wrapper<const Entity>> players;
@@ -2383,9 +2400,18 @@ struct MCDirectPlay::Impl
                 SelfMachine);
         State = Mode::Host;
         HubMachine = SelfMachine;
-        // The LAN's searches for the session are answered on its port, when it's free here.
+        // The searches for the session are answered on its port, when it's free here, and new machines join it there: one
+        // that searches for a typed host, or an internet game's code, takes no answer naming another (issue #25).
         MCSocket::Close(Udp);
         Udp = MCSocket::OpenUdp(Port);
+        SessionListener = MCSocket::ListenTcp(Port);
+
+        if (SessionListener == MCSocket::InvalidHandle)
+        {
+            SDL_Log("MCDirectPlay: cannot listen on port %u; \"%s\" takes new machines on port %u", Port,
+                    Session.Name.c_str(), ListenPort);
+        }
+
         uint32_t highest = 0;
 
         for (const auto& [id, entity] : Entities)
@@ -2812,6 +2838,8 @@ struct MCDirectPlay::Impl
         ServerAddress.reset();
         MCSocket::Close(Listener);
         Listener = MCSocket::InvalidHandle;
+        MCSocket::Close(SessionListener);
+        SessionListener = MCSocket::InvalidHandle;
 
         if (State == Mode::Host)
         {

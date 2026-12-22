@@ -962,6 +962,60 @@ TEST_CASE("directplay: the host's link cut, the session rolls over to the earlie
     CHECK_EQ(danJoined->As<DPMSG_CREATEPLAYERORGROUP>().dpId, dan);
 }
 
+namespace
+{
+    /// <summary>
+    /// The host at <paramref name="address"/> goes and Ann's machine takes the session over, Cat's coming back to it: Dan,
+    /// new, finds it at the same address and joins it there, on the port MCO's relay reaches the game on too (HostPort).
+    /// Then Ann's machine leaves in its turn: Cat's takes the session over, Dan's coming back to it.
+    /// </summary>
+    void JoinWhereTheHostWas(std::string address)
+    {
+        ThreeMachines session(std::move(address));
+        session.Host.reset();
+        Drain(session.AnnMachine, {session.CatMachine});
+        Drain(session.CatMachine, {session.AnnMachine});
+        REQUIRE(session.AnnMachine.IsSessionHostPlayer(session.Ann));
+        CHECK(!session.CatMachine.RollingOver());
+
+        MCDirectPlay danMachine;
+        const uint32_t dan = JoinAs(danMachine, session.AnnMachine, session.Address, "Dan");
+        const std::map<uint32_t, std::string> players{{session.Ann, "Ann"}, {session.Cat, "Cat"}, {dan, "Dan"}};
+        CHECK(Listed(session.AnnMachine, false) == players);
+        CHECK(Listed(danMachine, false) == players);
+        const std::optional<std::string> joinedAt = danMachine.JoinedAddress();
+        REQUIRE(joinedAt.has_value());
+        CHECK(joinedAt->ends_with(std::format(":{}", session.AnnMachine.HostPort())));
+
+        REQUIRE_EQ(session.AnnMachine.Leave(), DP_OK);
+        Drain(session.CatMachine, {danMachine});
+        Drain(danMachine, {session.CatMachine});
+        CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
+        const std::map<uint32_t, std::string> left{{session.Cat, "Cat"}, {dan, "Dan"}};
+        CHECK(Listed(session.CatMachine, false) == left);
+        CHECK(Listed(danMachine, false) == left);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a session rolled over takes new machines at its old host's address, one typed on a LAN or an
+/// internet game's code: a search there takes no answer naming another port (issue #25), and the new hub's named the one
+/// it had listened on as a guest, so nobody new found the room.
+/// </summary>
+TEST_CASE("directplay: a session rolled over is found and joined at the address its host had")
+{
+    JoinWhereTheHostWas("127.0.0.1:29401");
+}
+
+TEST_CASE("directplay: an internet game rolled over, over its links, is found and joined by its code")
+{
+    MCTestContextScope scope;
+    MCFakeSignalBoard board;
+    board.Host("K7QF", "this game");
+    scope.Context().SetNet(std::make_unique<MCIceTransport>(board.Endpoint("this game")));
+    JoinWhereTheHostWas("K7QF:29402");
+}
+
 /// <summary>
 /// Port-only (Redux HD): a player the host removes (REMOVE) is out of the machines a rollover picks from at once, though
 /// its link stays for the farewell's grace: should the host go meanwhile, the session goes on under the next machine
@@ -1053,7 +1107,7 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
     std::vector<Received> ann = Drain(session.AnnMachine, {});
     REQUIRE(std::ranges::contains(SystemTypes(ann), uint32_t{DPSYS_HOST}));
 
-    // A search on the session's port is answered by the new hub, naming its own port: an impostor connects there and
+    // A search on the session's port is answered by the new hub, naming that port: an impostor connects there and
     // asks to be Cat's machine.
     uint16_t hubPort = 0;
     {
@@ -1084,7 +1138,7 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
     }
 
     REQUIRE(hubPort != 0);
-    CHECK(hubPort != port);
+    CHECK_EQ(hubPort, port);
     const MCSocket::Handle impostor = MCSocket::ConnectTcp({MCSocket::LoopbackIp, hubPort}, 1000);
     REQUIRE(impostor != MCSocket::InvalidHandle);
     std::vector<uint8_t> resume;

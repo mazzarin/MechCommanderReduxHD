@@ -1737,12 +1737,11 @@ TEST_CASE_ISOLATED(
     REQUIRE(SettleUntil([&] { return manager.IsHost && manager.ServerID == ann; }));
     CHECK(Mission()->State == MCMissionState::Results);
 
-    // DAN comes in, by LAN's search: a game that has taken a room over takes joins on a port of its own, which an address
-    // typed doesn't give.
+    // DAN comes in, at the address BOB's room had.
     Guest dan("DAN", MCMatchRule::Supported);
     dan.SayItHas(MCMatchFeature::Supported);
     dan.Watch(MCMPMessageType::PlayerSetup);
-    REQUIRE(dan.Join(*manager.DirectPlay, std::format(":{}", Port)));
+    REQUIRE(dan.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", Port)));
     REQUIRE(SettleUntil([&] { return manager.GetPlayer(dan.Id()) != nullptr; }));
     CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::PlayerSetup).empty(); }));
     CHECK(MultiPlayer()->PlayerFeatures.contains(dan.Id()));
