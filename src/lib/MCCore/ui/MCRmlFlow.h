@@ -31,6 +31,7 @@ namespace MCRmlFlow
     /// the program brings them, so a copy without them is damaged) load (MCRmlMenus::CheckFiles). When they don't, the
     /// log says which and why, <paramref name="tell"/> is given <see cref="FilesMissing"/> for the player, and the game
     /// doesn't start: no menus' RmlUi is left started, and no screen is shown. There are no other screens to play from.
+    /// The folder's texts are kept in memory for the run (MCRmlFiles::KeepTexts).
     /// </summary>
     bool FilesLoad(const std::filesystem::path& folder, const std::function<void(std::string_view)>& tell);
 

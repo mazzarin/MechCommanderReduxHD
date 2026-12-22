@@ -12,6 +12,7 @@
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlScreen.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Context.h>
 
@@ -124,6 +125,8 @@ void MCRmlFlow::Stop()
 
 bool MCRmlFlow::FilesLoad(const std::filesystem::path& folder, const std::function<void(std::string_view)>& tell)
 {
+    MCRmlFiles::KeepTexts(folder);
+
     if (const auto loaded = MCRmlMenus::CheckFiles(folder); !loaded)
     {
         SDL_Log("Menus: the game can't start: %s", loaded.error().c_str());

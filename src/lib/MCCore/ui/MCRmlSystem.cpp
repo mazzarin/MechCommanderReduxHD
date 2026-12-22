@@ -2,6 +2,7 @@
 #include "ui/MCRmlSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
+#include "platform/MCNeverDestroyed.h"
 #include "platform/MCUtf8Path.h"
 #include "lib/MCFirstUse.h"
 #include "ui/MCRmlArt.h"
@@ -24,6 +25,8 @@ namespace
     /// <summary>The files whose tokens are resolved as they're opened: the style sheets and the documents.</summary>
     constexpr std::string_view SheetSuffix = ".rcss";
     constexpr std::string_view DocumentSuffix = ".rml";
+    /// <summary>The missions' names' (logistics/MCMissionNames.h).</summary>
+    constexpr std::string_view NamesSuffix = ".json";
     constexpr std::string_view CommentOpen = "/*";
     constexpr std::string_view CommentClose = "*/";
     /// <summary>A token's name's start, and where a sheet names one.</summary>
@@ -278,9 +281,47 @@ namespace
     constexpr std::string_view HrefStart = "href=\"";
     constexpr char HrefEnd = '"';
 
+    /// <summary>The texts the game started with (MCRmlFiles::KeepTexts): their folder, and each by its path in it.</summary>
+    struct MCKeptTexts
+    {
+        std::mutex Lock;
+        std::filesystem::path Folder;
+        std::map<std::filesystem::path, std::vector<char>> Files;
+    };
+
+    /// <summary>Never freed: the menus' readers may still read a file as an error box's exit destroys the statics.</summary>
+    MCKeptTexts& KeptTexts()
+    {
+        static MCNeverDestroyed<MCKeptTexts> kept;
+        return *kept;
+    }
+
+    /// <summary>The first <paramref name="most"/> bytes of a text kept; none for a file that isn't.</summary>
+    std::optional<std::vector<char>> KeptText(const std::filesystem::path& folder,
+                                              const std::filesystem::path& relative, size_t most)
+    {
+        MCKeptTexts& kept = KeptTexts();
+        const std::scoped_lock lock(kept.Lock);
+
+        if (kept.Folder != folder)
+        {
+            return std::nullopt;
+        }
+
+        const auto found = kept.Files.find(relative);
+
+        if (found == kept.Files.end())
+        {
+            return std::nullopt;
+        }
+
+        const std::span<const char> bytes = std::span(found->second).first(std::min(most, found->second.size()));
+        return std::vector<char>(bytes.begin(), bytes.end());
+    }
+
     /// <summary>
     /// The first <paramref name="most"/> bytes of <paramref name="path"/> under <paramref name="folder"/> (MCRmlFiles'
-    /// paths: one reaching out of it refused), from any thread.
+    /// paths: one reaching out of it refused), from any thread: a text the game started with as it was then.
     /// </summary>
     std::expected<std::vector<char>, std::string> ReadUnder(const std::filesystem::path& folder, std::string_view path,
                                                             size_t most)
@@ -291,6 +332,11 @@ namespace
             std::ranges::any_of(relative, [](const std::filesystem::path& part) { return part == ".."; }))
         {
             return std::unexpected(std::format("'{}' isn't a file of the menus' own", path));
+        }
+
+        if (std::optional<std::vector<char>> kept = KeptText(folder, relative, most); kept.has_value())
+        {
+            return std::move(*kept);
         }
 
         const std::filesystem::path file = folder / relative;
@@ -379,6 +425,50 @@ std::filesystem::path MCRmlFiles::AppFolder()
     // SDL's base path is the program's folder, or the Mac app's resources (null when it can't tell).
     const char* base = SDL_GetBasePath();
     return base != nullptr ? MCFileSystem::FromUtf8(base) / UiFolder : std::filesystem::path(UiFolder);
+}
+
+void MCRmlFiles::KeepTexts(const std::filesystem::path& folder)
+{
+    const auto keep = [&folder](std::map<std::filesystem::path, std::vector<char>> files)
+    {
+        MCKeptTexts& kept = KeptTexts();
+        const std::scoped_lock lock(kept.Lock);
+        kept.Folder = folder;
+        kept.Files = std::move(files);
+    };
+
+    // None kept while they're read, so each comes from the disk.
+    keep({});
+    std::map<std::filesystem::path, std::vector<char>> files;
+    std::error_code error;
+
+    for (std::filesystem::recursive_directory_iterator at(folder, error), end; !error && at != end; at.increment(error))
+    {
+        const std::filesystem::path suffix = at->path().extension();
+
+        if (suffix != SheetSuffix && suffix != DocumentSuffix && suffix != NamesSuffix)
+        {
+            continue;
+        }
+
+        std::filesystem::path relative = at->path().lexically_relative(folder);
+
+        if (auto bytes = ReadUnder(folder, MCFileSystem::ToUtf8(relative), std::numeric_limits<size_t>::max()); bytes)
+        {
+            files.emplace(std::move(relative), std::move(*bytes));
+        }
+        else
+        {
+            SDL_Log("Menus: %s", bytes.error().c_str());
+        }
+    }
+
+    if (error)
+    {
+        SDL_Log("Menus: %s can't be read through: %s", MCFileSystem::ToUtf8(folder).c_str(), error.message().c_str());
+    }
+
+    keep(std::move(files));
 }
 
 auto MCRmlFiles::Find(Rml::FileHandle file) -> MCOptionalRef<MCOpenFile>
