@@ -895,7 +895,7 @@ auto MCResultsScreen::ShowChoices() -> bool
     const bool waits = MCRoomEnd::WaitsForHost();
     const std::string said =
         _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName()) : MCRoomEnd::ResultsLine();
-    const bool offered = MCRoomEnd::OffersRematchAll();
+    const bool offered = MCRoomEnd::OffersRematchAll() || waits;
 
     if (_ChoicesSeen == changes && said == _ChoicesSaid && offered == _OfferedSeen)
     {
@@ -932,7 +932,7 @@ auto MCResultsScreen::ShowChoices() -> bool
 
     // REMATCH goes with the rematch started without this game (or the room's next session gone); a co-op guest's NEXT
     // MISSION with its host.
-    if (_RematchShown && !offered && !MCRoomEnd::OffersRematch() && !waits)
+    if (_RematchShown && !offered && !MCRoomEnd::OffersRematch())
     {
         _RematchShown = false;
         _RematchChosen = false;

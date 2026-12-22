@@ -699,6 +699,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In a room hosted from the menus, a player whose launcher started their game (MechCommander Online's)
   plays with everyone who joins after them. Before, the two never saw each other's chat or units, and in the battle
   the units on both their screens could stand frozen.
+- **Redux HD.** A co-op player who joined from the menus goes on with the others when the host's launcher started the
+  host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
+  also goes from the results once the host has left.
 
 ### Graphics and Text
 

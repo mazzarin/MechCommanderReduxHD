@@ -275,7 +275,7 @@ namespace
     constexpr std::chrono::seconds GoesOnAgain{1};
 
     std::optional<MCGoingOn> GoingOn;
-    /// <summary>Port-only (the same): a launcher's co-op guest told its host goes on: its results close into its room.</summary>
+    /// <summary>Port-only (the same): a co-op guest told its launcher's host goes on: its results close into its room.</summary>
     bool GoOnHeard = false;
     /// <summary>Port-only (the same): a launcher's co-op game chose DONE: its game ends, whatever its host says after.</summary>
     bool DoneChosen = false;
@@ -1679,13 +1679,14 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION:
-    // this game's results close into its room in the same session once they're up (MCRoomEnd::Frame).
+    // this game's results close into its room in the same session once they're up (MCRoomEnd::Frame), a guest's from the
+    // menus as a launcher's (it waited on its results for good while the launchers' went on).
     if (how == std::to_underlying(MCHow::GoesOn))
     {
-        if (!LauncherCoop() || DoneChosen)
+        if (!MCCoopIds::Played() || DoneChosen)
         {
             SDL_Log("Room end: the host's NEXT MISSION in its session, ignored: %s",
-                    DoneChosen ? "this game chose DONE" : "not a launcher's co-op game");
+                    DoneChosen ? "this game chose DONE" : "not a co-op game");
             return false;
         }
 
@@ -2532,7 +2533,7 @@ auto MCRoomEnd::Frame() -> void
     // Port-only (Redux HD): a REMOVE waiting for its player's game to come back after a takeover.
     MCRemove::Frame();
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest told its host
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op guest told its launcher's host
     // goes on: its results close into its room in the same session once they're up; the host's close once its guests'
     // rooms are open again.
     if (GoOnHeard && AtResults())
