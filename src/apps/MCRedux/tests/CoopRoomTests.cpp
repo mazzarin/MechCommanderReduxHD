@@ -174,6 +174,7 @@ namespace
     constexpr std::string_view PickAgainFromModernPort = "29488";
     constexpr std::string_view SwitchedShopPort = "29489";
     constexpr std::string_view HostLeavesLoadingPort = "29444";
+    constexpr std::string_view UnlistedGuestPort = "29445";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -1820,6 +1821,38 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest before its mission has lo
     GlobalLog()->Room.LoadedMission.clear();
     HostGone();
     CheckLeftSaying("Ironside left before you had the campaign's save.");
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest seated before the room lists it (two joining at
+/// once: its ask read a moment before the room's seats are filled) keeps its seat, and loses it as it leaves the
+/// session. Red before: the host's next look at the room took it for a player gone, and it never asked again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest seated before the room lists it keeps its seat")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(UnlistedGuestPort, TwoSeats);
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(UnlistedGuestPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    const uint32_t id = ironside->Id();
+    REQUIRE_EQ(Session().Campaign.SeatOf(id), std::optional(IronsideSeat));
+    const auto listed = std::ranges::find(GlobalLog()->Room.Seats, id, &MCRoomModel::MCSeat::Id);
+    REQUIRE(listed != GlobalLog()->Room.Seats.end());
+    listed->Id = MCRoomModel::NoPlayer;
+    MCCoopSession::TendRoom();
+    CHECK_EQ(Session().Campaign.SeatOf(id), std::optional(IronsideSeat));
+    CHECK(Session().Asked(id));
+
+    ironside->Leave();
+    REQUIRE(SettleUntil([id] { return !Session().Campaign.SeatOf(id).has_value(); }));
+    CHECK(!Session().Asked(id));
 }
 
 /// <summary>

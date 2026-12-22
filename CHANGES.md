@@ -710,6 +710,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, their game crashed.
 - When a match's host leaves while the battle loads, the others play on. Before, nobody's units moved. A map's own
   Elementals no longer end the next host's game as it takes over, in the battle too.
+- **Redux HD.** Two players joining a co-op room at the same moment both get their seats. Before, one could be left
+  without.
 
 ### Graphics and Text
 

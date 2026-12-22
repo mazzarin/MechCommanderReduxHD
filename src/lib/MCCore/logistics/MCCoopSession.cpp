@@ -145,6 +145,15 @@ namespace
         return game != nullptr && game->SessionManager != nullptr ? game->SessionManager->MyPlayerID : 0;
     }
 
+    /// <summary>Whether player <paramref name="player"/> is in the session, not on its way out of it (its number gone).</summary>
+    bool InTheSession(uint32_t player)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        const std::shared_ptr<MCFidpPlayer> other =
+            game != nullptr && game->SessionManager != nullptr ? game->SessionManager->GetPlayer(player) : nullptr;
+        return other != nullptr && other->HasPlayerNumber;
+    }
+
     /// <summary>This game's player's name in the session (what the others see), else the one it asked to play under.</summary>
     std::string OwnName()
     {
@@ -940,13 +949,14 @@ void MCCoopSession::TendRoom()
 
     for (const MCCoopSeat& seat : session.Campaign.Seats)
     {
-        if (seat.Present && seat.Player != me && !there.contains(seat.Player))
+        if (seat.Present && seat.Player != me && !InTheSession(seat.Player))
         {
             gone.push_back(seat.Player);
         }
     }
 
-    // A player gone from the room: its seat kept for its key, away.
+    // A player gone from the session: its seat kept for its key, away. (Not one the room doesn't list yet: a guest seated
+    // as it joined, a moment before the room lists it, lost its seat for good, as it asks once a room.)
     for (const uint32_t player : gone)
     {
         SDL_Log("Co-op: player %u left the room; seat %zu of campaign %s is kept for its key", player,
@@ -961,7 +971,7 @@ void MCCoopSession::TendRoom()
         tell = true;
     }
 
-    std::erase_if(session._Guests, [&there](const auto& guest) { return !there.contains(guest.first); });
+    std::erase_if(session._Guests, [](const auto& guest) { return !InTheSession(guest.first); });
     std::erase_if(session._Told, [&there](uint32_t player) { return !there.contains(player); });
 
     // A newcomer is told the seats; its game asks for its seat.
@@ -1027,21 +1037,13 @@ bool MCCoopSession::SavesTaken()
     }
 
     const MCCoopSession& session = *current;
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-
     // A guest gone takes none (TendRoom forgets it only in the room).
-    const auto gone = [&game](uint32_t player)
-    {
-        const std::shared_ptr<MCFidpPlayer> guest =
-            game != nullptr && game->SessionManager != nullptr ? game->SessionManager->GetPlayer(player) : nullptr;
-        return guest == nullptr || !guest->HasPlayerNumber;
-    };
-
     return std::ranges::all_of(session._Guests,
-                               [&](const auto& guest)
+                               [&session](const auto& guest)
                                {
                                    return guest.second.Taken == guest.second.Serial ||
-                                          !session.Campaign.SeatOf(guest.first).has_value() || gone(guest.first);
+                                          !session.Campaign.SeatOf(guest.first).has_value() ||
+                                          !InTheSession(guest.first);
                                });
 }
 
