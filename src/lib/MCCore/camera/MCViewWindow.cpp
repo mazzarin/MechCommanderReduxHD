@@ -14,6 +14,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCBaseObject.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSlidingPixels.h"
 #include "terrain/MCTacticalMap.h"
@@ -543,6 +544,21 @@ auto MCViewWindow::EaseZoom() -> void
 
     if (ZoomHeight == ZoomTarget)
     {
+        // PROBE (never merged): MC_PROBE_ZOOMS keeps the view zooming, a key's step out to the furthest, then in to the closest.
+        static const bool zooms = SDL_getenv("MC_PROBE_ZOOMS") != nullptr;
+        static bool out = true;
+
+        if (zooms)
+        {
+            constexpr float KeyStep = MCTacticalInterface::ZoomKeyStep;
+            MCFrameLog::Note(std::format("zoomed to {:.0f} lines", ZoomHeight));
+
+            if (!ZoomBy(out ? KeyStep : 1.0f / KeyStep))
+            {
+                out = !out;
+            }
+        }
+
         return;
     }
 
