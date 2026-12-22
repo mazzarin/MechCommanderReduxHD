@@ -947,7 +947,9 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
 
         if (unit != nullptr)
         {
-            if (!unit->IsPoint)
+            // Port fix (Redux HD): a unit in no lance leads none. One handed over by a player who left (MCMechHandover)
+            // is still the point of that player's lance, and its new player's game looked for a lance past the four.
+            if (!unit->IsPoint || unit->Lance == NoLance)
             {
                 // Drop it from the selection (OB-156 fixed) and tell the mover.
                 std::erase(SelectedMovers, partId);

@@ -2,7 +2,8 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room's packet. A room plays what
 // its room packet (data/savegame/NAME.mpk) names; a co-op room's names a campaign mission, needs co-op of every game
 // (MCCoopNeeds), and starts the players' logistics as 1998's Arena packet does. Each game writes it from its own data,
-// byte for byte the same, in its save folder: the host as it picks the mission, a guest when asked about one it lacks.
+// byte for byte the same (the mission named in lower case, however the campaign spells it), in its save folder: the host
+// as it picks the mission, a guest when asked about one it lacks.
 // The room's data check then covers the mission's file and script as a match map's (MCMissionDataHash). CHOOSE MAP
 // doesn't list it.
 #include <optional>

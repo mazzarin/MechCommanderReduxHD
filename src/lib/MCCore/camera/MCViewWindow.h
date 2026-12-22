@@ -64,7 +64,8 @@ public:
     std::shared_ptr<MCPane> SharedWorldFrame();
     /// <summary>
     /// Sizes the world surface from <see cref="ZoomHeight"/> (the view's height until the zoom starts) and the view's
-    /// aspect; it is cleared when its size changes.
+    /// aspect. Made another size it is cleared, or (port-only, Redux HD: the software renderer) keeps the last frame's
+    /// picture where that is most of it, the view's middle where it was.
     /// </summary>
     void UpdateWorldSurface();
     /// <summary>The world surface's width and height.</summary>

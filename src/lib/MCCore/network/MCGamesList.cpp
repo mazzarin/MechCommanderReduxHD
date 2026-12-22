@@ -645,6 +645,14 @@ bool MCGameJoin::Begin(MCAsk ask)
     multiPlayer->Played = {};
     MCCoopSession::LetGo();
 
+    // Port-only (Redux HD): nor a room this game took over: this player's own match options again.
+    if (multiPlayer->OptionsBeforeTakeOver.has_value())
+    {
+        multiPlayer->OwnOptions = *multiPlayer->OptionsBeforeTakeOver;
+        multiPlayer->MatchOptions = multiPlayer->OwnOptions;
+        multiPlayer->OptionsBeforeTakeOver.reset();
+    }
+
     if (_Ask->Where == MCGamesWhere::Lan)
     {
         SDL_Log("Games: %s %s on this network", _Ask->Hosting ? "hosting" : "joining", _Ask->Shown.c_str());

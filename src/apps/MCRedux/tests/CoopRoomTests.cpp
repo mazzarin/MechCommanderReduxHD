@@ -161,6 +161,9 @@ namespace
     constexpr std::string_view MatchAfterMission = "ARENA";
     constexpr std::string_view EveryFieldPort = "29649";
     constexpr std::string_view UndonePort = "29650";
+    constexpr std::string_view LoneDifficultyPort = "29670";
+    constexpr std::string_view VariantKeptPort = "29671";
+    constexpr std::string_view ReadyMendPort = "29672";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -970,6 +973,35 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
     CHECK_EQ(Session().Table().Difficulty, MCPrefsDefaults::Difficulty);
     CHECK_EQ(MCRmlKit::Choice(*difficulty), MCPrefsDefaults::Difficulty);
     CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Regular"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op host alone in the room, no one joined yet, sets DIFFICULTY: a click on EASY sets it, and
+/// CLASSIC's row steps (what it asks: MCCoopSession::CanSetDifficulty). Both did nothing until a guest joined.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host alone in the room sets the difficulty")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LoneDifficultyPort, TwoSeats);
+    MCRoomScreen& room = RoomShown();
+    REQUIRE_EQ(GameDifficulty, MCPrefsDefaults::Difficulty);
+    CHECK(MCCoopSession::CanSetDifficulty());
+
+    REQUIRE(MCRemadeTest::Visible(room, MCCoopRoomView::DifficultyId));
+    Rml::Element* difficulty = room.Document()->get().GetElementById(MCCoopRoomView::DifficultyId);
+    REQUIRE(difficulty != nullptr);
+    MCTestGuest::RealClickOn(*difficulty->GetChild(GuestDifficulty));
+    Settle();
+    CHECK_EQ(GameDifficulty, GuestDifficulty);
+    CHECK_EQ(MCRmlKit::Choice(*difficulty), GuestDifficulty);
+    CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Easy"));
 }
 
 /// <summary>
@@ -4374,6 +4406,59 @@ TEST_CASE_ISOLATED("game: a co-op host's CLASSIC screens keep what it holds as a
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the variant picked on CLASSIC's PURCHASING (W
+/// of the store's first 'Mech) stays picked as the co-op campaign's lists are read again. Each went back to A, so the
+/// next purchase bought another variant than the one picked.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's PURCHASING keeps the 'Mech variant picked as a co-op campaign's lists are read again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(VariantKeptPort, TwoSeats);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    const MCCampaignClassic& shop = ClassicPage(MCCampaignScreen::MCTab::Purchasing);
+    REQUIRE(shop.Purchase().StoreTab() == MCClassicInventory::MCTab::Mechs);
+    const auto variants = []
+    {
+        std::vector<int32_t> shown;
+        std::ranges::transform(GlobalLog()->PurMechList->Mechs, std::back_inserter(shown),
+                               [](const std::shared_ptr<MCPurMech>& mech) { return mech->CurVariant; });
+        return shown;
+    };
+
+    // W of the first row pressed.
+    constexpr int32_t VariantW = 1;
+    REQUIRE_EQ(std::ranges::count(variants(), VariantW), 0);
+    MCClassicStage::StageClick(MCClassicTokens::Purchase::StoreLeft +
+                                   MCClassicTokens::Purchase::VariantLefts[VariantW] +
+                                   MCClassicTokens::Purchase::VariantSize / 2,
+                               MCClassicTokens::Purchase::StoreTop + MCClassicTokens::Purchase::VariantTop +
+                                   MCClassicTokens::Purchase::VariantHeight / 2);
+    Settle();
+    const std::vector<int32_t> picked = variants();
+    REQUIRE_EQ(std::ranges::count(picked, VariantW), 1);
+
+    // Ironside's buy undone, its save not taken by the disk: every list read back.
+    const uint64_t read = MCCoopCompany::ImagesRead();
+    MCTestGuest::BlockCoopCopy(Session().Campaign.Id);
+    CHECK_EQ(
+        room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = MCStore::ListedParts().front()->MasterID}).Answer,
+        MCCoopAnswer::Refused);
+    Settle();
+    MCTestGuest::UnblockCoopCopy(Session().Campaign.Id);
+    REQUIRE(MCCoopCompany::ImagesRead() != read);
+    CHECK(variants() == picked);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means"): the same list of buys, sales, repairs, hires and
 /// force changes done in single player (the operations at their rows, nothing numbered) and as a co-op guest's orders
 /// gives the same company, store and money after every order, refused ones too, the sales of what was bought with it.
@@ -5284,6 +5369,113 @@ TEST_CASE_ISOLATED("game: a ready co-op player presses CLASSIC's BEGIN MISSION a
     }
 
     HostPicksAgain(PickAgainClassicPort, MCInterfaceStyle::Classic);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a ready co-op player's BRIEFING keeps REPAIR ALL and REFIT ALL dark on the 'Mech shown, a click
+/// on them nothing, as its cards are held; picked again, both light and REPAIR ALL repairs it. They mended the 'Mech and
+/// took it out of the drop the others wait on, with no way to put it back.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready co-op player's BRIEFING repairs and refits nothing till they pick again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(ReadyMendPort);
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    ResourcePoints = PlentyOfPoints;
+    // 16:9: a narrower window has the chat in the 'Mech's row's place.
+    constexpr int32_t WindowWidth = 1920;
+    constexpr int32_t WindowHeight = 1080;
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), WindowWidth, WindowHeight));
+    Settle();
+
+    // The force 'Mech BRIEFING shows, its armour halved and a part of it damaged, in the drop.
+    const std::shared_ptr<MCLogPart> shown = screen.PickedUnit();
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    const auto found = std::ranges::find_if(force, [&shown](const auto& in) { return in == shown; });
+    REQUIRE(found != force.end());
+    const std::shared_ptr<MCLogMech> mech = *found;
+
+    for (MCLogMech::ArmorPoints& armor : mech->Armor)
+    {
+        armor.CurArmor = static_cast<uint8_t>(armor.MaxArmor / 2);
+    }
+
+    const std::vector<MCMechBay::MCFittedCopy> fitted = MCMechBay::FittedCopies(*mech);
+    REQUIRE(!fitted.empty());
+    fitted.front().Copy->Hits = 1;
+    mech->TakeArrivalState();
+    REQUIRE((MCMechBay::StructureDamaged(*mech) && MCMechBay::ItemsDamaged(*mech)));
+    REQUIRE(MCDeploy::Lift(*mech) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Send(*mech, std::nullopt) == MCDeploy::MCRefusal::None);
+    const std::optional<size_t> slot = MCDeploy::SlotOf(*mech);
+    REQUIRE(slot.has_value());
+    Settle();
+    // Its slot's card with the keys: its row under the groups.
+    Rml::Element* card = MCRemadeTest::Find(screen, std::format("slot{}", *slot));
+    REQUIRE((card != nullptr && card->Focus(true)));
+    Settle();
+    REQUIRE(screen.PickedUnit() == mech);
+    const auto button = [&screen](const char* selector) -> Rml::Element&
+    {
+        Rml::Element* foot = MCRemadeTest::Find(screen, "bf-foot");
+        REQUIRE(foot != nullptr);
+        Rml::Element* found = foot->QuerySelector(selector);
+        REQUIRE(found != nullptr);
+        REQUIRE(found->IsVisible(true));
+        return *found;
+    };
+
+    CHECK(!button(".repair").IsClassSet("dark"));
+    CHECK(!button(".refit").IsClassSet("dark"));
+
+    const auto unmended = [&mech, slot]
+    {
+        CHECK(MCDeploy::SlotUnit(*slot) == mech);
+        CHECK(MCMechBay::StructureDamaged(*mech));
+        CHECK(MCMechBay::ItemsDamaged(*mech));
+        CHECK_EQ(ResourcePoints, PlentyOfPoints);
+        CHECK(!MCRmlDialogs::Shown());
+    };
+
+    // Ready: a click on either nothing, in BEGIN MISSION's own frame (not dark yet) and after, both dark.
+    screen.PressBegin();
+    REQUIRE(MCDeploy::Locked());
+
+    for (const char* selector : {".repair", ".refit"})
+    {
+        const MCTest::Scope scope{selector};
+        CHECK(!button(selector).IsClassSet("dark"));
+        button(selector).Click();
+        unmended();
+    }
+
+    Settle();
+
+    for (const char* selector : {".repair", ".refit"})
+    {
+        const MCTest::Scope scope{selector};
+        CHECK(button(selector).IsClassSet("dark"));
+        MCTestGuest::RealClickOn(button(selector));
+        Settle();
+        unmended();
+    }
+
+    // Picked again: lit, and REPAIR ALL repairs it, out of the drop for it.
+    PressBeginMission();
+    REQUIRE(!MCDeploy::Locked());
+    CHECK(!button(".repair").IsClassSet("dark"));
+    CHECK(!button(".refit").IsClassSet("dark"));
+    MCTestGuest::RealClickOn(button(".repair"));
+    Settle();
+    CHECK(!MCMechBay::StructureDamaged(*mech));
+    CHECK(MCDeploy::SlotUnit(*slot) == nullptr);
 }
 
 /// <summary>

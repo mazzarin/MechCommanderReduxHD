@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCTelemetry.h"
 
 bool MCNoMessageBoxes = false;
 std::function<void(std::string_view report)> MCFatalHook;
@@ -16,47 +17,62 @@ namespace
     /// <summary>What the original's error reports were titled.</summary>
 
     /// <summary>
-    /// Logs <paramref name="report"/>, tells the tests' hook (MCFatalHook), shows it titled <paramref name="title"/>
-    /// (unless the tests run), and ends the process.
+    /// Logs <paramref name="report"/>, keeps its <paramref name="code"/> and call site for the next start's report
+    /// (MCTelemetry), tells the tests' hook (MCFatalHook), and shows it titled <paramref name="title"/> (unless the
+    /// tests run).
     /// </summary>
-    [[noreturn]] void ShowFatal(const std::string& report, std::string_view title = MCFatalTitle)
+    void SayFatal(uint32_t code, const std::string& report, std::string_view title, const std::source_location& where)
     {
-        MCSayFatal(report, title);
+        SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", report.c_str());
+        MCTelemetry::GameStopped(code, where);
+
+        if (MCFatalHook)
+        {
+            MCFatalHook(report);
+        }
+
+        if (!MCNoMessageBoxes)
+        {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(title).c_str(), report.c_str(), nullptr);
+        }
+    }
+
+    /// <summary>Says <paramref name="report"/> (SayFatal), and ends the process.</summary>
+    [[noreturn]] void ShowFatal(uint32_t code, const std::string& report, std::string_view title,
+                                const std::source_location& where)
+    {
+        SayFatal(code, report, title, where);
         std::exit(1);
     }
+
+    /// <summary>The code of an error that has none.</summary>
+    constexpr uint32_t NoCode = 0;
 }
 
-void MCSayFatal(const std::string& report, std::string_view title)
+void MCSayFatal(const std::string& report, std::string_view title, const std::source_location& where)
 {
-    SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", report.c_str());
-
-    if (MCFatalHook)
-    {
-        MCFatalHook(report);
-    }
-
-    if (!MCNoMessageBoxes)
-    {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(title).c_str(), report.c_str(), nullptr);
-    }
+    SayFatal(NoCode, report, title, where);
 }
 
-void Fatal(int32_t errCode, std::string_view message, std::string_view message2)
+void Fatal(int32_t errCode, std::string_view message, std::string_view message2, const std::source_location& where)
 {
     const uint32_t code = static_cast<uint32_t>(errCode);
-    ShowFatal(message.empty() ? std::format("Fatal Error : {:08X} ", code) : ErrorText(code, message, message2));
+    ShowFatal(code, message.empty() ? std::format("Fatal Error : {:08X} ", code) : ErrorText(code, message, message2),
+              MCFatalTitle, where);
 }
 
-void FatalMsg(std::string_view message)
+void FatalMsg(std::string_view message, const std::source_location& where)
 {
     // The original's report had the mission's application name between the two lines; the port has none.
     ShowFatal(
-        std::format("Fatal Error (ID: {})\n\nScenarioTime: {:06.2f}   ScenarioTurn: {}", message, ScenarioTime, Turn));
+        NoCode,
+        std::format("Fatal Error (ID: {})\n\nScenarioTime: {:06.2f}   ScenarioTurn: {}", message, ScenarioTime, Turn),
+        MCFatalTitle, where);
 }
 
-void GeneralMsg(std::string_view message)
+void GeneralMsg(std::string_view message, const std::source_location& where)
 {
-    FatalMsg(message);
+    FatalMsg(message, where);
 }
 
 std::string MCWithRepair(std::string_view text)
@@ -64,9 +80,9 @@ std::string MCWithRepair(std::string_view text)
     return std::format("{}\n\n{}", text, MCRepairText);
 }
 
-void MCFatalRepair(std::string_view text)
+void MCFatalRepair(std::string_view text, const std::source_location& where)
 {
-    ShowFatal(MCWithRepair(text), MCReportTitle);
+    ShowFatal(NoCode, MCWithRepair(text), MCReportTitle, where);
 }
 
 std::function<void(std::string_view report, const std::source_location& where)> MCAssertHook;

@@ -1,6 +1,12 @@
 #include "stdafx.h"
 #include "lib/MCWorkers.h"
 
+namespace
+{
+    /// <summary>Whether the helpers' starts are refused (<see cref="MCWorkers::RefuseThreads"/>).</summary>
+    std::atomic<bool> Refused{false};
+}
+
 MCWorkers::MCWorkers(size_t helpers, Priority priority, MCThreadPriority like)
     : _HelperCount(helpers), _Priority(priority), _Like(like)
 {
@@ -39,6 +45,11 @@ auto MCWorkers::Run(size_t parts, const std::function<void(size_t)>& work) -> vo
         {
             try
             {
+                if (Refused.load())
+                {
+                    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+                }
+
                 _Threads.emplace_back([this](std::stop_token stop) { Help(std::move(stop)); });
             }
             catch (const std::system_error& error)
@@ -82,6 +93,11 @@ auto MCWorkers::LowerThisThread(MCThreadPriority like) -> void
     {
         SDL_Log("MCWorkers: could not lower a thread's priority (as %d) a step; it runs as it was", like.Value);
     }
+}
+
+auto MCWorkers::RefuseThreads(bool refuse) -> void
+{
+    Refused.store(refuse);
 }
 
 auto MCWorkers::Help(std::stop_token stop) -> void

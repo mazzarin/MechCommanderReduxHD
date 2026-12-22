@@ -79,6 +79,15 @@ public:
     /// <summary>The app's own <c>ui</c> folder.</summary>
     static std::filesystem::path AppFolder();
 
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="folder"/>'s documents, style sheets and names (.rml, .rcss, .json) read into
+    /// memory, where every read of them comes from until this is called again: at the game's start
+    /// (MCRmlFlow::FilesLoad), as a program update on Windows puts the new version's in the folder while the game plays on
+    /// (update/MCProgramSwap.h), and this program can't fill those. An update only adds or replaces pictures: they're
+    /// read from the disk.
+    /// </summary>
+    static void KeepTexts(const std::filesystem::path& folder);
+
     const std::filesystem::path& Folder() const { return _Folder; }
 
     /// <summary>

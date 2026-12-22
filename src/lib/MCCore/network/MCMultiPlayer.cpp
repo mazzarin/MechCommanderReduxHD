@@ -1875,24 +1875,6 @@ void MCMultiPlayer::ClearCheckIn(uint32_t playerID)
     }
 }
 
-void MCMultiPlayer::SwitchServers()
-{
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's server is its host, whose game
-    // holds the campaign and answers every order. (1998 made the player whose machine has the most memory the server as
-    // the match starts: in a room taken over, whose new host never heard its own or the others', whoever joined since.)
-    if (MCCoopIds::Played())
-    {
-        return;
-    }
-
-    if (IsServer)
-    {
-        SessionManager->SwitchServers();
-        ServerID = SessionManager->ServerID;
-        IsServer = SessionManager->IsHost;
-    }
-}
-
 void MCMultiPlayer::SetServer(uint32_t newServerID)
 {
     ServerID = newServerID;
@@ -2001,6 +1983,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (EventsToMissionResultsScreen != 0)
     {
+        // Port-only (SPEC-rematch.md): the room's next session, its host gone: this game may host it now, still on its
+        // results, and a player who joins before its room opens is set up by it as by any host (HandleSysCreatePlayer).
+        if (MCRoomEnd::InNextSession())
+        {
+            TakeSessionHost();
+        }
+
         return;
     }
 
@@ -2113,6 +2102,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (InMission)
     {
+        // Port-only (Redux HD): the match's host gone, its match options are this game's as it becomes the host, for the
+        // room its REMATCH opens, as for a room left to it (MCRoomModel::TakeOverRoom).
+        if (IsHost && !wasHost)
+        {
+            TakeRoomOptions();
+        }
+
         if (IsServer && !wasServer)
         {
             TakeOverMovers(*this);
@@ -2179,6 +2175,57 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         HandleOwnMessages = true;
         SendStartScenario(PlayerCheckedIn, "");
         HandleOwnMessages = false;
+    }
+}
+
+void MCMultiPlayer::TakeRoomOptions()
+{
+    // Its own from before the first room it took over, for the next game it joins or hosts (MCGameJoin::Begin).
+    if (!OptionsBeforeTakeOver.has_value())
+    {
+        OptionsBeforeTakeOver = OwnOptions;
+    }
+
+    MatchOptions = Played;
+    OwnOptions = Played;
+    MapOptionsFrom = RoomMap.Packet;
+}
+
+void MCMultiPlayer::TakeSessionHost()
+{
+    const bool wasHost = IsHost;
+    IsHost = SessionManager->IsHost;
+    IsServer = SessionManager->IsHost;
+    ServerID = SessionManager->ServerID;
+    HostID = SessionManager->ServerID;
+
+    if (IsHost && !wasHost)
+    {
+        TakeRoomOptions();
+    }
+
+    if (!IsHost || AllPlayerGroupID != 0)
+    {
+        return;
+    }
+
+    // The old host's set-up of this game went with it: a leave is handled before what was sent just before it. The groups
+    // it made are the session's still, by their names.
+    const auto named = [this](std::string_view name)
+    {
+        const auto group = std::ranges::find(SessionManager->Groups, name, &MCFidpGroup::Name);
+        return group != SessionManager->Groups.end() ? (*group)->Id : 0;
+    };
+
+    if (named(AllPlayerGroupName) != 0)
+    {
+        SDL_Log("MultiPlayer: hosting the session without its old host's set-up: its groups by their names");
+        MCMPPlayerSetupMessage setup{};
+        setup.Header = GuaranteedHeader(MCMPMessageType::PlayerSetup);
+        setup.AllPlayerGroupID = named(AllPlayerGroupName);
+        setup.InnerSphereGroupID = named(InnerSphereGroupName);
+        setup.ClanGroupID = named(ClanGroupName);
+        HandleAppPlayerSetup(HostID, LinkupBytes(setup));
     }
 }
 

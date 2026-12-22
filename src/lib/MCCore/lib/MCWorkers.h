@@ -74,6 +74,9 @@ public:
     /// </summary>
     static void LowerThisThread(MCThreadPriority like);
 
+    /// <summary>For the tests: from now on no helper starts, as when the system has no thread left (or they do again).</summary>
+    static void RefuseThreads(bool refuse);
+
 private:
     /// <summary>A helper: waits for each batch of parts and takes its share of it, until asked to stop.</summary>
     void Help(std::stop_token stop);

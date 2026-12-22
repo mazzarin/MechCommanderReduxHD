@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,8 +35,10 @@ namespace MCInstalled
 // missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
 // a match's or missions' report also has the menus' frame times since the last one); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
-// crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
-// by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path (but a
+// crash's at the next start, or a game's that ended on an error box of its own (its code and where in the game's code it
+// came from, never its words, which name files), with the black box: the last moments' state and events (the match's
+// phases, its messages by type and size, players lost, loads refused), kept in a file mapped into memory so a crash
+// leaves it behind. Play under two minutes counts for nothing. No name, path (but a
 // game data file's in the game, "data\terrain\m0101.fit") or address is in any report; the copy's random ID (made while REPORTS is on, dropped when it goes off) lets one copy's reports be
 // followed across updates. Everything runs on the main thread: the backend's replies wait for the next frame.
 
@@ -288,7 +291,10 @@ namespace MCTelemetry
         std::optional<uint64_t> Due;
     };
 
-    /// <summary>The app's backend (before the game starts); none takes it away.</summary>
+    /// <summary>
+    /// The app's backend (before the game starts); none takes it away. The black box is this run's from here, so a crash
+    /// before the main menu is known as its own; what the last run left waits for <see cref="SendLastRun"/>.
+    /// </summary>
     void SetBackend(std::unique_ptr<MCBackend> backend);
 
     /// <summary>
@@ -309,8 +315,15 @@ namespace MCTelemetry
     bool Available();
 
     /// <summary>
-    /// The game started (the main menu): reads what was sent, sends the last run's crash, and finds out whether the
-    /// notice or the question is due (once a run).
+    /// Port-only (Redux HD): sends the crash the last run ended in, once, if reports go: as soon as the settings are read,
+    /// before the archives and the display open, as a copy that crashes there never reaches <see cref="Start"/>. After a
+    /// crash that came before the main menu, waits a moment for the report to be in, as this start may end the same way.
+    /// </summary>
+    void SendLastRun();
+
+    /// <summary>
+    /// The game started (the main menu): reads what was sent, sends the last run's crash if it's still to go, and finds
+    /// out whether the notice or the question is due (once a run).
     /// </summary>
     void Start();
 
@@ -319,6 +332,14 @@ namespace MCTelemetry
 
     /// <summary>The game is quitting as it should: the black box marks the run as ended.</summary>
     void Quit();
+
+    /// <summary>
+    /// Port-only (Redux HD): the game ends on an error box of its own (lib/MCFatal.h), which leaves the system no crash to
+    /// record: the black box keeps the error's <paramref name="code"/> (0: none) and <paramref name="where"/>, its source
+    /// file's name and line, and the next start reports it as a crash, even after a <see cref="Quit"/>. The first of a
+    /// run is kept, as the cause.
+    /// </summary>
+    void GameStopped(uint32_t code, const std::source_location& where);
 
     /// <summary>
     /// Port-only (Redux HD): the computer, as the backend reads it (for the benchmark's summary, main/MCBenchmark.h,

@@ -178,6 +178,11 @@ public:
     /// </summary>
     void TakeOver(std::chrono::milliseconds wait);
     /// <summary>
+    /// Port-only (Redux HD): whether the service has yet to answer this game's takeover (<see cref="TakeOver"/>): it has no
+    /// <see cref="Place"/> until then.
+    /// </summary>
+    bool TakingOver();
+    /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
     /// game's new host is open, opening one once the service says the game has a new host.
     /// </summary>
@@ -204,6 +209,8 @@ private:
     bool _Hosting = false;
     bool _Public = false;
     bool _KeepPlace = false;
+    /// <summary>A host's, coming back to its place (<see cref="HostAgain"/>): a connection that fails is tried again.</summary>
+    bool _ComingBack = false;
     bool _UnlistedTold = false;
     std::string _Code;
     Stage _Stage = Stage::Service;

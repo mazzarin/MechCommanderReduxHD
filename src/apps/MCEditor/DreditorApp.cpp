@@ -341,6 +341,12 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     name = name.Left(name.ReverseFind('.'));
     DreditorDoc& document = *static_cast<DreditorDoc*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveDocument());
 
+    // EB-139 fixed: the original opens it over unsaved changes without asking.
+    if (!document.SaveModified())
+    {
+        return;
+    }
+
     // Original behaviour (EB-133): the entry is always opened as a mission, map-only ones too.
     if (!document.loadMission(name))
     {

@@ -759,6 +759,12 @@ bool MCServiceSignaling::TakeOver(std::string_view game, std::chrono::millisecon
     return true;
 }
 
+bool MCServiceSignaling::TakingOver()
+{
+    const std::scoped_lock lock(_Lock);
+    return _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value();
+}
+
 int32_t MCServiceSignaling::HostMoves(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
@@ -988,6 +994,14 @@ void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time
     }
 
     if (socket.Refusal.has_value() || socket.TakenOver)
+    {
+        return;
+    }
+
+    // Port-only (Redux HD): the service closes this game's own socket to a game it's taking over before it says hosted:
+    // back at its place, the host's by then, it would close the new host's socket.
+    if (!game.empty() && _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value() &&
+        _Host->Code == game)
     {
         return;
     }

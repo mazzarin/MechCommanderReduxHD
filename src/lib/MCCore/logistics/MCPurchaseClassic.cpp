@@ -329,6 +329,7 @@ void MCPurchaseClassic::ListStore(MCTab tab, bool keepScroll)
     }
 
     _StoreTab = tab;
+    _ShownVariants = MCStore::ShownVariants();
     const int rows = static_cast<int>(StoreRows().size());
     const int height = StorePaneHeight();
     _StoreScroll.SetPaneHeight(height);
@@ -733,6 +734,7 @@ void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
             localY < VariantClickBottom)
         {
             purMech.CurVariant = localX < VariantButtons[1].X ? 0 : localX < VariantButtons[2].X ? 1 : 2;
+            _ShownVariants = MCStore::ShownVariants();
             PlayLogSound(ClickSound);
             return;
         }
@@ -1306,7 +1308,9 @@ void MCPurchaseClassic::CatchUp()
     _Deal.reset();
     _Inventory.Unlift();
     _Inventory.SetUp(_Inventory.Tab(), false, true);
-    ShowStore(_StoreTab, true);
+    // The variant picked on each 'Mech stays picked, as MODERN's: what's bought next is the one the player chose.
+    MCStore::ShowVariants(_ShownVariants);
+    ListStore(_StoreTab, true);
 }
 
 void MCPurchaseClassic::Frame()

@@ -170,12 +170,6 @@ namespace
         return rows;
     }
 
-    /// <summary>Whether <paramref name="name"/> has more than spaces.</summary>
-    bool Named(std::string_view name)
-    {
-        return std::ranges::any_of(name, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; });
-    }
-
     /// <summary>Whether the element is a button that's off (its click goes no further).</summary>
     bool IsOff(const MCOptionalRef<Rml::ElementDocument>& document, const char* id)
     {
@@ -333,6 +327,11 @@ std::string MCHostWindow::OfferedName(std::string_view player)
 std::string MCHostWindow::HostedName(std::string_view typed)
 {
     return std::string(typed.empty() ? NoGameName : typed);
+}
+
+bool MCHostWindow::Named(std::string_view player)
+{
+    return std::ranges::any_of(player, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; });
 }
 
 void MCHostWindow::PressHost() const
@@ -619,7 +618,7 @@ MCOptionalRef<Rml::Element> MCGamesScreen::FirstFocus(Rml::ElementDocument& docu
     }
 
     // No name yet: its box, which HOST GAME and JOIN GAME wait on.
-    if (!Named(_PlayerName))
+    if (!MCHostWindow::Named(_PlayerName))
     {
         Rml::Element* name = document.GetElementById(NameId);
         return name != nullptr ? MCOptionalRef<Rml::Element>(*name) : std::nullopt;
@@ -1156,7 +1155,7 @@ void MCGamesScreen::ShowButtons()
     const std::optional<MCListedGame> picked = Picked();
     const bool joinable = picked.has_value() && ActionOf(*picked) != MCPickAction::None;
     // HOST GAME and JOIN GAME wait for a name (a screen starts with none, never the computer's account name).
-    const bool named = Named(_PlayerName);
+    const bool named = MCHostWindow::Named(_PlayerName);
     // Port-only (the WIP 15 review): a code being typed wins over the pick: JOIN GAME waits for the whole code (Enter in
     // CODE presses it), never the picked game's join under a code half typed.
     const bool canJoin = named && !_Join.Pending() && (TypingCode() ? TypedCode().has_value() : joinable);
@@ -1682,6 +1681,8 @@ void MCGamesScreen::OpenUpdate(std::optional<MCListedGame> joinAfter)
     }
 
     MCLobbyUpdate::JoinAfterUpdate(std::move(after));
+    // The start's check may have found none (one out since, skipped, or the server out of reach): UPDATE looks again.
+    MCUpdater::LookNow();
 }
 
 void MCGamesScreen::CallOff()

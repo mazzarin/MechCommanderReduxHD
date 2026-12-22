@@ -224,11 +224,36 @@ auto MCRematch::PlayerLeft(uint32_t playerId) -> void
     }
 }
 
+auto MCRematch::JoinedAgain(uint32_t playerId) -> void
+{
+    const std::string name = NameOf(playerId);
+
+    // Another of its name hasn't been heard here yet, and may be the one who came, following the room on its results: not
+    // guessed at, its room's opening says it (RoomOpenedBy).
+    if (std::ranges::any_of(Match,
+                            [&name](const MCPlayer& other)
+                            {
+                                return !other.Me && other.Name == name && other.Choice != MCChoice::Done &&
+                                       !InSession(other.HeardFrom);
+                            }))
+    {
+        return;
+    }
+
+    MCPlayer* player = PlayerOf(playerId, name);
+
+    if (player != nullptr && !player->Me && player->Choice == MCChoice::Done && SpeaksFor(*player, playerId))
+    {
+        SDL_Log("Rematch: %s had left and joins again: it chose REMATCH", player->Name.c_str());
+        Set(*player, MCChoice::Rematch);
+    }
+}
+
 auto MCRematch::RoomOpenedBy(uint32_t playerId) -> void
 {
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
-    if (player != nullptr && !player->Me && player->Chooses && player->Choice == MCChoice::None &&
+    if (player != nullptr && !player->Me && player->Chooses && player->Choice != MCChoice::Rematch &&
         SpeaksFor(*player, playerId))
     {
         SDL_Log("Rematch: %s's room is open: it chose REMATCH", player->Name.c_str());

@@ -1029,6 +1029,9 @@ private:
 /// </summary>
 std::optional<std::string> SavedPlayerName();
 
+/// <summary>Whether <paramref name="name"/> is short enough for <see cref="SavedPlayerName"/> to give back once kept.</summary>
+bool KeepsPlayerName(std::string_view name);
+
 /// <summary>
 /// Port-only (Redux HD): the name a lobby's start plays under: the launcher's (<c>-player</c>), else the one last
 /// entered, else "Player"; never the computer's account name.

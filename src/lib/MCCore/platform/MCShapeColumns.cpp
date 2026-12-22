@@ -47,9 +47,13 @@ auto MCShapeColumns::Walk(std::span<const uint8_t> table, int32_t shapeNum) -> S
     int64_t first = INT32_MAX;
     int64_t last = -1;
     size_t at = RowsAt;
+    std::vector<uint32_t> rowStarts;
+    rowStarts.reserve(static_cast<size_t>(rows));
 
     for (int64_t row = 0; row < rows; ++row)
     {
+        rowStarts.push_back(static_cast<uint32_t>(at - RowsAt));
+
         for (int64_t x = 0;;)
         {
             if (at >= data.size())
@@ -92,7 +96,8 @@ auto MCShapeColumns::Walk(std::span<const uint8_t> table, int32_t shapeNum) -> S
     return Shape{.State = Known::Columns,
                  .Rows = static_cast<int32_t>(rows),
                  .First = static_cast<int32_t>(first),
-                 .Last = static_cast<int32_t>(last)};
+                 .Last = static_cast<int32_t>(last),
+                 .RowStarts = std::move(rowStarts)};
 }
 
 auto MCShapeColumns::Reach(const MCShapeCommand& command) -> MCRect
@@ -149,6 +154,28 @@ auto MCShapeColumns::Reach(const MCShapeCommand& command) -> MCRect
 
     return MCRect{std::max(command.Left + shape.First, command.Lo), command.Top,
                   std::min(command.Left + shape.Last, command.Hi), command.Top + command.Rows - 1};
+}
+
+auto MCShapeColumns::RowStarts(const MCShapeCommand& command) const -> std::span<const uint32_t>
+{
+    const auto found = _Tables.find(MCAddressKey::OfData(command.ShapeTable));
+    const auto number = static_cast<size_t>(command.ShapeNum);
+
+    if (found == _Tables.end() || number >= found->second.Shapes.size())
+    {
+        return {};
+    }
+
+    const std::vector<uint32_t>& starts = found->second.Shapes[number].RowStarts;
+
+    // (Walked, so its header lies in the table; the command's may be a shorter part of it.)
+    if (starts.empty() ||
+        MCShapeOffset(command.ShapeTable, command.ShapeNum) + RowsAt + starts.back() >= command.ShapeTable.size())
+    {
+        return {};
+    }
+
+    return starts;
 }
 
 auto MCShapeColumns::Forget(MCAddressKey begin, size_t size) -> void

@@ -49,6 +49,17 @@ public:
     static int32_t ArtilleryCommander(int8_t type);
 
     /// <summary>
+    /// Whether an artillery chunk carries a strike landing in <paramref name="seconds"/>: -1 (its type's own time) to
+    /// 30, in five bits.
+    /// </summary>
+    static constexpr bool CarriesStrikeSeconds(int32_t seconds)
+    {
+        constexpr int32_t TypesOwnTime = -1;
+        constexpr int32_t LongestDelay = 30;
+        return seconds >= TypesOwnTime && seconds <= LongestDelay;
+    }
+
+    /// <summary>
     /// A mine at map cell (<paramref name="tileRow"/>, <paramref name="tileCol"/>) of team <paramref name="teamId"/>
     /// (0-2; 1 is the Clan layout): <paramref name="mineState"/> 0-3, where 3 (exploded) adds
     /// <paramref name="explosionType"/> 0-2.

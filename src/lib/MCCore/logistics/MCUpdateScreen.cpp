@@ -5,15 +5,18 @@
 #include "logistics/MCRoomScreen.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlLayer.h"
 #include "logistics/MCUpdateModel.h"
 #include "network/MCLobbyUpdate.h"
 
+#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
 
 namespace
 {
+    using MCUpdater::MCLook;
     using MCUpdater::MCStage;
     using MCUpdater::MCStatus;
     using MCUpdateWork::MCFailureKind;
@@ -37,6 +40,8 @@ namespace
     constexpr const char* ActId = "act";
 
     constexpr const char* HiddenClass = "hidden";
+    /// <summary>The pseudo-class of a focus that shows its ring (MCRmlLayer: from a key on, until the mouse moves).</summary>
+    constexpr const char* FocusVisible = "focus-visible";
 
     /// <summary>The title bar's words, and the notes' head.</summary>
     constexpr std::string_view RunningFormat = "Running {}";
@@ -47,6 +52,13 @@ namespace
 
     /// <summary>A note's leading mark in the release's notes (CHANGELOG.md's list items).</summary>
     constexpr std::string_view NoteMark = "- ";
+
+    /// <summary>With no update to show: the look for one the player asked for (MCUpdater::LookNow).</summary>
+    constexpr std::string_view LookingText = "Looking for an update.";
+    constexpr std::string_view AfterDownloadText = "Waiting for another download to finish.";
+    constexpr std::string_view NextStartText = "Restart the game to look for an update.";
+    constexpr std::string_view NothingText = "No newer version was found.";
+    constexpr std::string_view LookFailedText = "Couldn't look for an update.";
 
     /// <summary>The status line's words (SPEC-menus.md's UPDATE, and its "When something goes wrong").</summary>
     constexpr std::string_view FoundText = "A newer version is out.";
@@ -63,6 +75,8 @@ namespace
     constexpr std::string_view InstallingText = "Installing. The game will restart by itself.";
     constexpr std::string_view UnreachableText = "Couldn't reach the update server.";
     constexpr std::string_view NoSpaceFormat = "Not enough space: {} needed, {} free.";
+    /// <summary>After it, where the room was for an HD pack no longer chosen (MCUpdater::MCStatus::HdLeftOut).</summary>
+    constexpr std::string_view WithoutHdText = " Retry to update without the HD pack.";
     constexpr std::string_view DamagedText = "The download was damaged.";
     constexpr std::string_view FailedFormat = "The update failed: {}";
 
@@ -132,6 +146,27 @@ namespace
         return std::format(AsItQuitsFormat, release);
     }
 
+    std::string LookText(MCLook look)
+    {
+        switch (look)
+        {
+            case MCLook::None:
+                break;
+            case MCLook::Looking:
+                return std::string(LookingText);
+            case MCLook::AfterDownload:
+                return std::string(AfterDownloadText);
+            case MCLook::NextStart:
+                return std::string(NextStartText);
+            case MCLook::Nothing:
+                return std::string(NothingText);
+            case MCLook::Failed:
+                return std::string(LookFailedText);
+        }
+
+        return {};
+    }
+
     std::string FailedText(const MCStatus& status)
     {
         switch (status.Failure)
@@ -143,7 +178,8 @@ namespace
                 if (status.NeededBytes != 0)
                 {
                     return std::format(NoSpaceFormat, MCUpdateWork::SizeText(status.NeededBytes),
-                                       MCUpdateWork::SizeText(status.FreeBytes));
+                                       MCUpdateWork::SizeText(status.FreeBytes)) +
+                           std::string(status.HdLeftOut ? WithoutHdText : std::string_view());
                 }
 
                 break;
@@ -266,7 +302,7 @@ std::string MCUpdateScreen::StatusText(const MCStatus& status, std::string_view 
     switch (status.Stage)
     {
         case MCStage::None:
-            return {};
+            return LookText(MCUpdater::Look());
         case MCStage::Found:
             return FoundLine(status, running);
         case MCStage::Downloading:
@@ -421,6 +457,8 @@ void MCUpdateScreen::Refresh()
             main = status.Retry ? MCAct::Retry : MCAct::None;
             break;
         case MCStage::None:
+            main = MCUpdater::Look() == MCLook::Failed ? MCAct::Retry : MCAct::None;
+            break;
         case MCStage::Installing:
             break;
     }
@@ -430,6 +468,7 @@ void MCUpdateScreen::Refresh()
         return;
     }
 
+    const bool appears = _Main == MCAct::None;
     _Main = main;
     _Second = second;
     SetWords(document, ActId, std::string(Word(main)));
@@ -445,6 +484,13 @@ void MCUpdateScreen::Refresh()
 
     Keys.push_back({"Esc", "Back"});
     ShowKeys();
+
+    // The keys' focus, on BACK while there was nothing to do, goes to what there is now: Enter does what its hint says.
+    if (Rml::Element* act = document.GetElementById(ActId); act != nullptr && appears && main != MCAct::None && Shown())
+    {
+        const Rml::Element* focused = Layer().Context().GetFocusElement();
+        act->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
+    }
 }
 
 void MCUpdateScreen::ShowNotes(const MCStatus& status)
@@ -487,9 +533,21 @@ void MCUpdateScreen::Press(MCAct act)
     switch (act)
     {
         case MCAct::Install:
-        case MCAct::Retry:
             MCUpdater::Answer(MCUpdater::MCAnswer::Install);
             break;
+        case MCAct::Retry:
+        {
+            if (MCUpdater::Waiting())
+            {
+                MCUpdater::Answer(MCUpdater::MCAnswer::Install);
+            }
+            else
+            {
+                MCUpdater::LookNow();
+            }
+
+            break;
+        }
         case MCAct::Skip:
         {
             // This version isn't offered again: nothing is left to show.

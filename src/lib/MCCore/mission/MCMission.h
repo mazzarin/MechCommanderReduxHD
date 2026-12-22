@@ -379,6 +379,8 @@ private:
     /// <summary>Starts a new logistics phase after a scenario.</summary>
     MCLogistics& StartLogistics();
 
+    /// <summary>Port-only (SPEC-menus.md's stage 2): whether the game's end leads to the main menu, a campaign's won.</summary>
+    bool EndsAtMainMenu() const;
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 2): the campaign's last mission won and its two end movies played, the main menu
     /// (MCX.EXE quit the game), fading in from black.

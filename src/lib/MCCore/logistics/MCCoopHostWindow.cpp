@@ -6,8 +6,10 @@
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCRegistrySettings.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -28,10 +30,13 @@ namespace
     constexpr const char* RowClass = "list-row";
     constexpr const char* WhereId = "where";
     constexpr const char* WhoId = "who";
+    constexpr const char* PlayerId = "player-name";
     constexpr const char* NameId = "game-name";
     constexpr const char* CancelId = "cancel";
     constexpr const char* DeleteId = "delete";
     constexpr const char* HostId = "host";
+    /// <summary>The look's class for a button that's off.</summary>
+    constexpr const char* OffClass = "off";
     constexpr const char* ValueAttribute = "value";
     /// <summary>WHERE's and WHO CAN JOIN's choices, in their switches' order.</summary>
     constexpr int InternetChoice = 0;
@@ -69,6 +74,16 @@ namespace
     {
         static MCGuiHandle<MCCoopHostWindow> window;
         return window;
+    }
+
+    /// <summary>
+    /// Whether co-op can host under <paramref name="name"/>, a player's as typed: more than spaces, one a seat's name can
+    /// be (the guests' games drop a seat table with a double quote in it, and none could take a seat), and short enough
+    /// to be remembered (the games screen hosts under the name remembered).
+    /// </summary>
+    bool CanHostAs(std::string_view name)
+    {
+        return MCHostWindow::Named(name) && MCCoopNameHolds(name) && KeepsPlayerName(name);
     }
 
     /// <summary>
@@ -132,6 +147,8 @@ void MCCoopHostWindow::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(CancelId, [this] { PressCancel(); });
     OnClick(DeleteId, [this] { PressDelete(); });
     OnClick(HostId, [this] { PressHost(); });
+    // HOST GAME follows the name, a letter at a time.
+    Listen(PlayerId, Rml::EventId::Change, [this](Rml::Event&) { ShowHost(); });
     // WHO CAN JOIN for an internet game alone: a LAN game is this network's, with no one else to keep out.
     OnChange(WhereId,
              [this](int choice)
@@ -143,6 +160,13 @@ void MCCoopHostWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 
 MCOptionalRef<Rml::Element> MCCoopHostWindow::FirstFocus(Rml::ElementDocument& document)
 {
+    // No name yet, or none co-op can host under: its box, which HOST GAME waits on (as INTERNET's).
+    if (Rml::Element* name = document.GetElementById(PlayerId);
+        name != nullptr && !CanHostAs(SavedPlayerName().value_or(std::string())))
+    {
+        return *name;
+    }
+
     Rml::ElementList rows;
 
     if (Rml::Element* list = document.GetElementById(RowsId); list != nullptr)
@@ -185,8 +209,10 @@ void MCCoopHostWindow::OpenFor(MCSaves::MCCampaign campaign, std::optional<std::
         Show();
     }
 
+    const std::string player = SavedPlayerName().value_or(std::string());
     SetChoices(MCChoices{.Where = last.Where,
-                         .GameName = MCHostWindow::OfferedName(SavedPlayerName().value_or(std::string())),
+                         .PlayerName = player,
+                         .GameName = MCHostWindow::OfferedName(player),
                          .Public = last.Public});
 }
 
@@ -203,6 +229,11 @@ MCCoopHostWindow::MCChoices MCCoopHostWindow::Choices() const
     if (Rml::Element* where = document->get().GetElementById(WhereId); where != nullptr)
     {
         choices.Where = MCRmlKit::Choice(*where) == LanChoice ? MCGamesWhere::Lan : MCGamesWhere::Internet;
+    }
+
+    if (Rml::Element* player = document->get().GetElementById(PlayerId); player != nullptr)
+    {
+        choices.PlayerName = player->GetAttribute<Rml::String>(ValueAttribute, "");
     }
 
     if (Rml::Element* name = document->get().GetElementById(NameId); name != nullptr)
@@ -231,6 +262,11 @@ void MCCoopHostWindow::SetChoices(const MCChoices& choices)
             MCRmlKit::SetChoice(*where, _Internet ? InternetChoice : LanChoice);
         }
 
+        if (Rml::Element* player = document->get().GetElementById(PlayerId); player != nullptr)
+        {
+            player->SetAttribute(ValueAttribute, choices.PlayerName);
+        }
+
         if (Rml::Element* name = document->get().GetElementById(NameId); name != nullptr)
         {
             name->SetAttribute(ValueAttribute, choices.GameName);
@@ -242,6 +278,7 @@ void MCCoopHostWindow::SetChoices(const MCChoices& choices)
         }
     }
 
+    ShowHost();
     Changed();
 }
 
@@ -283,6 +320,14 @@ void MCCoopHostWindow::ShowDelete()
     if (Document().has_value())
     {
         ShowKeys();
+    }
+}
+
+void MCCoopHostWindow::ShowHost()
+{
+    if (const MCOptionalRef<Rml::Element> host = ElementById(HostId); host.has_value())
+    {
+        host->get().SetClass(OffClass, !CanHostAs(Choices().PlayerName));
     }
 }
 
@@ -374,6 +419,14 @@ void MCCoopHostWindow::PressHost()
     }
 
     MCChoices choices = Choices();
+
+    if (!CanHostAs(choices.PlayerName))
+    {
+        return;
+    }
+
+    // Remembered, as INTERNET's HOST GAME keeps it: the games screen hosts under the name remembered.
+    SaveUserName(choices.PlayerName);
     choices.GameName = MCHostWindow::HostedName(choices.GameName);
     _Last = choices;
     SDL_Log("Co-op: HOST GAME hosts %s's %s as \"%s\" on %s", std::string(MCMainMenuModel::TitleOf(_Campaign)).c_str(),

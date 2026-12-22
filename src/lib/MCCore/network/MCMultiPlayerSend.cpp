@@ -960,7 +960,7 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
 
     if (fromGroup)
     {
-        flags |= 0x20;
+        flags |= MCMPPlayerOrderMessage::FromGroup;
     }
 
     for (const std::weak_ptr<MCMoverGroup>& subject : groups)

@@ -19,9 +19,15 @@ namespace MCFileSystem
         return std::string(text.begin(), text.end());
     }
 
-    /// <summary>The path that the UTF-8 string <paramref name="text"/> spells.</summary>
-    inline std::filesystem::path FromUtf8(std::string_view text)
-    {
-        return std::filesystem::path(std::u8string(text.begin(), text.end()));
-    }
+    /// <summary>
+    /// Port-only: <paramref name="text"/> as UTF-8: its UTF-8 characters as they stand, and each other byte read as the
+    /// Windows-1252 character it is in 1998's files (a fan map's mission, a briefing).
+    /// </summary>
+    std::string MendUtf8(std::string_view text);
+
+    /// <summary>
+    /// The path that the UTF-8 string <paramref name="text"/> spells, mended first (<see cref="MendUtf8"/>): a name from a
+    /// map or another machine may not be UTF-8, and Windows' library throws on one that isn't.
+    /// </summary>
+    std::filesystem::path FromUtf8(std::string_view text);
 }

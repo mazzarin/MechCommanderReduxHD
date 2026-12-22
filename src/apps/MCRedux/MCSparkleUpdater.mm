@@ -104,6 +104,13 @@ namespace
 @interface MCSparkleDriver : NSObject <SPUUserDriver>
 /// <summary>Passes on the player's answer to the step waiting for one.</summary>
 - (void)answer:(MCUpdater::MCAnswer)answer;
+/// <summary>The game has Sparkle look for an update.</summary>
+- (void)looks;
+/// <summary>
+/// Sparkle's look has ended, with <paramref name="error"/> (none, or that there's no update, or why it failed): told to
+/// the game unless a step shown here already was. Sparkle shows nothing of a background look's end before an offer.
+/// </summary>
+- (void)lookEnded:(NSError*)error;
 @end
 
 @implementation MCSparkleDriver
@@ -113,6 +120,32 @@ namespace
     void (^_ReadyReply)(SPUUserUpdateChoice);
     uint64_t _Received;
     uint64_t _Expected;
+    /// <summary>The game waits for what Sparkle's look finds.</summary>
+    bool _Looking;
+}
+
+- (void)looks
+{
+    _Looking = true;
+}
+
+- (void)lookEnded:(NSError*)error
+{
+    if (!_Looking)
+    {
+        return;
+    }
+
+    _Looking = false;
+
+    if (error == nil || ([error.domain isEqualToString:SUSparkleErrorDomain] && error.code == SUNoUpdateError))
+    {
+        MCUpdater::Closed();
+    }
+    else
+    {
+        MCUpdater::Failed(Utf8(error.localizedDescription));
+    }
 }
 
 - (void)answer:(MCUpdater::MCAnswer)answer
@@ -162,6 +195,7 @@ namespace
                                  state:(SPUUserUpdateState*)state
                                  reply:(void (^)(SPUUserUpdateChoice))reply
 {
+    _Looking = false;
     _FoundReply = reply;
     MCUpdater::Found(ShownVersion(item.displayVersionString, item.versionString),
                      PlainNotes(item.itemDescription, item.itemDescriptionFormat));
@@ -182,12 +216,14 @@ namespace
 - (void)showUpdateNotFoundWithError:(NSError*)error acknowledgement:(void (^)(void))acknowledgement
 {
     SDL_Log("Updater: no newer version (%s)", error.localizedDescription.UTF8String);
+    _Looking = false;
     acknowledgement();
     MCUpdater::Closed();
 }
 
 - (void)showUpdaterError:(NSError*)error acknowledgement:(void (^)(void))acknowledgement
 {
+    _Looking = false;
     _FoundReply = nil;
     _ReadyReply = nil;
     MCUpdater::Failed(Utf8(error.localizedDescription));
@@ -241,6 +277,7 @@ namespace
 
 - (void)dismissUpdateInstallation
 {
+    _Looking = false;
     _FoundReply = nil;
     _ReadyReply = nil;
     MCUpdater::Closed();
@@ -248,12 +285,13 @@ namespace
 @end
 
 /// <summary>
-/// Sparkle's delegate: no permission asked (the game looks at each start), the session's end logged, and, when the
-/// game's own updater asks for an update (main/MCUpdater.h), Sparkle held to the program release.json gives this copy:
-/// that build alone, its archive the one release.json signs for (MCReleaseFile::FeedItemProblem). Unheld (no content
-/// updater), Sparkle takes its own newest.
+/// Sparkle's delegate: no permission asked (the game looks at each start), a look's end told to the driver, and, when
+/// the game's own updater asks for an update (main/MCUpdater.h), Sparkle held to the program release.json gives this
+/// copy: that build alone, its archive the one release.json signs for (MCReleaseFile::FeedItemProblem). Unheld (no
+/// content updater), Sparkle takes its own newest.
 /// </summary>
 @interface MCSparkleDelegate : NSObject <SPUUpdaterDelegate>
+- (instancetype)initWithDriver:(MCSparkleDriver*)driver;
 /// <summary>Holds Sparkle to <paramref name="program"/> (none: nothing it finds is taken).</summary>
 - (void)hold:(std::optional<MCReleaseFile::MCProgram>)program;
 /// <summary>Lets Sparkle take its own newest.</summary>
@@ -262,9 +300,20 @@ namespace
 
 @implementation MCSparkleDelegate
 {
+    MCSparkleDriver* _Driver;
     /// <summary>Whether Sparkle is held to release.json's program, and the program (none: nothing is taken).</summary>
     bool _Held;
     std::optional<MCReleaseFile::MCProgram> _Program;
+}
+
+- (instancetype)initWithDriver:(MCSparkleDriver*)driver
+{
+    if ((self = [super init]))
+    {
+        _Driver = driver;
+    }
+
+    return self;
 }
 
 - (void)hold:(std::optional<MCReleaseFile::MCProgram>)program
@@ -336,6 +385,13 @@ namespace
     SDL_Log("Updater: Sparkle stopped: %s", error.localizedDescription.UTF8String);
 }
 
+- (void)updater:(SPUUpdater*)updater
+    didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)updateCheck
+                                 error:(NSError*)error
+{
+    [_Driver lookEnded:error];
+}
+
 - (void)updaterWillRelaunchApplication:(SPUUpdater*)updater
 {
     SDL_Log("Updater: the new version starts once the game has quit");
@@ -374,6 +430,7 @@ namespace
                 [_Delegate letGo];
             }
 
+            [_Driver looks];
             [_Updater checkForUpdatesInBackground];
         }
 
@@ -402,7 +459,7 @@ std::unique_ptr<MCUpdater::MCBackend> MCMakeSparkleBackend()
         }
 
         MCSparkleDriver* driver = [[MCSparkleDriver alloc] init];
-        MCSparkleDelegate* delegate = [[MCSparkleDelegate alloc] init];
+        MCSparkleDelegate* delegate = [[MCSparkleDelegate alloc] initWithDriver:driver];
         SPUUpdater* updater = [[SPUUpdater alloc] initWithHostBundle:bundle
                                                    applicationBundle:bundle
                                                           userDriver:driver

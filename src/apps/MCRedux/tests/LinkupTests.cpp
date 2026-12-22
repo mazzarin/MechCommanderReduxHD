@@ -501,6 +501,10 @@ TEST_CASE("linkup: a joiner joins the host's session, is numbered, verified, mad
     REQUIRE(Exchange(host, joiner, [&] { return joiner.IsHost; }));
     CHECK_EQ(joiner.ServerID, joiner.MyPlayerID);
 
+    // Port-only (Redux HD): the session itself is still the first host's, to close and to open: the server says it couldn't.
+    CHECK(!joiner.LockSession());
+    CHECK(!joiner.ReopenSession());
+
     // The joiner leaves: the host takes it off its list.
     CHECK(joiner.LeaveSession());
     CHECK(joiner.MyPlayer() == nullptr);

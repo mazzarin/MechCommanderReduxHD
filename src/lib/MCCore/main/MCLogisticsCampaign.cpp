@@ -1682,6 +1682,14 @@ auto MCLogistics::ReadyStoreDescriptions() const -> void
 
 auto MCLogistics::GetCurrentMission() -> void
 {
+    // Port-only: none is current once a campaign has ended (MCMission's CurrentScenario -1), and ORIGINAL CINEMA's movies
+    // come back here from the main menu then.
+    if (const int32_t current = Mission()->CurrentScenario;
+        MultiPlayer() == nullptr && (current < 0 || std::cmp_greater_equal(current, Mission()->Scenarios.size())))
+    {
+        return;
+    }
+
     // Port: the original allocated the FitIniFile and leaked it when the mission file would not open.
     MCFitIniFile file;
     const std::string& fileName =

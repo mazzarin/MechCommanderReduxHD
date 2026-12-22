@@ -1037,7 +1037,9 @@ TEST_CASE("content swap: REPAIR gives up a swap that can neither finish nor go b
                                                .New = MCSha256::Of("terrain v2"),
                                                .NewSize = std::string_view("terrain v2").size()}},
                                     .Record = update.After};
+    REQUIRE(disk.WriteFlushed(Game / "Redux update/staged/HD/terrain.hda", "terrain v2"));
     REQUIRE(MCContentSwap::MarkReady(disk, Game, repair));
+    REQUIRE(disk.Remove(Game / "Redux update/staged/HD/terrain.hda"));
     const MCContentSwap::MCResult putBack = MCContentSwap::Run(disk, Game);
     CHECK(putBack.Outcome == MCOutcome::Stuck);
     CHECK(putBack.Error.find("staged copy") != std::string::npos);
@@ -1144,6 +1146,54 @@ TEST_CASE("content swap: content needing a newer program than the one starting i
     REQUIRE(MCContentSwap::MarkReady(disk, Game, update.Journal()));
     CHECK(MCContentSwap::Run(disk, Game, std::nullopt, NewProgram).Outcome == MCOutcome::Swapped);
     CHECK(update.IsNew(disk.Files()));
+}
+
+TEST_CASE("content swap: an update that lost a staged file, or whose copy is cut short, is disarmed, the rest kept "
+          "staged and the previous set playing; staged whole and armed again, it goes in")
+{
+    const std::string lost = GamePath(std::string(MCContentSwap::StagedFolder) + "/HD/terrain.hda");
+
+    for (const bool begun : {false, true})
+    {
+        for (const std::string_view left : {"", "cut"})
+        {
+            MCUpdate update;
+            const auto whole = update.Files.at(lost);
+
+            // Lost before the swap, or once an earlier start's was stopped midway.
+            if (begun)
+            {
+                update.Files[GamePath(MCContentSwap::JournalFile)] =
+                    update.Files.extract(GamePath(MCContentSwap::ReadyFile)).mapped();
+            }
+
+            if (left.empty())
+            {
+                update.Files.erase(lost);
+            }
+            else
+            {
+                update.Files[lost].Bytes = left;
+            }
+
+            MCCrashDisk disk(update.Files);
+            const MCContentSwap::MCResult result = MCContentSwap::Run(disk, Game);
+            CHECK(result.Outcome == MCOutcome::Disarmed);
+            CHECK(result.Error.find("HD/terrain.hda's staged copy") != std::string::npos);
+            CHECK(MCUpdate::WhichSet(disk.Files(), update.Old));
+            // Nothing waits, so the next check or install isn't refused, and finds the other files staged.
+            CHECK(MCContentSwap::Waiting(disk, Game) == false);
+            CHECK(disk.Files().contains(GamePath("Redux update/staged/ART.FST")));
+
+            // It isn't armed without the file; with it, it goes in.
+            CHECK(!MCContentSwap::MarkReady(disk, Game, update.Journal()));
+            CHECK(MCContentSwap::Waiting(disk, Game) == false);
+            REQUIRE(disk.WriteFlushed(Game / "Redux update/staged/HD/terrain.hda", whole.Bytes));
+            REQUIRE(MCContentSwap::MarkReady(disk, Game, update.Journal()));
+            CHECK(MCContentSwap::Run(disk, Game).Outcome == MCOutcome::Swapped);
+            CHECK(update.IsNew(disk.Files()));
+        }
+    }
 }
 
 TEST_CASE("content swap: a swap a newer program began, stopped at any step, goes back under an older one, disarmed; "
@@ -1669,10 +1719,10 @@ TEST_CASE("content swap: putting the previous set back after a fast swap failed 
     const auto start = std::chrono::steady_clock::now();
     const MCContentSwap::MCResult result = MCContentSwap::Run(disk, Game, start + deadline);
     const auto took = std::chrono::steady_clock::now() - start;
-    CHECK(result.Outcome == MCOutcome::PutBack);
+    CHECK(result.Outcome == MCOutcome::Disarmed);
     CHECK(result.Error.find("HD/terrain.hda's staged copy") != std::string::npos);
     CHECK(MCUpdate::WhichSet(disk.Files(), update.Old));
-    CHECK(disk.Files().contains(GamePath(MCContentSwap::ReadyFile)));
+    CHECK(!disk.Files().contains(GamePath(MCContentSwap::ReadyFile)));
     CHECK(movedBack * slow > deadline);
     CHECK(took >= movedBack * slow);
 }

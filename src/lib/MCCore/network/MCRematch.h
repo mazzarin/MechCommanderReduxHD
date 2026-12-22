@@ -79,12 +79,20 @@ namespace MCRematch
     /// </summary>
     void PlayerLeft(uint32_t playerId);
 
+    /// <summary>
+    /// Player <paramref name="playerId"/> joins this game's session: one of the match's who had left it (DONE, or its game
+    /// gone) comes back as any player joins, its room opening, so it chose REMATCH after all. (A game still on its results
+    /// follows without having left: its choice stands, and with another of its name it can't be told from that one, it
+    /// waits for its room's opening, <see cref="RoomOpenedBy"/>.)
+    /// </summary>
+    void JoinedAgain(uint32_t playerId);
+
     /// <summary>This game's own choice told again, to everyone in the session it has just joined (the room's next).</summary>
     void TellAgain();
 
     /// <summary>
     /// Player <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): one of the match's that
-    /// hadn't chosen chose REMATCH, whether or not its word has come yet.
+    /// hadn't chosen, or had left, chose REMATCH, whether or not its word has come yet.
     /// </summary>
     void RoomOpenedBy(uint32_t playerId);
 

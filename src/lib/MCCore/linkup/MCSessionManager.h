@@ -245,13 +245,13 @@ public:
     /// </summary>
     bool SpeaksForSession(uint32_t fromID) const;
     /// <summary>The host closes the session to new players.</summary>
-    /// <returns>Whether it was locked (false when not hosting).</returns>
+    /// <returns>Whether it was locked (false when not hosting, or the session is another machine's).</returns>
     bool LockSession();
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the host opens the session <see
     /// cref="LockSession"/> closed to new players again, its battle over: a launcher's co-op room going on in it.
     /// </summary>
-    /// <returns>Whether it was opened (false when not hosting).</returns>
+    /// <returns>Whether it was opened (false when not hosting, or the session is another machine's).</returns>
     bool ReopenSession();
     /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
@@ -479,7 +479,10 @@ public:
     uint32_t TallyLatencies();
     /// <summary>Reports this machine's average latency to the server.</summary>
     void SendLatencyInfo();
-    /// <summary>The host hands the server role to the player with the most memory.</summary>
+    /// <summary>
+    /// The host hands the server role to the player with the most memory (1998's, as a match started; the game asks for it
+    /// no more: MCMPMessageType::Latency's handler).
+    /// </summary>
     void SwitchServers();
     /// <summary>
     /// Sends the guaranteed <paramref name="message"/> to player <paramref name="playerID"/>: numbers it (when
