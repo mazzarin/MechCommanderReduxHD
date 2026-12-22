@@ -2274,9 +2274,9 @@ auto MCRoomEnd::OffersRematch() -> bool
 auto MCRoomEnd::WaitsForHost() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    // (A launcher's co-op guest keeps DONE alone, which ends its game: SPEC-coop.md, "After the mission".)
+    // A launcher's co-op guest too: it had DONE alone, which ends its game, and the host's NEXT MISSION takes it along.
     return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->CoopHostGone &&
-           !LaunchedFromLobby && MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
+           MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
            game->SessionManager->CurrentSession() != nullptr && !WaitedHostName().empty();
 }
 

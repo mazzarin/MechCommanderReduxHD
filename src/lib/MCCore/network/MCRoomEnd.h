@@ -229,8 +229,9 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest): whether this game's results wait for its host's NEXT MISSION (REPLAY
-    /// MISSION after a loss), which takes it on as it always did: a co-op room's guest's (not a launcher's), its host still
-    /// in the session and the campaign not ended. The guest's own NEXT MISSION says it waits; its DONE leaves the room.
+    /// MISSION after a loss), which takes it on as it always did: a co-op room's guest's (a launcher's too), its host still
+    /// in the session and the campaign not ended. The guest's own NEXT MISSION says it waits; its DONE leaves the room (a
+    /// launcher's ends its game).
     /// </summary>
     bool WaitsForHost();
     /// <summary>
