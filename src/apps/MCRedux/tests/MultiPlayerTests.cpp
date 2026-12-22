@@ -3583,9 +3583,10 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    // REMATCH for every player and the MCO room's hand-over are no map's needs: neither has a word.
+    // REMATCH for every player, the MCO room's hand-over and the menus' start are no map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
-             MCMatchFeature::Supported & ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn));
+             MCMatchFeature::Supported &
+                 ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -4184,19 +4185,23 @@ namespace
     class ControlledMover : public FakeMover
     {
     public:
-        int32_t SetControl(uint32_t controlType, uint32_t, int32_t) override
+        int32_t SetControl(uint32_t controlType, uint32_t controlData, int32_t) override
         {
             Controls(controlType);
+            Data(controlData);
             return 0;
         }
 
         std::shared_ptr<MCMechWarrior> GetPilot() override { return nullptr; }
 
         MCMock::Calls<uint32_t> Controls;
+        MCMock::Calls<uint32_t> Data;
     };
 
     /// <summary>The control type of a unit the server runs (MCMover::SetControl's).</summary>
     constexpr uint32_t ServerControl = 2;
+    /// <summary>The control data an Elemental takes, and no other unit (MCElemental::SetControl).</summary>
+    constexpr uint32_t ElementalData = 3;
 
     /// <summary>Pumps <paramref name="machines"/>' session managers until <paramref name="done"/> (at most four seconds).</summary>
     bool ExchangeAmong(std::initializer_list<std::reference_wrapper<MCSessionManager>> machines,
@@ -4289,19 +4294,45 @@ TEST_CASE(
                           [&] { return cat.HasPlayerNumber && ann.Players.size() == 3 && cat.Players.size() == 3; }));
 
     // In the match, BOB's game the server: Ann's game holds the units as the server's updates leave them.
-    NumLanPlayers = 3;
+    // Four as Ann's game counts them: a launcher's match ends with two left.
+    NumLanPlayers = 4;
     game.InMission = true;
     game.ServerID = bob->MyPlayerID;
     game.HostID = bob->MyPlayerID;
     const auto annsMech = std::make_shared<ControlledMover>();
     const auto catsMech = std::make_shared<ControlledMover>();
+    const auto elemental = std::make_shared<ControlledMover>();
+    elemental->ObjectClass = MCObjectClass::Elemental;
     game.AddToMoverRoster(annsMech);
     game.AddToMoverRoster(catsMech);
+    game.AddToMoverRoster(elemental);
     std::vector<std::pair<uint32_t, uint16_t>> served;
     ann.ApplicationCallback = [&](MCFidpMessage& msg)
     {
         served.emplace_back(msg.FromID, static_cast<uint16_t>(msg.Type()));
         MultiPlayerApplicationCallback(msg);
+    };
+
+    // Port fix (Redux HD): Ann's game a launcher's, which as a guest said it takes REMATCH for every player: the host now,
+    // it tells Cat's it doesn't, its match having none (Cat was offered one that never came).
+    struct LauncherScope
+    {
+        ~LauncherScope() { LaunchedFromLobby = false; }
+    } const back;
+
+    LaunchedFromLobby = true;
+    std::map<uint32_t, uint32_t> told;
+    cat.ApplicationCallback = [&](MCFidpMessage& msg)
+    {
+        if (msg.Type() == static_cast<uint16_t>(MCMPMessageType::PlayersRules))
+        {
+            const auto said = ReadLinkupMessage<MCMPPlayersFeaturesMessage>(std::as_const(msg).Buffer());
+
+            for (size_t at = 0; at < said.Count; ++at)
+            {
+                told[said.Players[at].PlayerId] = said.Features[at];
+            }
+        }
     };
 
     // Ten minutes into the match (the scenario's clock, put back after).
@@ -4321,10 +4352,15 @@ TEST_CASE(
     CHECK_EQ(game.HostID, ann.MyPlayerID);
     CHECK_CALLED_WITH(annsMech->Controls, ServerControl);
     CHECK_CALLED_WITH(catsMech->Controls, ServerControl);
+    // Port fix (Redux HD): a computer's Elemental takes its own control data: any other's ended the game.
+    CHECK_CALLED_WITH(elemental->Data, ElementalData);
     // Its updates run on from now, not from the match's start (one a frame until they caught up: OB-194).
     CHECK(game.NextMoverUpdateTime >= tenMinutes);
     CHECK(game.NextTurretUpdateTime >= tenMinutes);
     CHECK(game.NextWorldStateUpdateTime >= tenMinutes);
+
+    REQUIRE(ExchangeAmong({ann, cat}, [&] { return told.contains(ann.MyPlayerID); }));
+    CHECK_EQ(told[ann.MyPlayerID] & MCMatchFeature::RematchAll, 0U);
 
     // Cat's order (here for a unit no commander has: the game drops it after reading it) reaches the new server.
     MCMPPlayerOrderMessage order{};
@@ -4338,6 +4374,103 @@ TEST_CASE(
                                 served, std::pair(cat.MyPlayerID, static_cast<uint16_t>(MCMPMessageType::PlayerOrder)));
                         }));
     NumLanPlayers = 1;
+}
+
+/// <summary>
+/// Port fix (Redux HD): the match's host gone while the battle loads, the game that became the server holds the
+/// players' units as another game's (its start file a guest's): it takes them over as the battle starts. A game that
+/// loaded as the server, or is a guest still, takes none. Red before: no unit moved on any screen.
+/// </summary>
+TEST_CASE("network: a game that became the server as the battle loaded runs every unit from its start")
+{
+    class HeldByAnother : public MCControl
+    {
+    public:
+        using MCControl::MCControl;
+        uint32_t GetControlClass() override { return 3; }
+    };
+
+    const auto start = [](bool server, bool loadedAsGuest)
+    {
+        ClientGame client;
+        MCMultiPlayer& game = *client.Game;
+        game.InMission = false;
+        game.PrepareScenarioReceived = true;
+        game.IsServer = server;
+        const auto mech = std::make_shared<ControlledMover>();
+
+        if (loadedAsGuest)
+        {
+            mech->Control = std::make_unique<HeldByAnother>(mech);
+        }
+
+        game.AddToMoverRoster(mech);
+        constexpr uint32_t Server = 7;
+        game.ServerID = Server;
+        MCMPStartScenarioMessage message{};
+        message.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+        Deliver(Server, LinkupBytes(message));
+        CHECK(game.InMission);
+        return mech->Controls.Count();
+    };
+
+    CHECK_EQ(start(true, true), size_t{1});
+    CHECK_EQ(start(true, false), size_t{0});
+    CHECK_EQ(start(false, true), size_t{0});
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's game (-host, -join) says it isn't one from the menus, in its join card and its own
+/// rules. As the host, whose results have no REMATCH (SPEC-rematch.md), it tells its room it takes none for every player;
+/// as a guest it says it does, or the host takes it for an older build's and hosts no next session until someone chooses.
+/// Red before: a launcher's host's guests from the menus were offered a REMATCH that never came.
+/// </summary>
+TEST_CASE("network: a launcher's game says it isn't from the menus, and its host that it takes no REMATCH")
+{
+    constexpr uint32_t Launchers = MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
+
+    struct LauncherScope
+    {
+        ~LauncherScope() { LaunchedFromLobby = false; }
+    } const back;
+
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    MCSessionManager& bob = *game.SessionManager;
+    constexpr std::string_view address = "127.0.0.1:28974";
+    bob.ConnectTcp(address);
+    MCFidpSession hosted(MultiPlayerAppGuid);
+    hosted.SetName("Launcher's room");
+    REQUIRE_EQ(bob.HostSession(hosted, "BOB"), 0);
+    MCSessionManager cat(MultiPlayerAppGuid);
+    REQUIRE(JoinRolling(cat, bob, address, "CAT"));
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return cat.HasPlayerNumber; }));
+    game.IsHost = true;
+    game.IsServer = true;
+    std::optional<uint32_t> told;
+    cat.ApplicationCallback = [&](MCFidpMessage& msg)
+    {
+        if (msg.Type() == static_cast<uint16_t>(MCMPMessageType::PlayersRules))
+        {
+            told = ReadLinkupMessage<MCMPPlayersFeaturesMessage>(std::as_const(msg).Buffer()).Features[0];
+        }
+    };
+
+    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), MCMatchFeature::Supported);
+    game.SendPlayersRules();
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return told.has_value(); }));
+    CHECK_EQ(*told, MCMatchFeature::Supported);
+
+    told.reset();
+    LaunchedFromLobby = true;
+    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), Launchers);
+    game.SendPlayerRules();
+    CHECK_EQ(game.PlayerFeatures[bob.MyPlayerID], Launchers);
+    game.SendPlayersRules();
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return told.has_value(); }));
+    CHECK_EQ(*told, Launchers & ~MCMatchFeature::RematchAll);
 }
 
 /// <summary>

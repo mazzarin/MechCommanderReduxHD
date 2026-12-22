@@ -2979,6 +2979,9 @@ namespace
     constexpr std::string_view LogisticsMatchPort = "28997";
     constexpr std::string_view ReadyOncePort = "28945";
     constexpr std::string_view LauncherLeavePort = "28947";
+    constexpr std::string_view LauncherMixedPort = "29443";
+    /// <summary>What a launcher's game says it has (MCOwnFeatures).</summary>
+    constexpr uint32_t LaunchersFeatures = MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
     constexpr std::string_view InnerSphereZonesPort = "28937";
     constexpr std::string_view ClanZonesPort = "28939";
     constexpr std::string_view DropShareMatchPort = "28961";
@@ -3886,7 +3889,11 @@ TEST_CASE_ISOLATED("game: a launcher's match ends when a player leaves its remad
     }
 
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
-    PlanMatch(ann, LauncherLeavePort);
+    // Another launcher's player stays in it.
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.SayItHas(MCMatchFeature::Supported);
+    bob.SayItHas(LaunchersFeatures);
+    PlanMatch(ann, LauncherLeavePort, InnerSphereTeam, bob);
     // As a launcher's command line sets it (here once the match is planned, the way in being LAN's).
     LaunchedFromLobby = true;
     ann.Leave();
@@ -3907,6 +3914,38 @@ TEST_CASE_ISOLATED("game: a launcher's match ends when a player leaves its remad
     }
 
     CHECK(ended);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's match with players from the menus in it goes on as theirs does when one leaves its
+/// planning: the chat says it and no dialog ends this game, until the last of them goes, launchers' players alone left.
+/// Red before: the launcher's players' games closed as anyone left, the menus' went on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match with players from the menus in it goes on when one leaves its planning")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.SayItHas(LaunchersFeatures);
+    bob.SayItHas(MCMatchFeature::Supported);
+    PlanMatch(ann, LauncherMixedPort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    // As a launcher's command line sets it (here once the match is planned, the way in being LAN's).
+    LaunchedFromLobby = true;
+    ann.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&manager] { return manager.GetPlayers(nullptr).size() == 2; }));
+    MCTestGuest::Settle();
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    CHECK(MCCampaignMenu::Shown());
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([] { return !MCTestGuest::DialogText().empty(); }));
+    CHECK_EQ(MCTestGuest::DialogText(),
+             MCRmlDialogs::AsSentence(std::format("BOB {}", LoadGameString(LauncherLeftString, LeftStringLength))));
+    LaunchedFromLobby = false;
 }
 
 /// <summary>

@@ -983,7 +983,9 @@ auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
     // who left it, on either INTERFACE STYLE's screens and from a launcher too, their seat waiting in the save: the chat
     // says it (the host's line). Its host leaving ends it (MCMultiPlayer::PlayerLeftGame; a launcher's as a match's, here).
     const bool coopGoesOn = game != nullptr && (!game->HostLeft || LaunchedFromLobby == 0) && MCCoopSession::Playing();
-    const bool endsGame = LaunchedFromLobby != 0 && game != nullptr && !coopGoesOn;
+    // A launcher's match ends as 1998's did, unless a player from the menus stays in it: it goes on as theirs does (it
+    // ended every launcher's game while the menus' players went on).
+    const bool endsGame = game != nullptr && !coopGoesOn && !game->MatchPlansOn();
 
     // "<player> has left the game" (or, in a lobby game, the variant that ends it).
     const std::string text = LoadGameString(endsGame ? 0x365 : 0x35f, 0xfe);
@@ -993,7 +995,7 @@ auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
     // to every game (MCMultiPlayer::PlayerLeftGame). The dialog's "Returning you to the Main Menu" returned nowhere.
     // A launcher's game ends as 1998's did: its dialog says the words that end it over the remade briefing, and its
     // answer or its five seconds end the game (LostPlayerHandler, CancelBool's KillTheGame).
-    if (coopGoesOn || (MCCampaignMenu::Shown() && LaunchedFromLobby == 0))
+    if (coopGoesOn || (!endsGame && (MCCampaignMenu::Shown() || LaunchedFromLobby != 0)))
     {
         SDL_Log("MCLogistics: %s (the chat says so%s)", HoldString.c_str(),
                 coopGoesOn ? ", the co-op campaign's planning going on" : " over the remade briefing");

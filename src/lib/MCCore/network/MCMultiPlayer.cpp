@@ -30,6 +30,7 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "object/MCControl.h"
 #include "object/MCGameObject.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
@@ -90,6 +91,13 @@ namespace
         return false;
     }
 
+    /// <summary>A unit's control (MCMover::SetControl): the server's own, or another game's (GetControlClass).</summary>
+    constexpr uint32_t ServerControl = 2;
+    constexpr uint32_t NetworkControl = 3;
+    /// <summary>The control data MCMover::SetControl takes: a 'Mech's and a vehicle's by their own class, an Elemental's.</summary>
+    constexpr uint32_t OwnControlData = 0xffffffff;
+    constexpr uint32_t ElementalControlData = 3;
+
     /// <summary>
     /// A machine that just became the server takes over the movers: each gets the server's control (SetControl 2) and
     /// its pilot's current order is cleared. Its updates to the guests run from now (OB-194).
@@ -114,7 +122,11 @@ namespace
                 continue;
             }
 
-            if (const int32_t result = mover->SetControl(2, 0xffffffff, -1); result != 0)
+            // Port fix (Redux HD): an Elemental takes its own data alone: any other's ended the game below.
+            const uint32_t data =
+                mover->ObjectClass == MCObjectClass::Elemental ? ElementalControlData : OwnControlData;
+
+            if (const int32_t result = mover->SetControl(ServerControl, data, -1); result != 0)
             {
                 Fatal(result, " MPlayer.setServer: unable to set control ");
             }
@@ -1229,9 +1241,14 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
     return card;
 }
 
+uint32_t MCOwnFeatures()
+{
+    return LaunchedFromLobby ? MCMatchFeature::Supported & ~MCMatchFeature::FromMenus : MCMatchFeature::Supported;
+}
+
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Said, was, MCMatchFeature::Supported);
+    return MCJoinCard(MCMatchRule::Said, was, MCOwnFeatures());
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
@@ -1788,6 +1805,28 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
     }
 }
 
+void MCMultiPlayer::TakeOverAtStart()
+{
+    if (!IsServer)
+    {
+        return;
+    }
+
+    const bool loadedAsGuest = std::ranges::any_of(std::span(MoverRoster).first(static_cast<size_t>(NumMovers)),
+                                                   [](const std::weak_ptr<MCMover>& held)
+                                                   {
+                                                       const std::shared_ptr<MCMover> mover = LockObject(held);
+                                                       return mover != nullptr && mover->Control != nullptr &&
+                                                              mover->Control->GetControlClass() == NetworkControl;
+                                                   });
+
+    if (loadedAsGuest)
+    {
+        SDL_Log("MultiPlayer: this game became the server while the battle loaded: it runs every unit from the start");
+        TakeOverMovers(*this);
+    }
+}
+
 void MCMultiPlayer::EndCoopMissionHostGone(uint32_t playerID, const std::shared_ptr<MCFidpPlayer>& leaving,
                                            std::string_view role)
 {
@@ -1818,6 +1857,14 @@ void MCMultiPlayer::CheckCoopHostLink()
     // The session's host is the mission's (a co-op room's host hosts its missions); still in the session's list, its
     // leave not yet heard.
     EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
+}
+
+bool MCMultiPlayer::MatchPlansOn() const
+{
+    return !LaunchedFromLobby ||
+           (!MCCoopSession::Playing() &&
+            std::ranges::any_of(OtherPlayers(*SessionManager), [this](uint32_t player)
+                                { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; }));
 }
 
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
@@ -1864,7 +1911,16 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's planning ends on every game as its
     // host leaves: the campaign is the host's, and no other game answers an order, so the guests left waited on no one.
     // Each keeps the host's last save, to host it again. A launcher's game ends as its host leaves anyway
-    // (MCLogistics::HandleLostPlayer).
+    // (MCLogistics::HandleLostPlayer). With the mission loading, its screens gone, the loss waits for the scenario as a
+    // session's does (TakeHeldSessionLoss): the planning's way out crashed there, a launcher's game waited for good.
+    if (InLogistics && !InMission && PrepareScenarioReceived && playerID == hostId && MCCoopSession::Playing())
+    {
+        SDL_Log("Co-op: player %u, the mission's host, has left as it loads: it ends here once loaded", playerID);
+        MCRoomEnd::HostLeft(leaving != nullptr ? std::optional(leaving->Name) : std::nullopt);
+        SessionLostHeld = true;
+        return;
+    }
+
     if (InLogistics && !InMission && playerID == hostId && !LaunchedFromLobby && MCCoopSession::Playing())
     {
         // Port fix: the line said over the remade screens (the games screen, or a dialog) in UTF-8, as GuestLine's: the
@@ -1911,6 +1967,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
             HandleOwnMessages = false;
         }
+    }
+
+    // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every player
+    // (SendPlayersRules): as a guest it said it does.
+    if (IsHost && !wasHost && LaunchedFromLobby)
+    {
+        SendPlayersRules();
     }
 
     if (playerID == ServerID && InLogistics && PrepareScenarioReceived)
@@ -1988,9 +2051,9 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     // Port fix (Redux HD): the player gone may have been the last not ready, whose ready message every other's locked drop
     // waited on: looked at again next frame, once the session no longer counts it (a new host's game too, which knows who
-    // is ready as every game does). A launcher's match ends here instead (HandleLostPlayer).
+    // is ready as every game does). A match of launchers' games alone ends here instead (HandleLostPlayer).
     PrepareWaits =
-        PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived && (!LaunchedFromLobby || coopGoesOn));
+        (coopGoesOn || MatchPlansOn()) && (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
 
     if (IsServer && AllPlayersCheckedIn() && PrepareScenarioReceived)
     {

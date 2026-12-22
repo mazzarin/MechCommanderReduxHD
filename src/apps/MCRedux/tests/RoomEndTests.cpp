@@ -693,15 +693,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // own. With 0xfff, before CoopNumbers, 0xab1dd4213d4c24a0 and 0x99e341bc4ad5ac57; with
     // 0x1fff, before AllTech, 0x023d73ae4cf18ca5 and 0xb94ad6ff64d24ee5; with 0x3fff, before CoopStates,
     // 0x7526116993acba8b and 0x8dfeeb0925254535; with 0x7fff, before McoHandOn, 0x0d5a0439299ca985 and
-    // 0xed5373c54e9af8e5: the same messages but for those bits.
+    // 0xed5373c54e9af8e5; with 0xffff, before FromMenus, 0x15c256ce7a219d90 and 0xadf0402097fa8477: the same messages
+    // but for those bits.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x15c256ce7a219d90ull;
+    constexpr uint64_t FirstDigest = 0x31344d283b3f3f39ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0xadf0402097fa8477ull;
+    constexpr uint64_t AgainDigest = 0xba167b624fbc6c9dull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -1480,6 +1481,77 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest whose host's nex
     REQUIRE(SettleUntil([&] { return !results->RematchShown(); }));
     CHECK_EQ(results->ChoicesText(), std::string("BOB | Couldn't reach BOB's room."));
     CHECK(!MCRoomEnd::OffersRematchAll());
+    IsMPlayerGame = false;
+}
+
+namespace
+{
+    /// <summary>
+    /// This game in BOB's co-op mission on <paramref name="port"/> (<see cref="JoinBobsMatch"/>), joined from the menus,
+    /// played to its results: NEXT MISSION pressed there, waiting for BOB.
+    /// </summary>
+    std::shared_ptr<MCResultsScreen> WaitForBobsNextMission(Host& bob, std::string_view port)
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME"));
+        JoinBobsMatch(bob, port);
+        MultiPlayer()->Played.Features = MCCoopNeeds;
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        REQUIRE(MCRoomEnd::WaitsForHost());
+        REQUIRE(results->RematchShown());
+        return results;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op guest from the menus whose host's
+/// game a launcher started: the host's NEXT MISSION (GoesOn) takes it back to its room in the same session, as it does a
+/// launcher's guest. Red before: only a launcher's guest followed, and this one waited on its results for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest from the menus follows its launcher's host's NEXT MISSION into the room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    Host bob;
+    const std::shared_ptr<MCResultsScreen> results = WaitForBobsNextMission(bob, "29441");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+    results->Rematch();
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    bob.SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::GoesOn));
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+    CHECK(manager.CurrentSession() == session);
+    CHECK(!MultiPlayer()->InMission);
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (the same): its host's game gone from those results, NEXT MISSION goes with it, not pressed. Red before: it
+/// stayed, and went as it was pressed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's NEXT MISSION goes from its results with its host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    Host bob;
+    const std::shared_ptr<MCResultsScreen> results = WaitForBobsNextMission(bob, "29442");
+    bob.Close();
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(!MCRoomEnd::WaitsForHost());
+    CHECK(!results->RematchShown());
     IsMPlayerGame = false;
 }
 

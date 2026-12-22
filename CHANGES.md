@@ -699,6 +699,19 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In a room hosted from the menus, a player whose launcher started their game (MechCommander Online's)
   plays with everyone who joins after them. Before, the two never saw each other's chat or units, and in the battle
   the units on both their screens could stand frozen.
+- **Redux HD.** A co-op player who joined from the menus goes on with the others when the host's launcher started the
+  host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
+  also goes from the results once the host has left.
+- **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
+  too, while anyone from the menus is still in it. Before, their games closed.
+- **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
+  as that game ends after its match.
+- **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
+  Before, their game crashed.
+- When a match's host leaves while the battle loads, the others play on. Before, nobody's units moved. A map's own
+  Elementals no longer end the next host's game as it takes over, in the battle too.
+- **Redux HD.** Two players joining a co-op room at the same moment both get their seats. Before, one could be left
+  without.
 
 ### Graphics and Text
 

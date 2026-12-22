@@ -228,6 +228,11 @@ namespace
     bool DoneWanted = false;
     /// <summary>The host said it closed the room (its name), the guest's leave coming.</summary>
     std::optional<std::string> ClosedBy;
+    /// <summary>
+    /// Port-only (Redux HD): the host whose game left as this one's co-op mission loaded (MCRoomEnd::HostLeft): named as
+    /// the session's end is said, the session being another's by then.
+    /// </summary>
+    std::optional<std::string> GoneHost;
     /// <summary>Port-only (Redux HD): the host said it removed this game's player (its name), the guest's leave coming.</summary>
     std::optional<std::string> RemovedBy;
 
@@ -275,7 +280,7 @@ namespace
     constexpr std::chrono::seconds GoesOnAgain{1};
 
     std::optional<MCGoingOn> GoingOn;
-    /// <summary>Port-only (the same): a launcher's co-op guest told its host goes on: its results close into its room.</summary>
+    /// <summary>Port-only (the same): a co-op guest told its launcher's host goes on: its results close into its room.</summary>
     bool GoOnHeard = false;
     /// <summary>Port-only (the same): a launcher's co-op game chose DONE: its game ends, whatever its host says after.</summary>
     bool DoneChosen = false;
@@ -1371,6 +1376,11 @@ auto MCRoomEnd::WaitsForGuests() -> bool
     return Ending.has_value();
 }
 
+auto MCRoomEnd::HostLeft(std::optional<std::string> name) -> void
+{
+    GoneHost = std::move(name);
+}
+
 auto MCRoomEnd::GuestLine() -> std::string
 {
     // The launcher's guest says it in the 1998 dialog's capitals (the name kept as typed, for the games list's line).
@@ -1390,13 +1400,16 @@ auto MCRoomEnd::GuestLine() -> std::string
 
     if (MCRmlFlow::Showing())
     {
-        return SentenceOf(ClosedBy, game != nullptr && game->SessionManager != nullptr ? HostName(*game, false)
-                                                                                       : std::string(SomeHostSentence));
+        return SentenceOf(ClosedBy, GoneHost.has_value() ? *GoneHost
+                                    : game != nullptr && game->SessionManager != nullptr
+                                        ? HostName(*game, false)
+                                        : std::string(SomeHostSentence));
     }
 
     const std::optional<std::string> closedBy = ClosedBy.has_value() ? std::optional(Upper(*ClosedBy)) : std::nullopt;
-    return LineOf(closedBy,
-                  game != nullptr && game->SessionManager != nullptr ? HostName(*game) : std::string(SomeHost));
+    return LineOf(closedBy, GoneHost.has_value()                                 ? Upper(*GoneHost)
+                            : game != nullptr && game->SessionManager != nullptr ? HostName(*game)
+                                                                                 : std::string(SomeHost));
 }
 
 auto MCRoomEnd::GamesOf() -> MCGames
@@ -1679,13 +1692,14 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION:
-    // this game's results close into its room in the same session once they're up (MCRoomEnd::Frame).
+    // this game's results close into its room in the same session once they're up (MCRoomEnd::Frame), a guest's from the
+    // menus as a launcher's (it waited on its results for good while the launchers' went on).
     if (how == std::to_underlying(MCHow::GoesOn))
     {
-        if (!LauncherCoop() || DoneChosen)
+        if (!MCCoopIds::Played() || DoneChosen)
         {
             SDL_Log("Room end: the host's NEXT MISSION in its session, ignored: %s",
-                    DoneChosen ? "this game chose DONE" : "not a launcher's co-op game");
+                    DoneChosen ? "this game chose DONE" : "not a co-op game");
             return false;
         }
 
@@ -1758,6 +1772,7 @@ auto MCRoomEnd::SessionLost() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::optional<std::string> closedBy = std::exchange(ClosedBy, std::nullopt);
+    const std::optional<std::string> goneHost = std::exchange(GoneHost, std::nullopt);
     // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): removed by its host, as it said or the service did.
     const std::optional<std::string> removedBy = game != nullptr && game->SessionManager != nullptr
                                                      ? RemovedByHost(*game, HostName(*game, false))
@@ -1827,11 +1842,12 @@ auto MCRoomEnd::SessionLost() -> bool
     // When MCO said why the player is out of its room (taken out, the room closed), INTERNET says that instead.
     const bool mcoMatch = games == MCGames::Mco && (game->PrepareScenarioReceived || game->InMission);
     const bool mcoSaid = games == MCGames::Mco && MCMcoRooms::Available() && !MCMcoRooms::Now().Seen().Left.empty();
+    const std::string hostName = goneHost.value_or(HostName(*game, false));
     std::string line = removedBy.has_value()     ? MCRemove::RemovedLine(*removedBy)
                        : handedToMco.has_value() ? std::format(HandedOnSentence, handedToMco->From, handedToMco->To)
                        : mcoSaid                 ? std::string()
-                       : mcoMatch                ? std::format(MCMcoRooms::MatchEndedFormat, HostName(*game, false))
-                                                 : SentenceOf(closedBy, HostName(*game, false));
+                       : mcoMatch                ? std::format(MCMcoRooms::MatchEndedFormat, hostName)
+                                                 : SentenceOf(closedBy, hostName);
     SDL_Log("Room end: the room ended under this game (%s)", line.c_str());
 
     // A match: back to the games once its scenario has ended (MCRoomEnd::AfterMatch).
@@ -2532,7 +2548,7 @@ auto MCRoomEnd::Frame() -> void
     // Port-only (Redux HD): a REMOVE waiting for its player's game to come back after a takeover.
     MCRemove::Frame();
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest told its host
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op guest told its launcher's host
     // goes on: its results close into its room in the same session once they're up; the host's close once its guests'
     // rooms are open again.
     if (GoOnHeard && AtResults())

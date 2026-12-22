@@ -267,7 +267,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
     // Port-only (Redux HD): the features after the rules, which an earlier server doesn't read.
     auto rules = StartGuaranteedMessage<MCMPPlayerRulesMessage>(MCMPMessageType::PlayerRules);
     rules.Value = static_cast<int32_t>(MCMatchRule::Said);
-    rules.Features = MCMatchFeature::Supported;
+    rules.Features = MCOwnFeatures();
     PutMessage(rules);
 
     if (!IsServer)
@@ -278,7 +278,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
     {
         constexpr std::string_view own = "this game's own build";
         LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, own);
-        LearnFeatures(SessionManager->MyPlayer()->Id, MCMatchFeature::Supported, own);
+        LearnFeatures(SessionManager->MyPlayer()->Id, MCOwnFeatures(), own);
     }
 
     return 0;
@@ -341,6 +341,10 @@ void MCMultiPlayer::SendPlayersRules()
     }
 
     players[SessionManager->MyPlayer()->Id] = MCMatchRule::Said;
+    // Port fix (Redux HD): a launcher's host says it takes no REMATCH for every player, its game ending after its results:
+    // the menus' guests were offered one that never came. (A launcher's guest still says it: a host takes a guest that
+    // doesn't for an older build's, and hosts no next session until someone chooses REMATCH.)
+    const uint32_t own = LaunchedFromLobby ? MCOwnFeatures() & ~MCMatchFeature::RematchAll : MCOwnFeatures();
 
     for (const auto& [id, rules] : players)
     {
@@ -350,7 +354,7 @@ void MCMultiPlayer::SendPlayersRules()
         }
 
         const auto features = PlayerFeatures.find(id);
-        said.Features[said.Count] = id == SessionManager->MyPlayer()->Id ? MCMatchFeature::Supported
+        said.Features[said.Count] = id == SessionManager->MyPlayer()->Id ? own
                                     : features != PlayerFeatures.end()   ? features->second
                                                                          : 0;
         said.Players[said.Count++] = {.PlayerId = id, .Rules = rules};

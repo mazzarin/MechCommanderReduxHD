@@ -375,6 +375,12 @@ std::string MCUpperText(std::string_view text);
 std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0);
 
 /// <summary>
+/// Port-only (Redux HD): the features this game says it has: its build's, a launcher's (-host, -join) without the
+/// menus' start (MCMatchFeature::FromMenus).
+/// </summary>
+uint32_t MCOwnFeatures();
+
+/// <summary>
 /// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
 /// was in the room it joins again (<paramref name="was"/>; 0 none).
 /// </summary>
@@ -787,7 +793,7 @@ public:
     /// <summary>
     /// Port: sends the server the rules this build says it plays by (MCMatchRule::Said): as the session screen opens, with
     /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
-    /// (MCMatchFeature::Supported).
+    /// (MCOwnFeatures).
     /// </summary>
     int32_t SendPlayerRules();
 
@@ -930,6 +936,12 @@ public:
     /// over the movers' orders.
     /// </summary>
     void SetServer(uint32_t serverID);
+
+    /// <summary>
+    /// Port-only (Redux HD): as the battle starts, takes over the movers' orders on a game that became the server while it
+    /// loaded: its start file, written as a guest's, left the players' units to another game's updates.
+    /// </summary>
+    void TakeOverAtStart();
 
     /// <summary>The server starts the scenario on every machine.</summary>
     int32_t SendStartScenario(std::span<const int32_t> playerValues, std::string_view missionName);
@@ -1202,6 +1214,14 @@ public:
     void SwitchServers();
 
     /// <summary>
+    /// Port-only (Redux HD): whether a match's planning goes on in this game as a player leaves it: a menus' game's always,
+    /// and a launcher's while another player's from the menus stays (MCMatchFeature::FromMenus). 1998's rule, one player
+    /// leaving the planning ends every launcher's game, holds where every player's is a launcher's. Not a co-op campaign's,
+    /// its host's (<see cref="PlayerLeftGame"/>).
+    /// </summary>
+    bool MatchPlansOn() const;
+
+    /// <summary>
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
     /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h); a co-op
     /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
@@ -1439,7 +1459,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): the session was lost while the scenario started up, when the original only counted the
     /// word (DPSYS_SESSIONLOST), which the port's DirectPlay gives once: the scenario takes it as it waits for the host's
-    /// start, or once its start-up turns have ended (TakeHeldSessionLoss).
+    /// start, or once its start-up turns have ended (TakeHeldSessionLoss). A co-op mission's host leaving as it loads too
+    /// (<see cref="PlayerLeftGame"/>).
     /// </summary>
     bool SessionLostHeld = false;
     /// <summary>The scenario result the end-scenario message carried.</summary>

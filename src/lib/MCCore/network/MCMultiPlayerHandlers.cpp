@@ -643,6 +643,8 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
     game.PrepareScenarioReceived = false;
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
     game.CoopHostGone = false;
+    // Port fix (Redux HD): the server gone as the battle loaded, the game that took over ran nobody's units.
+    game.TakeOverAtStart();
 
     if (AblGetDebugger() != nullptr)
     {
