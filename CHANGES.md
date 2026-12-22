@@ -703,7 +703,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
   also goes from the results once the host has left.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
-  too, while anyone from the menus is still in it. Before, their games closed.
+  too, while each team still has a player. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.

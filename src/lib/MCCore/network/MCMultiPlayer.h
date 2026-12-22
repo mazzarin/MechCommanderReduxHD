@@ -1193,8 +1193,11 @@ public:
     /// <summary>The ids of the players in the other team's group, or none without the group.</summary>
     std::optional<std::vector<uint32_t>> PlayersOnEnemyTeam() const;
 
-    /// <summary>Port-only (Redux HD): whether each of the match's two teams has a player: a match needs both to start.</summary>
-    bool BothTeamsHavePlayers() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether each of the match's two teams has a player: a match needs both to start. Player
+    /// <paramref name="leaving"/>, whose leave is being handled, isn't counted (the session keeps them until it is).
+    /// </summary>
+    bool BothTeamsHavePlayers(uint32_t leaving = 0) const;
 
     bool IsMyTeammate(uint32_t playerID) const;
 
@@ -1214,12 +1217,12 @@ public:
     void SwitchServers();
 
     /// <summary>
-    /// Port-only (Redux HD): whether a match's planning goes on in this game as a player leaves it: a menus' game's always,
-    /// and a launcher's while another player's from the menus stays (MCMatchFeature::FromMenus). 1998's rule, one player
-    /// leaving the planning ends every launcher's game, holds where every player's is a launcher's. Not a co-op campaign's,
-    /// its host's (<see cref="PlayerLeftGame"/>).
+    /// Port-only (Redux HD): whether a match's planning goes on in this game as player <paramref name="leaving"/> leaves it:
+    /// a menus' game's always, and a launcher's while each team still has a player, or one from the menus stays
+    /// (MCMatchFeature::FromMenus), whose own goes on. In 1998 one player leaving the planning ended every launcher's game.
+    /// Not a co-op campaign's, its host's (<see cref="PlayerLeftGame"/>).
     /// </summary>
-    bool MatchPlansOn() const;
+    bool MatchPlansOn(uint32_t leaving) const;
 
     /// <summary>
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
