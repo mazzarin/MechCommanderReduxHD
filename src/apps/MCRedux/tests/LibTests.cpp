@@ -1441,6 +1441,41 @@ TEST_CASE("file: names outside the ANSI code page resolve, list and open")
 }
 
 /// <summary>
+/// Port-only: a path that isn't UTF-8 (a mission a 1998-style map names in Windows-1252, a name from another machine) is
+/// read as Windows-1252 where it isn't, so it is only a file that's there or not: Windows' library throws on such bytes.
+/// </summary>
+TEST_CASE("file: a name that isn't UTF-8 is read as Windows-1252, and one that is as it stands")
+{
+    const auto read = [](std::string_view text) { return MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(text)); };
+
+    // UTF-8 as it stands, to its last code point.
+    for (const std::string_view whole : {"plain.mpk", "\xC3\x96land.mpk", "\xE4\xB8\xAD.mpk", "\xF0\xA0\xAE\xB7.mpk",
+                                         "\xF0\x9F\x8E\xAE.mpk", "\xF4\x8F\xBF\xBF.mpk"})
+    {
+        CHECK_EQ(read(whole), std::string(whole));
+    }
+
+    CHECK_EQ(read("\xD6land.mpk"), std::string("\xC3\x96land.mpk"));
+    CHECK_EQ(read("caf\xE9"), std::string("caf\xC3\xA9"));
+    // A player's folder in UTF-8, the map's name in it not.
+    CHECK_EQ(read("J\xC3\xBCrgen/\xD6land \x96 2.mpk"), std::string("J\xC3\xBCrgen/\xC3\x96land \xE2\x80\x93 2.mpk"));
+    // Shaped as UTF-8's but no character's: half a surrogate pair, a slash spelled long, past the last code point.
+    CHECK_EQ(read("\xED\xA0\x80"), std::string("\xC3\xAD\xC2\xA0\xE2\x82\xAC"));
+    CHECK_EQ(read("\xC0\xAF"), std::string("\xC3\x80\xC2\xAF"));
+    CHECK_EQ(read("\xF4\x90\x80\x80"), std::string("\xC3\xB4\xC2\x90\xE2\x82\xAC\xE2\x82\xAC"));
+
+    ScratchFolder folder("windows-1252-names");
+    std::filesystem::create_directories(folder.Path() / "data");
+    WriteFile(folder.Path() / u8"data/\u00D6land.mpk", Bytes("map"));
+    MCTestContextScope scope;
+    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    MCFileSystem::SetGameRoot(folder.Path());
+    CHECK(MCFileSystem::Exists("data\\\xD6land.mpk"));
+    MCFile file;
+    CHECK_EQ(file.Open("data\\missions\\\xE9.fit"), FILE_NOT_FOUND);
+}
+
+/// <summary>
 /// The packet file format: a magic (or checksum) word, the offset of the first packet (so the packet count is
 /// offset / 4 - 2), a table of offsets whose top 3 bits are the storage, then the packets; an LZ packet starts with
 /// its unpacked size. A packet never written reads as an empty NUL packet.

@@ -2,6 +2,7 @@
 #include "platform/MCFileSystem.h"
 #include "lib/MCFilesAhead.h"
 #include "main/MCGameContext.h"
+#include "platform/MCInput.h"
 #if !defined(_WIN32)
 #include <climits>
 #include <sys/resource.h>
@@ -698,8 +699,103 @@ bool MCDiskFileSource::CopyFile(std::string_view fromGamePath, std::string_view 
                                       std::filesystem::copy_options::overwrite_existing, error);
 }
 
+namespace
+{
+    /// <summary>
+    /// The UTF-8 characters longer than a byte (Unicode's table 3-7), by their first byte: how long, and what their second
+    /// byte may be, which leaves out a character spelled longer than it needs, half a surrogate pair and those past the
+    /// last.
+    /// </summary>
+    struct MCUtf8Kind
+    {
+        uint8_t First = 0;
+        uint8_t Last = 0;
+        uint8_t NextFirst = 0;
+        uint8_t NextLast = 0;
+        size_t Length = 0;
+    };
+
+    constexpr uint8_t FirstNonAscii = 0x80;
+    constexpr uint8_t LastContinuing = 0xBF;
+    constexpr std::array<MCUtf8Kind, 8> Utf8Kinds = {{{0xC2, 0xDF, FirstNonAscii, LastContinuing, 2},
+                                                      {0xE0, 0xE0, 0xA0, LastContinuing, 3},
+                                                      {0xE1, 0xEC, FirstNonAscii, LastContinuing, 3},
+                                                      {0xED, 0xED, FirstNonAscii, 0x9F, 3},
+                                                      {0xEE, 0xEF, FirstNonAscii, LastContinuing, 3},
+                                                      {0xF0, 0xF0, 0x90, LastContinuing, 4},
+                                                      {0xF1, 0xF3, FirstNonAscii, LastContinuing, 4},
+                                                      {0xF4, 0xF4, FirstNonAscii, 0x8F, 4}}};
+    /// <summary>The most bytes one character takes in UTF-8.</summary>
+    constexpr size_t Utf8Most = 4;
+
+    /// <summary>How many bytes the UTF-8 character at <paramref name="text"/>'s start takes (none there: 0).</summary>
+    size_t Utf8LengthAt(std::string_view text)
+    {
+        const auto within = [text](size_t at, uint8_t first, uint8_t last)
+        {
+            return at < text.size() && static_cast<uint8_t>(text[at]) >= first &&
+                   static_cast<uint8_t>(text[at]) <= last;
+        };
+
+        if (within(0, 0, FirstNonAscii - 1))
+        {
+            return 1;
+        }
+
+        const auto kind = std::ranges::find_if(Utf8Kinds, [&within](const MCUtf8Kind& any)
+                                               { return within(0, any.First, any.Last); });
+
+        if (kind == Utf8Kinds.end() || !within(1, kind->NextFirst, kind->NextLast))
+        {
+            return 0;
+        }
+
+        for (size_t at = 2; at < kind->Length; ++at)
+        {
+            if (!within(at, FirstNonAscii, LastContinuing))
+            {
+                return 0;
+            }
+        }
+
+        return kind->Length;
+    }
+}
+
 namespace MCFileSystem
 {
+    std::string MendUtf8(std::string_view text)
+    {
+        std::string mended;
+        mended.reserve(text.size());
+
+        while (!text.empty())
+        {
+            const size_t length = Utf8LengthAt(text);
+
+            if (length > 0)
+            {
+                mended += text.substr(0, length);
+                text.remove_prefix(length);
+                continue;
+            }
+
+            std::array<char, Utf8Most> utf8{};
+            const char* end =
+                SDL_UCS4ToUTF8(MCInput::Windows1252ToCodePoint(static_cast<uint8_t>(text.front())), utf8.data());
+            mended.append(utf8.data(), static_cast<size_t>(end - utf8.data()));
+            text.remove_prefix(1);
+        }
+
+        return mended;
+    }
+
+    std::filesystem::path FromUtf8(std::string_view text)
+    {
+        const std::string mended = MendUtf8(text);
+        return std::filesystem::path(std::u8string(mended.begin(), mended.end()));
+    }
+
     namespace
     {
         MCFileSource& Files()
