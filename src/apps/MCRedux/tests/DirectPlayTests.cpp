@@ -1016,9 +1016,11 @@ namespace
         const std::map<uint32_t, std::string> players{{session.Ann, "Ann"}, {session.Cat, "Cat"}, {dan, "Dan"}};
         CHECK(Listed(session.AnnMachine, false) == players);
         CHECK(Listed(danMachine, false) == players);
-        const std::optional<std::string> joinedAt = danMachine.JoinedAddress();
-        REQUIRE(joinedAt.has_value());
-        CHECK(joinedAt->ends_with(std::format(":{}", session.AnnMachine.HostPort())));
+
+        // Ann's next session is on the port this one is: where Cat, who came back to it, looks for it as Dan does.
+        const std::string onItsPort = std::format(":{}", session.AnnMachine.HostPort());
+        CHECK(danMachine.JoinedAddress().value_or("").ends_with(onItsPort));
+        CHECK(session.CatMachine.JoinedAddress().value_or("").ends_with(onItsPort));
 
         REQUIRE_EQ(session.AnnMachine.Leave(), DP_OK);
         Drain(session.CatMachine, {danMachine});

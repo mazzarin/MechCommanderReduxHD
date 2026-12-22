@@ -3146,9 +3146,14 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
 std::optional<std::string> MCDirectPlay::JoinedAddress() const
 {
     const Impl& impl = *_Impl;
-    return impl.State == Impl::Mode::Joiner && impl.ServerAddress.has_value()
-               ? std::optional(MCSocket::ToString(*impl.ServerAddress))
-               : std::nullopt;
+
+    if (impl.State != Impl::Mode::Joiner || !impl.ServerAddress.has_value())
+    {
+        return std::nullopt;
+    }
+
+    // A new hub's machines come back to it on a port of its own; its next session, as this one, is on the session's.
+    return MCSocket::ToString({.Ip = impl.ServerAddress->Ip, .Port = impl.Port});
 }
 
 uint16_t MCDirectPlay::HostPort() const
