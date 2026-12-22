@@ -3,6 +3,7 @@
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCTacticalOrder.h"
+#include "lib/MCOptionalRef.h"
 #include "object/MCBrainSchedule.h"
 #include "object/MCPilotAlarm.h"
 #include "object/MCPilotOrders.h"
@@ -370,6 +371,11 @@ public:
     static int32_t HandleGateClosing();
     /// <summary>The rank from the weighted skill ranks (<see cref="SkillWeightings"/>, <see cref="WarriorRankScale"/>).</summary>
     void CalcRank();
+    /// <summary>
+    /// The brain's memory cell <paramref name="cell"/>, a number a script or a parameter file gives; none outside the
+    /// <see cref="NumMemoryCells"/>.
+    /// </summary>
+    MCOptionalRef<MCMemoryCell> MemoryCell(int32_t cell);
     /// <summary>Reads section "Warrior<paramref name="warriorId"/>": the brain's memory cells and static variables.</summary>
     int32_t LoadBrainParameters(MCFitIniFile& brainFile, int32_t warriorId);
 
@@ -470,7 +476,7 @@ public:
     std::vector<MCAttackerRec> Attackers;
     /// <summary>DefaultAttackRadius.</summary>
     float AttackRadius = 0.0f;
-    /// <summary>The brain's memory cells (loadBrainParameters).</summary>
+    /// <summary>The brain's memory cells (loadBrainParameters); by a script's or a file's number, MemoryCell.</summary>
     MCMemoryCell Memory[NumMemoryCells] = {};
     /// <summary>The ABL brain.</summary>
     std::shared_ptr<MCAblModule> Brain;

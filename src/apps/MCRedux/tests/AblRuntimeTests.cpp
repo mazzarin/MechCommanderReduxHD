@@ -725,6 +725,62 @@ TEST_CASE("abl modules: a pilot's orders set its brain's cells and statics")
     CHECK_EQ(failed->Brain->ReturnValue(), 3);
 }
 
+/// <summary>
+/// A pilot's brain has fifty memory cells: a script's or a parameter file's number for any other reads as 0 and is
+/// written nowhere. (tr8-hqvehguard.abl asks for cell 350, the value it meant to read.) Red before: they reached the
+/// pilot's other fields, its attack radius for cell -1, and past them the rest of the game's memory.
+/// </summary>
+TEST_CASE("abl routines: a memory cell outside the pilot's fifty reads 0 and is written nowhere")
+{
+    constexpr float Radius = 1.0f;
+    constexpr int32_t Kept = 7;
+    MCAblRuntimeScope abl;
+    const auto warrior = std::make_shared<MCMechWarrior>();
+    warrior->AttackRadius = Radius;
+
+    for (const int32_t cell : {-1, 50, 350})
+    {
+        const MCTest::Scope scope(std::format("cell {}", cell));
+        const MCAblBrainScope brain({}, {}, 3, warrior);
+        CHECK_EQ(abl.Run(Returns("", std::format("    setintegermemory({}, 5);\r\n", cell),
+                                 std::format("getintegermemory({})", cell))),
+                 0);
+        CHECK_EQ(abl.Run(Returns("", std::format("    setrealmemory({}, 5.0);\r\n", cell),
+                                 std::format("trunc(getrealmemory({}))", cell))),
+                 0);
+        CHECK_EQ(warrior->AttackRadius, Radius);
+        CHECK(warrior->Brain == nullptr);
+    }
+
+    // The fifty themselves, the first and the last.
+    for (const int32_t cell : {0, MCMechWarrior::NumMemoryCells - 1})
+    {
+        const MCTest::Scope scope(std::format("cell {}", cell));
+        const MCAblBrainScope brain({}, {}, 3, warrior);
+        CHECK_EQ(abl.Run(Returns("", std::format("    setintegermemory({}, 5);\r\n", cell),
+                                 std::format("getintegermemory({})", cell))),
+                 5);
+        CHECK_EQ(abl.Run(Returns("", std::format("    setrealmemory({}, 2.5);\r\n", cell),
+                                 std::format("trunc(getrealmemory({}) * 10.0)", cell))),
+                 25);
+    }
+
+    // The parameter file's cells: those it has are set, whatever the others' numbers.
+    const int32_t brain = abl.Register("module cellorders : integer;\r\ncode\r\n    return(0);\r\nendmodule.\r\n");
+    abl.Add("data\\missions\\warriors\\cells.fit",
+            std::format("FITini\n[Warrior1]\nl NumCells = 3\nl NumStaticVars = 0\n"
+                        "\n[Warrior1Cell0]\nl Cell = -1\nl MemType = 0\nl Value = 9\n"
+                        "\n[Warrior1Cell1]\nl Cell = 350\nl MemType = 1\nf Value = 9\n"
+                        "\n[Warrior1Cell2]\nl Cell = 2\nl MemType = 0\nl Value = {}\nFITend\n",
+                        Kept));
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\warriors\\cells.fit"), 0);
+    REQUIRE_EQ(warrior->SetBrain(brain), 0);
+    CHECK_EQ(warrior->LoadBrainParameters(file, 1), 0);
+    CHECK_EQ(warrior->AttackRadius, Radius);
+    CHECK_EQ(warrior->Memory[2].Integer, Kept);
+}
+
 TEST_CASE("abl modules: a brain scope sets whose brain runs and clears it")
 {
     MCAblRuntimeScope abl;
