@@ -26,7 +26,8 @@ class MCUpdateLock;
 ///
 /// An update whose content needs a newer program than the one starting (its program's half never went in: a setup that
 /// failed, a crash before Sparkle installed) isn't swapped in: it's disarmed, <c>ready.json</c> going and
-/// <c>staged/</c> staying for the next INSTALL, and the previous set plays.
+/// <c>staged/</c> staying for the next INSTALL, and the previous set plays. So is one that lost a staged file (an
+/// antivirus took it, a disk's cleaner), once the previous set is put back: the next INSTALL fetches what's missing.
 ///
 /// A crash at any step leaves the journal, and the next start finishes the swap, judging each file by what's at its
 /// path (its size and time, else its hash): old, new, missing, or another (the player's, set aside and kept as an old
@@ -114,8 +115,8 @@ namespace MCContentSwap
         /// <summary>It couldn't finish: the previous set is back, the update still staged (<see cref="MCResult::Error"/>).</summary>
         PutBack,
         /// <summary>
-        /// It needs a newer program than the one running: the previous set is in place, the update disarmed, its files
-        /// still staged (<see cref="MCResult::Error"/> says why).
+        /// It needs a newer program than the one running, or a staged file of it is lost: the previous set is in place,
+        /// the update disarmed, its files still staged (<see cref="MCResult::Error"/> says why).
         /// </summary>
         Disarmed,
         /// <summary>
@@ -138,7 +139,7 @@ namespace MCContentSwap
     /// <summary>
     /// Staging is done (each staged file and its folder flushed): writes <c>ready.json</c> durably, the record given a
     /// swap id of its own and each new file its staged copy's time. False when it can't be written, or a staged file
-    /// can't be looked at.
+    /// can't be looked at or isn't there as staged.
     /// </summary>
     bool MarkReady(MCUpdateDisk& disk, const std::filesystem::path& gameFolder, const MCJournal& journal);
 

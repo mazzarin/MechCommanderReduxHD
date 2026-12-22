@@ -2,6 +2,7 @@
 
 #include "MCFirstStart.h"
 #include "lib/MCOptionalRef.h"
+#include "update/MCContentSwap.h"
 #include "update/MCContentUpdater.h"
 #include "update/MCInstalled.h"
 #include "update/MCUpdateWork.h"
@@ -52,17 +53,21 @@ namespace MCContentAtStart
     /// Puts a staged content update in place, or finishes one a crash stopped (update/MCContentSwap.h), before any of
     /// the game's files opens. A lobby's start (<paramref name="commandLine"/>) aims to keep it within
     /// MCContentSwap::LobbyStartTime: past half of it the files stop moving, the previous ones play, and the next start
-    /// tries again. Content needing a newer program waits for it. Files it can't play go to the recovery screen (REPAIR
-    /// in a build that updates its content).
+    /// tries again. Content needing a newer program waits for it, and content that lost a staged file for the next
+    /// download. Files it can't play go to the recovery screen (REPAIR in a build that updates its content).
     /// </summary>
-    /// <returns>False when the game can't play the files as they are (the player quit the recovery screen).</returns>
-    bool SwapStaged(const MCStart& start, std::string_view commandLine,
-                    MCOptionalRef<MCUpdateLock> lock = std::nullopt);
+    /// <returns>
+    /// How the swap ended (before any recovery screen); none when the game can't play the files as they are (the player
+    /// quit that screen).
+    /// </returns>
+    std::optional<MCContentSwap::MCResult> SwapStaged(const MCStart& start, std::string_view commandLine,
+                                                      MCOptionalRef<MCUpdateLock> lock = std::nullopt);
 
     /// <summary>
     /// A start's content step once any staged update is in place (<see cref="SwapStaged"/>), in a build that updates
     /// its content: the release the game can't play without (MCInstalled::MCStartNeed::Needed), downloaded, checked and
-    /// put in place, the window showing the progress, and asked about there (TRY AGAIN, QUIT) when it doesn't come.
+    /// put in place, the window showing the progress, and asked about there (TRY AGAIN, QUIT) when it doesn't come or
+    /// can't go in.
     /// The art a program installed alone came for (MCStartNeed::Due) isn't waited for: the game opens on the files it
     /// has. <paramref name="record"/> is then the installed record as it is.
     /// </summary>

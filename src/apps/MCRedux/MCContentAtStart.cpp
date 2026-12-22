@@ -162,7 +162,8 @@ namespace
     }
 }
 
-bool MCContentAtStart::SwapStaged(const MCStart& start, std::string_view commandLine, MCOptionalRef<MCUpdateLock> lock)
+std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStart& start, std::string_view commandLine,
+                                                                    MCOptionalRef<MCUpdateLock> lock)
 {
     std::optional<std::chrono::steady_clock::time_point> deadline;
 
@@ -177,11 +178,11 @@ bool MCContentAtStart::SwapStaged(const MCStart& start, std::string_view command
     switch (result.Outcome)
     {
         case MCContentSwap::MCOutcome::Nothing:
-            return true;
+            break;
         case MCContentSwap::MCOutcome::Swapped:
         {
             SDL_Log("Updates: the staged update is in place");
-            return true;
+            break;
         }
         case MCContentSwap::MCOutcome::PutBack:
         {
@@ -193,23 +194,46 @@ bool MCContentAtStart::SwapStaged(const MCStart& start, std::string_view command
                 MCUpdater::NoteCopyRunningAtStart();
             }
 
-            return true;
+            break;
         }
         case MCContentSwap::MCOutcome::Disarmed:
         {
-            SDL_Log("Updates: the staged update waits for its program (%s): the previous files play",
-                    result.Error.c_str());
-            return true;
+            SDL_Log("Updates: the staged update can't go in (%s): the previous files play", result.Error.c_str());
+            break;
         }
         case MCContentSwap::MCOutcome::Stuck:
-            return Recover(start, result.Error, lock);
+        {
+            if (!Recover(start, result.Error, lock))
+            {
+                return std::nullopt;
+            }
+
+            break;
+        }
     }
 
-    return true;
+    return result;
 }
 
 namespace
 {
+    /// <summary>Downloads the content in the first start's window, asked about there when it doesn't come.</summary>
+    /// <returns>None once it's staged and ready to go in, or how the start's content step ends.</returns>
+    std::optional<MCOutcome> Download(const MCStart& start)
+    {
+        // Content that can't come, or whose window the player closed, ends the start; the next one carries on.
+        const std::expected<bool, std::string> done = MCFirstStart::RunAsking(
+            MCContentAtStart::GettingHeading, ContentWork(start, MCContentUpdater::Install), start.Window);
+
+        if (!done)
+        {
+            SDL_Log("Updates: the game's content can't come: %s", done.error().c_str());
+            return MCOutcome::Failed;
+        }
+
+        return *done ? std::nullopt : std::optional(MCOutcome::Quit);
+    }
+
     /// <summary>
     /// The content a start gets in the first start's window (<paramref name="need"/>, MCInstalled::AtStart's), in a
     /// build that updates its content: downloaded, checked and put in place, the window showing the progress; content
@@ -227,24 +251,16 @@ namespace
         const bool needed = need == MCInstalled::MCStartNeed::Needed;
         SDL_Log("Updates: the start gets the game's content%s", needed ? "" : ", which its program was installed for");
 
-        // Content that can't come, or whose window the player closed, ends the start; the next one carries on.
-        const std::expected<bool, std::string> done = MCFirstStart::RunAsking(
-            MCContentAtStart::GettingHeading, ContentWork(start, MCContentUpdater::Install), start.Window);
-
-        if (!done)
+        if (const std::optional<MCOutcome> ended = Download(start); ended)
         {
-            SDL_Log("Updates: the game's content can't come: %s", done.error().c_str());
-            return MCOutcome::Failed;
-        }
-
-        if (!*done)
-        {
-            return MCOutcome::Quit;
+            return *ended;
         }
 
         for (;;)
         {
-            if (!MCContentAtStart::SwapStaged(start, commandLine, lock))
+            const std::optional<MCContentSwap::MCResult> swap = MCContentAtStart::SwapStaged(start, commandLine, lock);
+
+            if (!swap)
             {
                 return MCOutcome::Failed;
             }
@@ -259,20 +275,34 @@ namespace
 
             record = std::move(*swapped);
 
-            // Put back (another copy of the game holds the folder): it goes in once that copy is closed.
             if (!needed || !StillNeeded(start, record))
             {
                 return MCOutcome::Play;
             }
 
-            SDL_Log("Updates: the content is downloaded, but another copy of the game holds the folder");
+            // Put back as another copy of the game holds the folder, it goes in once that copy is closed. Any other
+            // reason (a staged file lost before it went in) is told as the window tells a failure.
+            const bool held = swap->CopyRunning;
+            SDL_Log("Updates: the content is downloaded, but %s",
+                    held ? "another copy of the game holds the folder" : "it couldn't go in place");
             constexpr std::array<std::string_view, 2> Buttons = {MCFirstStart::TryAgainButton,
                                                                  MCFirstStart::QuitButton};
-            const std::optional<size_t> answer = MCFirstStart::Ask(HeldHeading, HeldText, Buttons, start.Window);
+            const std::optional<size_t> answer =
+                MCFirstStart::Ask(held ? HeldHeading : MCFirstStart::ProblemHeading,
+                                  held ? std::string(HeldText) : MCFirstStart::ProblemText({}), Buttons, start.Window);
 
             if (!answer || Buttons[*answer] == MCFirstStart::QuitButton)
             {
                 return MCOutcome::Quit;
+            }
+
+            // Disarmed, nothing waits to be swapped in: what's missing downloads first.
+            if (MCContentSwap::Waiting(*MakeDisk(), start.GameFolder) == false)
+            {
+                if (const std::optional<MCOutcome> ended = Download(start); ended)
+                {
+                    return *ended;
+                }
             }
         }
     }

@@ -4204,6 +4204,86 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     SDL_Quit();
 }
 
+TEST_CASE_ISOLATED("first start: a file downloaded and then lost before it goes in: the window says something went "
+                   "wrong, not that another copy runs; TRY AGAIN or the next start gets it again and the game is in")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    /// The host, and once the download is staged and armed, something taking one of its files (an antivirus).
+    class MCRobbedSource final : public MCContentStage::MCSource
+    {
+    public:
+        MCRobbedSource(const MCHostedRelease& release, bool robbed)
+            : _Inner(release.Host.Path())
+            , _Taken(robbed ? release.Game.Path() / "Redux update" / "staged" / "data" / "changed.fit"
+                            : std::filesystem::path())
+        {
+        }
+
+        ~MCRobbedSource() override
+        {
+            if (!_Taken.empty())
+            {
+                CHECK(std::filesystem::remove(_Taken));
+            }
+        }
+
+        std::expected<void, std::string> Fetch(std::string_view name, const std::filesystem::path& to, uint64_t size,
+                                               const std::function<bool(std::span<const char>)>& received) override
+        {
+            return _Inner.Fetch(name, to, size, received);
+        }
+
+        std::expected<std::string, std::string> Read(std::string_view name, size_t most) override
+        {
+            return _Inner.Read(name, most);
+        }
+
+    private:
+        MCFolderSource _Inner;
+        std::filesystem::path _Taken;
+    };
+
+    MCHostedRelease release("lost-staged");
+    const std::filesystem::path& game = release.Game.Path();
+    int32_t robberies = 0;
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    { return std::make_unique<MCRobbedSource>(release, robberies-- > 0); },
+                                    .Window = TestWindow(1, "first start lost file")};
+
+    // Taken before it goes in, and QUIT: nothing is left waiting that could never go in.
+    PrepareFirstStart(release);
+    robberies = 1;
+    {
+        MCFirstStart::MCStartLog log;
+        CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+        const std::string text = log.Text();
+        CHECK(text.find("data/changed.fit's staged copy is missing") != std::string::npos);
+        CHECK(text.find("another copy of the game") == std::string::npos);
+    }
+
+    CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
+    REQUIRE(!release.Armed());
+
+    // The next start gets what's missing, and the game is in.
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    release.CheckIsRelease2();
+
+    // TRY AGAIN gets it in the same start.
+    PrepareFirstStart(release);
+    robberies = 1;
+    start.Window = TestWindow(0);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    release.CheckIsRelease2();
+    SDL_Quit();
+}
+
 TEST_CASE_ISOLATED("first start: a host that answers nothing: --get-content's window gives up once the ride-out has "
                    "gone by, says the network isn't letting the game through over TRY AGAIN and QUIT, and QUIT ends "
                    "it")
