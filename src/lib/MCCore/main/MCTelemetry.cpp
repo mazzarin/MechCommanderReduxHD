@@ -96,7 +96,10 @@ namespace
     /// <summary>A repeat of one of the last events this many back adds to it instead of taking a slot.</summary>
     constexpr uint32_t CoalesceEvents = 4;
 
-    /// <summary>Where the run is: menus, a scenario loading, a mission or a match running, its results.</summary>
+    /// <summary>
+    /// Where the run is: menus, a scenario loading, a mission or a match running, its results, or starting (before the
+    /// main menu). The black box keeps their numbers: a new one goes last.
+    /// </summary>
     enum class MCPhase : uint8_t
     {
         Menus,
@@ -104,6 +107,7 @@ namespace
         Mission,
         Match,
         Results,
+        Starting,
     };
 
     /// <summary>
@@ -314,6 +318,11 @@ namespace
     /// <summary>The black box: in the backend's mapped file, or here without one.</summary>
     MCBlackBox MemoryBox{};
     std::reference_wrapper<MCBlackBox> Box = MemoryBox;
+    /// <summary>What the last run left in the black box, when it ended badly, until its report goes.</summary>
+    std::optional<MCBlackBox> LastRun;
+    /// <summary>The longest a start waits for the report of a crash in the last one to be in, and between its looks.</summary>
+    constexpr std::chrono::milliseconds LastRunWait{2000};
+    constexpr std::chrono::milliseconds LastRunLook{10};
 
     /// <summary>
     /// <paramref name="text"/> as a JSON string of ASCII, cut at <see cref="MaxTextLength"/> (other bytes are '?', so a
@@ -1087,6 +1096,8 @@ namespace
                 return "match";
             case MCPhase::Results:
                 return "results";
+            case MCPhase::Starting:
+                return "starting";
         }
 
         return "unknown";
@@ -1258,8 +1269,26 @@ namespace
         Box.get().Started = Backend->Now();
         SetField(Box.get().App, Machine.AppVersion);
         RunStart = Clock::now();
-        SetPhase(MCPhase::Menus);
+        SetPhase(MCPhase::Starting);
         return last;
+    }
+
+    /// <summary>
+    /// Sends the crash the last run ended in, once, when reports go (REPORTS on, the player decided, and the copy has its
+    /// ID). One the system hasn't recorded yet is looked for again at the next call.
+    /// </summary>
+    void SendLastCrash()
+    {
+        if (!LastRun.has_value() || GReports == 0 || !Decided() || State.Id.empty())
+        {
+            return;
+        }
+
+        if (const std::optional<MCCrash> crash = CrashOf(*LastRun); crash.has_value())
+        {
+            SendCrash(*crash, *LastRun);
+            LastRun.reset();
+        }
     }
 
     /// <summary>Asks the server where the player is, and what's due: the notice or the question.</summary>
@@ -1322,6 +1351,13 @@ auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
     LinkReports = 0;
     LoadReports = 0;
     DataReports.clear();
+    LastRun.reset();
+
+    if (Backend != nullptr)
+    {
+        Machine = Backend->Machine();
+        LastRun = OpenBlackBox();
+    }
 }
 
 auto MCTelemetry::ContentOf(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
@@ -1353,7 +1389,26 @@ auto MCTelemetry::KnownMachine() -> std::optional<MCMachine>
         return std::nullopt;
     }
 
-    return Started ? Machine : Backend->Machine();
+    return Machine;
+}
+
+auto MCTelemetry::SendLastRun() -> void
+{
+    if (Backend == nullptr || Started || !LastRun.has_value())
+    {
+        return;
+    }
+
+    const bool starting = LastRun->Phase == MCPhase::Starting;
+    ReadState();
+    SendLastCrash();
+
+    // Nothing to wait for when none was sent.
+    for (const Clock::time_point end = Clock::now() + LastRunWait; starting && !Handlers.empty() && Clock::now() < end;
+         Pump())
+    {
+        std::this_thread::sleep_for(LastRunLook);
+    }
 }
 
 auto MCTelemetry::Start() -> void
@@ -1364,7 +1419,7 @@ auto MCTelemetry::Start() -> void
     }
 
     Started = true;
-    Machine = Backend->Machine();
+    SetPhase(MCPhase::Menus);
     ReadState();
 
     // A copy whose reports went before there were IDs gets one now.
@@ -1373,15 +1428,8 @@ auto MCTelemetry::Start() -> void
         WriteState();
     }
 
-    const std::optional<MCBlackBox> last = OpenBlackBox();
-
-    if (last.has_value() && Reporting())
-    {
-        if (const std::optional<MCCrash> crash = CrashOf(*last); crash.has_value())
-        {
-            SendCrash(*crash, *last);
-        }
-    }
+    SendLastCrash();
+    LastRun.reset();
 
     if (!Decided())
     {

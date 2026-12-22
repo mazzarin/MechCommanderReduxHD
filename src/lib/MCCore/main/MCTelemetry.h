@@ -291,7 +291,10 @@ namespace MCTelemetry
         std::optional<uint64_t> Due;
     };
 
-    /// <summary>The app's backend (before the game starts); none takes it away.</summary>
+    /// <summary>
+    /// The app's backend (before the game starts); none takes it away. The black box is this run's from here, so a crash
+    /// before the main menu is known as its own; what the last run left waits for <see cref="SendLastRun"/>.
+    /// </summary>
     void SetBackend(std::unique_ptr<MCBackend> backend);
 
     /// <summary>
@@ -312,8 +315,15 @@ namespace MCTelemetry
     bool Available();
 
     /// <summary>
-    /// The game started (the main menu): reads what was sent, sends the last run's crash, and finds out whether the
-    /// notice or the question is due (once a run).
+    /// Port-only (Redux HD): sends the crash the last run ended in, once, if reports go: as soon as the settings are read,
+    /// before the display opens, as a copy that crashes there never reaches <see cref="Start"/>. After a crash that came
+    /// before the main menu, waits a moment for the report to be in, as this start may end the same way.
+    /// </summary>
+    void SendLastRun();
+
+    /// <summary>
+    /// The game started (the main menu): reads what was sent, sends the last run's crash if it's still to go, and finds
+    /// out whether the notice or the question is due (once a run).
     /// </summary>
     void Start();
 
