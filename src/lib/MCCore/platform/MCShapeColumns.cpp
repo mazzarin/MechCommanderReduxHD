@@ -49,6 +49,7 @@ auto MCShapeColumns::Walk(std::span<const uint8_t> table, int32_t shapeNum) -> S
     size_t at = RowsAt;
     std::vector<uint32_t> rowStarts;
     rowStarts.reserve(static_cast<size_t>(rows));
+    ProbeBytes += rows * static_cast<int64_t>(sizeof(uint32_t));
 
     for (int64_t row = 0; row < rows; ++row)
     {
