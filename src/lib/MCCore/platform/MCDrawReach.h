@@ -28,6 +28,12 @@ inline MCRect MCCommonBox(const MCRect& a, const MCRect& b)
     return MCRect{std::max(a.X0, b.X0), std::max(a.Y0, b.Y0), std::min(a.X1, b.X1), std::min(a.Y1, b.Y1)};
 }
 
+/// <summary>Whether <paramref name="box"/> holds all of <paramref name="part"/>.</summary>
+inline bool MCHolds(const MCRect& box, const MCRect& part)
+{
+    return box.X0 <= part.X0 && box.Y0 <= part.Y0 && box.X1 >= part.X1 && box.Y1 >= part.Y1;
+}
+
 /// <summary>
 /// <paramref name="box"/> a pixel wider all round than its command says it writes (rounding, quirks), as a draw is saved
 /// and marked.

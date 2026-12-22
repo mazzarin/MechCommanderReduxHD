@@ -1366,6 +1366,9 @@
     <ClCompile Include="platform\MCDrawReach.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCDrawRecorder.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCFileSystem.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1394,6 +1397,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCKeptScreen.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCKeptWorld.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCMemoryLedger.cpp">
@@ -3129,6 +3135,9 @@
     <ClInclude Include="platform\MCBlockStore.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCCellGrid.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCChangedBoxes.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3145,6 +3154,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCDrawReach.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCDrawRecorder.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCFileSystem.h">
@@ -3175,6 +3187,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCKeptScreen.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCKeptWorld.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCMemoryLedger.h">

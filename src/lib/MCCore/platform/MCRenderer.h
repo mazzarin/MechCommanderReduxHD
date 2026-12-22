@@ -701,6 +701,9 @@ public:
     /// <summary>Port-only (Redux HD): whether <paramref name="under"/> is <paramref name="window"/>'s saver (<see cref="SaveUnder"/>).</summary>
     static bool SavesUnder(const MCWindow& window, const MCSavedUnder& under);
 
+    /// <summary>Port-only (Redux HD): <paramref name="window"/>'s saver (<see cref="SaveUnder"/>), or none.</summary>
+    static std::shared_ptr<MCSavedUnder> SavedUnderOf(const MCWindow& window);
+
     /// <summary>
     /// Port-only (Redux HD): <paramref name="window"/>'s pixels were cleared to zeros or replaced outside the renderers
     /// (the world surface resized): its saver (<see cref="SaveUnder"/>), if any, puts nothing back.
@@ -904,7 +907,7 @@ public:
     static bool DrawingSunShadow();
 
     /// <summary>
-    /// Port-only (MCKeptScreen): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
+    /// Port-only (MCDrawRecorder): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
     /// outside one, drawn while a unit's shadow is being made.
     /// </summary>
     class NoSunShadowScope
@@ -1273,7 +1276,7 @@ public:
 
     /// <summary>
     /// Port-only: data a draw may read (a registered block, the alpha table) is about to change in place, or to go: draws
-    /// held back to be made later (<see cref="MCKeptScreen"/>) are made first.
+    /// held back to be made later (<see cref="MCDrawRecorder"/>) are made first.
     /// </summary>
     static void BeforeChange();
 
