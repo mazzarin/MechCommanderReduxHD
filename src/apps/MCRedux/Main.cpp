@@ -544,14 +544,18 @@ namespace
     /// <summary>What the player is told of a program update that can neither finish nor be undone.</summary>
     constexpr std::string_view StuckSwapFormat =
         "The last update of Redux HD didn't finish, and couldn't be undone ({}).";
-    /// <summary>What the player is told of an update finished by the old program, when that can't start the new one.</summary>
-    constexpr std::string_view FinishedSwap = "The update of Redux HD is in. Start the game again to play.";
+    /// <summary>
+    /// What the player is told where that left the other version's program in the folder (finished by the old one, or put
+    /// back by the new one), and this one can't start it.
+    /// </summary>
+    constexpr std::string_view SwapEnded =
+        "The last update of Redux HD had stopped midway. Start the game again to play.";
 
     /// <summary>
     /// At a start, under the staging lock (another copy holding it is swapping: it finishes its own): a program update
     /// stopped midway finished or put back, or with none, what earlier ones set aside cleared (update/MCProgramSwap.h).
     /// </summary>
-    /// <returns>Whether this is now the old program, among the new one's files: the game starts again.</returns>
+    /// <returns>Whether the program in the folder is now the other version's, its files too: the game starts again.</returns>
     bool RecoverProgramSwap(const std::filesystem::path& gameFolder)
     {
         const std::unique_ptr<MCUpdateLock> staging = MCUpdateLock::Open(gameFolder, MCUpdateLock::StagingLock);
@@ -885,13 +889,13 @@ int main(int argc, char** argv)
     }
 
     // A program update stopped midway is finished (or put back); then one armed before the game last ended and never
-    // run (a crash) installs first, with its content. Finished by the old program, the new one starts: its menus' files
-    // aren't this one's.
+    // run (a crash) installs first, with its content. Finished by the old program, or put back by the new one, the other
+    // starts: its menus' files aren't this one's.
     if (updates && RecoverProgramSwap(options->DataFolder))
     {
         if (!canStart || !MCStartAgain(utf8Arguments))
         {
-            Report(std::string(FinishedSwap), false);
+            Report(std::string(SwapEnded), false);
         }
 
         SDL_Quit();

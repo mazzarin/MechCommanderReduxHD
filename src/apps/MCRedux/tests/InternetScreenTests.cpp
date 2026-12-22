@@ -1644,7 +1644,7 @@ TEST_CASE_ISOLATED("game: INTERNET's UPDATE comes back to INTERNET")
 /// <summary>
 /// INTERNET's UPDATE with no update known (one out since the game started, one skipped, a check that failed) looks for
 /// one, and UPDATE says where that is: looking, none found, or that it failed over RETRY; one found is offered as any
-/// other. The page said nothing at all.
+/// other. The page said nothing at all. The keys' focus goes to the button as it comes: Enter does what the hint says.
 /// </summary>
 TEST_CASE_ISOLATED("game: INTERNET's UPDATE with no update known looks for one and says how that goes")
 {
@@ -1695,7 +1695,7 @@ TEST_CASE_ISOLATED("game: INTERNET's UPDATE with no update known looks for one a
     CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("Couldn't look for an update."));
     REQUIRE(MCRemadeTest::Visible(*update, "act"));
     CHECK_EQ(MCRemadeTest::Words(*update, "act"), std::string("Retry"));
-    REQUIRE(MCRemadeTest::Press(*update, "act"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
     CHECK_EQ(updater.Log->Checks.size(), size_t{4});
     CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("Looking for an update."));
@@ -1706,6 +1706,9 @@ TEST_CASE_ISOLATED("game: INTERNET's UPDATE with no update known looks for one a
     CHECK_EQ(MCRemadeTest::Words(*update, "status"), std::string("A newer version is out."));
     REQUIRE(MCRemadeTest::Visible(*update, "act"));
     CHECK_EQ(MCRemadeTest::Words(*update, "act"), std::string("Install"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK(updater.Log->Answers == std::vector{MCUpdater::MCAnswer::Install});
+    CHECK(MCUpdateScreen::Shows());
 }
 
 /// <summary>

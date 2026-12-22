@@ -221,8 +221,8 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
 namespace
 {
     /// <summary>
-    /// PLAY WITHOUT HD, where the disk hasn't the room and what downloads brings an HD pack the copy doesn't have: HD is
-    /// no longer chosen (Preferences' GET gets it later), and the game may fit alone.
+    /// PLAY WITHOUT HD, where the disk hasn't the room for an HD pack the copy doesn't have, but has it for the rest: HD is
+    /// no longer chosen (Preferences' GET gets it later), and the game comes alone.
     /// </summary>
     MCFirstStart::MCWayOn WithoutHd(const MCContentUpdater::MCSetup& setup)
     {
@@ -230,12 +230,10 @@ namespace
                 .Helps =
                     [&setup](const MCFirstStart::MCFailure& failure)
                 {
-                    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-                    const auto installed = MCInstalled::Read(*disk, setup.GameFolder);
-                    return failure.Kind == MCUpdateWork::MCFailureKind::DiskFull && installed &&
-                           !installed->Sets.contains(MCContentList::HdSet) &&
-                           MCContentUpdater::Wanted(setup, *disk, *installed, MCContentUpdater::MCFor::Downloading)
-                               .contains(MCContentList::HdSet);
+                    const auto installed = MCInstalled::Read(*MakeDisk(), setup.GameFolder);
+                    return failure.Kind == MCUpdateWork::MCFailureKind::DiskFull &&
+                           failure.BytesShort <= failure.HdBytes && installed &&
+                           !installed->Sets.contains(MCContentList::HdSet);
                 },
                 .Take =
                     [&setup]

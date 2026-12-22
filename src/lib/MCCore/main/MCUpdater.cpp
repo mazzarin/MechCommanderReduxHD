@@ -1248,6 +1248,15 @@ namespace
         LookAfterChange();
     }
 
+    /// <summary>The player asks for an update: a release they skipped is offered after all, at a later start too.</summary>
+    void ForgetSkip(const MCContentUpdater::MCSetup& setup)
+    {
+        if (const auto forgotten = MCContentUpdater::ForgetSkip(setup, *MakeDisk()); !forgotten)
+        {
+            SDL_Log("Updater: a release skipped stays skipped: %s", forgotten.error().c_str());
+        }
+    }
+
     /// <summary>
     /// The content's check, on the work's thread: release.json read and the content planned. Port-only (Redux HD): a
     /// record that doesn't know its release's packages (an earlier version installed it) is given them once the host
@@ -1264,13 +1273,9 @@ namespace
             [setup = *Content, makeSource = MakeSource, recordPackages = Record.Release != 0 && !Record.PackagesKnown,
              recorded = PackagesRecorded, asked = Asked == MCLook::Looking](MCUpdateWork::MCContext& context)
             {
-                // The player asks for it: a release they skipped is offered after all.
                 if (asked)
                 {
-                    if (const auto forgotten = MCContentUpdater::ForgetSkip(setup, *MakeDisk()); !forgotten)
-                    {
-                        SDL_Log("Updater: a release skipped stays skipped: %s", forgotten.error().c_str());
-                    }
+                    ForgetSkip(setup);
                 }
 
                 return MCUpdateWork::WithSource<std::optional<MCOffer>>(
@@ -1906,10 +1911,12 @@ auto MCUpdater::LookNow() -> void
     {
         LookAfterSets = true;
         Asked = MCLook::AfterDownload;
+        ForgetSkip(*Content);
     }
     else if (Step == MCStep::SetsArmed)
     {
         Asked = MCLook::NextStart;
+        ForgetSkip(*Content);
     }
     else if (Step == MCStep::Idle || Step == MCStep::CheckingContent)
     {

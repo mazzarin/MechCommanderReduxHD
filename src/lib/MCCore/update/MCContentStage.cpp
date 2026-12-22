@@ -56,6 +56,13 @@ namespace
         bool Overflowed = false;
     };
 
+    /// <summary>Whether <paramref name="set"/> goes with the HD pack: its own, its 2x art, or the fan campaigns' HD.</summary>
+    bool IsHdSet(std::string_view set)
+    {
+        return set == MCContentList::HdSet || set == MCContentList::Hd2xSet || set == MCContentList::CampaignsHdSet ||
+               MCContentList::IsCampaignHdSet(set);
+    }
+
     /// <summary>miniz reads the zip through this.</summary>
     size_t ReadZip(void* opaque, mz_uint64 offset, void* buffer, size_t count)
     {
@@ -156,6 +163,8 @@ namespace
         std::optional<uint64_t> BytesShort() const { return _Short; }
         /// <summary>When staging stopped for want of space: how many bytes free it needed in all.</summary>
         uint64_t BytesNeeded() const { return _Needed; }
+        /// <summary>When staging stopped for want of space: how many of the bytes needed are for the HD pack.</summary>
+        uint64_t HdBytes() const { return _HdBytes; }
         /// <summary>Whether a file downloaded wasn't as the list has it (deleted: the next try downloads it afresh).</summary>
         bool Damaged() const { return _Damaged; }
         /// <summary>
@@ -530,6 +539,42 @@ namespace
         }
 
         /// <summary>
+        /// Of the room <see cref="CheckSpace"/> asks for, what the HD pack takes: its files in <paramref name="whole"/>,
+        /// and what the biggest zip takes past the biggest without them.
+        /// </summary>
+        uint64_t HdRoom(const MCSteps& whole)
+        {
+            uint64_t files = 0;
+            MCSteps others;
+
+            for (const MCStep& step : whole)
+            {
+                if (IsHdSet(step.File->Set))
+                {
+                    files += step.File->Size;
+                }
+                else
+                {
+                    others.push_back(std::cref(step));
+                }
+            }
+
+            const auto biggestZip = [this](const MCSteps& steps)
+            {
+                uint64_t biggest = 0;
+
+                for (const auto& [name, size] : ZipsHolding(steps))
+                {
+                    biggest = std::max(biggest, size - Downloaded(name, size));
+                }
+
+                return biggest;
+            };
+
+            return files + biggestZip(whole) - biggestZip(others);
+        }
+
+        /// <summary>
         /// Refuses to go on without room for what's still to stage (<paramref name="patches"/>' and <paramref
         /// name="whole"/>'s files), the biggest patches still to fetch (as many as are fetched ahead) and the biggest
         /// zip; what's already staged or downloaded takes its room already. The room left past that sets how many zips
@@ -592,6 +637,7 @@ namespace
             {
                 _Short = needed.Total - *free;
                 _Needed = needed.Total;
+                _HdBytes = HdRoom(whole);
                 return std::unexpected(
                     std::format("the update needs {:.1f} GB free on the game's disk; it has {:.1f} GB",
                                 static_cast<double>(needed.Total) / BytesPerGigabyte,
@@ -1255,9 +1301,10 @@ namespace
         /// before the workers start, and only read after.
         /// </summary>
         std::map<std::string, uint64_t, std::less<>> _Prior;
-        /// <summary>When the space check refused: the bytes short, and the bytes it needed free in all.</summary>
+        /// <summary>When the space check refused: the bytes short, those it needed free in all, and the HD pack's of them.</summary>
         std::optional<uint64_t> _Short;
         uint64_t _Needed = 0;
+        uint64_t _HdBytes = 0;
         /// <summary>A file downloaded (on any worker) wasn't the list's.</summary>
         std::atomic<bool> _Damaged = false;
         /// <summary>A worker's fetch failed with the host out of reach (<see cref="WorkerUnreachable"/>).</summary>
@@ -1554,7 +1601,8 @@ std::expected<void, MCUpdateWork::MCFailure> MCContentStage::Stage(MCUpdateDisk&
         return std::unexpected(MCUpdateWork::MCFailure{.Kind = MCFailureKind::DiskFull,
                                                        .Reason = std::move(staged.error()),
                                                        .BytesShort = *bytesShort,
-                                                       .BytesNeeded = stager.BytesNeeded()});
+                                                       .BytesNeeded = stager.BytesNeeded(),
+                                                       .HdBytes = stager.HdBytes()});
     }
 
     MCFailureKind kind = MCFailureKind::Other;

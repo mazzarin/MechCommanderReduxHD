@@ -121,8 +121,8 @@ namespace MCProgramSwap
         MCOutcome Outcome = MCOutcome::Nothing;
         std::string Error;
         /// <summary>
-        /// Finished by the old program, whose files in its folder (the menus' <c>ui</c>) are the new version's now: the
-        /// game starts again, as the new one, before it reads any.
+        /// Finished by the old program, or put back by the new one: the files in its folder (the menus' <c>ui</c>) are the
+        /// other version's now, and the game starts again, as that one, before it reads any.
         /// </summary>
         bool StartAgain = false;
     };

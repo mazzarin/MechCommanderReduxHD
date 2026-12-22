@@ -119,6 +119,8 @@ namespace MCUpdateWork
         uint64_t BytesShort = 0;
         /// <summary>DiskFull: how many bytes free the work needs on the game's disk in all.</summary>
         uint64_t BytesNeeded = 0;
+        /// <summary>DiskFull: how many of those are for an HD pack still to come: left out, the work needs the rest.</summary>
+        uint64_t HdBytes = 0;
         /// <summary>Unreachable: why, as far as this computer can tell.</summary>
         MCHttpSource::MCUnreached Why = MCHttpSource::MCUnreached::Network;
     };

@@ -1098,6 +1098,36 @@ TEST_CASE("updater: an update the player asks for: one skipped is offered again,
     }
 }
 
+TEST_CASE(
+    "updater: a release skipped, then asked for while the HD pack's change downloads or waits for the next start, is "
+    "offered by that start")
+{
+    for (const bool ready : {false, true})
+    {
+        MCHostedRelease release(std::format("asked-next-start-{}", ready));
+
+        {
+            MCUpdaterScope scope(release, false);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+            MCUpdater::Answer(MCAnswer::Skip);
+            MCUpdater::ChooseHd(false);
+            REQUIRE(FramesUntil(
+                [&] { return MCUpdater::HdPack().Stage == (ready ? MCStage::Ready : MCStage::Downloading); }));
+            MCUpdater::LookNow();
+            CHECK(MCUpdater::Look() == (ready ? MCLook::NextStart : MCLook::AfterDownload));
+            REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+            CHECK(MCUpdater::Look() == MCLook::NextStart);
+        }
+
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+        MCUpdaterScope next(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::Found);
+    }
+}
+
 TEST_CASE("updater: the program's build isn't out yet: nothing is offered")
 {
     MCHostedRelease release("not-out");
@@ -4387,6 +4417,33 @@ TEST_CASE_ISOLATED("first start: a file downloaded and then lost before it goes 
     SDL_Quit();
 }
 
+TEST_CASE(
+    "first start: a disk without room says how much of it the HD pack takes: the game goes in without it with just "
+    "the rest free, and not with a byte less")
+{
+    MCHostedRelease release("hd-room");
+    PrepareFirstStart(release);
+    const auto install = [&](uint64_t free)
+    {
+        MCFolderSource source(release.Host.Path());
+        MCTestDisk disk(free);
+        return MCContentUpdater::Install(release.Setup(), disk, source, GoOn);
+    };
+
+    const auto withHd = install(0);
+    REQUIRE(!withHd.has_value());
+    REQUIRE(withHd.error().Kind == MCFailureKind::DiskFull);
+    CHECK(withHd.error().HdBytes >= Terrain().size());
+    const uint64_t rest = withHd.error().BytesNeeded - withHd.error().HdBytes;
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd).has_value());
+
+    const auto less = install(rest - 1);
+    REQUIRE(!less.has_value());
+    CHECK_EQ(less.error().BytesShort, uint64_t{1});
+    CHECK_EQ(less.error().HdBytes, uint64_t{0});
+    CHECK(install(rest).has_value());
+}
+
 TEST_CASE_ISOLATED("first start: HD that doesn't fit the disk: PLAY WITHOUT HD, between TRY AGAIN and QUIT, gets the "
                    "game alone and leaves HD to choose later; with no room for the game itself, it isn't offered")
 {
@@ -4418,12 +4475,11 @@ TEST_CASE_ISOLATED("first start: HD that doesn't fit the disk: PLAY WITHOUT HD, 
     CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v2"));
     CHECK(!std::filesystem::exists(game / "HD"));
 
-    // No room for the game either: the second button is QUIT, and the answers stay.
+    // No room for the game either: the second button is QUIT, and the answers stay, HD with them.
     MakePastAnyDisk(release, "data/changed.fit");
     PrepareFirstStart(release);
-    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, WithoutHd).has_value());
     CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
-    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithoutHd);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithHd);
     CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
     SDL_Quit();
 }
