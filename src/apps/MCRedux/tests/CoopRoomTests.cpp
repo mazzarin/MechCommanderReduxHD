@@ -161,6 +161,7 @@ namespace
     constexpr std::string_view MatchAfterMission = "ARENA";
     constexpr std::string_view EveryFieldPort = "29649";
     constexpr std::string_view UndonePort = "29650";
+    constexpr std::string_view LoneDifficultyPort = "29670";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -970,6 +971,35 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
     CHECK_EQ(Session().Table().Difficulty, MCPrefsDefaults::Difficulty);
     CHECK_EQ(MCRmlKit::Choice(*difficulty), MCPrefsDefaults::Difficulty);
     CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Regular"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op host alone in the room, no one joined yet, sets DIFFICULTY: a click on EASY sets it, and
+/// CLASSIC's row steps (what it asks: MCCoopSession::CanSetDifficulty). Both did nothing until a guest joined.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host alone in the room sets the difficulty")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LoneDifficultyPort, TwoSeats);
+    MCRoomScreen& room = RoomShown();
+    REQUIRE_EQ(GameDifficulty, MCPrefsDefaults::Difficulty);
+    CHECK(MCCoopSession::CanSetDifficulty());
+
+    REQUIRE(MCRemadeTest::Visible(room, MCCoopRoomView::DifficultyId));
+    Rml::Element* difficulty = room.Document()->get().GetElementById(MCCoopRoomView::DifficultyId);
+    REQUIRE(difficulty != nullptr);
+    MCTestGuest::RealClickOn(*difficulty->GetChild(GuestDifficulty));
+    Settle();
+    CHECK_EQ(GameDifficulty, GuestDifficulty);
+    CHECK_EQ(MCRmlKit::Choice(*difficulty), GuestDifficulty);
+    CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Easy"));
 }
 
 /// <summary>
