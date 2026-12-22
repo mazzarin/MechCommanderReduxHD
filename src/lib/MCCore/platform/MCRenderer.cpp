@@ -2000,8 +2000,8 @@ void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, const UnderlayRow& s
         if (sourceRow.Shade.has_value())
         {
             // (Behind a panel none of it shows.)
-            if (std::ranges::find(out.subspan(start, end - start), UnderlayKey) ==
-                out.begin() + static_cast<ptrdiff_t>(end))
+            if (const std::span<const uint8_t> over = out.subspan(start, end - start);
+                std::ranges::find(over, UnderlayKey) == over.end())
             {
                 continue;
             }
