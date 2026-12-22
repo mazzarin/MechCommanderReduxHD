@@ -8945,9 +8945,21 @@ TEST_CASE_ISOLATED("game: co-op campaign: past a won mission's results, both gam
 }
 
 /// <summary>
-/// Port-only (a 0.9.3 player's report): as the test before, in the expansion's campaign, whose missions its file names in
-/// capitals ("MCX0101"): the room's data check passes the guest, both play the first mission, and its win takes both to
-/// the second's room (red before: "game data differs", COOP_MCX0101.mpk, for every guest at every mission of it).
+/// Port-only (the 0.8.6 trial's playtest, its order): as the test before, the host in CLASSIC and the guest in MODERN,
+/// the guest choosing DONE on its results once the host's save has come: the host's NEXT MISSION stays, alone (red
+/// before: both games' results DONE alone, the playtest's), and hosts the next mission's room in CLASSIC, where the
+/// guest, joining from the LAN games, sits in its seat at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")
+{
+    PlayCoop(CoopNextMissionAlonePort, MCCoopPlay::NextMissionAlone);
+}
+
+/// <summary>
+/// Port-only (a 0.9.3 player's report): as "past a won mission's results", in the expansion's campaign, whose missions
+/// its file names in capitals ("MCX0101"): the room's data check passes the guest, both play the first mission, and its
+/// win takes both to the second's room (red before: "game data differs", COOP_MCX0101.mpk, for every guest at every
+/// mission of it).
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op campaign: two games play the expansion's first mission, then are in its second's room")
 {
@@ -9016,17 +9028,6 @@ TEST_CASE_ISOLATED(
 
     std::cout << std::format("  {} of {} missions' packets compared\n", compared, missions.size());
     CHECK(compared > 0);
-}
-
-/// <summary>
-/// Port-only (the 0.8.6 trial's playtest, its order): as the test before, the host in CLASSIC and the guest in MODERN,
-/// the guest choosing DONE on its results once the host's save has come: the host's NEXT MISSION stays, alone (red
-/// before: both games' results DONE alone, the playtest's), and hosts the next mission's room in CLASSIC, where the
-/// guest, joining from the LAN games, sits in its seat at once.
-/// </summary>
-TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")
-{
-    PlayCoop(CoopNextMissionAlonePort, MCCoopPlay::NextMissionAlone);
 }
 
 /// <summary>
