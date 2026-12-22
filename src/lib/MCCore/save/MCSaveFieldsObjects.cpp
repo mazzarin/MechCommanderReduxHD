@@ -53,7 +53,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBuilding& o) -> void
     MC_SAVED(SensorSystem);
     MC_SAVED(Captureable);
     MC_SAVED(CommanderId);
-    MC_REBUILT(Name, "its type gives it as it is made");
+    // Its type gives it as it is made, and a mission's script may change it (setbuildingname).
+    MC_SAVED(Name);
     MC_SAVED(PrisonSlots);
 }
 
@@ -84,7 +85,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTreeBuilding& o) -> void
     MC_SAVED(SensorSystem);
     MC_SAVED(Captureable);
     MC_SAVED(CommanderId);
-    MC_REBUILT(Name, "its type gives it as it is made");
+    // Its type gives it as it is made, and a mission's script may change it (setbuildingname).
+    MC_SAVED(Name);
     MC_SAVED(PrisonSlots);
     MC_SAVED(CanRefit);
     MC_SAVED(MechBay);
@@ -209,7 +211,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCTurret& o) -> void
     MC_SAVED(WeaponDeployed);
     MC_SAVED(FixedTurret);
     MC_SAVED(WeaponEnabled);
-    MC_REBUILT(Name, "its type gives it as it is made");
+    // As a building's.
+    MC_SAVED(Name);
     MC_SAVED(MarkedSeenInnerSphere);
     MC_SAVED(MarkedSeenClan);
     MC_SAVED(MarkedSeenRenegades);
