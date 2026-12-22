@@ -518,7 +518,8 @@ void MCRoomClassic::ShowTyping(MCRmlModel& model)
     // A pixel after its figure.
     const size_t pointsBox = onPoints ? static_cast<size_t>(pointsAt - PointsIds.begin()) : 0;
     Keep(model, "c_points_caret_on", _PointsCaretOn, onPoints && _PointsCaret);
-    Keep(model, "c_points_caret_x", _PointsCaretX, PointsLeft[pointsBox] + LgWhiteFont->Width(_PointsTyped) + 1);
+    Keep(model, "c_points_caret_x", _PointsCaretX,
+         PointsLeft[pointsBox] + MCRmlGameFonts::WidthShown(*LgWhiteFont, _PointsTyped) + 1);
 }
 
 void MCRoomClassic::ShowTop(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players)
@@ -679,9 +680,10 @@ void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
     // MCUpdateNotice).
     const MCGuiFont& font = *WhiteFont;
 
-    if (_WaitsFrom != foot.Waits)
+    if (const float share = MCRmlGameFonts::Lettering().Share; _WaitsFrom != foot.Waits || _WaitsShare != share)
     {
         _WaitsFrom = foot.Waits;
+        _WaitsShare = share;
         const std::vector<std::string> lines = WrapLines(foot.Waits, FootLineInside);
         const int more = std::max(static_cast<int>(lines.size()) - 1, 0) * FootLineStep;
         std::vector<MCFootRow> rows;
@@ -689,7 +691,8 @@ void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
         for (const std::string& line : lines)
         {
             rows.push_back(MCFootRow{.Text = MCChatView::AsUtf8(line),
-                                     .Left = FootLineLeft + std::max((FootLineWidth - font.Width(line)) / 2, 1),
+                                     .Left = FootLineLeft +
+                                             std::max((FootLineWidth - MCRmlGameFonts::WidthShown(font, line)) / 2, 1),
                                      .Top = WaitsTextTop - more + static_cast<int>(rows.size()) * FootLineStep});
         }
 
@@ -700,7 +703,8 @@ void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
 
     const std::string update = foot.Waits.empty() ? foot.Update : std::string();
     Keep(model, "c_update", _Update, MCChatView::AsUtf8(update));
-    Keep(model, "c_update_left", _UpdateLeft, FootLineLeft + (FootLineWidth - font.Width(update)) / 2);
+    Keep(model, "c_update_left", _UpdateLeft,
+         FootLineLeft + (FootLineWidth - MCRmlGameFonts::WidthShown(font, update)) / 2);
 }
 
 std::vector<MCRoomClassic::MCOptionSlot> MCRoomClassic::OptionSlots(const MCFoot& foot) const

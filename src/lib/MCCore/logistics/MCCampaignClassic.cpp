@@ -23,6 +23,7 @@
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlClassic.h"
 #include "main/MCGameContext.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
@@ -1671,7 +1672,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
         const int top = LabelTops[group];
         right.Picture(LabelLeft, top, LabelWidth, LabelHeight, std::format(LabelFormat, group + 2));
         const std::string tons = std::to_string(MCDeploy::ShownGroupTons(group));
-        const int width = group == 0 && !multiplayer ? BlackFont->Width(tons) : BlueFont->Width(tons);
+        const int width = MCRmlGameFonts::WidthShown(group == 0 && !multiplayer ? *BlackFont : *BlueFont, tons);
         right.Text(LabelTonsRight - width, top + LabelTonsDown, *BlackFont, tons);
     }
 
@@ -1681,13 +1682,15 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     right.Picture(PanelLeft, PanelTop, PanelWidth, PanelHeight, PanelArt);
     const bool hammer = GlobalLog() != nullptr && GlobalLog()->HammerDown;
     const std::string most = std::to_string(MaxDeployTonnage);
-    right.Text(TonsRight - BlueFont->Width(most), PanelTop, hammer ? *RedFont : *YellowDropFont, most);
+    right.Text(TonsRight - MCRmlGameFonts::WidthShown(*BlueFont, most), PanelTop, hammer ? *RedFont : *YellowDropFont,
+               most);
     // Port-only (co-op in CLASSIC): a co-op drop's weight the players' one pool (MCDeploy::TeamTons), the mission's
     // weight shared; single player's and a match's their own.
     const int32_t dropped = MCDeploy::TeamTons();
     const std::string tons = std::to_string(dropped);
     const bool over = MaxDeployTonnage < dropped;
-    right.Text(TonsRight - (over ? RedFont : BlueFont)->Width(tons), TonsTop, over ? *RedFont : *YellowDropFont, tons);
+    right.Text(TonsRight - MCRmlGameFonts::WidthShown(over ? *RedFont : *BlueFont, tons), TonsTop,
+               over ? *RedFont : *YellowDropFont, tons);
 
     if (MaxDeployTonnage != 0)
     {
@@ -1851,11 +1854,13 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
                              .At(MissionLeft, MissionTop - _MissionScroll.Offset());
     scrolled.Fill(0, 0, MissionPortWidth + _Extra, _MissionHeight + MissionBottom, Black);
 
+    MCClassicParts::MCRunPlaces places;
+
     for (const MCSmuti::MCRun& run : _MissionRuns)
     {
         if (run.Font != nullptr)
         {
-            scrolled.Text(MissionMargin + run.X, MissionMargin + run.Y, *run.Font, run.Text);
+            scrolled.Text(MissionMargin + places.LeftOf(run), MissionMargin + run.Y, *run.Font, run.Text);
         }
     }
 
@@ -2340,7 +2345,7 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     const std::string points = std::to_string(ResourcePoints);
     MCPainter right = painter.At(_Extra, 0);
     right.Fill(PointsLeft, PointsTop, PointsWidth, BackHeight, Black);
-    right.Text(PointsRight - MedWhiteFont->Width(points), FiguresTop, *MedWhiteFont, points);
+    right.Text(PointsRight - MCRmlGameFonts::WidthShown(*MedWhiteFont, points), FiguresTop, *MedWhiteFont, points);
     right.Fill(ClockLeft, PointsTop, ClockWidth, BackHeight, Black);
 
     if (!strip)

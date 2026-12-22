@@ -34,6 +34,36 @@ namespace MCRmlGameFonts
     /// <summary>The scheme of a font's glyph picture, which the engine names and <see cref="Load"/> makes.</summary>
     inline constexpr std::string_view Scheme = "mc-font:";
 
+    /// <summary>How the words are drawn on a view (<see cref="Refresh"/>).</summary>
+    struct MCLettering
+    {
+        enum class MCWay
+        {
+            /// <summary>The font's pixels, scaled as the stage is (HD art off, or a view of 640x480).</summary>
+            Pixels,
+            /// <summary>The sharp redraw, strokes through the pixels' centres (MCSharpText).</summary>
+            Strokes,
+            /// <summary>
+            /// The font's pixels, each <see cref="Times"/> whole window pixels a side, on whole window pixels: 1998's
+            /// letters exactly, a little smaller than their place where the view's scale isn't whole.
+            /// </summary>
+            Whole,
+            /// <summary>
+            /// The font's pixels as shapes at the view's scale, only the window pixels an edge crosses blended: for a
+            /// view so large that an edge is a small part of a stroke.
+            /// </summary>
+            Shapes,
+        };
+
+        MCWay Way = MCWay::Pixels;
+        /// <summary>Whole: the window pixels a font pixel is a side; Shapes: the texels it's drawn with; else 1.</summary>
+        int32_t Times = 1;
+        /// <summary>How long a line is drawn against its place on the stage (1: as long).</summary>
+        float Share = 1.0f;
+
+        bool operator==(const MCLettering&) const = default;
+    };
+
     /// <summary>The font engine to give RmlUi before it starts (it lives until RmlUi has shut down).</summary>
     std::unique_ptr<Rml::FontEngineInterface> MakeEngine();
 
@@ -47,13 +77,22 @@ namespace MCRmlGameFonts
     std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source);
 
     /// <summary>
-    /// Once a frame from CLASSIC's stage: whether its words are drawn sharp (its view shown larger than 640x480 with HD
-    /// art on, as release 12's sharp screen) and the palette now; the words are made again when either changed.
+    /// Once a frame from CLASSIC's stage: how its words are drawn (MCRmlClassic::LetteringOf's) and the palette now; the
+    /// words are made again when either changed.
     /// </summary>
-    void Refresh(bool sharp);
+    void Refresh(const MCLettering& lettering);
 
-    /// <summary>Whether the words are drawn sharp (<see cref="Refresh"/>'s).</summary>
-    bool Sharp();
+    /// <summary>How the words are drawn (<see cref="Refresh"/>'s).</summary>
+    const MCLettering& Lettering();
+
+    /// <summary>
+    /// The stage's pixels a line <paramref name="width"/> long by its glyphs' widths is drawn over: fewer where its
+    /// letters are drawn smaller than their place (what stands at a line's end, as the chat's caret, is put by it).
+    /// </summary>
+    int WidthShown(int width);
+
+    /// <summary>The stage's pixels <paramref name="text"/> is drawn over in <paramref name="font"/>.</summary>
+    int WidthShown(const MCGuiFont& font, std::string_view text);
 
     /// <summary>Lets go of the glyph pictures made (RmlUi's shut down; tests).</summary>
     void Forget();

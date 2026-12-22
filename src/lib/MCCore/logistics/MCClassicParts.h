@@ -9,6 +9,7 @@
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCPlanningActions.h"
+#include "logistics/MCSmuti.h"
 #include "main/MCLogisticsShared.h"
 
 #include <cstdint>
@@ -151,6 +152,23 @@ namespace MCClassicParts
 
     /// <summary>A MechWarrior's health as <paramref name="pips"/> red pips from (<paramref name="x"/>, <paramref name="y"/>), three apart.</summary>
     void PaintPips(MCPainter& painter, int x, int y, int pips);
+
+    /// <summary>
+    /// Port-only: where the game's formatter's runs are drawn, asked for each in turn, where the letters are smaller than
+    /// their place (MCRmlGameFonts::WidthShown): a run that goes on from the one before (a line changing colour, as a
+    /// name's in the chat) starts where that one's letters end, and a centred line is centred as it's drawn.
+    /// </summary>
+    class MCRunPlaces
+    {
+    public:
+        int LeftOf(const MCSmuti::MCRun& run);
+
+    private:
+        /// <summary>The run before's line and end by the formatter (none: no run yet), and its letters' end.</summary>
+        std::optional<int> _Line;
+        int _End = 0;
+        int _ShownEnd = 0;
+    };
 
     /// <summary>
     /// Release 12's DrawInfoDescription: <paramref name="description"/> as its formatter wrote it, its first font

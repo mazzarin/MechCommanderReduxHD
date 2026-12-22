@@ -1,6 +1,7 @@
 #pragma once
 
 #include "logistics/MCClassicTokens.h"
+#include "ui/MCRmlGameFonts.h"
 
 #include <RmlUi/Core/Types.h>
 
@@ -60,6 +61,14 @@ namespace MCRmlClassic
     /// the view larger than 640x480 both ways), else at 640x480, shown scaled.
     /// </summary>
     bool DrawnSharp(const MCView& view, bool hd);
+
+    /// <summary>
+    /// How the words are drawn on <paramref name="view"/> with HD art on or not (<paramref name="hd"/>). Not
+    /// <see cref="DrawnSharp"/>: their pixels, scaled with the screen. Else 1998's own letters, their pixels a whole
+    /// number of the window's, wherever that number is near the view's scale (1080, 1440 and 1600 lines); on a view of
+    /// four times and more that no whole number is as near, as shapes at the full size (4K). Any other: the strokes.
+    /// </summary>
+    MCRmlGameFonts::MCLettering LetteringOf(const MCView& view, bool hd);
 
     /// <summary>
     /// Registers CLASSIC's elements with RmlUi (after its start): <c>&lt;classic-stage&gt;</c>, the 1998 screen, laid out in

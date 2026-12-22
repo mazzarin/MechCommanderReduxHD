@@ -60,15 +60,18 @@ namespace
     constexpr size_t CoverageChannel = 1;
     /// <summary>The fields of a glyph picture's source after the scheme: font, drawing, colours.</summary>
     constexpr size_t SourceFields = 3;
-    constexpr std::string_view SharpWord = "sharp";
-    constexpr std::string_view PixelsWord = "pixels";
+    /// <summary>A drawing's word in a source, by MCLettering::MCWay; the last two have their Times after it.</summary>
+    constexpr std::array<std::string_view, 4> WayWords = {"pixels", "sharp", "whole", "shapes"};
     constexpr std::string_view InkWord = "ink";
     constexpr char FieldMark = ':';
+
+    using MCRmlGameFonts::MCLettering;
+    using MCWay = MCLettering::MCWay;
 
     /// <summary>The engine's state: the drawing chosen, the palette and the pictures made.</summary>
     struct MCState
     {
-        bool Sharp = false;
+        MCLettering Lettering;
         uint64_t Palette = 0;
         /// <summary>One more whenever the words are to be made again (RmlUi's GetVersion).</summary>
         int Version = 1;
@@ -94,8 +97,15 @@ namespace
             std::shared_ptr<const MCUiTexture> Texture;
             int32_t Width = 0;
             int32_t Height = 0;
-            /// <summary>The picture's texels a font pixel spans (MCSharpText::Scale sharp, else 1).</summary>
+            /// <summary>The picture's texels a font pixel spans.</summary>
             int32_t Scale = 1;
+            /// <summary>The whole window pixels a font pixel is drawn as; 0: as the stage's scale makes it.</summary>
+            int32_t Whole = 0;
+            /// <summary>
+            /// The texels past a glyph's cell drawn with it, so an edge on the cell's side is blended both ways (the
+            /// padding round it, clear).
+            /// </summary>
+            int32_t Margin = 0;
             std::array<MCGlyph, Characters> Glyphs;
         };
 
@@ -165,10 +175,39 @@ namespace
     }
 
     /// <summary>The source of a font's glyph picture: <c>mc-font:&lt;stem&gt;:&lt;drawing&gt;:&lt;colours&gt;</c>.</summary>
-    std::string SourceOf(std::string_view stem, bool sharp, bool ink, uint64_t palette)
+    std::string SourceOf(std::string_view stem, const MCLettering& lettering, bool ink, uint64_t palette)
     {
-        return std::format("{}{}{}{}{}{}", MCRmlGameFonts::Scheme, stem, FieldMark, sharp ? SharpWord : PixelsWord,
-                           FieldMark, ink ? std::string(InkWord) : std::format("{:016x}", palette));
+        const bool timed = lettering.Way == MCWay::Whole || lettering.Way == MCWay::Shapes;
+        return std::format("{}{}{}{}{}{}{}", MCRmlGameFonts::Scheme, stem, FieldMark,
+                           WayWords[static_cast<size_t>(lettering.Way)],
+                           timed ? std::to_string(lettering.Times) : std::string(), FieldMark,
+                           ink ? std::string(InkWord) : std::format("{:016x}", palette));
+    }
+
+    /// <summary>The drawing a source's field names (<see cref="WayWords"/>, and its Times); none: no drawing's.</summary>
+    std::optional<MCLettering> LetteringNamed(std::string_view field)
+    {
+        for (size_t way = 0; way < WayWords.size(); ++way)
+        {
+            if (!field.starts_with(WayWords[way]))
+            {
+                continue;
+            }
+
+            MCLettering named{.Way = static_cast<MCWay>(way)};
+            const std::string_view times = field.substr(WayWords[way].size());
+
+            if (named.Way != MCWay::Whole && named.Way != MCWay::Shapes)
+            {
+                return times.empty() ? std::optional(named) : std::nullopt;
+            }
+
+            const auto [end, error] = std::from_chars(times.data(), times.data() + times.size(), named.Times);
+            return error == std::errc() && end == times.data() + times.size() && named.Times > 0 ? std::optional(named)
+                                                                                                 : std::nullopt;
+        }
+
+        return std::nullopt;
     }
 
     /// <summary>Places glyph layers left to right in rows of <see cref="PictureWidth"/>, growing down.</summary>
@@ -222,25 +261,37 @@ namespace
         return {times(colour.R), times(colour.G), times(colour.B), coverage};
     }
 
-    /// <summary>A glyph's layers as its picture holds them: its sharp redraws, else its pixels.</summary>
+    /// <summary>
+    /// A glyph's layers as its picture holds them: its sharp redraws for <paramref name="strokes"/>, else its pixels,
+    /// each <paramref name="scale"/> texels a side.
+    /// </summary>
     std::vector<MCLayerTexels> LayersOf(const MCSharpPictures::MCFontGlyph& glyph,
-                                        const MCSharpText::MCFontLayers& layers, bool sharp, bool ink,
+                                        const MCSharpText::MCFontLayers& layers, bool strokes, int32_t scale, bool ink,
                                         const std::array<MCVfxRgb, Characters>& palette)
     {
         std::vector<MCLayerTexels> made;
 
-        if (!sharp)
+        if (!strokes)
         {
-            MCLayerTexels pixels{glyph.Pitch, glyph.Height, {}, false};
-            pixels.Rgba.resize(static_cast<size_t>(glyph.Pitch) * static_cast<size_t>(glyph.Height) * RgbaBytes);
+            MCLayerTexels pixels{glyph.Pitch * scale, glyph.Height * scale, {}, false};
+            pixels.Rgba.resize(static_cast<size_t>(pixels.Width) * static_cast<size_t>(pixels.Height) * RgbaBytes);
 
-            for (size_t at = 0; at < static_cast<size_t>(glyph.Pitch) * static_cast<size_t>(glyph.Height); ++at)
+            for (int32_t y = 0; y < pixels.Height; ++y)
             {
-                const uint8_t value = glyph.Pixels[at];
-
-                if (value != MCSharpText::NoInk)
+                for (int32_t x = 0; x < pixels.Width; ++x)
                 {
-                    std::ranges::copy(Covered(ink, palette, value, Opaque), pixels.Rgba.begin() + at * RgbaBytes);
+                    const uint8_t value =
+                        glyph.Pixels[static_cast<size_t>(y / scale) * static_cast<size_t>(glyph.Pitch) +
+                                     static_cast<size_t>(x / scale)];
+
+                    if (value != MCSharpText::NoInk)
+                    {
+                        const size_t to =
+                            (static_cast<size_t>(y) * static_cast<size_t>(pixels.Width) + static_cast<size_t>(x)) *
+                            RgbaBytes;
+                        std::ranges::copy(Covered(ink, palette, value, Opaque),
+                                          pixels.Rgba.begin() + static_cast<ptrdiff_t>(to));
+                    }
                 }
             }
 
@@ -307,7 +358,8 @@ namespace
     }
 
     /// <summary>A font's glyphs in one picture, or why not.</summary>
-    std::expected<MCState::MCPicture, std::string> MakePicture(std::string_view stem, bool sharp, bool ink,
+    std::expected<MCState::MCPicture, std::string> MakePicture(std::string_view stem, const MCLettering& lettering,
+                                                               bool ink,
                                                                const std::array<MCVfxRgb, Characters>& palette)
     {
         const std::optional<std::span<const uint8_t>> font = FontBytes(stem);
@@ -317,9 +369,13 @@ namespace
             return std::unexpected(std::format("the game's font {}.fnt isn't loaded", stem));
         }
 
-        const MCSharpText::MCFontLayers layers = sharp ? MCSharpText::LayersOf(*font) : MCSharpText::MCFontLayers{};
+        const bool strokes = lettering.Way == MCWay::Strokes;
+        const bool shapes = lettering.Way == MCWay::Shapes;
+        const MCSharpText::MCFontLayers layers = strokes ? MCSharpText::LayersOf(*font) : MCSharpText::MCFontLayers{};
         MCState::MCPicture picture;
-        picture.Scale = sharp ? MCSharpText::Scale : 1;
+        picture.Scale = strokes ? MCSharpText::Scale : (shapes ? lettering.Times : 1);
+        picture.Whole = lettering.Way == MCWay::Whole ? lettering.Times : 0;
+        picture.Margin = shapes ? Padding : 0;
         MCShelves shelves;
         std::vector<std::pair<MCState::MCLayerPlace, MCLayerTexels>> placed;
         const int32_t count = std::min(MCSharpPictures::FontGlyphCount(*font), Characters);
@@ -338,7 +394,7 @@ namespace
             kept.Columns = glyph->Pitch;
             kept.Rows = glyph->Height;
 
-            for (MCLayerTexels& layer : LayersOf(*glyph, layers, sharp, ink, palette))
+            for (MCLayerTexels& layer : LayersOf(*glyph, layers, strokes, picture.Scale, ink, palette))
             {
                 const MCState::MCLayerPlace box = shelves.Place(layer.Width + Padding * 2, layer.Height + Padding * 2);
                 const MCState::MCLayerPlace place{box.X + Padding, box.Y + Padding};
@@ -356,7 +412,7 @@ namespace
             CopyLayer(rgba, layer, place);
         }
 
-        picture.Texture = MCRmlRecorder::MakeTexture(picture.Width, picture.Height, std::move(rgba), sharp);
+        picture.Texture = MCRmlRecorder::MakeTexture(picture.Width, picture.Height, std::move(rgba), strokes || shapes);
         return picture;
     }
 
@@ -387,11 +443,18 @@ namespace
             rest = rest.substr(std::min(mark + 1, rest.size()));
         }
 
-        const bool sharp = fields[1] == SharpWord;
+        const std::optional<MCLettering> lettering = LetteringNamed(fields[1]);
+
+        if (!lettering.has_value())
+        {
+            return std::unexpected(
+                std::format("'{}' isn't a way the game's fonts are drawn ('{}')", fields[1], source));
+        }
+
         const bool ink = fields[2] == InkWord;
         // A picture in palette colours is made in the palette now: its source names the one it was asked in, and the
         // words are made again (Refresh) when the palette changes.
-        std::expected<MCState::MCPicture, std::string> made = MakePicture(fields[0], sharp, ink, PaletteNow());
+        std::expected<MCState::MCPicture, std::string> made = MakePicture(fields[0], *lettering, ink, PaletteNow());
 
         if (!made)
         {
@@ -486,7 +549,8 @@ namespace
                 width += VfxCharacterWidth(face->Bytes, character);
             }
 
-            return width;
+            // As it's drawn, so what RmlUi puts after a line, or at its right, is by the letters.
+            return MCRmlGameFonts::WidthShown(width);
         }
 
         int GenerateString(Rml::RenderManager& render, Rml::FontFaceHandle handle, Rml::FontEffectsHandle effects,
@@ -503,7 +567,7 @@ namespace
             }
 
             const MCState& state = State();
-            const std::string source = SourceOf(face->Stem, state.Sharp, face->Ink, state.Palette);
+            const std::string source = SourceOf(face->Stem, state.Lettering, face->Ink, state.Palette);
             const auto picture = PictureOf(source);
             const std::vector<uint8_t> characters =
                 MCRmlGameFonts::Characters(std::string_view(string.begin(), string.end()));
@@ -519,34 +583,38 @@ namespace
                     advance += VfxCharacterWidth(face->Bytes, character);
                 }
 
-                return advance;
+                return MCRmlGameFonts::WidthShown(advance);
             }
 
             const MCState::MCPicture& glyphs = picture->get();
             Rml::Mesh mesh;
-            const float top = position.y - face->Metrics.ascent;
             const auto u = [&glyphs](int32_t texel)
             { return static_cast<float>(texel) / static_cast<float>(glyphs.Width); };
             const auto v = [&glyphs](int32_t texel)
             { return static_cast<float>(texel) / static_cast<float>(glyphs.Height); };
 
+            const float margin = static_cast<float>(glyphs.Margin) / static_cast<float>(glyphs.Scale);
+            const float top = position.y - face->Metrics.ascent - margin;
+
             for (const uint8_t character : characters)
             {
                 const MCState::MCGlyph& glyph = glyphs.Glyphs[character];
-                const float left = position.x + static_cast<float>(advance);
+                const float left = position.x + static_cast<float>(advance) - margin;
 
                 // Back to front, each over the one before, as release 12 drew a two-tone glyph's layers.
                 for (const MCState::MCLayerPlace& layer : glyph.Layers)
                 {
                     const auto first = static_cast<int>(mesh.vertices.size());
-                    const float right = left + static_cast<float>(glyph.Columns);
-                    const float bottom = top + static_cast<float>(glyph.Rows);
-                    const int32_t far = layer.X + glyph.Columns * glyphs.Scale;
-                    const int32_t low = layer.Y + glyph.Rows * glyphs.Scale;
-                    mesh.vertices.push_back({{left, top}, colour, {u(layer.X), v(layer.Y)}});
-                    mesh.vertices.push_back({{right, top}, colour, {u(far), v(layer.Y)}});
+                    const float right = left + static_cast<float>(glyph.Columns) + margin * 2;
+                    const float bottom = top + static_cast<float>(glyph.Rows) + margin * 2;
+                    const int32_t start = layer.X - glyphs.Margin;
+                    const int32_t high = layer.Y - glyphs.Margin;
+                    const int32_t far = layer.X + glyph.Columns * glyphs.Scale + glyphs.Margin;
+                    const int32_t low = layer.Y + glyph.Rows * glyphs.Scale + glyphs.Margin;
+                    mesh.vertices.push_back({{left, top}, colour, {u(start), v(high)}});
+                    mesh.vertices.push_back({{right, top}, colour, {u(far), v(high)}});
                     mesh.vertices.push_back({{right, bottom}, colour, {u(far), v(low)}});
-                    mesh.vertices.push_back({{left, bottom}, colour, {u(layer.X), v(low)}});
+                    mesh.vertices.push_back({{left, bottom}, colour, {u(start), v(low)}});
                     mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
                 }
 
@@ -558,7 +626,7 @@ namespace
                 meshes.push_back({std::move(mesh), render.LoadTexture(source)});
             }
 
-            return advance;
+            return MCRmlGameFonts::WidthShown(advance);
         }
 
         int GetVersion(Rml::FontFaceHandle handle) override
@@ -607,25 +675,36 @@ std::expected<MCRmlRecorder::MCLoaded, std::string> MCRmlGameFonts::Load(std::st
         return std::unexpected(picture.error());
     }
 
-    return MCRmlRecorder::MCLoaded{picture->get().Texture, picture->get().Width, picture->get().Height};
+    return MCRmlRecorder::MCLoaded{picture->get().Texture, picture->get().Width, picture->get().Height,
+                                   picture->get().Whole};
 }
 
-void MCRmlGameFonts::Refresh(bool sharp)
+void MCRmlGameFonts::Refresh(const MCLettering& lettering)
 {
     MCState& state = State();
     const uint64_t palette = PaletteKey(PaletteNow());
 
-    if (sharp != state.Sharp || palette != state.Palette)
+    if (lettering != state.Lettering || palette != state.Palette)
     {
-        state.Sharp = sharp;
+        state.Lettering = lettering;
         state.Palette = palette;
         ++state.Version;
     }
 }
 
-bool MCRmlGameFonts::Sharp()
+const MCRmlGameFonts::MCLettering& MCRmlGameFonts::Lettering()
 {
-    return State().Sharp;
+    return State().Lettering;
+}
+
+int MCRmlGameFonts::WidthShown(int width)
+{
+    return static_cast<int>(std::lround(static_cast<float>(width) * State().Lettering.Share));
+}
+
+int MCRmlGameFonts::WidthShown(const MCGuiFont& font, std::string_view text)
+{
+    return WidthShown(font.Width(text));
 }
 
 void MCRmlGameFonts::Forget()

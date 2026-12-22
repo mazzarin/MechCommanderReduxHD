@@ -9,6 +9,7 @@
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
 #include "main/MCMPPlayerLights.h"
+#include "ui/MCRmlGameFonts.h"
 #include "MCPort.h"
 
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
@@ -144,10 +145,15 @@ void MCClassicMatch::TypeAtEnd(Rml::Element& box)
 
 void MCClassicMatch::MCChatBox::Place(int32_t left, int32_t top, int32_t extra)
 {
-    if (left == _Left && top == _Top && extra == _Extra)
+    // The caret stands by the letters as they're drawn, which a window's size changes.
+    const float share = MCRmlGameFonts::Lettering().Share;
+
+    if (left == _Left && top == _Top && extra == _Extra && share == _Share)
     {
         return;
     }
+
+    _Share = share;
 
     _Left = left;
     _Top = top;
@@ -292,7 +298,8 @@ void MCClassicMatch::MCChatBox::Layout()
 
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
     const std::vector<std::string_view> measured = Broken(shown, false);
-    _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
+    _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX)
+                                        : MCRmlGameFonts::WidthShown(font, measured.back()) + TextX + 1);
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }
 
@@ -343,16 +350,19 @@ void MCClassicMatch::PaintChatWindow(MCPainter& painter, const MCChatWindow& cha
     const int offset = chat.Scroll.Offset();
     MCPainter view = window.Clipped(ChatInset, ChatInset, historyWidth, paneHeight).At(ChatInset, ChatInset - offset);
 
+    MCClassicParts::MCRunPlaces places;
+
     for (const MCHistoryRun& piece : chat.Runs)
     {
         const MCSmuti::MCRun& run = piece.Run;
+        const int left = places.LeftOf(run);
 
         if (run.Y + piece.Shown <= offset || run.Y >= offset + paneHeight)
         {
             continue;
         }
 
-        view.Clipped(run.X, run.Y, MCPainter::Uncut, piece.Shown).Text(run.X, run.Y, *run.Font, run.Text);
+        view.Clipped(left, run.Y, MCPainter::Uncut, piece.Shown).Text(left, run.Y, *run.Font, run.Text);
     }
 
     MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, paneHeight, chat.Scroll);

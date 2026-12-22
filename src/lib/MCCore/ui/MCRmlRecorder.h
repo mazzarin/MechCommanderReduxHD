@@ -26,6 +26,11 @@ public:
         std::shared_ptr<const MCUiTexture> Texture;
         int32_t Width = 0;
         int32_t Height = 0;
+        /// <summary>
+        /// Port-only (CLASSIC's words, MCRmlGameFonts): how many whole window pixels a stage's pixel of it is drawn as
+        /// (<see cref="Whole"/>), whatever the stage's transform makes it; 0: as the transform does.
+        /// </summary>
+        int32_t WholeTimes = 0;
     };
 
     /// <summary>What <see cref="LoadTexture"/> reads a picture's source with.</summary>
@@ -105,6 +110,8 @@ private:
     std::unordered_map<Rml::TextureHandle, std::shared_ptr<const MCUiTexture>> _Textures;
     /// <summary>The handles of those read from a file (PicturesKept).</summary>
     std::unordered_set<Rml::TextureHandle> _Read;
+    /// <summary>Those drawn in whole window pixels, and how many a stage's pixel is (MCLoaded::WholeTimes).</summary>
+    std::unordered_map<Rml::TextureHandle, int32_t> _WholeTimes;
     /// <summary>The live pictures' handles, by the source each stands for, and what each source shows now.</summary>
     std::unordered_map<Rml::TextureHandle, std::string> _LiveOf;
     std::unordered_map<std::string, std::shared_ptr<const MCUiTexture>> _Live;
@@ -125,14 +132,25 @@ private:
     {
         Rml::Vector2f Translation;
         Rml::Matrix4f Transform;
+        int32_t WholeTimes = 0;
         std::shared_ptr<const MCUiGeometry> Geometry;
     };
 
     std::unordered_map<Rml::CompiledGeometryHandle, MCTransformed> _TransformedOf;
 
-    /// <summary>The geometry <paramref name="geometry"/> moved by <paramref name="translation"/> through the transform.</summary>
+    /// <summary>
+    /// The geometry <paramref name="geometry"/> moved by <paramref name="translation"/> through the transform; with
+    /// <paramref name="wholeTimes"/>, in whole window pixels (<see cref="Whole"/>).
+    /// </summary>
     std::shared_ptr<const MCUiGeometry> Transformed(Rml::CompiledGeometryHandle geometry, const MCUiGeometry& source,
-                                                    Rml::Vector2f translation);
+                                                    Rml::Vector2f translation, int32_t wholeTimes);
+
+    /// <summary>
+    /// Port-only: lines of words as rectangles, four corners each from its top left (MCRmlGameFonts' glyph cells), each
+    /// of the stage's pixels <paramref name="times"/> whole window pixels a side: a line starts on the window pixel
+    /// nearest where the transform puts its first letter, in the middle of its height there.
+    /// </summary>
+    std::shared_ptr<MCUiGeometry> Whole(const MCUiGeometry& source, Rml::Vector2f translation, int32_t times) const;
 
     /// <summary>The window pixels whose centres lie in the bounds of <paramref name="vertices"/> as drawn.</summary>
     SDL_Rect Covered(const MCUiGeometry& source, Rml::Vector2f translation) const;

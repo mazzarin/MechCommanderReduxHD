@@ -9,6 +9,9 @@ namespace
 {
     /// <summary>The bytes of an RGBA8 pixel.</summary>
     constexpr size_t PixelBytes = 4;
+    /// <summary>A rectangle's corners in a line of words, from its top left clockwise.</summary>
+    constexpr size_t Corners = 4;
+    constexpr size_t BottomLeft = 3;
 }
 
 MCRmlRecorder::MCRmlRecorder(MCLoader loader) : _Loader(std::move(loader))
@@ -75,7 +78,10 @@ void MCRmlRecorder::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Ve
 
     if (_Transform.has_value())
     {
-        draw = MCUiDraw{.Geometry = Transformed(geometry, *found->second, translation), .Exact = true};
+        const auto whole = _WholeTimes.find(texture);
+        draw = MCUiDraw{.Geometry = Transformed(geometry, *found->second, translation,
+                                                whole != _WholeTimes.end() ? whole->second : 0),
+                        .Exact = true};
     }
 
     if (const auto live = _LiveOf.find(texture); live != _LiveOf.end())
@@ -157,6 +163,12 @@ Rml::TextureHandle MCRmlRecorder::LoadTexture(Rml::Vector2i& textureDimensions, 
     textureDimensions = Rml::Vector2i(loaded->Width, loaded->Height);
     const Rml::TextureHandle handle = Keep(std::move(loaded->Texture));
     _Read.insert(handle);
+
+    if (loaded->WholeTimes > 0)
+    {
+        _WholeTimes.emplace(handle, loaded->WholeTimes);
+    }
+
     return handle;
 }
 
@@ -187,6 +199,7 @@ void MCRmlRecorder::ReleaseTexture(Rml::TextureHandle texture)
 {
     _Textures.erase(texture);
     _Read.erase(texture);
+    _WholeTimes.erase(texture);
     _LiveOf.erase(texture);
 }
 
@@ -227,26 +240,70 @@ namespace
 }
 
 std::shared_ptr<const MCUiGeometry> MCRmlRecorder::Transformed(Rml::CompiledGeometryHandle geometry,
-                                                               const MCUiGeometry& source, Rml::Vector2f translation)
+                                                               const MCUiGeometry& source, Rml::Vector2f translation,
+                                                               int32_t wholeTimes)
 {
     const Rml::Matrix4f& transform = *_Transform;
 
     if (const auto kept = _TransformedOf.find(geometry);
-        kept != _TransformedOf.end() && kept->second.Translation == translation && kept->second.Transform == transform)
+        kept != _TransformedOf.end() && kept->second.Translation == translation &&
+        kept->second.Transform == transform && kept->second.WholeTimes == wholeTimes)
     {
         return kept->second.Geometry;
     }
 
-    auto moved = std::make_shared<MCUiGeometry>(source);
+    std::shared_ptr<MCUiGeometry> moved;
 
-    for (MCUiVertex& vertex : moved->Vertices)
+    if (wholeTimes > 0)
     {
-        const Rml::Vector2f place = Through(transform, vertex.X + translation.x, vertex.Y + translation.y);
-        vertex.X = place.x;
-        vertex.Y = place.y;
+        moved = Whole(source, translation, wholeTimes);
+    }
+    else
+    {
+        moved = std::make_shared<MCUiGeometry>(source);
+
+        for (MCUiVertex& vertex : moved->Vertices)
+        {
+            const Rml::Vector2f place = Through(transform, vertex.X + translation.x, vertex.Y + translation.y);
+            vertex.X = place.x;
+            vertex.Y = place.y;
+        }
     }
 
-    _TransformedOf.insert_or_assign(geometry, MCTransformed{translation, transform, moved});
+    _TransformedOf.insert_or_assign(geometry, MCTransformed{translation, transform, wholeTimes, moved});
+    return moved;
+}
+
+std::shared_ptr<MCUiGeometry> MCRmlRecorder::Whole(const MCUiGeometry& source, Rml::Vector2f translation,
+                                                   int32_t times) const
+{
+    auto moved = std::make_shared<MCUiGeometry>(source);
+    const auto scaled = static_cast<float>(times);
+    // The line the rectangles are on: its first one's top left, on the stage and in the window.
+    Rml::Vector2f line;
+    Rml::Vector2f start;
+
+    for (size_t first = 0; first + Corners <= source.Vertices.size(); first += Corners)
+    {
+        const MCUiVertex& corner = source.Vertices[first];
+
+        if (first == 0 || corner.Y != line.y)
+        {
+            line = {corner.X, corner.Y};
+            const float tall = source.Vertices[first + BottomLeft].Y - corner.Y;
+            const Rml::Vector2f top = Through(*_Transform, line.x + translation.x, line.y + translation.y);
+            const Rml::Vector2f low = Through(*_Transform, line.x + translation.x, line.y + tall + translation.y);
+            start = {std::round(top.x), std::round((top.y + low.y - tall * scaled) / 2.0f)};
+        }
+
+        for (size_t at = first; at < first + Corners; ++at)
+        {
+            MCUiVertex& vertex = moved->Vertices[at];
+            vertex.X = start.x + std::round((vertex.X - line.x) * scaled);
+            vertex.Y = start.y + std::round((vertex.Y - line.y) * scaled);
+        }
+    }
+
     return moved;
 }
 

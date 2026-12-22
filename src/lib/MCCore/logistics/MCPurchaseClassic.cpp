@@ -23,6 +23,7 @@
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlGameFonts.h"
 
 #include <algorithm>
 #include <array>
@@ -1811,11 +1812,12 @@ void MCPurchaseClassic::PaintDialog(MCPainter& painter) const
 
     // The figures, right at 0x8e as the black font measures them.
     const std::string cost = std::to_string(std::abs(deal.UnitCost));
-    box.Text(FiguresRight - MedBlackFont->Width(cost), CostTop, *MedWhiteFont, cost);
+    box.Text(FiguresRight - MCRmlGameFonts::WidthShown(*MedBlackFont, cost), CostTop, *MedWhiteFont, cost);
     const std::string left = std::to_string(ResourcePoints - deal.Quantity * deal.UnitCost);
-    box.Text(FiguresRight - MedBlackFont->Width(left), RemainingTop, *MedWhiteFont, left);
+    box.Text(FiguresRight - MCRmlGameFonts::WidthShown(*MedBlackFont, left), RemainingTop, *MedWhiteFont, left);
     const std::string quantity = std::to_string(deal.Quantity);
-    box.Text((QuantityWidth - MedBlackFont->Width(quantity)) / 2 + QuantityLeft, QuantityTop, *MedWhiteFont, quantity);
+    box.Text((QuantityWidth - MCRmlGameFonts::WidthShown(*MedBlackFont, quantity)) / 2 + QuantityLeft, QuantityTop,
+             *MedWhiteFont, quantity);
 
     if (deal.Type >= 0 && static_cast<size_t>(deal.Type) < KindTitles.size())
     {
