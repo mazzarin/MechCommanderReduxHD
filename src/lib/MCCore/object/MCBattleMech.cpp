@@ -1826,9 +1826,13 @@ auto MCBattleMech::Render() -> void
         }
     }
 
-    // The selected mech's queued orders: waypoint markers, joined by lines when the queue is drawn as a path.
-    if (GetCommanderId() == HomeCommander()->GetId() && !WaypointMarkerShapes().empty() && Selected != 0 &&
-        Pilot.lock() != nullptr && Pilot.lock()->GetTacOrderQueueSize() > 0)
+    // The selected mech's queued orders: waypoint markers, joined by lines when the queue is drawn as a path. Port fix
+    // (Redux HD): a mech of this game's player's by its slot too, as one handed over by a player who left keeps that
+    // player's commander (MCMechHandover).
+    const bool ours = GetCommanderId() == HomeCommander()->GetId() || NetPlayerId >= 0;
+
+    if (ours && !WaypointMarkerShapes().empty() && Selected != 0 && Pilot.lock() != nullptr &&
+        Pilot.lock()->GetTacOrderQueueSize() > 0)
     {
         MCTacticalOrder tacOrder;
         tacOrder.Reset();

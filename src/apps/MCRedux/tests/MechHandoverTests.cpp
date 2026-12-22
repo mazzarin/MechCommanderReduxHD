@@ -4,6 +4,9 @@
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
+#include "engine/MCElementBuffer.h"
+#include "engine/MCVfxElement.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
@@ -23,6 +26,7 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectType.h"
+#include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): a dropped player's units handed to a teammate still playing (network/MCMechHandover.h).
 
@@ -552,6 +556,65 @@ TEST_CASE_ISOLATED("game: a dropped player's lead 'Mech is destroyed and its new
                                  REQUIRE(MCTestGuest::SettleUntil([&mech] { return mech.WreckDone; }));
                              });
     }
+}
+
+/// <summary>
+/// The waypoints ANN queues for one of BOB's 'Mechs are drawn while she has it picked, as her own 'Mech's are. Red
+/// before: his showed none, though it walked them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a dropped player's 'Mech shows its new player the waypoints it is given")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float Aside = 200.0f;
+    MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    const std::shared_ptr<MCMultiPlayer> game = MatchWithBobsMechs("29807", sally, bob);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(!WaypointMarkerShapes().empty());
+
+    // The waypoints' markers in the last frame drawn.
+    const auto markers = []
+    {
+        size_t shown = 0;
+
+        for (size_t i = 0; i < ElementList().MadeCount(); i++)
+        {
+            const auto* shape = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
+            shown += shape != nullptr && shape->ShapeTable.data() == WaypointMarkerShapes().data() ? 1 : 0;
+        }
+
+        return shown;
+    };
+
+    for (const int32_t part : {512, BobsPoint, BobsOther})
+    {
+        const MCTest::Scope scope(std::format("part {}", part));
+        const std::shared_ptr<MCMover> mech = GetMoverFromPartId(part);
+        REQUIRE(mech != nullptr);
+        Eye()->ChangeTarget(mech, true);
+        iface->ClearMechSelection();
+        iface->SelectMech(part);
+
+        for (const float away : {Aside, 2.0f * Aside})
+        {
+            MCVector3D goal = mech->GetPosition();
+            goal.X += away;
+            goal.Z = MCTerrain::GetTerrainElevation(goal);
+            MCTacticalOrder order = MoveOrder(goal);
+            order.Pack();
+            REQUIRE_EQ(mech->GetPilot()->AddQueuedTacOrder(order), 0);
+        }
+
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        REQUIRE(mech->GetPilot()->GetTacOrderQueueSize() > 0);
+        CHECK_EQ(markers(), static_cast<size_t>(mech->GetPilot()->GetTacOrderQueueSize()));
+    }
+
+    sally.Leave();
 }
 
 namespace
