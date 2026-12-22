@@ -204,6 +204,8 @@ private:
     bool _Hosting = false;
     bool _Public = false;
     bool _KeepPlace = false;
+    /// <summary>A host's, coming back to its place (<see cref="HostAgain"/>): a connection that fails is tried again.</summary>
+    bool _ComingBack = false;
     bool _UnlistedTold = false;
     std::string _Code;
     Stage _Stage = Stage::Service;
