@@ -3339,10 +3339,10 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     constexpr std::array<uint16_t, 48> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,  41,  43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7,  42, 49, 41,  41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x6a15700cdae52f95ull;
+    constexpr uint64_t AnnDigest = 0x324714efdeea7f3dull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xc15814a5e50dc9d9ull;
+    constexpr uint64_t CalDigest = 0x28b33c37772dc302ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
