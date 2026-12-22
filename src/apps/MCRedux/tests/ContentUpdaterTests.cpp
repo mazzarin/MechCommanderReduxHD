@@ -4323,6 +4323,47 @@ TEST_CASE_ISOLATED("first start: a file downloaded and then lost before it goes 
     SDL_Quit();
 }
 
+TEST_CASE_ISOLATED("first start: HD that doesn't fit the disk: PLAY WITHOUT HD, between TRY AGAIN and QUIT, gets the "
+                   "game alone and leaves HD to choose later; with no room for the game itself, it isn't offered")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("get-content-no-room");
+    const std::filesystem::path& game = release.Game.Path();
+    MakePastAnyDisk(release, "HD/terrain.hda");
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    { return std::make_unique<MCFolderSource>(release.Host.Path()); },
+                                    .Window = TestWindow(2, "first start no room for hd")};
+
+    // The setup's answers have HD, and the disk has room for the game alone. QUIT, the last of three, leaves it so.
+    PrepareFirstStart(release);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+    CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
+
+    // PLAY WITHOUT HD gets the game.
+    start.Window = TestWindow(1);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithoutHd);
+    CHECK(!MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
+    CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v2"));
+    CHECK(!std::filesystem::exists(game / "HD"));
+
+    // No room for the game either: the second button is QUIT, and the answers stay.
+    MakePastAnyDisk(release, "data/changed.fit");
+    PrepareFirstStart(release);
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, WithoutHd).has_value());
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithoutHd);
+    CHECK(MCContentUpdater::AwaitsInstall(*MakeDisk(), game));
+    SDL_Quit();
+}
+
 TEST_CASE_ISOLATED("first start: a host that answers nothing: --get-content's window gives up once the ride-out has "
                    "gone by, says the network isn't letting the game through over TRY AGAIN and QUIT, and QUIT ends "
                    "it")

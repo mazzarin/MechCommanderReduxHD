@@ -121,16 +121,27 @@ namespace MCFirstStart
     /// <returns>True when the work was done, false when the player closed the window, or what failed.</returns>
     std::expected<bool, MCFailure> Run(std::string_view heading, MCWork work, const MCWindowOptions& options = {});
 
+    /// <summary>A way on when the work failed, besides trying again: its button, between TRY AGAIN and QUIT.</summary>
+    struct MCWayOn
+    {
+        std::string_view Button;
+        /// <summary>Whether it helps with <paramref name="failure"/>: its button shows only then.</summary>
+        std::function<bool(const MCFailure& failure)> Helps;
+        /// <summary>Its button was pressed: what it changes before the work runs again.</summary>
+        std::function<void()> Take;
+    };
+
     /// <summary>
     /// Runs <paramref name="work"/> as <see cref="Run"/> does; when it fails, the same window says what's wrong
     /// (<see cref="ProblemText"/>, the failure logged) over TRY AGAIN and QUIT, and TRY AGAIN runs the work again in it,
-    /// carrying on from what the work left.
+    /// carrying on from what the work left; so does <paramref name="wayOn"/>'s button, once taken.
     /// </summary>
     /// <returns>
     /// Whether the work was done: false when the player closed the window or chose QUIT; or why the window can't open.
     /// </returns>
     std::expected<bool, std::string> RunAsking(std::string_view heading, const MCWork& work,
-                                               const MCWindowOptions& options = {});
+                                               const MCWindowOptions& options = {},
+                                               MCOptionalRef<const MCWayOn> wayOn = std::nullopt);
 
     /// <summary>
     /// <paramref name="text"/> as <see cref="Ask"/> shows it: lines of at most <paramref name="width"/> letters, broken

@@ -23,6 +23,9 @@ namespace
     constexpr std::string_view HeldHeading = "THE GAME'S FILES ARE DOWNLOADED.";
     constexpr std::string_view HeldText = "ANOTHER COPY OF THE GAME IS RUNNING. CLOSE IT, THEN TRY AGAIN.";
 
+    /// <summary>The way on when HD, chosen in the setup, doesn't fit the disk: the game without it.</summary>
+    constexpr std::string_view WithoutHdButton = "PLAY WITHOUT HD";
+
     /// <summary>A step that gets the content from the release's host: the first start's install, or a repair.</summary>
     using MCContentStep = std::expected<void, MCUpdateWork::MCFailure> (*)(const MCContentUpdater::MCSetup&,
                                                                            MCUpdateDisk&, MCContentStage::MCSource&,
@@ -217,13 +220,47 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
 
 namespace
 {
+    /// <summary>
+    /// PLAY WITHOUT HD, where the disk hasn't the room and what downloads brings an HD pack the copy doesn't have: HD is
+    /// no longer chosen (Preferences' GET gets it later), and the game may fit alone.
+    /// </summary>
+    MCFirstStart::MCWayOn WithoutHd(const MCContentUpdater::MCSetup& setup)
+    {
+        return {.Button = WithoutHdButton,
+                .Helps =
+                    [&setup](const MCFirstStart::MCFailure& failure)
+                {
+                    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+                    const auto installed = MCInstalled::Read(*disk, setup.GameFolder);
+                    return failure.Kind == MCUpdateWork::MCFailureKind::DiskFull && installed &&
+                           !installed->Sets.contains(MCContentList::HdSet) &&
+                           MCContentUpdater::Wanted(setup, *disk, *installed, MCContentUpdater::MCFor::Downloading)
+                               .contains(MCContentList::HdSet);
+                },
+                .Take =
+                    [&setup]
+                {
+                    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+                    const auto installed = MCInstalled::Read(*disk, setup.GameFolder);
+                    const auto chosen = installed ? MCContentUpdater::ChooseWithoutHd(setup, *disk, *installed)
+                                                  : std::unexpected(installed.error());
+
+                    // Still chosen, the download fails as before and the window asks again.
+                    if (!chosen)
+                    {
+                        SDL_Log("Updates: HD stays chosen: %s", chosen.error().c_str());
+                    }
+                }};
+    }
+
     /// <summary>Downloads the content in the first start's window, asked about there when it doesn't come.</summary>
     /// <returns>None once it's staged and ready to go in, or how the start's content step ends.</returns>
     std::optional<MCOutcome> Download(const MCStart& start)
     {
         // Content that can't come, or whose window the player closed, ends the start; the next one carries on.
+        const MCFirstStart::MCWayOn withoutHd = WithoutHd(*start.Content);
         const std::expected<bool, std::string> done = MCFirstStart::RunAsking(
-            MCContentAtStart::GettingHeading, ContentWork(start, MCContentUpdater::Install), start.Window);
+            MCContentAtStart::GettingHeading, ContentWork(start, MCContentUpdater::Install), start.Window, withoutHd);
 
         if (!done)
         {
@@ -237,8 +274,8 @@ namespace
     /// <summary>
     /// The content a start gets in the first start's window (<paramref name="need"/>, MCInstalled::AtStart's), in a
     /// build that updates its content: downloaded, checked and put in place, the window showing the progress; content
-    /// that doesn't come is asked about there (TRY AGAIN, QUIT). <paramref name="record"/> is then the installed record
-    /// as it is.
+    /// that doesn't come is asked about there (TRY AGAIN, QUIT, and PLAY WITHOUT HD where that's what doesn't fit).
+    /// <paramref name="record"/> is then the installed record as it is.
     /// </summary>
     MCOutcome GetAtStart(const MCStart& start, std::string_view commandLine, MCOptionalRef<MCUpdateLock> lock,
                          MCInstalled::MCStartNeed need, MCInstalled::MCRecord& record)

@@ -67,7 +67,7 @@ namespace MCContentAtStart
     /// A start's content step once any staged update is in place (<see cref="SwapStaged"/>), in a build that updates
     /// its content: the release the game can't play without (MCInstalled::MCStartNeed::Needed), downloaded, checked and
     /// put in place, the window showing the progress, and asked about there (TRY AGAIN, QUIT) when it doesn't come or
-    /// can't go in.
+    /// can't go in; an HD pack the disk has no room for can be left out there (PLAY WITHOUT HD).
     /// The art a program installed alone came for (MCStartNeed::Due) isn't waited for: the game opens on the files it
     /// has. <paramref name="record"/> is then the installed record as it is.
     /// </summary>
