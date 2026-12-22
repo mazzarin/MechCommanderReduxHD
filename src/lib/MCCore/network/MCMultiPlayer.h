@@ -1261,7 +1261,8 @@ public:
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
-    /// a room's next session handed on while its games are on their results, where a leave moves nothing else.
+    /// a room's next session handed on while its games are on their results, where a leave moves nothing else. Hosting it,
+    /// this game sets itself up when the old host's set-up never came.
     /// </summary>
     void TakeSessionHost();
 

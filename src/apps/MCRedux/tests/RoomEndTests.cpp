@@ -13,6 +13,7 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
+#include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -1708,11 +1709,47 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its
     again.Leave();
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): BOB's match on <paramref name="port"/> with this game in it as ANN (the campaign mission
+    /// standing in for it), <paramref name="played"/> done as it starts, played to its results; then his room's next
+    /// session, this game in it on its results, which BOB leaves to it at once (his DONE), what he sent it as it joined
+    /// coming with his leave.
+    /// </summary>
+    MCSessionManager& TakeBobsNextSession(std::string_view port, const std::function<void(Host& bob)>& played)
+    {
+        auto bob = std::make_unique<Host>();
+        REQUIRE(bob->Open(port, "BOB", "BOB'S GAME"));
+        MCSessionManager& manager = JoinBobsMatch(*bob, port);
+        played(*bob);
+        REQUIRE(PlayToResults() != nullptr);
+        bob->Lock();
+        bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+        REQUIRE(SettleUntil([] { return !InSession(); }));
+        bob->Close();
+        bob.reset();
+        auto bobNext = std::make_unique<Host>();
+        bobNext->MakesGroups();
+        REQUIRE(bobNext->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
+        REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+        const uint32_t ann = manager.MyPlayerID;
+        bobNext->SendNumbers(ann, {bobNext->Id(), ann});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bobNext->Id() && manager.HasPlayerNumber; }));
+        bobNext->SendSetup(ann);
+        bobNext->HandOn();
+        REQUIRE(SettleUntil([&] { return manager.IsHost && manager.ServerID == ann; }));
+        CHECK(Mission()->State == MCMissionState::Results);
+        return manager;
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): BOB hosts the rematch's room and leaves it (his DONE) to this game, ANN's, still on its
 /// results. DAN joins before ANN's REMATCH: he's set up as in any room (his number and the team groups, his build's
-/// rules and features known), and ANN's REMATCH opens the room with him in it. Red before: nobody set him up, and the
-/// match couldn't start with him there.
+/// rules and features known), and ANN's REMATCH opens the room with him in it, where START lights. Red before: nobody set
+/// him up; then, BOB's set-up of ANN's game lost with him (his leave is heard before what he sent just before it), he was
+/// told of no groups, and START never lit.
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: REMATCH for every player: a player joining the room handed to a guest still on its results is "
@@ -1724,48 +1761,57 @@ TEST_CASE_ISOLATED(
     }
 
     constexpr std::string_view Port = "29359";
+    constexpr std::string_view MatchMission = "ARENA";
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
     // The process's own network from here: DAN's search below reaches every machine on the port.
     MCTestContextScope scope;
     scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
-    auto bob = std::make_unique<Host>();
-    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
-    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
-    REQUIRE(PlayToResults() != nullptr);
-    bob->Lock();
-    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
-    REQUIRE(SettleUntil([] { return !InSession(); }));
-    bob->Close();
-    bob.reset();
-
-    // His next session, this game in it on its results; then his DONE: his game leaves it to this one.
-    auto bobNext = std::make_unique<Host>();
-    REQUIRE(bobNext->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
-    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    MCSessionManager& manager = TakeBobsNextSession(Port,
+                                                    [&](Host& /*bob*/)
+                                                    {
+                                                        MCRoomPicks picks{.Mission = std::string(MatchMission)};
+                                                        picks.Team1.front() = "BOB";
+                                                        picks.Team2.front() = "ANN";
+                                                        MCRoomEnd::SetMatchPicks(picks);
+                                                    });
     const uint32_t ann = manager.MyPlayerID;
-    bobNext->SendNumbers(ann, {bobNext->Id(), ann});
-    REQUIRE(SettleUntil([&] { return manager.ServerID == bobNext->Id() && manager.HasPlayerNumber; }));
-    bobNext.reset();
-    REQUIRE(SettleUntil([&] { return manager.IsHost && manager.ServerID == ann; }));
-    CHECK(Mission()->State == MCMissionState::Results);
 
     // DAN comes in, at the address BOB's room had.
     Guest dan("DAN", MCMatchRule::Supported);
     dan.SayItHas(MCMatchFeature::Supported);
     dan.Watch(MCMPMessageType::PlayerSetup);
+    dan.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
     REQUIRE(dan.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", Port)));
     REQUIRE(SettleUntil([&] { return manager.GetPlayer(dan.Id()) != nullptr; }));
-    CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::PlayerSetup).empty(); }));
+    REQUIRE(SettleUntil([&] { return !dan.Watched(MCMPMessageType::PlayerSetup).empty(); }));
     CHECK(MultiPlayer()->PlayerFeatures.contains(dan.Id()));
     CHECK(MultiPlayer()->PlayerRules.contains(dan.Id()));
 
-    // ANN's REMATCH: the room is hers, DAN in it.
+    // His set-up names the session's groups; his game goes into everyone's, as it does on it.
+    const auto setup = ReadLinkupMessage<MCMPPlayerSetupMessage>(dan.Watched(MCMPMessageType::PlayerSetup).front());
+
+    for (const auto& [id, name] : {std::pair{uint32_t{setup.AllPlayerGroupID}, "AllPlayerGroup"},
+                                   std::pair{uint32_t{setup.InnerSphereGroupID}, "InnerSphereGroup"},
+                                   std::pair{uint32_t{setup.ClanGroupID}, "ClanGroup"}})
+    {
+        const std::shared_ptr<MCFidpGroup> group = manager.GetGroup(id);
+        REQUIRE(group != nullptr);
+        CHECK_EQ(group->Name, std::string(name));
+    }
+
+    REQUIRE(manager.AddPlayerToGroup(setup.AllPlayerGroupID, dan.Id()));
+    CHECK_EQ(MultiPlayer()->CheckInId, manager.MyPlayer()->PlayerNumber);
+
+    // ANN's REMATCH: the room is hers, DAN in it; on a team each with the match's map, START lights.
     OpenRematchRoom();
     CHECK(MultiPlayer()->IsHost);
     CHECK_EQ(MultiPlayer()->HostID, ann);
-    CHECK(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
+    GlobalLog()->Room.AssignPlayer(dan.Id(), MCRoomModel::Team1, 0, false);
+    CHECK(GlobalLog()->Room.Team2Players[0] == ann);
+    CHECK(SettleUntil([] { return GlobalLog()->Room.CanStart; }));
 }
 
 /// <summary>

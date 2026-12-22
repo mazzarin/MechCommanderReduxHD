@@ -2177,6 +2177,30 @@ void MCMultiPlayer::TakeSessionHost()
     IsServer = SessionManager->IsHost;
     ServerID = SessionManager->ServerID;
     HostID = SessionManager->ServerID;
+
+    if (!IsHost || AllPlayerGroupID != 0)
+    {
+        return;
+    }
+
+    // The old host's set-up of this game went with it: a leave is handled before what was sent just before it. The groups
+    // it made are the session's still, by their names.
+    const auto named = [this](std::string_view name)
+    {
+        const auto group = std::ranges::find(SessionManager->Groups, name, &MCFidpGroup::Name);
+        return group != SessionManager->Groups.end() ? (*group)->Id : 0;
+    };
+
+    if (named(AllPlayerGroupName) != 0)
+    {
+        SDL_Log("MultiPlayer: hosting the session without its old host's set-up: its groups by their names");
+        MCMPPlayerSetupMessage setup{};
+        setup.Header = GuaranteedHeader(MCMPMessageType::PlayerSetup);
+        setup.AllPlayerGroupID = named(AllPlayerGroupName);
+        setup.InnerSphereGroupID = named(InnerSphereGroupName);
+        setup.ClanGroupID = named(ClanGroupName);
+        HandleAppPlayerSetup(HostID, LinkupBytes(setup));
+    }
 }
 
 void MCMultiPlayer::LeaveSession()
