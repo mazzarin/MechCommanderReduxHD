@@ -388,8 +388,8 @@ namespace
     /// <summary>Whether <paramref name="file"/>, as a list names it, lies under the game folder.</summary>
     bool UnderGameFolder(std::string_view file)
     {
-        const std::filesystem::path path = MCFileSystem::FromUtf8(file);
-        return !file.empty() && path.is_relative() && !path.has_root_name() && !file.contains("..");
+        // No root of any kind: Windows takes "/etc/hosts", which names no drive, as relative.
+        return !file.empty() && !MCFileSystem::FromUtf8(file).has_root_path() && !file.contains("..");
     }
 
     /// <summary>Reads <paramref name="piece"/> of <paramref name="file"/> into the system's cache, a run at a time.</summary>
