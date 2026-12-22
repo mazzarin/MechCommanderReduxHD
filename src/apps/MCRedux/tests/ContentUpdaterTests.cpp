@@ -1098,6 +1098,36 @@ TEST_CASE("updater: an update the player asks for: one skipped is offered again,
     }
 }
 
+TEST_CASE(
+    "updater: a release skipped, then asked for while the HD pack's change downloads or waits for the next start, is "
+    "offered by that start")
+{
+    for (const bool ready : {false, true})
+    {
+        MCHostedRelease release(std::format("asked-next-start-{}", ready));
+
+        {
+            MCUpdaterScope scope(release, false);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+            MCUpdater::Answer(MCAnswer::Skip);
+            MCUpdater::ChooseHd(false);
+            REQUIRE(FramesUntil(
+                [&] { return MCUpdater::HdPack().Stage == (ready ? MCStage::Ready : MCStage::Downloading); }));
+            MCUpdater::LookNow();
+            CHECK(MCUpdater::Look() == (ready ? MCLook::NextStart : MCLook::AfterDownload));
+            REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+            CHECK(MCUpdater::Look() == MCLook::NextStart);
+        }
+
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+        MCUpdaterScope next(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::Found);
+    }
+}
+
 TEST_CASE("updater: the program's build isn't out yet: nothing is offered")
 {
     MCHostedRelease release("not-out");
