@@ -139,10 +139,11 @@ public:
     }
 
     /// <summary>
-    /// <paramref name="fits"/>, or a save being read is in error: "doesn't fit" its battle. One being written is only
-    /// noted (<see cref="Misfits"/>): the game got there by itself, so the limit is the one that's wrong.
+    /// <paramref name="fits"/>, or a save being read is in error: "doesn't fit" its battle (<paramref name="fault"/>).
+    /// One being written is only noted (<see cref="Misfits"/>): the game got there by itself, so the limit is the one
+    /// that's wrong.
     /// </summary>
-    void Expect(std::string_view name, bool fits)
+    void Expect(std::string_view name, bool fits, MCSaveFault fault = MCSaveFault::DoesntFit)
     {
         if (fits)
         {
@@ -151,13 +152,19 @@ public:
 
         if (Reading())
         {
-            Fail(name, "doesn't fit");
+            Fail(fault, name, fault == MCSaveFault::DoesntAgree ? "doesn't agree" : "doesn't fit");
         }
         else if (Writing())
         {
             _Misfits.push_back(std::format("[{}] {}{}", _Section, _Prefix, name));
         }
     }
+
+    /// <summary>
+    /// <see cref="Expect"/> for what two parts of the battle say of each other once both are read (MCSaveCheck): named
+    /// by where the check looks, which may be either part.
+    /// </summary>
+    void Agrees(std::string_view name, bool agree) { Expect(name, agree, MCSaveFault::DoesntAgree); }
 
     /// <summary>What was written that a load of it would refuse.</summary>
     const std::vector<std::string>& Misfits() const { return _Misfits; }
@@ -189,11 +196,14 @@ public:
     /// <summary>The section's line of that name, when reading.</summary>
     std::optional<std::string_view> Line(std::string_view name) { return FindLine(name); }
     void SetLine(std::string_view name, std::string_view value) { WriteLine(name, value); }
-    /// <summary>The line couldn't be read: the first such is the save's error.</summary>
-    void Fail(std::string_view name, std::string_view value);
+    /// <summary>
+    /// The line <paramref name="name"/> couldn't be read, <paramref name="fault"/>: the first such is the save's error.
+    /// <paramref name="value"/>, the line or what's wrong with it, goes to the log alone.
+    /// </summary>
+    void Fail(MCSaveFault fault, std::string_view name, std::string_view value);
 
     /// <summary>What stopped a value being read, the first of them.</summary>
-    const std::optional<std::string>& Error() const { return _Error; }
+    const std::optional<MCSaveFailure>& Error() const { return _Error; }
 
     const MCSaveKeys& Keys() const { return *_Keys; }
 
@@ -260,7 +270,7 @@ private:
     std::string _Section;
     /// <summary>The records the lists still to be read may have between them.</summary>
     size_t _Room = 0;
-    std::optional<std::string> _Error;
+    std::optional<MCSaveFailure> _Error;
 };
 
 namespace MCSaveTypes
@@ -542,7 +552,7 @@ template <typename T> void MCSaveArchive::Value(std::string_view name, T& value)
             // Read to its end, or it isn't what this build takes it for.
             if (!Take(text, value) || text.find_first_not_of(' ') != std::string_view::npos)
             {
-                Fail(name, *line);
+                Fail(MCSaveFault::Unread, name, *line);
             }
         }
     }

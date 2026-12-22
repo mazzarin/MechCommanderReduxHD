@@ -27,12 +27,12 @@ namespace MCBattleSave
     /// Puts a battle back over its mission just loaded, as it was: no event raised, no dice rolled, no sound played.
     /// </summary>
     /// <returns>What couldn't be read, the battle then not one to go on with.</returns>
-    std::expected<MCSaveKeys, std::string> Read(std::string_view text);
+    std::expected<MCSaveKeys, MCSaveFailure> Read(std::string_view text);
 
     /// <summary>
     /// What the player had before them put back, once the battlefield is up: <paramref name="keys"/> are Read's.
     /// </summary>
-    std::expected<void, std::string> ReadView(std::string_view text, const MCSaveKeys& keys);
+    std::expected<void, MCSaveFailure> ReadView(std::string_view text, const MCSaveKeys& keys);
 }
 
 /// <summary>

@@ -52,6 +52,7 @@
 #include "save/MCMissionSaveFile.h"
 #include "save/MCPlayedSettings.h"
 #include "save/MCQuickSave.h"
+#include "save/MCSaveText.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
 #include "ui/MCRmlDialog.h"
@@ -261,6 +262,91 @@ TEST_CASE_ISOLATED(
 /// A save's file damaged in any one byte: each part, the header with them, read back as it was written or named as
 /// damaged, never read wrong; and cut short anywhere, the same.
 /// </summary>
+/// <summary>
+/// What a refused battle's reports say of it is only ever the save format's own names: a section the game writes, a
+/// field's names and numbers, a version and a commit; anything else a file holds is "other" or "?", never sent.
+/// </summary>
+TEST_CASE("mission save: a refused battle's report names its part only in the save format's own names")
+{
+    // Sections: the game's, an object's key, numbered ones; a script library's without its file.
+    for (const std::string_view section : {"battle", "mission's own", "movement map", "pilot 3", "script pilot 12",
+                                           "group 2.1", "part:2a4", "part:2a4:2", "made:12"})
+    {
+        CHECK_EQ(MCSaveReportSection(section), std::string(section));
+    }
+
+    CHECK_EQ(MCSaveReportSection("script library lib_tests.abl"), std::string("script library"));
+
+    for (const std::string_view section :
+         {"", "john smith", "Battle", "battle ", "pilot", "pilot x", "pilot 3 4", "pilot 123456789", "group 2.1.3",
+          "part:2A4", "part:", "made:x", "script library", "C:/Users/someone/saves", "mission\n"})
+    {
+        CHECK_EQ(MCSaveReportSection(section), std::string("other"));
+    }
+
+    // Fields: names and numbers between dots, a script's type line; another part is "?", and a long one cut at a dot.
+    for (const std::string_view field :
+         {"Turn", "Force.0.Lance", "MoveOrders.GlobalPath.0.GoalDoor", "Static.hpg2state:type", "_Craters", "part:2a4"})
+    {
+        CHECK_EQ(MCSaveReportField(field), std::string(field));
+    }
+
+    CHECK_EQ(MCSaveReportField("Drop.john smith.Pilot"), std::string("Drop.?.Pilot"));
+    CHECK_EQ(MCSaveReportField("C:/Users/someone"), std::string("?"));
+    CHECK_EQ(MCSaveReportField("0x41"), std::string("?"));
+    CHECK_EQ(MCSaveReportField(""), std::string("?"));
+    CHECK_EQ(MCSaveReportField("Appearance..End"), std::string("Appearance.?.End"));
+    std::string deep = "A";
+
+    for (int32_t i = 0; i < 40; i++)
+    {
+        deep += ".Part";
+    }
+
+    const std::string reported = MCSaveReportField(deep);
+    CHECK(reported.size() <= 80);
+    CHECK(reported.ends_with(".Part"));
+    CHECK(MCSaveReportField(std::string(200, 'a')).size() == 1);
+
+    // The build that made it, as its header says: a release and its build, as a build shows its version.
+    for (const std::string_view version : {"0.9.2 (2950)", "0.9.2", "10.0.12 (1234567)"})
+    {
+        CHECK_EQ(MCSaveReportVersion(version), std::string(version));
+    }
+
+    CHECK_EQ(MCSaveReportVersion(""), std::string());
+
+    for (const std::string_view version : {"JohnSmith", "0.9.2 john", "0.9.2 (2950) john", "0.9.2 ()", "0.9.2 (29a)",
+                                           "0.9", "0.9.2.1", "0..2", "12345.0.0", "0.9.2 (12345678)", "0.9.3-trial.1"})
+    {
+        CHECK_EQ(MCSaveReportVersion(version), std::string("other"));
+    }
+
+    CHECK_EQ(MCSaveReportCommit("46967488a"), std::string("46967488a"));
+    CHECK_EQ(MCSaveReportCommit("4696748"), std::string("4696748"));
+    CHECK_EQ(MCSaveReportCommit("face"), std::string("other"));
+    CHECK_EQ(MCSaveReportCommit("unknown"), std::string("other"));
+    CHECK_EQ(MCSaveReportCommit(""), std::string());
+    CHECK_EQ(MCSaveReportCommit("4696748G"), std::string("other"));
+    CHECK_EQ(MCSaveReportCommit(std::string(41, 'a')), std::string("other"));
+
+    // Each kind by the name the reports know it by.
+    for (const auto& [fault, name] :
+         std::to_array<std::pair<MCSaveFault, std::string_view>>({{MCSaveFault::OtherUnits, "otherUnits"},
+                                                                  {MCSaveFault::ObjectLine, "objectLine"},
+                                                                  {MCSaveFault::NoObject, "noObject"},
+                                                                  {MCSaveFault::Unread, "unread"},
+                                                                  {MCSaveFault::DoesntFit, "doesntFit"},
+                                                                  {MCSaveFault::DoesntAgree, "doesntAgree"},
+                                                                  {MCSaveFault::TooMany, "tooMany"},
+                                                                  {MCSaveFault::OtherType, "otherType"},
+                                                                  {MCSaveFault::OtherSize, "otherSize"},
+                                                                  {MCSaveFault::Timer, "timer"}}))
+    {
+        CHECK_EQ(MCSaveFaultName(fault), name);
+    }
+}
+
 TEST_CASE("mission save: a file damaged in any byte, or cut short, never reads a part wrong")
 {
     MCMissionSaveFile file;
@@ -846,14 +932,27 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     MCReportsTest::MCFakeReports reports;
     MCReportsTest::StartReporting(reports);
-    // What the reports say of the save refused, once: never its name.
-    const auto isReported = [&reports](std::string_view reason)
+    // (A build of the game says its own; the tests' none.)
+    MCMissionSave::SetBuild("0.9.3 (3100)", "92809fda");
+    // What the reports say of the save refused, once: never its name; the build that made it, and for a battle that
+    // didn't read, where.
+    const auto isReported = [&reports](std::string_view reason, std::string_view failed = {})
     {
         const auto loads = std::ranges::count_if(reports.Log->Requests, [](const auto& request)
                                                  { return request.second.contains(R"("kind":"load")"); });
-        CHECK_EQ(loads, 1);
-        CHECK(reports.Log->Requests.back().second.contains(
-            std::format(R"("load":{{"reason":"{}","file":"battle","player":true}}}})", reason)));
+        REQUIRE_EQ(loads, 1);
+        const std::string expected =
+            std::format(R"j("load":{{"reason":"{}","file":"battle","player":true,"format":{},"made":"0.9.3 (3100)",)j"
+                        R"("commit":"92809fda","quick":false{}}}}})",
+                        reason, MCMissionSave::FormatVersion, failed);
+        const std::string& sent = reports.Log->Requests.back().second;
+
+        if (!sent.contains(expected))
+        {
+            std::cout << std::format("  sent: {}\n  not: {}\n", sent, expected);
+        }
+
+        CHECK(sent.contains(expected));
         reports.Log->Requests.clear();
         reports.Log->Replies.clear();
     };
@@ -975,7 +1074,8 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         load.PressMain();
         FinishChange();
         CHECK_EQ(RefusedWith(), std::string("This battle can't be restored."));
-        isReported(late ? "battleUnread" : "battleDamaged");
+        isReported(late ? "battleUnread" : "battleDamaged",
+                   late ? R"(,"fault":"unread","section":"battle","field":"Turn")" : "");
         MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
         MCScreenInput::SaveWindowShot(std::format("battle_gone_{}", late ? "late" : "at_the_press"));
 

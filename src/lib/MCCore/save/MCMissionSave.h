@@ -75,6 +75,8 @@ namespace MCMissionSave
         MCTelemetry::MCLoadRefusal Reason = MCTelemetry::MCLoadRefusal::Other;
         /// <summary>What the player is told, where there's more to say than that it couldn't be loaded.</summary>
         std::string Says = {};
+        /// <summary>What the reports say beyond the reason: the save's maker, what part of its battle didn't read.</summary>
+        MCTelemetry::MCSaveDetail Detail = {};
     };
 
     /// <summary>This build's version and commit, for the saves it makes (the program's own, told as it starts).</summary>

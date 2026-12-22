@@ -14,6 +14,7 @@ class MCFitIniFile;
 class MCGuiCallback;
 class MCLogistics;
 class MCSaveKeys;
+struct MCSaveFailure;
 class MCScriptsAside;
 struct MCMissionLaunch;
 struct MCLogisticsArt;
@@ -184,14 +185,14 @@ public:
     /// it, behind the loading screen.
     /// </summary>
     /// <returns>The units' keys in it, for <see cref="EnterSaved"/>; or what kept it from being read.</returns>
-    std::expected<MCSaveKeys, std::string> LoadSaved(std::string_view battle);
+    std::expected<MCSaveKeys, MCSaveFailure> LoadSaved(std::string_view battle);
 
     /// <summary>
     /// Port-only (the same): the battlefield as <paramref name="battle"/> left it, from its next turn.
     /// </summary>
     /// <returns>What kept the battle from being restored: nothing plays then, and the mission is taken out.</returns>
-    std::expected<void, std::string> EnterSaved(std::string_view battle,
-                                                const std::expected<MCSaveKeys, std::string>& keys);
+    std::expected<void, MCSaveFailure> EnterSaved(std::string_view battle,
+                                                  const std::expected<MCSaveKeys, MCSaveFailure>& keys);
 
     /// <summary>
     /// Port-only: change "into the battle", the loading screen in: <paramref name="load"/> behind it, live, then it
@@ -209,7 +210,7 @@ public:
     /// (MCBattleSave::Write's) over it. The mission then goes on from where it was saved.
     /// </summary>
     /// <returns>What kept the battle from being restored: nothing plays then, and the mission is taken out.</returns>
-    std::expected<void, std::string> RestoreBattle(const std::string& scenarioName, std::string_view battle);
+    std::expected<void, MCSaveFailure> RestoreBattle(const std::string& scenarioName, std::string_view battle);
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 1): the player moves on from the results (their button, a match's REMATCH or
@@ -527,7 +528,7 @@ private:
     std::vector<MCScreenChange::MCPiece> WayBackAhead(bool hold) const;
 
     /// <summary>Port-only: <paramref name="battle"/> put over its mission just loaded.</summary>
-    std::expected<MCSaveKeys, std::string> ReadBattle(std::string_view battle);
+    std::expected<MCSaveKeys, MCSaveFailure> ReadBattle(std::string_view battle);
 
     /// <summary>Port-only (Redux HD): the mission's end: its steps run, and its way on.</summary>
     MCMissionEnding _Ending;

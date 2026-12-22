@@ -114,7 +114,7 @@ auto MCSaveArchive::Count(std::string_view name, size_t& count, size_t most) -> 
 
     if (Error() || count > std::min(most, _Room))
     {
-        Fail(name, "too many");
+        Fail(MCSaveFault::TooMany, name, "too many");
         count = had;
         return;
     }
@@ -122,12 +122,15 @@ auto MCSaveArchive::Count(std::string_view name, size_t& count, size_t most) -> 
     _Room -= count;
 }
 
-auto MCSaveArchive::Fail(std::string_view name, std::string_view value) -> void
+auto MCSaveArchive::Fail(MCSaveFault fault, std::string_view name, std::string_view value) -> void
 {
     if (!_Error)
     {
         constexpr size_t MostShown = 80;
-        _Error = std::format("[{}] {}{} can't be read: \"{}\"", _Section, _Prefix, name, value.substr(0, MostShown));
+        const std::string field = _Prefix + std::string(name);
+        _Error =
+            MCSaveFailureAt(fault, _Section, field,
+                            std::format("[{}] {} can't be read: \"{}\"", _Section, field, value.substr(0, MostShown)));
     }
 }
 
