@@ -201,6 +201,31 @@ public:
     /// </summary>
     static MCBands ShareAs(const MCBands& bands);
 
+    /// <summary>
+    /// PROBE (never merge): with MC_PROBE_FLIP set, the way the frame is drawn changes every few frames: 0 its held draws
+    /// made on one thread, 1 with a helper (as this branch is), 2 with a helper kept on the other core; 3 and 4 as 0 and 1
+    /// but a zoom's eased frames drawn whole (3: as 0.9.3). This frame's way, and where its time went.
+    /// </summary>
+    struct Probe
+    {
+        static inline int Way = 1;
+        /// <summary>Whether a helper shares the held draws, and whether a zoom keeps the picture.</summary>
+        static bool Helped() { return Way != 0 && Way != 3; }
+        static bool KeepsZooms() { return Way < 3; }
+        /// <summary>The world surface's new sizes and the time they took, the ground's, and all of the world's draw.</summary>
+        static inline int64_t Sized = 0;
+        static inline int64_t SizeNs = 0;
+        static inline int64_t GroundNs = 0;
+        static inline int64_t DrawNs = 0;
+        static inline int64_t WorldNs = 0;
+        static inline int64_t Runs = 0;
+        static inline int64_t RunNs = 0;
+        static inline int64_t GameNs = 0;
+        static inline int64_t HelperNs = 0;
+        static inline int64_t StartNs = 0;
+        static inline int64_t Woken = 0;
+    };
+
     // One.
 
     bool Holding() const { return _Window != nullptr; }

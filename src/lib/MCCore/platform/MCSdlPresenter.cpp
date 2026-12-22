@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "platform/MCSdlPresenter.h"
+#include "platform/MCDrawRecorder.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCFrameLog.h"
+#include "terrain/MCKeptGround.h"
 
 namespace
 {
@@ -327,8 +330,103 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     return {};
 }
 
+namespace
+{
+    /// <summary>PROBE: the game's thread's speed now: the time a fixed run of dependent multiplies takes it.</summary>
+    int64_t ProbeClock()
+    {
+        constexpr uint32_t Steps = 20'000;
+        static volatile uint32_t seed = 1;
+        const uint64_t start = SDL_GetTicksNS();
+        uint32_t x = seed;
+
+        for (uint32_t step = 0; step < Steps; ++step)
+        {
+            x = x * 0x5bd1e995U + step;
+        }
+
+        seed = x;
+        return static_cast<int64_t>(SDL_GetTicksNS() - start);
+    }
+
+    /// <summary>PROBE: the frames timed by the way they were drawn (MCDrawRecorder::Probe).</summary>
+    struct ProbeFrames
+    {
+        using Probe = MCDrawRecorder::Probe;
+        /// <summary>The frames each way lasts (MC_PROBE_BLOCK), and those left out as it starts.</summary>
+        const int64_t Block = std::getenv("MC_PROBE_BLOCK") != nullptr ? std::atoi(std::getenv("MC_PROBE_BLOCK")) : 8;
+        const int64_t Settling = std::max<int64_t>(2, Block / 8);
+        /// <summary>The ways taken in turns, a digit each (MC_PROBE_WAYS).</summary>
+        const std::string Ways = std::getenv("MC_PROBE_WAYS") != nullptr ? std::getenv("MC_PROBE_WAYS") : "012";
+        uint64_t Shown = 0;
+        uint64_t Begun = 0;
+        int64_t WorkNs = 0;
+        int64_t ClockNs = 0;
+        int64_t PresentNs = 0;
+        int64_t Frame = 0;
+        /// <summary>The kept grounds' counts as the last frame ended.</summary>
+        MCKeptGroundCounts Grounds;
+
+        void Drawn()
+        {
+            const uint64_t now = SDL_GetTicksNS();
+            WorkNs = Shown != 0 ? static_cast<int64_t>(now - Shown) : 0;
+            ClockNs = ProbeClock();
+            Begun = SDL_GetTicksNS();
+        }
+
+        void Made() { PresentNs = static_cast<int64_t>(SDL_GetTicksNS() - Begun); }
+
+        void Done()
+        {
+            static const char* const flip = std::getenv("MC_PROBE_FLIP");
+            const MCKeptGroundCounts& grounds = MCKeptGround::Counts();
+
+            if (flip != nullptr && Shown != 0 && Frame % Block >= Settling)
+            {
+                const auto count = [](std::string_view what, int64_t amount)
+                { MCFrameLog::Count(std::format("way{} {}", Probe::Way, what), amount); };
+                count("frames", 1);
+                MCFrameLog::Count("rowstarts bytes", MCShapeColumns::ProbeBytes);
+                count("work", WorkNs + PresentNs);
+                count("present", PresentNs);
+                count("world", Probe::WorldNs);
+                count("draw", Probe::DrawNs);
+                count("ground", Probe::GroundNs);
+                count("size", Probe::SizeNs);
+                count("sized", Probe::Sized);
+                count("zoomed", grounds.Zoomed - Grounds.Zoomed);
+                count("whole", grounds.Whole - Grounds.Whole);
+                count("clock", ClockNs);
+                count("runs", Probe::Runs);
+                count("run", Probe::RunNs);
+                count("game", Probe::GameNs);
+                count("helper", Probe::HelperNs);
+                count("start", Probe::StartNs);
+                count("woken", Probe::Woken);
+            }
+
+            Probe::WorldNs = Probe::Runs = Probe::RunNs = Probe::GameNs = Probe::HelperNs = 0;
+            Probe::StartNs = Probe::Woken = 0;
+            Probe::Sized = Probe::SizeNs = Probe::GroundNs = Probe::DrawNs = 0;
+            Grounds = grounds;
+            ++Frame;
+
+            if (flip != nullptr)
+            {
+                Probe::Way = Ways[static_cast<size_t>(Frame / Block + std::atoi(flip)) % Ways.size()] - '0';
+            }
+
+            Shown = SDL_GetTicksNS();
+        }
+    };
+
+    ProbeFrames ProbedFrames;
+}
+
 std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 {
+    ProbedFrames.Drawn();
     // The frame log's parts: the frame, the menus over it and the show (with the log open, the renderer's queue is run
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
@@ -402,6 +500,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         menusFailed = _MenusFailure.Noted("MCSdlPresenter", {});
     }
 
+    ProbedFrames.Made();
     PaceQueue();
 
     // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
@@ -418,6 +517,8 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
+
+    ProbedFrames.Done();
 
     part.reset();
     _ShownEndNs = SDL_GetTicksNS();

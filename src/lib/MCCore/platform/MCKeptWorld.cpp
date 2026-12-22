@@ -83,6 +83,7 @@ bool WorldRecorder::FindChanged()
 void WorldRecorder::Finish()
 {
     MCFrameLog::Scope part("draw.world");
+    const uint64_t probeStart = SDL_GetTicksNS();
     MCWindow& world = *_Window;
     // Whatever is drawing now, none of these are a unit's sun shadow (those aren't held).
     const MCRenderer::NoSunShadowScope held;
@@ -108,6 +109,7 @@ void WorldRecorder::Finish()
     }
 
     MCFrameLog::Count("world.drawn", CountPicture());
+    Probe::WorldNs += static_cast<int64_t>(SDL_GetTicksNS() - probeStart);
     _Under.reset();
     EndCheck(*End());
 }

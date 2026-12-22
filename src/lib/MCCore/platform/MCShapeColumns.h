@@ -11,6 +11,8 @@ class MCShapeColumns
 {
 public:
     static MCShapeColumns& Instance();
+    /// <summary>PROBE: the bytes the rows' starts took so far.</summary>
+    static inline int64_t ProbeBytes = 0;
 
     /// <summary>
     /// The box <paramref name="command"/> writes: its rows, and the columns any row of the whole shape writes, cut to the

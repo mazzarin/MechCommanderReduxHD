@@ -14,6 +14,8 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCBaseObject.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCDrawRecorder.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSavedUnder.h"
 #include "platform/MCSlidingPixels.h"
@@ -397,7 +399,10 @@ auto MCViewWindow::ZoomLimits(float& closest, float& furthest) -> void
     closest = ZoomClosest;
     furthest = ZoomFurthest;
 
-    if (MCFixedZoomHeight > 0.0f)
+    // PROBE (never merged): a staged battle's own zoom is let go, so the fight zooms too.
+    static const bool zooms = SDL_getenv("MC_PROBE_ZOOMS") != nullptr;
+
+    if (MCFixedZoomHeight > 0.0f && !zooms)
     {
         closest = MCFixedZoomHeight;
         furthest = MCFixedZoomHeight;
@@ -466,7 +471,10 @@ auto MCViewWindow::UpdateWorldSurface() -> void
         // Port-only (Redux HD): the software renderer's kept ground, and what stands on it, stay through a zoom: the world
         // is drawn at one scale, so a new size shows more or less of it round the same middle (terrain/MCKeptGround.h).
         const bool software = MCRenderer::GpuDrawing() == MCGpuDrawing::Off;
-        const std::shared_ptr<MCSavedUnder> under = software ? MCRenderer::SavedUnderOf(*WorldWindow) : nullptr;
+        // PROBE (never merged): in ways 3 and 4 a new size is cleared, the frame drawn whole, as before this branch.
+        const uint64_t probeStart = SDL_GetTicksNS();
+        const std::shared_ptr<MCSavedUnder> under =
+            software && MCDrawRecorder::Probe::KeepsZooms() ? MCRenderer::SavedUnderOf(*WorldWindow) : nullptr;
         // (The middle the camera places the world by, MCCamera::SetViewSize's half: the ground is drawn on whole pixels.)
         const auto middle = [](int32_t size) { return (size - 1) / 2; };
 
@@ -482,6 +490,8 @@ auto MCViewWindow::UpdateWorldSurface() -> void
             MCRenderer::Cleared(*WorldWindow);
         }
 
+        ++MCDrawRecorder::Probe::Sized;
+        MCDrawRecorder::Probe::SizeNs += static_cast<int64_t>(SDL_GetTicksNS() - probeStart);
         // (Its night was the last pixels'.)
         WorldWindow->Shade = nullptr;
         WorldPane->Window = WorldWindow;
@@ -557,6 +567,21 @@ auto MCViewWindow::EaseZoom() -> void
 
     if (ZoomHeight == ZoomTarget)
     {
+        // PROBE (never merged): MC_PROBE_ZOOMS keeps the view zooming, a key's step out to the furthest, then in to the closest.
+        static const bool zooms = SDL_getenv("MC_PROBE_ZOOMS") != nullptr;
+        static bool out = true;
+
+        if (zooms)
+        {
+            constexpr float KeyStep = MCTacticalInterface::ZoomKeyStep;
+            MCFrameLog::Note(std::format("zoomed to {:.0f} lines", ZoomHeight));
+
+            if (!ZoomBy(out ? KeyStep : 1.0f / KeyStep))
+            {
+                out = !out;
+            }
+        }
+
         return;
     }
 

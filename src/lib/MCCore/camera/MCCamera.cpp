@@ -21,6 +21,7 @@
 #include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
+#include "platform/MCDrawRecorder.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCKeptWorld.h"
 #include "platform/MCNeverDestroyed.h"
@@ -747,6 +748,7 @@ auto MCCamera::Update() -> void
 
 auto MCCamera::Render() -> void
 {
+    const uint64_t probeStart = SDL_GetTicksNS();
     const std::shared_ptr<MCPane> savedPane = GlobalPane;
 
     // Port: the world goes into the view's world surface; the unit overlays onto the screen over the view (they are
@@ -791,7 +793,9 @@ auto MCCamera::Render() -> void
     // Port-only: the frame log's parts of the world's draw (MCFrameLog), each its own block.
     {
         MCFrameLog::Scope part("draw.terrain");
+        const uint64_t probeGround = SDL_GetTicksNS();
         terrainWindow->Render(HazeLevel);
+        MCDrawRecorder::Probe::GroundNs += static_cast<int64_t>(SDL_GetTicksNS() - probeGround);
         standing.emplace(GlobalPane->Window.lock());
         // OB-192 (fixed): the blocks whose objects can reach into the view with no vertex of theirs on it.
         Terrain()->MarkEdgeBlocks(*this);
@@ -831,6 +835,7 @@ auto MCCamera::Render() -> void
     }
 
     standing.reset();
+    MCDrawRecorder::Probe::DrawNs += static_cast<int64_t>(SDL_GetTicksNS() - probeStart);
 
     // Port-only (Redux HD): where HD lighting doesn't draw the night, the palette does, over the world on its own
     // surface (the units' overlays are on the screen, over the view, so they stay as bright).
