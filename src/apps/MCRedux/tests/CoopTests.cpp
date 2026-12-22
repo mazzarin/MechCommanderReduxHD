@@ -498,6 +498,16 @@ TEST_CASE_ISOLATED("game: leaving a co-op game lets go of its campaign: no RETUR
     MCGameContext::Current().SetMultiPlayer(nullptr);
     CHECK_EQ(GlobalLog()->CurrentMission, -1);
     CHECK(!MCMainMenuModel::Choices().Returns);
+
+    // MULTIPLAYER's BACK after a co-op room: the main menu shows no choice of the campaign left.
+    MCMainMenuScreens::SwapTo(MCMainPanel::Multiplayer);
+    REQUIRE(MultiPlayer() != nullptr);
+    GlobalLog()->CurrentMission = 0;
+    MCMainMenuModel::ToMainMenu();
+    REQUIRE(MCMainMenuScreens::MainOnTop());
+    CHECK(MultiPlayer() == nullptr);
+    CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
+    CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "save"));
 }
 
 /// <summary>

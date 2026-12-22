@@ -725,6 +725,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the host's. Before, they had DONE alone, which closes their game.
 - **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as
   in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
+- **Redux HD.** After a co-op game is left, the main menu no longer shows RETURN TO GAME and SAVE GAME for its campaign.
+  Neither did anything.
 
 ### Graphics and Text
 

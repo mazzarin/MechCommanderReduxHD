@@ -825,6 +825,14 @@ auto MCLogistics::SetUpMainScreen() -> int32_t
     NoteScreen("main");
     NoteTop(MCMenuScreens::Main());
     LogisticsState = 1;
+
+    // Port-only (Redux HD): the campaign a co-op game read is let go of before the menu shows, whose choices go by it
+    // (RETURN TO GAME and SAVE GAME showed for the one left); the game itself leaves after, as in 1998.
+    if (MultiPlayer() != nullptr)
+    {
+        CurrentMission = -1;
+    }
+
     ShowLogScreen(true, true);
     LeaveMatchAtMainMenu();
     ClearChat();
