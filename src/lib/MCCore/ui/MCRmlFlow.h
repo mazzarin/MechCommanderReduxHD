@@ -31,6 +31,7 @@ namespace MCRmlFlow
     /// the program brings them, so a copy without them is damaged) load (MCRmlMenus::CheckFiles). When they don't, the
     /// log says which and why, <paramref name="tell"/> is given <see cref="FilesMissing"/> for the player, and the game
     /// doesn't start: no menus' RmlUi is left started, and no screen is shown. There are no other screens to play from.
+    /// The folder's texts are kept in memory for the run (MCRmlFiles::KeepTexts).
     /// </summary>
     bool FilesLoad(const std::filesystem::path& folder, const std::function<void(std::string_view)>& tell);
 
@@ -40,7 +41,8 @@ namespace MCRmlFlow
     /// <paramref name="why"/>, and the game stops with the start check's words, <see cref="FilesMissing"/> and how to
     /// repair the copy (MCFatalRepair): never a 1998 screen in its place.
     /// </summary>
-    [[noreturn]] void Broken(std::string_view why);
+    /// <param name="where">The call site, for the next start's report (lib/MCFatal.h); callers leave it out.</param>
+    [[noreturn]] void Broken(std::string_view why, const std::source_location& where = std::source_location::current());
 
     /// <summary>Makes a remade screen on the menus' layer (its document, its keys, its Back).</summary>
     using MCMake = std::function<MCGuiHandle<MCRmlScreen>(MCRmlLayer& layer)>;
@@ -63,7 +65,9 @@ namespace MCRmlFlow
     /// screen below (a caller may set its own). Port-only (stage 9): where it can't be made or read as it shows, the game
     /// stops (<see cref="Broken"/>).
     /// </summary>
-    MCScreenFlow::MCScreenKind Kind(std::string name, MCMake make, MCKeep keep);
+    /// <param name="where">The call site, as <see cref="Broken"/>'s: which screen's; callers leave it out.</param>
+    MCScreenFlow::MCScreenKind Kind(std::string name, MCMake make, MCKeep keep,
+                                    const std::source_location& where = std::source_location::current());
 
     /// <summary>The screen kind <paramref name="name"/> made (none before its preparation, or once closed).</summary>
     MCGuiHandle<MCRmlScreen> Made(std::string_view name);
@@ -153,13 +157,16 @@ namespace MCRmlFlow
     /// in its place: where it can't be made or read, the game stops (<see cref="Broken"/>, naming it
     /// <paramref name="what"/>).
     /// </summary>
-    template <class T> T& Needed(MCGuiHandle<T>& handle, std::string_view what, MCOn on = MCOn::Menus)
+    /// <param name="where">The call site, as <see cref="Broken"/>'s: which screen's; callers leave it out.</param>
+    template <class T>
+    T& Needed(MCGuiHandle<T>& handle, std::string_view what, MCOn on = MCOn::Menus,
+              const std::source_location& where = std::source_location::current())
     {
         const MCOptionalRef<T> screen = MadeNow(handle, what, on);
 
         if (!screen.has_value())
         {
-            Broken(std::format("{} can't show", what));
+            Broken(std::format("{} can't show", what), where);
         }
 
         return screen->get();

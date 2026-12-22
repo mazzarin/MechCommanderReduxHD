@@ -586,6 +586,43 @@ TEST_CASE("program swap: stopped at any step, the next start ends it all old or 
 }
 
 /// <summary>
+/// Port-only (Redux HD): the menus' files are the program's, so an old program that finishes a swap would draw its menus
+/// from the new version's: it starts again. The new program, started with only the journal left to clear, plays on.
+/// </summary>
+TEST_CASE("program swap: the old program finishing a swap stopped midway starts again as the new one; the new program "
+          "finishing it plays on")
+{
+    for (const uint64_t running : {OldBuild, NewBuild})
+    {
+        MCCopy copy(std::format("start-again-{}", running));
+        MCStoppingDisk disk;
+        disk.JournalPath = copy.Journal();
+
+        // Stopped as the version is shown: every file is in, and the journal is still there.
+        MCProgramSwap::MCPlatform windows = FakeWindows(std::make_shared<MCWindowsLog>());
+        windows.ShowVersion = [](const std::filesystem::path&, std::string_view) -> std::string { throw MCStopped{}; };
+        bool stopped = false;
+
+        try
+        {
+            [[maybe_unused]] const auto swapped =
+                MCProgramSwap::Swap(disk, copy.Path(), Program(), NewVersion, windows);
+        }
+        catch (const MCStopped&)
+        {
+            stopped = true;
+        }
+
+        REQUIRE(stopped);
+        REQUIRE(std::filesystem::exists(copy.Journal()));
+        const MCProgramSwap::MCResult recovered = RecoverAt(copy, running);
+        CHECK(recovered.Outcome == MCOutcome::Finished);
+        CHECK_EQ(recovered.StartAgain, running == OldBuild);
+        CHECK(!RecoverAt(copy, NewBuild).StartAgain);
+    }
+}
+
+/// <summary>
 /// Crashes in a row: the swap stopped at each step, then the start after it stopped at each of its own steps; the start
 /// after that still ends it all old or all new. In a process of its own: about 1,500 runs.
 /// </summary>

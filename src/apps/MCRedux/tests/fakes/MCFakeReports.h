@@ -3,6 +3,7 @@
 #include "../MCScratchFolder.h"
 #include "../MCTest.h"
 #include "../TestGame.h"
+#include "gui/MCGuiSystem.h"
 #include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 
@@ -16,6 +17,10 @@ namespace MCReportsTest
         /// <summary>Each request's path and body, and how to answer it.</summary>
         std::vector<std::pair<std::string, std::string>> Requests;
         std::vector<std::function<void(int32_t, std::string)>> Replies;
+        /// <summary>Whether the game's display was open at each request.</summary>
+        std::vector<bool> DisplayOpen;
+        /// <summary>The status each request is answered with as it's made; none leaves it to the test (Replies).</summary>
+        std::optional<int32_t> AnswerAtOnce;
         /// <summary>Now (seconds since 1970): 15 January 2027.</summary>
         int64_t Now = 1'800'000'000;
         std::vector<std::string> Countries = {"US"};
@@ -69,6 +74,13 @@ namespace MCReportsTest
         void Request(std::string path, std::string body, std::function<void(int32_t, std::string)> done) override
         {
             _Log->Requests.emplace_back(std::move(path), std::move(body));
+            _Log->DisplayOpen.push_back(HasGuiSystem() && GuiSystem().Display() != nullptr);
+
+            if (_Log->AnswerAtOnce.has_value())
+            {
+                done(*_Log->AnswerAtOnce, {});
+            }
+
             _Log->Replies.push_back(std::move(done));
         }
 
@@ -119,6 +131,7 @@ namespace MCReportsTest
             auto log = std::make_shared<MCBackendLog>(*Log);
             log->Requests.clear();
             log->Replies.clear();
+            log->DisplayOpen.clear();
             Log = log;
             MCTelemetry::SetBackend(std::make_unique<MCFakeBackend>(Log));
         }

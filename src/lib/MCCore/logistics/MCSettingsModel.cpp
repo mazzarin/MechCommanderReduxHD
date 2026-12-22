@@ -291,7 +291,7 @@ namespace
                 return MCUpdater::CanStartAgain() ? RestartWord : std::string_view();
             case MCUpdater::MCStage::Failed:
                 // The same again tries again.
-                return pack.Chosen ? GetWord : RemoveWord;
+                return pack.DownloadFailed() ? GetWord : RemoveWord;
             default:
                 break;
         }
@@ -348,10 +348,10 @@ namespace
                 if (pack.Error.empty())
                 {
                     return std::format("{} Please try again.",
-                                       pack.Chosen ? "The download failed." : "It couldn't be removed.");
+                                       pack.DownloadFailed() ? "The download failed." : "It couldn't be removed.");
                 }
 
-                return Because(pack.Chosen ? "The download failed" : "It couldn't be removed", pack.Error);
+                return Because(pack.DownloadFailed() ? "The download failed" : "It couldn't be removed", pack.Error);
             }
             default:
                 break;
@@ -414,7 +414,7 @@ namespace
 
         const MCUpdater::MCHdPack& pack = MCUpdater::HdPack();
 
-        if (!pack.Chosen)
+        if (!pack.Chosen && !pack.DownloadFailed())
         {
             return "Get the HD pack first.";
         }
@@ -429,7 +429,7 @@ namespace
         const MCUpdater::MCHdPack& pack = MCUpdater::HdPack();
         const bool copyTwoX = pack.Installed ? pack.TwoX : pack.TwoXChosen;
 
-        if (!pack.Chosen || twoX == copyTwoX)
+        if ((!pack.Chosen && !pack.DownloadFailed()) || twoX == copyTwoX)
         {
             return std::nullopt;
         }

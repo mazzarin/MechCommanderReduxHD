@@ -15,6 +15,7 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCPauseScreen.h"
 #include "logistics/MCSavesMenu.h"
 #include "main/MCLogistics.h"
@@ -1338,6 +1339,8 @@ TEST_CASE_ISOLATED("menus: Preferences and the campaign's screens read their doc
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::FinishChanges());
+    // The missions' names are in memory from the game's start (MCRmlFlow::FilesLoad), which a test's boot leaves out.
+    REQUIRE(MCMissionNames::Load(MCMissionNames::AppFile()).has_value());
 
     PressReadsDocumentInTheDark(
         "PREFERENCES", [] { REQUIRE(MCScreenFlow::Open(MCMenuScreens::Preferences())); },

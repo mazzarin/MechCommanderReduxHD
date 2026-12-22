@@ -6,6 +6,7 @@
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
 #include "lib/MCWorkers.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
@@ -2139,6 +2140,64 @@ TEST_CASE_ISOLATED("menus: a start whose menus' files don't load says so, naming
         CHECK(reason([&](const std::filesystem::path& folder) { write(folder / sheet, ""); }).find("empty") !=
               std::string::npos);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): on Windows a program update goes in while the game plays on, its <c>ui</c> folder with it
+/// (update/MCProgramSwap.h): the menus read after it are still the ones the game started with, as its program knows no
+/// name or class the new ones use. Its pictures stay on the disk. The next start reads the new ones.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a game playing on after a program update keeps the menu files it started with")
+{
+    const MCScratchFolder scratch("mc_menu_ui_tests", "files-updated");
+    const std::filesystem::path& folder = scratch.Path();
+    std::filesystem::copy(MCRmlFiles::AppFolder(), folder, std::filesystem::copy_options::recursive);
+    const auto write = [&folder](std::string_view name, std::string_view bytes)
+    {
+        std::ofstream stream(folder / name, std::ios::binary | std::ios::trunc);
+        stream << bytes;
+        REQUIRE(stream.good());
+    };
+
+    const auto text = [](const std::expected<std::vector<char>, std::string>& bytes)
+    { return bytes ? std::string(bytes->begin(), bytes->end()) : bytes.error(); };
+
+    const std::string document = "results.rml";
+    const std::string sheet = "classic/room.rcss";
+    const std::string picture = "art/updated.png";
+    const std::string names = "missions.json";
+    const std::string updated = "<rml><body>{{retryWord}}</body></rml>";
+    const std::string updatedNames = R"({"operations": {"HAMMERFALL": "Later"}})";
+    write(names, R"({"operations": {"HAMMERFALL": "Started"}})");
+    MCRmlFiles files(folder);
+    const std::string startedDocument = text(files.ReadFile(document));
+    const std::string startedSheet = text(files.ReadFile(sheet));
+    REQUIRE(startedDocument.starts_with("<rml>"));
+    REQUIRE(!startedSheet.empty());
+
+    // The game's start, then the update.
+    const auto start = [&folder] { return MCRmlFlow::FilesLoad(folder, [](std::string_view) {}); };
+    REQUIRE(start());
+    write(document, updated);
+    write(sheet, "body { width: 1px; }");
+    write(names, updatedNames);
+    write(picture, "the new picture");
+
+    // Read at once, opened by RmlUi, read ahead of its open, and the missions' names, first read now.
+    CHECK(text(files.ReadFile(document)) == startedDocument);
+    CHECK(text(files.ReadFile(sheet)) == startedSheet);
+    CHECK(OpenedBytes(files, document).value_or("") == startedDocument);
+    files.ReadAhead(document);
+    CHECK(OpenedBytes(files, document).value_or("") == startedDocument);
+    CHECK_EQ(MCMissionNames::Load(folder / names).error_or(""), std::string());
+    CHECK_EQ(MCMissionNames::Operation("HAMMERFALL"), std::string("Started"));
+    CHECK_EQ(text(files.ReadFile(picture)), std::string("the new picture"));
+
+    // The next start: the new version's.
+    REQUIRE(start());
+    CHECK_EQ(text(files.ReadFile(document)), updated);
+    CHECK_EQ(MCMissionNames::Load(folder / names).error_or(""), std::string());
+    CHECK_EQ(MCMissionNames::Operation("HAMMERFALL"), std::string("Later"));
 }
 
 namespace

@@ -69,6 +69,26 @@ namespace MCUpdater
         Failed,
     };
 
+    /// <summary>
+    /// Where a look for an update that the player asked for (<see cref="LookNow"/>) is, as UPDATE says it while there's
+    /// none to show (<see cref="MCStage::None"/>).
+    /// </summary>
+    enum class MCLook : uint8_t
+    {
+        /// <summary>The player hasn't asked, or an update is shown.</summary>
+        None,
+        /// <summary>It looks.</summary>
+        Looking,
+        /// <summary>It looks once the HD pack's or a fan campaign's download is done.</summary>
+        AfterDownload,
+        /// <summary>A change of the pack (or a package) waits for the next start, which looks.</summary>
+        NextStart,
+        /// <summary>There's none.</summary>
+        Nothing,
+        /// <summary>It couldn't look (offline, say): asked again, it tries again.</summary>
+        Failed,
+    };
+
     /// <summary>How an update ready goes in.</summary>
     enum class MCGoesIn : uint8_t
     {
@@ -159,6 +179,12 @@ namespace MCUpdater
         /// </summary>
         bool CopyRunning = false;
         MCHdHold Hold = MCHdHold::None;
+
+        /// <summary>
+        /// Whether the change that failed was a download, not a removal. One the disk had no room for is no longer
+        /// <see cref="Chosen"/>, but GET, or a pick of its art's size, tries again.
+        /// </summary>
+        bool DownloadFailed() const { return Stage == MCStage::Failed && (Chosen || !Installed); }
     };
 
     /// <summary>
@@ -241,6 +267,11 @@ namespace MCUpdater
         /// <summary>Failed for the disk's room (DiskFull): the bytes free the update needs, and the bytes the disk had.</summary>
         uint64_t NeededBytes = 0;
         uint64_t FreeBytes = 0;
+        /// <summary>
+        /// Failed for the disk's room with an HD pack the copy doesn't have, which is no longer chosen: INSTALL tries
+        /// again without it.
+        /// </summary>
+        bool HdLeftOut = false;
         /// <summary>Ready: how it goes in.</summary>
         MCGoesIn GoesIn = MCGoesIn::AsItQuits;
     };
@@ -471,6 +502,16 @@ namespace MCUpdater
 
     /// <summary>The game started: looks for a newer version (once a run).</summary>
     void CheckAtStart();
+
+    /// <summary>
+    /// The player asks for an update with none shown (INTERNET's UPDATE: the games need a newer version than the start's
+    /// check found, or the player skipped it): looks now, or once the download under way is done. One skipped is offered
+    /// again.
+    /// </summary>
+    void LookNow();
+
+    /// <summary>Where that look is.</summary>
+    MCLook Look();
 
     /// <summary>The update as last reported.</summary>
     const MCStatus& Status();

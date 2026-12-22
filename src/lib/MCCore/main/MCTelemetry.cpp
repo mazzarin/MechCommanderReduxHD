@@ -89,12 +89,17 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 1;
+    constexpr uint32_t BlackBoxLayout = 2;
+    /// <summary>The layout up to 0.9.3, the same but for the error box's fields: still read, without them.</summary>
+    constexpr uint32_t BlackBoxNoStopLayout = 1;
     constexpr size_t BlackBoxEvents = 128;
     /// <summary>A repeat of one of the last events this many back adds to it instead of taking a slot.</summary>
     constexpr uint32_t CoalesceEvents = 4;
 
-    /// <summary>Where the run is: menus, a scenario loading, a mission or a match running, its results.</summary>
+    /// <summary>
+    /// Where the run is: menus, a scenario loading, a mission or a match running, its results, or starting (before the
+    /// main menu). The black box keeps their numbers: a new one goes last.
+    /// </summary>
     enum class MCPhase : uint8_t
     {
         Menus,
@@ -102,6 +107,7 @@ namespace
         Mission,
         Match,
         Results,
+        Starting,
     };
 
     /// <summary>
@@ -156,8 +162,11 @@ namespace
         float PlaySeconds;
         /// <summary>The events written in all: the next goes in slot <c>Written % BlackBoxEvents</c>.</summary>
         uint32_t Written;
-        uint32_t Reserved;
+        /// <summary>The error box the run ended on (GameStopped): its code, 0 for none.</summary>
+        uint32_t StopCode;
         std::array<MCBlackBoxEvent, BlackBoxEvents> Events;
+        /// <summary>Where in the game's code it came from, "MCMission:1358"; empty for a run that met none.</summary>
+        std::array<char, 48> StopSite;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -309,6 +318,11 @@ namespace
     /// <summary>The black box: in the backend's mapped file, or here without one.</summary>
     MCBlackBox MemoryBox{};
     std::reference_wrapper<MCBlackBox> Box = MemoryBox;
+    /// <summary>What the last run left in the black box, when it ended badly, until its report goes.</summary>
+    std::optional<MCBlackBox> LastRun;
+    /// <summary>The longest a start waits for the report of a crash in the last one to be in, and between its looks.</summary>
+    constexpr std::chrono::milliseconds LastRunWait{2000};
+    constexpr std::chrono::milliseconds LastRunLook{10};
 
     /// <summary>
     /// <paramref name="text"/> as a JSON string of ASCII, cut at <see cref="MaxTextLength"/> (other bytes are '?', so a
@@ -1082,19 +1096,21 @@ namespace
                 return "match";
             case MCPhase::Results:
                 return "results";
+            case MCPhase::Starting:
+                return "starting";
         }
 
         return "unknown";
     }
 
     /// <summary>The text in <paramref name="field"/> (up to its NUL, or all of it).</summary>
-    std::string_view FieldText(const std::array<char, 32>& field)
+    template <size_t Size> std::string_view FieldText(const std::array<char, Size>& field)
     {
         return {field.data(), static_cast<size_t>(std::ranges::find(field, '\0') - field.begin())};
     }
 
     /// <summary>Copies <paramref name="text"/> into <paramref name="field"/>, cut to leave a NUL.</summary>
-    void SetField(std::array<char, 32>& field, std::string_view text)
+    template <size_t Size> void SetField(std::array<char, Size>& field, std::string_view text)
     {
         field.fill('\0');
         std::ranges::copy(text.substr(0, field.size() - 1), field.begin());
@@ -1159,8 +1175,26 @@ namespace
                 .Raw("state", state)
                 .Raw("events", JsonArray(EventLines(box)))
                 .Close();
-        SDL_Log("Reports: the last run crashed (%s): sending its report", crash.What.c_str());
+        SDL_Log("Reports: the last run ended badly (%s): sending its report", crash.What.c_str());
         SendReport(report);
+    }
+
+    /// <summary>
+    /// How the run that left <paramref name="box"/> ended badly: on an error box of the game's own, if it met one (its code
+    /// and place: its words aren't kept), else as the system recorded it; none when neither says.
+    /// </summary>
+    std::optional<MCCrash> CrashOf(const MCBlackBox& box)
+    {
+        const std::string_view site = FieldText(box.StopSite);
+
+        if (site.empty())
+        {
+            return Backend->Crash(box.Started);
+        }
+
+        return MCCrash{.What = box.StopCode == 0 ? std::string("The game's own error box")
+                                                 : std::format("The game's own error box (code {:08X})", box.StopCode),
+                       .Frames = {std::string(site)}};
     }
 
     /// <summary>Notes <paramref name="kind"/> in the black box (a repeat of a recent one adds to it).</summary>
@@ -1197,7 +1231,8 @@ namespace
     }
 
     /// <summary>
-    /// Maps the black box, and gives back what the last run left in it when that run ended badly (no clean quit).
+    /// Maps the black box, and gives back what the last run left in it when that run ended badly (no clean quit, or on an
+    /// error box of the game's own).
     /// </summary>
     std::optional<MCBlackBox> OpenBlackBox()
     {
@@ -1209,7 +1244,16 @@ namespace
             MCBlackBox previous;
             std::memcpy(&previous, mapped.data(), sizeof(MCBlackBox));
 
-            if (previous.Magic == BlackBoxMagic && previous.Layout == BlackBoxLayout && previous.Running != 0)
+            // An earlier version's, which may have written over a box of this one's: an error box's place isn't its own.
+            if (previous.Layout == BlackBoxNoStopLayout)
+            {
+                previous.StopCode = 0;
+                previous.StopSite = {};
+            }
+
+            if (previous.Magic == BlackBoxMagic &&
+                (previous.Layout == BlackBoxLayout || previous.Layout == BlackBoxNoStopLayout) &&
+                (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
             }
@@ -1225,8 +1269,26 @@ namespace
         Box.get().Started = Backend->Now();
         SetField(Box.get().App, Machine.AppVersion);
         RunStart = Clock::now();
-        SetPhase(MCPhase::Menus);
+        SetPhase(MCPhase::Starting);
         return last;
+    }
+
+    /// <summary>
+    /// Sends the crash the last run ended in, once, when reports go (REPORTS on, the player decided, and the copy has its
+    /// ID). One the system hasn't recorded yet is looked for again at the next call.
+    /// </summary>
+    void SendLastCrash()
+    {
+        if (!LastRun.has_value() || GReports == 0 || !Decided() || State.Id.empty())
+        {
+            return;
+        }
+
+        if (const std::optional<MCCrash> crash = CrashOf(*LastRun); crash.has_value())
+        {
+            SendCrash(*crash, *LastRun);
+            LastRun.reset();
+        }
     }
 
     /// <summary>Asks the server where the player is, and what's due: the notice or the question.</summary>
@@ -1289,6 +1351,13 @@ auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
     LinkReports = 0;
     LoadReports = 0;
     DataReports.clear();
+    LastRun.reset();
+
+    if (Backend != nullptr)
+    {
+        Machine = Backend->Machine();
+        LastRun = OpenBlackBox();
+    }
 }
 
 auto MCTelemetry::ContentOf(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
@@ -1320,7 +1389,26 @@ auto MCTelemetry::KnownMachine() -> std::optional<MCMachine>
         return std::nullopt;
     }
 
-    return Started ? Machine : Backend->Machine();
+    return Machine;
+}
+
+auto MCTelemetry::SendLastRun() -> void
+{
+    if (Backend == nullptr || Started || !LastRun.has_value())
+    {
+        return;
+    }
+
+    const bool starting = LastRun->Phase == MCPhase::Starting;
+    ReadState();
+    SendLastCrash();
+
+    // Nothing to wait for when none was sent.
+    for (const Clock::time_point end = Clock::now() + LastRunWait; starting && !Handlers.empty() && Clock::now() < end;
+         Pump())
+    {
+        std::this_thread::sleep_for(LastRunLook);
+    }
 }
 
 auto MCTelemetry::Start() -> void
@@ -1331,7 +1419,7 @@ auto MCTelemetry::Start() -> void
     }
 
     Started = true;
-    Machine = Backend->Machine();
+    SetPhase(MCPhase::Menus);
     ReadState();
 
     // A copy whose reports went before there were IDs gets one now.
@@ -1340,15 +1428,8 @@ auto MCTelemetry::Start() -> void
         WriteState();
     }
 
-    const std::optional<MCBlackBox> last = OpenBlackBox();
-
-    if (last.has_value() && Reporting())
-    {
-        if (const std::optional<MCCrash> crash = Backend->Crash(last->Started); crash.has_value())
-        {
-            SendCrash(*crash, *last);
-        }
-    }
+    SendLastCrash();
+    LastRun.reset();
 
     if (!Decided())
     {
@@ -1371,6 +1452,22 @@ auto MCTelemetry::Quit() -> void
 {
     Pump();
     Box.get().Running = 0;
+}
+
+auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where) -> void
+{
+    MCBlackBox& box = Box.get();
+
+    if (!FieldText(box.StopSite).empty())
+    {
+        return;
+    }
+
+    // The file's name without its folder, which is the building machine's, or its extension.
+    std::string_view file = where.file_name();
+    file.remove_prefix(file.find_last_of("/\\") + 1);
+    box.StopCode = code;
+    SetField(box.StopSite, std::format("{}:{}", file.substr(0, file.find('.')), where.line()));
 }
 
 auto MCTelemetry::Prompt() -> MCPrompt
