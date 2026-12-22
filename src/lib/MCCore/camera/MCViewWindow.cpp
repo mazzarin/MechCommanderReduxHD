@@ -397,7 +397,10 @@ auto MCViewWindow::ZoomLimits(float& closest, float& furthest) -> void
     closest = ZoomClosest;
     furthest = ZoomFurthest;
 
-    if (MCFixedZoomHeight > 0.0f)
+    // PROBE (never merged): a staged battle's own zoom is let go, so the fight zooms too.
+    static const bool zooms = SDL_getenv("MC_PROBE_ZOOMS") != nullptr;
+
+    if (MCFixedZoomHeight > 0.0f && !zooms)
     {
         closest = MCFixedZoomHeight;
         furthest = MCFixedZoomHeight;
