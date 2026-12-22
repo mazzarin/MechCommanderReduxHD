@@ -63,6 +63,11 @@ struct MCDataBlock
     MCAddressKey Begin;
     MCAddressKey End;
     MCDataKind Kind = MCDataKind::Shapes;
+    /// <summary>
+    /// Port-only: a number no other registered bytes have had: a new one each time the block is registered or its bytes
+    /// change (<see cref="MCRenderer::DataChanged"/>), so equal ones mean equal bytes.
+    /// </summary>
+    uint64_t Stamp = 0;
 
     /// <summary>How many of the block's bytes lie from <paramref name="at"/> on (0 when it lies outside).</summary>
     size_t BytesFrom(MCAddressKey at) const { return at >= Begin && at < End ? static_cast<size_t>(End - at) : 0; }
@@ -899,6 +904,25 @@ public:
     static bool DrawingSunShadow();
 
     /// <summary>
+    /// Port-only (MCDrawBands, MCKeptScreen): while one lives, the draws are no sun shadow's, whatever scope it lives in: draws recorded
+    /// outside one, drawn while a unit's shadow is being made.
+    /// </summary>
+    class NoSunShadowScope
+    {
+    public:
+        NoSunShadowScope();
+
+        /// <summary>Draws as before the scope.</summary>
+        ~NoSunShadowScope();
+
+        NoSunShadowScope(const NoSunShadowScope&) = delete;
+        NoSunShadowScope& operator=(const NoSunShadowScope&) = delete;
+
+    private:
+        bool _Was = false;
+    };
+
+    /// <summary>
     /// Port-only (SPEC-kept-forest.md, part 2): while one made with <c>true</c> lives, the elements made and the draws
     /// made are a standing tree's (a forest's edges, a tree, a tree building), which the hardware renderer keeps with
     /// the ground. One made with <c>false</c> changes nothing.
@@ -1247,6 +1271,12 @@ public:
 
     // Shared state ----------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Port-only: data a draw may read (a registered block, the alpha table) is about to change in place, or to go: draws
+    /// held back to be made later (<see cref="MCKeptScreen"/>) are made first.
+    /// </summary>
+    static void BeforeChange();
+
     /// <summary>Tells every renderer the alpha table changed (InitAlphaLookup).</summary>
     static void AlphaTableChanged();
 
@@ -1279,17 +1309,25 @@ public:
     /// <summary>How many rows of <see cref="OpTables"/> are in use (at least 1).</summary>
     static int32_t OpTableCount();
 
+    /// <summary>The most rows there are (an op is a byte).</summary>
+    static constexpr int32_t OpTableLimit = 256;
+
     /// <summary>
-    /// The op of a registered 256-byte table: the frame's row for that address, or a new one holding its bytes; 0 when
-    /// every row is taken (the caller then maps the key itself).
+    /// The op of a 256-byte table: the row holding its bytes, or a new one; 0 when every row is taken (the caller then
+    /// maps the key itself).
     /// </summary>
     static uint8_t OpFor(MCColorTable table);
 
-    /// <summary>The op that maps through <paramref name="first"/>'s table, then <paramref name="second"/>'s (0 when
-    /// both are 0, or every row is taken).</summary>
+    /// <summary>
+    /// The op that maps through <paramref name="first"/>'s table, then <paramref name="second"/>'s, as
+    /// <see cref="OpFor"/> gives it (0 when both are 0, or every row is taken).
+    /// </summary>
     static uint8_t ComposeOps(uint8_t first, uint8_t second);
 
-    /// <summary>Starts a frame's op tables (once a frame, before anything is drawn, after the last present).</summary>
+    /// <summary>
+    /// Starts the op tables anew: before anything of a frame is drawn, after the last present. Port-only (Redux HD): the
+    /// software renderer's screen keeps them, with the pixels it keeps (<see cref="MCKeptScreen::NextFrame"/>).
+    /// </summary>
     static void ResetOpTables();
 
     /// <summary>

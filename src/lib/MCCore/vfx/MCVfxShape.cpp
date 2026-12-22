@@ -140,6 +140,8 @@ int32_t VfxShapeRemapColors(std::span<uint8_t> shapeTable, int32_t shapeNum)
 
     const MCShapeInfo shape = ReadShape(shapeTable, shapeNum);
     const std::span<uint8_t> header = MCVfxShape(shapeTable, shapeNum);
+    // Port-only: draws held back read the shape as it was.
+    MCRenderer::BeforeChange();
     // The first row's first token.
     size_t at = 0x18;
 

@@ -114,6 +114,8 @@ void InitAlphaLookup(std::span<const MCVfxRgb, 256> palette)
         return;
     }
 
+    // Port-only: draws held back read the table as it was.
+    MCRenderer::BeforeChange();
     TableMadeFrom = from;
 
     // The x87 ran at 53-bit precision (the MSVC CRT default), so double arithmetic gives the same results.

@@ -943,6 +943,7 @@
     <ClCompile Include="tests\InternetLobbyTests.cpp" />
     <ClCompile Include="tests\InternetScreenTests.cpp" />
     <ClCompile Include="tests\KeptGroundTests.cpp" />
+    <ClCompile Include="tests\KeptScreenTests.cpp" />
     <ClCompile Include="tests\LauncherFolderTests.cpp" />
     <ClCompile Include="tests\LibTests.cpp" />
     <ClCompile Include="tests\LinkupTests.cpp" />

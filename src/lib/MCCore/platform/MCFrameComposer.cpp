@@ -371,6 +371,8 @@ struct MCFrameComposer::MCState
     std::vector<uint8_t> Screen;
     std::vector<uint8_t> Ops;
     std::vector<uint8_t> OpTables;
+    /// <summary>Which of the op tables' rows changed since (kept by <see cref="MarkScreen"/>): an op's own place.</summary>
+    std::array<uint8_t, MCRenderer::OpTableLimit> RowChanged{};
     /// <summary>Per underlay, its changes composited so far; and the screen's.</summary>
     std::vector<MCChangedCells::MCSeen> Seen;
     MCChangedCells::MCSeen SeenScreen;
@@ -514,10 +516,24 @@ void MCFrameComposer::MCState::MarkScreen(const MCFrame& frame)
     const bool hasOps = HasOps(frame);
     bool tablesChanged = false;
 
+    // (All of them, those out of use too: a pixel nothing drew on since the tables started anew names an old row.)
     if (const std::span<const uint8_t> tables = MCRenderer::OpTables(); hasOps && !std::ranges::equal(tables, OpTables))
     {
         tablesChanged = true;
+        const size_t rowSize = tables.size() / RowChanged.size();
+
+        for (size_t row = 0; row < RowChanged.size(); ++row)
+        {
+            const size_t at = row * rowSize;
+            RowChanged[row] = OpTables.size() != tables.size() ||
+                                      !std::ranges::equal(tables.subspan(at, rowSize),
+                                                          std::span<const uint8_t>(OpTables).subspan(at, rowSize))
+                                  ? 1
+                                  : 0;
+        }
+
         OpTables.assign(tables.begin(), tables.end());
+        ++Made().TablesChanged;
     }
 
     const MCOptionalRef<MCChangedCells> changes = MCRenderer::ChangesOf(frame.Screen);
@@ -538,7 +554,7 @@ void MCFrameComposer::MCState::MarkScreen(const MCFrame& frame)
 
 /// <summary>
 /// <see cref="MarkScreen"/> for the cells from column <paramref name="first"/> to <paramref name="last"/> of a row of
-/// them; with <paramref name="tablesChanged"/>, every one with an op is marked.
+/// them; with <paramref name="tablesChanged"/>, every one with an op whose row changed is marked too.
 /// </summary>
 void MCFrameComposer::MCState::MarkScreenCells(const MCFrame& frame, int32_t cellRow, int32_t first, int32_t last,
                                                bool tablesChanged)
@@ -569,7 +585,8 @@ void MCFrameComposer::MCState::MarkScreenCells(const MCFrame& frame, int32_t cel
             const size_t count = std::min(static_cast<size_t>(CellSize), width - x);
             const bool cellPixels = samePixels || std::memcmp(pixels.data() + x, Screen.data() + at + x, count) == 0;
             const bool cellOps = sameOps || std::memcmp(ops.data() + x, Ops.data() + at + x, count) == 0;
-            const bool mapped = tablesChanged && std::ranges::any_of(ops.subspan(x, count), std::identity{});
+            const bool mapped = tablesChanged && std::ranges::any_of(ops.subspan(x, count), [this](uint8_t op)
+                                                                     { return RowChanged[op] != 0; });
 
             if (!cellPixels)
             {
