@@ -787,20 +787,6 @@ namespace
         return found == list.end() ? 0 : static_cast<size_t>(found - list.begin());
     }
 
-    /// <summary>A store 'Mech's name, as its type's: its first variant's file.</summary>
-    std::string StoreMechFile(const MCPurMech& purMech)
-    {
-        for (const std::unique_ptr<MCPurMechData>& variant : purMech.Variants)
-        {
-            if (variant != nullptr)
-            {
-                return variant->FileName;
-            }
-        }
-
-        return {};
-    }
-
     /// <summary>
     /// A co-op guest's refit sent from its window (which holds no tabs): the 'Mech it was on, none for the force's; the
     /// tabs' next frame (Answers) shows it waiting.
@@ -922,7 +908,7 @@ MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
     {
         key.Kind = MCKind::StoreMech;
         key.Row = RowIn(logistics->PurMechList->Mechs, *purMech);
-        key.Name = StoreMechFile(*purMech);
+        key.Name = MCStore::MechFile(*purMech);
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
@@ -1001,7 +987,7 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::Again(const MCThingKey&
         case MCKind::StoreMech:
             thing.StoreMech = found(
                 logistics->PurMechList->Mechs,
-                [&key](const MCPurMech& purMech) { return StoreMechFile(purMech) == key.Name; }, AnyRow);
+                [&key](const MCPurMech& purMech) { return MCStore::MechFile(purMech) == key.Name; }, AnyRow);
             break;
         case MCKind::StorePilot:
             thing.StorePilot = found(
@@ -1104,16 +1090,7 @@ void MCLogisticsTabs::CatchUp()
     _Due = true;
 
     // The store's 'Mechs show the variants they did.
-    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
-    {
-        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
-        {
-            if (const auto shown = _ShownVariants.find(StoreMechFile(*purMech)); shown != _ShownVariants.end())
-            {
-                purMech->CurVariant = shown->second;
-            }
-        }
-    }
+    MCStore::ShowVariants(_ShownVariants);
 
     // The lab's 'Mech first: a payload's pick is one of its parts.
     if (const std::optional<MCThing> lab = _LabKey.has_value() ? Again(*_LabKey, true) : std::nullopt; lab.has_value())
@@ -1166,15 +1143,7 @@ void MCLogisticsTabs::KeepKeys()
     _PickedKey = keep(_Picked);
     _InvPickedKey = keep(_InvPicked);
     _DealKey = _Deal.has_value() ? keep(_Deal->Thing) : std::nullopt;
-    _ShownVariants.clear();
-
-    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
-    {
-        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
-        {
-            _ShownVariants[StoreMechFile(*purMech)] = purMech->CurVariant;
-        }
-    }
+    _ShownVariants = MCStore::ShownVariants();
 }
 
 bool MCLogisticsTabs::Answers()
@@ -1429,9 +1398,11 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
 
     if (row.Buttons)
     {
-        row.CanRepair = MCMechBay::StructureDamaged(mech);
+        // Port-only (co-op): a ready player's drop is held, so nothing takes its 'Mech out to mend it.
+        const bool held = MCDeploy::Locked();
+        row.CanRepair = !held && MCMechBay::StructureDamaged(mech);
         row.RepairPrice = PriceLine(RepairCost(mech));
-        row.CanRefit = MCMechBay::ItemsDamaged(mech);
+        row.CanRefit = !held && MCMechBay::ItemsDamaged(mech);
         row.RefitPrice = row.CanRefit ? PriceLine(MCMechBay::PlanRefit({own}).Cost) : std::string();
     }
 
@@ -2719,7 +2690,9 @@ bool MCLogisticsTabs::OnKey(int key, MCOptionalRef<const Rml::Element> focus)
         }
     }
 
-    if (!card.has_value())
+    // A row's own button or slider with the focus (REPAIR ALL, REFIT ALL, BUY) takes Enter and Space itself, as a click,
+    // never its row.
+    if (!card.has_value() || focus->get().IsClassSet(ButtonClass) || focus->get().GetTagName() == InputTag)
     {
         return false;
     }
@@ -3384,7 +3357,8 @@ void MCLogisticsTabs::RepairAll()
 {
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
-    if (mech == nullptr || !_Repairs || !MCMechBay::StructureDamaged(*mech) || Held())
+    // Asked here, not of the lab as last filled: BRIEFING's button repairs too, after PURCHASING (which has no lab).
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::StructureDamaged(*mech) || Held())
     {
         return;
     }
@@ -3476,8 +3450,8 @@ void MCLogisticsTabs::RefitAll()
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
     // Only with a weapon, equipment or jammer damaged, as 1998's button (its CanRepairItems): otherwise nothing, the
-    // mech left in the drop.
-    if (mech == nullptr || !_Repairs || !MCMechBay::ItemsDamaged(*mech) || Held())
+    // mech left in the drop. Whether the 'Mechs are repaired here is asked as RepairAll asks it.
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::ItemsDamaged(*mech) || Held())
     {
         return;
     }

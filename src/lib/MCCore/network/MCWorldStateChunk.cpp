@@ -51,7 +51,7 @@ void MCWorldStateChunk::BuildArtillery(int32_t commanderId, int32_t strikeType, 
     Param1 = strikeType;
     Assert(strikeType >= 0 && strikeType <= 7, strikeType, " WorldStateChunk.BuildArtillery: bad artillery type ");
     Param2 = seconds;
-    Assert(seconds >= -1 && seconds <= 30, seconds, " WorldStateChunk.BuildArtillery: bad seconds ");
+    Assert(CarriesStrikeSeconds(seconds), seconds, " WorldStateChunk.BuildArtillery: bad seconds ");
     int32_t cellRow = 0;
     int32_t cellCol = 0;
     WorldCoordToMapCell(location, cellRow, cellCol);

@@ -115,7 +115,8 @@ namespace
 
 std::unique_ptr<MCUpdateLock> MCUpdateLock::Open(const std::filesystem::path& gameFolder, std::string_view name)
 {
-    const std::filesystem::path path = gameFolder / MCFileSystem::FromUtf8(name);
+    // (A lock's name is ASCII. FromUtf8 is MCCore's, which the editor doesn't link.)
+    const std::filesystem::path path = gameFolder / name;
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
 

@@ -3,11 +3,12 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME (ui/coop_host.rml), a window over
 // CAMPAIGNS (a 1998 campaign's CO-OP), in HOST GAME's shape: the campaign over its title ("MechCommander · Co-op");
 // CO-OP CAMPAIGN, that campaign's co-op campaigns this game holds (its own and its copies, newest first:
-// logistics/MCCoopRows) and a new one; WHERE (INTERNET or LAN), GAME NAME, WHO CAN JOIN (an internet game's); CANCEL,
-// DELETE and HOST GAME. HOST GAME hosts the room as the games screens' HOST GAME does (a co-op room seats three),
-// landing on the games under it, and hosts the co-op campaign picked there once it's up (MCCoopSession::HostInRoom).
-// DELETE (and the Delete key) asks as LOAD GAME's DELETE asks of a save, then deletes this game's copy of the co-op
-// campaign picked (none on a new one); the other players keep theirs. LOAD GAME is single player's.
+// logistics/MCCoopRows) and a new one; WHERE (INTERNET or LAN), PLAYER NAME (the one remembered, as INTERNET's; HOST
+// GAME waits for one), GAME NAME, WHO CAN JOIN (an internet game's); CANCEL, DELETE and HOST GAME. HOST GAME hosts the
+// room as the games screens' HOST GAME does (a co-op room seats three), landing on the games under it, and hosts the
+// co-op campaign picked there once it's up (MCCoopSession::HostInRoom). DELETE (and the Delete key) asks as LOAD GAME's
+// DELETE asks of a save, then deletes this game's copy of the co-op campaign picked (none on a new one); the other
+// players keep theirs. LOAD GAME is single player's.
 
 #include "gui/MCGuiRef.h"
 #include "logistics/MCCoopRows.h"
@@ -31,6 +32,7 @@ public:
     struct MCChoices
     {
         MCGamesWhere Where = MCGamesWhere::Internet;
+        std::string PlayerName;
         std::string GameName;
         bool Public = true;
     };
@@ -41,7 +43,8 @@ public:
     /// <summary>
     /// Opens over the screen shown for the release's <paramref name="campaign"/>: its rows as the copies kept say now
     /// (MCCoopCampaign::Copies), the copy <paramref name="pick"/> picked (none, or one not listed: the first row, the
-    /// newest or the new one), the game's name offered anew, WHERE and WHO CAN JOIN as last set.
+    /// newest or the new one), the player's name remembered and the game's offered anew, WHERE and WHO CAN JOIN as last
+    /// set.
     /// </summary>
     void OpenFor(MCSaves::MCCampaign campaign, std::optional<std::string> pick);
 
@@ -55,7 +58,7 @@ public:
     MCChoices Choices() const;
     void SetChoices(const MCChoices& choices);
 
-    /// <summary>What a player's presses do (and the tests'): a row picked, HOST GAME, CANCEL.</summary>
+    /// <summary>What a player's presses do (and the tests'): a row picked, HOST GAME (nothing with no name), CANCEL.</summary>
     void Pick(int row);
     void PressHost();
     void PressCancel();
@@ -76,7 +79,7 @@ public:
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
-    /// <summary>The picked row, scrolled into the list's room.</summary>
+    /// <summary>PLAYER NAME's box with no name remembered; else the picked row, scrolled into the list's room.</summary>
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
 
 private:
@@ -85,6 +88,8 @@ private:
     void ReadRows(const std::optional<std::string>& pick);
     /// <summary>DELETE on, and the hint line's keys, as the row picked allows.</summary>
     void ShowDelete();
+    /// <summary>HOST GAME on once PLAYER NAME holds one, as INTERNET's.</summary>
+    void ShowHost();
     /// <summary>The saves' window saying <paramref name="say"/> over this one, made on first use.</summary>
     void Say(MCSavesDialog::MCSay say);
 

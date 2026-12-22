@@ -670,7 +670,8 @@ bool MCCoopSession::CanSetDifficulty()
 {
     const MCOptionalRef<MCCoopSession> current = Current();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    return current.has_value() && current->get().Hosting && !current->get()._Table.CampaignId.empty() &&
+    // The campaign's own id: the seat table told carries one only once a guest has joined.
+    return current.has_value() && current->get().Hosting && !current->get().Campaign.Id.empty() &&
            logistics != nullptr && logistics->Room.Made() && logistics->Room.CanChangeTeams();
 }
 

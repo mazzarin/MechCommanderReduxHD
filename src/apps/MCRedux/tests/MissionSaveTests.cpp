@@ -28,6 +28,7 @@
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
 #include "object/MCBullet.h"
+#include "object/MCBuilding.h"
 #include "object/MCBuildingMarines.h"
 #include "object/MCCommander.h"
 #include "object/MCBattleMech.h"
@@ -1023,6 +1024,71 @@ TEST_CASE_ISOLATED("mission save: a building under the mouse as a battle is save
     CHECK_EQ(building->Selected, 1);
     REQUIRE(scan([](const MCTacticalInterface& iface) { return LockObject(iface.MouseObject) == nullptr; }));
     CHECK_EQ(building->Selected, 0);
+}
+
+/// <summary>
+/// Port-only: a building, tree building or turret a mission's script renamed (setbuildingname) keeps the name through a
+/// save (it went back to its type's); a save from before names were kept loads with its type's.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a building or turret a script renamed keeps its name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(BusyPlay.Segment));
+    const std::string mission = MissionUp();
+    constexpr std::array Kinds = {MCObjectClass::Building, MCObjectClass::TreeBuilding, MCObjectClass::Turret};
+    constexpr std::string_view Renamed = "Renamed";
+    // The first of a kind that a script can name.
+    const auto nameOf = [](MCObjectClass kind) -> std::string&
+    {
+        const std::shared_ptr<MCBaseObject> object =
+            ObjectList()->FindIf([kind](MCBaseObject& any) { return any.ObjectClass == kind && any.PartId > 0; });
+        REQUIRE(object != nullptr);
+        return kind == MCObjectClass::Building       ? static_cast<MCBuilding&>(*object).Name
+               : kind == MCObjectClass::TreeBuilding ? static_cast<MCTreeBuilding&>(*object).Name
+                                                     : static_cast<MCTurret&>(*object).Name;
+    };
+
+    std::array<std::string, Kinds.size()> typeNames;
+
+    for (size_t kind = 0; kind < Kinds.size(); kind++)
+    {
+        std::string& name = nameOf(Kinds[kind]);
+        typeNames[kind] = name;
+        name = std::format("{} {}", Renamed, kind);
+    }
+
+    const std::string saved = MCBattleSave::Write();
+    REQUIRE(RestoreInTheDark(mission, saved).has_value());
+
+    for (size_t kind = 0; kind < Kinds.size(); kind++)
+    {
+        CHECK_EQ(nameOf(Kinds[kind]), std::format("{} {}", Renamed, kind));
+    }
+
+    // The same save as an earlier release wrote it, no names in it.
+    std::string older;
+    std::istringstream lines(saved);
+
+    for (std::string line; std::getline(lines, line);)
+    {
+        if (!line.contains(Renamed))
+        {
+            older += line;
+            older += '\n';
+        }
+    }
+
+    REQUIRE(older.size() < saved.size());
+    REQUIRE(RestoreInTheDark(mission, older).has_value());
+
+    for (size_t kind = 0; kind < Kinds.size(); kind++)
+    {
+        CHECK_EQ(nameOf(Kinds[kind]), typeNames[kind]);
+    }
 }
 
 namespace

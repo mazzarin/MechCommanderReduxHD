@@ -4,6 +4,10 @@
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
+#include "engine/MCElementBuffer.h"
+#include "engine/MCVfxElement.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
@@ -21,6 +25,8 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectType.h"
+#include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): a dropped player's units handed to a teammate still playing (network/MCMechHandover.h).
 
@@ -467,6 +473,145 @@ TEST_CASE_ISOLATED(
     {
         CHECK(MovingOnOrders(*units[i]));
         CHECK(GroundDistance(units[i]->GetPosition(), goal) < before[i] - MovedAtLeast);
+    }
+
+    sally.Leave();
+}
+
+namespace
+{
+    /// <summary>BOB's two 'Mechs: his lance's point and the other.</summary>
+    constexpr int32_t BobsPoint = 513;
+    constexpr int32_t BobsOther = 514;
+
+    /// <summary>
+    /// Mission 1 as a match of three at <paramref name="port"/>, this game (ANN) its host and server, BOB her teammate
+    /// gone mid-battle and his lance's two 'Mechs hers.
+    /// </summary>
+    std::shared_ptr<MCMultiPlayer> MatchWithBobsMechs(std::string_view port, MCTestGuest::Guest& sally,
+                                                      MCTestGuest::Guest& bob)
+    {
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCMultiPlayer> game = HostMatch(port, "ANN");
+        REQUIRE_EQ(JoinMatch(sally, port), 1);
+        REQUIRE_EQ(JoinMatch(bob, port), 2);
+        const std::array forces = {MCForce{.Player = 0, .Team = InnerSphereTeam(), .Parts = {512}},
+                                   MCForce{.Player = 1, .Team = ClanTeam(), .Parts = {896, 908, 909}},
+                                   MCForce{.Player = 2, .Team = InnerSphereTeam(), .Parts = {BobsPoint, BobsOther}}};
+        MakeMatch(*game, forces);
+        MCTestGuest::Settle();
+        bob.Leave();
+        REQUIRE(MCTestGuest::SettleUntil([] { return TacticalInterface()->Battle().FindUnit(BobsOther) != nullptr; }));
+        REQUIRE(MCTestGuest::SettleUntil([] { return !TacticalInterface()->MechBar->Dancing; }));
+        return game;
+    }
+
+    /// <summary>
+    /// ANN picks both of BOB's 'Mechs, then <paramref name="lose"/> loses her the one that led his lance: the battle goes
+    /// on, that one out of what she picked, the other still in it.
+    /// </summary>
+    void CheckHandedPointLost(std::string_view port, const std::function<void(MCBattleMech&)>& lose)
+    {
+        MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+        MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+        const std::shared_ptr<MCMultiPlayer> game = MatchWithBobsMechs(port, sally, bob);
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        const auto point = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(BobsPoint));
+        REQUIRE(point != nullptr);
+        REQUIRE(point->GetPoint() == point);
+        iface->ClearMechSelection();
+        iface->SelectMech(BobsPoint);
+        iface->SelectMech(BobsOther);
+        lose(*point);
+        CHECK(point->IsDisabled() != 0);
+        CHECK(!iface->IsSelected(BobsPoint));
+        CHECK(iface->IsSelected(BobsOther));
+        MCTestGuest::Settle();
+        CHECK(game->InMission);
+        sally.Leave();
+    }
+}
+
+/// <summary>
+/// A handed 'Mech that led its old player's lance leads none of its new player's: its pilot ejecting takes it out of
+/// what she picked, as any 'Mech's in no lance. Red before: the game looked for its lance past the four, and ended.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pilot of a dropped player's lead 'Mech ejects and its new player's battle goes on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedPointLost("29803", [](MCBattleMech& mech) { mech.HandleEjection(); });
+    }
+}
+
+/// <summary>The same 'Mech destroyed, once its wreck is down. Red before: as when its pilot ejects.</summary>
+TEST_CASE_ISOLATED("game: a dropped player's lead 'Mech is destroyed and its new player's battle goes on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedPointLost("29805",
+                             [](MCBattleMech& mech)
+                             {
+                                 mech.GetObjectType()->HandleDestruction(mech, 0);
+                                 REQUIRE(MCTestGuest::SettleUntil([&mech] { return mech.WreckDone; }));
+                             });
+    }
+}
+
+/// <summary>
+/// The waypoints ANN queues for one of BOB's 'Mechs are drawn while she has it picked, as her own 'Mech's are. Red
+/// before: his showed none, though it walked them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a dropped player's 'Mech shows its new player the waypoints it is given")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float Aside = 200.0f;
+    MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    const std::shared_ptr<MCMultiPlayer> game = MatchWithBobsMechs("29807", sally, bob);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(!WaypointMarkerShapes().empty());
+
+    // The waypoints' markers in the last frame drawn.
+    const auto markers = []
+    {
+        size_t shown = 0;
+
+        for (size_t i = 0; i < ElementList().MadeCount(); i++)
+        {
+            const auto* shape = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
+            shown += shape != nullptr && shape->ShapeTable.data() == WaypointMarkerShapes().data() ? 1 : 0;
+        }
+
+        return shown;
+    };
+
+    for (const int32_t part : {512, BobsPoint, BobsOther})
+    {
+        const MCTest::Scope scope(std::format("part {}", part));
+        const std::shared_ptr<MCMover> mech = GetMoverFromPartId(part);
+        REQUIRE(mech != nullptr);
+        Eye()->ChangeTarget(mech, true);
+        iface->ClearMechSelection();
+        iface->SelectMech(part);
+
+        for (const float away : {Aside, 2.0f * Aside})
+        {
+            MCVector3D goal = mech->GetPosition();
+            goal.X += away;
+            goal.Z = MCTerrain::GetTerrainElevation(goal);
+            MCTacticalOrder order = MoveOrder(goal);
+            order.Pack();
+            REQUIRE_EQ(mech->GetPilot()->AddQueuedTacOrder(order), 0);
+        }
+
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        REQUIRE(mech->GetPilot()->GetTacOrderQueueSize() > 0);
+        CHECK_EQ(markers(), static_cast<size_t>(mech->GetPilot()->GetTacOrderQueueSize()));
     }
 
     sally.Leave();

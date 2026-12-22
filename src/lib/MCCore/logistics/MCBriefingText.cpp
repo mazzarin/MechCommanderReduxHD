@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCBriefingText.h"
+#include "platform/MCFileSystem.h"
 
 namespace
 {
@@ -591,7 +592,9 @@ auto MCBriefingText::Lines(std::string_view text) -> std::vector<MCLine>
 
     for (MCLine& line : lines)
     {
-        line.Text = Spaced(line.Text);
+        // Its letters past ASCII are Windows-1252's in the file: UTF-8 from here on, as the menus draw them and a battle's
+        // save is named (MCSaves::BattleName).
+        line.Text = MCFileSystem::MendUtf8(Spaced(line.Text));
     }
 
     return lines;

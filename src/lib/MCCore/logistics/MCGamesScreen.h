@@ -53,6 +53,12 @@ public:
     static std::string OfferedName(std::string_view player);
     static std::string HostedName(std::string_view typed);
 
+    /// <summary>
+    /// Whether <paramref name="player"/>, a player's name as typed, has more than spaces: HOST GAME and JOIN GAME wait for
+    /// one (the co-op HOST GAME's too).
+    /// </summary>
+    static bool Named(std::string_view player);
+
     /// <summary>The fewest and the most players a game takes (a game rule).</summary>
     static constexpr int32_t FewestPlayers = 2;
     static constexpr int32_t MostPlayers = 6;

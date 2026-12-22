@@ -12,6 +12,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
+#include "logistics/MCBriefingText.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -32,6 +33,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCRegistry.h"
 #include "platform/MCUiDraws.h"
+#include "save/MCMissionLaunch.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlMenus.h"
@@ -281,6 +283,26 @@ TEST_CASE("saves: a briefing's title reads its lines as it shows them, its file'
     CHECK_EQ(MCMissionNames::Title(Briefing, headed, File), std::string("AMBUSH AT DAWN"));
     CHECK_EQ(MCMissionNames::Title(Briefing, "Commander,\r\nTake the base.%n\r\n", File), std::string(File));
     CHECK(MCMissionNames::Title(Briefing, "", "").empty());
+}
+
+/// <summary>
+/// Port-only: a briefing's letters past ASCII (Windows-1252's, as Darkest Hours' "Defend Çther Valley" has one) are read
+/// as UTF-8, which the menus draw and a battle's save is named in: the save couldn't be written under its own name.
+/// </summary>
+TEST_CASE("saves: a briefing's accented letters are read as UTF-8, and its battle's save is written under its title")
+{
+    const std::string_view briefing = "%fm%fc1%c***Defend \xC7ther Valley***%n\r\n%fc4The caf\xE9 \x96 hold it.%n\r\n";
+    const std::string title = MCMissionNames::Title("valley.txt", briefing, "Valley");
+    CHECK_EQ(title, std::string("Defend \xC3\x87ther Valley"));
+    CHECK(MCBriefingText::Plain(briefing).contains("The caf\xC3\xA9 \xE2\x80\x93 hold it."));
+
+    MCMissionLaunch launch;
+    launch.Title = title;
+    launch.SoloFile = "Valley";
+    const MCScratchFolder folder("mc_saves_tests", "accented");
+    const std::filesystem::path save = folder.Path() / MCFileSystem::FromUtf8(MCSaves::BattleName(launch, 65.0f));
+    std::ofstream(save) << "saved";
+    CHECK(std::filesystem::exists(save));
 }
 
 TEST_CASE("saves: the menus' names come from the data file, case ignored, and one it lacks shows as written")

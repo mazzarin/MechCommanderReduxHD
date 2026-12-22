@@ -1020,6 +1020,11 @@ auto MCMechWarrior::CalcRank() -> void
     }
 }
 
+auto MCMechWarrior::MemoryCell(int32_t cell) -> MCOptionalRef<MCMemoryCell>
+{
+    return cell >= 0 && cell < NumMemoryCells ? MCOptionalRef<MCMemoryCell>(Memory[cell]) : std::nullopt;
+}
+
 auto MCMechWarrior::LoadBrainParameters(MCFitIniFile& brainFile, int32_t warriorId) -> int32_t
 {
     if (Brain == nullptr)
@@ -1037,13 +1042,23 @@ auto MCMechWarrior::LoadBrainParameters(MCFitIniFile& brainFile, int32_t warrior
 
     for (const MCBrainCell& cell : read.Parameters->Cells)
     {
+        const MCOptionalRef<MCMemoryCell> memory = MemoryCell(cell.Cell);
+
+        // Issue #25: the cell's number comes from the file; the original wrote past the pilot's cells.
+        if (!memory.has_value())
+        {
+            SDL_Log("MCMechWarrior: the parameters of warrior %d's brain set memory cell %d, which it hasn't; left out",
+                    warriorId, cell.Cell);
+            continue;
+        }
+
         if (const int32_t* integer = std::get_if<int32_t>(&cell.Value))
         {
-            Memory[cell.Cell].Integer = *integer;
+            memory->get().Integer = *integer;
         }
         else
         {
-            Memory[cell.Cell].Real = std::get<float>(cell.Value);
+            memory->get().Real = std::get<float>(cell.Value);
         }
     }
 

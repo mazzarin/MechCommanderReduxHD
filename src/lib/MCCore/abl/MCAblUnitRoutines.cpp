@@ -9,6 +9,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCFrameOfRef.h"
+#include "lib/MCOptionalRef.h"
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
@@ -59,6 +60,30 @@
 #include "mission/MCCoopIds.h"
 
 // The running unit: its pilot, targets, contacts, weapons, alarms and memory cells.
+
+namespace
+{
+    /// <summary>
+    /// Issue #25: the running pilot's memory cell <paramref name="cell"/>, a number from the script; none for one past its
+    /// cells (the original read and wrote whatever lay there) or without a pilot. Only the first is logged: a brain asks
+    /// every turn.
+    /// </summary>
+    MCOptionalRef<MCMemoryCell> BrainMemoryCell(const MCAblRuntime& abl, int32_t cell)
+    {
+        static bool Logged = false;
+        const std::shared_ptr<MCMechWarrior> warrior = abl.Brain.Warrior();
+        const MCOptionalRef<MCMemoryCell> memory = warrior != nullptr ? warrior->MemoryCell(cell) : std::nullopt;
+
+        if (!memory.has_value() && !std::exchange(Logged, true))
+        {
+            const std::string_view file = abl.FileName();
+            SDL_Log("ABL %.*s, line %d: no memory cell %d; it reads 0 and isn't written", static_cast<int>(file.size()),
+                    file.data(), abl.LineNumber(), cell);
+        }
+
+        return memory;
+    }
+}
 
 auto ExecHbGetId(MCAblRuntime& abl) -> MCAblTypeId
 {
@@ -757,7 +782,12 @@ auto ExecHbSetMemoryInteger(MCAblRuntime& abl) -> void
     int32_t cell = abl.Top().Integer;
     abl.Pop();
     int32_t value = abl.NextInteger();
-    abl.Brain.Warrior()->Memory[cell].Integer = value;
+
+    if (const MCOptionalRef<MCMemoryCell> memory = BrainMemoryCell(abl, cell); memory.has_value())
+    {
+        memory->get().Integer = value;
+    }
+
     abl.GetCodeToken();
 }
 
@@ -769,7 +799,12 @@ auto ExecHbSetMemoryReal(MCAblRuntime& abl) -> void
     int32_t cell = abl.Top().Integer;
     abl.Pop();
     float value = abl.NextReal();
-    abl.Brain.Warrior()->Memory[cell].Real = value;
+
+    if (const MCOptionalRef<MCMemoryCell> memory = BrainMemoryCell(abl, cell); memory.has_value())
+    {
+        memory->get().Real = value;
+    }
+
     abl.GetCodeToken();
 }
 
@@ -886,7 +921,8 @@ auto ExecHbGetMemoryInteger(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = abl.Brain.Warrior()->Memory[abl.Top().Integer].Integer;
+    const MCOptionalRef<MCMemoryCell> memory = BrainMemoryCell(abl, abl.Top().Integer);
+    abl.Top().Integer = memory.has_value() ? memory->get().Integer : 0;
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -896,7 +932,8 @@ auto ExecHbGetMemoryReal(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Real = abl.Brain.Warrior()->Memory[abl.Top().Integer].Real;
+    const MCOptionalRef<MCMemoryCell> memory = BrainMemoryCell(abl, abl.Top().Integer);
+    abl.Top().Real = memory.has_value() ? memory->get().Real : 0.0f;
     abl.GetCodeToken();
     return MCAblTypeId::Real;
 }

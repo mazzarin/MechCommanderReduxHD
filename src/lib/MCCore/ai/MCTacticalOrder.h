@@ -142,6 +142,9 @@ public:
         return Code == MCTacticalOrderCode::MoveToPoint || Code == MCTacticalOrderCode::JumpToPoint;
     }
 
+    /// <summary>Whether the order is at an object, its <see cref="Target"/> (a guard's may be a point instead).</summary>
+    bool IsToObject() const;
+
     /// <summary>Takes the pilot's next order id (1-255).</summary>
     void SetId(MCMechWarrior& pilot);
     /// <summary>The longs <see cref="GetParamData"/> fills (the ABL list it fills holds at least as many).</summary>
