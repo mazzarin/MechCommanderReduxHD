@@ -58,12 +58,11 @@ struct MCKeptGroundCounts
 /// view pans, the ground moves by the whole pixels every vertex moved, what stands on it and what's saved with it
 /// (MCKeptWorld), and the strips it uncovered are drawn; when it zooms, the world surface shows more or less of the map at
 /// the same scale, so the ground moves with the view's middle and is cut to the new size (MCSavedUnder::Resize), and its
-/// new edges are drawn; a quad whose look changed (the fog of war, a mine, a bridge's
-/// overlay), or that came onto or left the pane, is drawn again within its box. The ground is put back under each box,
-/// the box cleared and every quad reaching into it drawn, tiles then overlays in the grid's order, cut to the box, so
-/// the ground is the one drawn whole, pixel for pixel. A frame the view jumped or changed its haze on, or where most of the
-/// ground changed, draws it whole. MCTerrain::ForceRedraw, the original's call for the whole ground, isn't
-/// read: what it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's
+/// new edges are drawn; a quad whose look changed (the fog of war, a mine, a bridge's overlay), or that came onto or left
+/// the pane, is drawn again within its box. The ground is put back under each box, the box cleared and every quad reaching
+/// into it drawn, tiles then overlays in the grid's order, cut to the box, so the ground is the one drawn whole, pixel for
+/// pixel. A frame the view jumped or changed its haze on, or where most of the ground changed, draws it whole.
+/// MCTerrain::ForceRedraw, the original's call for the whole ground, isn't read: what it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's
 /// overlay, a load) moves the grid, changes the surface, or changes a quad's look.
 /// </summary>
 class MCKeptGround

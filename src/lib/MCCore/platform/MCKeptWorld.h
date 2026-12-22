@@ -6,9 +6,9 @@
 /// Port-only (Redux HD; the software renderer): what stands on the world surface's kept ground (terrain/MCKeptGround.h),
 /// the trees, buildings, units and effects, kept from frame to frame, only what changed drawn again, as the hardware
 /// renderer keeps its standing trees (MCVulkanRenderer's kept forest). While one lives, the draws onto the world are held
-/// back (<see cref="MCDrawRecorder"/>), by cells that move with the map as the view pans and zooms. At its end a cell whose draws
-/// aren't the ones it holds gets its ground back (<see cref="MCSavedUnder"/>) and its draws made on it; the others keep
-/// their pixels.
+/// back (<see cref="MCDrawRecorder"/>), by cells that move with the map as the view pans and zooms. At its end a cell
+/// whose draws aren't the ones it holds gets its ground back (<see cref="MCSavedUnder"/>) and its draws made on it; the
+/// others keep their pixels.
 /// </summary>
 /// <remarks>
 /// <para>A cell's pixels follow from its ground and its draws in order: the draws and what they read the same as the ones

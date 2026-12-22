@@ -315,9 +315,9 @@ namespace
 
     /// <summary>
     /// Frames of random draws standing on a map, a few of them changed, added or taken away from one to the next, the view
-    /// still, panning a little or far, zooming in and out by a few pixels or many, the ground changing in places or drawn whole, something drawn on the world outside the
-    /// frame's holding: the kept world is the one drawn whole, every frame, its saved ground the map's,
-    /// with <paramref name="helpers"/> helpers sharing the draws.
+    /// still, panning a little or far, zooming in and out by a few pixels or many, the ground changing in places or drawn
+    /// whole, something drawn on the world outside the frame's holding: the kept world is the one drawn whole, every frame,
+    /// its saved ground the map's, with <paramref name="helpers"/> helpers sharing the draws.
     /// </summary>
     void KeptAsDrawnWhole(size_t helpers)
     {

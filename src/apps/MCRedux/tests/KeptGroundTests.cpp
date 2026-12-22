@@ -385,8 +385,8 @@ namespace
             CHECK(counts.Shifted * 2 > counts.Checked);
         }
 
-        // Zooms in and out by the keys' steps and further, eased as a player's are, the view still and panning: laid from the
-        // kept ground through every new size, odd or even, larger or smaller.
+        // Zooms in and out by the keys' steps and further, eased as a player's are, the view still and panning: laid from
+        // the kept ground through every new size, odd or even, larger or smaller.
         {
             MCKeptStretch zooms("zooms", minimap);
             const std::shared_ptr<MCViewWindow> view = Eye()->View();

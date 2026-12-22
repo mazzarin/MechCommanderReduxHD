@@ -6,8 +6,8 @@
 /// Port-only (Redux HD; the software renderer): a window's pixels in cells (<see cref="MCChangedCells"/>' size) that lie
 /// with what's drawn in it: the screen's stay where they are, the world surface's move with the map as the view pans
 /// (<see cref="Move"/>) and zooms (<see cref="Resize"/>), so a cell holds the same ground and the same standing trees
-/// however the view scrolls. The first
-/// column and row start at the window's edge or up to a cell before it; the last may lie past the other.
+/// however the view scrolls. The first column and row start at the window's edge or up to a cell before it; the last may
+/// lie past the other.
 /// </summary>
 struct MCCellGrid
 {
