@@ -62,8 +62,9 @@ struct MCKeptGroundCounts
 /// the pane, is drawn again within its box. The ground is put back under each box, the box cleared and every quad reaching
 /// into it drawn, tiles then overlays in the grid's order, cut to the box, so the ground is the one drawn whole, pixel for
 /// pixel. A frame the view jumped or changed its haze on, or where most of the ground changed, draws it whole.
-/// MCTerrain::ForceRedraw, the original's call for the whole ground, isn't read: what it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's
-/// overlay, a load) moves the grid, changes the surface, or changes a quad's look.
+/// MCTerrain::ForceRedraw, the original's call for the whole ground, isn't read: what it was set for (a new target, a
+/// zoom, a new world surface, a destroyed bridge's, forest's or wall's overlay, a load) moves the grid, changes the
+/// surface, or changes a quad's look.
 /// </summary>
 class MCKeptGround
 {

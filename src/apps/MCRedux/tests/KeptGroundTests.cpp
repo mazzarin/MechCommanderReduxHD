@@ -104,6 +104,12 @@ namespace
     /// <summary>A stretch's screens drawn as they came, from a draw that couldn't be held back: at most one in this many.</summary>
     constexpr int64_t MostSettledOf = 10;
 
+    /// <summary>
+    /// The most of its draws a zoom's stretch makes again where little on the map moves (a tenth; about one in sixty is
+    /// made, and more than one in three were each new size to draw all that stands on the ground again).
+    /// </summary>
+    constexpr double MostMadeZooming = 0.1;
+
     /// <summary>Whether a stretch shows the minimap (the CLASSIC map page): then it's laid, and checked, every frame.</summary>
     enum class MCMinimapShown
     {
@@ -195,6 +201,14 @@ namespace
             EndKept("worlds", _World, MCKeptWorld::Counts());
             CHECK_EQ(MCKeptWorld::Counts().Checked - _World.Checked, made.Still + made.Shifted + made.Zoomed);
             return made;
+        }
+
+        /// <summary>How much of what was drawn on the ground since the stretch began was made again, not kept (0 to 1).</summary>
+        double WorldMade() const
+        {
+            const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
+            return static_cast<double>(now.Made - _World.Made) /
+                   static_cast<double>(std::max<int64_t>(now.Held - _World.Held, 1));
         }
 
     private:
@@ -331,8 +345,9 @@ namespace
     };
 
     /// <summary>
-    /// The tour a mission's view takes: still frames, pans every way slow and fast, a zoom in and out (easing), a jump
-    /// across the map and back; each stretch's frames checked, the pans' laid from the kept ground.
+    /// The tour a mission's view takes: still frames, pans every way slow and fast, zooms in and out (easing), some turned
+    /// round on their way as the window's width changes, a jump across the map and back; each stretch's frames checked, the
+    /// pans' and the zooms' laid from the kept ground.
     /// </summary>
     void TourTheView(MCMinimapShown minimap = MCMinimapShown::Yes)
     {
@@ -385,15 +400,19 @@ namespace
             CHECK(counts.Shifted * 2 > counts.Checked);
         }
 
+        const std::shared_ptr<MCViewWindow> view = Eye()->View();
+        REQUIRE(view != nullptr);
+        // Sixtieths of a second: enough for the longest zoom to arrive.
+        constexpr int32_t FramesAZoom = 45;
+
         // Zooms in and out by the keys' steps and further, eased as a player's are, the view still and panning: laid from
         // the kept ground through every new size, odd or even, larger or smaller.
         {
             MCKeptStretch zooms("zooms", minimap);
-            const std::shared_ptr<MCViewWindow> view = Eye()->View();
-            REQUIRE(view != nullptr);
             MCEaseBySixtieths clock;
             MCSizesTaken sizes(*view);
             int64_t eased = 0;
+            int64_t shaded = 0;
 
             struct Zoom
             {
@@ -409,7 +428,6 @@ namespace
                 Zoom{1.0f / KeyStep, {-3.0f, 5.0f}},
                 Zoom{MCViewWindow::ZoomFurthest / MCViewWindow::ZoomClosest, {}},
                 Zoom{MCViewWindow::ZoomClosest / MCViewWindow::ZoomFurthest, {1.0f, 0.0f}}};
-            constexpr int32_t FramesAZoom = 45;
 
             for (const Zoom& zoom : Zooms)
             {
@@ -420,6 +438,7 @@ namespace
                     clock.NextFrame();
                     PanFrame(zoom.By.Across, zoom.By.Down);
                     eased += sizes.Note() ? 1 : 0;
+                    shaded += MCWindowShade::Of(*view->WorldWindow) != nullptr ? 1 : 0;
                 }
 
                 CHECK_EQ(view->ZoomHeight, view->ZoomTarget);
@@ -437,6 +456,50 @@ namespace
             CHECK(sizes.EvenDown > 0);
             // Every one of them kept the ground, and what stands on it with it.
             CHECK_EQ(counts.Zoomed, eased);
+            CHECK_EQ(counts.Whole, 0);
+            CHECK(zooms.WorldMade() < MostMadeZooming);
+            // By night each was shown darkened (the pictures' check can't tell: it shows the world through the same shade).
+            CHECK_EQ(shaded, MCPaletteNight::Shown() ? counts.Checked : 0);
+        }
+
+        // The window made narrower and its own width again before each frame, the view at rest and then through zooms
+        // turned round on their way: two or three new sizes to a frame, the picture cut by one, its edges drawn again.
+        {
+            MCKeptStretch turns("zooms turned round, the window's width changed", minimap);
+            MCEaseBySixtieths clock;
+            const int32_t width = view->Width();
+            const int32_t height = view->Height();
+            constexpr int32_t Narrower = 160;
+            constexpr int32_t FramesATurn = 5;
+            constexpr int32_t Turns = 8;
+            int32_t turned = 0;
+
+            for (int32_t turn = 0; turn < Turns; turn++)
+            {
+                for (int32_t frame = 0; frame < FramesATurn; frame++)
+                {
+                    view->Resize(width - Narrower, height);
+                    view->Resize(width, height);
+                    clock.NextFrame();
+                    PanFrame(0.0f, 0.0f);
+                }
+
+                turned += view->ZoomHeight != view->ZoomTarget ? 1 : 0;
+                view->ZoomBy(turn % 2 == 0 ? MCTacticalInterface::ZoomKeyStep
+                                           : 1.0f / MCTacticalInterface::ZoomKeyStep);
+            }
+
+            // The view arrives, back where it was.
+            for (int32_t frame = 0; frame < FramesAZoom; frame++)
+            {
+                clock.NextFrame();
+                PanFrame(0.0f, 0.0f);
+            }
+
+            CHECK_EQ(view->ZoomHeight, view->ZoomTarget);
+            const MCKeptGroundCounts counts = turns.End();
+            CHECK_EQ(turned, Turns - 1);
+            CHECK(counts.Zoomed >= int64_t{Turns} * FramesATurn);
             CHECK_EQ(counts.Whole, 0);
         }
 
@@ -680,6 +743,9 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws the busy bat
     CHECK(eased * 2 > MCBusyBattle::StageTurns);
     // (Its view jumps from one part of the battle to the next now and then.)
     CHECK(counts.Zoomed * 10 > eased * 9);
+    // What stood still was kept through them (a little over half of the draws were made again, not all).
+    constexpr double MostMadeFighting = 0.7;
+    CHECK(battle.WorldMade() < MostMadeFighting);
 }
 
 /// <summary>
