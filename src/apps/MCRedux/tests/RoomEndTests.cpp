@@ -1815,6 +1815,58 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only (SPEC-rematch.md): a rematch's room left to this game, ANN's, still on its results, goes on with BOB's match
+/// options (his RAIN, his SENSORS off), as a room left to it while open does; the next room it hosts from the games starts
+/// at its own. Red before: ANN's REMATCH opened the room with her own.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: the room handed to a guest still on its results keeps its host's match "
+    "options")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29367";
+    constexpr std::string_view OwnPort = "29369";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const MCMatchOptions own{.Rules = MCMatchRule::NoMines};
+    TakeBobsNextSession(Port,
+                        [&](Host& bob)
+                        {
+                            MCMultiPlayer& game = *MultiPlayer();
+                            game.OwnOptions = game.MatchOptions = own;
+                            MCMPMatchOptionsMessage bobs{};
+                            bobs.Header = PlainHeader(MCMPMessageType::MatchOptions);
+                            bobs.Weather = static_cast<int8_t>(MCWeatherKind::Rain);
+                            bobs.Rules = MCMatchRule::NoSensors;
+                            bob.SendTo(game.SessionManager->MyPlayerID, bobs);
+                            REQUIRE(SettleUntil([&] { return game.Played.Weather == MCWeatherKind::Rain; }));
+                        });
+
+    // ANN's REMATCH: her room plays by BOB's (Played says the build's own rules besides).
+    OpenRematchRoom();
+    REQUIRE(MultiPlayer()->IsHost);
+
+    for (const MCMatchOptions& options : {MultiPlayer()->MatchOptions, MultiPlayer()->Played})
+    {
+        constexpr uint32_t Bans = MCMatchRule::NoSensors | MCMatchRule::NoMines;
+        CHECK(options.Weather == MCWeatherKind::Rain);
+        CHECK_EQ(options.Rules.value_or(0) & Bans, uint32_t{MCMatchRule::NoSensors});
+    }
+
+    // Her LEAVE, then a room of her own.
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    HostFromLan(OwnPort);
+    CHECK(MultiPlayer()->OwnOptions == own);
+    CHECK(MultiPlayer()->MatchOptions == own);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a room its host leaves to this game goes on with that host's match options; the next room this
 /// player hosts from the games starts at its own. Red before: every room it hosted after kept the old host's, his RAIN
 /// and bans.

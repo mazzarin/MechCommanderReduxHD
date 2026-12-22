@@ -2171,12 +2171,31 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     }
 }
 
+void MCMultiPlayer::TakeRoomOptions()
+{
+    // Its own from before the first room it took over, for the next game it joins or hosts (MCGameJoin::Begin).
+    if (!OptionsBeforeTakeOver.has_value())
+    {
+        OptionsBeforeTakeOver = OwnOptions;
+    }
+
+    MatchOptions = Played;
+    OwnOptions = Played;
+    MapOptionsFrom = RoomMap.Packet;
+}
+
 void MCMultiPlayer::TakeSessionHost()
 {
+    const bool wasHost = IsHost;
     IsHost = SessionManager->IsHost;
     IsServer = SessionManager->IsHost;
     ServerID = SessionManager->ServerID;
     HostID = SessionManager->ServerID;
+
+    if (IsHost && !wasHost)
+    {
+        TakeRoomOptions();
+    }
 
     if (!IsHost || AllPlayerGroupID != 0)
     {
