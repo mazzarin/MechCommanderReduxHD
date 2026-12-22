@@ -267,7 +267,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
     // Port-only (Redux HD): the features after the rules, which an earlier server doesn't read.
     auto rules = StartGuaranteedMessage<MCMPPlayerRulesMessage>(MCMPMessageType::PlayerRules);
     rules.Value = static_cast<int32_t>(MCMatchRule::Said);
-    rules.Features = MCMatchFeature::Supported;
+    rules.Features = MCOwnFeatures();
     PutMessage(rules);
 
     if (!IsServer)
@@ -278,7 +278,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
     {
         constexpr std::string_view own = "this game's own build";
         LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, own);
-        LearnFeatures(SessionManager->MyPlayer()->Id, MCMatchFeature::Supported, own);
+        LearnFeatures(SessionManager->MyPlayer()->Id, MCOwnFeatures(), own);
     }
 
     return 0;

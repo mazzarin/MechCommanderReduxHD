@@ -134,16 +134,23 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t McoHandOn = 32768;
     /// <summary>
+    /// No map's need, nor a build's but a game's own: it was started from its menus, not by a launcher (-host, -join),
+    /// whose game leaves it out (MCOwnFeatures). A launcher's game stays in a match's planning while a player of these
+    /// does (MCMultiPlayer::MatchPlansOn). An earlier build never says it.
+    /// </summary>
+    inline constexpr uint32_t FromMenus = 65536;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
-    /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, and the MCO room's
-    /// hand-over.
+    /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
+    /// and its menus' start.
     /// </summary>
-    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn;
+    inline constexpr uint32_t Supported =
+        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

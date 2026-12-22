@@ -375,6 +375,12 @@ std::string MCUpperText(std::string_view text);
 std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0);
 
 /// <summary>
+/// Port-only (Redux HD): the features this game says it has: its build's, a launcher's (-host, -join) without the
+/// menus' start (MCMatchFeature::FromMenus).
+/// </summary>
+uint32_t MCOwnFeatures();
+
+/// <summary>
 /// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
 /// was in the room it joins again (<paramref name="was"/>; 0 none).
 /// </summary>
@@ -787,7 +793,7 @@ public:
     /// <summary>
     /// Port: sends the server the rules this build says it plays by (MCMatchRule::Said): as the session screen opens, with
     /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
-    /// (MCMatchFeature::Supported).
+    /// (MCOwnFeatures).
     /// </summary>
     int32_t SendPlayerRules();
 
@@ -1200,6 +1206,14 @@ public:
     bool PrepareWaits = false;
 
     void SwitchServers();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a match's planning goes on in this game as a player leaves it: a menus' game's always,
+    /// and a launcher's while another player's from the menus stays (MCMatchFeature::FromMenus). 1998's rule, one player
+    /// leaving the planning ends every launcher's game, holds where every player's is a launcher's. Not a co-op campaign's,
+    /// its host's (<see cref="PlayerLeftGame"/>).
+    /// </summary>
+    bool MatchPlansOn() const;
 
     /// <summary>
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only

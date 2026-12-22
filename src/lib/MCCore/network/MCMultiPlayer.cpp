@@ -1229,9 +1229,14 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
     return card;
 }
 
+uint32_t MCOwnFeatures()
+{
+    return LaunchedFromLobby ? MCMatchFeature::Supported & ~MCMatchFeature::FromMenus : MCMatchFeature::Supported;
+}
+
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Said, was, MCMatchFeature::Supported);
+    return MCJoinCard(MCMatchRule::Said, was, MCOwnFeatures());
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
@@ -1820,6 +1825,14 @@ void MCMultiPlayer::CheckCoopHostLink()
     EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
 }
 
+bool MCMultiPlayer::MatchPlansOn() const
+{
+    return !LaunchedFromLobby ||
+           (!MCCoopSession::Playing() &&
+            std::ranges::any_of(OtherPlayers(*SessionManager), [this](uint32_t player)
+                                { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; }));
+}
+
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 {
     // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
@@ -1988,9 +2001,9 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     // Port fix (Redux HD): the player gone may have been the last not ready, whose ready message every other's locked drop
     // waited on: looked at again next frame, once the session no longer counts it (a new host's game too, which knows who
-    // is ready as every game does). A launcher's match ends here instead (HandleLostPlayer).
+    // is ready as every game does). A match of launchers' games alone ends here instead (HandleLostPlayer).
     PrepareWaits =
-        PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived && (!LaunchedFromLobby || coopGoesOn));
+        (coopGoesOn || MatchPlansOn()) && (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
 
     if (IsServer && AllPlayersCheckedIn() && PrepareScenarioReceived)
     {
