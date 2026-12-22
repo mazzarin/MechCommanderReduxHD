@@ -803,7 +803,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
   building's side now asks to save them. The original closed without asking and lost them.
 - Closing the editor after a save that was refused (a match map without its drop zones, say) or that failed now asks to
-  save, and the changes can still be undone. The original took the map for saved, and closing lost the work.
+  save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
+  closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
+  cells.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.

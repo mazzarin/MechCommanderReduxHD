@@ -191,8 +191,6 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
         rows.Commit();
     }
 
-    // Original behaviour: a save to the working files leaves the document unmodified too.
-    SetModifiedFlag(FALSE);
     return true;
 }
 
@@ -268,8 +266,6 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             return false;
         }
 
-        // saveMap marks the document unmodified, but it isn't saved until the files below are too.
-        SetModifiedFlag(TRUE);
         const CString base = withoutExtension(path);
         const CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
         const CString elvName = base + ELV_EXTENSION;
@@ -390,8 +386,13 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     }
 
     // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
-    // that was refused or failed, closing the editor lost the work without asking.
-    undoActions.reset();
+    // that was refused or failed, closing the editor lost the work without asking. Save Map Only keeps both, as it leaves
+    // the mission's changes unsaved; the original's doesn't.
+    if (withMission)
+    {
+        undoActions.reset();
+    }
+
     AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
     EndWaitCursor();
     return true;

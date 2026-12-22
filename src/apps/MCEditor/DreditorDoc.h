@@ -155,8 +155,11 @@ public:
     /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
     /// that doesn't open is named in a message box.
     /// </summary>
-    /// <returns>Whether it was saved; the document is then unmodified.</returns>
-    /// <remarks>0x0044c4a0. Port-only (Redux HD): the save's kind.</remarks>
+    /// <returns>Whether it was saved.</returns>
+    /// <remarks>
+    /// 0x0044c4a0. Port-only (Redux HD): the save's kind. EB-138 fixed: the original marks the document unmodified here,
+    /// after Save Map Only and the cell display's working files too, so the mission's changes were lost without asking.
+    /// </remarks>
     bool saveMap(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
@@ -175,8 +178,8 @@ public:
     /// </summary>
     /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
     /// <remarks>
-    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written
-    /// (the original does so first).
+    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
+    /// the mission with it (the original does so first, and without the mission too).
     /// </remarks>
     bool saveAll(const CString& path, bool withMission);
     /// <summary>
