@@ -421,6 +421,64 @@ TEST_CASE("internet game: a code no game has is refused, and a service that neve
 }
 
 /// <summary>
+/// Port-only (Redux HD): a host coming back to its game's place (REMATCH, NEXT MISSION, a restart into an update) whose
+/// first connection to the service fails tries again while the place waits, as a dropped host's does, and hosts the same
+/// game; one that never gets through fails at its wait's end. Red before: the first failure ended the game.
+/// </summary>
+TEST_CASE("internet game: a host coming back to its place tries again when its first connection fails")
+{
+    MCFakeGamesService service;
+    service.KeepHostPlace();
+    const MCInternetSetupScope restore(service);
+    int32_t opened = 0;
+    int32_t failing = 1;
+    const auto setUp = [&](std::chrono::milliseconds serviceWait)
+    {
+        MCInternetGame::Setup(
+            {.Open = [&, open = service.Opener()](const std::string& url) -> std::unique_ptr<MCWebSocket>
+             {
+                 if (++opened > failing)
+                 {
+                     return open(url);
+                 }
+
+                 auto refused = std::make_unique<MCSilentSocket>();
+                 refused->Close();
+                 return refused;
+             },
+             .Version = std::string(Version),
+             .Copy = std::string(Copy),
+             .Service = std::string(Service),
+             .ServiceWait = serviceWait,
+             .Deadlines = {.Open = OpenDeadline, .Service = std::nullopt},
+             .BindAddress = "127.0.0.1"});
+    };
+
+    const MCInternetPlace place{.Code = std::string(Code), .Token = std::string(MCFakeGames::GameToken)};
+
+    setUp(Patience);
+    {
+        MCNetSwitch net(std::make_unique<MCLoopbackTransport>());
+        const std::unique_ptr<MCInternetGame> host = MCInternetGame::HostAgain(net, false, place);
+        REQUIRE(host != nullptr);
+        CHECK(host->Update() == MCInternetGame::Stage::Service);
+        REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+        CHECK(host->Place().has_value());
+        CHECK_EQ(opened, 2);
+    }
+
+    opened = 0;
+    failing = std::numeric_limits<int32_t>::max();
+    setUp(SilentServiceWait);
+    MCNetSwitch net(std::make_unique<MCLoopbackTransport>());
+    const std::unique_ptr<MCInternetGame> host = MCInternetGame::HostAgain(net, false, place);
+    REQUIRE(host != nullptr);
+    CHECK(host->Update() == MCInternetGame::Stage::Service);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Failed; }));
+    CHECK(host->Refusal() == std::optional(MCServiceRefusal::Unreachable));
+}
+
+/// <summary>
 /// Port-only (Redux HD): the host's game leaves (SPEC-host-rollover.md): the service keeps the game, its guests told the
 /// host is away, and Ann's game, which the session rolled over to, takes it over as its host, the same code, its room
 /// for the list its own; Cat's game is told the game has a new host and reaches it there by the code, a new link, which

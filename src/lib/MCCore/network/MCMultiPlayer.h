@@ -1244,8 +1244,6 @@ public:
     /// </summary>
     bool PrepareWaits = false;
 
-    void SwitchServers();
-
     /// <summary>
     /// Port-only (Redux HD): whether a match's planning goes on in this game as player <paramref name="leaving"/> leaves it:
     /// a menus' game's always, and a launcher's while each team still has a player, or one from the menus stays
@@ -1260,6 +1258,12 @@ public:
     /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
     /// </summary>
     void PlayerLeftGame(uint32_t playerID);
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
+    /// a room's next session handed on while its games are on their results, where a leave moves nothing else.
+    /// </summary>
+    void TakeSessionHost();
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the co-op mission ends on this game, its host's
@@ -1478,6 +1482,12 @@ public:
     /// (<see cref="TakeMapOptions"/>).
     /// </summary>
     MCMatchOptions OwnOptions = GameConfiguration.Options;
+    /// <summary>
+    /// Port-only (Redux HD): this player's own match options (<see cref="OwnOptions"/>) from before it took a room over,
+    /// whose options are the room's: back for the next game it joins or hosts (MCGameJoin::Begin). None with no room taken
+    /// over since.
+    /// </summary>
+    std::optional<MCMatchOptions> OptionsBeforeTakeOver;
     /// <summary>
     /// Port: the match options the match plays (MCScenarioLoad, the session screen's MATCH OPTIONS): those the host last
     /// sent, on a guest its last match options message; none (the mission's own, no rules) until then. Port-only (Redux

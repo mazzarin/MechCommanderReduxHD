@@ -553,13 +553,6 @@ namespace
         if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
         {
             game->SessionManager->EndInternet();
-
-            // Still its match's (the session lost as the results closed): done with, as DONE's is, or the next room
-            // hosted or joined would take itself as in a mission.
-            if (game->InMission)
-            {
-                MCGameContext::Current().SetMultiPlayer(nullptr);
-            }
         }
 
         // Port-only (Redux HD): the MCO room kept for the rematch goes too, with or without an internet game ended.
@@ -1199,11 +1192,7 @@ namespace
         }
 
         MCSessionManager& manager = *game->SessionManager;
-        // The session's host as the transport has it (one handed the room at the results heard no leave there).
-        game->IsHost = manager.IsHost;
-        game->IsServer = manager.IsHost;
-        game->ServerID = manager.ServerID;
-        game->HostID = manager.ServerID;
+        game->TakeSessionHost();
         game->InMission = false;
 
         if (game->IsHost && !Returning.has_value() && MatchRoom.has_value())
@@ -1519,6 +1508,13 @@ auto MCRoomEnd::ShowGames(MCGames games, std::string_view line, std::function<vo
     Way.reset();
     GoingOn.reset();
     GoOnHeard = false;
+
+    // Still its match's (its rematch's room not reached, or its session lost as the results closed): done with, as DONE's
+    // is, or the next room hosted or joined would take itself as in a mission, seating nobody.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->InMission)
+    {
+        MCGameContext::Current().SetMultiPlayer(nullptr);
+    }
 
     // The games screens find and join games through the multiplayer game, as MULTIPLAYER makes it.
     if (MultiPlayer() == nullptr)
@@ -2459,6 +2455,11 @@ auto MCRoomEnd::LeaveToGames() -> void
 
     MultiPlayer()->LeaveSession();
     MCCoopSession::LetGo();
+    // Port-only (SPEC-rematch.md): a rematch's room left, its match's choices and places go with it, as on every way back
+    // to the games (ShowGames), or the next room would take itself for that match's.
+    ForgetNext();
+    MCRematch::Forget();
+    MatchRoom.reset();
 
     GlobalLog()->ResetPlayerLights();
 

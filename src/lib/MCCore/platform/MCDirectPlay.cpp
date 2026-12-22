@@ -64,8 +64,6 @@ namespace
 
     /// <summary>Largest frame a peer may announce (anything bigger means the stream is garbage).</summary>
     constexpr uint32_t MaxFrameSize = 1u << 20;
-    /// <summary>The groups one joiner may create (the game's three are the host's).</summary>
-    constexpr std::ptrdiff_t MaxJoinerGroups = 8;
     /// <summary>
     /// Host: the largest data message it relays (the game's are at most 0x200 bytes: MCSessionManager's sends). Issue
     /// #25: a joiner's bigger ones, up to a frame's megabyte, filled a slower player's queue until the host dropped it.
@@ -598,6 +596,11 @@ struct MCDirectPlay::Impl
     /// <summary>Host: the listening TCP socket. Host and searcher: the UDP socket.</summary>
     MCSocket::Handle Listener = MCSocket::InvalidHandle;
     MCSocket::Handle Udp = MCSocket::InvalidHandle;
+    /// <summary>
+    /// Port-only (Redux HD), a new hub: its listening socket on the session's own port, where new machines join, as they
+    /// did at the old hub's; the session's machines come back to <see cref="Listener"/>.
+    /// </summary>
+    MCSocket::Handle SessionListener = MCSocket::InvalidHandle;
     /// <summary>Host: one per joiner (slots are never reused while hosting, so owners stay valid).</summary>
     std::vector<Link> Joiners;
     /// <summary>
@@ -1217,7 +1220,7 @@ struct MCDirectPlay::Impl
         }
     }
 
-    void HostSetGroupData(uint32_t group, std::vector<uint8_t> data, int origin)
+    void HostSetGroupData(uint32_t group, std::vector<uint8_t> data)
     {
         const auto found = Entities.find(group);
 
@@ -1230,15 +1233,7 @@ struct MCDirectPlay::Impl
         Writer note;
         note.U32(group);
         note.Blob(found->second.Data);
-        Broadcast(FrameType::SetGroupData, note, origin);
-
-        if (origin >= 0)
-        {
-            Incoming message;
-            message.SystemType = DPSYS_SETPLAYERORGROUPDATA;
-            message.Subject = found->second;
-            QueueSystem(std::move(message));
-        }
+        Broadcast(FrameType::SetGroupData, note, -1);
     }
 
     /// <summary>Host: removes a player (its memberships first) and tells everyone.</summary>
@@ -1543,12 +1538,9 @@ struct MCDirectPlay::Impl
                     result = refusal.has_value() ? DPERR_CANTCREATEPLAYER : DP_OK;
                 }
 
-                // The game's groups are the host's; a joiner gets a few, not as many as it asks for (issue #25).
-                if (result == DP_OK && entity.Type == DPPLAYERTYPE_GROUP &&
-                    std::ranges::count_if(
-                        Entities, [&](const auto& item)
-                        { return item.second.Type == DPPLAYERTYPE_GROUP && item.second.Owner == index; }) >=
-                        MaxJoinerGroups)
+                // The game's groups are the host's: a joiner, whose game never asks for one, gets none (issue #25). One with
+                // near a frame's megabyte of data made every join's answer after it too long for a joiner to read.
+                if (result == DP_OK && entity.Type == DPPLAYERTYPE_GROUP)
                 {
                     result = DPERR_CANTCREATEGROUP;
                 }
@@ -1593,15 +1585,7 @@ struct MCDirectPlay::Impl
 
             case FrameType::SetGroupData:
             {
-                const uint32_t group = in.U32();
-                std::vector<uint8_t> data = in.Blob();
-
-                // A joiner sets only its own groups' data (issue #25).
-                if (in.Ok && OwnedBy(group, DPPLAYERTYPE_GROUP, index))
-                {
-                    HostSetGroupData(group, std::move(data), index);
-                }
-
+                // The groups, the host's, are its own to change (issue #25).
                 break;
             }
 
@@ -1635,15 +1619,26 @@ struct MCDirectPlay::Impl
 
     /// <summary>
     /// Takes the connections waiting on <see cref="Listener"/> as joiners' links, not yet joined: a host's, or (Port-only,
-    /// Redux HD) a joiner's own, kept for when it takes the session over.
+    /// Redux HD) a joiner's own, kept for when it takes the session over; then those on a new hub's
+    /// <see cref="SessionListener"/>.
     /// </summary>
     void AcceptJoiners()
+    {
+        AcceptJoinersOn(Listener);
+
+        if (SessionListener != MCSocket::InvalidHandle)
+        {
+            AcceptJoinersOn(SessionListener);
+        }
+    }
+
+    void AcceptJoinersOn(MCSocket::Handle listener)
     {
         MCSocket::Address from;
 
         for (;;)
         {
-            const MCSocket::Handle socket = MCSocket::AcceptTcp(Listener, from);
+            const MCSocket::Handle socket = MCSocket::AcceptTcp(listener, from);
 
             if (socket == MCSocket::InvalidHandle)
             {
@@ -1819,8 +1814,9 @@ struct MCDirectPlay::Impl
             Writer reply;
             reply.U32(ProtocolMagic);
             reply.U8(DatagramReply);
-            // The port it takes joins on: the session's, or (Port-only, Redux HD) a new hub's own.
-            reply.U16(ListenPort);
+            // The port it takes joins on: the session's, or (Port-only, Redux HD) the own port of a new hub that couldn't
+            // listen on it.
+            reply.U16(SessionListener != MCSocket::InvalidHandle ? Port : ListenPort);
             Session.Desc.dwCurrentPlayers = PlayerCount();
             Session.Write(reply, false);
             std::vector<std::reference_wrapper<const Entity>> players;
@@ -2383,9 +2379,18 @@ struct MCDirectPlay::Impl
                 SelfMachine);
         State = Mode::Host;
         HubMachine = SelfMachine;
-        // The LAN's searches for the session are answered on its port, when it's free here.
+        // The searches for the session are answered on its port, when it's free here, and new machines join it there: one
+        // that searches for a typed host, or an internet game's code, takes no answer naming another (issue #25).
         MCSocket::Close(Udp);
         Udp = MCSocket::OpenUdp(Port);
+        SessionListener = MCSocket::ListenTcp(Port);
+
+        if (SessionListener == MCSocket::InvalidHandle)
+        {
+            SDL_Log("MCDirectPlay: cannot listen on port %u; \"%s\" takes new machines on port %u", Port,
+                    Session.Name.c_str(), ListenPort);
+        }
+
         uint32_t highest = 0;
 
         for (const auto& [id, entity] : Entities)
@@ -2812,6 +2817,8 @@ struct MCDirectPlay::Impl
         ServerAddress.reset();
         MCSocket::Close(Listener);
         Listener = MCSocket::InvalidHandle;
+        MCSocket::Close(SessionListener);
+        SessionListener = MCSocket::InvalidHandle;
 
         if (State == Mode::Host)
         {
@@ -3514,7 +3521,7 @@ uint32_t MCDirectPlay::SetGroupData(uint32_t groupID, std::span<const uint8_t> d
 
     if (impl.State == Impl::Mode::Host)
     {
-        impl.HostSetGroupData(groupID, std::move(bytes), -1);
+        impl.HostSetGroupData(groupID, std::move(bytes));
         return DP_OK;
     }
 

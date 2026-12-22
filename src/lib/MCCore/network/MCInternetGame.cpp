@@ -120,6 +120,7 @@ std::unique_ptr<MCInternetGame> MCInternetGame::HostAgain(MCNetSwitch& net, bool
     }
 
     auto game = std::make_unique<MCInternetGame>(Key{}, net, setup, true, isPublic, std::string());
+    game->_ComingBack = true;
     game->_Signaling->HostAgain(place.Code, place.Token);
     SDL_Log("Internet game: hosting game %s again, back in its place", place.Code.c_str());
     return game;
@@ -227,7 +228,9 @@ MCInternetGame::Stage MCInternetGame::Update()
                 break;
             }
 
-            if (const std::optional<std::string> why = _Signaling->WhyClosed(socket))
+            // A host coming back to its place tries again while the place waits (the signaling's own tries), for as long
+            // as the service gets to answer.
+            if (const std::optional<std::string> why = _Signaling->WhyClosed(socket); why.has_value() && !_ComingBack)
             {
                 return Fail(MCServiceRefusal::Unreachable, *why);
             }

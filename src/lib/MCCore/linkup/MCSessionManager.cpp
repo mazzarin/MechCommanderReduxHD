@@ -1542,10 +1542,16 @@ bool MCSessionManager::LockSession()
     }
 
     session->SessionDesc.dwFlags |= DPSESSION_NEWPLAYERSDISABLED;
-    DirectPlay->SetSessionDesc(session->SessionDesc, 0);
+    const uint32_t result = DirectPlay->SetSessionDesc(session->SessionDesc, 0);
     _SessionLocked = true;
     GameStarted = true;
-    return true;
+
+    if (result != DP_OK)
+    {
+        SDL_Log("MCSessionManager: \"%s\" couldn't be closed to new players (0x%08x)", session->Name.c_str(), result);
+    }
+
+    return result == DP_OK;
 }
 
 bool MCSessionManager::ReopenSession()
@@ -1558,9 +1564,17 @@ bool MCSessionManager::ReopenSession()
     }
 
     session->SessionDesc.dwFlags &= ~DPSESSION_NEWPLAYERSDISABLED;
-    DirectPlay->SetSessionDesc(session->SessionDesc, 0);
+    const uint32_t result = DirectPlay->SetSessionDesc(session->SessionDesc, 0);
     _SessionLocked = false;
     GameStarted = false;
+
+    if (result != DP_OK)
+    {
+        SDL_Log("MCSessionManager: \"%s\" couldn't be opened to new players again (0x%08x)", session->Name.c_str(),
+                result);
+        return false;
+    }
+
     SDL_Log("MCSessionManager: \"%s\" takes new players again", session->Name.c_str());
     return true;
 }
