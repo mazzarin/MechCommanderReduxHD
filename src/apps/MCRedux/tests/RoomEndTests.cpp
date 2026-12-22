@@ -1916,6 +1916,49 @@ TEST_CASE_ISOLATED("game: a player a room was left to hosts its next one with ma
 }
 
 /// <summary>
+/// Port-only (SPEC-rematch.md): a match whose host leaves in battle goes on with his match options (his RAIN, his SENSORS
+/// off) under the player it's left to, whose REMATCH then opens the room with them, as a room left at the results does.
+/// Red before: ANN's own were in force, so the rematch was hers.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match left in battle by its host keeps his match options under its new host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29371";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t ann = manager.MyPlayerID;
+    bob->SendNumbers(ann, {bob->Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+    game.HostID = game.ServerID = bob->Id();
+    const MCMatchOptions own{.Rules = MCMatchRule::NoMines};
+    game.OwnOptions = game.MatchOptions = own;
+    game.Played.Weather = MCWeatherKind::Rain;
+    game.Played.Rules = MCMatchRule::NoSensors;
+
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0; }));
+    REQUIRE(game.InMission);
+
+    for (const MCMatchOptions& options : {game.OwnOptions, game.MatchOptions})
+    {
+        CHECK(options.Weather == MCWeatherKind::Rain);
+        CHECK_EQ(options.Rules.value_or(0), uint32_t{MCMatchRule::NoSensors});
+    }
+
+    CHECK(game.OptionsBeforeTakeOver == own);
+    IsMPlayerGame = false;
+}
+
+/// <summary>
 /// Port-only (Redux HD): the player a room was left to runs its match, whoever joined it after: 1998 made the player with
 /// the most memory the match's server as it started, and a room taken over knows only the later joiners' (their games say
 /// it to the host as they join). Red before: DAN's game ran ANN's match, the session and the internet game still ANN's, so

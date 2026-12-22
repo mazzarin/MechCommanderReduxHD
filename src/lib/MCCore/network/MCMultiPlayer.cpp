@@ -2102,6 +2102,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (InMission)
     {
+        // Port-only (Redux HD): the match's host gone, its match options are this game's as it becomes the host, for the
+        // room its REMATCH opens, as for a room left to it (MCRoomModel::TakeOverRoom).
+        if (IsHost && !wasHost)
+        {
+            TakeRoomOptions();
+        }
+
         if (IsServer && !wasServer)
         {
             TakeOverMovers(*this);
