@@ -895,6 +895,39 @@ TEST_CASE("directplay: the host takes one player a joiner, named as the game's m
 }
 
 /// <summary>
+/// Issue #25: the session's groups are its host's: a joiner makes none (the game's never asks to). One's with data near a
+/// frame's megabyte went into every join's answer after it, which no joiner reads: nobody new could join the room, though
+/// that joiner left.
+/// </summary>
+TEST_CASE("directplay: a joiner makes no group in the session, and new machines still join it")
+{
+    constexpr size_t HugeData = 600 * 1024;
+    ThreeMachines session(29403);
+    const std::vector<uint8_t> huge(HugeData, 0x5a);
+    const std::map<uint32_t, std::string> groups{{session.Team, "Team"}};
+
+    for (int32_t asked = 0; asked < 2; asked++)
+    {
+        uint32_t group = 0;
+        CHECK_EQ(
+            WithHostRunning(
+                *session.Host, [&]
+                { return session.AnnMachine.CreateGroup(group, DPNAME{std::string("Ann's"), std::nullopt}, huge, 0); }),
+            uint32_t{DPERR_CANTCREATEGROUP});
+    }
+
+    // The host's own group's data is its own to set.
+    REQUIRE_EQ(session.AnnMachine.SetGroupData(session.Team, huge, 0), DP_OK);
+    Drain(session.CatMachine, {*session.Host, session.AnnMachine});
+    CHECK(Listed(*session.Host, true) == groups);
+    CHECK(Listed(session.CatMachine, true) == groups);
+    REQUIRE_EQ(session.AnnMachine.Close(), DP_OK);
+    MCDirectPlay danMachine;
+    JoinAs(danMachine, *session.Host, session.Address, "Dan");
+    CHECK(Listed(danMachine, true) == groups);
+}
+
+/// <summary>
 /// The host's link cut (its machine gone without a word): the session goes on under Ann's machine, the earliest
 /// joined, with the same instance, players, ids and groups; Cat's machine comes back to it. Ann's game hears Bob leave
 /// (out of his group first, flagged as the hub's player) and that it hosts; Cat's hears Bob leave. Messages go between
