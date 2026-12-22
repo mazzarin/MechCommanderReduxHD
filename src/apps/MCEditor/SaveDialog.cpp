@@ -345,6 +345,8 @@ void SaveDialog::OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
                 UnitRecord units(_database);
                 units.Open(dbOpenDynaset, nullptr, 0);
                 DeleteFile(dataPath + "\\Data\\Missions\\Warriors\\" + _name + "Params.fit");
+                // Port-only (Redux HD): and its last Quick Save's.
+                DeleteFile(QuickOrdersPath(_name + "Params"));
                 _name = "";
                 UpdateData(FALSE);
             }

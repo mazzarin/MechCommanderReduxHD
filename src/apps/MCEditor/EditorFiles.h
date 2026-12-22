@@ -37,6 +37,13 @@ CString EditorDataPath();
 /// <summary>Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in.</summary>
 void SetEditorDataPath(const CString& folder);
 
+/// <summary>
+/// Port-only (Redux HD): the file a Quick Save keeps the units' orders in, for the mission whose script is
+/// <paramref name="scriptName"/>: Teditor\&lt;script&gt;.quick.fit, beside the database that has the units' rows. A full
+/// save's go to the file the game reads, Data\Missions\Warriors\&lt;script&gt;.fit.
+/// </summary>
+CString QuickOrdersPath(const CString& scriptName);
+
 /// <summary>Whether <paramref name="folder"/> is a MechCommander Gold folder: one with SYSTEM.CFG.</summary>
 bool IsGameFolder(const CString& folder);
 

@@ -408,12 +408,24 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     warriors << "FITend\n";
 
     // Port-only (Redux HD): the orders are numbered as the rows are, and the mission FIT that numbers the warriors is
-    // written from the rows by a full save only; a Quick Save keeps the orders its last full save wrote beside it, so
-    // a unit added or moved in the roster since doesn't take another's orders.
+    // written from the rows by a full save only; a Quick Save leaves the orders the last full save wrote beside it, so
+    // a unit added or moved in the roster since doesn't take another's orders in play. Its own go to a file apart, which
+    // the map opens with (loadAssignments) until the next full save.
+    const CString quickPath = QuickOrdersPath(mission.m_ScriptFileName);
+    const CString ordersPath = save == MissionSave::Quick ? quickPath : warriorPath;
+    std::ofstream orders(static_cast<LPCTSTR>(ordersPath));
+    orders << warriors.str();
+    orders.close();
+
+    if (!orders)
+    {
+        // Said by saveUnits, and the save stops.
+        ThrowDaoException("Couldn't write " + ordersPath + ".");
+    }
+
     if (save == MissionSave::Full)
     {
-        std::ofstream orders(static_cast<LPCTSTR>(warriorPath));
-        orders << warriors.str();
+        DeleteFileA(quickPath);
     }
 
     return true;

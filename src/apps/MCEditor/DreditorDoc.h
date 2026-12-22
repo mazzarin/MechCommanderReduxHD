@@ -38,8 +38,9 @@ public:
     /// <remarks>0x00447ca0.</remarks>
     bool newOrOpen(bool multiplayer, bool startup);
     /// <summary>
-    /// File > Open: asks whether to load the map with its mission data or the map only, then which mission or map,
-    /// and opens it; asks again until one opens unless <paramref name="retry"/> is false.
+    /// File > Open: asks whether to load the map with its mission data or the map only, then which mission or map, and
+    /// whether to save the changes to the one open (EB-139), and opens it; asks again until one opens unless
+    /// <paramref name="retry"/> is false.
     /// </summary>
     /// <returns>False when the first question is cancelled; else true.</returns>
     /// <remarks>0x00448100.</remarks>
@@ -51,9 +52,9 @@ public:
     /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
     bool loadMission(const CString& name);
     /// <summary>
-    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: titles the document after it,
-    /// switches the libraries to the terrain set its map's .fit names, opens the map, reads the mission data onto it
-    /// and shows its editor's view.
+    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
+    /// terrain set its map's .fit names, opens the map, names the document after it, reads the mission data onto it and
+    /// shows its editor's view.
     /// </summary>
     /// <returns>Whether the mission was found and its map and data loaded; a database error says so in a message.</returns>
     /// <remarks>0x0044ca30.</remarks>
@@ -79,7 +80,7 @@ public:
     /// <summary>
     /// Opens the map <paramref name="path"/> (with or without its extension): loads the tile and object libraries
     /// for the terrain set its .fit names when that changed, then replaces <see cref="map"/> with one read from its
-    /// .elv and .obj files.
+    /// .elv and .obj files, which leaves the document without a path (EB-139).
     /// </summary>
     /// <param name="multiplayer">Make the multiplayer map rather than the single-player one.</param>
     /// <returns>
@@ -173,7 +174,10 @@ public:
     /// they can't move and writes the mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
     /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
-    /// <remarks>0x0044b560. The undo list is emptied (and the document marked unmodified) first.</remarks>
+    /// <remarks>
+    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written
+    /// (the original does so first).
+    /// </remarks>
     bool saveAll(const CString& path, bool withMission);
     /// <summary>
     /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.

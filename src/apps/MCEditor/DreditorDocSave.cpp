@@ -256,7 +256,6 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
-    undoActions.reset();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
     CreateDirectoryA(missionsFolder, nullptr);
@@ -269,6 +268,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             return false;
         }
 
+        // saveMap marks the document unmodified, but it isn't saved until the files below are too.
+        SetModifiedFlag(TRUE);
         const CString base = withoutExtension(path);
         const CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
         const CString elvName = base + ELV_EXTENSION;
@@ -388,6 +389,9 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         return false;
     }
 
+    // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
+    // that was refused or failed, closing the editor lost the work without asking.
+    undoActions.reset();
     AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
     EndWaitCursor();
     return true;
@@ -549,14 +553,17 @@ void DreditorDoc::OnQuickSave()
         nameDocument(path);
     }
 
+    // Port-only (Redux HD): the missions' folder, as a full save makes it: a new map's first save has files to put there.
+    CreateDirectoryA(dataPath + MISSIONS_FOLDER, nullptr);
+
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     if (saveMap(path, true, MissionSave::Quick))
     {
         nameDocument(path);
+        // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
+        undoActions.reset();
     }
-
-    undoActions.reset();
 }
 
 bool DreditorDoc::saveChecked()

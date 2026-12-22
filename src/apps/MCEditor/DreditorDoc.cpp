@@ -375,7 +375,7 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
 
         if (choice == IDC_LOAD_MAP_WITH_MISSION_DATA)
         {
-            if (missionChooser.DoModal() == IDOK)
+            if (missionChooser.DoModal() == IDOK && SaveModified())
             {
                 BeginWaitCursor();
                 playSteamSound();
@@ -392,7 +392,7 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
         }
         else if (choice == IDC_LOAD_MAP_ONLY)
         {
-            if (mapChooser.DoModal() == IDOK)
+            if (mapChooser.DoModal() == IDOK && SaveModified())
             {
                 BeginWaitCursor();
                 playSteamSound();
@@ -405,9 +405,15 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
                 path = EditorDataPath();
                 path += "\\Data\\Terrain\\" + mapChooser.selectedName + ".fit";
                 opened = openMap(path, multiplayer);
-                CString title;
-                title.LoadString(AFX_IDS_UNTITLED);
-                SetTitle(title);
+
+                // A map that didn't open leaves the one before, which keeps its name.
+                if (m_strPathName.IsEmpty())
+                {
+                    CString title;
+                    title.LoadString(AFX_IDS_UNTITLED);
+                    SetTitle(title);
+                }
+
                 SplashDialog::HideSplashScreen();
                 EndWaitCursor();
             }
@@ -468,9 +474,7 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
         missions.GetFieldValue("MultiPlayer", multiplayerValue);
         const COleVariant nameValue = missions.GetFieldValue("MissionName");
         const CString name(nameValue.bstrVal);
-        SetTitle(name);
         const CString fitPath = dataPath + "Data\\Terrain\\" + name + ".fit";
-        nameDocument(fitPath);
 
         // The terrain set the map's .fit names, loaded whether it changed or not.
         {
@@ -506,6 +510,10 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
 
         if (result)
         {
+            // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing
+            // the mission still open was saved over the one chosen.
+            SetTitle(name);
+            nameDocument(fitPath);
             result = map->loadMission(database, name);
             static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
         }
@@ -530,16 +538,11 @@ void DreditorDoc::openMissionByMap()
     missions.Open(dbOpenDynaset, nullptr, 0);
     SelectMissionDialog mapChooser(&database, SelectMissionDialog::MAPS);
 
-    if (mapChooser.DoModal() != IDOK)
+    if (mapChooser.DoModal() != IDOK || !SaveModified())
     {
         return;
     }
 
-    CString path = dataPath;
-    path += "Data\\Terrain\\";
-    path += mapChooser.selectedName;
-    path += ".fit";
-    nameDocument(path);
     CString filter;
     filter.Format("[MissionName] = '%s'", static_cast<const char*>(mapChooser.selectedName));
 
@@ -746,6 +749,9 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         return false;
     }
 
+    // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
+    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
+    m_strPathName.Empty();
     delete map;
     map = nullptr;
     CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);
