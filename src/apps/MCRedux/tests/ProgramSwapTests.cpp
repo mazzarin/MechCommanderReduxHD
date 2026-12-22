@@ -587,14 +587,17 @@ TEST_CASE("program swap: stopped at any step, the next start ends it all old or 
 
 /// <summary>
 /// Port-only (Redux HD): the menus' files are the program's, so an old program that finishes a swap would draw its menus
-/// from the new version's: it starts again. The new program, started with only the journal left to clear, plays on.
+/// from the new version's: it starts again. So does the new program where it's put back (a new file lost since), as the
+/// old one. The new program, started with only the journal left to clear, plays on, and so does the old one put back.
 /// </summary>
-TEST_CASE("program swap: the old program finishing a swap stopped midway starts again as the new one; the new program "
-          "finishing it plays on")
+TEST_CASE(
+    "program swap: a swap stopped midway that leaves another program than the one running starts again as it: the "
+    "old one finishing it, the new one putting it back; otherwise the game plays on")
 {
-    for (const uint64_t running : {OldBuild, NewBuild})
+    for (const auto& [running, lost] :
+         {std::pair{OldBuild, false}, {NewBuild, false}, {OldBuild, true}, {NewBuild, true}})
     {
-        MCCopy copy(std::format("start-again-{}", running));
+        MCCopy copy(std::format("start-again-{}-{}", running, lost));
         MCStoppingDisk disk;
         disk.JournalPath = copy.Journal();
 
@@ -615,10 +618,18 @@ TEST_CASE("program swap: the old program finishing a swap stopped midway starts 
 
         REQUIRE(stopped);
         REQUIRE(std::filesystem::exists(copy.Journal()));
+
+        if (lost)
+        {
+            std::filesystem::remove(copy.At(Look));
+        }
+
+        const uint64_t left = lost ? OldBuild : NewBuild;
         const MCProgramSwap::MCResult recovered = RecoverAt(copy, running);
-        CHECK(recovered.Outcome == MCOutcome::Finished);
-        CHECK_EQ(recovered.StartAgain, running == OldBuild);
-        CHECK(!RecoverAt(copy, NewBuild).StartAgain);
+        CHECK(recovered.Outcome == (lost ? MCOutcome::PutBack : MCOutcome::Finished));
+        CHECK_EQ(copy.NotWhole(left), std::string());
+        CHECK_EQ(recovered.StartAgain, running != left);
+        CHECK(!RecoverAt(copy, left).StartAgain);
     }
 }
 
