@@ -5435,9 +5435,28 @@ TEST_CASE_ISOLATED("game: a ready co-op player's BRIEFING repairs and refits not
     CHECK(!button(".repair").IsClassSet("dark"));
     CHECK(!button(".refit").IsClassSet("dark"));
 
-    // Ready: both dark, a click nothing.
-    PressBeginMission();
+    const auto unmended = [&mech, slot]
+    {
+        CHECK(MCDeploy::SlotUnit(*slot) == mech);
+        CHECK(MCMechBay::StructureDamaged(*mech));
+        CHECK(MCMechBay::ItemsDamaged(*mech));
+        CHECK_EQ(ResourcePoints, PlentyOfPoints);
+        CHECK(!MCRmlDialogs::Shown());
+    };
+
+    // Ready: a click on either nothing, in BEGIN MISSION's own frame (not dark yet) and after, both dark.
+    screen.PressBegin();
     REQUIRE(MCDeploy::Locked());
+
+    for (const char* selector : {".repair", ".refit"})
+    {
+        const MCTest::Scope scope{selector};
+        CHECK(!button(selector).IsClassSet("dark"));
+        button(selector).Click();
+        unmended();
+    }
+
+    Settle();
 
     for (const char* selector : {".repair", ".refit"})
     {
@@ -5445,11 +5464,7 @@ TEST_CASE_ISOLATED("game: a ready co-op player's BRIEFING repairs and refits not
         CHECK(button(selector).IsClassSet("dark"));
         MCTestGuest::RealClickOn(button(selector));
         Settle();
-        CHECK(MCDeploy::SlotUnit(*slot) == mech);
-        CHECK(MCMechBay::StructureDamaged(*mech));
-        CHECK(MCMechBay::ItemsDamaged(*mech));
-        CHECK_EQ(ResourcePoints, PlentyOfPoints);
-        CHECK(!MCRmlDialogs::Shown());
+        unmended();
     }
 
     // Picked again: lit, and REPAIR ALL repairs it, out of the drop for it.

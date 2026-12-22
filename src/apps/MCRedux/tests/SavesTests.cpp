@@ -34,6 +34,7 @@
 #include "platform/MCRegistry.h"
 #include "platform/MCUiDraws.h"
 #include "save/MCMissionLaunch.h"
+#include "save/MCMissionSaveFile.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlMenus.h"
@@ -296,13 +297,37 @@ TEST_CASE("saves: a briefing's accented letters are read as UTF-8, and its battl
     CHECK_EQ(title, std::string("Defend \xC3\x87ther Valley"));
     CHECK(MCBriefingText::Plain(briefing).contains("The caf\xC3\xA9 \xE2\x80\x93 hold it."));
 
+    // The name offered: a campaign's mission's, its number first, and a single one's.
     MCMissionLaunch launch;
+    launch.Scenario = "mis0101";
+    launch.Number = 5;
     launch.Title = title;
+    const std::string campaigns = MCSaves::BattleName(launch, 65.0f);
+    CHECK_EQ(campaigns, std::string("M5 Defend \xC3\x87ther Valley 1.05"));
     launch.SoloFile = "Valley";
+    const std::string single = MCSaves::BattleName(launch, 65.0f);
+    CHECK_EQ(single, std::string("Defend \xC3\x87ther Valley 1.05"));
+
+    // Written as a battle's save is, and there under that name, its title with it.
     const MCScratchFolder folder("mc_saves_tests", "accented");
-    const std::filesystem::path save = folder.Path() / MCFileSystem::FromUtf8(MCSaves::BattleName(launch, 65.0f));
-    std::ofstream(save) << "saved";
-    CHECK(std::filesystem::exists(save));
+    MCMissionSaveFile save;
+    save.Header = "FITini\r\n\r\n[MissionSave]\r\nl Format = 1\r\n\r\nFITend\r\n";
+    launch.AddTo(save);
+
+    for (const std::string& name : {campaigns, single})
+    {
+        const MCTest::Scope scope(name);
+        const std::filesystem::path path = folder.Path() / MCFileSystem::FromUtf8(name + ".sav");
+        REQUIRE(save.Write(path));
+        CHECK_EQ(MCFileSystem::ToUtf8(path.stem()), name);
+        std::ifstream in(path, std::ios::binary);
+        const std::expected<MCMissionSaveFile, std::string> read =
+            MCMissionSaveFile::Read(name, {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+        REQUIRE(read.has_value());
+        const std::expected<MCMissionLaunch, std::string> reopened = MCMissionLaunch::From(*read);
+        REQUIRE(reopened.has_value());
+        CHECK_EQ(reopened->Title, title);
+    }
 }
 
 TEST_CASE("saves: the menus' names come from the data file, case ignored, and one it lacks shows as written")

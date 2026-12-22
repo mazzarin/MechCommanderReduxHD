@@ -663,8 +663,9 @@ TEST_CASE("co-op: the effects message carries the host's effects in order, and a
 /// <summary>
 /// What a co-op mission's script says again every turn goes to the guests once a batch. X3-1's alarm brings its 21
 /// pop-up turrets in and shows the ground round each, every turn while it sounds: a host at 240 frames a second sent
-/// each 80 times a batch, 94 messages, and one that has 128 unanswered drops its guest. An objective's place goes as it
-/// was last set. What was undone between is said again in its order, and a sound is played as often as it was.
+/// each 80 times a batch, 94 messages, and one that has 128 unanswered drops its guest. Before them each turn it asks for
+/// the vehicles it makes, and with the roadblock's power out it takes the turrets there out. An objective's place goes as
+/// it was last set. What was undone between is said again in its order, and a sound is played as often as it was.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn to its guests once a batch")
 {
@@ -677,6 +678,13 @@ TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn 
     // Numbers mission 1-1 has no unit by: only what is sent counts here.
     constexpr int32_t FirstTurret = 3000;
     constexpr int32_t Turrets = 21;
+    // The first power station's; the rest are the second's.
+    constexpr int32_t FirstStationTurrets = 13;
+    constexpr int32_t FirstRoadblockTurret = 3100;
+    constexpr int32_t RoadblockTurrets = 12;
+    constexpr int32_t FirstVehicle = 3200;
+    // A lance with no one in it.
+    constexpr int32_t Group = 32;
     constexpr int32_t InnerSphere = 1;
     constexpr float RevealMeters = 75.0f;
     constexpr float Apart = 100.0f;
@@ -690,6 +698,8 @@ TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn 
     MCAblEffects::ForgetKept();
     const auto active = [](int32_t part, int32_t on)
     { return MCAblEffect{.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {part, on}}; };
+    const auto create = [](int32_t part)
+    { return MCAblEffect{.Routine = MCAblRoutineKey::ObjectCreate, .Integers = {part}}; };
     const auto reveal = [](float x)
     {
         return MCAblEffect{
@@ -715,8 +725,29 @@ TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn 
         return MCAblEffects::TakeKept();
     };
 
-    std::vector<MCAblEffect> alarm;
+    // A turn of X3-1's as its script makes it (mcx0301.abl, 3_1mxcr.abi and 3_1mxst.abi), and what of it the guests need.
+    std::vector<MCAblEffect> turn = {create(FirstVehicle), create(FirstVehicle + 1)};
+
+    for (int32_t turret = 0; turret < RoadblockTurrets; turret++)
+    {
+        turn.push_back(active(FirstRoadblockTurret + turret, 0));
+    }
+
+    std::vector<MCAblEffect> alarm = turn;
     std::vector<MCAblEffect> eachInTurn;
+
+    for (const auto [first, end] : {std::pair{0, FirstStationTurrets}, std::pair{FirstStationTurrets, Turrets}})
+    {
+        for (int32_t turret = first; turret < end; turret++)
+        {
+            turn.push_back(active(FirstTurret + turret, 1));
+        }
+
+        for (int32_t turret = first; turret < end; turret++)
+        {
+            turn.push_back(reveal(Apart * static_cast<float>(turret)));
+        }
+    }
 
     for (int32_t turret = 0; turret < Turrets; turret++)
     {
@@ -730,7 +761,7 @@ TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn 
         alarm.push_back(reveal(Apart * static_cast<float>(turret)));
     }
 
-    const std::vector<MCAblEffect> kept = sent(alarm, BatchTurns);
+    const std::vector<MCAblEffect> kept = sent(turn, BatchTurns);
     CHECK(kept == alarm);
     CHECK(MCCoopEffectsMessages(kept).size() <= MostMessages);
 
@@ -744,9 +775,11 @@ TEST_CASE_ISOLATED("game: a co-op host sends what its script repeats every turn 
 
     // Undone between, or a unit made between that the first found missing: said again, in its order. The ground is
     // shown once, last, whatever came between.
-    const MCAblEffect made{.Routine = MCAblRoutineKey::ObjectCreate, .Integers = {FirstTurret}};
+    const MCAblEffect made = create(FirstTurret);
     const std::vector undone = {active(FirstTurret, 1), active(FirstTurret, 0), active(FirstTurret, 1)};
     CHECK(sent(undone) == undone);
+    const std::vector groupUndone = {active(FirstTurret, 1), active(Group, 0), active(FirstTurret, 1)};
+    CHECK(sent(groupUndone) == groupUndone);
     CHECK((sent({active(FirstTurret, 1), reveal(Apart), made, active(FirstTurret, 1), reveal(Apart)}) ==
            std::vector{active(FirstTurret, 1), made, active(FirstTurret, 1), reveal(Apart)}));
 

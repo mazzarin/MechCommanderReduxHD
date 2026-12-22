@@ -58,7 +58,9 @@ public:
     MCChoices Choices() const;
     void SetChoices(const MCChoices& choices);
 
-    /// <summary>What a player's presses do (and the tests'): a row picked, HOST GAME (nothing with no name), CANCEL.</summary>
+    /// <summary>
+    /// What a player's presses do (and the tests'): a row picked, HOST GAME (nothing with no name to host under), CANCEL.
+    /// </summary>
     void Pick(int row);
     void PressHost();
     void PressCancel();
@@ -79,7 +81,10 @@ public:
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
-    /// <summary>PLAYER NAME's box with no name remembered; else the picked row, scrolled into the list's room.</summary>
+    /// <summary>
+    /// PLAYER NAME's box while the name remembered is none to host under; else the picked row, scrolled into the list's
+    /// room.
+    /// </summary>
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
 
 private:

@@ -250,6 +250,8 @@ auto MCMissionLaunch::From(const MCMissionSaveFile& file) -> std::expected<MCMis
         return std::unexpected("its launch names no mission");
     }
 
+    // Its title as the save's header's (MCMissionSave::ReadHeader): one saved in 0.9.3 isn't UTF-8.
+    launch.Title = MCFileSystem::MendUtf8(launch.Title);
     launch.Campaign.assign(campaign->begin(), campaign->end());
 
     for (const auto& [name, bytes] : file.Parts)

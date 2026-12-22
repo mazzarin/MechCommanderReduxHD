@@ -623,7 +623,8 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
                     .Scenario = text("Scenario").value_or(""),
                     .Operation = fit.Read<int32_t>("Operation").value_or(0),
                     .Number = fit.Read<int32_t>("Number").value_or(0),
-                    .Title = text("Title").value_or(""),
+                    // A battle saved in 0.9.3 has its briefing's own letters (Windows-1252's) in its title.
+                    .Title = MCFileSystem::MendUtf8(text("Title").value_or("")),
                     .SoloFile = text("SoloFile"),
                     .Package = text("Package"),
                     .PackageTitle = text("PackageTitle").value_or(""),

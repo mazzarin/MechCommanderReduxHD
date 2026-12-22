@@ -2491,9 +2491,10 @@ TEST_CASE("network: the host takes a guest's attack and stop orders whatever the
 /// <summary>
 /// A queued order at an object that names none here (no kind of target, a unit past the roster, a part not on the map)
 /// is dropped, for a unit and for a lance: the host packs a queued order again, and read its target's class through
-/// nothing, which ended the battle. No game of ours sends one: a queued order goes to a point. What 0.9.3's guests do
-/// send is taken as before: a queued move, an order at a target, and one whose target the host has lost, which its unit
-/// gets and sorts out.
+/// nothing, which ended the battle. No game of ours sends one: a queued order goes to a point. A guard on such an object
+/// is dropped queued or not: its unit would take it for a guard at the map's middle. What 0.9.3's guests do send is taken
+/// as before: a queued move, a guard at a point, an order at a target, and one whose target the host has lost, which its
+/// unit gets and sorts out.
 /// </summary>
 TEST_CASE("network: the host drops a guest's queued order at no target, a unit's or a lance's, and takes the rest")
 {
@@ -2511,13 +2512,20 @@ TEST_CASE("network: the host drops a guest's queued order at no target, a unit's
     const OrderedHost host;
     const std::shared_ptr<OrderedMover>& mover = host.Mover;
     CommanderById(OrderedHost::Guest)->GetGroup(0)->Add(mover);
+    // A lance's order goes to its units' pilots, each taking an order's id.
+    const auto pilotOrders = [&pilot = *mover->FakePilot] { return pilot.NextTacOrderId - 1; };
 
-    for (const uint8_t flags : {Queued, static_cast<uint8_t>(Queued | FirstLance)})
+    for (const uint8_t flags : {uint8_t{0}, FirstLance, Queued, static_cast<uint8_t>(Queued | FirstLance)})
     {
         for (const MCTacticalOrderCode code :
-             {MCTacticalOrderCode::MoveToObject, MCTacticalOrderCode::AttackObject, MCTacticalOrderCode::Capture,
-              MCTacticalOrderCode::Refit, MCTacticalOrderCode::GetFixed})
+             {MCTacticalOrderCode::Guard, MCTacticalOrderCode::MoveToObject, MCTacticalOrderCode::AttackObject,
+              MCTacticalOrderCode::Capture, MCTacticalOrderCode::Refit, MCTacticalOrderCode::GetFixed})
         {
+            if ((flags & Queued) == 0 && code != MCTacticalOrderCode::Guard)
+            {
+                continue;
+            }
+
             for (const uint32_t target : {PastTheRoster, NoSuchPart, NoKind})
             {
                 const MCTest::Scope scope(
@@ -2529,7 +2537,9 @@ TEST_CASE("network: the host drops a guest's queued order at no target, a unit's
                 OrderedHost::SendPacked({order.Data[0], (order.Data[1] & MoveBits) | target << TargetShift}, NoWayPoint,
                                         flags);
                 CHECK(mover->Orders.empty());
+                CHECK_EQ(pilotOrders(), 0);
                 mover->Orders.clear();
+                mover->FakePilot->NextTacOrderId = 1;
             }
         }
     }
@@ -2547,12 +2557,39 @@ TEST_CASE("network: the host drops a guest's queued order at no target, a unit's
     REQUIRE_EQ(mover->Orders.size(), size_t{2});
     CHECK(LockObject(mover->Orders[1].Target) == host.Target);
 
-    // One at a target the host has lost, not queued, reaches its unit. An order at none packs as one.
+    // A guard at a point, queued or not, a unit's and a lance's.
+    MCTacticalOrder guard = PlayerOrder(MCTacticalOrderCode::Guard);
+    guard.SetWayPoint(0, post);
+
+    for (const uint8_t flags : {uint8_t{0}, Queued})
+    {
+        mover->Orders.clear();
+        OrderedHost::Send(guard, NoWayPoint, flags);
+        REQUIRE_EQ(mover->Orders.size(), size_t{1});
+        CHECK(std::abs(mover->Orders[0].GetWayPoint(0).X - post.X) < MCTinyMap::MetersPerTile);
+        CHECK(std::abs(mover->Orders[0].GetWayPoint(0).Y - post.Y) < MCTinyMap::MetersPerTile);
+        const int32_t before = pilotOrders();
+        guard.Pack();
+        OrderedHost::SendPacked({guard.Data[0], guard.Data[1]}, NoWayPoint, static_cast<uint8_t>(flags | FirstLance));
+        CHECK_EQ(pilotOrders(), before + 1);
+    }
+
+    // One at a target the host has lost since the guest gave it, not queued, reaches its unit. An order at none packs as
+    // one.
+    mover->Orders.clear();
+    attack.SetGroupFlag(0, true);
+    attack.Pack();
+    host.Host.Game->MoverRoster[static_cast<size_t>(host.Target->NetRosterIndex)].reset();
+    OrderedHost::SendPacked({attack.Data[0], attack.Data[1]}, NoWayPoint);
     attack.Target.reset();
     OrderedHost::Send(attack, NoWayPoint);
-    REQUIRE_EQ(mover->Orders.size(), size_t{3});
-    CHECK(mover->Orders[2].Code == MCTacticalOrderCode::AttackObject);
-    CHECK(LockObject(mover->Orders[2].Target) == nullptr);
+    REQUIRE_EQ(mover->Orders.size(), size_t{2});
+
+    for (const MCTacticalOrder& order : mover->Orders)
+    {
+        CHECK(order.Code == MCTacticalOrderCode::AttackObject);
+        CHECK(LockObject(order.Target) == nullptr);
+    }
 }
 
 /// <summary>

@@ -3364,8 +3364,9 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
 
 /// <summary>
 /// Port-only (Redux HD): the co-op HOST GAME asks for the player's name as INTERNET does: with none entered before, its
-/// box is empty and has the keys, and HOST GAME waits for one (spaces aren't one); the name typed is the player's in the
-/// room and the first seat's, and is remembered. The game was hosted under no name at all.
+/// box is empty and has the keys, and HOST GAME waits for one (spaces aren't one, nor is a name the seats can't hold or
+/// that is too long to be remembered); the name typed is the player's in the room and the first seat's, and is
+/// remembered. The game was hosted under no name at all.
 /// </summary>
 TEST_CASE_ISOLATED("game: the co-op HOST GAME asks a player with no name for one, and hosts under it")
 {
@@ -3408,6 +3409,38 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME asks a player with no name for one
     RunWhileChanging();
     CHECK(host->IsClassSet("off"));
     Press(SDL_SCANCODE_BACKSPACE);
+
+    // A double quote, which no guest's game takes in a seat's name, and sixteen letters of four bytes each, more than a
+    // name remembered holds: off, and a press nothing. One remembered from INTERNET: its box has the keys.
+    const std::string_view quoted = "A\"B";
+    std::string wide;
+
+    for (size_t letter = 0; letter < 16; letter++)
+    {
+        wide += "\xF0\x9F\x98\x80";
+    }
+
+    for (const std::string& refused : {std::string(quoted), wide})
+    {
+        const MCTest::Scope scope(refused);
+        MCCoopHostWindow::MCChoices held = window.Choices();
+        held.PlayerName = refused;
+        window.SetChoices(held);
+        CHECK(host->IsClassSet("off"));
+        window.PressHost();
+        RunWhileChanging();
+        REQUIRE(window.Shown());
+    }
+
+    window.PressCancel();
+    SettleWindow();
+    SaveUserName(quoted);
+    ClickCampaigns("coop");
+    CHECK(Focused() == name);
+    CHECK(host->IsClassSet("off"));
+    MCCoopHostWindow::MCChoices none = window.Choices();
+    none.PlayerName.clear();
+    window.SetChoices(none);
 
     // A name: hosted under it, and remembered.
     MCTestGuest::RealType("Fox");

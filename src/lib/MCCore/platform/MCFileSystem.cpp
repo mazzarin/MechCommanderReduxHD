@@ -296,7 +296,7 @@ namespace
             }
 
             // Not there as spelled: look for the entry that matches without regard to case.
-            if (std::optional<std::filesystem::path> found = FolderNames().Find(result, part))
+            if (std::optional<std::filesystem::path> found = FolderNames().Find(result, MCFileSystem::MendUtf8(part)))
             {
                 result = std::move(*found);
             }
