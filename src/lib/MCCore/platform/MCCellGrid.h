@@ -5,7 +5,8 @@
 /// <summary>
 /// Port-only (Redux HD; the software renderer): a window's pixels in cells (<see cref="MCChangedCells"/>' size) that lie
 /// with what's drawn in it: the screen's stay where they are, the world surface's move with the map as the view pans
-/// (<see cref="Move"/>), so a cell holds the same ground and the same standing trees however the view scrolls. The first
+/// (<see cref="Move"/>) and zooms (<see cref="Resize"/>), so a cell holds the same ground and the same standing trees
+/// however the view scrolls. The first
 /// column and row start at the window's edge or up to a cell before it; the last may lie past the other.
 /// </summary>
 struct MCCellGrid
@@ -78,6 +79,20 @@ struct MCCellGrid
         OriginX += dx;
         OriginY += dy;
         return {column - Column(OriginX), row - Row(OriginY)};
+    }
+
+    /// <summary>
+    /// A moving grid's window is made <paramref name="width"/> x <paramref name="height"/>, its picture (and its cells
+    /// with it) moved by (<paramref name="dx"/>, <paramref name="dy"/>). Returns what <see cref="Move"/> does.
+    /// </summary>
+    std::pair<int32_t, int32_t> Resize(int32_t width, int32_t height, int32_t dx, int32_t dy)
+    {
+        const MCCellGrid sized = Moving(width, height);
+        Width = sized.Width;
+        Height = sized.Height;
+        Across = sized.Across;
+        Down = sized.Down;
+        return Move(dx, dy);
     }
 
 private:

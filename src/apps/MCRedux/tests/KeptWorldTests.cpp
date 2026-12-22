@@ -8,13 +8,13 @@
 #include "platform/MCSlidingPixels.h"
 
 // Port-only (Redux HD; platform/MCKeptWorld.h): what stands on the world's kept ground, kept from frame to frame as the
-// view pans, only what changed drawn again, is the world drawn whole, pixel for pixel, whatever stands on it.
+// view pans and zooms, only what changed drawn again, is the world drawn whole, pixel for pixel, whatever stands on it.
 
 using namespace MCTestDraws;
 
 namespace
 {
-    /// <summary>The part of the map (<see cref="ScreenWidth"/> x <see cref="ScreenHeight"/>) the world shows.</summary>
+    /// <summary>The part of the map (<see cref="ScreenWidth"/> x <see cref="ScreenHeight"/>) the world shows at first.</summary>
     constexpr int32_t ViewWidth = 171;
     constexpr int32_t ViewHeight = 118;
 
@@ -30,6 +30,7 @@ namespace
             std::ranges::generate(_Map->Bytes(), [&dice] { return static_cast<uint8_t>(dice()); });
             MCSlidingPixels::Make(*Kept, ViewWidth, ViewHeight, true);
             Under->Size(ViewWidth, ViewHeight);
+            Under->Left = MCSavedUnder::MCLeft{.Pixels = Kept->Pixels.get(), .Box = View()};
             MCRenderer::SaveUnder(*Kept, Under);
             _Seen = Under->Changes.Look();
         }
@@ -42,12 +43,40 @@ namespace
         /// <summary>The view pans to (<paramref name="x"/>, <paramref name="y"/>) of the map, as far as it goes.</summary>
         void Look(int32_t x, int32_t y)
         {
-            const int32_t nextX = std::clamp(x, 0, ScreenWidth - ViewWidth);
-            const int32_t nextY = std::clamp(y, 0, ScreenHeight - ViewHeight);
+            const int32_t nextX = std::clamp(x, 0, ScreenWidth - Width);
+            const int32_t nextY = std::clamp(y, 0, ScreenHeight - Height);
             _MovedX += X - nextX;
             _MovedY += Y - nextY;
             X = nextX;
             Y = nextY;
+        }
+
+        /// <summary>
+        /// The view zooms to <paramref name="width"/> x <paramref name="height"/> of the map, its middle where it was as far
+        /// as the map goes: the kept world made that size as MCViewWindow makes it, with its picture or, where that would
+        /// be less than half of it, without (the next frame is drawn whole).
+        /// </summary>
+        void Zoom(int32_t width, int32_t height)
+        {
+            const auto middle = [](int32_t size) { return (size - 1) / 2; };
+            const int32_t across = middle(width) - middle(Width);
+            const int32_t down = middle(height) - middle(Height);
+
+            if (Under->Resize(*Kept, width, height, across, down))
+            {
+                ++Zoomed;
+            }
+            else
+            {
+                MCSlidingPixels::Make(*Kept, width, height, true);
+                MCRenderer::Cleared(*Kept);
+                ++Remade;
+            }
+
+            Plain = MCWindow::Make(width, height);
+            Width = width;
+            Height = height;
+            Look(X - across, Y - down);
         }
 
         /// <summary>The map's ground turns another colour in <paramref name="box"/> of it.</summary>
@@ -65,50 +94,61 @@ namespace
                 const auto view = std::make_shared<MCWindow>();
                 view->XMax = ScreenWidth - 1;
                 view->YMax = ScreenHeight - 1;
-                view->View = MCView{.Target = world,
-                                    .OriginX = -X,
-                                    .OriginY = -Y,
-                                    .Scissor = MCRect{0, 0, ViewWidth - 1, ViewHeight - 1}};
+                view->View = MCView{.Target = world, .OriginX = -X, .OriginY = -Y, .Scissor = View()};
                 draw(view);
             }
         }
 
-        /// <summary>The frame's ground: kept, or drawn whole when <paramref name="whole"/>.</summary>
+        /// <summary>The frame's ground: kept, or drawn whole when <paramref name="whole"/> (or when what's kept was lost).</summary>
         void Ground(bool whole)
         {
-            Copy(*Plain, MCRect{0, 0, ViewWidth - 1, ViewHeight - 1});
+            Copy(*Plain, View());
+            const bool kept = !whole && !Under->Lost();
 
-            if (whole)
+            if (!kept)
             {
+                if (!Under->Fits(*Kept))
+                {
+                    Under->Size(Width, Height);
+                }
+
                 Under->Drop();
                 Under->Changes.MarkAll();
-                Copy(*Kept, MCRect{0, 0, ViewWidth - 1, ViewHeight - 1});
+                Copy(*Kept, View());
             }
             else
             {
-                // The strips a pan uncovered, and what changed of the ground.
-                if (_MovedX != 0 || _MovedY != 0)
+                // The strips a pan or a zoom uncovered round what's kept, and what changed of the ground.
+                const MCSavedUnder::MCLeft& left = Under->Left;
+                const int32_t panX = _MovedX - left.MovedX;
+                const int32_t panY = _MovedY - left.MovedY;
+                const MCRect box = MCCommonBox(
+                    MCRect{left.Box.X0 + panX, left.Box.Y0 + panY, left.Box.X1 + panX, left.Box.Y1 + panY}, View());
+
+                if (panX != 0 || panY != 0)
                 {
-                    MCSlidingPixels::Move(*Kept, _MovedX, _MovedY);
-                    Under->Move(_MovedX, _MovedY);
+                    MCSlidingPixels::Move(*Kept, panX, panY);
+                    Under->Move(panX, panY);
                     Under->Changes.MarkAll();
-                    Lay(_MovedX > 0 ? MCRect{0, 0, _MovedX - 1, ViewHeight - 1}
-                                    : MCRect{ViewWidth + _MovedX, 0, ViewWidth - 1, ViewHeight - 1});
-                    Lay(_MovedY > 0 ? MCRect{0, 0, ViewWidth - 1, _MovedY - 1}
-                                    : MCRect{0, ViewHeight + _MovedY, ViewWidth - 1, ViewHeight - 1});
                 }
 
-                for (const MCRect& box : _Boxes)
+                Lay(MCRect{0, 0, Width - 1, box.Y0 - 1});
+                Lay(MCRect{0, box.Y1 + 1, Width - 1, Height - 1});
+                Lay(MCRect{0, box.Y0, box.X0 - 1, box.Y1});
+                Lay(MCRect{box.X1 + 1, box.Y0, Width - 1, box.Y1});
+
+                for (const MCRect& changed : _Boxes)
                 {
-                    Lay(MCRect{box.X0 - X, box.Y0 - Y, box.X1 - X, box.Y1 - Y});
+                    Lay(MCRect{changed.X0 - X, changed.Y0 - Y, changed.X1 - X, changed.Y1 - Y});
                 }
             }
 
             _Boxes.clear();
             _MovedX = 0;
             _MovedY = 0;
+            Under->Left = MCSavedUnder::MCLeft{.Pixels = Kept->Pixels.get(), .Box = View()};
             Under->On = true;
-            Under->Kept = !whole;
+            Under->Kept = kept;
         }
 
         /// <summary>A frame: the ground, then <paramref name="draws"/> held back on the one, made on the other; then both the same.</summary>
@@ -135,9 +175,9 @@ namespace
         void Same(std::string_view what)
         {
             Alike(*Kept, *Plain, what, "as drawn whole");
-            const std::shared_ptr<MCWindow> ground = MCWindow::Make(ViewWidth, ViewHeight);
-            const std::shared_ptr<MCWindow> bare = MCWindow::Make(ViewWidth, ViewHeight);
-            Copy(*ground, MCRect{0, 0, ViewWidth - 1, ViewHeight - 1});
+            const std::shared_ptr<MCWindow> ground = MCWindow::Make(Width, Height);
+            const std::shared_ptr<MCWindow> bare = MCWindow::Make(Width, Height);
+            Copy(*ground, View());
             Under->CopyGround(*Kept, *bare);
             Alike(*bare, *ground, what, "over the map's ground");
 
@@ -151,16 +191,16 @@ namespace
 
                         for (int32_t y = run.Y0; y <= run.Y1; ++y)
                         {
-                            const auto from = Plain->Bytes().subspan(static_cast<size_t>(y * ViewWidth + run.X0),
+                            const auto from = Plain->Bytes().subspan(static_cast<size_t>(y * Width + run.X0),
                                                                      static_cast<size_t>(run.X1 - run.X0 + 1));
-                            std::ranges::copy(from, _Then.begin() + y * ViewWidth + run.X0);
+                            std::ranges::copy(from, _Then.begin() + y * Width + run.X0);
                         }
                     });
                 const auto at = std::ranges::mismatch(_Then, Plain->Bytes()).in1 - _Then.begin();
 
                 if (at != std::ssize(_Then))
                 {
-                    FAIL(std::format("{}: pixel ({}, {}) changed, unmarked", what, at % ViewWidth, at / ViewWidth));
+                    FAIL(std::format("{}: pixel ({}, {}) changed, unmarked", what, at % Width, at / Width));
                 }
             }
 
@@ -171,11 +211,19 @@ namespace
         std::shared_ptr<MCWindow> Kept = std::make_shared<MCWindow>();
         std::shared_ptr<MCWindow> Plain = MCWindow::Make(ViewWidth, ViewHeight);
         std::shared_ptr<MCSavedUnder> Under = std::make_shared<MCSavedUnder>();
-        /// <summary>The map's pixel at the worlds' corner.</summary>
+        /// <summary>The map's pixel at the worlds' corner, and the worlds' size.</summary>
         int32_t X = 0;
         int32_t Y = 0;
+        int32_t Width = ViewWidth;
+        int32_t Height = ViewHeight;
+        /// <summary>The zooms that kept the picture, and those that didn't.</summary>
+        int64_t Zoomed = 0;
+        int64_t Remade = 0;
 
     private:
+        /// <summary>All of a world.</summary>
+        MCRect View() const { return MCRect{0, 0, Width - 1, Height - 1}; }
+
         /// <summary>The map's ground copied into <paramref name="box"/> of <paramref name="world"/>.</summary>
         void Copy(MCWindow& world, const MCRect& box) const
         {
@@ -183,7 +231,7 @@ namespace
             {
                 const auto row = _Map->Bytes().subspan(static_cast<size_t>((Y + y) * ScreenWidth + X + box.X0),
                                                        static_cast<size_t>(std::max(box.X1 - box.X0 + 1, 0)));
-                std::ranges::copy(row, world.Bytes().begin() + y * ViewWidth + box.X0);
+                std::ranges::copy(row, world.Bytes().begin() + y * Width + box.X0);
             }
         }
 
@@ -207,7 +255,8 @@ namespace
 
             if (at != std::ssize(bytes))
             {
-                FAIL(std::format("{}: pixel ({}, {}) isn't {}", what, at % ViewWidth, at / ViewWidth, as));
+                const int32_t width = one.XMax + 1;
+                FAIL(std::format("{}: pixel ({}, {}) isn't {}", what, at % width, at / width, as));
             }
         }
 
@@ -266,7 +315,7 @@ namespace
 
     /// <summary>
     /// Frames of random draws standing on a map, a few of them changed, added or taken away from one to the next, the view
-    /// still, panning a little or far, the ground changing in places or drawn whole, something drawn on the world outside the
+    /// still, panning a little or far, zooming in and out by a few pixels or many, the ground changing in places or drawn whole, something drawn on the world outside the
     /// frame's holding: the kept world is the one drawn whole, every frame, its saved ground the map's,
     /// with <paramref name="helpers"/> helpers sharing the draws.
     /// </summary>
@@ -281,6 +330,8 @@ namespace
         const MCBlendForTest blend;
         const MCStock stock(dice);
         const MCKeptDrawsCounts before = MCKeptWorld::Counts();
+        int64_t zoomed = 0;
+        int64_t remade = 0;
 
         for (int32_t run = 0; run < Runs; ++run)
         {
@@ -347,16 +398,35 @@ namespace
                     worlds.Look(worlds.X + UpTo(dice, 2 * most) - most, worlds.Y + UpTo(dice, 2 * most) - most);
                 }
 
+                // ... and in others it zooms, now and then far; panning too, some of the time.
+                if (frame / 10 % 4 >= 2)
+                {
+                    const int32_t most = dice() % 8 == 0 ? 80 : 9;
+                    const auto next = [&dice, most](int32_t size, int32_t least, int32_t largest)
+                    { return std::clamp(size + UpTo(dice, 2 * most) - most, least, largest); };
+
+                    for (int32_t sizes = 1 + UpTo(dice, 1); sizes > 0; --sizes)
+                    {
+                        worlds.Zoom(next(worlds.Width, 60, ScreenWidth), next(worlds.Height, 40, ScreenHeight));
+                    }
+                }
+
                 const bool whole = frame == 0 || dice() % 25 == 0;
                 worlds.Frame(draws, whole, std::format("run {}, frame {}{}", run, frame, whole ? ", whole" : ""));
             }
+
+            zoomed += worlds.Zoomed;
+            remade += worlds.Remade;
         }
 
         const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
-        std::cout << std::format("    {} the same, {} in part, {} whole, {:.0f}% drawn\n", now.Same - before.Same,
-                                 now.Part - before.Part, now.Whole - before.Whole,
+        std::cout << std::format("    {} the same, {} in part, {} whole, {:.0f}% drawn; {} zooms kept, {} not\n",
+                                 now.Same - before.Same, now.Part - before.Part, now.Whole - before.Whole,
                                  100.0 * static_cast<double>(now.Drawn - before.Drawn) /
-                                     static_cast<double>(std::max<int64_t>(now.Pixels - before.Pixels, 1)));
+                                     static_cast<double>(std::max<int64_t>(now.Pixels - before.Pixels, 1)),
+                                 zoomed, remade);
+        CHECK(zoomed > Frames);
+        CHECK(remade > 0);
         CHECK(now.Same - before.Same > Frames);
         CHECK(now.Part - before.Part > Frames);
         CHECK_EQ(now.Settled, before.Settled);
@@ -394,7 +464,7 @@ namespace
     }
 }
 
-TEST_CASE("platform: the kept world is the world drawn whole, however its draws change and the view pans")
+TEST_CASE("platform: the kept world is the world drawn whole, however its draws change and the view pans and zooms")
 {
     KeptAsDrawnWhole(0);
 }
@@ -530,6 +600,48 @@ TEST_CASE("platform: what stands on the kept world moves with it as the view pan
     // (The edges uncovered lie in a column or two of 32 x 32 cells, and a row or two, of the window's six by four.)
     CHECK((now.Drawn - drawn) * 2 < now.Pixels - pixels);
     CHECK_EQ(now.Pixels - pixels, int64_t{Pans} * ViewWidth * ViewHeight);
+}
+
+/// <summary>
+/// A zoom over a map where nothing changes, in or out by odd and even sizes, draws again only what stands along the edges
+/// it uncovers or cuts.
+/// </summary>
+TEST_CASE("platform: what stands on the kept world stays as the view zooms")
+{
+    std::mt19937 dice(5);
+    const MCBlendForTest blend;
+    const MCStock stock(dice);
+    MCTwoWorlds worlds(dice);
+    std::vector<MCDraw> draws;
+
+    for (int32_t y = -10; y < ScreenHeight; y += 45)
+    {
+        for (int32_t x = -20; x < ScreenWidth; x += 55)
+        {
+            draws.emplace_back([&stock, x, y](const auto& w)
+                               { VfxShapeDraw(MCPane::Over(w), stock.Shape.Bytes, 0, x, y); });
+        }
+    }
+
+    worlds.Look((ScreenWidth - ViewWidth) / 2, (ScreenHeight - ViewHeight) / 2);
+    worlds.Frame(draws, true, "the first");
+    worlds.Frame(draws, false, "the second, all of it drawn again");
+    const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
+    const int64_t drawn = now.Drawn;
+    const int64_t pixels = now.Pixels;
+    constexpr std::array<std::pair<int32_t, int32_t>, 4> Steps = {{{1, 1}, {2, 2}, {3, 1}, {2, 3}}};
+    constexpr int32_t Zooms = 40;
+
+    for (int32_t zoom = 0; zoom < Zooms; ++zoom)
+    {
+        const auto [across, down] = Steps[static_cast<size_t>(zoom) % Steps.size()];
+        const int32_t way = zoom < Zooms / 2 ? 1 : -1;
+        worlds.Zoom(worlds.Width + way * across, worlds.Height + way * down);
+        worlds.Frame(draws, false, std::format("zoom {}", zoom));
+    }
+
+    CHECK_EQ(worlds.Zoomed, Zooms);
+    CHECK((now.Drawn - drawn) * 2 < now.Pixels - pixels);
 }
 
 /// <summary>

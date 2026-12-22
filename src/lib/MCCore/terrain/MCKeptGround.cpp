@@ -15,14 +15,16 @@ namespace
     /// <summary>The colour of the world's pixels no quad draws (a world surface's pixels start as zeros).</summary>
     constexpr int32_t Uncovered = 0;
     static_assert(Uncovered == 0, "a cleared world surface (MCSavedUnder::Zeroed) is taken as wiped");
-    /// <summary>A frame draws the whole ground when its boxes' pixels pass this share of the pane's (a half).</summary>
-    constexpr int64_t WholeShareOf = 2;
-    /// <summary>... or when it finds more boxes than this before they are joined (most of the ground changed).</summary>
+    /// <summary>
+    /// A frame draws the whole ground when it finds more boxes than this before they are joined, most of the ground changed
+    /// (or when their pixels pass a share of the pane's, MCSavedUnder::WholeShareOf).
+    /// </summary>
     constexpr size_t MostBoxes = 512;
 
-    /// <summary>The frame log's counts: a frame's kind (one of the three), and its boxes and their pixels.</summary>
+    /// <summary>The frame log's counts: a frame's kind (one of the four), and its boxes and their pixels.</summary>
     constexpr std::string_view StillCount = "ground kept";
     constexpr std::string_view ShiftedCount = "ground moved";
+    constexpr std::string_view ZoomedCount = "ground zoomed";
     constexpr std::string_view WholeCount = "ground whole";
     constexpr std::string_view BoxesCount = "ground boxes";
     constexpr std::string_view BoxPixelsCount = "ground box pixels";
@@ -247,9 +249,8 @@ struct MCKeptGround::MCState
     /// say (the pointers among them only compared with the next frame's, never read through).
     /// </summary>
     bool Valid = false;
-    /// <summary>The world surface the ground is kept on, its pixels and its size.</summary>
+    /// <summary>The world surface the ground is kept on, and its size.</summary>
     const MCWindow* Target = nullptr;
-    const uint8_t* TargetPixels = nullptr;
     int32_t Width = 0;
     int32_t Height = 0;
     /// <summary>What the haze palettes came from: the camera's haze factor, the main camera's step, the palette's tables.</summary>
@@ -358,6 +359,15 @@ namespace
                  { ground.Blocks[i].DrawOverlay(ground.Grid, ground.Cache, ground.HazeFactor); });
     }
 
+    /// <summary>The tiles and overlays <see cref="DrawQuads"/> draws (<see cref="MCKeptGroundCounts::Quads"/>).</summary>
+    int64_t CountDrawn(const MCKeptGround::MCGround& ground, std::span<const MCQuadLook> looks)
+    {
+        int64_t drawn = 0;
+        EachQuad(ground.OnPane, ground.QuadsSide, [&](size_t i, int32_t, int32_t)
+                 { drawn += (Empty(looks[i].Tile) ? 0 : 1) + (Empty(looks[i].Overlays) ? 0 : 1); });
+        return drawn;
+    }
+
     /// <summary>
     /// Draws, into GlobalPane, the tiles then the overlays of the quads <paramref name="quads"/> (in the grid's order)
     /// that reach into <paramref name="box"/>.
@@ -370,6 +380,7 @@ namespace
             if (Meet(looks[i].Tile, box))
             {
                 ground.Blocks[i].Draw(ground.Grid, ground.Cache, ground.HazeFactor);
+                Tally().Quads++;
             }
         }
 
@@ -378,6 +389,7 @@ namespace
             if (Meet(looks[i].Overlays, box))
             {
                 ground.Blocks[i].DrawOverlay(ground.Grid, ground.Cache, ground.HazeFactor);
+                Tally().Quads++;
             }
         }
     }
@@ -385,7 +397,7 @@ namespace
     /// <summary>Why a frame that could lay the kept ground draws it whole.</summary>
     enum class MCWholeWhy
     {
-        /// <summary>No quad drawn both frames, the quads not all moved alike, or a move as wide as the pane.</summary>
+        /// <summary>No quad drawn both frames, the quads not all moved alike, or a move that leaves none of the picture.</summary>
         Unalike,
         /// <summary>Too many boxes, or their pixels half the pane's or more.</summary>
         Busy,
@@ -393,15 +405,15 @@ namespace
 
     /// <summary>
     /// The boxes a frame must draw into the kept ground after it moves by (<paramref name="dx"/>,
-    /// <paramref name="dy"/>): the strips the move uncovered, and the boxes of the quads whose look changed or that came
-    /// onto or left the pane. None, when the frame must draw the whole ground (why).
+    /// <paramref name="dy"/>) from where the last frame drew it: the strips round the picture that's kept, which the move
+    /// or the pane's new size uncovered (<paramref name="left"/>: what a new size has done to it already), and in it the
+    /// boxes of the quads whose look changed or that came onto or left the pane. None, when the frame must draw the whole
+    /// ground (why).
     /// </summary>
-    std::expected<std::vector<MCRect>, MCWholeWhy> BoxesToDraw(const MCKeptGround::MCGround& ground,
-                                                               std::span<const MCQuadLook> then,
-                                                               const std::optional<MCGridQuads>& thenOnPane,
-                                                               std::span<const MCQuadLook> now, int32_t rowStep,
-                                                               int32_t colStep, const MCRect& pane, int32_t& dx,
-                                                               int32_t& dy)
+    std::expected<std::vector<MCRect>, MCWholeWhy> BoxesToDraw(
+        const MCKeptGround::MCGround& ground, std::span<const MCQuadLook> then,
+        const std::optional<MCGridQuads>& thenOnPane, std::span<const MCQuadLook> now, int32_t rowStep, int32_t colStep,
+        const MCRect& pane, const MCSavedUnder::MCLeft& left, int32_t& dx, int32_t& dy)
     {
         const int32_t side = ground.QuadsSide;
         // The last frame's look of the quad at (row, col) now: the grid's quads are the map's, from its top-left vertex.
@@ -442,18 +454,18 @@ namespace
                      alike = alike && now[i].X - last->X == dx && now[i].Y - last->Y == dy;
                  });
 
-        const int32_t width = pane.X1 + 1;
-        const int32_t height = pane.Y1 + 1;
+        // The part of the pane the kept picture fills.
+        const MCRect kept = Within(Moved(left.Box, dx - left.MovedX, dy - left.MovedY), pane);
 
-        if (!found || !alike || std::abs(dx) >= width || std::abs(dy) >= height)
+        if (!found || !alike || Empty(kept))
         {
             return std::unexpected(MCWholeWhy::Unalike);
         }
 
         std::vector<MCRect> boxes;
-        const auto add = [&boxes, &pane](const MCRect& box)
+        const auto add = [&boxes](const MCRect& box, const MCRect& within)
         {
-            const MCRect cut = Within(box, pane);
+            const MCRect cut = Within(box, within);
 
             if (!Empty(cut))
             {
@@ -461,18 +473,14 @@ namespace
             }
         };
 
-        // The strips the move uncovered.
-        if (dx != 0)
-        {
-            add(dx > 0 ? MCRect{0, 0, dx - 1, pane.Y1} : MCRect{width + dx, 0, pane.X1, pane.Y1});
-        }
+        // The strips round it: above and below, then beside it.
+        add(MCRect{0, 0, pane.X1, kept.Y0 - 1}, pane);
+        add(MCRect{0, kept.Y1 + 1, pane.X1, pane.Y1}, pane);
+        add(MCRect{0, kept.Y0, kept.X0 - 1, kept.Y1}, pane);
+        add(MCRect{kept.X1 + 1, kept.Y0, pane.X1, kept.Y1}, pane);
 
-        if (dy != 0)
-        {
-            add(dy > 0 ? MCRect{0, 0, pane.X1, dy - 1} : MCRect{0, height + dy, pane.X1, pane.Y1});
-        }
-
-        // The quads that came onto the pane or whose look changed: where they are now and where they were.
+        // The quads that came onto the pane or whose look changed: where they are now and where they were, in the kept
+        // picture (the strips draw all that's in them).
         EachQuad(ground.OnPane, side,
                  [&](size_t i, int32_t row, int32_t col)
                  {
@@ -485,14 +493,14 @@ namespace
 
                      if (last == nullptr || last->Shows != now[i].Shows)
                      {
-                         add(now[i].Tile);
-                         add(now[i].Overlays);
+                         add(now[i].Tile, kept);
+                         add(now[i].Overlays, kept);
                      }
 
                      if (last != nullptr && last->Shows != now[i].Shows)
                      {
-                         add(Moved(last->Tile, dx, dy));
-                         add(Moved(last->Overlays, dx, dy));
+                         add(Moved(last->Tile, dx, dy), kept);
+                         add(Moved(last->Overlays, dx, dy), kept);
                      }
                  });
 
@@ -506,8 +514,8 @@ namespace
                      if (then[i].Drawn && (!Holds(ground.OnPane, nowRow, nowCol) ||
                                            !now[static_cast<size_t>(nowRow * side + nowCol)].Drawn))
                      {
-                         add(Moved(then[i].Tile, dx, dy));
-                         add(Moved(then[i].Overlays, dx, dy));
+                         add(Moved(then[i].Tile, dx, dy), kept);
+                         add(Moved(then[i].Overlays, dx, dy), kept);
                      }
                  });
 
@@ -524,7 +532,7 @@ namespace
             pixels += Area(box);
         }
 
-        if (pixels * WholeShareOf > static_cast<int64_t>(width) * height)
+        if (pixels * MCSavedUnder::WholeShareOf > Area(pane))
         {
             return std::unexpected(MCWholeWhy::Busy);
         }
@@ -689,12 +697,18 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     under.Keeping = true;
     const bool zeroed = MCRenderer::SavesUnder(*target, under) && under.Zeroed();
 
-    // Another keeper's saver on the target (it drew its ground there) is replaced, and this ground drawn whole.
-    if (state.Target != target.get() || state.Width != width || state.Height != height ||
-        !MCRenderer::SavesUnder(*target, under))
+    // Another keeper's saver on the target (it drew its ground there) is replaced, and this ground drawn whole; so is it on
+    // a surface made another size, but for a zoom's, which the saver followed (MCSavedUnder::Resize).
+    if (state.Target != target.get() || !under.Fits(*target) || !MCRenderer::SavesUnder(*target, under))
     {
         under.Size(width, height);
         MCRenderer::SaveUnder(*target, state.Under);
+        state.Cut.reset();
+        state.Valid = false;
+    }
+
+    if (state.Cut == nullptr || state.Width != width || state.Height != height)
+    {
         state.Cut = std::make_shared<MCWindow>();
         state.Cut->XMax = target->XMax;
         state.Cut->YMax = target->YMax;
@@ -702,7 +716,6 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         state.CutPane = std::make_shared<MCPane>(MCPane{state.Cut, 0, 0, target->XMax, target->YMax});
         state.Width = width;
         state.Height = height;
-        state.Valid = false;
     }
 
     // Whether the surface was cleared since, or drawn into as another size.
@@ -718,7 +731,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     const auto [row, col] = MapPlace(ground.Grid.front());
     const int32_t hazeInc = Eye() != nullptr ? Eye()->HazeInc : 0;
     const uint8_t* hazeTables = GamePalette().FadePalettes.data();
-    const bool fresh = !state.Valid || state.Target != target.get() || state.TargetPixels != target->Pixels.get() ||
+    const bool fresh = !state.Valid || state.Target != target.get() || under.Left.Pixels != target->Pixels.get() ||
                        state.HazeFactor != ground.HazeFactor || state.HazeInc != hazeInc ||
                        state.HazeTables != hazeTables || state.Cache != &ground.Cache ||
                        state.QuadsSide != ground.QuadsSide;
@@ -738,7 +751,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
     else
     {
         std::expected<std::vector<MCRect>, MCWholeWhy> boxes =
-            BoxesToDraw(ground, state.Then, state.OnPane, state.Now, rowStep, colStep, paneBox, dx, dy);
+            BoxesToDraw(ground, state.Then, state.OnPane, state.Now, rowStep, colStep, paneBox, under.Left, dx, dy);
         whole = !boxes.has_value();
         state.Boxes = boxes.has_value() ? std::move(*boxes) : std::vector<MCRect>();
 
@@ -765,23 +778,28 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
         under.Changes.MarkAll();
         DrawQuads(ground);
+        counts.Quads += CountDrawn(ground, state.Now);
         counts.Whole++;
         MCFrameLog::Count(WholeCount);
     }
     else
     {
-        if (dx != 0 || dy != 0)
+        // How far it's still to move: a zoom's new size moved it with the view's middle.
+        const int32_t panX = dx - under.Left.MovedX;
+        const int32_t panY = dy - under.Left.MovedY;
+
+        if (panX != 0 || panY != 0)
         {
             under.Changes.MarkAll();
 
-            if (!MCSlidingPixels::Move(*target, dx, dy))
+            if (!MCSlidingPixels::Move(*target, panX, panY))
             {
                 counts.OutOfRoom++;
                 MCFrameLog::Count(OutOfRoomCount);
             }
 
             // What stands on the ground moves with it.
-            under.Move(dx, dy);
+            under.Move(panX, panY);
         }
 
         const MCGlobalPaneScope drawing(state.CutPane);
@@ -826,10 +844,12 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
         }
 
         state.Cut->View->Scissor = MCRect{0, 0, -1, -1};
-        (dx != 0 || dy != 0 ? counts.Shifted : counts.Still)++;
+        const bool zoomed = under.Left.Resized;
+        const bool shifted = dx != 0 || dy != 0;
+        (zoomed ? counts.Zoomed : shifted ? counts.Shifted : counts.Still)++;
         counts.Boxes += static_cast<int64_t>(state.Boxes.size());
         counts.BoxPixels += pixels;
-        MCFrameLog::Count(dx != 0 || dy != 0 ? ShiftedCount : StillCount);
+        MCFrameLog::Count(zoomed ? ZoomedCount : shifted ? ShiftedCount : StillCount);
         MCFrameLog::Count(BoxesCount, static_cast<int64_t>(state.Boxes.size()));
         MCFrameLog::Count(BoxPixelsCount, pixels);
     }
@@ -871,7 +891,7 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     state.Valid = true;
     state.Target = target.get();
-    state.TargetPixels = target->Pixels.get();
+    under.Left = MCSavedUnder::MCLeft{.Pixels = target->Pixels.get(), .Box = paneBox};
     state.HazeFactor = ground.HazeFactor;
     state.HazeInc = hazeInc;
     state.HazeTables = hazeTables;
