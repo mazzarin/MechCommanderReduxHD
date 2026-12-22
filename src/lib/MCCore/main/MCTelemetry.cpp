@@ -89,7 +89,9 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 1;
+    constexpr uint32_t BlackBoxLayout = 2;
+    /// <summary>The layout up to 0.9.3, the same but for the error box's fields: still read, without them.</summary>
+    constexpr uint32_t BlackBoxNoStopLayout = 1;
     constexpr size_t BlackBoxEvents = 128;
     /// <summary>A repeat of one of the last events this many back adds to it instead of taking a slot.</summary>
     constexpr uint32_t CoalesceEvents = 4;
@@ -156,8 +158,11 @@ namespace
         float PlaySeconds;
         /// <summary>The events written in all: the next goes in slot <c>Written % BlackBoxEvents</c>.</summary>
         uint32_t Written;
-        uint32_t Reserved;
+        /// <summary>The error box the run ended on (GameStopped): its code, 0 for none.</summary>
+        uint32_t StopCode;
         std::array<MCBlackBoxEvent, BlackBoxEvents> Events;
+        /// <summary>Where in the game's code it came from, "MCMission:1358"; empty for a run that met none.</summary>
+        std::array<char, 48> StopSite;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -1088,13 +1093,13 @@ namespace
     }
 
     /// <summary>The text in <paramref name="field"/> (up to its NUL, or all of it).</summary>
-    std::string_view FieldText(const std::array<char, 32>& field)
+    template <size_t Size> std::string_view FieldText(const std::array<char, Size>& field)
     {
         return {field.data(), static_cast<size_t>(std::ranges::find(field, '\0') - field.begin())};
     }
 
     /// <summary>Copies <paramref name="text"/> into <paramref name="field"/>, cut to leave a NUL.</summary>
-    void SetField(std::array<char, 32>& field, std::string_view text)
+    template <size_t Size> void SetField(std::array<char, Size>& field, std::string_view text)
     {
         field.fill('\0');
         std::ranges::copy(text.substr(0, field.size() - 1), field.begin());
@@ -1159,8 +1164,26 @@ namespace
                 .Raw("state", state)
                 .Raw("events", JsonArray(EventLines(box)))
                 .Close();
-        SDL_Log("Reports: the last run crashed (%s): sending its report", crash.What.c_str());
+        SDL_Log("Reports: the last run ended badly (%s): sending its report", crash.What.c_str());
         SendReport(report);
+    }
+
+    /// <summary>
+    /// How the run that left <paramref name="box"/> ended badly: on an error box of the game's own, if it met one (its code
+    /// and place: its words aren't kept), else as the system recorded it; none when neither says.
+    /// </summary>
+    std::optional<MCCrash> CrashOf(const MCBlackBox& box)
+    {
+        const std::string_view site = FieldText(box.StopSite);
+
+        if (site.empty())
+        {
+            return Backend->Crash(box.Started);
+        }
+
+        return MCCrash{.What = box.StopCode == 0 ? std::string("The game's own error box")
+                                                 : std::format("The game's own error box (code {:08X})", box.StopCode),
+                       .Frames = {std::string(site)}};
     }
 
     /// <summary>Notes <paramref name="kind"/> in the black box (a repeat of a recent one adds to it).</summary>
@@ -1197,7 +1220,8 @@ namespace
     }
 
     /// <summary>
-    /// Maps the black box, and gives back what the last run left in it when that run ended badly (no clean quit).
+    /// Maps the black box, and gives back what the last run left in it when that run ended badly (no clean quit, or on an
+    /// error box of the game's own).
     /// </summary>
     std::optional<MCBlackBox> OpenBlackBox()
     {
@@ -1209,7 +1233,16 @@ namespace
             MCBlackBox previous;
             std::memcpy(&previous, mapped.data(), sizeof(MCBlackBox));
 
-            if (previous.Magic == BlackBoxMagic && previous.Layout == BlackBoxLayout && previous.Running != 0)
+            // An earlier version's, which may have written over a box of this one's: an error box's place isn't its own.
+            if (previous.Layout == BlackBoxNoStopLayout)
+            {
+                previous.StopCode = 0;
+                previous.StopSite = {};
+            }
+
+            if (previous.Magic == BlackBoxMagic &&
+                (previous.Layout == BlackBoxLayout || previous.Layout == BlackBoxNoStopLayout) &&
+                (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
             }
@@ -1344,7 +1377,7 @@ auto MCTelemetry::Start() -> void
 
     if (last.has_value() && Reporting())
     {
-        if (const std::optional<MCCrash> crash = Backend->Crash(last->Started); crash.has_value())
+        if (const std::optional<MCCrash> crash = CrashOf(*last); crash.has_value())
         {
             SendCrash(*crash, *last);
         }
@@ -1371,6 +1404,22 @@ auto MCTelemetry::Quit() -> void
 {
     Pump();
     Box.get().Running = 0;
+}
+
+auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where) -> void
+{
+    MCBlackBox& box = Box.get();
+
+    if (!FieldText(box.StopSite).empty())
+    {
+        return;
+    }
+
+    // The file's name without its folder, which is the building machine's, or its extension.
+    std::string_view file = where.file_name();
+    file.remove_prefix(file.find_last_of("/\\") + 1);
+    box.StopCode = code;
+    SetField(box.StopSite, std::format("{}:{}", file.substr(0, file.find('.')), where.line()));
 }
 
 auto MCTelemetry::Prompt() -> MCPrompt
