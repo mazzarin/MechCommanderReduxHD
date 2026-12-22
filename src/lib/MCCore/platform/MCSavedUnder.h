@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/MCChangedCells.h"
 #include "vfx/MCVfx.h"
 
 /// <summary>
@@ -13,11 +14,32 @@ class MCSavedUnder
 {
 public:
     /// <summary>A cell's width and height, as shifts (32 x 32 pixels).</summary>
-    static constexpr int32_t CellShiftX = 5;
-    static constexpr int32_t CellShiftY = 5;
+    static constexpr int32_t CellShiftX = MCChangedCells::ShiftX;
+    static constexpr int32_t CellShiftY = MCChangedCells::ShiftY;
 
     /// <summary>Whether draws into the window save what they cover.</summary>
     bool On = false;
+
+    /// <summary>
+    /// Whether the window's keeper is drawing into it (the ground), marking what it draws in <see cref="Changes"/>
+    /// itself: its draws save nothing.
+    /// </summary>
+    bool Keeping = false;
+
+    /// <summary>
+    /// Where the window's pixels changed: the cells saved (something is drawn there) and put back, what its keeper marks,
+    /// and all of it while draws aren't seen (<see cref="DrawnUnseen"/>).
+    /// </summary>
+    MCChangedCells Changes;
+
+    /// <summary>A draw into the window while this is off: where isn't known, unless its keeper draws and marks it.</summary>
+    void DrawnUnseen()
+    {
+        if (!Keeping)
+        {
+            Changes.MarkAll();
+        }
+    }
 
     /// <summary>Sizes it for a window of <paramref name="width"/> x <paramref name="height"/>, nothing saved.</summary>
     void Size(int32_t width, int32_t height);

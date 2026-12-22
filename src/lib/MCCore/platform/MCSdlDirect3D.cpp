@@ -502,6 +502,14 @@ bool MCSdlDirect3D::Has() const
     return _State->Device != nullptr;
 }
 
+bool MCSdlDirect3D::DeviceGone()
+{
+    // The device as SDL has it now (one made after a reset read anew); one SDL couldn't make again isn't asked for.
+    _State->ReadSwapChain();
+    return !_State->Lost.load(std::memory_order_relaxed) && _State->Device != nullptr &&
+           FAILED(_State->Device->GetDeviceRemovedReason());
+}
+
 bool MCSdlDirect3D::SetFrameLatency(uint32_t frames)
 {
     State& state = *_State;
@@ -643,6 +651,11 @@ MCSdlDirect3D::MCSdlDirect3D(SDL_Renderer&) : _State(std::make_unique<State>())
 MCSdlDirect3D::~MCSdlDirect3D() = default;
 
 bool MCSdlDirect3D::Has() const
+{
+    return false;
+}
+
+bool MCSdlDirect3D::DeviceGone()
 {
     return false;
 }

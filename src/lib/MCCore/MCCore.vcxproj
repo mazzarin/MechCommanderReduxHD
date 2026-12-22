@@ -85,6 +85,7 @@
     <ClCompile Include="appear\MCAppearanceTypeList.cpp" />
     <ClCompile Include="camera\MCCamera.cpp" />
     <ClCompile Include="camera\MCCameraList.cpp" />
+    <ClCompile Include="camera\MCKeptWipe.cpp" />
     <ClCompile Include="camera\MCMainWindow.cpp" />
     <ClCompile Include="camera\MCViewWindow.cpp" />
     <ClCompile Include="color\MCPalette.cpp" />
@@ -487,11 +488,14 @@
     <ClCompile Include="platform\MCAllocator.cpp" />
     <ClCompile Include="platform\MCAudio.cpp" />
     <ClCompile Include="platform\MCBlockStore.cpp" />
+    <ClCompile Include="platform\MCChangedBoxes.cpp" />
+    <ClCompile Include="platform\MCChangedCells.cpp" />
     <ClCompile Include="platform\MCCursor.cpp" />
     <ClCompile Include="platform\MCDirectPlay.cpp" />
     <ClCompile Include="platform\MCDisplay.cpp" />
     <ClCompile Include="platform\MCFileSystem.cpp" />
     <ClCompile Include="platform\MCFlac.cpp" />
+    <ClCompile Include="platform\MCFrameComposer.cpp" />
     <ClCompile Include="platform\MCFrameLog.cpp" />
     <ClCompile Include="platform\MCGpuCounted.cpp" />
     <ClCompile Include="platform\MCGpuLimits.cpp">
@@ -526,6 +530,7 @@
     <ClCompile Include="platform\MCSharpLines.cpp" />
     <ClCompile Include="platform\MCSharpPictures.cpp" />
     <ClCompile Include="platform\MCSharpText.cpp" />
+    <ClCompile Include="platform\MCSlidingPixels.cpp" />
     <ClCompile Include="platform\MCSmacker.cpp" />
     <ClCompile Include="platform\MCSocket.cpp">
       <!-- The socket wrapper includes the system socket headers (winsock2.h drags in windows.h), which must not meet
@@ -545,6 +550,7 @@
     <ClCompile Include="platform\MCTlsThreading.cpp" />
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
+    <ClCompile Include="platform\MCUiSdl.cpp" />
     <ClCompile Include="platform\MCUiSoftware.cpp" />
     <ClCompile Include="platform\MCUploadSlots.cpp" />
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
@@ -746,6 +752,7 @@
     <ClInclude Include="appear\MCAppearanceTypeList.h" />
     <ClInclude Include="camera\MCCamera.h" />
     <ClInclude Include="camera\MCCameraList.h" />
+    <ClInclude Include="camera\MCKeptWipe.h" />
     <ClInclude Include="camera\MCMainWindow.h" />
     <ClInclude Include="camera\MCViewWindow.h" />
     <ClInclude Include="color\MCPalette.h" />
@@ -1128,11 +1135,14 @@
     <ClInclude Include="platform\MCAllocator.h" />
     <ClInclude Include="platform\MCAudio.h" />
     <ClInclude Include="platform\MCBlockStore.h" />
+    <ClInclude Include="platform\MCChangedBoxes.h" />
+    <ClInclude Include="platform\MCChangedCells.h" />
     <ClInclude Include="platform\MCCursor.h" />
     <ClInclude Include="platform\MCDirectPlay.h" />
     <ClInclude Include="platform\MCDisplay.h" />
     <ClInclude Include="platform\MCFileSystem.h" />
     <ClInclude Include="platform\MCFlac.h" />
+    <ClInclude Include="platform\MCFrameComposer.h" />
     <ClInclude Include="platform\MCFrameLog.h" />
     <ClInclude Include="platform\MCGpuCounted.h" />
     <ClInclude Include="platform\MCGpuLimits.h" />
@@ -1158,6 +1168,7 @@
     <ClInclude Include="platform\MCSharpLines.h" />
     <ClInclude Include="platform\MCSharpPictures.h" />
     <ClInclude Include="platform\MCSharpText.h" />
+    <ClInclude Include="platform\MCSlidingPixels.h" />
     <ClInclude Include="platform\MCSmacker.h" />
     <ClInclude Include="platform\MCSocket.h" />
     <ClInclude Include="platform\MCSoftwareRenderer.h" />
@@ -1167,6 +1178,7 @@
     <ClInclude Include="platform\MCTlsThreading.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />
+    <ClInclude Include="platform\MCUiSdl.h" />
     <ClInclude Include="platform\MCUiSoftware.h" />
     <ClInclude Include="platform\MCUploadSlots.h" />
     <ClInclude Include="platform\MCUtf8Path.h" />

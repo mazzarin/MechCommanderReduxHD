@@ -201,6 +201,9 @@
     <ClCompile Include="camera\MCCameraList.cpp">
       <Filter>camera</Filter>
     </ClCompile>
+    <ClCompile Include="camera\MCKeptWipe.cpp">
+      <Filter>camera</Filter>
+    </ClCompile>
     <ClCompile Include="camera\MCMainWindow.cpp">
       <Filter>camera</Filter>
     </ClCompile>
@@ -1348,6 +1351,12 @@
     <ClCompile Include="platform\MCBlockStore.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCChangedBoxes.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCChangedCells.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCCursor.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1361,6 +1370,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCFlac.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCFrameComposer.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCFrameLog.cpp">
@@ -1432,6 +1444,9 @@
     <ClCompile Include="platform\MCSharpText.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCSlidingPixels.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCSmacker.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1463,6 +1478,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCUiGpu.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCUiSdl.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCUiSoftware.cpp">
@@ -1961,6 +1979,9 @@
       <Filter>camera</Filter>
     </ClInclude>
     <ClInclude Include="camera\MCCameraList.h">
+      <Filter>camera</Filter>
+    </ClInclude>
+    <ClInclude Include="camera\MCKeptWipe.h">
       <Filter>camera</Filter>
     </ClInclude>
     <ClInclude Include="camera\MCMainWindow.h">
@@ -3105,6 +3126,12 @@
     <ClInclude Include="platform\MCBlockStore.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCChangedBoxes.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCChangedCells.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCCursor.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3118,6 +3145,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCFlac.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCFrameComposer.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCFrameLog.h">
@@ -3195,6 +3225,9 @@
     <ClInclude Include="platform\MCSharpText.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCSlidingPixels.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCSmacker.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3220,6 +3253,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCUiGpu.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCUiSdl.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCUiSoftware.h">

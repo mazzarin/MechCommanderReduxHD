@@ -28,6 +28,8 @@ struct MCKeptGroundCounts
     int64_t BoxPixels = 0;
     /// <summary>The pixels of ground put back where the last frame's units and effects were drawn over it.</summary>
     int64_t UnderPixels = 0;
+    /// <summary>The Shifted frames whose pixels had to be moved, the world surface out of room (MCSlidingPixels).</summary>
+    int64_t OutOfRoom = 0;
     /// <summary>
     /// The terrain windows' grounds drawn on the software renderer, kept or not (counted by the terrain window, apart from
     /// the keeper: <see cref="MCKeptGround::Rendered"/>).

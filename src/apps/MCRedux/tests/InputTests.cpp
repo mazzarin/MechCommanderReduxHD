@@ -94,6 +94,19 @@ TEST_CASE("input: key lParam and Windows-1252")
     CHECK_EQ(MCInput::CodePointToWindows1252(0x20ac), 0x80);
     CHECK_EQ(MCInput::CodePointToWindows1252(0x00e9), 0xe9);
     CHECK_EQ(MCInput::CodePointToWindows1252(0x4e00), -1);
+    // Back from the code page's bytes: ™ and € as themselves, an undefined one as its byte, Latin-1 its own.
+    CHECK_EQ(MCInput::Windows1252ToCodePoint(0x99), 0x2122u);
+    CHECK_EQ(MCInput::Windows1252ToCodePoint(0x80), 0x20acu);
+    CHECK_EQ(MCInput::Windows1252ToCodePoint(0x81), 0x81u);
+    CHECK_EQ(MCInput::Windows1252ToCodePoint('A'), static_cast<uint32_t>('A'));
+    CHECK_EQ(MCInput::Windows1252ToCodePoint(0xe9), 0xe9u);
+
+    for (uint32_t byte = 0x80; byte < 0xa0; byte++)
+    {
+        CHECK_EQ(MCInput::CodePointToWindows1252(MCInput::Windows1252ToCodePoint(static_cast<uint8_t>(byte))),
+                 static_cast<int>(byte));
+    }
+
     CHECK_EQ(MCInput::MakePointLParam(-1, 2), 0x0002ffff);
 }
 

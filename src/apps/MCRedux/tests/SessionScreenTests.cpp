@@ -1426,6 +1426,35 @@ TEST_CASE("session screen: the chat says each emoji as short text, one each howe
 }
 
 /// <summary>
+/// Port fix (the user's 21 Dec): a player's name keeps its ™ in the chat's 1998 bytes (0x99, which the 1998 fonts draw),
+/// and the code page's other characters past the 1998 box's (€ ’ ©), as the 1998 game's names held them; the battle's
+/// chat showed "Ace" for "Ace™", which CLASSIC's screens showed whole. A C1 control or a character the
+/// code page lacks is left out as before; a typed line keeps to the 1998 box's characters. The chat's bytes back in
+/// UTF-8 for the remade screens give the ™ itself, not U+0099.
+/// </summary>
+TEST_CASE("session screen: a name keeps its trade mark sign in the chat's bytes; a typed line the 1998 box's own")
+{
+    const std::string name = std::string("Ace") + std::string(ChatTradeMark);
+    CHECK_EQ(MCChatView::AsNameBytes(name), std::string("Ace\x99"));
+    CHECK_EQ(MCChatView::AsNameBytes(std::string("Ace%") + std::string(ChatTradeMark)), std::string("Ace%%\x99"));
+    CHECK_EQ(MCChatView::AsNameBytes("\xc3\xa9\xe2\x82\xac\xe2\x80\x99\xc2\xa9"), std::string("\xe9\x80\x92\xa9"));
+    CHECK_EQ(MCChatView::AsNameBytes(std::string("A\xc2\x85") + "B\xe3\x81\x82"), std::string("AB"));
+
+    CHECK_EQ(MCChatView::AsChatBytes(std::string("5 ") + std::string(ChatTradeMark)), std::string("5 "));
+
+    CHECK_EQ(MCChatView::AsUtf8("Ace\x99"), name);
+    CHECK_EQ(MCChatView::AsUtf8("\xe9\x80"), std::string("\xc3\xa9\xe2\x82\xac"));
+    CHECK_EQ(MCChatView::AsUtf8("\x81"), std::string("\xc2\x81"));
+
+    // In capitals, put in capitals while UTF-8: the é before the ™ too ("RENé™" from the bytes' E9 99).
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ren\xc3\xa9\xe2\x84\xa2"), std::string("REN\xc9\x99"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes("Ace%"), std::string("ACE%%"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes(std::string("Ace") + std::string(ChatThumbsUp)),
+             std::string("ACE (THUMBS UP)"));
+    CHECK_EQ(MCChatView::AsUpperNameBytes("\xc3\xa3\xc2\xa9"), std::string("\xc3\xa9"));
+}
+
+/// <summary>
 /// The remade room's boxes take what the 1998 room's did. The chat sends what the 1998 chat box could
 /// (MCLogChatInput): its characters one byte each, the accented 0xbf-0xfd as those bytes, '%' (the chat formatter's
 /// code) and the rest left out, and shows that line back with its accents, as it does the chat's names and its own
@@ -3305,11 +3334,12 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before AllTech, Ann's 0x8e794dc9adc7d489
     // and Cal's 0x69c99b01033b1e1f; with 0x3fff, before CoopStates, Ann's 0x181f5c28b0baf631 and Cal's
     // 0xbf7b784d48a2aaf9; with 0x7fff, before McoHandOn, Ann's 0x19bd9fee76b2d2a9 and Cal's 0x83ea353bd409297e: the same
-    // messages but for those bits.
-    constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
-                                                   43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
-                                                   44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x4e29914d75c46e6full;
+    // messages but for those bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest
+    // whose launcher started its game (before, Ann's 0x4e29914d75c46e6f without them).
+    constexpr std::array<uint16_t, 48> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,  41,  43,
+                                                   43, 37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7,  42, 49, 41,  41,
+                                                   44, 44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
+    constexpr uint64_t AnnDigest = 0x6a15700cdae52f95ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
     constexpr uint64_t CalDigest = 0xc15814a5e50dc9d9ull;

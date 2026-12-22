@@ -8771,3 +8771,106 @@ TEST_CASE_ISOLATED("game: the remade menus walked from the start, through a camp
     MCTestGame::RunFrame(FlowFrame);
     CheckMenusShown("the match's BRIEFING again");
 }
+
+namespace
+{
+    /// <summary>
+    /// A new campaign's BRIEFING, PURCHASING and MECH BAY under <paramref name="style"/> at the HP laptop's 1600x900
+    /// window (CLASSIC's pages scaled by 1.875, its exact draws at fractions of a pixel), each screen's menus drawn by
+    /// the graphics chip behind a hidden window's SDL renderer (MCUiSdl) and by the CPU (MCUiSoftware), compared.
+    /// </summary>
+    void ChipDrawsTheCampaignScreens(MCInterfaceStyle style)
+    {
+        constexpr int32_t Width = 1600;
+        constexpr int32_t Height = 900;
+        // Frames for CLASSIC's slide between pages (a quarter second at the tests' pace) to end.
+        constexpr int32_t SlideFrames = 30;
+        constexpr int32_t ChipWindowSide = 64;
+        // A smooth picture's blend on the chip, off the CPU's by up to this many levels (the 'Mechs: 11 at most here).
+        constexpr int ShiftedLevels = 16;
+        constexpr int64_t StrayPixelsPer = 10000;
+        MCTestGame::BootOptions.MenusStyle = style;
+        StartFirstBriefing();
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, Width, Height));
+        RunWhileChanging();
+        MCSdlHandle<SDL_Window> window(
+            SDL_CreateWindow("chip menus", ChipWindowSide, ChipWindowSide, SDL_WINDOW_HIDDEN));
+        REQUIRE(window != nullptr);
+        MCSdlHandle<SDL_Renderer> renderer(SDL_CreateRenderer(window.get(), nullptr));
+        REQUIRE(renderer != nullptr);
+
+        if (!MCUiSdl::DrawsOnChip(*renderer))
+        {
+            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+            return;
+        }
+
+        MCUiSdl chip(*renderer);
+        const std::array<std::pair<MCCampaignScreen::MCTab, std::string_view>, 3> tabs = {{
+            {MCCampaignScreen::MCTab::Briefing, "BRIEFING"},
+            {MCCampaignScreen::MCTab::Purchasing, "PURCHASING"},
+            {MCCampaignScreen::MCTab::MechBay, "MECH BAY"},
+        }};
+
+        for (const auto& [tab, name] : tabs)
+        {
+            Shown().ChooseTab(tab);
+            RunWhileChanging();
+
+            for (int32_t frame = 0; frame < SlideFrames; frame++)
+            {
+                MCTestGame::RunFrame(FlowFrame);
+            }
+
+            const std::shared_ptr<const MCUiDraws> draws = display->MenusDraws();
+            REQUIRE(draws != nullptr);
+            auto onChip = MCMenusPictures::ChipDrawn(*renderer, chip, draws);
+            REQUIRE_EQ(onChip.has_value() ? std::string() : onChip.error(), "");
+            MCUiSoftware cpu;
+            const std::expected<void, std::string> drawn = cpu.Draw(*draws);
+            REQUIRE_EQ(drawn.has_value() ? std::string() : drawn.error(), "");
+            // As the CPU's but for a nearest texel's tie rounded the other way (1998's art scaled by a fraction: a row or
+            // column of its pixels one window pixel over) and a smooth picture's blend (the 'Mechs': the chip's own
+            // weights), measured at 1600x900 within 16 levels of a CPU pixel one away (8 Dec's 1998 art, both styles).
+            // Both ways: a pixel the chip adds, and one of the CPU's it leaves out (a thin rule missing).
+            const int64_t off = MCMenusPictures::PixelsOffNear(**onChip, *cpu.Picture(), ShiftedLevels) +
+                                MCMenusPictures::PixelsOffNear(*cpu.Picture(), **onChip, ShiftedLevels);
+            CHECK_EQ(std::format("{}x{}", (*onChip)->w, (*onChip)->h),
+                     std::format("{}x{}", cpu.Picture()->get().w, cpu.Picture()->get().h));
+            std::cout << std::format(
+                "  {} ({} draws, {}x{}): {} pixels past {} levels of the CPU's within a pixel ({} past "
+                "{} where they lie)\n",
+                name, draws->Draws.size(), draws->Width, draws->Height, off, ShiftedLevels,
+                MCMenusPictures::PixelsOff(**onChip, *cpu.Picture(), MCMenusPictures::ChipRoundingLevels),
+                MCMenusPictures::ChipRoundingLevels);
+            // The odd blend at a tie past that (one at 1600x900 on this Mac's Metal; other chips round their own way):
+            // a ten-thousandth of the window, far less than a piece of art missing or out of place.
+            CHECK(off <= static_cast<int64_t>(draws->Width) * draws->Height / StrayPixelsPer);
+        }
+    }
+}
+
+/// <summary>
+/// Port-only: on a machine without Vulkan whose SDL renderer draws on a graphics chip, the campaign's screens under
+/// MODERN (the 1998 art, the 'Mechs' pictures, the lists) are drawn by the chip as the CPU draws them.
+/// </summary>
+TEST_CASE_ISOLATED("game: the campaign's screens are drawn by the graphics chip as by the CPU, MODERN")
+{
+    if (MCTestGame::Available())
+    {
+        ChipDrawsTheCampaignScreens(MCInterfaceStyle::Modern);
+    }
+}
+
+/// <summary>
+/// Port-only: the same under CLASSIC: 1998's pages scaled to the window, their exact draws on the CPU's whole pixels.
+/// </summary>
+TEST_CASE_ISOLATED("game: the campaign's screens are drawn by the graphics chip as by the CPU, CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        ChipDrawsTheCampaignScreens(MCInterfaceStyle::Classic);
+    }
+}

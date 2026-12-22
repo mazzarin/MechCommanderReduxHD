@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "camera/MCKeptWipe.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTitleWindow.h"
 #include "lib/MCVector2D.h"
@@ -128,11 +129,8 @@ public:
     /// <summary>Port: the world surface's pixels, window and pane.</summary>
     std::shared_ptr<MCWindow> WorldWindow = std::make_shared<MCWindow>();
     std::shared_ptr<MCPane> WorldPane = std::make_shared<MCPane>();
-    /// <summary>
-    /// Port: how many bytes the world surface's pixels hold: the most a size of it has needed, kept so a zoom easing
-    /// doesn't make them again each frame.
-    /// </summary>
-    size_t WorldBytes = 0;
+    /// <summary>Port-only (Redux HD): the view's part of the screen wiped to the world's key each frame.</summary>
+    MCKeptWipe ShownWipe;
 };
 
 /// <summary>

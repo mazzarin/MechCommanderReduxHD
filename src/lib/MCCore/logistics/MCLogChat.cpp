@@ -41,7 +41,8 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
 
     // Port-only (Redux HD): the name boxes take any letter (UTF-8), the chat's text is 1998's bytes: the line's bytes
     // hold the name as those bytes can (each converted once, never the name's UTF-8 read as 1998's bytes), the name
-    // itself kept beside them, as the team cards show it.
+    // itself kept beside them, as the team cards show it. Port fix: as a name (AsNameBytes), its ™ kept and a '%' the
+    // formatter's "%%", which the typed line's bytes left out (the user's 21 Dec).
     // OB-271 (fixed): a sayer the room hasn't numbered yet (-1) has no colour of the players' (the original read before
     // them).
     const int32_t playerNumber = player != nullptr ? player->PlayerNumber : 0;
@@ -50,7 +51,7 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
                                    ? colours[static_cast<size_t>(playerNumber)]
                                    : UnnumberedColour;
     Append(
-        HistoryLine{.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsChatBytes(name), textColor, text),
+        HistoryLine{.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColor, text),
                     .Kind = kind,
                     .Sender = std::move(name)});
 }

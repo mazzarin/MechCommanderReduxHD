@@ -420,10 +420,13 @@ namespace
         int32_t _Y = 0;
     };
 
+    std::shared_ptr<MCChangedCells> WatchOf(const MCWindow& window);
+
     /// <summary>
     /// Port-only (Redux HD): the software renderer of a window whose draws save what they cover (MCRenderer::SaveUnder):
     /// each command first saves the cells it can reach (a box round what it writes, a pixel or a run at a time for
-    /// lines and ellipses), then is drawn by the software renderer.
+    /// lines and ellipses), then is drawn by the software renderer. Of a window whose changes are watched
+    /// (MCRenderer::WatchChanges), it marks them instead.
     /// </summary>
     class MCSavingRenderer final : public MCRenderer
     {
@@ -436,6 +439,17 @@ namespace
         MCSavingRenderer& Bind(std::weak_ptr<MCSavedUnder> under, MCRenderer& next)
         {
             _Under = std::move(under);
+            _Next = &next;
+            return *this;
+        }
+
+        /// <summary>
+        /// Marks each command's cells in <paramref name="changes"/> while it lives and is its target's watch, then hands
+        /// the command to <paramref name="next"/>.
+        /// </summary>
+        MCSavingRenderer& Bind(std::weak_ptr<MCChangedCells> changes, MCRenderer& next)
+        {
+            _Changes = std::move(changes);
             _Next = &next;
             return *this;
         }
@@ -629,9 +643,26 @@ namespace
             }
         }
 
-        /// <summary>Saves <paramref name="boxes"/> together, if the saver lives and is still the target's.</summary>
+        /// <summary>
+        /// Saves <paramref name="boxes"/> together, if the saver lives and is still the target's; marks them, if the
+        /// watch is.
+        /// </summary>
         void SaveAll(const MCWindow& target, std::span<const MCRect> boxes) const
         {
+            if (const std::shared_ptr<MCChangedCells> changes = _Changes.lock();
+                changes != nullptr && WatchOf(target) == changes)
+            {
+                if (changes->Is(target.XMax + 1, target.YMax + 1))
+                {
+                    std::ranges::for_each(boxes, [&changes](const MCRect& box) { changes->Mark(box); });
+                }
+                else
+                {
+                    // A window over the same pixels laid out otherwise: its boxes aren't the watched one's.
+                    changes->MarkAll();
+                }
+            }
+
             if (const std::shared_ptr<MCSavedUnder> under = _Under.lock();
                 under != nullptr && MCRenderer::SavesUnder(target, *under))
             {
@@ -640,6 +671,7 @@ namespace
         }
 
         std::weak_ptr<MCSavedUnder> _Under;
+        std::weak_ptr<MCChangedCells> _Changes;
         MCRenderer* _Next = nullptr;
         /// <summary>A line's pixels or an ellipse's runs, saved together.</summary>
         std::vector<MCRect> _Boxes;
@@ -674,6 +706,33 @@ namespace
         }
 
         return nullptr;
+    }
+
+    /// <summary>
+    /// A window whose software draws mark the cells they reach (MCRenderer::WatchChanges), its pixels (when it was
+    /// watched: any window over them is it, as its op plane is found) and its marks.
+    /// </summary>
+    struct MCWatchOf
+    {
+        MCAddressKey Window;
+        MCAddressKey Pixels;
+        std::weak_ptr<MCChangedCells> Changes;
+    };
+
+    std::vector<MCWatchOf>& Watches()
+    {
+        static MCNeverDestroyed<std::vector<MCWatchOf>> watches;
+        return *watches;
+    }
+
+    /// <summary>The marks of <paramref name="window"/>'s draws, if they're watched.</summary>
+    std::shared_ptr<MCChangedCells> WatchOf(const MCWindow& window)
+    {
+        const MCAddressKey key = MCAddressKey::Of(window);
+        const MCAddressKey pixels = PixelsOf(window);
+        const auto found = std::ranges::find_if(Watches(), [&](const MCWatchOf& watch)
+                                                { return watch.Window == key || (pixels && watch.Pixels == pixels); });
+        return found != Watches().end() ? found->Changes.lock() : nullptr;
     }
 
     /// <summary>Mirror mode's renderer of the frame surfaces: each command goes to the hardware renderer, then the
@@ -873,10 +932,20 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
     }
 
     // Port-only (Redux HD): a window whose draws save what they cover (the kept ground's world surface).
-    if (const MCSaverOf* saver = SaverOf(window); saver != nullptr && saver->Under->On)
+    if (const MCSaverOf* saver = SaverOf(window); saver != nullptr && !saver->Under->On)
+    {
+        saver->Under->DrawnUnseen();
+    }
+    else if (saver != nullptr)
     {
         static MCSavingRenderer saving;
         return saving.Bind(saver->Held, MCSoftwareRenderer::Instance());
+    }
+    else if (const std::shared_ptr<MCChangedCells> changes = WatchOf(window); changes != nullptr)
+    {
+        // (A renderer of its own: a saver's kept by its caller stays the saver's.)
+        static MCSavingRenderer marking;
+        return marking.Bind(std::weak_ptr<MCChangedCells>(changes), MCSoftwareRenderer::Instance());
     }
 
     return MCSoftwareRenderer::Instance();
@@ -899,6 +968,32 @@ bool MCRenderer::SavesUnder(const MCWindow& window, const MCSavedUnder& under)
 {
     const MCSaverOf* saver = SaverOf(window);
     return saver != nullptr && saver->Under == &under;
+}
+
+MCOptionalRef<MCChangedCells> MCRenderer::ChangesOf(const MCWindow& window)
+{
+    if (Drawing != MCGpuDrawing::Off)
+    {
+        return std::nullopt;
+    }
+
+    if (const MCSaverOf* saver = SaverOf(window); saver != nullptr)
+    {
+        return saver->Under->Changes;
+    }
+
+    return MCOptionalOf(WatchOf(window));
+}
+
+void MCRenderer::WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes)
+{
+    const MCAddressKey key = MCAddressKey::Of(window);
+    std::erase_if(Watches(), [key](const MCWatchOf& watch) { return watch.Window == key || watch.Changes.expired(); });
+
+    if (changes != nullptr)
+    {
+        Watches().push_back(MCWatchOf{.Window = key, .Pixels = PixelsOf(window), .Changes = changes});
+    }
 }
 
 void MCRenderer::Cleared(const MCWindow& window)
@@ -1351,6 +1446,24 @@ bool MCRenderer::KeptSurface(const MCWindow& window)
 void MCRenderer::SetHardware(std::shared_ptr<MCRenderer> hardware, MCGpuDrawing drawing)
 {
     Drawing = hardware != nullptr ? drawing : MCGpuDrawing::Off;
+
+    // What the other way drew wasn't marked.
+    for (const MCWatchOf& watch : Watches())
+    {
+        if (const std::shared_ptr<MCChangedCells> changes = watch.Changes.lock(); changes != nullptr)
+        {
+            changes->MarkAll();
+        }
+    }
+
+    for (const MCSaverOf& saver : SavedUnders())
+    {
+        if (saver.Live())
+        {
+            saver.Under->Changes.MarkAll();
+        }
+    }
+
     HardwareRenderer = hardware;
 }
 
@@ -1831,11 +1944,11 @@ MCRenderer::UnderlayColumns::UnderlayColumns(int32_t begin, std::vector<int32_t>
 }
 
 void MCRenderer::ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
-                                    const UnderlayColumns& columns, std::span<const uint8_t> opsRow)
+                                    const UnderlayColumns& columns, std::span<const uint8_t> opsRow, size_t first)
 {
     // Spans of its own, so the stores to the row don't make the loops read the vectors' places again.
-    const std::span<const int32_t> source = columns.Source;
-    const std::span<const int32_t> screen = columns.Screen;
+    const std::span<const int32_t> source = std::span(columns.Source).subspan(first);
+    const std::span<const int32_t> screen = std::span(columns.Screen).subspan(first);
     const std::span<const uint8_t> tables = OpTables();
     const size_t count = std::min({out.size(), source.size(), screen.size()});
 

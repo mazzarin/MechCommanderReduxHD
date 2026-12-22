@@ -105,6 +105,12 @@ public:
     /// <summary>Whether the renderer is SDL's Direct3D 11 one.</summary>
     bool Has() const;
 
+    /// <summary>
+    /// Whether SDL's device was removed (its driver restarted) and SDL hasn't made another yet: it does as it next shows
+    /// a frame (SDL_RenderPresent), everything asked of the device failing until then.
+    /// </summary>
+    bool DeviceGone();
+
     /// <summary>Lets the screen queue up to <paramref name="frames"/> frames; whether Direct3D took it.</summary>
     bool SetFrameLatency(uint32_t frames);
 

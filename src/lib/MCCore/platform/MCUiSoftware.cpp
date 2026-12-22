@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCUiSoftware.h"
+#include "platform/MCChangedBoxes.h"
 
 #include "lib/MCWorkers.h"
 
@@ -8,9 +9,6 @@ namespace
     constexpr size_t PixelBytes = 4;
     constexpr float ByteMax = 255.0f;
     constexpr uint32_t Full = 255;
-
-    /// <summary>The most boxes a redraw keeps apart; past it, a new one joins the box it adds least to.</summary>
-    constexpr size_t MostBoxes = 8;
 
     /// <summary>
     /// How many pictures of the window's size the scaled copies may hold before those drawn longest ago are let go of.
@@ -38,18 +36,6 @@ namespace
     bool SameColor(const SDL_FColor& a, const SDL_FColor& b)
     {
         return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-    }
-
-    int64_t Area(const SDL_Rect& rect)
-    {
-        return static_cast<int64_t>(rect.w) * static_cast<int64_t>(rect.h);
-    }
-
-    SDL_Rect Union(const SDL_Rect& first, const SDL_Rect& second)
-    {
-        SDL_Rect both{};
-        SDL_GetRectUnion(&first, &second, &both);
-        return both;
     }
 
     /// <summary>Where <paramref name="first"/> and <paramref name="second"/> overlap (empty: nowhere).</summary>
@@ -281,44 +267,6 @@ namespace
     uint8_t SdlChannel(float channel)
     {
         return static_cast<uint8_t>(std::round(std::clamp(channel, 0.0f, 1.0f) * ByteMax));
-    }
-
-    /// <summary>
-    /// <paramref name="box"/> added to <paramref name="boxes"/>: joined with every box it overlaps (a pixel is drawn
-    /// once), and past <see cref="MostBoxes"/> with the box their union adds least to.
-    /// </summary>
-    void AddBox(std::vector<SDL_Rect>& boxes, SDL_Rect box)
-    {
-        if (Empty(box))
-        {
-            return;
-        }
-
-        for (auto overlapping = boxes.begin(); overlapping != boxes.end();)
-        {
-            if (SDL_HasRectIntersection(&box, &*overlapping))
-            {
-                box = Union(box, *overlapping);
-                boxes.erase(overlapping);
-                overlapping = boxes.begin();
-            }
-            else
-            {
-                ++overlapping;
-            }
-        }
-
-        if (boxes.size() < MostBoxes)
-        {
-            boxes.push_back(box);
-            return;
-        }
-
-        const auto added = [&box](const SDL_Rect& other) { return Area(Union(box, other)) - Area(box) - Area(other); };
-        const auto nearest = std::ranges::min_element(boxes, {}, added);
-        const SDL_Rect joined = Union(box, *nearest);
-        boxes.erase(nearest);
-        AddBox(boxes, joined);
     }
 
     void Mix(size_t& hash, size_t value)
@@ -825,14 +773,14 @@ std::vector<SDL_Rect> MCUiChangedBoxes(std::span<const MCUiDraw> before, std::sp
             }
         }
 
-        AddBox(boxes, MCUiFootprint(draw, window));
+        MCAddChangedBox(boxes, MCUiFootprint(draw, window));
     }
 
     for (size_t i = 0; i < gone.size(); ++i)
     {
         if (!kept[i])
         {
-            AddBox(boxes, MCUiFootprint(gone[i], window));
+            MCAddChangedBox(boxes, MCUiFootprint(gone[i], window));
         }
     }
 

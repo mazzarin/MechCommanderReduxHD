@@ -20,6 +20,7 @@
 #include "sprite/MCSpriteTurn.h"
 #include "vfx/MCVfx.h"
 
+class MCChangedCells;
 class MCSavedUnder;
 
 namespace MCHdArt
@@ -701,6 +702,20 @@ public:
     /// </summary>
     static void Cleared(const MCWindow& window);
 
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): each software draw into <paramref name="window"/> (itself, another
+    /// window over its pixels or a view onto it) marks the cells it reaches in <paramref name="changes"/>, sized for it, which is held weakly
+    /// (null: no more). While the GPU draws the window its draws aren't marked: all of it is, once it stops.
+    /// </summary>
+    static void WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes);
+
+    /// <summary>
+    /// Port-only (Redux HD; the software renderer): where <paramref name="window"/>'s pixels changed, as its saver
+    /// (<see cref="SaveUnder"/>) or its watch (<see cref="WatchChanges"/>) marks it; absent for a window without
+    /// either, whose changes aren't known, and while the GPU draws.
+    /// </summary>
+    static MCOptionalRef<MCChangedCells> ChangesOf(const MCWindow& window);
+
     // Textures ----------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -1303,10 +1318,11 @@ public:
     /// <summary>
     /// Port-only: one row of an underlay's composite. Each key pixel of <paramref name="out"/> (the row's pixels from
     /// <c>columns.Begin</c>, one a column) becomes its pixel of <paramref name="sourceRow"/>, mapped through the table
-    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty).
+    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty). A part of the row starts at
+    /// column <paramref name="first"/> of <paramref name="columns"/>.
     /// </summary>
     static void ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
-                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow);
+                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow, size_t first = 0);
 
 private:
     /// <summary>Logs <paramref name="what"/> (once) and counts it in <see cref="StaleCpuReads"/>.</summary>
