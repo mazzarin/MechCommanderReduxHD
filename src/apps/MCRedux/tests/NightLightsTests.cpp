@@ -554,4 +554,25 @@ TEST_CASE_ISOLATED(
     }
 
     CHECK_EQ(asDrawn, looked);
+
+    // The game's tables and the lead's beam laid over the world as it's shown are the world darkened in its own pixels, as a
+    // pane that isn't all of its window is.
+    const int32_t height = view->WorldHeight();
+    const std::shared_ptr<MCWindow> laidOver = MCWindow::Make(width, height);
+    const std::shared_ptr<MCWindow> darkened = MCWindow::Make(width, height + 1);
+    std::ranges::copy(day, laidOver->Bytes().begin());
+    std::ranges::copy(day, darkened->Bytes().begin());
+
+    for (const std::shared_ptr<MCWindow>& window : {laidOver, darkened})
+    {
+        const MCPane pane{window, 0, 0, width - 1, height - 1};
+        CHECK_EQ(MCPaletteNight::Darkens(pane), window == darkened);
+        MCPaletteNight::Begin();
+        MCPaletteNight::AddBeam(beam);
+        MCPaletteNight::Draw(pane);
+    }
+
+    CHECK(std::ranges::equal(laidOver->Bytes(), day));
+    CHECK(darkened->Shade == nullptr);
+    CHECK(std::ranges::equal(MCWindowShade::Shown(*laidOver), darkened->Bytes().first(day.size())));
 }

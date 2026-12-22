@@ -4,6 +4,8 @@
 #include "TestGame.h"
 #include "ScreenInput.h"
 #include "camera/MCCamera.h"
+#include "camera/MCCameraList.h"
+#include "camera/MCViewWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
@@ -33,6 +35,7 @@
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
 #include "platform/MCWindowShade.h"
+#include "sprite/MCSceneLights.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
@@ -326,7 +329,9 @@ namespace
                                              0, sourceHeight - 1);
                     uint8_t world = source->Pixels[static_cast<size_t>(v * sourceWidth + u)];
 
-                    if (source->Shade != nullptr)
+                    // (One of another size, kept as the window is sized again, isn't shown.)
+                    if (source->Shade != nullptr && source->Shade->Width == sourceWidth &&
+                        source->Shade->Height == sourceHeight)
                     {
                         const MCWindowShade& shade = *source->Shade;
                         const uint8_t table =
@@ -354,7 +359,8 @@ namespace
         const auto up = [&random](int most) { return std::uniform_int_distribution<int>(0, most)(random); };
         MCWindowShade shade = MCWindowShade::Even(width, height, static_cast<uint8_t>(up(TableCount - 1)));
         // The same tables each time, so a shade differs from another in its cells alone at times.
-        std::mt19937 tables(static_cast<unsigned>(width));
+        // (One set or another: the palette's change, the cells' numbers the same.)
+        std::mt19937 tables(static_cast<unsigned>(up(4) == 0 ? 1 : 0));
         shade.Tables.resize(static_cast<size_t>(TableCount) * MCWindowShade::TableSize);
         std::ranges::generate(shade.Tables, [&] { return static_cast<uint8_t>(tables()); });
         const int across = (width + MCWindowShade::CellSize - 1) >> MCWindowShade::CellShift;
@@ -518,10 +524,15 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
         const auto screenChanges = std::make_shared<MCChangedCells>();
         screenChanges->Size(ScreenWidth, ScreenHeight);
         MCRenderer::WatchChanges(screenWindow, screenChanges);
-        auto worldWindow = RandomWindow(700, 400, random);
+        constexpr int WorldWidth = 700;
+        // The world's height, sized again in place at times, in the pixels it has.
+        constexpr int MostWorldHeight = 400;
+        constexpr int LeastWorldHeight = 361;
+        int worldHeight = MostWorldHeight;
+        auto worldWindow = RandomWindow(WorldWidth, MostWorldHeight, random);
         const auto mapWindow = RandomWindow(64, 48, random);
         const auto under = std::make_shared<MCSavedUnder>();
-        under->Size(700, 400);
+        under->Size(WorldWidth, worldHeight);
         under->On = true;
         MCRenderer::SaveUnder(*worldWindow, under);
         std::array<MCUnderlay, 2> underlays;
@@ -573,10 +584,11 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
 
                 for (int draw = up(3); draw > 0; --draw)
                 {
-                    const MCRect box{up(690), up(390), 0, 0};
+                    const MCRect box{up(WorldWidth - 10), up(worldHeight - 10), 0, 0};
                     MCRenderer::For(*worldWindow)
                         .Clear(*worldWindow,
-                               MCRect{box.X0, box.Y0, std::min(box.X0 + up(60), 699), std::min(box.Y0 + up(60), 399)},
+                               MCRect{box.X0, box.Y0, std::min(box.X0 + up(60), WorldWidth - 1),
+                                      std::min(box.Y0 + up(60), worldHeight - 1)},
                                static_cast<uint8_t>(up(255)));
                 }
             }
@@ -590,25 +602,35 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
             if (up(9) == 0)
             {
                 // The night falls, lifts or changes where it's lit.
-                worldWindow->Shade = up(3) == 0 ? nullptr : RandomShade(700, 400, random);
+                worldWindow->Shade = up(3) == 0 ? nullptr : RandomShade(WorldWidth, worldHeight, random);
             }
 
             if (up(39) == 0)
             {
                 // The ground moved: every pixel.
                 under->PutBack(*worldWindow);
-                std::rotate(worldWindow->Pixels.get(), worldWindow->Pixels.get() + 701,
-                            worldWindow->Pixels.get() + 700 * 400);
+                std::rotate(worldWindow->Pixels.get(), worldWindow->Pixels.get() + WorldWidth + 1,
+                            worldWindow->Pixels.get() + static_cast<ptrdiff_t>(WorldWidth) * worldHeight);
                 under->Changes.MarkAll();
             }
 
             if (up(59) == 0)
             {
-                // Another world, or the same elsewhere.
-                if (up(1) == 0)
+                // Another world, the same sized again in place (its shade the last size's), or elsewhere.
+                if (const int what = up(2); what == 0)
                 {
-                    worldWindow = RandomWindow(700, 400, random);
-                    under->Size(700, 400);
+                    under->PutBack(*worldWindow);
+                    worldHeight = worldHeight == MostWorldHeight ? LeastWorldHeight : MostWorldHeight;
+                    worldWindow->YMax = worldHeight - 1;
+                    under->Size(WorldWidth, worldHeight);
+                    under->On = true;
+                    MCRenderer::SaveUnder(*worldWindow, under);
+                }
+                else if (what == 1)
+                {
+                    worldHeight = MostWorldHeight;
+                    worldWindow = RandomWindow(WorldWidth, worldHeight, random);
+                    under->Size(WorldWidth, worldHeight);
                     under->On = true;
                     MCRenderer::SaveUnder(*worldWindow, under);
                     underlays[0].Source = worldWindow;
@@ -623,8 +645,8 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
             {
                 // The GPU drew for a while, marking nothing: a row of the world and one of the screen.
                 under->PutBack(*worldWindow);
-                std::fill_n(worldWindow->Pixels.get() + static_cast<ptrdiff_t>(up(399)) * 700, 700,
-                            static_cast<uint8_t>(up(255)));
+                std::fill_n(worldWindow->Pixels.get() + static_cast<ptrdiff_t>(up(worldHeight - 1)) * WorldWidth,
+                            WorldWidth, static_cast<uint8_t>(up(255)));
                 std::fill_n(screenWindow.Pixels.get() + static_cast<ptrdiff_t>(up(ScreenHeight - 1)) * ScreenWidth,
                             ScreenWidth, static_cast<uint8_t>(up(255)));
                 MCRenderer::SetHardware(nullptr, MCGpuDrawing::Off);
@@ -2440,6 +2462,41 @@ TEST_CASE_ISOLATED("game: the software renderer's view starts on the whole pixel
     CHECK(halfwayComposited > 0);
     // (Some window pixel's left or top edge falls in the screen pixel before the one its middle shows.)
     CHECK(edgePicksOther > 0);
+}
+
+/// <summary>
+/// The Vulkan renderer showing the world the CPU draws: by night it's sent the world as it's shown (MCWindowShade), so its
+/// frame is the CPU's composite, by day and by night.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Vulkan renderer shows the CPU's world by night as its composite does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+
+    if (display->RendererKind() != MCRendererKind::Vulkan)
+    {
+        std::cout << "  (skipped: Vulkan can't start on this machine)\n";
+        return;
+    }
+
+    REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+
+    for (const MCTimeOfDay time : {MCTimeOfDay::Day, MCTimeOfDay::Night})
+    {
+        MCSceneLights::SetMissionTime(time);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        const std::shared_ptr<MCViewWindow> view = Eye()->View();
+        REQUIRE(view != nullptr);
+        CHECK_EQ(view->WorldWindow->Shade != nullptr, time == MCTimeOfDay::Night);
+        CheckReadFrame(*display);
+    }
 }
 
 /// <summary>

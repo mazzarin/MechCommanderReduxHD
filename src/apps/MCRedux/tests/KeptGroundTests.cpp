@@ -439,6 +439,7 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws mission 1 by
     REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
     ShowMapPage();
     MCSceneLights::SetMissionTime(MCTimeOfDay::Night);
+    const int64_t inPart = MCFrameComposer::Counts().Part;
     REQUIRE(MCPaletteNight::Shown());
     TourTheView();
     const std::shared_ptr<MCViewWindow> view = Eye()->View();
@@ -460,7 +461,14 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws mission 1 by
         const std::shared_ptr<const MCWindowShade> night = MCWindowShade::Of(*view->WorldWindow);
         REQUIRE(night != nullptr);
         lit += std::ranges::any_of(night->Own, [](uint8_t dim) { return dim < MCPaletteNight::NightDim; }) ? 1 : 0;
-        moved += last != nullptr && night != last ? 1 : 0;
+        bool changed = false;
+
+        if (last != nullptr)
+        {
+            night->EachChange(*last, [&changed](const MCRect&) { changed = true; });
+        }
+
+        moved += changed ? 1 : 0;
         last = night;
     }
 
@@ -469,6 +477,9 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground draws mission 1 by
     // Their headlights showed, and moved with them.
     CHECK(lit * 2 > WalkFrames);
     CHECK(moved * 2 > WalkFrames);
+    // The still frames' pictures were made again only where they changed (the pans' and the walk's, all of them).
+    constexpr int64_t StillFrames = 15;
+    CHECK(MCFrameComposer::Counts().Part - inPart >= StillFrames);
 
     // The day again: the world as it is.
     MCSceneLights::SetMissionTime(MCTimeOfDay::Day);
