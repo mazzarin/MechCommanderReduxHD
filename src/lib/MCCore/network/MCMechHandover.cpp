@@ -185,6 +185,11 @@ namespace MCMechHandover
 
     void HandOnTheGone(MCMultiPlayer& game)
     {
+        if (game.SessionManager == nullptr)
+        {
+            return;
+        }
+
         for (int32_t player = 0; player < MaxLinkupPlayers; player++)
         {
             // (One whose leave starts the battle, the last still loading, is in the session until it's handled, without
