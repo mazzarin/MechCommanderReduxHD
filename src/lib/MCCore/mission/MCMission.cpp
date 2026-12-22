@@ -2598,9 +2598,12 @@ auto MCMission::BackToRoom() -> void
     MCScreenFlow::Land({MCMenuScreens::Main()});
     MCScreenFlow::Noted();
 
-    // Port-only (Redux HD): an internet game's MCO session closed (network/MCMcoSeats.h); a game the menus took to its
-    // room goes back to its games screen (network/MCRoomEnd.h).
-    MCMcoSeats::MatchOver();
+    // Port-only (Redux HD): an internet game's MCO session closed (network/MCMcoSeats.h), unless its room goes on with
+    // the MCO players let in; a game the menus took to its room goes back to its games screen (network/MCRoomEnd.h).
+    if (!MCRoomEnd::KeepsMcoMatch())
+    {
+        MCMcoSeats::MatchOver();
+    }
 
     if (MCRoomEnd::AfterMatch())
     {

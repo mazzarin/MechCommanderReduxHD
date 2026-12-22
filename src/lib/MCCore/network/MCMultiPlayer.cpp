@@ -1700,7 +1700,10 @@ void MCMultiPlayer::PrepareOnceReady()
 bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
 {
     const auto hasPlayers = [leaving](const std::optional<std::vector<uint32_t>>& team)
-    { return team.has_value() && std::ranges::any_of(*team, [leaving](uint32_t player) { return player != leaving; }); };
+    {
+        return team.has_value() && std::ranges::any_of(*team, [leaving](uint32_t player) { return player != leaving; });
+    };
+
     return hasPlayers(PlayersOnHomeTeam()) && hasPlayers(PlayersOnEnemyTeam());
 }
 
@@ -2054,8 +2057,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // waited on: looked at again next frame, once the session no longer counts it (a new host's game too, which knows who
     // is ready as every game does). A match of launchers' games alone, a team of it empty, ends here instead
     // (HandleLostPlayer).
-    PrepareWaits = (coopGoesOn || MatchPlansOn(playerID)) &&
-                   (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
+    PrepareWaits =
+        (coopGoesOn || MatchPlansOn(playerID)) && (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
 
     if (IsServer && AllPlayersCheckedIn() && PrepareScenarioReceived)
     {

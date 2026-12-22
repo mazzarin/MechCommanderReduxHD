@@ -453,7 +453,7 @@ public:
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "After the mission"), the host: guest <paramref name="player"/>'s room
-    /// opened again in a launcher's session after the room's (it was still on its results): told the seats again as a
+    /// opened again in the same session after the room's (it was still on its results): told the seats again as a
     /// newcomer is (<see cref="TendRoom"/>), what it was told meanwhile lost in its mission.
     /// </summary>
     static void TellSeatsAgain(uint32_t player);

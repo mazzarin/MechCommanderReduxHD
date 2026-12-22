@@ -1258,25 +1258,65 @@ namespace
         return LaunchedFromLobby && MCCoopIds::Played();
     }
 
-    /// <summary>Port-only (the same): whether this game's results offer its host NEXT MISSION in the launcher's session.</summary>
+    /// <summary>Port-only (the same): the session's players but this game's.</summary>
+    std::vector<uint32_t> OtherIds(MCSessionManager& manager)
+    {
+        std::vector<uint32_t> ids;
+
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+        {
+            if (player != nullptr && player->Id != manager.MyPlayerID)
+            {
+                ids.push_back(player->Id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Port-only (the same): whether this co-op host's NEXT MISSION goes on in its session: a launcher's always, and one's
+    /// from the menus while an MCO player let in is in it, whose launcher's game can't join the room hosted again and was
+    /// left on its results. Every other guest's game must follow there too: one from the menus says so
+    /// (MCMatchFeature::FromMenus); an earlier build's rejoins the room hosted again, as before.
+    /// </summary>
+    bool GoesOnInSession(MCMultiPlayer& game)
+    {
+        if (LauncherCoop())
+        {
+            return true;
+        }
+
+        if (!MCCoopIds::Played() || game.SessionManager == nullptr)
+        {
+            return false;
+        }
+
+        const std::vector<uint32_t> others = OtherIds(*game.SessionManager);
+        return std::ranges::any_of(others, MCMcoSeats::CameByRelay) &&
+               std::ranges::all_of(
+                   others, [&game](uint32_t id)
+                   { return MCMcoSeats::CameByRelay(id) || (game.FeaturesOf(id) & MCMatchFeature::FromMenus) != 0; });
+    }
+
+    /// <summary>Port-only (the same): whether this game's results offer its host NEXT MISSION in the session (GoesOnInSession).</summary>
     bool OffersGoingOn()
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        return game != nullptr && game->IsHost && LauncherCoop() && !GoingOn.has_value() &&
+        return game != nullptr && game->IsHost && GoesOnInSession(*game) && !GoingOn.has_value() &&
                Way != MCRoomWay::SameSession && !DoneChosen && game->SessionManager != nullptr &&
                game->SessionManager->CurrentSession() != nullptr;
     }
 
     /// <summary>
-    /// Port-only (the same): the host's NEXT MISSION in its launcher's session: its guests told (RoomEnds, GoesOn), each
-    /// closing its results into its room there; this game's close once every one has opened it again or left
-    /// (TendGoingOn).
+    /// Port-only (the same): the host's NEXT MISSION in its session: its guests told (RoomEnds, GoesOn), each closing its
+    /// results into its room there; this game's close once every one has opened it again or left (TendGoingOn).
     /// </summary>
     void GoOn(MCMultiPlayer& game)
     {
         std::vector<uint32_t> told;
         std::ranges::transform(TakingGuests(game), std::back_inserter(told), &MCLobbyUpdate::MCPlace::Id);
-        SDL_Log("Room end: NEXT MISSION in the launcher's session: telling %zu guests, then the co-op room again",
+        SDL_Log("Room end: NEXT MISSION in the same session: telling %zu guests, then the co-op room again",
                 told.size());
 
         if (!told.empty())
@@ -1329,10 +1369,10 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (the same): a launcher's co-op game's results closed on its host's NEXT MISSION (its way back's new
+    /// Port-only (the same): a co-op game's results closed on its host's NEXT MISSION in the session (its way back's new
     /// logistics up, the campaign's results applied): its room again in the same session, the last mission's state gone
     /// (MCMultiPlayer::ResetForNewGame). The host's session takes joins again (a guest who dropped mid-mission comes back
-    /// through its launcher) and its co-op room goes on to the campaign's mission, every player seated again by key
+    /// as it joined) and its co-op room goes on to the campaign's mission, every player seated again by key
     /// (MCCoopSession::RoomReopened, as a room hosted again). Whether it opened: not with the session gone.
     /// </summary>
     bool OpenRoomInSession()
@@ -1342,17 +1382,17 @@ namespace
         if (game == nullptr || game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr ||
             GlobalLog() == nullptr)
         {
-            SDL_Log("Room end: the launcher's session went before the co-op room opened again in it");
+            SDL_Log("Room end: the session went before the co-op room opened again in it");
             return false;
         }
 
         const bool hosting = game->IsHost;
-        SDL_Log("Room end: the co-op room again in the launcher's session, as its %s", hosting ? "host" : "guest");
+        SDL_Log("Room end: the co-op room again in the same session, as its %s", hosting ? "host" : "guest");
         game->ResetForNewGame();
 
         if (hosting && !game->SessionManager->ReopenSession())
         {
-            SDL_Log("Room end: the launcher's session couldn't take joins again");
+            SDL_Log("Room end: the session couldn't take joins again");
         }
 
         DropMessage(*GlobalLog());
@@ -2225,7 +2265,7 @@ auto MCRoomEnd::OffersRematch() -> bool
     // Port-only (the 0.8.6 trial's playtest): a co-op room's host goes on to the campaign's next mission alone too, its
     // guests who chose DONE coming back to their seats there (the playtest's host was left with DONE alone).
     return game != nullptr && game->IsHost && !LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->Hosting &&
-           MatchRoom->From != MCGames::Mco && !Ending.has_value() && !DoneWanted &&
+           MatchRoom->From != MCGames::Mco && !Ending.has_value() && !GoingOn.has_value() && !DoneWanted &&
            game->SessionManager->CurrentSession() != nullptr &&
            (!TakingGuests(*game).empty() || MCCoopIds::Played() ||
             (MatchRoom->From == MCGames::Internet && MCMcoSeats::HoldsMcoPlayers()));
@@ -2238,6 +2278,13 @@ auto MCRoomEnd::WaitsForHost() -> bool
     return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->CoopHostGone &&
            !LaunchedFromLobby && MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
            game->SessionManager->CurrentSession() != nullptr && !WaitedHostName().empty();
+}
+
+auto MCRoomEnd::KeepsMcoMatch() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return Way == MCRoomWay::SameSession && game != nullptr && game->SessionManager != nullptr &&
+           std::ranges::any_of(OtherIds(*game->SessionManager), MCMcoSeats::CameByRelay);
 }
 
 auto MCRoomEnd::WaitedHostName() -> std::string
@@ -2258,8 +2305,8 @@ auto MCRoomEnd::Rematch() -> void
         return;
     }
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION, in
-    // the same session.
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION, or
+    // one's from the menus with an MCO player let in, in the same session.
     if (OffersGoingOn())
     {
         GoOn(*game);
@@ -2299,7 +2346,7 @@ auto MCRoomEnd::Rematch() -> void
     }
 
     if (game == nullptr || !game->IsHost || LaunchedFromLobby || !MatchRoom.has_value() || !MatchRoom->Hosting ||
-        Ending.has_value() || Way.has_value())
+        Ending.has_value() || GoingOn.has_value() || Way.has_value())
     {
         SDL_Log("Room end: REMATCH, ignored: not the host of a room the menus opened, or one under way");
         return;
@@ -2348,11 +2395,11 @@ auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void
 {
     if (GoingOn.has_value() && std::erase(GoingOn->Told, playerId) != 0)
     {
-        SDL_Log("Room end: player %u's room is open again in the launcher's session", playerId);
+        SDL_Log("Room end: player %u's room is open again in the session", playerId);
     }
 
     // A guest whose room opened after its host's (it was still on its results) lost the seats it was told meanwhile.
-    if (LauncherCoop())
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && GoesOnInSession(*game))
     {
         MCCoopSession::TellSeatsAgain(playerId);
     }
@@ -2553,7 +2600,7 @@ auto MCRoomEnd::Frame() -> void
     // rooms are open again.
     if (GoOnHeard && AtResults())
     {
-        SDL_Log("Room end: the results close into the co-op room in the launcher's session");
+        SDL_Log("Room end: the results close into the co-op room in the same session");
         GoOnHeard = false;
         Ask(MCRoomWay::SameSession);
     }

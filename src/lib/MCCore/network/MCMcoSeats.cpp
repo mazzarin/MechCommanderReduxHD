@@ -1399,6 +1399,12 @@ void MCMcoSeats::KeepForRematch()
     KeepNext = true;
 }
 
+bool MCMcoSeats::CameByRelay(uint32_t playerId)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->SessionManager != nullptr && ::CameByRelay(*game->SessionManager, playerId);
+}
+
 bool MCMcoSeats::HoldsMcoPlayers()
 {
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
