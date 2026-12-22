@@ -1690,6 +1690,28 @@ auto MCTelemetry::LoadRefused(const MCRefusedLoad& load) -> void
     optional("scenarios", load.Scenarios);
     optional("at", load.At);
     optional("entries", load.Entries);
+    optional("format", load.Save.Format);
+
+    // (Each already held to the form the reports take: see MCSaveDetail.)
+    const auto text = [&json](std::string_view name, const std::string& value)
+    {
+        if (!value.empty())
+        {
+            json.Text(name, value);
+        }
+    };
+
+    text("made", load.Save.MadeVersion);
+    text("commit", load.Save.MadeCommit);
+
+    if (load.Save.Quick.has_value())
+    {
+        json.Flag("quick", *load.Save.Quick);
+    }
+
+    text("fault", load.Save.Fault);
+    text("section", load.Save.Section);
+    text("field", load.Save.Field);
     SendReport(ReportStart("load", Machine.AppVersion).Raw("load", json.Close()).Close());
 }
 

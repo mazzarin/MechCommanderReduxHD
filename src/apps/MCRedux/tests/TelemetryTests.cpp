@@ -379,6 +379,32 @@ TEST_CASE("reports: an internet game's link is reported as it ends, with no addr
     CHECK_EQ(reports.Log->Requests.size(), mostLinks);
 }
 
+/// <summary>
+/// Port-only (Redux HD): a battle's save refused says the build that made it, and where its battle didn't read, in the
+/// save format's own names.
+/// </summary>
+TEST_CASE("reports: a refused battle's save says the build that made it and the part of its battle that didn't read")
+{
+    using MCTelemetry::MCLoadRefusal;
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::LoadRefused({.Reason = MCLoadRefusal::BattleUnread,
+                              .Kind = "battle",
+                              .Player = true,
+                              .Save = {.Format = 1,
+                                       .MadeVersion = "0.9.2",
+                                       .MadeCommit = "46967488a",
+                                       .Quick = false,
+                                       .Fault = "doesntFit",
+                                       .Section = "pilot 3",
+                                       .Field = "MoveOrders.GlobalPath.0.GoalDoor"}});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("load":{"reason":"battleUnread","file":"battle","player":true,"format":1,"made":"0.9.2",)"
+                R"("commit":"46967488a","quick":false,"fault":"doesntFit","section":"pilot 3",)"
+                R"("field":"MoveOrders.GlobalPath.0.GoalDoor"}})"));
+}
+
 TEST_CASE("reports: a refused load is reported at once, saying why and what was read of it, and the black box notes it")
 {
     using MCTelemetry::MCLoadRefusal;

@@ -100,7 +100,7 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
     if (const auto* seen = dynamic_cast<const MCBigGameObject*>(&object); seen != nullptr)
     {
         const std::shared_ptr<MCPotentialContact> contact = seen->PotentialContact.lock();
-        a.Expect("PotentialContact",
+        a.Agrees("PotentialContact",
                  contact == nullptr || (contact->Object.lock().get() == seen &&
                                         !std::ranges::contains(PotentialContactManager()._Free, contact->Id)));
     }
@@ -109,18 +109,18 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
 
     if (const auto* building = dynamic_cast<const MCBuilding*>(&object); building != nullptr)
     {
-        a.Expect("SensorSystem", SensorFits(*building, freeSensors));
+        a.Agrees("SensorSystem", SensorFits(*building, freeSensors));
     }
 
     if (const auto* treeBuilding = dynamic_cast<const MCTreeBuilding*>(&object); treeBuilding != nullptr)
     {
-        a.Expect("SensorSystem", SensorFits(*treeBuilding, freeSensors));
+        a.Agrees("SensorSystem", SensorFits(*treeBuilding, freeSensors));
     }
 
     if (object.ObjectClass == MCObjectClass::Artillery)
     {
         const auto& artillery = static_cast<const MCArtillery&>(object);
-        a.Expect("SensorSystem",
+        a.Agrees("SensorSystem",
                  (!artillery.SensorActive || !artillery.SensorSystem.expired()) && SensorFits(artillery, freeSensors));
         return;
     }
@@ -132,9 +132,9 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
 
     const auto& unit = static_cast<const MCMover&>(object);
     const std::shared_ptr<MCMechWarrior> pilot = unit.Pilot.lock();
-    a.Expect("Pilot", pilot != nullptr && !pilot->Team.expired());
-    a.Expect("Team", !unit.Team.expired());
-    a.Expect("SensorSystem", SensorFits(unit, freeSensors));
+    a.Agrees("Pilot", pilot != nullptr && !pilot->Team.expired());
+    a.Agrees("Team", !unit.Team.expired());
+    a.Agrees("SensorSystem", SensorFits(unit, freeSensors));
     // (A gate opens for it by its side.)
     a.Expect("Alignment", unit.Alignment >= MCSaveLimits::NoSide && unit.Alignment <= MCRenegadesAlignment);
     // (One the map no longer has can be anywhere.)
@@ -200,17 +200,17 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
         for (const uint16_t id : contacts._Lists[kind])
         {
             const bool fits = once(id) && static_cast<size_t>(contacts._Pool[id]->ContactType) == kind;
-            a.Expect("_Lists", fits);
+            a.Agrees("_Lists", fits);
 
             if (fits)
             {
                 const std::shared_ptr<MCBigGameObject> object = contacts._Pool[id]->Object.lock();
-                a.Expect("_Lists", object != nullptr && object->PotentialContact.lock() == contacts._Pool[id]);
+                a.Agrees("_Lists", object != nullptr && object->PotentialContact.lock() == contacts._Pool[id]);
             }
         }
     }
 
-    a.Expect("_Free", std::ranges::all_of(contacts._Free, once) && std::ranges::all_of(seen, std::identity()));
+    a.Agrees("_Free", std::ranges::all_of(contacts._Free, once) && std::ranges::all_of(seen, std::identity()));
 
     // A unit that still runs has a place on the map: every route is planned round it there (MCMoveMap::PlaceMovers).
     a.Section("object map");
@@ -225,7 +225,7 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
         for (const std::shared_ptr<MCBaseObject> current : *list)
         {
             auto& unit = static_cast<MCGameObject&>(*current);
-            a.Expect("_Positions", unit.ObjectClass == MCObjectClass::Elemental || unit.IsDisabled() != 0 ||
+            a.Agrees("_Positions", unit.ObjectClass == MCObjectClass::Elemental || unit.IsDisabled() != 0 ||
                                        unit.GetObjPosition() != nullptr);
         }
     }
@@ -237,8 +237,12 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
     const auto at = [](const std::vector<uint16_t>& list, int32_t slot, uint16_t id)
     { return slot >= 0 && std::cmp_less(slot, list.size()) && list[static_cast<size_t>(slot)] == id; };
 
-    for (const std::shared_ptr<MCPotentialContact>& contact : contacts._Pool)
+    for (size_t number = 0; number < contacts._Pool.size(); number++)
     {
+        // (Named by the contact's own section, where its slots are.)
+        a.Section(std::format("contact {}", number));
+        const std::shared_ptr<MCPotentialContact>& contact = contacts._Pool[number];
+
         for (int32_t i = 0; i < MCForces::NumTeams; i++)
         {
             const auto side = static_cast<size_t>(i);
@@ -247,7 +251,7 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
             if (contact->TeamSlot[side] != NoSlot && status != MCContactStatus::None)
             {
                 const std::shared_ptr<MCTeam> team = Forces().Team(i);
-                a.Expect("TeamSlot", team != nullptr && at(status == MCContactStatus::Visual ? team->_LosContacts
+                a.Agrees("TeamSlot", team != nullptr && at(status == MCContactStatus::Visual ? team->_LosContacts
                                                                                              : team->_SensorContacts,
                                                            contact->TeamSlot[side], contact->Id));
             }
@@ -255,7 +259,7 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
 
         for (size_t id = 0; id < contact->SensorSlots.size(); id++)
         {
-            a.Expect("SensorSlots", contact->SensorSlots[id] == NoSlot ||
+            a.Agrees("SensorSlots", contact->SensorSlots[id] == NoSlot ||
                                         (id < sensors._Sensors.size() &&
                                          at(sensors._Sensors[id]->_Contacts, contact->SensorSlots[id], contact->Id)));
         }
@@ -264,53 +268,55 @@ auto MCSaveFields::Check(MCSaveArchive& a) -> void
     // A sensor is at its own number, and at its place in its side's list.
     for (size_t id = 0; id < sensors._Sensors.size(); id++)
     {
+        a.Section(std::format("sensor {}", id));
         const MCSensorSystem& sensor = *sensors._Sensors[id];
         const std::shared_ptr<MCTeam> team = sensor.Team.lock();
-        a.Expect("sensor", std::cmp_equal(sensor.Id, id) && std::ranges::all_of(sensor._Contacts, known));
+        a.Agrees("sensor", std::cmp_equal(sensor.Id, id) && std::ranges::all_of(sensor._Contacts, known));
 
         if (team == nullptr)
         {
-            a.Expect("sensor", sensor._Contacts.empty() && sensor.TeamSensorSlot == NoSlot);
+            a.Agrees("sensor", sensor._Contacts.empty() && sensor.TeamSensorSlot == NoSlot);
             continue;
         }
 
         const auto slot = static_cast<size_t>(sensor.TeamSensorSlot);
-        a.Expect("sensor", sensor.TeamIndex >= 0 && sensor.TeamIndex < MCForces::NumTeams &&
+        a.Agrees("sensor", sensor.TeamIndex >= 0 && sensor.TeamIndex < MCForces::NumTeams &&
                                Forces().Team(sensor.TeamIndex) == team && sensor.TeamSensorSlot >= 0 &&
                                slot < team->_Sensors.size() && team->_Sensors[slot].lock() == sensors._Sensors[id]);
     }
 
     // (One given back twice would be two things' next.)
+    a.Section("sensors");
     std::vector<bool> given(sensors._Sensors.size());
-    a.Expect("sensor", std::ranges::all_of(sensors._Free,
-                                           [&given](int32_t id)
-                                           {
-                                               const bool fits = id >= 0 && std::cmp_less(id, given.size()) &&
-                                                                 !given[static_cast<size_t>(id)];
+    a.Agrees("_Free", std::ranges::all_of(sensors._Free,
+                                          [&given](int32_t id)
+                                          {
+                                              const bool fits = id >= 0 && std::cmp_less(id, given.size()) &&
+                                                                !given[static_cast<size_t>(id)];
 
-                                               if (fits)
-                                               {
-                                                   given[static_cast<size_t>(id)] = true;
-                                               }
+                                              if (fits)
+                                              {
+                                                  given[static_cast<size_t>(id)] = true;
+                                              }
 
-                                               return fits;
-                                           }));
+                                              return fits;
+                                          }));
 
     for (int32_t i = 0; i < MCForces::NumTeams; i++)
     {
         if (const std::shared_ptr<MCTeam> team = Forces().Team(i))
         {
             a.Section(std::format("team {}", i));
-            a.Expect("Id", team->Id == i);
+            a.Agrees("Id", team->Id == i);
             a.Expect("FirstObjective",
                      team->FirstObjective >= 0 && static_cast<size_t>(team->FirstObjective) + team->NumObjectives <=
                                                       MCObjectiveList::MaxObjectives);
             // (Past its list it starts over, as after a sensor has gone.)
             a.Expect("NextSensorUpdate", team->NextSensorUpdate >= 0);
-            a.Expect("_Sensors",
+            a.Agrees("_Sensors",
                      std::ranges::none_of(team->_Sensors, [](const auto& sensor) { return sensor.expired(); }));
-            a.Expect("_LosContacts", std::ranges::all_of(team->_LosContacts, known));
-            a.Expect("_SensorContacts", std::ranges::all_of(team->_SensorContacts, known));
+            a.Agrees("_LosContacts", std::ranges::all_of(team->_LosContacts, known));
+            a.Agrees("_SensorContacts", std::ranges::all_of(team->_SensorContacts, known));
         }
     }
 

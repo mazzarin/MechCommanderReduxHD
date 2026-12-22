@@ -224,6 +224,32 @@ namespace MCTelemetry
         BattleUnread,
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): a battle's save (save/MCMissionSave.h) the reports say more of: the build that made it, and
+    /// what part of its battle didn't read. Never a value from it, nor a name a player gave.
+    /// </summary>
+    struct MCSaveDetail
+    {
+        /// <summary>Its format (MCMissionSave::FormatVersion's then), once its header read.</summary>
+        std::optional<int32_t> Format;
+        /// <summary>
+        /// The build that made it, its version and commit as its header says them: held to a version's and a commit's
+        /// characters, "other" for anything else; empty when unread.
+        /// </summary>
+        std::string MadeVersion;
+        std::string MadeCommit;
+        /// <summary>Whether QUICK SAVE made it.</summary>
+        std::optional<bool> Quick;
+        /// <summary>
+        /// What part of its battle didn't read (BattleUnread): the kind (save/MCSaveText.h's MCSaveFaultName), and the
+        /// section and field in the save format's own names, held to the form the reports take (MCSaveReportSection,
+        /// MCSaveReportField); all empty for another refusal.
+        /// </summary>
+        std::string Fault;
+        std::string Section;
+        std::string Field;
+    };
+
     /// <summary>A file the campaign's load refused: never its name, nor what it holds.</summary>
     struct MCRefusedLoad
     {
@@ -246,6 +272,8 @@ namespace MCTelemetry
         /// <summary>The component entry that didn't read, of the entries the file says it has (Components).</summary>
         std::optional<int32_t> At;
         std::optional<int32_t> Entries;
+        /// <summary>A battle's save's maker, and what part of its battle didn't read.</summary>
+        MCSaveDetail Save = {};
     };
 
     /// <summary>

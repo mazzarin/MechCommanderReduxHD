@@ -241,7 +241,7 @@ auto MCMissionLaunch::From(const MCMissionSaveFile& file) -> std::expected<MCMis
 
     if (archive.Error().has_value())
     {
-        return std::unexpected(*archive.Error());
+        return std::unexpected(archive.Error()->Why);
     }
 
     if (launch.Scenario.empty() || !MCFileSystem::IsContainedPath(launch.Scenario) ||
