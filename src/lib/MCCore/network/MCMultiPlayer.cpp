@@ -1926,6 +1926,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         }
     }
 
+    // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every player
+    // (SendPlayersRules): as a guest it said it does.
+    if (IsHost && !wasHost && LaunchedFromLobby)
+    {
+        SendPlayersRules();
+    }
+
     if (playerID == ServerID && InLogistics && PrepareScenarioReceived)
     {
         SendPlayerCheckIn();

@@ -704,6 +704,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   also goes from the results once the host has left.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while anyone from the menus is still in it. Before, their games closed.
+- **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
+  as that game ends after its match.
 
 ### Graphics and Text
 

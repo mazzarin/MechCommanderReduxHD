@@ -4290,7 +4290,8 @@ TEST_CASE(
                           [&] { return cat.HasPlayerNumber && ann.Players.size() == 3 && cat.Players.size() == 3; }));
 
     // In the match, BOB's game the server: Ann's game holds the units as the server's updates leave them.
-    NumLanPlayers = 3;
+    // Four as Ann's game counts them: a launcher's match ends with two left.
+    NumLanPlayers = 4;
     game.InMission = true;
     game.ServerID = bob->MyPlayerID;
     game.HostID = bob->MyPlayerID;
@@ -4303,6 +4304,28 @@ TEST_CASE(
     {
         served.emplace_back(msg.FromID, static_cast<uint16_t>(msg.Type()));
         MultiPlayerApplicationCallback(msg);
+    };
+
+    // Port fix (Redux HD): Ann's game a launcher's, which as a guest said it takes REMATCH for every player: the host now,
+    // it tells Cat's it doesn't, its match having none (Cat was offered one that never came).
+    struct LauncherScope
+    {
+        ~LauncherScope() { LaunchedFromLobby = false; }
+    } const back;
+
+    LaunchedFromLobby = true;
+    std::map<uint32_t, uint32_t> told;
+    cat.ApplicationCallback = [&](MCFidpMessage& msg)
+    {
+        if (msg.Type() == static_cast<uint16_t>(MCMPMessageType::PlayersRules))
+        {
+            const auto said = ReadLinkupMessage<MCMPPlayersFeaturesMessage>(std::as_const(msg).Buffer());
+
+            for (size_t at = 0; at < said.Count; ++at)
+            {
+                told[said.Players[at].PlayerId] = said.Features[at];
+            }
+        }
     };
 
     // Ten minutes into the match (the scenario's clock, put back after).
@@ -4327,6 +4350,9 @@ TEST_CASE(
     CHECK(game.NextTurretUpdateTime >= tenMinutes);
     CHECK(game.NextWorldStateUpdateTime >= tenMinutes);
 
+    REQUIRE(ExchangeAmong({ann, cat}, [&] { return told.contains(ann.MyPlayerID); }));
+    CHECK_EQ(told[ann.MyPlayerID] & MCMatchFeature::RematchAll, 0U);
+
     // Cat's order (here for a unit no commander has: the game drops it after reading it) reaches the new server.
     MCMPPlayerOrderMessage order{};
     order.Header = GuaranteedHeader(MCMPMessageType::PlayerOrder);
@@ -4339,6 +4365,60 @@ TEST_CASE(
                                 served, std::pair(cat.MyPlayerID, static_cast<uint16_t>(MCMPMessageType::PlayerOrder)));
                         }));
     NumLanPlayers = 1;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's game (-host, -join) says it isn't one from the menus, in its join card and its own
+/// rules. As the host, whose results have no REMATCH (SPEC-rematch.md), it tells its room it takes none for every player;
+/// as a guest it says it does, or the host takes it for an older build's and hosts no next session until someone chooses.
+/// Red before: a launcher's host's guests from the menus were offered a REMATCH that never came.
+/// </summary>
+TEST_CASE("network: a launcher's game says it isn't from the menus, and its host that it takes no REMATCH")
+{
+    constexpr uint32_t Launchers = MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
+
+    struct LauncherScope
+    {
+        ~LauncherScope() { LaunchedFromLobby = false; }
+    } const back;
+
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    MCSessionManager& bob = *game.SessionManager;
+    constexpr std::string_view address = "127.0.0.1:28974";
+    bob.ConnectTcp(address);
+    MCFidpSession hosted(MultiPlayerAppGuid);
+    hosted.SetName("Launcher's room");
+    REQUIRE_EQ(bob.HostSession(hosted, "BOB"), 0);
+    MCSessionManager cat(MultiPlayerAppGuid);
+    REQUIRE(JoinRolling(cat, bob, address, "CAT"));
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return cat.HasPlayerNumber; }));
+    game.IsHost = true;
+    game.IsServer = true;
+    std::optional<uint32_t> told;
+    cat.ApplicationCallback = [&](MCFidpMessage& msg)
+    {
+        if (msg.Type() == static_cast<uint16_t>(MCMPMessageType::PlayersRules))
+        {
+            told = ReadLinkupMessage<MCMPPlayersFeaturesMessage>(std::as_const(msg).Buffer()).Features[0];
+        }
+    };
+
+    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), MCMatchFeature::Supported);
+    game.SendPlayersRules();
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return told.has_value(); }));
+    CHECK_EQ(*told, MCMatchFeature::Supported);
+
+    told.reset();
+    LaunchedFromLobby = true;
+    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), Launchers);
+    game.SendPlayerRules();
+    CHECK_EQ(game.PlayerFeatures[bob.MyPlayerID], Launchers);
+    game.SendPlayersRules();
+    REQUIRE(ExchangeAmong({bob, cat}, [&] { return told.has_value(); }));
+    CHECK_EQ(*told, Launchers & ~MCMatchFeature::RematchAll);
 }
 
 /// <summary>
