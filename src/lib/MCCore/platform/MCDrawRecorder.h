@@ -425,6 +425,21 @@ private:
         std::visit([&](const auto& draw) { Make(target, draw, held.Box, cut); }, held.Draw);
     }
 
+    // PROBE (never merge): the held draws made in bands of rows, on the game's thread and helpers.
+
+    /// <summary>A draw to be made and the box of it to make.</summary>
+    struct Piece
+    {
+        size_t Draw = 0;
+        MCRect Cut;
+    };
+
+    /// <summary>Makes <c>_Cuts</c> (none of them whole) on <paramref name="target"/>, in bands when there's enough.</summary>
+    void MakeCuts(MCWindow& target);
+
+    std::vector<Piece> _Cuts;
+    std::vector<int64_t> _RowWork;
+
     /// <summary>The picture's draws, and what they read.</summary>
     std::vector<Held> _Draws;
     std::vector<uint8_t> _Bytes;

@@ -297,7 +297,10 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 
     // The view at the window's pixels when it's scaled (the UI taken nearest, the underlays at their own resolution),
     // else the screen at its size; uploaded where it changed.
+    // PROBE (never merge): the picture's making (what present ahead could move) and its sending.
+    std::optional<MCFrameLog::Scope> piece(std::in_place, "present.make");
     const MCFrameComposer::MCPicture picture = _Composer.Compose(frame, _ComposeWorkers);
+    piece.emplace("present.send");
     SDL_assert(picture.Changed.empty() || (picture.Width == width && picture.Height == height));
 
     // Port-only: with nothing changed, a pixel is sent all the same: SDL refuses it when the graphics device is gone,

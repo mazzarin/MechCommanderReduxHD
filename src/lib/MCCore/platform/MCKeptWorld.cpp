@@ -87,9 +87,13 @@ void WorldRecorder::Finish()
     // Whatever is drawing now, none of these are a unit's sun shadow (those aren't held).
     const MCRenderer::NoSunShadowScope held;
 
+    // PROBE (never merge): draw.world's parts.
+    std::optional<MCFrameLog::Scope> piece(std::in_place, "draw.world.find");
+
     if (FindChanged())
     {
         TakeWholes();
+        piece.emplace("draw.world.back");
 
         for (int32_t row = 0; row < _Grid.Down; ++row)
         {
@@ -104,9 +108,11 @@ void WorldRecorder::Finish()
 
         GatherBoxes();
         std::ranges::for_each(_Boxes, [this](const MCRect& box) { _Under->Changes.Mark(box); });
+        piece.emplace("draw.world.make");
         MakeDraws(world);
     }
 
+    piece.reset();
     MCFrameLog::Count("world.drawn", CountPicture());
     _Under.reset();
     EndCheck(*End());

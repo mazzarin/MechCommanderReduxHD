@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "platform/MCDrawRecorder.h"
 
+#include "lib/MCWorkers.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCSoftwareRenderer.h"
 // xxHash, header-only: its functions inline in this file alone (the held draws).
 #define XXH_INLINE_ALL
@@ -286,8 +288,152 @@ void MCDrawRecorder::GatherBoxes(const MCRect& cells, std::vector<MCRect>& boxes
     }
 }
 
+// PROBE (never merge) --------------------------------------------------------------------------------------------------------
+
+namespace
+{
+    /// <summary>A number from the environment, or <paramref name="otherwise"/>.</summary>
+    size_t NumberFrom(const char* name, size_t otherwise)
+    {
+        const char* text = std::getenv(name);
+        size_t number = otherwise;
+
+        if (text != nullptr)
+        {
+            const std::string_view digits(text);
+
+            if (std::from_chars(digits.data(), digits.data() + digits.size(), number).ec != std::errc())
+            {
+                SDL_Log("PROBE: %s=\"%s\" isn't a number", name, text);
+                return otherwise;
+            }
+        }
+
+        return number;
+    }
+
+    /// <summary>MC_BANDS: the helpers that share the held draws (0: made as personal does).</summary>
+    size_t BandHelpers()
+    {
+        static const size_t helpers = NumberFrom("MC_BANDS", 0);
+        return helpers;
+    }
+
+    /// <summary>MC_BANDS_LEAST: the pixels under which a run of draws isn't worth waking a helper for.</summary>
+    size_t LeastPixels()
+    {
+        static const size_t least = NumberFrom("MC_BANDS_LEAST", 20'000);
+        return least;
+    }
+
+    MCWorkers& BandWorkers()
+    {
+        static MCWorkers workers(BandHelpers());
+        return workers;
+    }
+
+    constexpr size_t BandsAThread = 4;
+}
+
+void MCDrawRecorder::MakeCuts(MCWindow& target)
+{
+    const auto rows = static_cast<size_t>(_Grid.Height);
+    _RowWork.assign(rows + 1, 0);
+    int64_t pixels = 0;
+
+    for (const Piece& piece : _Cuts)
+    {
+        const int64_t width = piece.Cut.X1 - piece.Cut.X0 + 1;
+        _RowWork[static_cast<size_t>(piece.Cut.Y0)] += width;
+        _RowWork[static_cast<size_t>(piece.Cut.Y1) + 1] -= width;
+        pixels += width * (piece.Cut.Y1 - piece.Cut.Y0 + 1);
+    }
+
+    if (pixels < static_cast<int64_t>(LeastPixels()))
+    {
+        std::ranges::for_each(_Cuts, [&](const Piece& piece) { MakeHeld(target, _Draws[piece.Draw], piece.Cut); });
+        _Cuts.clear();
+        return;
+    }
+
+    // Bands of about the same pixels: each starts at the row where the ones before have had their share.
+    const size_t bands = (BandHelpers() + 1) * BandsAThread;
+    std::vector<int32_t> starts{0};
+    int64_t width = 0;
+    int64_t done = 0;
+
+    for (size_t row = 0; row < rows; ++row)
+    {
+        width += _RowWork[row];
+        done += width;
+
+        if (starts.size() < bands &&
+            done * static_cast<int64_t>(bands) >= pixels * static_cast<int64_t>(starts.size()) && row + 1 < rows)
+        {
+            starts.push_back(static_cast<int32_t>(row) + 1);
+        }
+    }
+
+    BandWorkers().Run(starts.size(),
+                      [&](size_t band)
+                      {
+                          const MCRect rowsOf{0, starts[band], _Grid.Width - 1,
+                                              band + 1 < starts.size() ? starts[band + 1] - 1 : _Grid.Height - 1};
+
+                          for (const Piece& piece : _Cuts)
+                          {
+                              if (const MCRect cut = MCCommonBox(piece.Cut, rowsOf); !MCIsEmpty(cut))
+                              {
+                                  MakeHeld(target, _Draws[piece.Draw], cut);
+                              }
+                          }
+                      });
+    MCFrameLog::Count("bands.runs");
+    MCFrameLog::Count("bands.pixels", pixels);
+    _Cuts.clear();
+}
+
 void MCDrawRecorder::MakeDraws(MCWindow& target)
 {
+    if (BandHelpers() != 0 && MCRenderer::OpPlane(target).empty())
+    {
+        _Cuts.clear();
+
+        for (size_t index = 0; index < _Draws.size(); ++index)
+        {
+            const Held& held = _Draws[index];
+
+            if (!held.Cuts)
+            {
+                if (held.Taken)
+                {
+                    // A draw that can't be cut is made alone, in its turn.
+                    MakeCuts(target);
+                    MakeHeld(target, held, held.Box);
+                    ++Counts.Made;
+                    MCFrameLog::Count("bands.wholes");
+                }
+
+                continue;
+            }
+
+            GatherBoxes(_Grid.CellsOf(held.Box), _Pieces);
+
+            for (const MCRect& box : _Pieces)
+            {
+                if (const MCRect cut = MCCommonBox(held.Box, box); !MCIsEmpty(cut))
+                {
+                    _Cuts.push_back({index, cut});
+                }
+            }
+
+            Counts.Made += _Pieces.empty() ? 0 : 1;
+        }
+
+        MakeCuts(target);
+        return;
+    }
+
     for (const Held& held : _Draws)
     {
         if (!held.Cuts)
