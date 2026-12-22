@@ -9,6 +9,7 @@
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -73,6 +74,16 @@ namespace
     {
         static MCGuiHandle<MCCoopHostWindow> window;
         return window;
+    }
+
+    /// <summary>
+    /// Whether co-op can host under <paramref name="name"/>, a player's as typed: more than spaces, one a seat's name can
+    /// be (the guests' games drop a seat table with a double quote in it, and none could take a seat), and short enough
+    /// to be remembered (the games screen hosts under the name remembered).
+    /// </summary>
+    bool CanHostAs(std::string_view name)
+    {
+        return MCHostWindow::Named(name) && MCCoopNameHolds(name) && KeepsPlayerName(name);
     }
 
     /// <summary>
@@ -149,9 +160,9 @@ void MCCoopHostWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 
 MCOptionalRef<Rml::Element> MCCoopHostWindow::FirstFocus(Rml::ElementDocument& document)
 {
-    // No name yet: its box, which HOST GAME waits on (as INTERNET's).
+    // No name yet, or none co-op can host under: its box, which HOST GAME waits on (as INTERNET's).
     if (Rml::Element* name = document.GetElementById(PlayerId);
-        name != nullptr && !MCHostWindow::Named(SavedPlayerName().value_or(std::string())))
+        name != nullptr && !CanHostAs(SavedPlayerName().value_or(std::string())))
     {
         return *name;
     }
@@ -316,7 +327,7 @@ void MCCoopHostWindow::ShowHost()
 {
     if (const MCOptionalRef<Rml::Element> host = ElementById(HostId); host.has_value())
     {
-        host->get().SetClass(OffClass, !MCHostWindow::Named(Choices().PlayerName));
+        host->get().SetClass(OffClass, !CanHostAs(Choices().PlayerName));
     }
 }
 
@@ -409,7 +420,7 @@ void MCCoopHostWindow::PressHost()
 
     MCChoices choices = Choices();
 
-    if (!MCHostWindow::Named(choices.PlayerName))
+    if (!CanHostAs(choices.PlayerName))
     {
         return;
     }
