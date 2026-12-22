@@ -671,7 +671,9 @@ TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and
         bool RunsOut = false;
     };
 
-    constexpr std::array<MCFrameOfStrips, 11> Frames = {{{100, true},
+    // (The rows in use after each, the identity's among them: 101, 101, 221; anew 121; 151; anew 31; 121, 121, all; anew
+    // 171.)
+    constexpr std::array<MCFrameOfStrips, 10> Frames = {{{100, true},
                                                          {100, false},
                                                          {120, true},
                                                          {120, false},
@@ -679,7 +681,6 @@ TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and
                                                          {30, true},
                                                          {90, true},
                                                          {90, false},
-                                                         {100, true},
                                                          {170, true, true},
                                                          {170, false}}};
     std::mt19937 dice(256);

@@ -44,7 +44,6 @@ namespace
         {
             MCKeptGround::CheckEveryFrame(true);
             MCFrameComposer::CheckEveryFrame(true);
-            MCKeptScreen::CheckEveryFrame(true);
             MCMinimap::CheckEveryFrame(true);
         }
 
@@ -52,7 +51,6 @@ namespace
         {
             MCKeptGround::CheckEveryFrame(false);
             MCFrameComposer::CheckEveryFrame(false);
-            MCKeptScreen::CheckEveryFrame(false);
             MCMinimap::CheckEveryFrame(false);
         }
 

@@ -95,8 +95,8 @@ public:
     static const MCKeptScreenCounts& Counts();
 
     /// <summary>
-    /// For the tests: each draw also made as it comes, on a copy of the screen as it was, and each screen compared with it,
-    /// pixels and ops.
+    /// For the tests (on in all of them, MCTest.cpp): each draw also made as it comes, on a copy of the screen as it was,
+    /// and each screen compared with it, pixels and ops.
     /// </summary>
     static void CheckEveryFrame(bool on);
 

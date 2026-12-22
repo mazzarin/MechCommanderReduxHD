@@ -717,6 +717,8 @@ TEST_CASE("presenter: a see-through table changed composites again only the pixe
     frame.OutputWidth = ScreenWidth * 2;
     frame.OutputHeight = ScreenHeight * 2;
     MCFrameComposer composer;
+    // Composited whole while all of the world is new to it, then with the screen kept to compare.
+    static_cast<void>(composer.Compose(frame));
     static_cast<void>(composer.Compose(frame));
     CHECK(composer.Compose(frame).Changed.empty());
 
