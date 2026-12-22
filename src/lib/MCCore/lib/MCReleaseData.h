@@ -31,6 +31,9 @@ namespace MCReleaseData
     /// <summary>Whether the game has a copy.</summary>
     bool Has();
 
+    /// <summary>The content release the copy is of, as installed; 0 without a copy.</summary>
+    uint64_t Release();
+
     /// <summary>
     /// Whether the copy holds every file it should (none lacking: a game folder's file a mod was written over couldn't
     /// fill it).

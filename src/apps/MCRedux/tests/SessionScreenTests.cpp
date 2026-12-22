@@ -6,6 +6,7 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
+#include "fakes/MCFakeReports.h"
 #include "logistics/MCFanMaps.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCChooseMapWindow.h"
@@ -2365,7 +2366,10 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
         return;
     }
 
+    constexpr uint32_t InstalledRelease = 21;
     REQUIRE(MCTestGame::StartLogistics());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
@@ -2423,6 +2427,101 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     Settle();
     CHECK(!dialog.IsShowing());
     CHECK_EQ(guest.MissionsLoaded(), 2);
+
+    // Port-only (Redux HD): its game says what its hash is of. With this game's release, an update changes nothing: the
+    // room names the file instead. The project hears of the file once, never of whose it is.
+    const std::string ownFile = GamePath(MissionPath, "gamesys", ".fit");
+    MCDataAnswer answer{.Release = InstalledRelease,
+                        .Copy = true,
+                        .MayReport = true,
+                        .Others = 1,
+                        .Files = {{.Path = ownFile, .From = MCDataFrom::Loose, .Length = 22, .Hash = 0x1a2b3c4d}}};
+    const auto isRefusedSaying = [&](std::string_view text)
+    {
+        guest.AnswerData(MCDataAnswerBytes(answer));
+        guest.HoldFileAnswers();
+        GlobalLog()->Room.LoadMission(Mission);
+        REQUIRE(SettleUntil([&] { return !MultiPlayer()->HeldInquiry.has_value(); }));
+        // (The tests' game folder has no release of its own.)
+        MultiPlayer()->AskedFileData.Release = InstalledRelease;
+        guest.ReleaseFileAnswers();
+        CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
+        CHECK_EQ(dialog.Text, std::string(text));
+    };
+
+    const auto dataReports = [&reports]
+    {
+        std::vector<std::string> sent;
+
+        for (const auto& [path, body] : reports.Log->Requests)
+        {
+            if (body.contains(R"("kind":"data")"))
+            {
+                sent.push_back(body);
+            }
+        }
+
+        return sent;
+    };
+
+    reports.Log->Requests.clear();
+    reports.Log->Replies.clear();
+    // An update changes nothing between games of one release: the room says what differs, and leaves it at that.
+    const std::string whatDiffers = std::format("Guest's game data differs from yours.\nWhat differs: {}.", ownFile);
+    isRefusedSaying(whatDiffers);
+    SaveShot("data check 0b same release", ScreenHash());
+    SaveWindowShot("same release differs");
+    ClickOk();
+    Settle();
+    REQUIRE_EQ(dataReports().size(), size_t{1});
+    const std::string sent = dataReports().front();
+    std::string escaped = ownFile;
+    escaped.replace(escaped.find('\\'), 1, "\\\\");
+    escaped.replace(escaped.rfind('\\'), 1, "\\\\");
+    CHECK(sent.contains(R"("data":{"mission":"ARENA","ours":{"release":21,"copy":false,)"));
+    CHECK(
+        sent.contains(R"("theirs":{"release":21,"copy":true,"others":1},"sharedDiffers":true,"missionDiffers":true,)"));
+    CHECK(sent.contains(std::format(R"("files":[{{"path":"{}","ours":"stock )", escaped)));
+    CHECK(sent.ends_with(R"(,"theirs":"loose 22 1a2b3c4d"}]}})"));
+    CHECK(!sent.contains("Guest"));
+
+    // The same again: refused, reported no more. A guest who sends no reports: named here, and nothing of its game sent.
+    isRefusedSaying(whatDiffers);
+    ClickOk();
+    Settle();
+    CHECK_EQ(dataReports().size(), size_t{1});
+    answer.MayReport = false;
+    isRefusedSaying(whatDiffers);
+    ClickOk();
+    Settle();
+    REQUIRE_EQ(dataReports().size(), size_t{2});
+    CHECK(!dataReports().back().contains("theirs\":{"));
+    CHECK(!dataReports().back().contains("1a2b3c4d"));
+    CHECK(!dataReports().back().contains("gamesys"));
+
+    // Called off while the guest's game works out its answer: it refuses nothing, and nothing of it is sent.
+    answer.MayReport = true;
+    answer.Files.front().Hash++;
+    guest.AnswerData(MCDataAnswerBytes(answer));
+    guest.HoldFileAnswers();
+    GlobalLog()->Room.LoadMission(Mission);
+    REQUIRE(SettleUntil([&] { return !MultiPlayer()->HeldInquiry.has_value() && dialog.IsShowing(); }));
+    ClickOk();
+    Settle();
+    CHECK(!GlobalLog()->Room.AskingFiles());
+    guest.ReleaseFileAnswers();
+    Settle();
+    CHECK(!dialog.IsShowing());
+    CHECK_EQ(dataReports().size(), size_t{2});
+
+    // Another release's: an update is what helps, as for a build that says nothing.
+    answer.Release = InstalledRelease - 1;
+    isRefusedSaying("Guest's game data differs from yours. Update both games to the latest Redux HD.");
+    ClickOk();
+    Settle();
+    CHECK(!dialog.IsShowing());
+    CHECK_EQ(guest.MissionsLoaded(), 2);
+    guest.AnswerData({});
 
     // An older build (no hash, the original's first four bytes): named, and the mission loads on the host's OK.
     guest.SendRules(hostId, MCMatchRule::Supported & ~(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3));

@@ -617,7 +617,7 @@ void MPPollConfiguredMatch()
     }
 }
 
-bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check)
+bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check, std::string_view fileName)
 {
     if (Pending.Current != Step::AwaitingFiles)
     {
@@ -629,6 +629,14 @@ bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check)
         if (file.PlayerId == playerId)
         {
             file.State = check;
+
+            // Port-only (Redux HD): what differs, logged and reported once the match takes the answer (what it says of
+            // another map, asked about earlier, isn't of this match's).
+            if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                check == MCFileCheck::Differs && game != nullptr && MCIEquals(fileName, Pending.Path))
+            {
+                game->NoteDataDiffers(playerId);
+            }
         }
     }
 

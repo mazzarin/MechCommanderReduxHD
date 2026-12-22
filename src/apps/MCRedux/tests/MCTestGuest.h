@@ -36,6 +36,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 #include <cmath>
+#include <map>
 #include <set>
 
 // The tests' side of a multiplayer session the game hosts: a second player joining over the loopback with DirectPlay's
@@ -272,6 +273,15 @@ namespace MCTestGuest
             return false;
         }
 
+        /// <summary>Sends player <paramref name="to"/> the rules this end's build plays by (not guaranteed).</summary>
+        void SendRulesTo(uint32_t to, uint32_t rules)
+        {
+            MCMPLongMessage message{};
+            message.Header = PlainHeader(MCMPMessageType::PlayerRules);
+            message.Value = static_cast<int32_t>(rules);
+            Send(to, message);
+        }
+
         MCDirectPlay _DirectPlay;
         /// <summary>Guards the messages to send, and what the class made from it keeps of the messages taken in.</summary>
         std::mutex _Mutex;
@@ -493,13 +503,7 @@ namespace MCTestGuest
         /// Says to the host (player <paramref name="hostId"/>) that this guest's build plays by
         /// <paramref name="rules"/>, as a game's rules message does (sent from the listener, which owns the connection).
         /// </summary>
-        void SendRules(uint32_t hostId, uint32_t rules)
-        {
-            MCMPLongMessage message{};
-            message.Header = PlainHeader(MCMPMessageType::PlayerRules);
-            message.Value = static_cast<int32_t>(rules);
-            Send(hostId, message);
-        }
+        void SendRules(uint32_t hostId, uint32_t rules) { SendRulesTo(hostId, rules); }
 
         /// <summary>
         /// Port-only (Redux HD): <see cref="SendRules"/> with the features its game has after them
@@ -554,6 +558,16 @@ namespace MCTestGuest
         /// (0: no file).
         /// </summary>
         void AnswerFiles(uint32_t value) { _FileAnswer = value; }
+
+        /// <summary>
+        /// What this guest's file reports say of its data after the name from now on (network/MCDataReport.h's bytes);
+        /// none, as an earlier build's.
+        /// </summary>
+        void AnswerData(std::vector<uint8_t> answer)
+        {
+            const std::lock_guard lock(_Mutex);
+            _DataAnswer = std::move(answer);
+        }
 
         /// <summary>
         /// Keeps the host's file inquiries unanswered from now on, as a game slow to hash its data (or one that never
@@ -879,6 +893,11 @@ namespace MCTestGuest
             std::memcpy(bytes.data(), &report, sizeof(report));
             bytes.insert(bytes.end(), name.begin(), name.end());
             bytes.push_back(0);
+            {
+                const std::lock_guard lock(_Mutex);
+                bytes.insert(bytes.end(), _DataAnswer.begin(), _DataAnswer.end());
+            }
+
             _DirectPlay.Send(Id(), from, 0, bytes);
         }
 
@@ -940,6 +959,7 @@ namespace MCTestGuest
         std::atomic<int32_t> _SessionScreens = 0;
         /// <summary>What the guest's file reports say (<see cref="AnswerFiles"/>).</summary>
         std::atomic<uint32_t> _FileAnswer = 0;
+        std::vector<uint8_t> _DataAnswer;
         /// <summary>Port-only (Redux HD): the seats asked for so far (<see cref="AskSeat"/>), its next ask's count.</summary>
         std::atomic<uint8_t> _Counted = 0;
         /// <summary>The saves' last pieces taken (<see cref="SaySaveTaken"/>), as they came.</summary>
@@ -1159,6 +1179,12 @@ namespace MCTestGuest
         void SendRoomAgain(uint32_t to) { SendTwoLongs(to, MCMPMessageType::SwitchScreen, SwitchToRoom, 0); }
 
         /// <summary>
+        /// Says to player <paramref name="to"/> that this host's build plays by <paramref name="rules"/>, as a game's
+        /// rules message does.
+        /// </summary>
+        void SendRules(uint32_t to, uint32_t rules) { SendRulesTo(to, rules); }
+
+        /// <summary>
         /// Asks player <paramref name="to"/> whether it has mission file <paramref name="name"/>, as a host's room does
         /// (MCMultiPlayer::SendFileInquiry: the name right after the header).
         /// </summary>
@@ -1183,6 +1209,13 @@ namespace MCTestGuest
         {
             const std::lock_guard lock(_Mutex);
             return _FileReports;
+        }
+
+        /// <summary>What followed the name in the newest file report on each mission file (network/MCDataReport.h).</summary>
+        std::map<std::string, std::vector<uint8_t>> DataAnswers()
+        {
+            const std::lock_guard lock(_Mutex);
+            return _DataAnswers;
         }
 
     private:
@@ -1251,8 +1284,12 @@ namespace MCTestGuest
                 {
                     const std::span<const uint8_t> name = message.subspan(sizeof(MCMPFileNameMessage));
                     const auto value = static_cast<uint32_t>(ReadLinkupMessage<MCMPFileNameMessage>(message).Value);
+                    const auto end = std::ranges::find(name, uint8_t{0});
+                    const std::string file(name.begin(), end);
                     const std::lock_guard lock(_Mutex);
-                    _FileReports.emplace(std::string(name.begin(), std::ranges::find(name, uint8_t{0})), value);
+                    _FileReports.emplace(file, value);
+                    _DataAnswers.insert_or_assign(
+                        file, std::vector<uint8_t>(end != name.end() ? std::next(end) : end, name.end()));
                     return;
                 }
 
@@ -1293,6 +1330,7 @@ namespace MCTestGuest
         std::vector<uint32_t> _Joined;
         std::set<uint32_t> _SeatingGuests;
         std::set<std::pair<std::string, uint32_t>> _FileReports;
+        std::map<std::string, std::vector<uint8_t>> _DataAnswers;
         /// <summary>The joiners' cards' rules, and the refusal every joiner gets (none: each is let in).</summary>
         std::vector<std::optional<uint32_t>> _Cards;
         std::vector<std::optional<uint32_t>> _CardsWas;

@@ -29,13 +29,14 @@ namespace MCInstalled
 // backend (upstream, the tests) sends nothing.
 //
 // Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
-// load refused, as it does (why, and what was read of it: never its name); single-player
+// load refused, as it does (why, and what was read of it: never its name); a player kept out of this host's room as
+// their game's data differ (the game's own files that do, by their game paths, and each game's release); single-player
 // missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
 // a match's or missions' report also has the menus' frame times since the last one); an open report
 // once a run when the main menu or multiplayer room appears and reporting is enabled; a
 // crash's at the next start, with the black box: the last moments' state and events (the match's phases, its messages
-// by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path or address is in
-// any report; the copy's random ID (made while REPORTS is on, dropped when it goes off) lets one copy's reports be
+// by type and size, players lost, loads refused), kept in a file mapped into memory so a crash leaves it behind. Play under two minutes counts for nothing. No name, path (but a
+// game data file's in the game, "data\terrain\m0101.fit") or address is in any report; the copy's random ID (made while REPORTS is on, dropped when it goes off) lets one copy's reports be
 // followed across updates. Everything runs on the main thread: the backend's replies wait for the next frame.
 
 /// <summary>REPORTS (PREFS' "Reports", HD OPTIONS): 1 sends reports once the player has seen what they hold.</summary>
@@ -397,6 +398,50 @@ namespace MCTelemetry
     /// no other report says what a load did.
     /// </summary>
     void LoadRefused(const MCRefusedLoad& load);
+
+    /// <summary>One game's data, as a refusal over them says it (<see cref="MCDataRefusal"/>).</summary>
+    struct MCDataSide
+    {
+        /// <summary>The content release installed (0: none it can say).</summary>
+        uint32_t Release = 0;
+        /// <summary>Whether its match reads the release's own copy (lib/MCReleaseData.h).</summary>
+        bool Copy = false;
+        /// <summary>How many of its files aren't the release's own.</summary>
+        uint32_t Others = 0;
+    };
+
+    /// <summary>
+    /// A file two games' data differ in: its game path, and what each game's is ("loose 22 1a2b3c4d": where it was read
+    /// from, its length, its hash; "missing"; "none": not among its files that aren't the release's; "unsaid").
+    /// </summary>
+    struct MCDataRefusedFile
+    {
+        std::string Path;
+        std::string Ours;
+        std::string Theirs;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): a player kept out of this host's room, their game's data differing (MCMultiPlayer's
+    /// NoteDataDiffers): never who; the player's side only when they send reports too.
+    /// </summary>
+    struct MCDataRefusal
+    {
+        /// <summary>The mission asked about: its file's name, as a match's report says it.</summary>
+        std::string Mission;
+        MCDataSide Ours;
+        std::optional<MCDataSide> Theirs;
+        /// <summary>Which part differs, when the player's side is known: every match's files, or the mission's own.</summary>
+        bool SharedDiffers = false;
+        bool MissionDiffers = false;
+        std::vector<MCDataRefusedFile> Files;
+    };
+
+    /// <summary>
+    /// A player was kept out of this host's room, their game's data differing: its report goes at once, each refusal once
+    /// a run (a host tries the same map again), at most 10.
+    /// </summary>
+    void DataRefused(const MCDataRefusal& refusal);
 
     /// <summary>A multiplayer message came in (<paramref name="type"/>, <paramref name="bytes"/>), for the black box.</summary>
     void MessageIn(uint16_t type, size_t bytes);

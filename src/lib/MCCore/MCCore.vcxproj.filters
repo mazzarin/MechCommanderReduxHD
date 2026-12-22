@@ -901,6 +901,9 @@
     <ClCompile Include="network\MCCoopSeatMessages.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCDataReport.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCGameDataHash.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2698,6 +2701,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCCoopSeatMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCDataReport.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCGameDataHash.h">

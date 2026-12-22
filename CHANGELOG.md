@@ -10,6 +10,13 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.3
+
+- Big performance improvements on PCs without Vulkan.
+- Numerous bugfixes. Thanks for the reports -- keep em coming!
+- From 0.9.2: Fixed a crash when loading a save made with the minimap on DATA.
+- From 0.9.2: Range rings (V) show each weapon's real reach.
+
 ## 0.9.2
 
 - Fixed a crash when loading a save made with the minimap on DATA.

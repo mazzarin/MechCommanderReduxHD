@@ -21,6 +21,8 @@ namespace
         MCFastFileSet Archives;
         std::vector<std::string> Lacking;
         bool Has = false;
+        /// <summary>The content release the copy is of (0: none).</summary>
+        uint64_t Release = 0;
         std::atomic<bool> Playing = false;
         std::atomic<uint32_t> Switches = 0;
     };
@@ -112,6 +114,7 @@ void MCReleaseData::Open(const std::filesystem::path& gameFolder)
     }
 
     state.Has = !state.Loose.empty() || !state.Archives.Files().empty();
+    state.Release = state.Has ? (*record)->Release : 0;
     SDL_Log("Release copy: %zu files and %zu archives, %zu lacking", state.Loose.size(), state.Archives.Files().size(),
             state.Lacking.size());
 }
@@ -121,6 +124,7 @@ void MCReleaseData::Close()
     State& state = TheState();
     state.Playing = false;
     state.Has = false;
+    state.Release = 0;
     state.Loose.clear();
     state.Archives.Clear();
     state.Lacking.clear();
@@ -129,6 +133,11 @@ void MCReleaseData::Close()
 bool MCReleaseData::Has()
 {
     return TheState().Has;
+}
+
+uint64_t MCReleaseData::Release()
+{
+    return TheState().Release;
 }
 
 bool MCReleaseData::Whole()

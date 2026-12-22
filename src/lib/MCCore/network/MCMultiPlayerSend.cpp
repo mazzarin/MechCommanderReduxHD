@@ -1567,7 +1567,8 @@ void MCMultiPlayer::OweFileReport(uint32_t to, std::string_view fileName)
     OwedReport.emplace(MCOwedReport{.To = to, .Job = MCDataHashJob(fileName)});
 }
 
-void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint32_t value)
+void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint32_t value,
+                                   const std::optional<MCDataAnswer>& answer)
 {
     constexpr size_t nameOffset = sizeof(MCMPFileNameMessage);
     auto report = StartGuaranteedMessage<MCMPFileNameMessage>(MCMPMessageType::FileReport);
@@ -1576,7 +1577,21 @@ void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint3
     const size_t length = std::min(fileName.size(), MsgBufferSize - nameOffset - 1);
     std::memcpy(MsgBuffer.data() + nameOffset, fileName.data(), length);
     MsgBuffer[nameOffset + length] = 0;
-    SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(length + nameOffset + 1)), true);
+    size_t size = nameOffset + length + 1;
+
+    if (answer.has_value() && DataHashVersionOf(to) == std::optional(MCDataHashVersion::V3))
+    {
+        const std::vector<uint8_t> bytes = MCDataAnswerBytes(*answer);
+
+        // The hash alone when a longer name leaves no room: past a message's most, the answer would be cut.
+        if (size + bytes.size() <= MaxWireMessage)
+        {
+            std::ranges::copy(bytes, MsgBuffer.begin() + static_cast<ptrdiff_t>(size));
+            size += bytes.size();
+        }
+    }
+
+    SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(size)), true);
 }
 
 void MCMultiPlayer::SendHeldUpdates()

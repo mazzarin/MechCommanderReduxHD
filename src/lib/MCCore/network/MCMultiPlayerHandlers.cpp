@@ -2116,14 +2116,13 @@ void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)
     }
 
     const MCFileCheck check = Game().CheckFileReport(fromID, value);
-
-    if (check == MCFileCheck::Differs)
-    {
-        SDL_Log("Multiplayer: player %u's mission or game data differ from this game's", fromID);
-    }
+    // Port-only (Redux HD): what the player's data are, after the name (network/MCDataReport.h).
+    const std::string_view fileName = MessageText(msg, sizeof(MCMPFileNameMessage));
+    const size_t nameEnd = sizeof(MCMPFileNameMessage) + fileName.size() + 1;
+    Game().TakeDataAnswer(fromID, msg.size() > nameEnd ? msg.subspan(nameEnd) : std::span<const uint8_t>());
 
     // Port: a configured match asked (it has no session screen to count the answers).
-    if (MPConfiguredMatchFileReport(fromID, check))
+    if (MPConfiguredMatchFileReport(fromID, check, fileName))
     {
         return;
     }
@@ -2131,7 +2130,7 @@ void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)
     // Port-only (Redux HD): with the file it names, the room's last inquiry's or one retired since.
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        GlobalLog()->Room.FileReport(fromID, check, MessageText(msg, sizeof(MCMPFileNameMessage)));
+        GlobalLog()->Room.FileReport(fromID, check, fileName);
     }
 }
 

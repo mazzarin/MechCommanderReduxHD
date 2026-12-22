@@ -323,6 +323,7 @@
     <ClCompile Include="network\MCCoopListing.cpp" />
     <ClCompile Include="network\MCCoopMessages.cpp" />
     <ClCompile Include="network\MCCoopSeatMessages.cpp" />
+    <ClCompile Include="network\MCDataReport.cpp" />
     <ClCompile Include="network\MCGameDataHash.cpp" />
     <ClCompile Include="network\MCGamesList.cpp" />
     <ClCompile Include="network\MCInternetCopy.cpp" />
@@ -993,6 +994,7 @@
     <ClInclude Include="network\MCCoopListing.h" />
     <ClInclude Include="network\MCCoopMessages.h" />
     <ClInclude Include="network\MCCoopSeatMessages.h" />
+    <ClInclude Include="network\MCDataReport.h" />
     <ClInclude Include="network\MCGameDataHash.h" />
     <ClInclude Include="network\MCGamesList.h" />
     <ClInclude Include="network\MCInternetCopy.h" />

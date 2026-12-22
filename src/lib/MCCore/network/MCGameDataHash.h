@@ -16,7 +16,9 @@
 //   lists (data\missions\ispur.fit, clanpur.fit: a team's by its tech base), its scenario
 //   (data\missions\<scenario>.fit), the scenario's script, its brain parameter file (its computer units' orders, in
 //   data\missions\warriors\), and every file named after its map in data\terrain\ but the map's pictures (.tga, .gif,
-//   and the map editor's Redux HD copies, .hd).
+//   and the map editor's Redux HD copies, .hd). In a match on a map the release's own copy holds, a file beside the
+//   copy's own counts only when it's of a kind the game reads (port-only, Redux HD): one left by the editor or an old
+//   mod, which nothing reads, no longer keeps two players apart.
 // - With every script among them (.abl, .abx, .abi), the files it includes (#include, #include_), as ABL opens them.
 // In a match with the release's own copy of the data (lib/MCReleaseData.h), every match's files are those the copy
 // holds, read from it; a file the game folder adds beside them (a mod's new pilot) counts only as a mission's own.
@@ -100,6 +102,62 @@ struct MCDataHashes
     bool operator==(const MCDataHashes&) const = default;
 };
 
+/// <summary>Port-only (Redux HD): where a file counted in the hash was read from.</summary>
+enum class MCDataFrom : uint8_t
+{
+    /// <summary>The release's own copy (lib/MCReleaseData.h).</summary>
+    Release,
+    /// <summary>One of the game's own archives in the game folder (ART.FST and the like).</summary>
+    Stock,
+    /// <summary>A loose file, the user folder's or the install's.</summary>
+    Loose,
+    /// <summary>An archive the game didn't come with: a map's or a mod's.</summary>
+    Added,
+    /// <summary>Held in memory: a file the game put, a test's.</summary>
+    Made,
+    /// <summary>Nowhere: the game hasn't it.</summary>
+    Missing,
+};
+
+/// <summary>Port-only (Redux HD): a file counted in the hash: its game path, where it was read from, what it holds.</summary>
+struct MCDataFileSaid
+{
+    std::string Path;
+    MCDataFrom From = MCDataFrom::Release;
+    uint32_t Length = 0;
+    /// <summary>The bottom half of its contents' XXH3-64.</summary>
+    uint32_t Hash = 0;
+
+    /// <summary>Whether <paramref name="other"/> holds the same, wherever each was read from.</summary>
+    [[nodiscard]] bool SameContents(const MCDataFileSaid& other) const
+    {
+        return (From == MCDataFrom::Missing) == (other.From == MCDataFrom::Missing) && Length == other.Length &&
+               Hash == other.Hash;
+    }
+
+    bool operator==(const MCDataFileSaid&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): what a report's hash (at MCDataHashVersion::V3) was worked out from, so that two games whose
+/// reports differ can name the file (network/MCDataReport.h).
+/// </summary>
+struct MCDataSaid
+{
+    /// <summary>The content release installed, whose copy the game has (0: no copy).</summary>
+    uint32_t Release = 0;
+    /// <summary>Whether that copy was read.</summary>
+    bool Copy = false;
+    /// <summary>The hashes of every match's part and of the mission's own.</summary>
+    uint64_t Shared = 0;
+    uint64_t Mission = 0;
+    /// <summary>Every file counted, the mission's own first.</summary>
+    std::vector<MCDataFileSaid> Files;
+};
+
+/// <summary>Port-only (Redux HD): whether one of the game's own archives (ART.FST and the like) has <paramref name="gamePath"/>.</summary>
+bool MCInStockArchive(std::string_view gamePath);
+
 /// <summary>The game paths of every match's gameplay files, as the game finds them now, by name (case ignored).</summary>
 std::vector<std::string> MCSharedDataFiles();
 
@@ -169,6 +227,12 @@ public:
 
     /// <summary>How many files were read for it so far (none when every part kept was still its files').</summary>
     [[nodiscard]] size_t FilesRead() const;
+
+    /// <summary>
+    /// Port-only (Redux HD): what the report was worked out from, once it is; no files before, nor when the game hasn't
+    /// the mission file.
+    /// </summary>
+    [[nodiscard]] MCDataSaid Said() const;
 
 private:
     /// <summary>Works on the report until <paramref name="until"/> (none: to the end); the report once worked out.</summary>
