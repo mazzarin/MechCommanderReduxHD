@@ -641,6 +641,38 @@ TEST_CASE_ISOLATED("screen flow: the campaign's end movies lead to the main menu
 }
 
 /// <summary>
+/// Escape on the first of the campaign's two end movies goes to the main menu, as on the last (it ended the game).
+/// </summary>
+TEST_CASE_ISOLATED("screen flow: Escape on the campaign's first end movie leads to the main menu")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+
+    // As Escape leaves the first end movie (MCGuiInput's: its window gone, the escape noted).
+    Mission()->GameOver = true;
+    Mission()->CurrentMovie = 3;
+    Mission()->State = MCMissionState::MoviePlaying;
+    Mission()->NextState = MCMissionState::PlayMovie;
+    EscapedSmackerMovie = -1;
+
+    // The movie's end, then the next's turn.
+    MCTestGame::RunFrame(FrameSeconds);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(Mission()->State == MCMissionState::Logistics);
+    REQUIRE(Mission()->State != MCMissionState::Quit);
+    RunWhileChanging();
+    CHECK(!Mission()->GameOver);
+    CHECK_EQ(EscapedSmackerMovie, 0);
+    CHECK(StackNow() == std::vector{MCMenuScreens::Main()});
+    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Main));
+}
+
+/// <summary>
 /// The intro note: written by RESTART, taken by the next start within its life (and gone), too old or missing not.
 /// </summary>
 TEST_CASE("intro note: a restart's note skips the intro once, within its life")
