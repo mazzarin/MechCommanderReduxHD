@@ -236,16 +236,32 @@ namespace
     }
 
     /// <summary>
-    /// The held draws made with <paramref name="helpers"/> helpers for a while, however few pixels they write; then as the
-    /// game makes them again.
+    /// The held draws made with <paramref name="helpers"/> helpers for a while, however few pixels they write; then as they
+    /// were before.
     /// </summary>
     class MCSharedAs
     {
     public:
-        explicit MCSharedAs(size_t helpers) { MCDrawRecorder::ShareAs({.Helpers = helpers, .LeastPixels = 1}); }
-        ~MCSharedAs() { MCDrawRecorder::ShareAs({}); }
+        explicit MCSharedAs(size_t helpers) : _Before(MCDrawRecorder::ShareAs({.Helpers = helpers, .LeastPixels = 1}))
+        {
+        }
+
+        ~MCSharedAs() { MCDrawRecorder::ShareAs(_Before); }
         MCSharedAs(const MCSharedAs&) = delete;
         MCSharedAs& operator=(const MCSharedAs&) = delete;
+
+    private:
+        MCDrawRecorder::MCBands _Before;
+    };
+
+    /// <summary>No helper can start while this lives.</summary>
+    class MCThreadsRefused
+    {
+    public:
+        MCThreadsRefused() { MCWorkers::RefuseThreads(true); }
+        ~MCThreadsRefused() { MCWorkers::RefuseThreads(false); }
+        MCThreadsRefused(const MCThreadsRefused&) = delete;
+        MCThreadsRefused& operator=(const MCThreadsRefused&) = delete;
     };
 
     /// <summary>
@@ -344,7 +360,18 @@ namespace
         CHECK(now.Part - before.Part > Frames);
         CHECK_EQ(now.Settled, before.Settled);
         CHECK_EQ(now.Different, before.Different);
-        CHECK((now.Banded - before.Banded > Frames) == (helpers != 0));
+
+        if (helpers == 0)
+        {
+            CHECK_EQ(now.Banded, before.Banded);
+            CHECK_EQ(now.Helped, before.Helped);
+        }
+        else
+        {
+            CHECK(now.Banded - before.Banded > Frames);
+            // (Which thread takes a band is chance; over all of these the helpers take some.)
+            CHECK(now.Helped > before.Helped);
+        }
     }
 }
 
@@ -381,14 +408,19 @@ TEST_CASE("platform: the kept world is drawn on one thread where no helper can s
         draws.push_back(SomeDraw(stock, dice));
     }
 
-    MCWorkers::RefuseThreads(true);
-    worlds.Frame(draws, true, "refused");
-    worlds.Frame(draws, false, "refused, drawn again");
-    MCWorkers::RefuseThreads(false);
+    const int64_t helped = MCKeptWorld::Counts().Helped;
+
+    {
+        const MCThreadsRefused refused;
+        worlds.Frame(draws, true, "refused");
+        worlds.Frame(draws, false, "refused, drawn again");
+    }
+
     const int64_t banded = MCKeptWorld::Counts().Banded;
     std::ranges::reverse(draws);
     worlds.Frame(draws, false, "after");
     CHECK_EQ(MCKeptWorld::Counts().Banded, banded);
+    CHECK_EQ(MCKeptWorld::Counts().Helped, helped);
 }
 
 /// <summary>

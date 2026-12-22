@@ -171,10 +171,10 @@ void MCDrawRecorder::BeforeRead(std::span<const uint8_t> bytes)
     SettleWhere("its window read", [&](const MCDrawRecorder& recorder) { return recorder.ReadsWindow(bytes); });
 }
 
-void MCDrawRecorder::ShareAs(const MCBands& bands)
+MCDrawRecorder::MCBands MCDrawRecorder::ShareAs(const MCBands& bands)
 {
     Sharing().Workers.reset();
-    Sharing().Bands = bands;
+    return std::exchange(Sharing().Bands, bands);
 }
 
 // One ------------------------------------------------------------------------------------------------------------------------
@@ -377,6 +377,8 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
         return;
     }
 
+    const std::thread::id game = std::this_thread::get_id();
+    std::atomic<int64_t> helped{0};
     Sharing().Helpers().Run(_Starts.size(),
                             [&](size_t band)
                             {
@@ -391,7 +393,13 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
                                         MakeHeld(target, _Draws[cut.Draw], box);
                                     }
                                 }
+
+                                if (std::this_thread::get_id() != game)
+                                {
+                                    ++helped;
+                                }
                             });
+    Counts.Helped += helped.load();
     ++Counts.Banded;
     _Cuts.clear();
 }

@@ -24,8 +24,9 @@ struct MCKeptDrawsCounts
     /// <summary>The draws held back, and those made (in whole or in part).</summary>
     int64_t Held = 0;
     int64_t Made = 0;
-    /// <summary>The runs of draws made in bands, on the game's thread and its helpers.</summary>
+    /// <summary>The runs of draws made in bands, on the game's thread and its helpers, and the bands the helpers made.</summary>
     int64_t Banded = 0;
+    int64_t Helped = 0;
     /// <summary>The Same, Part and Whole pictures' pixels, and those drawn again.</summary>
     int64_t Pixels = 0;
     int64_t Drawn = 0;
@@ -192,8 +193,11 @@ public:
         int64_t LeastPixels = 20'000;
     };
 
-    /// <summary>For the tests: the held draws shared as <paramref name="bands"/> says from now on, by new helpers.</summary>
-    static void ShareAs(const MCBands& bands);
+    /// <summary>
+    /// For the tests: the held draws shared as <paramref name="bands"/> says from now on, by new helpers. Returns how they
+    /// were.
+    /// </summary>
+    static MCBands ShareAs(const MCBands& bands);
 
     // One.
 
