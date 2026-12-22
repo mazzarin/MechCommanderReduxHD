@@ -1875,24 +1875,6 @@ void MCMultiPlayer::ClearCheckIn(uint32_t playerID)
     }
 }
 
-void MCMultiPlayer::SwitchServers()
-{
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's server is its host, whose game
-    // holds the campaign and answers every order. (1998 made the player whose machine has the most memory the server as
-    // the match starts: in a room taken over, whose new host never heard its own or the others', whoever joined since.)
-    if (MCCoopIds::Played())
-    {
-        return;
-    }
-
-    if (IsServer)
-    {
-        SessionManager->SwitchServers();
-        ServerID = SessionManager->ServerID;
-        IsServer = SessionManager->IsHost;
-    }
-}
-
 void MCMultiPlayer::SetServer(uint32_t newServerID)
 {
     ServerID = newServerID;

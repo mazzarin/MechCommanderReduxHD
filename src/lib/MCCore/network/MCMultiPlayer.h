@@ -1244,8 +1244,6 @@ public:
     /// </summary>
     bool PrepareWaits = false;
 
-    void SwitchServers();
-
     /// <summary>
     /// Port-only (Redux HD): whether a match's planning goes on in this game as player <paramref name="leaving"/> leaves it:
     /// a menus' game's always, and a launcher's while each team still has a player, or one from the menus stays

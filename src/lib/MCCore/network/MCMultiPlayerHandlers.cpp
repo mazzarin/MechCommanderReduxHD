@@ -2455,11 +2455,11 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::Latency:
         {
-            if (game.SessionManager->ReadyToChooseServer())
-            {
-                game.SwitchServers();
-            }
-
+            // Port fix (Redux HD): the room's host runs its match, as it does its co-op campaign's missions (the workspace's
+            // SPEC-coop.md, "Leaving"). 1998 made the player whose machine has the most memory the server once every
+            // latency was in: in a room taken over, whose new host never heard its own or the others', whoever joined
+            // since. The session and its internet game stayed the host's, so as it left they went to one player and the
+            // match to another, and nobody could host the room again. (An older build's host still switches: NewServer.)
             break;
         }
 

@@ -22,6 +22,7 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
+#include "MCPort.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
@@ -1801,6 +1802,57 @@ TEST_CASE_ISOLATED("game: a player a room was left to hosts its next one with ma
     HostFromLan(OwnPort);
     CHECK(MultiPlayer()->OwnOptions == own);
     CHECK(MultiPlayer()->MatchOptions == own);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the player a room was left to runs its match, whoever joined it after: 1998 made the player with
+/// the most memory the match's server as it started, and a room taken over knows only the later joiners' (their games say
+/// it to the host as they join). Red before: DAN's game ran ANN's match, the session and the internet game still ANN's, so
+/// once she left nobody could host the room again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player a room was left to runs its match, though someone joined it after")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29365";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    JoinFromLan(Port, "ANN");
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    bob->SendNumbers(ann, {bob->Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+    game.HostID = game.ServerID = bob->Id();
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0 && manager.IsHost; }));
+
+    // DAN joins ANN's room, his game saying its memory as every game does; then START's round of latencies.
+    Guest dan("DAN", MCMatchRule::Supported);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(dan, std::format("127.0.0.1:{}", Port)));
+    MCFISystemInfoMessage memory;
+    memory.Header = LinkupHeader(MCLinkupMessageType::SystemInfo);
+    memory.TotalPhysicalMemory = MCPort::TotalPhysicalMemory();
+    dan.SendTo(ann, memory);
+    REQUIRE(manager.LockSession());
+    manager.SendLatencyInfo();
+    MCFIValueMessage latency;
+    latency.Header = LinkupHeader(MCLinkupMessageType::Latency);
+    latency.Value = 1;
+    dan.SendTo(ann, latency);
+    REQUIRE(SettleUntil([&] { return manager.ReadyToChooseServer(); }));
+    CHECK_EQ(manager.GetPlayer(dan.Id())->TotalPhysicalMemory, memory.TotalPhysicalMemory);
+
+    CHECK(manager.IsHost);
+    CHECK_EQ(manager.ServerID, ann);
+    CHECK(game.IsServer);
+    CHECK_EQ(game.ServerID, ann);
+    CHECK(manager.ReopenSession());
 }
 
 namespace
