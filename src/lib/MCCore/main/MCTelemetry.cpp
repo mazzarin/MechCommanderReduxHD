@@ -1273,6 +1273,17 @@ namespace
         return last;
     }
 
+    /// <summary>What the last runs kept, read; a copy whose reports went before there were IDs gets one now.</summary>
+    void ReadStateWithId()
+    {
+        ReadState();
+
+        if (KeepId())
+        {
+            WriteState();
+        }
+    }
+
     /// <summary>
     /// Sends the crash the last run ended in, once, when reports go (REPORTS on, the player decided, and the copy has its
     /// ID). One the system hasn't recorded yet is looked for again at the next call.
@@ -1400,7 +1411,7 @@ auto MCTelemetry::SendLastRun() -> void
     }
 
     const bool starting = LastRun->Phase == MCPhase::Starting;
-    ReadState();
+    ReadStateWithId();
     SendLastCrash();
 
     // Nothing to wait for when none was sent.
@@ -1420,14 +1431,7 @@ auto MCTelemetry::Start() -> void
 
     Started = true;
     SetPhase(MCPhase::Menus);
-    ReadState();
-
-    // A copy whose reports went before there were IDs gets one now.
-    if (KeepId())
-    {
-        WriteState();
-    }
-
+    ReadStateWithId();
     SendLastCrash();
     LastRun.reset();
 

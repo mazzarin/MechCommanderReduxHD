@@ -15,6 +15,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCHdSettings.h"
 #include "main/MCPrefs.h"
+#include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
@@ -387,7 +388,6 @@ void SystemInit()
         }
 
         ReadSystemConfig(systemFile);
-        OpenGameFastFiles();
     }
 
     MCFitIniFile prefsFile;
@@ -398,6 +398,10 @@ void SystemInit()
     }
 
     ReadPreferences(prefsFile);
+    // Port-only (Redux HD): the last run's crash, now PREFS says whether reports go, as the archives or the display may
+    // not open. The original opened the archives before it read PREFS.
+    MCTelemetry::SendLastRun();
+    OpenGameFastFiles();
 
     // The original looked for the game CD here (and before each mission); the port reads everything from the install.
 }

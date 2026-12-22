@@ -316,8 +316,8 @@ namespace MCTelemetry
 
     /// <summary>
     /// Port-only (Redux HD): sends the crash the last run ended in, once, if reports go: as soon as the settings are read,
-    /// before the display opens, as a copy that crashes there never reaches <see cref="Start"/>. After a crash that came
-    /// before the main menu, waits a moment for the report to be in, as this start may end the same way.
+    /// before the archives and the display open, as a copy that crashes there never reaches <see cref="Start"/>. After a
+    /// crash that came before the main menu, waits a moment for the report to be in, as this start may end the same way.
     /// </summary>
     void SendLastRun();
 

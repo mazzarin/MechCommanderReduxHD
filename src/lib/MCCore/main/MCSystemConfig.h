@@ -92,7 +92,8 @@ inline constexpr int32_t PrefsBrakingOff = 2;
 inline constexpr int32_t PrefsVersion = PrefsBrakingOff;
 
 /// <summary>
-/// Reads SYSTEM.CFG and opens every FastFile, then reads PREFS.CFG. A SYSTEM.CFG that can't be opened ends the game.
+/// Reads SYSTEM.CFG, then PREFS.CFG, and opens every FastFile. A SYSTEM.CFG that can't be opened ends the game.
+/// Port-only (Redux HD): the last run's crash is sent before the FastFiles open (MCTelemetry::SendLastRun).
 /// </summary>
 void SystemInit();
 

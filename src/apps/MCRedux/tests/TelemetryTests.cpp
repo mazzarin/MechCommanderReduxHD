@@ -114,6 +114,16 @@ namespace
         CHECK(stopped);
     }
 
+    /// <summary>
+    /// reports.cfg as a build before there were IDs left it once the player had seen the notice, with what it still had to
+    /// send (<paramref name="pending"/>'s lines).
+    /// </summary>
+    void WriteLegacyState(std::string_view pending = {})
+    {
+        std::ofstream file(MCTest::SettingsFolder() / StateFile);
+        REQUIRE(file << "FITini\r\n[Reports]\r\nl Seen=1\r\n" << pending << "\r\nFITend\r\n");
+    }
+
     /// <summary>The copy's ID <paramref name="report"/> holds, or nothing.</summary>
     std::string IdOf(std::string_view report)
     {
@@ -803,11 +813,7 @@ TEST_CASE("reports: re-enabling a disabled legacy install starts with a fresh id
     for (const std::string_view pending : {"b FirstSent=True\r\nl Missions=1\r\nf Seconds=140", "l MoviesBehind=1"})
     {
         MCFakeReports reports;
-        {
-            std::ofstream file(MCTest::SettingsFolder() / StateFile);
-            REQUIRE(file << "FITini\r\n[Reports]\r\nl Seen=1\r\n" << pending << "\r\nFITend\r\n");
-        }
-
+        WriteLegacyState(pending);
         MCTelemetry::Start();
         REQUIRE(!MCTelemetry::Reporting());
         GReports = 1;
@@ -1161,6 +1167,15 @@ TEST_CASE("reports: the last run's crash is sent before the main menu when repor
     reports.Restart();
     MCTelemetry::SendLastRun();
     CHECK(reports.Log->Requests.empty());
+
+    // A copy whose reports went before there were IDs, and which never reaches the main menu, gets its ID here.
+    GReports = 1;
+    WriteLegacyState();
+    reports.Restart();
+    MCTelemetry::SendLastRun();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("kind":"crash")"));
+    CHECK(!IdOf(reports.Log->Requests[0].second).empty());
 }
 
 TEST_CASE("reports: frame-time percentiles, and who's asked first")
@@ -1397,10 +1412,10 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
 }
 
 /// <summary>
-/// Port-only (Redux HD): a game whose display never opens never reaches the main menu, where the reports start: the
-/// start after a crash sends it once the settings are read, before the display opens.
+/// Port-only (Redux HD): a game whose archives or display never open never reaches the main menu, where the reports
+/// start: the start after a crash sends it once the settings are read, before either opens.
 /// </summary>
-TEST_CASE_ISOLATED("game: a start's crash is sent by the next start before its display opens, and once")
+TEST_CASE_ISOLATED("game: a start's crash is sent by the next start before its archives and display open, and once")
 {
     if (!MCTestGame::Available())
     {
@@ -1430,6 +1445,7 @@ TEST_CASE_ISOLATED("game: a start's crash is sent by the next start before its d
     CHECK(Holds(reports.Log->Requests[0].second, R"("kind":"crash")"));
     CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"starting")"));
     CHECK(!reports.Log->DisplayOpen[0]);
+    CHECK(!reports.Log->ArchivesOpen[0]);
     const auto crashes = std::ranges::count_if(reports.Log->Requests, [](const auto& request)
                                                { return Holds(request.second, R"("kind":"crash")"); });
     CHECK_EQ(crashes, 1);

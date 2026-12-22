@@ -361,8 +361,6 @@ auto MCGuiSystem::Start(std::string_view commandLine, int16_t screenWidth, int16
     DisplayWidth = screenWidth;
     DisplayHeight = screenHeight;
     SystemInit();
-    // Port-only (Redux HD): the last run's crash, now PREFS says whether reports go, as the display may not open.
-    MCTelemetry::SendLastRun();
     const int32_t width = static_cast<int16_t>(DisplayWidth);
     const int32_t height = static_cast<int16_t>(DisplayHeight);
     ScreenWidth = width;
