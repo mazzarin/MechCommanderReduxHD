@@ -351,9 +351,11 @@ namespace
     struct ProbeFrames
     {
         using Probe = MCDrawRecorder::Probe;
-        static constexpr int64_t Block = 8;
-        static constexpr int64_t Settling = 2;
-        static constexpr int64_t Ways = 4;
+        /// <summary>The frames each way lasts (MC_PROBE_BLOCK), and those left out as it starts.</summary>
+        const int64_t Block = std::getenv("MC_PROBE_BLOCK") != nullptr ? std::atoi(std::getenv("MC_PROBE_BLOCK")) : 8;
+        const int64_t Settling = std::max<int64_t>(2, Block / 8);
+        /// <summary>The ways taken in turns, a digit each (MC_PROBE_WAYS).</summary>
+        const std::string Ways = std::getenv("MC_PROBE_WAYS") != nullptr ? std::getenv("MC_PROBE_WAYS") : "0123";
         uint64_t Shown = 0;
         uint64_t Begun = 0;
         int64_t WorkNs = 0;
@@ -398,7 +400,7 @@ namespace
 
             if (flip != nullptr)
             {
-                Probe::Way = static_cast<int>((Frame / Block + std::atoi(flip)) % Ways);
+                Probe::Way = Ways[static_cast<size_t>(Frame / Block + std::atoi(flip)) % Ways.size()] - '0';
             }
 
             Shown = SDL_GetTicksNS();
