@@ -146,6 +146,15 @@ auto MCElementBuffer::Draw() -> void
         for (size_t i = group.First; i < group.First + group.Count; i++)
         {
             MCElement& element = _Elements[i];
+
+            // PROBE, never merged: the frame without its standing trees, for what they cost at the most.
+            static const bool NoTrees = std::getenv("MC_PERF_NO_TREES") != nullptr;
+
+            if (NoTrees && element.StandingTree)
+            {
+                continue;
+            }
+
             const MCRenderer::GlowScope glow(element.Glow);
             const MCRenderer::InBetweenScope inBetween(element.InBetween);
             const MCRenderer::SunShadowScope sunShadow(element.SunShadow);
