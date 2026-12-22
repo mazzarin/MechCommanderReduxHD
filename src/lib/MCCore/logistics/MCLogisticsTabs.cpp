@@ -2690,7 +2690,9 @@ bool MCLogisticsTabs::OnKey(int key, MCOptionalRef<const Rml::Element> focus)
         }
     }
 
-    if (!card.has_value())
+    // A row's own button or slider with the focus (REPAIR ALL, REFIT ALL, BUY) takes Enter and Space itself, as a click,
+    // never its row.
+    if (!card.has_value() || focus->get().IsClassSet(ButtonClass) || focus->get().GetTagName() == InputTag)
     {
         return false;
     }

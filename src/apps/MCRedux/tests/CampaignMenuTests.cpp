@@ -5168,6 +5168,47 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REPAIR ALL shows on the 'Mech's card at
 }
 
 /// <summary>
+/// The keys on a FORCE row's own controls are the controls': Enter and Space on its REPAIR ALL repair the 'Mech, as a
+/// click does, and on a slider do nothing; the 'Mech stays in the force. They were the row's: Enter sent the 'Mech to the
+/// INVENTORY.
+/// </summary>
+TEST_CASE_ISOLATED("game: Enter on the MECH BAY's REPAIR ALL repairs the 'Mech, and never sends it out of the force")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::vector<std::shared_ptr<MCLogMech>> force = GlobalLog()->ForceMechList->Mechs;
+    const std::shared_ptr<MCLogMech> mech = force.front();
+    ResourcePoints = RepairPoints;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+
+    for (const SDL_Scancode key : {SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_SPACE})
+    {
+        const MCTest::Scope scope{SDL_GetScancodeName(key)};
+        HalveArmor(*mech);
+        MCDeploy::Changed();
+        MCTestGame::RunFrame(FlowFrame);
+        KeyOn(OnRow(screen, "force0", ".repair"), key);
+        CHECK(!MCMechBay::StructureDamaged(*mech));
+        REQUIRE(GlobalLog()->ForceMechList->Mechs == force);
+        KeyOn(ElementOf(screen, "armor"), key);
+        REQUIRE(GlobalLog()->ForceMechList->Mechs == force);
+    }
+
+    // The row's own: Enter still sends its 'Mech to the INVENTORY.
+    KeyOn(ElementOf(screen, "force0"), SDL_SCANCODE_RETURN);
+    CHECK(!std::ranges::contains(GlobalLog()->ForceMechList->Mechs, mech));
+}
+
+/// <summary>
 /// BRIEFING's picked 'Mech's row as CLASSIC's block (the user's, 14 Dec: "the outline like classic", "the 11m line",
 /// "refit all / repair all ... greyed out ... even when its not needed"): 1998's outline in its damage's shades and its
 /// height line, butted, inside the well; REFIT ALL and REPAIR ALL always there, greyed with nothing to mend and a click
