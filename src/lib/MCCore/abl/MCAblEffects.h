@@ -47,7 +47,8 @@ namespace MCAblEffects
 
     /// <summary>
     /// Makes <paramref name="effect"/>, a routine's own, keeping it for the guests on a co-op host's game (a unit's
-    /// activation, a reveal or an objective's place made again while it waits, once): what the routine answers the script.
+    /// making or activation, a reveal or an objective's place made again while it waits, once): what the routine answers
+    /// the script.
     /// </summary>
     int32_t Make(const MCAblEffect& effect);
 

@@ -92,7 +92,10 @@ namespace
         {
             case Key::SetObjectActive:
             {
-                // One waiting stands, until something is set the other way or a unit it may name is made.
+                // One waiting stands, until what it names (a group may hold any unit) is set the other way or a unit is
+                // made. X3-1 sets others the other way every turn too, once its roadblock's power is out.
+                const int32_t part = effect.Integers.front();
+
                 for (const MCAblEffect& kept : std::views::reverse(Kept))
                 {
                     if (kept == effect)
@@ -101,10 +104,21 @@ namespace
                     }
 
                     if (kept.Routine == Key::ObjectCreate ||
-                        (kept.Routine == effect.Routine && kept.Integers.back() != effect.Integers.back()))
+                        (kept.Routine == effect.Routine && kept.Integers.back() != effect.Integers.back() &&
+                         (kept.Integers.front() == part || IsGroupId(kept.Integers.front()) || IsGroupId(part))))
                     {
                         break;
                     }
+                }
+
+                break;
+            }
+            case Key::ObjectCreate:
+            {
+                // A unit is made once; X3-1 asks for its own every turn for ten seconds.
+                if (std::ranges::contains(Kept, effect))
+                {
+                    return;
                 }
 
                 break;
