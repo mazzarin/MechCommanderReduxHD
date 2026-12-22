@@ -4,6 +4,7 @@
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
@@ -21,6 +22,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectType.h"
 
 // Port-only (Redux HD): a dropped player's units handed to a teammate still playing (network/MCMechHandover.h).
 
@@ -470,6 +472,86 @@ TEST_CASE_ISOLATED(
     }
 
     sally.Leave();
+}
+
+namespace
+{
+    /// <summary>BOB's two 'Mechs: his lance's point and the other.</summary>
+    constexpr int32_t BobsPoint = 513;
+    constexpr int32_t BobsOther = 514;
+
+    /// <summary>
+    /// Mission 1 as a match of three at <paramref name="port"/>, this game (ANN) its host and server, BOB her teammate
+    /// gone mid-battle and his lance's two 'Mechs hers.
+    /// </summary>
+    std::shared_ptr<MCMultiPlayer> MatchWithBobsMechs(std::string_view port, MCTestGuest::Guest& sally,
+                                                      MCTestGuest::Guest& bob)
+    {
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCMultiPlayer> game = HostMatch(port, "ANN");
+        REQUIRE_EQ(JoinMatch(sally, port), 1);
+        REQUIRE_EQ(JoinMatch(bob, port), 2);
+        const std::array forces = {MCForce{.Player = 0, .Team = InnerSphereTeam(), .Parts = {512}},
+                                   MCForce{.Player = 1, .Team = ClanTeam(), .Parts = {896, 908, 909}},
+                                   MCForce{.Player = 2, .Team = InnerSphereTeam(), .Parts = {BobsPoint, BobsOther}}};
+        MakeMatch(*game, forces);
+        MCTestGuest::Settle();
+        bob.Leave();
+        REQUIRE(MCTestGuest::SettleUntil([] { return TacticalInterface()->Battle().FindUnit(BobsOther) != nullptr; }));
+        REQUIRE(MCTestGuest::SettleUntil([] { return !TacticalInterface()->MechBar->Dancing; }));
+        return game;
+    }
+
+    /// <summary>
+    /// ANN picks both of BOB's 'Mechs, then <paramref name="lose"/> loses her the one that led his lance: the battle goes
+    /// on, that one out of what she picked, the other still in it.
+    /// </summary>
+    void CheckHandedPointLost(std::string_view port, const std::function<void(MCBattleMech&)>& lose)
+    {
+        MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+        MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+        const std::shared_ptr<MCMultiPlayer> game = MatchWithBobsMechs(port, sally, bob);
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        const auto point = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(BobsPoint));
+        REQUIRE(point != nullptr);
+        REQUIRE(point->GetPoint() == point);
+        iface->ClearMechSelection();
+        iface->SelectMech(BobsPoint);
+        iface->SelectMech(BobsOther);
+        lose(*point);
+        CHECK(point->IsDisabled() != 0);
+        CHECK(!iface->IsSelected(BobsPoint));
+        CHECK(iface->IsSelected(BobsOther));
+        MCTestGuest::Settle();
+        CHECK(game->InMission);
+        sally.Leave();
+    }
+}
+
+/// <summary>
+/// A handed 'Mech that led its old player's lance leads none of its new player's: its pilot ejecting takes it out of
+/// what she picked, as any 'Mech's in no lance. Red before: the game looked for its lance past the four, and ended.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pilot of a dropped player's lead 'Mech ejects and its new player's battle goes on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedPointLost("29803", [](MCBattleMech& mech) { mech.HandleEjection(); });
+    }
+}
+
+/// <summary>The same 'Mech destroyed, once its wreck is down. Red before: as when its pilot ejects.</summary>
+TEST_CASE_ISOLATED("game: a dropped player's lead 'Mech is destroyed and its new player's battle goes on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHandedPointLost("29805",
+                             [](MCBattleMech& mech)
+                             {
+                                 mech.GetObjectType()->HandleDestruction(mech, 0);
+                                 REQUIRE(MCTestGuest::SettleUntil([&mech] { return mech.WreckDone; }));
+                             });
+    }
 }
 
 namespace
