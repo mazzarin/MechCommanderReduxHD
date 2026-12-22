@@ -4,6 +4,7 @@
 #include "gui/MCGuiCallback.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
+#include "camera/MCViewWindow.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
@@ -346,6 +347,15 @@ namespace
             run.PanFrom = std::atan2(eye->Position.Y, eye->Position.X);
         }
 
+        // PROBE: the pan at MC_PERF_PAN_ZOOM lines (the furthest zoom at most).
+        if (const char* lines = SDL_getenv("MC_PERF_PAN_ZOOM"); lines != nullptr && MCMainView() != nullptr)
+        {
+            MCFixedZoomHeight = 0.0f;
+            MCMainView()->ZoomTo(static_cast<float>(SDL_atoi(lines)));
+            MCMainView()->ZoomHeight = MCMainView()->ZoomTarget;
+            MCFrameLog::Note(std::format("probe: the pan at {:.0f} lines", MCMainView()->ZoomTarget));
+        }
+
         run.PanStart = ScenarioTime;
         run.Phase = MCPhase::Pan;
     }
@@ -505,8 +515,13 @@ namespace
             }
             case MCPhase::Battle:
             {
+                // PROBE: MC_PERF_BATTLE_FRAMES cuts the battle short.
+                static const int32_t battleFrames =
+                    SDL_getenv("MC_PERF_BATTLE_FRAMES") != nullptr ? SDL_atoi(SDL_getenv("MC_PERF_BATTLE_FRAMES")) : 0;
+
                 if (ScenarioTime - run.BattleStart >=
-                    static_cast<float>(run.Spec.Frames) / static_cast<float>(MCBattleSpec::FramesPerSecond))
+                    static_cast<float>(battleFrames > 0 ? battleFrames : run.Spec.Frames) /
+                        static_cast<float>(MCBattleSpec::FramesPerSecond))
                 {
                     StartPan(run);
                     PanTo(run.PanFrom);
