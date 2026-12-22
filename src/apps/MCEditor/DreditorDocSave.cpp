@@ -549,6 +549,9 @@ void DreditorDoc::OnQuickSave()
         nameDocument(path);
     }
 
+    // Port-only (Redux HD): the missions' folder, as a full save makes it: a new map's first save has files to put there.
+    CreateDirectoryA(dataPath + MISSIONS_FOLDER, nullptr);
+
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     if (saveMap(path, true, MissionSave::Quick))

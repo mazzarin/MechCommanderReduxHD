@@ -56,8 +56,9 @@ inline constexpr int32_t REGION_EDGE = -1;
 
 /// <summary>
 /// Port-only (Redux HD): what a save of the mission writes. A full save writes its mission FIT and scripts after its
-/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows and save game, so a match map's save keeps the
-/// needs the last full save gave it (MultiMap::writeSave), which say what the mission on disk holds.
+/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
+/// so a match map's save keeps the needs the last full save gave it (MultiMap::writeSave), which say what the mission on
+/// disk holds.
 /// </summary>
 enum class MissionSave
 {
@@ -251,11 +252,12 @@ public:
     /// <summary>
     /// Puts each side's units in force groups (<see cref="assignForceGroups"/>), then writes a MissionAssignments row per
     /// unit, side by side in the order the rows are read back (MCUnitSidePasses, force group, role), and its orders to
-    /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit). Port-only (Redux HD): the orders
-    /// on a full <paramref name="save"/> only, as the mission FIT that numbers the warriors is.
+    /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit). Port-only (Redux HD): there on a
+    /// full <paramref name="save"/> only, as the mission FIT that numbers the warriors is; a Quick Save's orders go to a
+    /// file of their own (QuickOrdersPath), which a full save deletes.
     /// </summary>
     /// <returns>true.</returns>
-    /// <remarks>0x004598e0.</remarks>
+    /// <remarks>0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.</remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
@@ -529,7 +531,8 @@ public:
     bool loadMissionData(DaoDatabase& database, long missionId);
     /// <summary>
     /// Places the mission's units from MissionAssignments (a mech or a vehicle each, with its pilot), then gives each
-    /// its orders from the mission's warrior FIT.
+    /// its orders from the mission's warrior FIT; port-only (Redux HD): from its last Quick Save's (QuickOrdersPath), when
+    /// no full save came after.
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045a330.</remarks>
