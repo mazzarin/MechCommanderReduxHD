@@ -28,19 +28,22 @@ auto MCWindowShade::Of(const MCWindow& window) -> std::shared_ptr<const MCWindow
 auto MCWindowShade::Shown(const MCWindow& window) -> std::vector<uint8_t>
 {
     const std::span<const uint8_t> pixels = window.Bytes();
-    std::vector<uint8_t> shown(pixels.begin(), pixels.end());
+    const std::shared_ptr<const MCWindowShade> shade = Of(window);
 
-    if (const std::shared_ptr<const MCWindowShade> shade = Of(window); shade != nullptr && !shown.empty())
+    if (shade == nullptr)
     {
-        const auto width = static_cast<size_t>(shade->Width);
-        std::vector<int32_t> columns(width);
-        std::ranges::iota(columns, 0);
+        return {pixels.begin(), pixels.end()};
+    }
 
-        for (int32_t y = 0; y < shade->Height; ++y)
-        {
-            const size_t row = static_cast<size_t>(y) * width;
-            shade->Map(std::span(shown).subspan(row, width), pixels.subspan(row, width), columns, y);
-        }
+    std::vector<uint8_t> shown(pixels.size());
+    const auto width = static_cast<size_t>(shade->Width);
+    std::vector<int32_t> columns(width);
+    std::ranges::iota(columns, 0);
+
+    for (int32_t y = 0; y < shade->Height; ++y)
+    {
+        const size_t row = static_cast<size_t>(y) * width;
+        shade->Map(std::span(shown).subspan(row, width), pixels.subspan(row, width), columns, y);
     }
 
     return shown;
