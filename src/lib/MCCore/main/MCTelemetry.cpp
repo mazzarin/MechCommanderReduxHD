@@ -58,6 +58,8 @@ namespace
     constexpr int32_t MaxLinkReports = 32;
     /// <summary>The refused loads' reports a run sends at most: a player tries a save or two; a loop of them stops.</summary>
     constexpr int32_t MaxLoadReports = 10;
+    /// <summary>The refusals over the game's data (DataRefused) a run reports at most: each once, of a few maps.</summary>
+    constexpr size_t MaxDataReports = 10;
     /// <summary>What the server is given of a string from the system (a model's name, a frame), at most.</summary>
     constexpr size_t MaxTextLength = 200;
 
@@ -302,6 +304,8 @@ namespace
     int32_t LinkReports = 0;
     /// <summary>The refused loads reported this run.</summary>
     int32_t LoadReports = 0;
+    /// <summary>The refusals over the game's data reported this run, as sent.</summary>
+    std::set<std::string> DataReports;
     /// <summary>The black box: in the backend's mapped file, or here without one.</summary>
     MCBlackBox MemoryBox{};
     std::reference_wrapper<MCBlackBox> Box = MemoryBox;
@@ -1284,6 +1288,7 @@ auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
     LastFrame.reset();
     LinkReports = 0;
     LoadReports = 0;
+    DataReports.clear();
 }
 
 auto MCTelemetry::ContentOf(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
@@ -1713,6 +1718,57 @@ auto MCTelemetry::LoadRefused(const MCRefusedLoad& load) -> void
     text("section", load.Save.Section);
     text("field", load.Save.Field);
     SendReport(ReportStart("load", Machine.AppVersion).Raw("load", json.Close()).Close());
+}
+
+auto MCTelemetry::DataRefused(const MCDataRefusal& refusal) -> void
+{
+    if (!Reporting())
+    {
+        return;
+    }
+
+    const auto side = [](const MCDataSide& data)
+    {
+        return MCJsonObject()
+            .Integer("release", data.Release)
+            .Flag("copy", data.Copy)
+            .Integer("others", data.Others)
+            .Close();
+    };
+
+    MCJsonObject json;
+    json.Text("mission", refusal.Mission).Raw("ours", side(refusal.Ours));
+
+    if (refusal.Theirs.has_value())
+    {
+        json.Raw("theirs", side(*refusal.Theirs))
+            .Flag("sharedDiffers", refusal.SharedDiffers)
+            .Flag("missionDiffers", refusal.MissionDiffers);
+    }
+
+    std::string files;
+
+    for (const MCDataRefusedFile& file : refusal.Files)
+    {
+        files += files.empty() ? "" : ",";
+        files += MCJsonObject().Text("path", file.Path).Text("ours", file.Ours).Text("theirs", file.Theirs).Close();
+    }
+
+    const std::string data = json.Raw("files", "[" + files + "]").Close();
+
+    if (DataReports.contains(data))
+    {
+        return;
+    }
+
+    if (DataReports.size() >= MaxDataReports)
+    {
+        SDL_Log("Reports: %zu refusals over the game's data reported this run: no more are", MaxDataReports);
+        return;
+    }
+
+    DataReports.insert(data);
+    SendReport(ReportStart("data", Machine.AppVersion).Raw("data", data).Close());
 }
 
 auto MCTelemetry::MessageIn(uint16_t type, size_t bytes) -> void

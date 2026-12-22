@@ -55,6 +55,7 @@ struct MCKeptDataHashes
         uint8_t Versions = 0;
         /// <summary>Its length and XXH3-64; none: the game hasn't it.</summary>
         std::optional<std::pair<uint64_t, uint64_t>> Digest;
+        MCDataFrom From = MCDataFrom::Missing;
     };
 
     /// <summary>The hash versions a part is laid out at (MCDataHashVersion::V2, V2Stock, V3).</summary>
@@ -153,6 +154,11 @@ namespace
     /// map's files, so copies of a map with and without them share a room; version 2 counts them.
     /// </summary>
     constexpr std::array<std::string_view, 1> HdPictureKinds = {".HD"};
+    /// <summary>
+    /// Port-only (Redux HD): the kinds of a map's files the game reads from TerrainPath besides its pictures (MCTerrain,
+    /// MCTerrainTiles, MCMapBlockManager, MCObjectBlockManager, MCScenario's load).
+    /// </summary>
+    constexpr std::array<std::string_view, 7> ReadMapKinds = {".FIT", ".DAT", ".GMM", ".ELV", ".OBJ", ".BDG", ".PRE"};
     /// <summary>
     /// The mechs' shape data their types read (MCBattleMechType): the hot spots their weapons fire from and how many
     /// a gesture has, their jumps' and falls' heights, their jump jets.
@@ -436,6 +442,39 @@ namespace
         return MCFileStamp{};
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): where <paramref name="gamePath"/>, stamped <paramref name="stamp"/> (StampOf), is read from.
+    /// </summary>
+    MCDataFrom FromOf(std::string_view gamePath, const std::optional<MCFileStamp>& stamp)
+    {
+        if (!stamp.has_value())
+        {
+            return MCDataFrom::Made;
+        }
+
+        if (MCReleaseData::Find(gamePath))
+        {
+            return MCDataFrom::Release;
+        }
+
+        if (stamp->Loose)
+        {
+            return MCDataFrom::Loose;
+        }
+
+        const std::string key = Key(gamePath);
+
+        for (const std::unique_ptr<MCFastFile>& archive : MCGameContext::Current().FastFiles().Files())
+        {
+            if (archive->Find(key).has_value())
+            {
+                return IsStockArchive(*archive) ? MCDataFrom::Stock : MCDataFrom::Added;
+            }
+        }
+
+        return MCDataFrom::Missing;
+    }
+
     /// <summary>Whether <paramref name="until"/> (none: never) has come.</summary>
     bool Late(std::optional<std::chrono::steady_clock::time_point> until)
     {
@@ -520,7 +559,8 @@ namespace
                                  .Versions = file.Versions,
                                  .Digest = file.Digest.has_value()
                                                ? std::optional(std::pair(file.Digest->Length, file.Digest->Hash))
-                                               : std::nullopt});
+                                               : std::nullopt,
+                                 .From = file.From});
             }
 
             return lines;
@@ -592,6 +632,7 @@ namespace
             std::optional<MCFileStamp> Stamp;
             /// <summary>Port-only (Redux HD): the hash versions it counts in (VersionBit's), every way it was reached.</summary>
             uint8_t Versions = 0;
+            MCDataFrom From = MCDataFrom::Missing;
         };
 
         /// <summary>
@@ -636,6 +677,7 @@ namespace
 
             // Stamped before it's read, so a file changed meanwhile reads as changed the next time.
             file->second.Stamp = StampOf(gamePath);
+            file->second.From = FromOf(gamePath, file->second.Stamp);
             _FilesRead++;
             MCFile reader;
 
@@ -719,7 +761,8 @@ namespace
     /// <summary>
     /// The gameplay files of the map <paramref name="map"/> (a scenario's TerrainFileName): every file in TerrainPath
     /// named after it (the map's own name before the first dot), but its pictures; port-only (Redux HD): its Redux HD
-    /// pictures in version 2 alone (HdPictureKinds).
+    /// pictures in version 2 alone (HdPictureKinds), and on a map the release's copy holds, which a match reads there,
+    /// a file the copy lacks only when it's of a kind the game reads (ReadMapKinds).
     /// </summary>
     void AddMapFiles(MCDataFiles& files, std::string_view map)
     {
@@ -733,9 +776,21 @@ namespace
             TerrainPath, [&prefix](std::string_view name)
             { return name.starts_with(prefix) && !OfKind(name, PictureKinds); }, MCListed::Mission);
 
+        const auto ofTheCopy = [](const std::string& path) { return static_cast<bool>(MCReleaseData::Find(path)); };
+        const bool mapOfTheCopy = std::ranges::any_of(paths, ofTheCopy);
+
         for (const std::string& path : paths)
         {
-            files.Add(path, OfKind(Key(path), HdPictureKinds) ? InV2 : AllVersions);
+            const std::string key = Key(path);
+
+            if (mapOfTheCopy && !ofTheCopy(path) && !OfKind(key, ReadMapKinds))
+            {
+                SDL_Log("Game data: %s isn't counted: it's not the release's, and the game never reads it",
+                        path.c_str());
+                continue;
+            }
+
+            files.Add(path, OfKind(key, HdPictureKinds) ? InV2 : AllVersions);
         }
     }
 
@@ -925,6 +980,9 @@ namespace
         /// <summary>The part, as the log names it.</summary>
         [[nodiscard]] const std::string& What() const { return _What; }
 
+        /// <summary>Port-only (Redux HD): the part as hashed, once it's worked out.</summary>
+        [[nodiscard]] const std::shared_ptr<const MCKeptPart>& Done() const { return _Done; }
+
     private:
         /// <summary><see cref="Step"/>'s work.</summary>
         std::shared_ptr<const MCKeptPart> Work(std::optional<std::chrono::steady_clock::time_point> until)
@@ -1089,6 +1147,7 @@ struct MCDataHashJob::MCWork
 {
     MCWork(std::string_view missionFile, std::shared_ptr<MCKeptDataHashes> kept, bool playing)
         : MissionFile(missionFile)
+        , Playing(playing)
         , Kept(std::move(kept))
         , Shared(SharedPart(*Kept, playing))
         , Mission(
@@ -1098,6 +1157,8 @@ struct MCDataHashJob::MCWork
     }
 
     std::string MissionFile;
+    /// <summary>Whether the release's copy is read for it.</summary>
+    bool Playing = false;
     /// <summary>The context's kept parts, held while the job works on them.</summary>
     std::shared_ptr<MCKeptDataHashes> Kept;
     /// <summary>Whether the mission file is there (none: not looked for yet).</summary>
@@ -1183,6 +1244,45 @@ std::optional<MCDataHashes> MCDataHashJob::Run(std::optional<std::chrono::steady
     ListFiles(*work.Kept, work.Shared.What(), *shared);
     ListFiles(*work.Kept, work.Mission.What(), *mission);
     return work.Report;
+}
+
+MCDataSaid MCDataHashJob::Said() const
+{
+    const MCWork& work = *_Work;
+    const std::shared_ptr<const MCKeptPart>& shared = work.Shared.Done();
+    const std::shared_ptr<const MCKeptPart>& mission = work.Mission.Done();
+    MCDataSaid said{.Release = static_cast<uint32_t>(MCReleaseData::Release()), .Copy = work.Playing};
+
+    if (shared == nullptr || mission == nullptr)
+    {
+        return said;
+    }
+
+    said.Shared = HashOf(*shared, MCDataHashVersion::V3);
+    said.Mission = HashOf(*mission, MCDataHashVersion::V3);
+    said.Files.reserve(mission->Files.size() + shared->Files.size());
+    // A file in both parts (a pilot the mission names) once.
+    std::set<std::string> missions;
+
+    for (const std::shared_ptr<const MCKeptPart>& part : {mission, shared})
+    {
+        for (const MCFileLine& file : part->Files)
+        {
+            if ((file.Versions & FromV3) == 0 ||
+                (part == mission ? !missions.insert(Key(file.Path)).second : missions.contains(Key(file.Path))))
+            {
+                continue;
+            }
+
+            const auto [length, hash] = file.Digest.value_or(std::pair<uint64_t, uint64_t>());
+            said.Files.push_back({.Path = file.Path,
+                                  .From = file.Digest.has_value() ? file.From : MCDataFrom::Missing,
+                                  .Length = static_cast<uint32_t>(length),
+                                  .Hash = static_cast<uint32_t>(hash)});
+        }
+    }
+
+    return said;
 }
 
 size_t MCDataHashJob::FilesRead() const

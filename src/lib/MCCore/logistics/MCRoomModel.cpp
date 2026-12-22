@@ -121,6 +121,15 @@ namespace
     constexpr std::string_view OneDiffersDo = "Update both games to the latest Redux HD.";
     constexpr std::string_view ManyDifferDo = "Update every game to the latest Redux HD.";
     /// <summary>
+    /// Port-only (Redux HD): what to do when every game named has this one's release, so an update changes nothing; and
+    /// the files known to differ, by name, at most <see cref="MostDifferingNamed"/> of them.
+    /// </summary>
+    constexpr std::string_view OneDiffersSameReleaseDo = "Remove any mods or added files from both games.";
+    constexpr std::string_view ManyDifferSameReleaseDo = "Remove any mods or added files from every game.";
+    constexpr std::string_view DifferingFilesFormat = "What differs: {}.";
+    constexpr std::string_view MoreDifferingFormat = " and {} more";
+    constexpr size_t MostDifferingNamed = 2;
+    /// <summary>
     /// Port-only (Redux HD): names the files this game's copy of the release's data lacks (lib/MCReleaseData.h): the
     /// game folder's were changed, so its data may be what differs.
     /// </summary>
@@ -2085,6 +2094,25 @@ auto MCRoomModel::FilesAnswered() -> void
     const auto differingCount = std::ranges::count_if(Seats, differs);
     const std::string differing =
         MCNamedInSentence(Seats, differs, [](const MCSeat& seat) -> const std::string& { return seat.Name; });
+    // Port-only (Redux HD): whether an update could help, and the files that differ, each once.
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    bool sameRelease = true;
+    std::vector<std::string> differingFiles;
+
+    for (const MCSeat& seat : Seats | std::views::filter(differs))
+    {
+        sameRelease = sameRelease && game->HasThisRelease(seat.Id);
+
+        for (const MCDataDifference& difference : game->DataDifferences(seat.Id))
+        {
+            const auto isIt = [&difference](const std::string& path) { return MCIEquals(path, difference.Path); };
+
+            if (std::ranges::none_of(differingFiles, isIt))
+            {
+                differingFiles.push_back(difference.Path);
+            }
+        }
+    }
 
     for (MCSeat& seat : Seats)
     {
@@ -2098,8 +2126,10 @@ auto MCRoomModel::FilesAnswered() -> void
 
     if (!differing.empty())
     {
-        text += (text.empty() ? "" : "\n") +
-                std::format(DiffersFormat, differing, differingCount == 1 ? OneDiffersDo : ManyDifferDo);
+        const std::string_view toDo = sameRelease
+                                          ? (differingCount == 1 ? OneDiffersSameReleaseDo : ManyDifferSameReleaseDo)
+                                          : (differingCount == 1 ? OneDiffersDo : ManyDifferDo);
+        text += (text.empty() ? "" : "\n") + std::format(DiffersFormat, differing, toDo);
 
         if (!MCReleaseData::Whole())
         {
@@ -2116,6 +2146,24 @@ auto MCRoomModel::FilesAnswered() -> void
             }
 
             text += "\n" + std::format(LackingText, lacking);
+        }
+        else if (sameRelease && !differingFiles.empty())
+        {
+            std::string named;
+
+            for (const std::string& file : differingFiles | std::views::take(MostDifferingNamed))
+            {
+                named += (named.empty() ? "" : LackingSeparator);
+                named += file;
+            }
+
+            if (differingFiles.size() > MostDifferingNamed)
+            {
+                const size_t more = differingFiles.size() - MostDifferingNamed;
+                named += std::vformat(MoreDifferingFormat, std::make_format_args(more));
+            }
+
+            text += "\n" + std::format(DifferingFilesFormat, named);
         }
     }
 

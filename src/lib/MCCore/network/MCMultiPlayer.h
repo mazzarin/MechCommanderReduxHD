@@ -13,6 +13,7 @@
 #include "linkup/MCFidpNetworkProtocol.h"
 #include "linkup/MCSessionManager.h"
 #include "network/MCCoopDrift.h"
+#include "network/MCDataReport.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
@@ -1149,8 +1150,37 @@ public:
     /// </summary>
     bool TakeWarmUpReport(uint32_t from, std::string_view fileName);
 
-    /// <summary>Sends player <paramref name="to"/> the report <paramref name="value"/> on mission file <paramref name="fileName"/>.</summary>
-    void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value);
+    /// <summary>
+    /// Sends player <paramref name="to"/> the report <paramref name="value"/> on mission file <paramref name="fileName"/>;
+    /// port-only (Redux HD), after its name <paramref name="answer"/>, what the hash was worked out from
+    /// (network/MCDataReport.h), to a host that compares at version 3 (an earlier one's reading ends at the name).
+    /// </summary>
+    void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value,
+                        const std::optional<MCDataAnswer>& answer = std::nullopt);
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: keeps what player <paramref name="playerId"/>'s file report says of its data after
+    /// the name (<paramref name="answer"/>, the bytes after its NUL), in place of an earlier one's.
+    /// </summary>
+    void TakeDataAnswer(uint32_t playerId, std::span<const uint8_t> answer);
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: whether player <paramref name="playerId"/>'s last file report says its game has
+    /// this one's release of the game's files.
+    /// </summary>
+    [[nodiscard]] bool HasThisRelease(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: the files player <paramref name="playerId"/>'s data differ in from this game's, as
+    /// its last file report says; of a game that says nothing, this game's that aren't the release's own.
+    /// </summary>
+    [[nodiscard]] std::vector<MCDataDifference> DataDifferences(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: logs and reports (MCTelemetry::DataRefused) what keeps player
+    /// <paramref name="playerId"/> out, its report on the file last asked about having differed.
+    /// </summary>
+    void NoteDataDiffers(uint32_t playerId) const;
 
     /// <summary>
     /// Port-only (Redux HD): the hash version a report to player <paramref name="playerId"/> (a host that asked) carries,
@@ -1378,6 +1408,10 @@ public:
     MCDataHashes AskedFileHash;
     /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of, for the log.</summary>
     std::string AskedFile;
+    /// <summary>Port-only (Redux HD): what <see cref="AskedFileHash"/> was worked out from.</summary>
+    MCDataSaid AskedFileData;
+    /// <summary>Port-only (Redux HD): what each player's last file report says of its data (TakeDataAnswer), by id.</summary>
+    std::map<uint32_t, MCDataAnswer> PlayerData;
 
     /// <summary>
     /// Port-only (Redux HD): an inquiry held while this game works out its own hash of the mission file

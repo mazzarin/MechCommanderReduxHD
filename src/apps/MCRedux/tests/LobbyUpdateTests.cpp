@@ -21,6 +21,8 @@
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
+#include "main/MCTelemetry.h"
+#include "network/MCDataReport.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRoomEnd.h"
@@ -1494,6 +1496,19 @@ TEST_CASE_ISOLATED("game: a lobby's guest answers only the host's latest map che
     CHECK(reports.contains({second, whole}));
     // Port-only (Redux HD): at version 2, as to a host that says no version 3 (this one says no rules).
     CHECK(reports.contains({second, MCMissionDataHash(second, MCDataHashVersion::V2)}));
+    CHECK(bob.DataAnswers().at(second).empty());
+
+    // To a host that compares at version 3: after the name, what its hash was worked out from.
+    bob.SendRules(ann, MCMatchRule::Supported);
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->DataHashVersionOf(bob.Id()) == MCDataHashVersion::V3; }));
+    bob.SendFileInquiry(ann, first);
+    REQUIRE(SettleUntil([&] { return bob.DataAnswers().contains(first); }));
+    CHECK(bob.FileReports().contains({first, MCMissionDataHash(first)}));
+    MCDataHashJob job(first);
+    static_cast<void>(job.Finish());
+    CHECK(!job.Said().Files.empty());
+    CHECK(MCReadDataAnswer(bob.DataAnswers().at(first)) ==
+          std::optional(MCDataAnswerOf(job.Said(), MCTelemetry::Reporting())));
 }
 
 /// <summary>

@@ -793,6 +793,9 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<s
 
     Play(std::move(played));
     OpenGameFastFiles();
+    // The copy opened again is read again when a match is on (closed, it no longer was, and the rest of the room read
+    // the game folder, mods and all): the game's own data's alone, as a fan campaign's isn't the release's.
+    MCReleaseData::SetPlaying(!InPlayId().has_value() && context.MultiPlayer() != nullptr);
 
     // HD art's packs found again for the new data now (the campaign's own HD and its unmade list), as its next frame
     // would: what this change's later pieces read ahead for the briefing is read from the right ones.

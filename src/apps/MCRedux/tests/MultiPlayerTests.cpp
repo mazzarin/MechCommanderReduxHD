@@ -4040,6 +4040,111 @@ TEST_CASE("network: a sliced hash works a quarter of the frame, from a milliseco
 }
 
 /// <summary>
+/// Port-only (Redux HD): what a file report says of its game's data after the name (network/MCDataReport.h) reads back
+/// as sent; one cut short, of a later layout or with a source that isn't one reads as none; a path no report may name
+/// is left out; and the two games' files are held against each other.
+/// </summary>
+TEST_CASE("network: a file report's answer names the files that aren't the release's, and is read with care")
+{
+    const MCDataFileSaid bridges{
+        .Path = "data\\terrain\\m0101.bdg", .From = MCDataFrom::Loose, .Length = 1040, .Hash = 0x99887766};
+    const MCDataFileSaid system{
+        .Path = "data\\missions\\gamesys.fit", .From = MCDataFrom::Release, .Length = 9000, .Hash = 0x0a1b2c3d};
+    const MCDataFileSaid added{
+        .Path = "data\\missions\\warriors\\new.fit", .From = MCDataFrom::Added, .Length = 7, .Hash = 0xffffffff};
+    MCDataSaid data{.Release = 21,
+                    .Copy = true,
+                    .Shared = 0x1122334455667788,
+                    .Mission = 0x99aabbccddeeff00,
+                    .Files = {bridges, system, added}};
+
+    const MCDataAnswer answer = MCDataAnswerOf(data, true);
+    CHECK_EQ(answer.Others, 2u);
+    CHECK((answer.Files == std::vector{bridges, added}));
+    const std::vector<uint8_t> bytes = MCDataAnswerBytes(answer);
+    CHECK(MCReadDataAnswer(bytes) == std::optional(answer));
+
+    // A game without the copy: its stock archives' files are the release's as far as it knows.
+    MCDataSaid noCopy = data;
+    noCopy.Copy = false;
+    noCopy.Files[0].From = MCDataFrom::Stock;
+    CHECK((MCDataAnswerOf(noCopy, false).Files == std::vector{added}));
+
+    // Cut anywhere, of a later layout, with a source past the last or more files than said: none.
+    for (size_t length = 0; length < bytes.size(); length++)
+    {
+        CHECK(!MCReadDataAnswer(std::span(bytes).first(length)).has_value());
+    }
+
+    constexpr size_t LayoutAt = 1;
+    constexpr size_t OthersAt = 23;
+    constexpr size_t FirstFileAt = 28;
+    const auto isReadWith = [&bytes](size_t at, uint8_t value)
+    {
+        std::vector<uint8_t> changed = bytes;
+        changed.at(at) = value;
+        return MCReadDataAnswer(changed).has_value();
+    };
+
+    CHECK(isReadWith(OthersAt, 3));
+    CHECK(!isReadWith(0, 0));
+    CHECK(!isReadWith(LayoutAt, 2));
+    CHECK(!isReadWith(OthersAt, 1));
+    CHECK(!isReadWith(FirstFileAt, 6));
+
+    // A path that could be one on a computer, or draw something: left out, and still counted.
+    for (const std::string_view path : {"C:\\Users\\Pat\\data\\a.fit", "data\\<b>.fit", "data\\a\nb.fit", "data\\", ""})
+    {
+        CHECK(!MCDataPathSayable(path));
+        MCDataAnswer forged = answer;
+        forged.Files[0].Path = path;
+        const std::optional<MCDataAnswer> read = MCReadDataAnswer(MCDataAnswerBytes(forged));
+        REQUIRE(read.has_value());
+        CHECK((read->Files == std::vector{added}));
+        CHECK(!read->SaysAll());
+    }
+
+    CHECK(MCDataPathSayable("DATA\\terrain\\my map (2).fit"));
+    CHECK(!MCDataPathSayable("data\\" + std::string(92, 'x')));
+
+    // The most files said.
+    data.Files.assign(40, bridges);
+    CHECK_EQ(MCDataAnswerOf(data, true).Files.size(), MCDataAnswerMostFiles);
+    CHECK_EQ(MCDataAnswerOf(data, true).Others, 40u);
+
+    // Held against the host's: a file whose contents differ, one the host counts not at all, and one of the host's own.
+    const auto paths = [](const std::vector<MCDataDifference>& differences)
+    {
+        std::vector<std::string> named;
+        std::ranges::transform(differences, std::back_inserter(named), &MCDataDifference::Path);
+        return named;
+    };
+
+    MCDataFileSaid hostBridges = bridges;
+    hostBridges.Path = "DATA\\terrain\\M0101.bdg";
+    hostBridges.From = MCDataFrom::Release;
+    const MCDataFileSaid hostOwn{
+        .Path = "data\\missions\\pbrain.abl", .From = MCDataFrom::Loose, .Length = 1, .Hash = 1};
+    MCDataSaid host{.Release = 21, .Copy = true, .Files = {hostBridges, system, hostOwn}};
+    CHECK((paths(MCDataDifferences(host, answer)) == std::vector{added.Path, hostOwn.Path}));
+    host.Files[0].Length++;
+    const std::vector<MCDataDifference> all = MCDataDifferences(host, answer);
+    CHECK((paths(all) == std::vector{bridges.Path, added.Path, hostOwn.Path}));
+    CHECK(all[0].Ours == std::optional(host.Files[0]));
+    CHECK(all[0].Theirs == std::optional(bridges));
+    CHECK(!all[1].Ours.has_value());
+    CHECK(!all[2].Theirs.has_value());
+    CHECK((paths(MCDataOthers(host)) == std::vector{hostOwn.Path}));
+
+    // The host's own aren't told apart from the player's when the answer couldn't say every file, or without the copy.
+    MCDataAnswer cut = answer;
+    cut.Others = 40;
+    CHECK((paths(MCDataDifferences(host, cut)) == std::vector{bridges.Path, added.Path}));
+    host.Copy = false;
+    CHECK((paths(MCDataDifferences(host, answer)) == std::vector{bridges.Path, added.Path}));
+}
+
+/// <summary>
 /// Port: the host checks a player's file report against its own hash of the mission it asked about: from a build that
 /// says it hashes its data (MCMatchRule::DataHashV2), the same hash has the same data, another differs; from a build that
 /// doesn't (an older one, or one that said nothing), any report but 0 has the file, unchecked; 0 is no file from any. A

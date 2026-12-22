@@ -172,11 +172,13 @@ The game can send short reports of how it runs, to make it run well on more comp
 starts (or, where the law requires it, asks you first); REPORTS, in Preferences, turns them off.
 
 - **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how
-  smoothly missions and matches ran, and crashes with what led up to them.
+  smoothly missions and matches ran, and crashes with what led up to them. When a player can't join your match because
+  their game data differs from yours, also which of the game's files differ.
 - **When:** each time the game starts; after each mission or multiplayer match of two minutes or more; when an
-  internet game's connection ends or a save won't load; and at the next start after a crash.
-- **Anonymous:** under a random ID your copy of the game makes, with no names, paths, saves, chat or addresses. The
-  server keeps the country a report came from, never the IP address.
+  internet game's connection ends, a save won't load or a player's game data differs; and at the next start after a
+  crash.
+- **Anonymous:** under a random ID your copy of the game makes, with no players' names, folders on your computer, saves,
+  chat or addresses. The server keeps the country a report came from, never the IP address.
 
 ## Mission Editor
 

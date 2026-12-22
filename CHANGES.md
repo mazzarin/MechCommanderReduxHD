@@ -581,7 +581,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   match plays by (the game system, components, objects, pilots, units and scripts), as the game finds them, loose files
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
-  and plays.
+  and plays. On the release's own maps, a leftover file in the map's folder that the game never reads doesn't count.
+  When both games have the same release, the session screen names the files that differ and says to remove mods and
+  added files, not to update.
 - **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
   (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
   game that missed the old host's last update takes the new host's (OB-274).

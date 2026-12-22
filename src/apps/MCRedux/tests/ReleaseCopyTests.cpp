@@ -9,6 +9,7 @@
 #include "lib/MCFilesAhead.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCSystemConfig.h"
@@ -648,6 +649,117 @@ TEST_CASE("release copy: in a match a fan map's own files, which the copy doesn'
     CHECK(std::ranges::find(mapFiles, std::string("data\\terrain\\fanmap.dat")) != mapFiles.end());
     Write(game.Path() / "data" / "terrain" / "fanmap.dat", "another version's cells");
     CHECK(matchHash().first != hash);
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match on a release's map, a file beside the map's own that the game never reads (one the
+/// editor or an old mod left) isn't counted, so it no longer keeps a player out; one of a kind the game reads is, and
+/// the answer to a host names it (network/MCDataReport.h).
+/// </summary>
+TEST_CASE("release copy: in a match a stray file of the release's map counts only when the game would read it")
+{
+    constexpr std::string_view StockMission = "data\\savegame\\STOCK.MPK";
+    const MCScratchFolder game(Group, "stray");
+    const MCScratchFolder user(Group, "stray-user");
+    WriteRelease(game.Path());
+    WriteArchive(game.Path() / "TERRAIN.FST", {{"data\\terrain\\stock.dat", "the release's cells"},
+                                               {"data\\terrain\\stock.elv", "the release's heights"}});
+    std::filesystem::remove(game.Path() / "DATA" / "SAVEGAME" / "STOCK.MPK");
+    WriteMission(game.Path() / "DATA" / "SAVEGAME" / "STOCK.MPK", "stock");
+    Write(game.Path() / "data" / "missions" / "stock.fit",
+          "FITini\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
+    InstallRelease(game.Path());
+
+    const auto matchReport = [&]
+    {
+        const MCGameFiles files(game.Path(), user.Path());
+        MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+        MCDataHashJob job(StockMission);
+        const MCDataHashes hashes = job.Finish();
+        return std::pair(hashes, job.Said());
+    };
+
+    const auto loose = [](const MCDataSaid& said)
+    {
+        std::vector<std::string> paths;
+
+        for (const MCDataFileSaid& file : MCDataAnswerOf(said, false).Files)
+        {
+            // (The test's small release has no shops of its own: missing from every game alike.)
+            if (file.From != MCDataFrom::Missing)
+            {
+                CHECK(file.From == MCDataFrom::Loose);
+                paths.push_back(file.Path);
+            }
+        }
+
+        return paths;
+    };
+
+    // The scenario's file is the one the copy lacks (it holds no loose missions).
+    const std::vector<std::string> clean = {"data\\missions\\stock.fit"};
+    const auto [hashes, said] = matchReport();
+    REQUIRE(hashes.V3 != 0u);
+    CHECK(said.Copy);
+    CHECK_EQ(said.Release, 9u);
+    CHECK((loose(said) == clean));
+
+    // Strays, and the map's own cells written over: the copy's are read.
+    const std::filesystem::path terrain = user.Path() / "data" / "terrain";
+    Write(terrain / "stock.new", "the editor's");
+    Write(terrain / "stock.fit.bak", "a mod's");
+    Write(terrain / "stock.dat", "a mod's cells");
+    CHECK((matchReport().first == hashes));
+
+    // A block the map doesn't have, of a kind the game reads.
+    Write(terrain / "stock.bdg", "a mod's bridges");
+    const auto [changed, changedSaid] = matchReport();
+    CHECK(changed.V3 != hashes.V3);
+    CHECK(changed.V2 != hashes.V2);
+    CHECK(changedSaid.Mission != said.Mission);
+    CHECK_EQ(changedSaid.Shared, said.Shared);
+    CHECK((loose(changedSaid) == std::vector<std::string>{"data\\missions\\stock.fit", "data\\terrain\\stock.bdg"}));
+
+    // Outside a match the folder's files count as ever.
+    const MCGameFiles files(game.Path(), user.Path());
+    const std::vector<std::string> counted = MCMissionDataFiles(StockMission);
+    CHECK(std::ranges::find(counted, std::string("data\\terrain\\stock.new")) != counted.end());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the data changing in place while a match is on (to a fan campaign's and back) reads the
+/// release's copy again once the game's own data is in play: the change closed the copy, and the rest of the match read
+/// the game folder, mods and all. A fan campaign's data is never read from the copy.
+/// </summary>
+TEST_CASE("release copy: a match reads the copy again once a fan campaign's data has changed back")
+{
+    constexpr std::string_view Id = "fan-pack";
+    const MCScratchFolder game(Group, "campaign-change");
+    const MCScratchFolder user(Group, "campaign-change-user");
+    WriteRelease(game.Path());
+    InstallRelease(game.Path());
+    Write(game.Path() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(Id) /
+              MCFileSystem::FromUtf8(MCFanCampaign::Manifest),
+          std::format(R"({{"id": "{}", "name": "Fan Pack", "version": "1"}})", Id));
+    WriteArchive(game.Path() / "AA_MOD.FST", {{GameSystem, "FITini\n; the mod's game system\nFITend\n"}});
+    const MCGameFiles files(game.Path(), user.Path());
+    const auto change = [](std::optional<std::string> id)
+    {
+        REQUIRE(MCFanCampaign::Change(std::move(id)));
+        return MCReleaseData::Playing();
+    };
+
+    // No match: the game folder's, before and after.
+    CHECK(!change(std::string(Id)));
+    CHECK(!change(std::nullopt));
+    CHECK(Says(GameFile(GameSystem), "the mod's"));
+
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    CHECK(Says(GameFile(GameSystem), "the release's"));
+    CHECK(!change(std::string(Id)));
+    CHECK(change(std::nullopt));
+    CHECK(Says(GameFile(GameSystem), "the release's"));
+    MCFanCampaign::Hold();
 }
 
 /// <summary>
