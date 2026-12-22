@@ -13,6 +13,8 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
+#include "lib/MCFatal.h"
+#include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -23,6 +25,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
 #include "main/MCLogistics.h"
+#include "main/MCSystemConfig.h"
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
 #include "platform/MCDisplay.h"
@@ -32,11 +35,13 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCVulkanShaders.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlFlow.h"
 #include "update/MCInstalled.h"
 #include "update/MCUpdateDisk.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <cstring>
 #include <fstream>
 
 // The reports (main/MCTelemetry.h), with a stand-in for the app's backend: nothing sent before the player has seen
@@ -81,6 +86,32 @@ namespace
     bool Holds(std::string_view json, std::string_view part)
     {
         return json.find(part) != std::string_view::npos;
+    }
+
+    /// <summary>
+    /// Raises <paramref name="error"/>, one of the game's own error boxes, as a player's game does: its process ends there,
+    /// here by the tests' hook.
+    /// </summary>
+    void StopsOn(const std::function<void()>& error)
+    {
+        struct MCStopped
+        {
+        };
+
+        MCFatalHook = [](std::string_view) { throw MCStopped{}; };
+        bool stopped = false;
+
+        try
+        {
+            error();
+        }
+        catch (const MCStopped&)
+        {
+            stopped = true;
+        }
+
+        MCFatalHook = nullptr;
+        CHECK(stopped);
     }
 
     /// <summary>The copy's ID <paramref name="report"/> holds, or nothing.</summary>
@@ -827,8 +858,8 @@ TEST_CASE("reports: the first mission after an update sends the play before it u
 
     // Updated: the game starts again as a later version, and its first mission, a day on, sends the kept one under the
     // version it was played on, then its own.
-    reports.Restart();
     reports.Log->AppVersion = std::string(after);
+    reports.Restart();
     MCTelemetry::Start();
     reports.Log->Now += SecondsPerDay;
     mission();
@@ -923,6 +954,212 @@ TEST_CASE("reports: the last run's crash is sent at the next start with its blac
     MCTelemetry::Start();
     reports.Restart();
     MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a game that ends on an error box of its own leaves the system no crash to record. The next start
+/// reports it: the error's code and where in the game's code it came from, never its words, which name the player's
+/// folders and files.
+/// </summary>
+TEST_CASE(
+    "reports: a game ended by its own error box is sent at the next start, by its code and place, never its words")
+{
+    constexpr int32_t code = 0x1f;
+    constexpr std::string_view words = R"(Error reading 'C:\Users\Jane Doe\my save.sav')";
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::PlayLoading("mc2mp_03", false);
+    const int line = __LINE__ + 1;
+    StopsOn([&] { Fatal(code, words, words); });
+
+    reports.Restart();
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string report = reports.Log->Requests[0].second;
+    CHECK(Holds(report, R"("kind":"crash")"));
+    const std::string what =
+        std::format(R"j("what":"The game's own error box (code 0000001F)","frames":["TelemetryTests:{}"])j", line);
+    CHECK(Holds(report, what));
+    CHECK(Holds(report, R"("phase":"loading","mission":"mc2mp_03")"));
+
+    for (const std::string_view kept : {"Jane", "save", "Users", ".cpp", "tests/", "Error reading"})
+    {
+        const MCTest::Scope scope(kept);
+        CHECK(!Holds(report, kept));
+    }
+
+    // Sent once: the run that sent it ends as it should.
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+
+    // The errors with no code: in a mission, and with the copy's repair.
+    for (const auto& [error, at] : {std::pair{std::function<void()>([&] { FatalMsg(words); }), __LINE__},
+                                    std::pair{std::function<void()>([&] { GeneralMsg(words); }), __LINE__},
+                                    std::pair{std::function<void()>([&] { MCRmlFlow::Broken(words); }), __LINE__}})
+    {
+        const MCTest::Scope scope(std::to_string(at));
+        StopsOn(error);
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(Holds(reports.Log->Requests[0].second,
+                    std::format(R"("what":"The game's own error box","frames":["TelemetryTests:{}"])", at)));
+        CHECK(!Holds(reports.Log->Requests[0].second, "Jane"));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): menus no frame can draw say so and quit as a game the player closes does (gui/MCUpdateDisplay):
+/// that end is reported too.
+/// </summary>
+TEST_CASE("reports: menus that can't be drawn are reported at the next start, though the game quits as it should")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const int line = __LINE__ + 1;
+    MCSayFatal("The menus can't be drawn: no memory");
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, std::format(R"("frames":["TelemetryTests:{}"])", line)));
+    CHECK(!Holds(reports.Log->Requests[0].second, "no memory"));
+
+    // REPORTS off: it isn't sent.
+    MCSayFatal("The menus can't be drawn: no memory");
+    GReports = 0;
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the black box an earlier version left (its layout 1, without the error box's place at its end)
+/// still gives its crash at the first start of this one, never an error box read out of bytes that version didn't write; a
+/// layout not known gives nothing.
+/// </summary>
+TEST_CASE("reports: the black box an earlier version left is still read, and one of a layout not known is dropped")
+{
+    constexpr size_t layoutAt = 4;
+    constexpr size_t runningAt = 8;
+    constexpr size_t firstLayoutBytes = 2152;
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto put = [&reports](size_t at, uint32_t value)
+    { std::memcpy(reports.Log->BlackBox->data() + at, &value, sizeof(value)); };
+
+    // 0.9.3's crash in a match.
+    MCTelemetry::PlayLoading("mc2mp_03", true);
+    MCTelemetry::PlayStarted(3, false);
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    put(layoutAt, 1);
+    reports.Log->BlackBox = std::make_shared<std::vector<std::byte>>(reports.Log->BlackBox->begin(),
+                                                                     reports.Log->BlackBox->begin() + firstLayoutBytes);
+    reports.Restart();
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("what":"EXC_BAD_ACCESS SIGSEGV")"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"match","mission":"mc2mp_03","players":3)"));
+
+    // 0.9.3 played again over this version's box, which had an error box's place at its end, and quit as it should.
+    reports.Log->Crash.reset();
+    StopsOn([] { Fatal(1); });
+    put(layoutAt, 1);
+    put(runningAt, 0);
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+
+    constexpr uint32_t laterLayout = 99;
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    put(layoutAt, laterLayout);
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the black box is the run's from before the game opens its display, so a crash on the way to the
+/// main menu (a graphics driver's, a bad file's) goes with the next start's reports as its own run's, not the one before.
+/// </summary>
+TEST_CASE("reports: a crash before the main menu is sent by the next start that reaches it, as a crash while starting")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    MCTelemetry::PlayLoading("mc2mp_03", true);
+    MCTelemetry::Quit();
+
+    // A start that crashes opening its display, long before the main menu.
+    reports.Restart();
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {"MCRedux +0x1a2b"}};
+    reports.Restart();
+    reports.Log->AnswerAtOnce = HttpOk;
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("what":"EXC_BAD_ACCESS SIGSEGV","frames":["MCRedux +0x1a2b"])"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"starting","mission":"")"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("events":["0.0s starting"])"));
+
+    // One that quits before the main menu, as a player's can, is no crash.
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+
+    // REPORTS off: a start's crash isn't sent.
+    GReports = 0;
+    reports.Restart();
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the last run's crash goes as soon as the settings are read (MCTelemetry::SendLastRun), the
+/// main menu not reached: once, only when reports go, looked for again at the main menu when the system hasn't recorded
+/// it yet, and a start whose report no one answers goes on.
+/// </summary>
+TEST_CASE("reports: the last run's crash is sent before the main menu when reports go, and holds a start up a moment "
+          "at most")
+{
+    constexpr std::chrono::seconds longestStart{10};
+    const MCTelemetry::MCCrash crash = {.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    MCFakeReports reports;
+    StartReporting(reports);
+    reports.Log->Crash = crash;
+    reports.Restart();
+    MCTelemetry::SendLastRun();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("kind":"crash")"));
+    MCTelemetry::SendLastRun();
+    MCTelemetry::Start();
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+
+    // A crash while starting, the service unreachable: the start goes on without its answer.
+    reports.Restart();
+    reports.Restart();
+    const auto start = std::chrono::steady_clock::now();
+    MCTelemetry::SendLastRun();
+    CHECK(std::chrono::steady_clock::now() - start < longestStart);
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+
+    // Its record comes after the settings are read.
+    reports.Log->Crash.reset();
+    reports.Restart();
+    MCTelemetry::SendLastRun();
+    CHECK(reports.Log->Requests.empty());
+    reports.Log->Crash = crash;
+    MCTelemetry::Start();
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+
+    GReports = 0;
+    reports.Restart();
+    MCTelemetry::SendLastRun();
     CHECK(reports.Log->Requests.empty());
 }
 
@@ -1157,6 +1394,46 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
     CHECK(MCTelemetry::Reporting());
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCMainMenuScreens::MainOnTop());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a game whose display never opens never reaches the main menu, where the reports start: the
+/// start after a crash sends it once the settings are read, before the display opens.
+/// </summary>
+TEST_CASE_ISOLATED("game: a start's crash is sent by the next start before its display opens, and once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs prefs;
+    MCFakeReports reports;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    StartReporting(reports);
+    MCTelemetry::Quit();
+    // The start that crashes opening its display, then the next, which reads REPORTS on from PREFS.
+    reports.Restart();
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    reports.Restart();
+    reports.Log->AnswerAtOnce = HttpOk;
+    {
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Create(MCFileSystem::SettingsToWrite(PrefsFile)), 0);
+        file.WriteBlock(PrefsBlock);
+        file.WriteIdLong("PrefsVersion", PrefsVersion);
+        file.WriteIdBoolean("Reports", true);
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(!reports.Log->Requests.empty());
+    CHECK(Holds(reports.Log->Requests[0].second, R"("kind":"crash")"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("phase":"starting")"));
+    CHECK(!reports.Log->DisplayOpen[0]);
+    const auto crashes = std::ranges::count_if(reports.Log->Requests, [](const auto& request)
+                                               { return Holds(request.second, R"("kind":"crash")"); });
+    CHECK_EQ(crashes, 1);
+    CHECK(MCTelemetry::Reporting());
 }
 
 /// <summary>

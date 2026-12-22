@@ -143,6 +143,12 @@ namespace
         /// <summary>Whether the installed record says the new set: the swap can then only go forward.</summary>
         bool Committed() const { return _Committed; }
 
+        /// <summary>
+        /// Whether moving the files forward stopped at a new file whose staged copy isn't there as staged: this update
+        /// can't go in at any start until it's staged again.
+        /// </summary>
+        bool StagedLost() const { return _StagedLost; }
+
         /// <summary>Whether the installed record on disk is the one this journal writes (its swap's id).</summary>
         bool RecordWritten()
         {
@@ -341,6 +347,7 @@ namespace
 
                 if (!staged.Exists || staged.Folder || staged.Size != move.NewSize)
                 {
+                    _StagedLost = true;
                     return std::format("{}'s staged copy is missing or the wrong size", move.Path);
                 }
 
@@ -828,6 +835,7 @@ namespace
         /// <summary>What's at each move's path, once told this run, by the move's place in the journal.</summary>
         std::map<size_t, MCAt> _At;
         bool _Committed = false;
+        bool _StagedLost = false;
     };
 
     /// <summary>The member <paramref name="key"/>, a whole number (a time written may be below 0).</summary>
@@ -991,11 +999,11 @@ bool MCContentSwap::MarkReady(MCUpdateDisk& disk, const std::filesystem::path& g
             return false;
         }
 
-        // One not there as planned is told by its hash, and the swap finds it lost.
+        // Lost since it was staged, it would never go in.
         if (!stat.Exists || stat.Folder || stat.Size != move.NewSize)
         {
-            SDL_Log("Updates: %s isn't staged as planned: the swap will say so", move.Path.c_str());
-            continue;
+            SDL_Log("Updates: the update isn't marked ready: %s isn't staged as planned", move.Path.c_str());
+            return false;
         }
 
         move.NewWritten = stat.Written;
@@ -1047,15 +1055,15 @@ namespace
     }
 
     /// <summary>
-    /// Disarms an update whose program never went in (<paramref name="reason"/>): <c>ready.json</c> goes, its files
-    /// stay staged for the next INSTALL, and the previous set plays.
+    /// Disarms an update that can't go in as it is (<paramref name="reason"/>: its program never went in, or a staged
+    /// file is lost): <c>ready.json</c> goes, its files stay staged for the next INSTALL, and the previous set plays.
     /// </summary>
     MCContentSwap::MCResult Disarm(MCUpdateDisk& disk, const std::filesystem::path& gameFolder, std::string reason)
     {
         SDL_Log("Updates: the staged update isn't put in place: %s; it's disarmed, its files kept staged",
                 reason.c_str());
 
-        // Left armed, the next start disarms it again: it's never swapped in under this program.
+        // Left armed, the next start disarms it again: it's never swapped in as it is.
         if (!disk.Remove(gameFolder / MCFileSystem::FromUtf8(ReadyFile)) ||
             !disk.FlushFolder(gameFolder / MCFileSystem::FromUtf8(UpdateFolder)))
         {
@@ -1151,6 +1159,12 @@ namespace
         if (const std::string back = swapper.Back(); !back.empty())
         {
             return {MCOutcome::Stuck, std::format("{}; then {}", forward, back)};
+        }
+
+        // Left ready, it would stop here at every start, and nothing else could be checked, staged or installed.
+        if (swapper.StagedLost())
+        {
+            return Disarm(disk, gameFolder, forward);
         }
 
         return {MCOutcome::PutBack, forward};

@@ -286,6 +286,9 @@ namespace MCContentUpdater
     /// <summary>The player skipped <paramref name="offer"/>: its release isn't offered again (a higher one is).</summary>
     std::expected<void, std::string> Skip(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer);
 
+    /// <summary>The player asks for an update: the release they skipped, if any, is offered again.</summary>
+    std::expected<void, std::string> ForgetSkip(const MCSetup& setup, MCUpdateDisk& disk);
+
     /// <summary>The sets a copy with no record has: the game's data, and HD when its folder is in the game folder.</summary>
     MCSets SetsFound(const std::filesystem::path& gameFolder);
 
@@ -317,6 +320,13 @@ namespace MCContentUpdater
     /// </summary>
     MCSets Wanted(const MCSetup& setup, MCUpdateDisk& disk, const MCInstalled::MCRecord& installed,
                   MCFor purpose = MCFor::Keeping);
+
+    /// <summary>
+    /// Keeps the sets the copy is to have (<see cref="Wanted"/>) but the HD pack, with its art's size: one the copy, whose
+    /// record is <paramref name="installed"/>, doesn't have and has no room for. A GET later takes the machine's size.
+    /// </summary>
+    std::expected<void, std::string> ChooseWithoutHd(const MCSetup& setup, MCUpdateDisk& disk,
+                                                     const MCInstalled::MCRecord& installed);
 
     /// <summary>
     /// Port-only (Redux HD): <paramref name="sets"/> with the fan campaigns' HD sets as <see cref="Wanted"/> settles them

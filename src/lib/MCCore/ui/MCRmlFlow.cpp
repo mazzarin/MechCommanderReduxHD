@@ -12,6 +12,7 @@
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlScreen.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Context.h>
 
@@ -110,10 +111,10 @@ MCRmlMenus& MCRmlFlow::Menus()
     return started->get();
 }
 
-void MCRmlFlow::Broken(std::string_view why)
+void MCRmlFlow::Broken(std::string_view why, const std::source_location& where)
 {
     SDL_Log("Menus: the game can't go on: %.*s", static_cast<int>(why.size()), why.data());
-    MCFatalRepair(FilesMissing);
+    MCFatalRepair(FilesMissing, where);
 }
 
 void MCRmlFlow::Stop()
@@ -124,6 +125,8 @@ void MCRmlFlow::Stop()
 
 bool MCRmlFlow::FilesLoad(const std::filesystem::path& folder, const std::function<void(std::string_view)>& tell)
 {
+    MCRmlFiles::KeepTexts(folder);
+
     if (const auto loaded = MCRmlMenus::CheckFiles(folder); !loaded)
     {
         SDL_Log("Menus: the game can't start: %s", loaded.error().c_str());
@@ -140,7 +143,8 @@ MCGuiHandle<MCRmlScreen> MCRmlFlow::Made(std::string_view name)
     return found != MadeScreens().end() && found->second ? found->second : MCGuiHandle<MCRmlScreen>{};
 }
 
-MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep keep)
+MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep keep,
+                                           const std::source_location& where)
 {
     const auto screen = [name, make] { return MakeIfNone(name, make); };
     return {.Name = name,
@@ -166,7 +170,7 @@ MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep
                             : std::vector<MCScreenChange::MCPiece>{};
             },
             .Show =
-                [name, screen]
+                [name, screen, where]
             {
                 const MCGuiHandle<MCRmlScreen> made = screen();
 
@@ -174,7 +178,7 @@ MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep
                 // game.
                 if (!made)
                 {
-                    Broken(std::format("the {} screen can't be made", name));
+                    Broken(std::format("the {} screen can't be made", name), where);
                 }
 
                 // Read now if the change had no time to (a change made at once, with nothing shown).
@@ -188,7 +192,7 @@ MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep
 
                 if (!made->Error().empty())
                 {
-                    Broken(std::format("the {} screen can't show: {}", name, made->Error()));
+                    Broken(std::format("the {} screen can't show: {}", name, made->Error()), where);
                 }
 
                 made->Show();

@@ -6,10 +6,16 @@
 /// Stops the game with an error: <paramref name="errCode"/> and the message(s), shown to the player. The original
 /// raised its crash reporter (AssertTest and a breakpoint); the port logs, shows a message box and exits.
 /// </summary>
-[[noreturn]] void Fatal(int32_t errCode, std::string_view message = {}, std::string_view message2 = {});
+/// <param name="where">
+/// Port-only (Redux HD), here and below: the call site, for the next start's report (MCTelemetry::GameStopped), which has
+/// the code and this and never the words, as they name files; callers leave it out.
+/// </param>
+[[noreturn]] void Fatal(int32_t errCode, std::string_view message = {}, std::string_view message2 = {},
+                        const std::source_location& where = std::source_location::current());
 
 /// <summary>A fatal error during a mission: the message with the scenario clock.</summary>
-[[noreturn]] void FatalMsg(std::string_view message);
+[[noreturn]] void FatalMsg(std::string_view message,
+                           const std::source_location& where = std::source_location::current());
 
 /// <summary>The title of the game's fatal messages.</summary>
 inline constexpr std::string_view MCFatalTitle = "MechCommander";
@@ -18,10 +24,12 @@ inline constexpr std::string_view MCFatalTitle = "MechCommander";
 /// Says <paramref name="report"/> as Fatal does (logged, the tests' hook told, a message box titled
 /// <paramref name="title"/>) without ending the process: for a failure the game then quits on normally.
 /// </summary>
-void MCSayFatal(const std::string& report, std::string_view title = MCFatalTitle);
+void MCSayFatal(const std::string& report, std::string_view title = MCFatalTitle,
+                const std::source_location& where = std::source_location::current());
 
 /// <summary>A general error message; in MCX.EXE it is the same as <see cref="FatalMsg"/>.</summary>
-[[noreturn]] void GeneralMsg(std::string_view message);
+[[noreturn]] void GeneralMsg(std::string_view message,
+                             const std::source_location& where = std::source_location::current());
 
 /// <summary>Port-only: what the port's own reports to the player are titled: the game's name.</summary>
 inline constexpr std::string_view MCReportTitle = "MechCommander Redux HD";
@@ -44,7 +52,8 @@ std::string MCWithRepair(std::string_view text);
 /// the copy) and how to repair it (<see cref="MCWithRepair"/>), as the game's start says it, with no code: a copy found
 /// damaged once the game is going.
 /// </summary>
-[[noreturn]] void MCFatalRepair(std::string_view text);
+[[noreturn]] void MCFatalRepair(std::string_view text,
+                                const std::source_location& where = std::source_location::current());
 
 /// <summary>
 /// When <paramref name="expression"/> is false: reports "<paramref name="errCode"/> : message" (the original's crash

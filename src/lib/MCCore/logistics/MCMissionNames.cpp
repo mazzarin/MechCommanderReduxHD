@@ -3,6 +3,7 @@
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCFanMaps.h"
 #include "platform/MCUtf8Path.h"
+#include "ui/MCRmlSystem.h"
 
 #include <nlohmann/json.hpp>
 
@@ -41,7 +42,7 @@ namespace
     /// <summary>A Roman numeral's letters, kept capitals in an operation's name ("Elissa IX").</summary>
     constexpr std::string_view RomanDigits = "IVXLC";
     /// <summary>The most a data file may hold (it is a few kilobytes): a larger one isn't read.</summary>
-    constexpr std::uintmax_t MostFileBytes = 1 << 20;
+    constexpr size_t MostFileBytes = 1 << 20;
 
     /// <summary>An objective's 1998 words, and the menus' words for them.</summary>
     struct MCObjectiveWords
@@ -481,18 +482,17 @@ auto MCMissionNames::Title(std::string_view briefingFile, std::string_view text,
 auto MCMissionNames::Load(const std::filesystem::path& file) -> std::expected<void, std::string>
 {
     Names() = MCNames{.Read = true};
-    std::error_code error;
-    const std::uintmax_t size = std::filesystem::file_size(file, error);
+    // As the menus' files are read: the app's is the one the game started with (MCRmlFiles::KeepTexts).
+    const auto bytes =
+        MCRmlFiles(file.parent_path()).ReadStart(MCFileSystem::ToUtf8(file.filename()), MostFileBytes + 1);
 
-    if (error || size > MostFileBytes)
+    if (!bytes || bytes->size() > MostFileBytes)
     {
-        return std::unexpected(std::format("the missions' names {} can't be read{}", MCFileSystem::ToUtf8(file),
-                                           error ? std::format(" ({})", error.message()) : std::string(": too large")));
+        return std::unexpected(std::format("the missions' names {} can't be read ({})", MCFileSystem::ToUtf8(file),
+                                           bytes ? std::string("too large") : bytes.error()));
     }
 
-    std::ifstream in(file, std::ios::binary);
-    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const Json parsed = Json::parse(bytes, nullptr, false);
+    const Json parsed = Json::parse(*bytes, nullptr, false);
 
     if (!parsed.is_object())
     {
