@@ -162,6 +162,7 @@ namespace
     constexpr std::string_view EveryFieldPort = "29649";
     constexpr std::string_view UndonePort = "29650";
     constexpr std::string_view LoneDifficultyPort = "29670";
+    constexpr std::string_view VariantKeptPort = "29671";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -4401,6 +4402,59 @@ TEST_CASE_ISOLATED("game: a co-op host's CLASSIC screens keep what it holds as a
     ironsideBuys(MCCoopAnswer::Refused);
     CHECK(!shop.Purchase().DialogShown());
     MCTestGuest::UnblockCoopCopy(Session().Campaign.Id);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the variant picked on CLASSIC's PURCHASING (W
+/// of the store's first 'Mech) stays picked as the co-op campaign's lists are read again. Each went back to A, so the
+/// next purchase bought another variant than the one picked.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's PURCHASING keeps the 'Mech variant picked as a co-op campaign's lists are read again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(VariantKeptPort, TwoSeats);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    const MCCampaignClassic& shop = ClassicPage(MCCampaignScreen::MCTab::Purchasing);
+    REQUIRE(shop.Purchase().StoreTab() == MCClassicInventory::MCTab::Mechs);
+    const auto variants = []
+    {
+        std::vector<int32_t> shown;
+        std::ranges::transform(GlobalLog()->PurMechList->Mechs, std::back_inserter(shown),
+                               [](const std::shared_ptr<MCPurMech>& mech) { return mech->CurVariant; });
+        return shown;
+    };
+
+    // W of the first row pressed.
+    constexpr int32_t VariantW = 1;
+    REQUIRE_EQ(std::ranges::count(variants(), VariantW), 0);
+    MCClassicStage::StageClick(MCClassicTokens::Purchase::StoreLeft +
+                                   MCClassicTokens::Purchase::VariantLefts[VariantW] +
+                                   MCClassicTokens::Purchase::VariantSize / 2,
+                               MCClassicTokens::Purchase::StoreTop + MCClassicTokens::Purchase::VariantTop +
+                                   MCClassicTokens::Purchase::VariantHeight / 2);
+    Settle();
+    const std::vector<int32_t> picked = variants();
+    REQUIRE_EQ(std::ranges::count(picked, VariantW), 1);
+
+    // Ironside's buy undone, its save not taken by the disk: every list read back.
+    const uint64_t read = MCCoopCompany::ImagesRead();
+    MCTestGuest::BlockCoopCopy(Session().Campaign.Id);
+    CHECK_EQ(
+        room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = MCStore::ListedParts().front()->MasterID}).Answer,
+        MCCoopAnswer::Refused);
+    Settle();
+    MCTestGuest::UnblockCoopCopy(Session().Campaign.Id);
+    REQUIRE(MCCoopCompany::ImagesRead() != read);
+    CHECK(variants() == picked);
 }
 
 /// <summary>

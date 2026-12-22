@@ -162,6 +162,48 @@ MCStore::MCComponentTexts MCStore::ComponentTexts(uint8_t masterID)
     return texts;
 }
 
+std::string MCStore::MechFile(const MCPurMech& purMech)
+{
+    for (const std::unique_ptr<MCPurMechData>& variant : purMech.Variants)
+    {
+        if (variant != nullptr)
+        {
+            return variant->FileName;
+        }
+    }
+
+    return {};
+}
+
+std::map<std::string, int32_t> MCStore::ShownVariants()
+{
+    std::map<std::string, int32_t> shown;
+
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+        {
+            shown[MechFile(*purMech)] = purMech->CurVariant;
+        }
+    }
+
+    return shown;
+}
+
+void MCStore::ShowVariants(const std::map<std::string, int32_t>& shown)
+{
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+        {
+            if (const auto variant = shown.find(MechFile(*purMech)); variant != shown.end())
+            {
+                purMech->CurVariant = variant->second;
+            }
+        }
+    }
+}
+
 int32_t MCStore::SalePrice(int32_t value)
 {
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's store is single
