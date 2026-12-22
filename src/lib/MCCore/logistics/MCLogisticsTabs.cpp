@@ -1398,9 +1398,11 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
 
     if (row.Buttons)
     {
-        row.CanRepair = MCMechBay::StructureDamaged(mech);
+        // Port-only (co-op): a ready player's drop is held, so nothing takes its 'Mech out to mend it.
+        const bool held = MCDeploy::Locked();
+        row.CanRepair = !held && MCMechBay::StructureDamaged(mech);
         row.RepairPrice = PriceLine(RepairCost(mech));
-        row.CanRefit = MCMechBay::ItemsDamaged(mech);
+        row.CanRefit = !held && MCMechBay::ItemsDamaged(mech);
         row.RefitPrice = row.CanRefit ? PriceLine(MCMechBay::PlanRefit({own}).Cost) : std::string();
     }
 

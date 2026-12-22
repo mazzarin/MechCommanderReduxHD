@@ -163,6 +163,7 @@ namespace
     constexpr std::string_view UndonePort = "29650";
     constexpr std::string_view LoneDifficultyPort = "29670";
     constexpr std::string_view VariantKeptPort = "29671";
+    constexpr std::string_view ReadyMendPort = "29672";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -5368,6 +5369,98 @@ TEST_CASE_ISOLATED("game: a ready co-op player presses CLASSIC's BEGIN MISSION a
     }
 
     HostPicksAgain(PickAgainClassicPort, MCInterfaceStyle::Classic);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a ready co-op player's BRIEFING keeps REPAIR ALL and REFIT ALL dark on the 'Mech shown, a click
+/// on them nothing, as its cards are held; picked again, both light and REPAIR ALL repairs it. They mended the 'Mech and
+/// took it out of the drop the others wait on, with no way to put it back.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready co-op player's BRIEFING repairs and refits nothing till they pick again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(ReadyMendPort);
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    ResourcePoints = PlentyOfPoints;
+    // 16:9: a narrower window has the chat in the 'Mech's row's place.
+    constexpr int32_t WindowWidth = 1920;
+    constexpr int32_t WindowHeight = 1080;
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), WindowWidth, WindowHeight));
+    Settle();
+
+    // The force 'Mech BRIEFING shows, its armour halved and a part of it damaged, in the drop.
+    const std::shared_ptr<MCLogPart> shown = screen.PickedUnit();
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    const auto found = std::ranges::find_if(force, [&shown](const auto& in) { return in == shown; });
+    REQUIRE(found != force.end());
+    const std::shared_ptr<MCLogMech> mech = *found;
+
+    for (MCLogMech::ArmorPoints& armor : mech->Armor)
+    {
+        armor.CurArmor = static_cast<uint8_t>(armor.MaxArmor / 2);
+    }
+
+    const std::vector<MCMechBay::MCFittedCopy> fitted = MCMechBay::FittedCopies(*mech);
+    REQUIRE(!fitted.empty());
+    fitted.front().Copy->Hits = 1;
+    mech->TakeArrivalState();
+    REQUIRE((MCMechBay::StructureDamaged(*mech) && MCMechBay::ItemsDamaged(*mech)));
+    REQUIRE(MCDeploy::Lift(*mech) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Send(*mech, std::nullopt) == MCDeploy::MCRefusal::None);
+    const std::optional<size_t> slot = MCDeploy::SlotOf(*mech);
+    REQUIRE(slot.has_value());
+    Settle();
+    // Its slot's card with the keys: its row under the groups.
+    Rml::Element* card = MCRemadeTest::Find(screen, std::format("slot{}", *slot));
+    REQUIRE((card != nullptr && card->Focus(true)));
+    Settle();
+    REQUIRE(screen.PickedUnit() == mech);
+    const auto button = [&screen](const char* selector) -> Rml::Element&
+    {
+        Rml::Element* foot = MCRemadeTest::Find(screen, "bf-foot");
+        REQUIRE(foot != nullptr);
+        Rml::Element* found = foot->QuerySelector(selector);
+        REQUIRE(found != nullptr);
+        REQUIRE(found->IsVisible(true));
+        return *found;
+    };
+
+    CHECK(!button(".repair").IsClassSet("dark"));
+    CHECK(!button(".refit").IsClassSet("dark"));
+
+    // Ready: both dark, a click nothing.
+    PressBeginMission();
+    REQUIRE(MCDeploy::Locked());
+
+    for (const char* selector : {".repair", ".refit"})
+    {
+        const MCTest::Scope scope{selector};
+        CHECK(button(selector).IsClassSet("dark"));
+        MCTestGuest::RealClickOn(button(selector));
+        Settle();
+        CHECK(MCDeploy::SlotUnit(*slot) == mech);
+        CHECK(MCMechBay::StructureDamaged(*mech));
+        CHECK(MCMechBay::ItemsDamaged(*mech));
+        CHECK_EQ(ResourcePoints, PlentyOfPoints);
+        CHECK(!MCRmlDialogs::Shown());
+    }
+
+    // Picked again: lit, and REPAIR ALL repairs it, out of the drop for it.
+    PressBeginMission();
+    REQUIRE(!MCDeploy::Locked());
+    CHECK(!button(".repair").IsClassSet("dark"));
+    CHECK(!button(".refit").IsClassSet("dark"));
+    MCTestGuest::RealClickOn(button(".repair"));
+    Settle();
+    CHECK(!MCMechBay::StructureDamaged(*mech));
+    CHECK(MCDeploy::SlotUnit(*slot) == nullptr);
 }
 
 /// <summary>
