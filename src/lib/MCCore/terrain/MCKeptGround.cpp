@@ -750,6 +750,13 @@ auto MCKeptGround::Draw(const MCGround& ground, const std::shared_ptr<MCPane>& p
 
     // The ground put back under this frame's boxes.
     int64_t putBack = 0;
+    // SCRATCH PROBE (never to merge): all of it first, as before.
+    static const bool probeOld = std::getenv("MC_PROBE_OLD") != nullptr;
+
+    if (probeOld && !whole)
+    {
+        putBack = under.PutBack(*target);
+    }
 
     if (whole)
     {

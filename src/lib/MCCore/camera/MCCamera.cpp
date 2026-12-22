@@ -792,7 +792,14 @@ auto MCCamera::Render() -> void
     {
         MCFrameLog::Scope part("draw.terrain");
         terrainWindow->Render(HazeLevel);
-        standing.emplace(GlobalPane->Window.lock());
+        // SCRATCH PROBE (never to merge): MC_PROBE_OLD=1 draws what stands on the ground every frame, as before.
+        static const bool probeOld = std::getenv("MC_PROBE_OLD") != nullptr;
+
+        if (!probeOld)
+        {
+            standing.emplace(GlobalPane->Window.lock());
+        }
+
         // OB-192 (fixed): the blocks whose objects can reach into the view with no vertex of theirs on it.
         Terrain()->MarkEdgeBlocks(*this);
 
