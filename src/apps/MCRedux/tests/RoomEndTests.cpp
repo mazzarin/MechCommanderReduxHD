@@ -1484,6 +1484,52 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest whose host's nex
     IsMPlayerGame = false;
 }
 
+/// <summary>
+/// Port-only (SPEC-rematch.md): a guest whose REMATCH never reaches its host's room is back at its games, told so, and
+/// the next room it hosts there seats who joins. Red before: the game kept its match's object, in its mission still, and
+/// that room seated nobody.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest who couldn't reach its host's room hosts its own next")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29347";
+    constexpr std::string_view OwnPort = "29349";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    ManualClock clock;
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    REQUIRE(PlayToResults() != nullptr);
+
+    // BOB's word, then his leave, and no next session; this game's REMATCH, its wait over.
+    bob->Lock();
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+    MCRoomEnd::Rematch();
+    Settle();
+    clock.Advance(MCLobbyUpdate::RejoinWait);
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    IsMPlayerGame = false;
+    CHECK_EQ(DialogText(), std::string("Couldn't reach BOB's room."));
+    PressDialogOk();
+    REQUIRE(MultiPlayer() != nullptr);
+    CHECK(!MultiPlayer()->InMission);
+
+    // Its own room, hosted from there: CAL joins it and is seated.
+    HostFromLan(OwnPort);
+    Guest cal("CAL", MCMatchRule::Supported);
+    CHECK(MCTestGuest::JoinSeatingInPlace(cal, std::format("127.0.0.1:{}", OwnPort)));
+    cal.Leave();
+}
+
 namespace
 {
     /// <summary>
