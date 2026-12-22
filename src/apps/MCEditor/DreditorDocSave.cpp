@@ -197,6 +197,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
         }
 
         rows.Commit();
+        map->keepOrders(save);
     }
 
     return true;

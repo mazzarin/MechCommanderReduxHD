@@ -48,6 +48,11 @@ namespace
     inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
     /// <summary>What a mission's name takes for its script's (its warriors' orders file's).</summary>
     const char* const SCRIPT_FILE_SUFFIX = "Params";
+    /// <summary>
+    /// Port-only (Redux HD): what a Quick Save's orders file is called until the save's rows are kept. One left by a save
+    /// that failed is never read, and the next Quick Save writes over it.
+    /// </summary>
+    const char* const NEW_ORDERS_SUFFIX = ".new";
     /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
     inline constexpr long VARIANT_OFFSETS[] = {100, 400, 300};
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
@@ -70,6 +75,31 @@ namespace
     CString dataPath()
     {
         return EditorDataPath();
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="path"/> can be replaced and deleted, or isn't there: it isn't
+    /// read-only, nor held open by another program.
+    /// </summary>
+    bool canReplace(const CString& path)
+    {
+        const HANDLE file =
+            CreateFileA(path, GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            return GetLastError() == ERROR_FILE_NOT_FOUND;
+        }
+
+        CloseHandle(file);
+        return true;
+    }
+
+    /// <summary>Port-only (Redux HD): stops a save on <paramref name="path"/>, a file it can't replace.</summary>
+    [[noreturn]] void throwCannotReplace(const CString& path)
+    {
+        ThrowDaoException("Couldn't replace " + path + ".");
     }
 
     /// <summary>The objectives of <paramref name="map"/> that refer to <paramref name="mover"/>, by their index, in order.</summary>
@@ -410,9 +440,17 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     // Port-only (Redux HD): the orders are numbered as the rows are, and the mission FIT that numbers the warriors is
     // written from the rows by a full save only; a Quick Save leaves the orders the last full save wrote beside it, so
     // a unit added or moved in the roster since doesn't take another's orders in play. Its own go to a file apart, which
-    // the map opens with (loadAssignments) until the next full save.
-    const CString quickPath = QuickOrdersPath(mission.m_ScriptFileName);
-    const CString ordersPath = save == MissionSave::Quick ? quickPath : warriorPath;
+    // the map opens with (loadAssignments) until the next full save. The last Quick Save's stay until this save's rows
+    // are kept (keepOrders), as they go with the rows a save that fails puts back; a file that couldn't be replaced then
+    // stops the save here.
+    quickOrdersPath = QuickOrdersPath(mission.m_ScriptFileName);
+
+    if (!canReplace(quickOrdersPath))
+    {
+        throwCannotReplace(quickOrdersPath);
+    }
+
+    const CString ordersPath = save == MissionSave::Quick ? quickOrdersPath + NEW_ORDERS_SUFFIX : warriorPath;
     std::ofstream orders(static_cast<LPCTSTR>(ordersPath));
     orders << warriors.str();
     orders.close();
@@ -423,12 +461,20 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         ThrowDaoException("Couldn't write " + ordersPath + ".");
     }
 
-    if (save == MissionSave::Full)
-    {
-        DeleteFileA(quickPath);
-    }
-
     return true;
+}
+
+void EditorMap::keepOrders(MissionSave save)
+{
+    const bool kept =
+        save == MissionSave::Quick
+            ? MoveFileExA(quickOrdersPath + NEW_ORDERS_SUFFIX, quickOrdersPath, MOVEFILE_REPLACE_EXISTING) != FALSE
+            : DeleteFileA(quickOrdersPath) != FALSE || GetLastError() == ERROR_FILE_NOT_FOUND;
+
+    if (!kept)
+    {
+        throwCannotReplace(quickOrdersPath);
+    }
 }
 
 bool EditorMap::isMatchMap() const
