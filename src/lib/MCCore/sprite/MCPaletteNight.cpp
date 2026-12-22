@@ -201,6 +201,14 @@ namespace
     /// </summary>
     bool LaidOver(const MCPane& pane)
     {
+        // PROBE (never merged): MC_PROBE_OLD darkens the world's own pixels, as before.
+        static const bool old = SDL_getenv("MC_PROBE_OLD") != nullptr;
+
+        if (old)
+        {
+            return false;
+        }
+
         const std::shared_ptr<const MCWindow> window = pane.Window.lock();
         return MCRenderer::GpuDrawing() == MCGpuDrawing::Off && window != nullptr && window->Pixels != nullptr &&
                !window->View.has_value() && pane.X0 == 0 && pane.Y0 == 0 && pane.X1 == window->XMax &&

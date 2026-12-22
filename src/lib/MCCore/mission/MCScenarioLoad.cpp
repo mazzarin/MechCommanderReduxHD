@@ -443,6 +443,13 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
 
     // Port-only (HD lighting): the time of day the map maker set the mission at; by day without one.
     MCSceneLights::SetMissionTime(MCSceneLights::ReadTimeOfDay(file));
+
+    // PROBE (never merged): MC_PROBE_NIGHT plays every mission by night.
+    if (SDL_getenv("MC_PROBE_NIGHT") != nullptr)
+    {
+        MCSceneLights::SetMissionTime(MCTimeOfDay::Night);
+    }
+
     // Port-only (HD weather): the weather the map maker set it in; clear without one.
     MCWeather::SetMissionWeather(MCWeather::Read(file));
     // Port-only: in a match, the time of day and weather its host chose (MATCH OPTIONS) where every player's build
