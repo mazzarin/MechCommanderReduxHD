@@ -2203,6 +2203,45 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS shows before the packages' missions are 
     CHECK_EQ(solo.Picked(), LastGold);
 }
 
+/// <summary>
+/// Port-only: SOLO MISSIONS opens with its source stepper's right arrow lit while a package's missions can be stepped to
+/// (both were dim until the first step: the arrows were worked out from solo.rml's own one choice).
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS opens with its stepper's arrow lit toward the packages")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    REQUIRE_EQ(solo.Chosen(), 0);
+    Rml::Element* stepper = MCTestGuest::ElementOf(solo, "source");
+    REQUIRE(stepper != nullptr);
+    Rml::ElementList arrows;
+    stepper->GetElementsByClassName(arrows, "arrow");
+    REQUIRE_EQ(arrows.size(), size_t{2});
+    CHECK(arrows.front()->IsClassSet("off"));
+    CHECK(!arrows.back()->IsClassSet("off"));
+}
+
 namespace
 {
     /// <summary>
