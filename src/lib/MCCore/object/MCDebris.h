@@ -74,7 +74,8 @@ public:
     /// <paramref name="paint"/>) torn off its shoulder and flying the debris' way (its velocity, set before), dropped,
     /// thrown or shattered as GHdArms says (by the hit: by <paramref name="blow"/>, see <see cref="StyleOfBlow"/>): it
     /// falls onto the ground under it, bounces and lies there. Its moves throw their own dice, never the game's, and
-    /// change nothing in the game.
+    /// change nothing in the game. A 'Mech whose arm art holds its whole body (MCSpriteTree::ArmsHoldBody) keeps the
+    /// original's debris.
     /// </summary>
     void TearOff(MCBattleMech& mech, const MCDrawnArm& arm, int32_t paint, float blow);
 
