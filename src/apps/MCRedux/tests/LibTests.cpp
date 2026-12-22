@@ -1467,10 +1467,13 @@ TEST_CASE("file: a name that isn't UTF-8 is read as Windows-1252, and one that i
     ScratchFolder folder("windows-1252-names");
     std::filesystem::create_directories(folder.Path() / "data");
     WriteFile(folder.Path() / u8"data/\u00D6land.mpk", Bytes("map"));
+    WriteFile(folder.Path() / u8"data/\u00D6RTE.fit", Bytes("mission"));
     MCTestContextScope scope;
     scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
     MCFileSystem::SetGameRoot(folder.Path());
     CHECK(MCFileSystem::Exists("data\\\xD6land.mpk"));
+    // In another case (on a volume that minds it).
+    CHECK(MCFileSystem::Exists("data\\\xD6rte.fit"));
     MCFile file;
     CHECK_EQ(file.Open("data\\missions\\\xE9.fit"), FILE_NOT_FOUND);
 }
