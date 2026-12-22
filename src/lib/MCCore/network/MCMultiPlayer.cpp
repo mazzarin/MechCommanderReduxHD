@@ -251,11 +251,11 @@ void MCMultiPlayer::InitUpdateFrequencies()
 
     prefsFile.Close();
 
-    // A period outside 0-5 seconds (or missing) takes the default: shorter ones on a LAN (IPX or TCP/IP) outside a
-    // lobby.
-    const bool lan = SessionManager->CurrentConnection == MCNetProtocol::Ipx ||
-                     SessionManager->CurrentConnection == MCNetProtocol::TcpIp;
-    const bool fast = lan && !LaunchedFromLobby;
+    // A period outside 0-5 seconds (or missing) takes the default: shorter ones over IPX or TCP/IP. Port-only (Redux HD):
+    // a launcher's game's too. 1998 slowed a lobby's for its players' modems, so a hit in a launcher's host's match
+    // showed up to 0.75 s late on the others' screens, and 0.33 s in one hosted from the menus.
+    const bool fast = SessionManager->CurrentConnection == MCNetProtocol::Ipx ||
+                      SessionManager->CurrentConnection == MCNetProtocol::TcpIp;
     auto settle = [](float& frequency, float fallback)
     {
         if (frequency < 0.0f || frequency > 5.0f)
@@ -1697,11 +1697,14 @@ void MCMultiPlayer::PrepareOnceReady()
     SendPrepareScenario();
 }
 
-bool MCMultiPlayer::BothTeamsHavePlayers() const
+bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
 {
-    const std::optional<std::vector<uint32_t>> home = PlayersOnHomeTeam();
-    const std::optional<std::vector<uint32_t>> enemy = PlayersOnEnemyTeam();
-    return home.has_value() && !home->empty() && enemy.has_value() && !enemy->empty();
+    const auto hasPlayers = [leaving](const std::optional<std::vector<uint32_t>>& team)
+    {
+        return team.has_value() && std::ranges::any_of(*team, [leaving](uint32_t player) { return player != leaving; });
+    };
+
+    return hasPlayers(PlayersOnHomeTeam()) && hasPlayers(PlayersOnEnemyTeam());
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()
@@ -1859,12 +1862,13 @@ void MCMultiPlayer::CheckCoopHostLink()
     EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
 }
 
-bool MCMultiPlayer::MatchPlansOn() const
+bool MCMultiPlayer::MatchPlansOn(uint32_t leaving) const
 {
     return !LaunchedFromLobby ||
            (!MCCoopSession::Playing() &&
-            std::ranges::any_of(OtherPlayers(*SessionManager), [this](uint32_t player)
-                                { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; }));
+            (BothTeamsHavePlayers(leaving) ||
+             std::ranges::any_of(OtherPlayers(*SessionManager), [this](uint32_t player)
+                                 { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; })));
 }
 
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
@@ -2051,9 +2055,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     // Port fix (Redux HD): the player gone may have been the last not ready, whose ready message every other's locked drop
     // waited on: looked at again next frame, once the session no longer counts it (a new host's game too, which knows who
-    // is ready as every game does). A match of launchers' games alone ends here instead (HandleLostPlayer).
+    // is ready as every game does). A match of launchers' games alone, a team of it empty, ends here instead
+    // (HandleLostPlayer).
     PrepareWaits =
-        (coopGoesOn || MatchPlansOn()) && (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
+        (coopGoesOn || MatchPlansOn(playerID)) && (PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived));
 
     if (IsServer && AllPlayersCheckedIn() && PrepareScenarioReceived)
     {

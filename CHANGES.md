@@ -703,7 +703,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
   also goes from the results once the host has left.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
-  too, while anyone from the menus is still in it. Before, their games closed.
+  too, while each team still has a player. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
@@ -712,6 +712,19 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Elementals no longer end the next host's game as it takes over, in the battle too.
 - **Redux HD.** Two players joining a co-op room at the same moment both get their seats. Before, one could be left
   without.
+- **Redux HD.** In an internet co-op game, a player let in from MechCommander Online goes on with the others at the
+  host's NEXT MISSION, if everyone who joined from the menus has this version too. Before, they stayed behind on their
+  results.
+- **Redux HD.** When the last player let in from MechCommander Online leaves the room, the host can let others in at
+  once. Before, not until a battle had been played.
+- **Redux HD.** A host who leaves an internet room with only MechCommander Online players in it closes its room there
+  too. Before, it stayed, and kept the host out of the other rooms there.
+- **Redux HD.** The 'Mechs and vehicles of a player who leaves a match's planning go to a teammate as the battle starts,
+  as those of one who leaves the battle do. Before, they stood on the field, no one's.
+- **Redux HD.** A co-op player whose launcher started their game has NEXT MISSION on their results too, which waits for
+  the host's. Before, they had DONE alone, which closes their game.
+- **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as
+  in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
 
 ### Graphics and Text
 

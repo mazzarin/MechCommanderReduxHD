@@ -136,7 +136,7 @@ namespace MCMatchFeature
     /// <summary>
     /// No map's need, nor a build's but a game's own: it was started from its menus, not by a launcher (-host, -join),
     /// whose game leaves it out (MCOwnFeatures). A launcher's game stays in a match's planning while a player of these
-    /// does (MCMultiPlayer::MatchPlansOn). An earlier build never says it.
+    /// does, one of its teams empty or not (MCMultiPlayer::MatchPlansOn). An earlier build never says it.
     /// </summary>
     inline constexpr uint32_t FromMenus = 65536;
     /// <summary>

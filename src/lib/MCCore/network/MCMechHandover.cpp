@@ -183,6 +183,26 @@ namespace MCMechHandover
         return plan;
     }
 
+    void HandOnTheGone(MCMultiPlayer& game)
+    {
+        if (game.SessionManager == nullptr)
+        {
+            return;
+        }
+
+        for (int32_t player = 0; player < MaxLinkupPlayers; player++)
+        {
+            // (One whose leave starts the battle, the last still loading, is in the session until it's handled, without
+            // its number.)
+            const std::shared_ptr<MCFidpPlayer> there = game.SessionManager->GetPlayerNumber(player);
+
+            if (there == nullptr || !there->HasPlayerNumber)
+            {
+                HandOn(game, player);
+            }
+        }
+    }
+
     void Send(MCMultiPlayer& game, int32_t leaver, std::span<const MCHanded> units)
     {
         // Every field set: the buffer holds the last message's bytes past the header.

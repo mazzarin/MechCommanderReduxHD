@@ -983,9 +983,9 @@ auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
     // who left it, on either INTERFACE STYLE's screens and from a launcher too, their seat waiting in the save: the chat
     // says it (the host's line). Its host leaving ends it (MCMultiPlayer::PlayerLeftGame; a launcher's as a match's, here).
     const bool coopGoesOn = game != nullptr && (!game->HostLeft || LaunchedFromLobby == 0) && MCCoopSession::Playing();
-    // A launcher's match ends as 1998's did, unless a player from the menus stays in it: it goes on as theirs does (it
-    // ended every launcher's game while the menus' players went on).
-    const bool endsGame = game != nullptr && !coopGoesOn && !game->MatchPlansOn();
+    // A launcher's match ends as 1998's did once one of its teams is empty, with no player from the menus left in it
+    // (MatchPlansOn); with both teams' it goes on, as the menus' do (1998 ended every launcher's game as anyone left).
+    const bool endsGame = game != nullptr && !coopGoesOn && !game->MatchPlansOn(playerID);
 
     // "<player> has left the game" (or, in a lobby game, the variant that ends it).
     const std::string text = LoadGameString(endsGame ? 0x365 : 0x35f, 0xfe);

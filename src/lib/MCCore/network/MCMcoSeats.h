@@ -21,6 +21,8 @@
 #include <string_view>
 #include <vector>
 
+class MCInternetGame;
+
 namespace MCMcoSeats
 {
     /// <summary>
@@ -83,6 +85,8 @@ namespace MCMcoSeats
     /// <see cref="KeepForRematch"/>, the host's room is kept instead, MCO's match ended.
     /// </summary>
     void Ended();
+    /// <summary>Port-only (Redux HD): the host's internet game <paramref name="game"/> ends after its goodbye: as Ended, if the MCO room is its.</summary>
+    void Ended(const MCInternetGame& game);
 
     /// <summary>
     /// Port-only (Redux HD): the host's REMATCH (network/MCRoomEnd.h): the internet game's next end keeps its MCO room,
@@ -97,6 +101,12 @@ namespace MCMcoSeats
     /// in, or waiting), whom <see cref="KeepForRematch"/> keeps it for.
     /// </summary>
     bool HoldsMcoPlayers();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the session's player <paramref name="playerId"/> came over MCO's relay, as MCO's
+    /// players let in do (their link names no guest of our service): a launcher's game, always. False but on the host's.
+    /// </summary>
+    bool CameByRelay(uint32_t playerId);
 
     /// <summary>How long a room kept for a rematch waits for the room hosted again: as long as a guest's rejoin.</summary>
     inline constexpr std::chrono::seconds RematchKeep{30};

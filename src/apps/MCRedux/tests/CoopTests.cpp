@@ -9135,10 +9135,10 @@ namespace
 
     /// <summary>
     /// The launcher test's guest: started by its launcher (-join) into the host's room, seated in the new campaign, into
-    /// 1-1. On its results (the host's end of the mission) it has DONE alone, which ends its game where it chooses it
-    /// (<paramref name="leaving"/>); else at the host's NEXT MISSION they close into its room in the same session, as the
-    /// same player, the campaign at 1-2 and its seat kept, and once the host has checked the room, its LEAVE asks and
-    /// ends the game.
+    /// 1-1. On its results (the host's end of the mission) it has NEXT MISSION, and DONE, which ends its game where it
+    /// chooses it (<paramref name="leaving"/>); else at the host's NEXT MISSION they close into its room in the same
+    /// session, as the same player, the campaign at 1-2 and its seat kept, and once the host has checked the room, its
+    /// LEAVE asks and ends the game.
     /// </summary>
     void PlayLauncherCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCLauncherGuest leaving)
     {
@@ -9150,7 +9150,7 @@ namespace
         IntoTheCoopMission(1);
         MCTwoGames::Say(folder / LauncherGuestMissionSignal, "1");
 
-        // The host's end of the mission: its results, with DONE alone (NEXT MISSION is the host's).
+        // The host's end of the mission: its results, with NEXT MISSION, which waits for the host's, and DONE.
         // This game slow as it comes: the end and the host's save with the win reach it in one frame.
         const auto slowAtTheEnd = [&folder, stood = false]() mutable
         {
@@ -9168,7 +9168,7 @@ namespace
         MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); }, slowAtTheEnd);
         const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
         REQUIRE(results.has_value());
-        CHECK(!results->get().RematchShown());
+        CHECK(results->get().RematchShown());
         CHECK(!MCMissionEnd::TimesOut());
 
         // DONE ends a launcher's co-op game at its results, as a launcher's match's.
@@ -9186,6 +9186,8 @@ namespace
         }
 
         const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+        results->get().Rematch();
+        CHECK(Mission()->ResultsUp());
 
         // The host's NEXT MISSION: the co-op room again, holding the campaign's save after the mission, seated again.
         MCTwoGames::PlayTo("the co-op room again",

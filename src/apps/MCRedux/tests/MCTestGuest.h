@@ -373,6 +373,11 @@ namespace MCTestGuest
         void SayItHas(uint32_t features) { _Features = features; }
 
         /// <summary>
+        /// Said before it joins: this game never takes the session over, as a launcher's joined through its own computer.
+        /// </summary>
+        void NeverTakesOver() { _DirectPlay.NeverTakeOver(); }
+
+        /// <summary>
         /// Joins the session at <paramref name="address"/> (the game's <paramref name="host"/> pumped meanwhile), and
         /// pings as a game's guest does once its room's screen is up (<see cref="Ping"/>), unless
         /// <paramref name="pings"/> is false: a game still on its way to the room. A host that refuses it at the door

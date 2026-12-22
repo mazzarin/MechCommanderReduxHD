@@ -8,6 +8,7 @@
 #include "TestGame.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeMcoService.h"
+#include "fakes/MCFakeSplitNet.h"
 #include "fakes/MCServiceScript.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -1176,6 +1177,46 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH keeps its MechCommander Onl
     Shot("mco internet 13 rematch keeps the room");
 }
 
+namespace
+{
+    /// <summary>
+    /// The host's match started from its room and ended, its features in force <paramref name="features"/> (co-op's: a
+    /// co-op mission), and its remade results' REMATCH (co-op's NEXT MISSION) clicked. The campaign's first mission
+    /// stands in for it, started as a campaign's (the multiplayer game set aside meanwhile: with one, the campaign's
+    /// files are read as a match's), then the match's.
+    /// </summary>
+    void PlayToRematch(const std::shared_ptr<MCMultiPlayer>& host, uint32_t features)
+    {
+        constexpr uint32_t BothSidesLost = 3;
+        constexpr int32_t MostFramesToResults = 300;
+        constexpr float FrameSeconds = 1.0f / 15.0f;
+        MCRoomEnd::MatchStarts();
+        MCGameContext::Current().SetMultiPlayer(nullptr);
+        const bool started = MCTestGame::StartCampaignMission();
+        MCGameContext::Current().SetMultiPlayer(host);
+        REQUIRE(started);
+        host->Played.Features = features;
+        host->InMission = true;
+        IsMPlayerGame = true;
+        ScenarioResult = BothSidesLost;
+        Mission()->EndScenarioRequested = 0;
+
+        for (int32_t frame = 0; frame < MostFramesToResults && Mission()->State != MCMissionState::Results; frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        REQUIRE(Mission()->State == MCMissionState::Results);
+        const std::shared_ptr<MCResultsScreen> results =
+            MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(results != nullptr);
+        REQUIRE(results->RematchShown());
+        Rml::Element* rematch = MCRemadeTest::Find(*results, "rematch");
+        REQUIRE(rematch != nullptr);
+        MCTestGuest::RealClickOn(*rematch);
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD; review WIP 15's MCO 9): an internet host whose only other players are MCO's is offered REMATCH on
 /// its match's results, clicked as a player does: the room is hosted again, keeping its MCO room, KERENSKY waiting in it
@@ -1189,9 +1230,6 @@ TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander
         return;
     }
 
-    constexpr uint32_t BothSidesLost = 3;
-    constexpr int32_t MostFramesToResults = 300;
-    constexpr float FrameSeconds = 1.0f / 15.0f;
     const MCSwitchRestore restore;
     const MCTestGame::SaveGameCleanup saves;
     MCStandIns standIns;
@@ -1208,32 +1246,8 @@ TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander
     MCSessionManager& manager = *host->SessionManager;
     const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
 
-    // The match starts from the room and ends: its remade results, REMATCH offered. The campaign's first mission stands
-    // in for it, started as a campaign's (the multiplayer game set aside meanwhile: with one, the campaign's files are
-    // read as a match's), then the match's.
-    MCRoomEnd::MatchStarts();
-    MCGameContext::Current().SetMultiPlayer(nullptr);
-    const bool started = MCTestGame::StartCampaignMission();
-    MCGameContext::Current().SetMultiPlayer(host);
-    REQUIRE(started);
-    host->InMission = true;
-    IsMPlayerGame = true;
-    ScenarioResult = BothSidesLost;
-    Mission()->EndScenarioRequested = 0;
-
-    for (int32_t frame = 0; frame < MostFramesToResults && Mission()->State != MCMissionState::Results; frame++)
-    {
-        MCTestGame::RunFrame(FrameSeconds);
-    }
-
-    REQUIRE(Mission()->State == MCMissionState::Results);
-    const std::shared_ptr<MCResultsScreen> results =
-        MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
-    REQUIRE(results != nullptr);
-    REQUIRE(results->RematchShown());
-    Rml::Element* rematch = MCRemadeTest::Find(*results, "rematch");
-    REQUIRE(rematch != nullptr);
-    MCTestGuest::RealClickOn(*rematch);
+    // The match starts from the room and ends: its remade results, REMATCH offered.
+    PlayToRematch(host, 0);
 
     // The room hosted again, its MCO room the same, KERENSKY waiting in it: LET IN in BEGIN PLANNING's place.
     REQUIRE(SettleUntil(
@@ -1248,6 +1262,198 @@ TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander
     REQUIRE(mcoRoom.has_value());
     CHECK_EQ(mcoRoom->RoomId, roomId);
     IsMPlayerGame = false;
+}
+
+namespace
+{
+    /// <summary>
+    /// An internet host's room with KERENSKY let in, for the scope's time: his launcher's game, on this computer's own
+    /// network, joined over MCO's relay by his helper's bridge. The session is locked, as a match's start leaves it.
+    /// </summary>
+    struct MCKerenskyLetIn
+    {
+        /// <summary>Made before the game's scope, so they are there while its game ends.</summary>
+        MCStandIns StandIns{MCRelayed::Yes};
+        /// <summary>The game's own, its network the two games' from KERENSKY's join on.</summary>
+        MCTestContextScope Scope;
+        std::string RoomId;
+        std::shared_ptr<MCMultiPlayer> Host;
+        std::unique_ptr<MCMcoBridge::MCGuest> Bridge;
+        MCTestGuest::Guest Kerensky{"KERENSKY", MCMatchRule::Supported};
+
+        MCKerenskyLetIn()
+        {
+            REQUIRE(MCTestGame::StartLogistics());
+            MCMcoSeats::SetHostsOn(true);
+            HostFrom(OpenWithRooms(StandIns.List, 4));
+            RoomId = OwnMcoRoom(StandIns.Mco);
+            REQUIRE(!RoomId.empty());
+            StandIns.Mco.AddPlayer(RoomId, "KERENSKY", true);
+            REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+            Host = MultiPlayer();
+            REQUIRE(Host != nullptr);
+            GlobalLog()->Room.LetIn();
+            REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::Playing; }));
+
+            // The host's sockets stay on its internet game's network, KERENSKY's go on this computer's.
+            auto split = std::make_unique<MCFakeSplitNet>(
+                std::make_unique<MCSocketTransport>(),
+                std::shared_ptr<MCNetTransport>(std::shared_ptr<void>(), &MCGameContext::Current().Net()));
+            MCFakeSplitNet& net = Scope.Context().SetNet(std::move(split));
+            auto bridge = MCMcoBridge::MCGuest::Start(StandIns.Relay->Dial(), "join-ticket", {});
+            REQUIRE(bridge.has_value());
+            Bridge = std::move(*bridge);
+            Kerensky.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::FromMenus);
+            Kerensky.NeverTakesOver();
+            REQUIRE(Kerensky.Join(*Manager().DirectPlay, std::format("127.0.0.1:{}", Bridge->Port())));
+            net.OpenOnInternet(true);
+            REQUIRE(SettleUntil([&] { return Host->PlayerFeatures.contains(Kerensky.Id()); }));
+            REQUIRE(Manager().LockSession());
+        }
+
+        MCKerenskyLetIn(const MCKerenskyLetIn&) = delete;
+        MCKerenskyLetIn& operator=(const MCKerenskyLetIn&) = delete;
+
+        ~MCKerenskyLetIn() { IsMPlayerGame = false; }
+
+        MCSessionManager& Manager() const { return *Host->SessionManager; }
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): an internet co-op host's NEXT MISSION with
+/// KERENSKY let in: his launcher's game can't join a room hosted again, so the room goes on in the same session, he told
+/// so (GoesOn) and still in it, MCO's match and its relay left open for him. Red before: the room was hosted again and
+/// MCO's match closed, his game left on its results. Then he leaves the room, and MCO's match is over: VANESSA, waiting
+/// in MCO's room, can be let in. Red before: no one could until a whole mission later.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: an internet co-op host's NEXT MISSION takes a MechCommander Online player let in along, in the "
+    "same session, MCO's match kept open")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const MCTestGame::SaveGameCleanup saves;
+    MCKerenskyLetIn game;
+    MCSessionManager& manager = game.Manager();
+    MCFakeMcoService::MCService& mco = game.StandIns.Mco;
+    const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+    CHECK(MCMcoSeats::CameByRelay(game.Kerensky.Id()));
+    CHECK(!MCMcoSeats::CameByRelay(manager.MyPlayerID));
+    const size_t closed = mco.Closed().size();
+    const size_t started = mco.Asked("create_session");
+
+    // The mission over: NEXT MISSION tells his game the room goes on in the session, and waits for its room.
+    PlayToRematch(game.Host, MCCoopNeeds);
+    REQUIRE(SettleUntil([&] { return !game.Kerensky.RoomEnds().empty(); }));
+    CHECK_EQ(game.Kerensky.RoomEnds().back(), std::to_underlying(MCRoomEnd::MCHow::GoesOn));
+    CHECK(Mission()->State == MCMissionState::Results);
+    game.Kerensky.SendSeatsInPlace(manager.MyPlayerID);
+    REQUIRE(SettleUntil([] { return InRoom(); }));
+    Settle();
+
+    // The room again in the session, open to more, KERENSKY in it and MCO's match on.
+    CHECK(manager.CurrentSession() == session);
+    CHECK(!manager.SessionLocked());
+    CHECK(manager.GetPlayer(game.Kerensky.Id()) != nullptr);
+    CHECK(!game.Kerensky.Lost());
+    // The host's leave hands this room on as any other's, the battle's end no longer ending the session with it.
+    CHECK(manager.HandsOn);
+    CHECK(manager.HostedInternetCode().has_value());
+    CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
+    CHECK_EQ(mco.Closed().size(), closed);
+    CHECK_EQ(mco.Asked("create_session"), started);
+
+    // KERENSKY leaves, from MCO's room too: its match is over, and VANESSA can be let in. Not while the match is planned,
+    // when nobody can be: MCO shows it In Progress still.
+    mco.AddPlayer(game.RoomId, "VANESSA", true);
+    Settle();
+    CHECK(MCMcoSeats::Waiting().empty());
+    game.Host->InLogistics = true;
+    game.Kerensky.Leave();
+    mco.Leave(game.RoomId, "KERENSKY");
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(game.Kerensky.Id()) == nullptr; }));
+    Settle();
+    CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
+    CHECK_EQ(mco.Closed().size(), closed);
+    game.Host->InLogistics = false;
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK_EQ(MCMcoSeats::Waiting().front().Name, std::string("VANESSA"));
+    CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::None);
+    CHECK_EQ(mco.Closed().size(), closed + 1);
+    CHECK(GlobalLog()->Room.CanLetIn());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the same): a guest still on its results as the host stops waiting for it is shown the room again
+/// as its own opens: its team and the mission, told while it had no room, were lost (red before), and its planning had no
+/// drop slots. Then the host's LEAVE, KERENSKY its only guest, who can't take the room over: its goodbye over, its MCO
+/// room is closed too. Red before: it stayed there, the host in it, in no other MCO room until the game was closed.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op guest late back from its results is shown the room again, and the host's LEAVE closes "
+    "its MechCommander Online room too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const MCTestGame::SaveGameCleanup saves;
+    MCKerenskyLetIn game;
+    PlayToRematch(game.Host, MCCoopNeeds);
+    REQUIRE(SettleUntil([&] { return !game.Kerensky.RoomEnds().empty(); }));
+
+    // The wait over, by the clock moved on: the room again without him.
+    MCRoomEnd::SetClock([] { return std::chrono::steady_clock::now() + MCRoomEnd::ReturnWait; });
+    REQUIRE(SettleUntil([] { return InRoom(); }));
+    MCRoomEnd::SetClock(nullptr);
+    Settle();
+    const int32_t shown = game.Kerensky.SessionScreens();
+    game.Kerensky.SendSeatsInPlace(game.Manager().MyPlayerID);
+    CHECK(SettleUntil([&] { return game.Kerensky.SessionScreens() == shown + 1; }));
+
+    // Once: his word that it's open again isn't late.
+    game.Kerensky.SendSeatsInPlace(game.Manager().MyPlayerID);
+    Settle();
+    CHECK_EQ(game.Kerensky.SessionScreens(), shown + 1);
+
+    // The host's LEAVE: KERENSKY told, and once the goodbye is over, the MCO room closed.
+    const auto closed = [&] { return !std::ranges::contains(game.StandIns.Mco.RoomIds(), game.RoomId); };
+
+    CHECK(!closed());
+    RoomScreen()->PressLeave();
+    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    CHECK(SettleUntil([&] { return !MCMcoRooms::Now().Seen().Room.has_value(); }));
+    CHECK(SettleUntil(closed));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the same): with an earlier build's game from the menus in the room too, which doesn't follow in
+/// the session, the host's NEXT MISSION hosts the room again for it, as before: KERENSKY isn't told the room goes on.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet co-op host's NEXT MISSION hosts the room again for an earlier build's guest, a "
+                   "MechCommander Online player let in or not")
+{
+    constexpr uint32_t EarlierId = 77;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const MCTestGame::SaveGameCleanup saves;
+    MCKerenskyLetIn game;
+    game.Manager().Players.push_back(std::make_shared<MCFidpPlayer>(EarlierId, DPNAME{"ANN", "ANN"}, 0));
+    PlayToRematch(game.Host, MCCoopNeeds);
+    REQUIRE(SettleUntil([&] { return !game.Kerensky.RoomEnds().empty(); }));
+    CHECK_EQ(game.Kerensky.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
 }
 
 /// <summary>

@@ -240,6 +240,9 @@ namespace
 
         if (goodbye.Internet != nullptr)
         {
+            // Its MCO room goes with it (EndInternet's, for a game no longer the manager's): it stayed MCO's, its host's
+            // seat in it, and kept the player out of every other MCO room.
+            MCMcoSeats::Ended(*goodbye.Internet);
             goodbye.Internet->End(internetWait);
         }
     }

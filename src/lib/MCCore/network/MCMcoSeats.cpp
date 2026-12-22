@@ -99,6 +99,8 @@ namespace
         /// off when none came.
         /// </summary>
         bool LetInUnderWay = false;
+        /// <summary>Whether an MCO player let in has been in the game since MCO's match on now began.</summary>
+        bool PlayersCame = false;
         /// <summary>
         /// Port-only (Redux HD): each player come over MCO's relay, by its id in the session, and the seat let in that it
         /// is, as known the moment it came (MCMcoSeats::ArrivedAs): empty when MCO had let in more than one player of its
@@ -1115,6 +1117,28 @@ namespace
             }
         }
 
+        // Port-only (Redux HD; SPEC-mco-hosting.md's "A co-op campaign's NEXT MISSION"): in the room with the last of
+        // MCO's players let in gone, MCO's match is over: those waiting (that player come back too) can be let in, not
+        // a whole mission later. (A match on only to show the room In Progress had none: it stays. The planning is the
+        // match, where nobody can be let in: MCO's goes on with it.)
+        if (Host.Live &&
+            std::ranges::any_of(GuestsOf(manager), [&](uint32_t guest) { return CameByRelay(manager, guest); }))
+        {
+            Host.PlayersCame = true;
+        }
+        else if (!Host.Live)
+        {
+            Host.PlayersCame = false;
+        }
+        else if (Host.PlayersCame && !Host.LetInUnderWay && !game.InLogistics && !game.InMission &&
+                 !game.PrepareScenarioReceived)
+        {
+            SDL_Log("MCO seats: the last MCO player let in left game %s's room; its MCO match is over",
+                    internet.Code().c_str());
+            Host.PlayersCame = false;
+            MCMcoRooms::Now().BothMatchOver();
+        }
+
         // After LET IN no one waits: an MCO player whose game closed waits for the next match, its place not held.
         // Port-only (Redux HD): those the places are held for kept for our list's room, worked out once a tending.
         // Port-only (Redux HD): nor the seats of the game's players gone a moment ago (MCMcoSeats::Departing).
@@ -1394,9 +1418,23 @@ void MCMcoSeats::Ended()
     Guest = {};
 }
 
+void MCMcoSeats::Ended(const MCInternetGame& game)
+{
+    if (Host.For == &game)
+    {
+        Ended();
+    }
+}
+
 void MCMcoSeats::KeepForRematch()
 {
     KeepNext = true;
+}
+
+bool MCMcoSeats::CameByRelay(uint32_t playerId)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->SessionManager != nullptr && ::CameByRelay(*game->SessionManager, playerId);
 }
 
 bool MCMcoSeats::HoldsMcoPlayers()

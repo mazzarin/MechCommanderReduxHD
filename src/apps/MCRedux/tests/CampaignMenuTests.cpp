@@ -3878,24 +3878,34 @@ TEST_CASE_ISOLATED("game: a match's BEGIN MISSION is said once, the button dark 
 }
 
 /// <summary>
-/// A launcher's match ends as 1998's did when a player leaves it at the remade briefing: the dialog says the words that
-/// end it over the briefing, and its answer ends the game (LostPlayerHandler, CancelBool's KillTheGame).
+/// Port-only (Redux HD): a launcher's match goes on when a player leaves it at the remade briefing, every player's game a
+/// launcher's, while each team has a player: the chat says it, and the last player not ready gone, no dialog ends this
+/// game (red before: 1998 closed every launcher's game as anyone left). It ends as 1998's did as one of its teams
+/// empties: the dialog says the words that end it over the briefing, and its answer ends the game (LostPlayerHandler,
+/// CancelBool's KillTheGame).
 /// </summary>
-TEST_CASE_ISOLATED("game: a launcher's match ends when a player leaves its remade briefing")
+TEST_CASE_ISOLATED("game: a launcher's match goes on when a player leaves its remade briefing, and ends as one of its "
+                   "teams empties")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
+    // ANN alone on the other team, BOB on this game's.
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
-    // Another launcher's player stays in it.
     MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
-    ann.SayItHas(MCMatchFeature::Supported);
+    ann.SayItHas(LaunchersFeatures);
     bob.SayItHas(LaunchersFeatures);
     PlanMatch(ann, LauncherLeavePort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
     // As a launcher's command line sets it (here once the match is planned, the way in being LAN's).
     LaunchedFromLobby = true;
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&manager] { return manager.GetPlayers(nullptr).size() == 2; }));
+    MCTestGuest::Settle();
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    CHECK(MCCampaignMenu::Shown());
     ann.Leave();
     REQUIRE(MCTestGuest::SettleUntil([] { return !MCTestGuest::DialogText().empty(); }));
     CHECK(MCRmlDialogs::Shown());

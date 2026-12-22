@@ -37,7 +37,9 @@
 //   GoesOn); each closes its results into its room in the session, and the host's close once every guest's room is
 //   open again (or it left), ReturnWait at most: its room opens again in the session, which takes joins again (a guest
 //   who dropped mid-mission comes back by its launcher), at the campaign's mission, every player seated again by key.
-//   DONE, and LEAVE in the room, end a launcher's game as before.
+//   DONE, and LEAVE in the room, end a launcher's game as before. A co-op host from the menus goes on so too while an
+//   MCO player let in is in its game (GoesOnInSession): that player's launcher's game can't join the room hosted again.
+//   Its MCO match stays open for them (KeepsMcoMatch), so MCO's other players wait for LET IN until it's over.
 
 class MCRoomModel;
 struct MCRoomPicks;
@@ -77,8 +79,8 @@ namespace MCRoomEnd
         Started = 3,
         /// <summary>
         /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT
-        /// MISSION: the room goes on in the same session; each guest's results close into its room there. An earlier
-        /// build ignores it.
+        /// MISSION, or one's from the menus with an MCO player let in: the room goes on in the same session; each guest's
+        /// results close into its room there. An earlier build's game from the menus ignores it.
         /// </summary>
         GoesOn = 4,
         /// <summary>
@@ -227,10 +229,17 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest): whether this game's results wait for its host's NEXT MISSION (REPLAY
-    /// MISSION after a loss), which takes it on as it always did: a co-op room's guest's (not a launcher's), its host still
-    /// in the session and the campaign not ended. The guest's own NEXT MISSION says it waits; its DONE leaves the room.
+    /// MISSION after a loss), which takes it on as it always did: a co-op room's guest's (a launcher's too), its host still
+    /// in the session and the campaign not ended. The guest's own NEXT MISSION says it waits; its DONE leaves the room (a
+    /// launcher's ends its game).
     /// </summary>
     bool WaitsForHost();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "LET IN and the match"): whether the host's MCO match stays open as its
+    /// mission's results close: its room goes on in the session (<see cref="MCHow::GoesOn"/>) with an MCO player let in,
+    /// whose relay the match's end closes.
+    /// </summary>
+    bool KeepsMcoMatch();
     /// <summary>The host this game's results wait for (<see cref="WaitsForHost"/>), its name as typed; empty with none.</summary>
     std::string WaitedHostName();
 

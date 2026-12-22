@@ -13,6 +13,7 @@
 // internet game's (platform/MCIceTransport) and this computer's sockets, which an MCO guest's game plays on as
 // upstream's does. New sockets (and names resolved) go on the one the test picks; each socket stays on the network it
 // was opened on, an accepted one on its listener's. Unlike MCNetSwitch, the test can go back and forth, both kept open.
+// Put over a game's own network while it runs, that game's sockets open already are still that network's (Find).
 class MCFakeSplitNet final : public MCNetTransport
 {
 public:
@@ -108,21 +109,15 @@ public:
 
     void Close(MCSocket::Handle socket) override
     {
-        std::optional<Held> held;
+        if (const std::optional<Held> held = Find(socket); held.has_value())
         {
-            const std::scoped_lock lock(_Lock);
-            const auto found = _Held.find(socket);
-
-            if (found == _Held.end())
             {
-                return;
+                const std::scoped_lock lock(_Lock);
+                _Held.erase(socket);
             }
 
-            held.emplace(found->second);
-            _Held.erase(found);
+            held->Net.Close(held->Inner);
         }
-
-        held->Net.Close(held->Inner);
     }
 
     bool EndSending(MCSocket::Handle socket) override
@@ -145,8 +140,14 @@ private:
         return _OnInternet ? *_Internet : *_System;
     }
 
+    /// <summary>A socket's network and handle: one opened before this network was put over it is the internet's own.</summary>
     std::optional<Held> Find(MCSocket::Handle socket)
     {
+        if (socket < FirstHandle)
+        {
+            return Held{*_Internet, socket};
+        }
+
         const std::scoped_lock lock(_Lock);
         const auto found = _Held.find(socket);
         return found != _Held.end() ? std::optional<Held>(found->second) : std::nullopt;
@@ -166,10 +167,13 @@ private:
         return handle;
     }
 
+    /// <summary>This network's handles start past any the network under it has given.</summary>
+    static constexpr MCSocket::Handle FirstHandle = MCSocket::Handle{1} << 20;
+
     std::unique_ptr<MCNetTransport> _System;
     std::shared_ptr<MCNetTransport> _Internet;
     std::mutex _Lock;
     bool _OnInternet = false;
     std::map<MCSocket::Handle, Held> _Held;
-    MCSocket::Handle _NextHandle = 1;
+    MCSocket::Handle _NextHandle = FirstHandle;
 };

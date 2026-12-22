@@ -1533,6 +1533,31 @@ TEST_CASE_ISOLATED("game: a co-op guest from the menus follows its launcher's ho
 }
 
 /// <summary>
+/// Port-only (the same): the session lost as those results close: back at its games, told so, its next room not taken as
+/// in a mission. Red before: the game kept its match's object, in its mission still, and no room of it could start.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest whose host's game goes as NEXT MISSION closes its results is back at its games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    Host bob;
+    const std::shared_ptr<MCResultsScreen> results = WaitForBobsNextMission(bob, "29448");
+    results->Rematch();
+    bob.SendRoomEnds(MultiPlayer()->SessionManager->MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::GoesOn));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::RematchAfterMatch(); }));
+    REQUIRE(Mission()->State == MCMissionState::Results);
+    CHECK(MCRoomEnd::SessionLost());
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    REQUIRE(MultiPlayer() != nullptr);
+    CHECK(!MultiPlayer()->InMission);
+    IsMPlayerGame = false;
+}
+
+/// <summary>
 /// Port-only (the same): its host's game gone from those results, NEXT MISSION goes with it, not pressed. Red before: it
 /// stayed, and went as it was pressed.
 /// </summary>
