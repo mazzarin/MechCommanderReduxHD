@@ -8968,7 +8968,7 @@ TEST_CASE_ISOLATED("game: co-op campaign: two games play the expansion's first m
 
 /// <summary>
 /// Port-only (Redux HD): a co-op room's packet is the same file from the host, which has the mission's name as the
-/// campaign spells it, as from a guest, which has it from the packet's own: for every mission of the campaign. The
+/// campaign spells it, as from a guest, which has it from the packet's own: for every mission the two campaigns play. The
 /// expansion's are in capitals ("MCX0101", the main campaign's "mis0101"), and the room's data check refused each guest.
 /// </summary>
 TEST_CASE_ISOLATED(
@@ -8980,9 +8980,15 @@ TEST_CASE_ISOLATED(
     }
 
     REQUIRE(MCTestGame::StartLogistics());
-    const std::vector<std::string> missions = Mission()->Scenarios;
-    REQUIRE(std::ranges::contains(missions, std::string("mis0101")));
-    // One in capitals at least: what the test is for.
+    std::vector<std::string> missions;
+
+    for (const std::string_view master : CampaignMasters)
+    {
+        std::ranges::copy(CampaignScenarios(master), std::back_inserter(missions));
+    }
+
+    REQUIRE_EQ(missions.size(), CampaignMissions);
+    // In capitals: what the test is for.
     REQUIRE(std::ranges::contains(missions, std::string("MCX0101")));
 
     const auto bytesOf = [](const std::string& path) -> std::optional<std::vector<uint8_t>>
@@ -8999,19 +9005,11 @@ TEST_CASE_ISOLATED(
         return bytes;
     };
 
-    size_t compared = 0;
-
     for (const std::string& mission : missions)
     {
         MCTest::Scope scope(mission);
         const std::string packet = GamePath(SavePath, MCCoopRoom::PacketName(mission), MCMatchMapExtension);
-
-        // A name the campaign lists without its mission's files (an unused one) has no room.
-        if (!MCCoopRoom::Write(mission))
-        {
-            continue;
-        }
-
+        REQUIRE(MCCoopRoom::Write(mission));
         const std::optional<std::vector<uint8_t>> hosts = bytesOf(packet);
         REQUIRE(hosts.has_value());
         REQUIRE(MCFileSystem::RemoveFile(packet));
@@ -9023,11 +9021,7 @@ TEST_CASE_ISOLATED(
         CHECK(MCCoopRoom::Write(mission));
         CHECK(bytesOf(packet) == hosts);
         CHECK(MCFileSystem::RemoveFile(packet));
-        ++compared;
     }
-
-    std::cout << std::format("  {} of {} missions' packets compared\n", compared, missions.size());
-    CHECK(compared > 0);
 }
 
 /// <summary>
