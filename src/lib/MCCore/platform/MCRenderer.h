@@ -1362,14 +1362,25 @@ public:
         bool Contiguous = false;
     };
 
+    /// <summary>Port-only: a row of an underlay's pixels, and the shade it's shown through (MCWindowShade), if any.</summary>
+    struct UnderlayRow
+    {
+        /// <summary>Row <paramref name="y"/> of <paramref name="source"/>, whose shade <paramref name="shade"/> is.</summary>
+        UnderlayRow(const MCWindow& source, MCOptionalRef<const MCWindowShade> shade, int32_t y);
+
+        std::span<const uint8_t> Pixels;
+        MCOptionalRef<const MCWindowShade> Shade;
+        int32_t Y = 0;
+    };
+
     /// <summary>
     /// Port-only: one row of an underlay's composite. Each key pixel of <paramref name="out"/> (the row's pixels from
-    /// <c>columns.Begin</c>, one a column) becomes its pixel of <paramref name="sourceRow"/>, mapped through the table
-    /// its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty). A part of the row starts at
-    /// column <paramref name="first"/> of <paramref name="columns"/>.
+    /// <c>columns.Begin</c>, one a column) becomes its pixel of <paramref name="sourceRow"/>, mapped through the row's
+    /// shade and then the table its screen pixel's op in <paramref name="opsRow"/> names (none when that is empty). A
+    /// part of the row starts at column <paramref name="first"/> of <paramref name="columns"/>.
     /// </summary>
-    static void ComposeUnderlayRow(std::span<uint8_t> out, std::span<const uint8_t> sourceRow,
-                                   const UnderlayColumns& columns, std::span<const uint8_t> opsRow, size_t first = 0);
+    static void ComposeUnderlayRow(std::span<uint8_t> out, const UnderlayRow& sourceRow, const UnderlayColumns& columns,
+                                   std::span<const uint8_t> opsRow, size_t first = 0);
 
 private:
     /// <summary>Logs <paramref name="what"/> (once) and counts it in <see cref="StaleCpuReads"/>.</summary>

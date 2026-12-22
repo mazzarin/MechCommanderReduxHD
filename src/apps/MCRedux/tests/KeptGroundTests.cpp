@@ -19,6 +19,9 @@
 #include "platform/MCSavedUnder.h"
 #include "platform/MCShapeColumns.h"
 #include "platform/MCSlidingPixels.h"
+#include "platform/MCWindowShade.h"
+#include "sprite/MCPaletteNight.h"
+#include "sprite/MCSceneLights.h"
 #include "terrain/MCKeptGround.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
@@ -414,6 +417,63 @@ TEST_CASE_ISOLATED("game: the software renderer's kept ground and minimap draw m
     CHECK(square.Drawn > 1);
     CHECK(square.Checked > 0);
 
+    all.End();
+}
+
+/// <summary>
+/// Mission 1 by night: the night is laid over the picture made of the world, the mechs' headlights lifting it as they
+/// walk and turn, so the ground, the world and the picture are kept through the tour and the walk as by day, every frame
+/// as drawn whole.
+/// </summary>
+TEST_CASE_ISOLATED("game: the software renderer's kept ground draws mission 1 by night as drawn whole, every frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootAsPlayer();
+    const MCCheckKept check;
+    MCKeptStretch all("all of it", MCMinimapShown::No);
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+    ShowMapPage();
+    MCSceneLights::SetMissionTime(MCTimeOfDay::Night);
+    REQUIRE(MCPaletteNight::Shown());
+    TourTheView();
+    const std::shared_ptr<MCViewWindow> view = Eye()->View();
+    REQUIRE(view != nullptr);
+
+    MCKeptStretch walk("the walk");
+    REQUIRE(MCTestGame::OrderMissionOneAttack() != nullptr);
+    const std::shared_ptr<MCMover> follow = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(follow != nullptr);
+    Eye()->ChangeTarget(follow, false);
+    constexpr int32_t WalkFrames = 150;
+    std::shared_ptr<const MCWindowShade> last;
+    int32_t lit = 0;
+    int32_t moved = 0;
+
+    for (int32_t frame = 0; frame < WalkFrames; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+        const std::shared_ptr<const MCWindowShade> night = MCWindowShade::Of(*view->WorldWindow);
+        REQUIRE(night != nullptr);
+        lit += std::ranges::any_of(night->Own, [](uint8_t dim) { return dim < MCPaletteNight::NightDim; }) ? 1 : 0;
+        moved += last != nullptr && night != last ? 1 : 0;
+        last = night;
+    }
+
+    const MCKeptGroundCounts counts = walk.End();
+    CHECK(counts.Still + counts.Shifted > counts.Whole);
+    // Their headlights showed, and moved with them.
+    CHECK(lit * 2 > WalkFrames);
+    CHECK(moved * 2 > WalkFrames);
+
+    // The day again: the world as it is.
+    MCSceneLights::SetMissionTime(MCTimeOfDay::Day);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(view->WorldWindow->Shade == nullptr);
     all.End();
 }
 

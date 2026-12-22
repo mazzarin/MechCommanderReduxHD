@@ -560,6 +560,7 @@
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
+    <ClCompile Include="platform\MCWindowShade.cpp" />
     <ClCompile Include="save\MCBattleSave.cpp" />
     <ClCompile Include="save\MCMissionLaunch.cpp" />
     <ClCompile Include="save\MCMissionSave.cpp" />
@@ -1196,6 +1197,7 @@
     <ClInclude Include="platform\MCVulkanShaders.h" />
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
+    <ClInclude Include="platform\MCWindowShade.h" />
     <ClInclude Include="save\MCBattleSave.h" />
     <ClInclude Include="save\MCMissionLaunch.h" />
     <ClInclude Include="save\MCMissionSave.h" />

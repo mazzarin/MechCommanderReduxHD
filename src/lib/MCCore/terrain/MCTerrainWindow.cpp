@@ -640,8 +640,8 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
 
     // Port-only (Redux HD): on the software renderer the ground is kept on the world surface between frames, what the
     // units and effects drew over it put back, only what the pan uncovered or what changed drawn (terrain/MCKeptGround.h);
-    // the same pixels as the tiles and overlays drawn whole below. Not at night when the world is darkened in its
-    // pixels (sprite/MCPaletteNight.h): every frame darkens all of it, so none of the ground is left to keep.
+    // the same pixels as the tiles and overlays drawn whole below. By night too, as the night is laid over the picture
+    // made of the world (sprite/MCPaletteNight.h): not where it darkens the world's own pixels, every frame all of them.
     bool kept = false;
 
     if (!layer)
@@ -649,7 +649,7 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
         MCKeptGround::Rendered();
     }
 
-    if (layer || MCPaletteNight::Shown())
+    if (layer || (GlobalPane != nullptr && MCPaletteNight::Darkens(*GlobalPane)))
     {
         _Kept->Forget();
     }

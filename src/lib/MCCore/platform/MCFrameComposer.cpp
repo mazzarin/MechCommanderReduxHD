@@ -5,6 +5,7 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCWindowShade.h"
 
 namespace
 {
@@ -62,11 +63,12 @@ namespace
         return edges;
     }
 
-    /// <summary>An underlay this frame, its picture held.</summary>
+    /// <summary>An underlay this frame, its picture held, and the shade it's shown through (none: as it is).</summary>
     struct MCLiveUnderlay
     {
         MCRect Shown;
         std::shared_ptr<const MCWindow> Source;
+        std::shared_ptr<const MCWindowShade> Shade;
     };
 
     std::vector<MCLiveUnderlay> LiveUnderlays(const MCFrame& frame)
@@ -78,7 +80,9 @@ namespace
             if (std::shared_ptr<const MCWindow> source = underlay.Source.lock();
                 source != nullptr && source->Pixels != nullptr && source->XMax >= 0 && source->YMax >= 0)
             {
-                live.push_back(MCLiveUnderlay{.Shown = underlay.Rect, .Source = std::move(source)});
+                std::shared_ptr<const MCWindowShade> shade = MCWindowShade::Of(*source);
+                live.push_back(
+                    MCLiveUnderlay{.Shown = underlay.Rect, .Source = std::move(source), .Shade = std::move(shade)});
             }
         }
 
@@ -299,11 +303,10 @@ namespace
                     continue;
                 }
 
-                const auto sourceWidth = static_cast<size_t>(place.SourceWidth);
-                const auto sourceY = static_cast<size_t>(place.Rows[static_cast<size_t>(y - place.FirstRow)]);
+                const int32_t sourceY = place.Rows[static_cast<size_t>(y - place.FirstRow)];
                 MCRenderer::ComposeUnderlayRow(
                     out.subspan(static_cast<size_t>(begin - columns.Begin), static_cast<size_t>(end - begin)),
-                    live[i].Source->Bytes().subspan(sourceY * sourceWidth, sourceWidth), place.Columns,
+                    MCRenderer::UnderlayRow(*live[i].Source, MCOptionalOf(live[i].Shade.get()), sourceY), place.Columns,
                     frame.Ops.empty() ? std::span<const uint8_t>() : frame.Ops.subspan(screenAt, screenWidth),
                     static_cast<size_t>(begin - placed.Begin));
             }
@@ -373,8 +376,9 @@ struct MCFrameComposer::MCState
     std::vector<uint8_t> OpTables;
     /// <summary>Which of the op tables' rows changed since (kept by <see cref="MarkScreen"/>): an op's own place.</summary>
     std::array<uint8_t, MCRenderer::OpTableLimit> RowChanged{};
-    /// <summary>Per underlay, its changes composited so far; and the screen's.</summary>
+    /// <summary>Per underlay, its changes composited so far, and the shade it was last composited through; and the screen's.</summary>
     std::vector<MCChangedCells::MCSeen> Seen;
+    std::vector<std::shared_ptr<const MCWindowShade>> Shades;
     MCChangedCells::MCSeen SeenScreen;
 
     /// <summary>MarkScreenCells' cells found changed (kept to save its making).</summary>
@@ -441,6 +445,7 @@ struct MCFrameComposer::MCState
     void MarkScreen(const MCFrame& frame);
     void MarkScreenCells(const MCFrame& frame, int32_t cellRow, int32_t first, int32_t last, bool tablesChanged);
     void MarkUnderlays(std::span<const MCLiveUnderlay> live);
+    void MarkShades(std::span<const MCLiveUnderlay> live);
     int64_t ComposeChanged(const MCFrame& frame, std::span<const MCLiveUnderlay> live,
                            MCOptionalRef<MCWorkers> workers);
     std::span<const uint8_t> Shown(const MCFrame& frame) const;
@@ -483,6 +488,7 @@ void MCFrameComposer::MCState::Look(const MCFrame& frame, std::span<const MCLive
     {
         const MCOptionalRef<MCChangedCells> changes = MCRenderer::ChangesOf(*live[i].Source);
         Seen[i] = changes.has_value() ? changes->get().Look() : MCChangedCells::MCSeen{};
+        Shades[i] = live[i].Shade;
     }
 }
 
@@ -647,6 +653,36 @@ void MCFrameComposer::MCState::MarkUnderlays(std::span<const MCLiveUnderlay> liv
     }
 }
 
+/// <summary>Marks where the picture shows an underlay's pixels through another table than the last frame did.</summary>
+void MCFrameComposer::MCState::MarkShades(std::span<const MCLiveUnderlay> live)
+{
+    for (size_t i = 0; i < live.size(); ++i)
+    {
+        const MCUnderlayPlace& place = Layout.Underlays[i];
+        const std::shared_ptr<const MCWindowShade>& now = live[i].Shade;
+
+        if (now == Shades[i])
+        {
+            continue;
+        }
+
+        if (now == nullptr || Shades[i] == nullptr)
+        {
+            Mark(place.ColumnRun(), place.RowRun());
+            continue;
+        }
+
+        now->EachChange(*Shades[i],
+                        [&](const MCRect& box)
+                        {
+                            Mark({place.CellColumns[static_cast<size_t>(box.X0 >> CellShift)],
+                                  place.CellColumns[static_cast<size_t>(box.X1 >> CellShift) + 1]},
+                                 {place.CellRows[static_cast<size_t>(box.Y0 >> CellShift)],
+                                  place.CellRows[static_cast<size_t>(box.Y1 >> CellShift) + 1]});
+                        });
+    }
+}
+
 /// <summary>Composites the marked cells and gathers their boxes; returns the pixels composited.</summary>
 int64_t MCFrameComposer::MCState::ComposeChanged(const MCFrame& frame, std::span<const MCLiveUnderlay> live,
                                                  MCOptionalRef<MCWorkers> workers)
@@ -755,6 +791,7 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
     {
         state.Layout = MCLayout(frame, live);
         state.Seen.assign(live.size(), {});
+        state.Shades.assign(live.size(), nullptr);
         state.Across = CellsOf(state.Layout.Width);
         state.Down = CellsOf(state.Layout.Height);
         state.Kept = false;
@@ -785,6 +822,7 @@ auto MCFrameComposer::Compose(const MCFrame& frame, MCOptionalRef<MCWorkers> wor
         state.Changed.assign(static_cast<size_t>(state.Across) * static_cast<size_t>(state.Down), 0);
         state.MarkScreen(frame);
         state.MarkUnderlays(live);
+        state.MarkShades(live);
         const auto changed = static_cast<size_t>(std::ranges::count(state.Changed, uint8_t{1}));
         whole = changed * MostChangedOf > state.Changed.size() * MostChanged;
         counts.WholeBusy += whole ? 1 : 0;

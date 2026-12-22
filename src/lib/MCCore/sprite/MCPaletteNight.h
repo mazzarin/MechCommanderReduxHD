@@ -7,7 +7,11 @@
 // (MCSceneLights::GroundLight): its pool on the ground shows the art as drawn, fading back into the night at its edges
 // and far end, and its beam in the air, from the lamp to the pool, lifts most of it.
 // The units' overlays (their bars, the selection) are drawn over the world afterwards, so they stay as bright.
+// Where the CPU makes the picture of the world and the screen, the night is laid over the world as that's made, its own
+// pixels staying as by day (platform/MCWindowShade.h), so it's kept from frame to frame as by day; the GPU, drawing the
+// world anew, darkens it at the end of its draw. Both take each pixel through the table NightOf finds for it.
 
+#include "platform/MCWindowShade.h"
 #include "sprite/MCSceneLights.h"
 #include "vfx/MCVfx.h"
 
@@ -55,9 +59,16 @@ namespace MCPaletteNight
     std::optional<MCTableFit> NightFit();
 
     /// <summary>
-    /// How a world <paramref name="width"/> by <paramref name="height"/> pixels is dimmed for the night, lit by
+    /// The darkening table each pixel of a world <paramref name="width"/> by <paramref name="height"/> pixels takes for the
+    /// night (0 to <see cref="NightDim"/>, as <see cref="DimFor"/> numbers them; the tables themselves left out), lit by
     /// <paramref name="beams"/> (headlights' beams, MCSceneLights::MCHeadlight::Beam, in its pixels; along the ground a
-    /// screen height <paramref name="aspect"/> of one): rectangles covering it, none overlapping, each with its table.
+    /// screen height <paramref name="aspect"/> of one).
+    /// </summary>
+    MCWindowShade NightOf(int32_t width, int32_t height, std::span<const MCSceneLight> beams, float aspect);
+
+    /// <summary>
+    /// <see cref="NightOf"/> as rectangles to darken, each with its table: they cover the world, none overlapping; none for
+    /// a world without pixels.
     /// </summary>
     std::vector<MCShade> Shades(int32_t width, int32_t height, std::span<const MCSceneLight> beams, float aspect);
 
@@ -68,8 +79,16 @@ namespace MCPaletteNight
     void AddBeam(const MCSceneLight& beam);
 
     /// <summary>
+    /// Whether the night drawn over the world in <paramref name="pane"/> darkens its own pixels: when it's drawn this way
+    /// (<see cref="Shown"/>) and isn't laid over the picture made of them (the GPU draws the world, or the pane isn't all
+    /// of its window).
+    /// </summary>
+    bool Darkens(const MCPane& pane);
+
+    /// <summary>
     /// Dims the world just drawn into <paramref name="pane"/> for the night, lifted in the frame's beams, when the night
-    /// is drawn this way (<see cref="Shown"/>); then forgets the beams.
+    /// is drawn this way (<see cref="Shown"/>): its own pixels (<see cref="Darkens"/>), or as it's shown (its window's
+    /// shade, MCWindow::Shade, none by day). Then forgets the beams.
     /// </summary>
     void Draw(const MCPane& pane);
 } // namespace MCPaletteNight

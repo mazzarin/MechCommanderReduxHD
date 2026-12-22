@@ -32,6 +32,7 @@
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
+#include "platform/MCWindowShade.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
@@ -323,7 +324,16 @@ namespace
                                              0, sourceWidth - 1);
                     const int v = std::clamp(static_cast<int>(std::floor((y + 0.5 - top) * sourceHeight / shownHeight)),
                                              0, sourceHeight - 1);
-                    const uint8_t world = source->Pixels[static_cast<size_t>(v * sourceWidth + u)];
+                    uint8_t world = source->Pixels[static_cast<size_t>(v * sourceWidth + u)];
+
+                    if (source->Shade != nullptr)
+                    {
+                        const MCWindowShade& shade = *source->Shade;
+                        const uint8_t table =
+                            shade.TableOf(shade.Rows[static_cast<size_t>(v >> shade.CellShift)], u >> shade.CellShift);
+                        world = shade.Tables[static_cast<size_t>(table) * shade.TableSize + world];
+                    }
+
                     const uint8_t op = frame.Ops.empty() ? 0 : frame.Ops[static_cast<size_t>(sy * frame.Width + sx)];
                     pixel = MCRenderer::OpTables()[static_cast<size_t>(op) * 256 + world];
                 }
@@ -331,6 +341,39 @@ namespace
         }
 
         return pixels;
+    }
+
+    /// <summary>
+    /// A shade for a window <paramref name="width"/> x <paramref name="height"/>: one of a few random tables everywhere, but
+    /// for a patch of cells that name their own (as a headlight's ground does).
+    /// </summary>
+    std::shared_ptr<const MCWindowShade> RandomShade(int width, int height, std::mt19937& random)
+    {
+        constexpr int TableCount = 4;
+        constexpr int PatchCells = 24;
+        const auto up = [&random](int most) { return std::uniform_int_distribution<int>(0, most)(random); };
+        MCWindowShade shade = MCWindowShade::Even(width, height, static_cast<uint8_t>(up(TableCount - 1)));
+        // The same tables each time, so a shade differs from another in its cells alone at times.
+        std::mt19937 tables(static_cast<unsigned>(width));
+        shade.Tables.resize(static_cast<size_t>(TableCount) * MCWindowShade::TableSize);
+        std::ranges::generate(shade.Tables, [&] { return static_cast<uint8_t>(tables()); });
+        const int across = (width + MCWindowShade::CellSize - 1) >> MCWindowShade::CellShift;
+        const int firstRow = up(static_cast<int>(shade.Rows.size()) - 1);
+
+        for (size_t row = static_cast<size_t>(firstRow);
+             row < std::min(shade.Rows.size(), static_cast<size_t>(firstRow + PatchCells)); ++row)
+        {
+            const int first = up(across - 1);
+            const int count = std::min(up(PatchCells), across - first);
+            shade.Rows[row] = MCWindowShade::MCRow{.First = first, .Count = count, .At = shade.Own.size()};
+
+            for (int cell = 0; cell < count; ++cell)
+            {
+                shade.Own.push_back(static_cast<uint8_t>(up(TableCount - 1)));
+            }
+        }
+
+        return std::make_shared<const MCWindowShade>(std::move(shade));
     }
 
     /// <summary>A window of random pixels, <paramref name="width"/> x <paramref name="height"/>.</summary>
@@ -405,6 +448,10 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
         const auto worldWindow =
             RandomWindow(outputWidth, static_cast<int>(std::lround(180.0 * outputHeight / ScreenHeight)), random);
         const auto mapWindow = RandomWindow(64, 48, random);
+        // The map shown through a shade, and the world at one of the sizes.
+        mapWindow->Shade = RandomShade(64, 48, random);
+        worldWindow->Shade =
+            outputWidth == 800 ? RandomShade(worldWindow->XMax + 1, worldWindow->YMax + 1, random) : nullptr;
         world.Source = worldWindow;
         map.Source = mapWindow;
         const std::array<MCUnderlay, 2> underlays = {world, map};
@@ -433,7 +480,8 @@ TEST_CASE("presenter: a scaled-up composite in runs and threads is the composite
 /// <summary>
 /// Port-only (21 Dec): the picture kept between frames, composited and uploaded only where it changed, is the picture
 /// composited whole: over random changes of the screen, its ops and their tables, draws into a world that marks what it
-/// is drawn on and into a map that doesn't, the world moved, resized and put elsewhere, frames that weren't uploaded;
+/// is drawn on and into a map that doesn't, the world moved, resized, put elsewhere and shown through a shade (the night)
+/// that changes, frames that weren't uploaded;
 /// scaled up unevenly and at the screen's own size. What the boxes copy into is the texture, as the presenter uploads.
 /// </summary>
 TEST_CASE("presenter: a picture composited where it changed is the picture composited whole")
@@ -537,6 +585,12 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
             {
                 // The map has no saver: drawn whenever.
                 mapWindow->Pixels[static_cast<size_t>(up(64 * 48 - 1))] = static_cast<uint8_t>(up(255));
+            }
+
+            if (up(9) == 0)
+            {
+                // The night falls, lifts or changes where it's lit.
+                worldWindow->Shade = up(3) == 0 ? nullptr : RandomShade(700, 400, random);
             }
 
             if (up(39) == 0)

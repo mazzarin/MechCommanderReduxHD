@@ -3,6 +3,7 @@
 #include "main/MCUpdater.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCVulkanShaders.h"
+#include "platform/MCWindowShade.h"
 #include "shaders/channels.hlsli"
 #include "sprite/MCParticles.h"
 #include "sprite/MCSceneLights.h"
@@ -1488,6 +1489,8 @@ std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer&
     std::vector<UploadPart> parts;
     // The underlays' pictures, held while their pixels go up.
     std::vector<std::shared_ptr<const MCWindow>> sources;
+    // Port-only (Redux HD): those shown through a shade (the world by night), as they're shown.
+    std::vector<std::vector<uint8_t>> shaded;
 
     if (!planned.GpuSurfaces && !shown.has_value())
     {
@@ -1546,7 +1549,10 @@ std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer&
             const MCWindow& source = *sources[i];
             const auto sourceWidth = static_cast<uint32_t>(source.XMax + 1);
             const auto sourceHeight = static_cast<uint32_t>(source.YMax + 1);
-            parts.push_back({std::as_bytes(source.Bytes()), *_Underlays[i].Handle, sourceWidth, sourceHeight, 1});
+            const bool hasShade = MCWindowShade::Of(source) != nullptr;
+            const std::span<const uint8_t> pixels =
+                hasShade ? std::span<const uint8_t>(shaded.emplace_back(MCWindowShade::Shown(source))) : source.Bytes();
+            parts.push_back({std::as_bytes(pixels), *_Underlays[i].Handle, sourceWidth, sourceHeight, 1});
         }
     }
 
