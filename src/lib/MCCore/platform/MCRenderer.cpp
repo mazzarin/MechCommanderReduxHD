@@ -1777,6 +1777,9 @@ std::span<const MCUnderlay> MCRenderer::Underlays()
 
 void MCRenderer::SetOpPlane(const MCWindow& target, std::shared_ptr<std::vector<uint8_t>> ops)
 {
+    // Port-only: the screen's draws held back write the plane it has. (Its own only: the check's copy gets one as each
+    // held screen starts.)
+    BeforeRead(target.Bytes());
     auto& planes = OpPlanes();
     const MCAddressKey key = MCAddressKey::Of(target);
     std::erase_if(planes, [key](const OpPlaneEntry& plane) { return plane.Window == key; });

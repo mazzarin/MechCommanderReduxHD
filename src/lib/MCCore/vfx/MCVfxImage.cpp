@@ -96,6 +96,7 @@ void VfxLineToPane(const MCPane& pane, int32_t y, std::span<const uint8_t> line)
         return;
     }
 
+    MCRenderer::BeforeRead(line);
     MCRenderer::For(clip.Target()).Write(clip.Target(), x, y, line.first(static_cast<size_t>(count)));
 }
 

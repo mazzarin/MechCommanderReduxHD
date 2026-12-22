@@ -301,11 +301,12 @@ namespace
         /// <summary>
         /// Whether a draw onto the screen (<paramref name="draw"/>, by the renderer and on the window it's given) is to be
         /// held; with the checks on, it's made on the check's copy as it comes. A caller that kept this renderer past the
-        /// holding's end (a draw or read of its own settled it) has it made on <paramref name="target"/> now.
+        /// holding's end (a draw or read of its own settled it, or the screen held now is another) has it made on
+        /// <paramref name="target"/> now.
         /// </summary>
         template <typename Draw> bool Takes(MCWindow& target, Draw&& draw)
         {
-            if (!Holding())
+            if (!Holding() || !IsLaidOutAs(target))
             {
                 draw(MCRenderer::For(target), target);
                 return false;
@@ -372,7 +373,7 @@ namespace
                 return std::nullopt;
             }
 
-            if (_Read.empty() || _Read.back().Begin != block->Begin)
+            if (Holding() && (_Read.empty() || _Read.back().Begin != block->Begin))
             {
                 _Read.push_back(*block);
             }

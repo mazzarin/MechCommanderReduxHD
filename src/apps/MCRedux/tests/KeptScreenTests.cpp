@@ -589,6 +589,10 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
              },
              shape},
             1);
+    settles("the screen's see-through pixels' plane set",
+            {[&](const auto& w) { MCRenderer::SetOpPlane(*w, w == screens.Kept ? screens.KeptOps : screens.PlainOps); },
+             shape},
+            1);
     settles("a window on some of the screen's rows",
             {[](const auto& w)
              {
@@ -655,9 +659,38 @@ TEST_CASE("platform: the kept screen draws what it held back before what it read
 }
 
 /// <summary>
+/// A renderer kept from one screen's holding draws on that screen, though another is held by then: nothing of it lands on
+/// the one held.
+/// </summary>
+TEST_CASE("platform: a renderer kept from an earlier screen draws on its own while another is held")
+{
+    constexpr uint8_t Under = 1;
+    constexpr uint8_t Drawn = 9;
+    const MCTwoScreens earlier;
+    const MCTwoScreens later;
+    std::ranges::fill(earlier.Kept->Bytes(), Under);
+    std::ranges::fill(later.Kept->Bytes(), Under);
+    MCOptionalRef<MCRenderer> renderer = std::nullopt;
+    MCKeptScreen::NextFrame();
+
+    {
+        const MCKeptScreen kept(earlier.Kept);
+        renderer = MCRenderer::For(*earlier.Kept);
+    }
+
+    {
+        const MCKeptScreen kept(later.Kept);
+        renderer->get().Clear(*earlier.Kept, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1}, Drawn);
+        CHECK(std::ranges::all_of(earlier.Kept->Bytes(), [](uint8_t pixel) { return pixel == Drawn; }));
+    }
+
+    CHECK(std::ranges::all_of(later.Kept->Bytes(), [](uint8_t pixel) { return pixel == Under; }));
+}
+
+/// <summary>
 /// The see-through pixels' tables: rows live on with the kept pixels that name them and are taken again by their bytes;
 /// past half their limit the next screen starts them anew, so one with room in that half has every pixel's row its draw's
-/// table. A screen that takes them all is the only one that may not, and the one after it is right again.
+/// table. A screen that takes them all has the strips left over mapped for good, and the one after it is right again.
 /// </summary>
 TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and get them again when they run out")
 {
@@ -702,6 +735,9 @@ TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and
         }
 
         const int64_t outOfOps = MCKeptScreen::Counts().OutOfOps;
+        const auto rowsLeft = static_cast<size_t>(MCRenderer::OpTableLimit - MCRenderer::OpTableCount());
+        // (The check's own draws would take the rows first.)
+        MCKeptScreen::CheckEveryFrame(!runsOut);
         MCKeptScreen::NextFrame();
 
         {
@@ -717,10 +753,18 @@ TEST_CASE("platform: the kept screen's see-through pixels keep their tables, and
 
         CHECK_EQ(MCKeptScreen::Counts().OutOfOps - outOfOps, runsOut ? 1 : 0);
 
-        for (size_t strip = 0; strip < strips && !runsOut; ++strip)
+        for (size_t strip = 0; strip < strips; ++strip)
         {
             const size_t at = strip * ScreenWidth;
             const size_t row = (*screens.KeptOps)[at];
+
+            if (runsOut && strip >= rowsLeft)
+            {
+                CHECK_EQ(static_cast<int>(row), 0);
+                CHECK_EQ(static_cast<int>(screens.Kept->Bytes()[at]),
+                         static_cast<int>(tables[strip][MCRenderer::UnderlayKey]));
+                continue;
+            }
 
             if (screens.Kept->Bytes()[at] != MCRenderer::UnderlayKey ||
                 !std::ranges::equal(MCRenderer::OpTables().subspan(row * TableSize, TableSize), tables[strip]))

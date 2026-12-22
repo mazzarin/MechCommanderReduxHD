@@ -199,6 +199,7 @@ void CopySprite(const MCPane& pane, std::span<const uint8_t> sprite, int x, int 
     }
 
     command.Sprite = sprite.first(static_cast<size_t>(width) * static_cast<size_t>(height));
+    MCRenderer::BeforeRead(command.Sprite);
     MCRenderer::For(*window).AlphaBlit(*window, command);
 }
 
@@ -219,5 +220,6 @@ void CopySprite(const MCPane& pane, const MCWindow& sprite, int x, int y, int wi
     }
 
     command.Sprite = sprite.Bytes();
+    MCRenderer::BeforeRead(command.Sprite);
     MCRenderer::For(*window).AlphaBlit(*window, command);
 }
