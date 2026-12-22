@@ -1416,6 +1416,14 @@ void MCMcoSeats::Ended()
     Guest = {};
 }
 
+void MCMcoSeats::Ended(const MCInternetGame& game)
+{
+    if (Host.For == &game)
+    {
+        Ended();
+    }
+}
+
 void MCMcoSeats::KeepForRematch()
 {
     KeepNext = true;

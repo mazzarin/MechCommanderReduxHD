@@ -717,6 +717,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   results.
 - **Redux HD.** When the last player let in from MechCommander Online leaves the room, the host can let others in at
   once. Before, not until a battle had been played.
+- **Redux HD.** A host who leaves an internet room with only MechCommander Online players in it closes its room there
+  too. Before, it stayed, and kept the host out of the other rooms there.
+- **Redux HD.** The 'Mechs and vehicles of a player who leaves a match's planning go to a teammate as the battle starts,
+  as those of one who leaves the battle do. Before, they stood on the field, no one's.
 - **Redux HD.** A co-op player whose launcher started their game has NEXT MISSION on their results too, which waits for
   the host's. Before, they had DONE alone, which closes their game.
 - **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as

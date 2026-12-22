@@ -21,6 +21,8 @@
 #include <string_view>
 #include <vector>
 
+class MCInternetGame;
+
 namespace MCMcoSeats
 {
     /// <summary>
@@ -83,6 +85,8 @@ namespace MCMcoSeats
     /// <see cref="KeepForRematch"/>, the host's room is kept instead, MCO's match ended.
     /// </summary>
     void Ended();
+    /// <summary>Port-only (Redux HD): the host's internet game <paramref name="game"/> ends after its goodbye: as Ended, if the MCO room is its.</summary>
+    void Ended(const MCInternetGame& game);
 
     /// <summary>
     /// Port-only (Redux HD): the host's REMATCH (network/MCRoomEnd.h): the internet game's next end keeps its MCO room,

@@ -1304,6 +1304,7 @@ namespace
             REQUIRE(bridge.has_value());
             Bridge = std::move(*bridge);
             Kerensky.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::FromMenus);
+            Kerensky.NeverTakesOver();
             REQUIRE(Kerensky.Join(*Manager().DirectPlay, std::format("127.0.0.1:{}", Bridge->Port())));
             net.OpenOnInternet(true);
             REQUIRE(SettleUntil([&] { return Host->PlayerFeatures.contains(Kerensky.Id()); }));
@@ -1360,6 +1361,8 @@ TEST_CASE_ISOLATED(
     CHECK(!manager.SessionLocked());
     CHECK(manager.GetPlayer(game.Kerensky.Id()) != nullptr);
     CHECK(!game.Kerensky.Lost());
+    // The host's leave hands this room on as any other's, the battle's end no longer ending the session with it.
+    CHECK(manager.HandsOn);
     CHECK(manager.HostedInternetCode().has_value());
     CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
     CHECK_EQ(mco.Closed().size(), closed);
@@ -1376,6 +1379,51 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::None);
     CHECK_EQ(mco.Closed().size(), closed + 1);
     CHECK(GlobalLog()->Room.CanLetIn());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the same): a guest still on its results as the host stops waiting for it is shown the room again
+/// as its own opens: its team and the mission, told while it had no room, were lost (red before), and its planning had no
+/// drop slots. Then the host's LEAVE, KERENSKY its only guest, who can't take the room over: its goodbye over, its MCO
+/// room is closed too. Red before: it stayed there, the host in it, in no other MCO room until the game was closed.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op guest late back from its results is shown the room again, and the host's LEAVE closes "
+    "its MechCommander Online room too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const MCTestGame::SaveGameCleanup saves;
+    MCKerenskyLetIn game;
+    PlayToRematch(game.Host, MCCoopNeeds);
+    REQUIRE(SettleUntil([&] { return !game.Kerensky.RoomEnds().empty(); }));
+
+    // The wait over, by the clock moved on: the room again without him.
+    MCRoomEnd::SetClock([] { return std::chrono::steady_clock::now() + MCRoomEnd::ReturnWait; });
+    REQUIRE(SettleUntil([] { return InRoom(); }));
+    MCRoomEnd::SetClock(nullptr);
+    Settle();
+    const int32_t shown = game.Kerensky.SessionScreens();
+    game.Kerensky.SendSeatsInPlace(game.Manager().MyPlayerID);
+    CHECK(SettleUntil([&] { return game.Kerensky.SessionScreens() == shown + 1; }));
+
+    // Once: his word that it's open again isn't late.
+    game.Kerensky.SendSeatsInPlace(game.Manager().MyPlayerID);
+    Settle();
+    CHECK_EQ(game.Kerensky.SessionScreens(), shown + 1);
+
+    // The host's LEAVE: KERENSKY told, and once the goodbye is over, the MCO room closed.
+    const auto closed = [&] { return !std::ranges::contains(game.StandIns.Mco.RoomIds(), game.RoomId); };
+
+    CHECK(!closed());
+    RoomScreen()->PressLeave();
+    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    CHECK(SettleUntil([&] { return !MCMcoRooms::Now().Seen().Room.has_value(); }));
+    CHECK(SettleUntil(closed));
 }
 
 /// <summary>
