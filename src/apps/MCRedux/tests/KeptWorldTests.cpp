@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCTestDraws.h"
+#include "lib/MCWorkers.h"
+#include "platform/MCDrawRecorder.h"
 #include "platform/MCKeptWorld.h"
 #include "platform/MCSavedUnder.h"
 #include "platform/MCSlidingPixels.h"
@@ -232,102 +234,161 @@ namespace
         const MCTestShapes::TableFrame frame{0, 0, Width, Height, rows};
         return MCTestShapes::FramesTable(std::span(&frame, 1));
     }
+
+    /// <summary>
+    /// The held draws made with <paramref name="helpers"/> helpers for a while, however few pixels they write; then as the
+    /// game makes them again.
+    /// </summary>
+    class MCSharedAs
+    {
+    public:
+        explicit MCSharedAs(size_t helpers) { MCDrawRecorder::ShareAs({.Helpers = helpers, .LeastPixels = 1}); }
+        ~MCSharedAs() { MCDrawRecorder::ShareAs({}); }
+        MCSharedAs(const MCSharedAs&) = delete;
+        MCSharedAs& operator=(const MCSharedAs&) = delete;
+    };
+
+    /// <summary>
+    /// Frames of random draws standing on a map, a few of them changed, added or taken away from one to the next, the view
+    /// still, panning a little or far, the ground changing in places or drawn whole, something drawn on the world outside the
+    /// frame's holding: the kept world is the one drawn whole, every frame, its saved ground the map's,
+    /// with <paramref name="helpers"/> helpers sharing the draws.
+    /// </summary>
+    void KeptAsDrawnWhole(size_t helpers)
+    {
+        constexpr int32_t Runs = 12;
+        constexpr int32_t Frames = 80;
+        constexpr size_t DrawsAtFirst = 30;
+        const MCSharedAs shared(helpers);
+        std::mt19937 dice(22'12'2026);
+        const MCBlendForTest blend;
+        const MCStock stock(dice);
+        const MCKeptDrawsCounts before = MCKeptWorld::Counts();
+
+        for (int32_t run = 0; run < Runs; ++run)
+        {
+            MCTwoWorlds worlds(dice);
+            std::vector<MCDraw> draws;
+
+            while (draws.size() < DrawsAtFirst)
+            {
+                draws.push_back(SomeDraw(stock, dice));
+            }
+
+            for (int32_t frame = 0; frame < Frames; ++frame)
+            {
+                const auto at = draws.begin() + UpTo(dice, static_cast<int32_t>(std::ssize(draws)) - 1);
+
+                switch (dice() % 8)
+                {
+                    case 0:
+                    {
+                        *at = SomeDraw(stock, dice);
+                        break;
+                    }
+                    case 1:
+                    {
+                        draws.insert(at, SomeDraw(stock, dice));
+                        break;
+                    }
+                    case 2:
+                    {
+                        if (draws.size() > 3)
+                        {
+                            draws.erase(at);
+                        }
+
+                        break;
+                    }
+                    case 3:
+                    {
+                        // Before the frame: gone under the ground's boxes or drawn again as it was.
+                        if (frame > 0)
+                        {
+                            worlds.Draw(SomeDraw(stock, dice));
+                        }
+
+                        break;
+                    }
+                    case 4:
+                    {
+                        const MCRect box = SomeBox(dice, 40, 40);
+                        worlds.Change(MCCommonBox(box, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1}),
+                                      static_cast<uint8_t>(dice()));
+                        break;
+                    }
+                    default:
+                    {
+                        break;
+                    }
+                }
+
+                // Every other few frames the view pans, now and then far.
+                if (frame / 10 % 2 == 1)
+                {
+                    const int32_t most = dice() % 8 == 0 ? 90 : 7;
+                    worlds.Look(worlds.X + UpTo(dice, 2 * most) - most, worlds.Y + UpTo(dice, 2 * most) - most);
+                }
+
+                const bool whole = frame == 0 || dice() % 25 == 0;
+                worlds.Frame(draws, whole, std::format("run {}, frame {}{}", run, frame, whole ? ", whole" : ""));
+            }
+        }
+
+        const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
+        std::cout << std::format("    {} the same, {} in part, {} whole, {:.0f}% drawn\n", now.Same - before.Same,
+                                 now.Part - before.Part, now.Whole - before.Whole,
+                                 100.0 * static_cast<double>(now.Drawn - before.Drawn) /
+                                     static_cast<double>(std::max<int64_t>(now.Pixels - before.Pixels, 1)));
+        CHECK(now.Same - before.Same > Frames);
+        CHECK(now.Part - before.Part > Frames);
+        CHECK_EQ(now.Settled, before.Settled);
+        CHECK_EQ(now.Different, before.Different);
+        CHECK((now.Banded - before.Banded > Frames) == (helpers != 0));
+    }
+}
+
+TEST_CASE("platform: the kept world is the world drawn whole, however its draws change and the view pans")
+{
+    KeptAsDrawnWhole(0);
+}
+
+TEST_CASE("platform: the kept world is the world drawn whole with a helper sharing the draws")
+{
+    KeptAsDrawnWhole(1);
+}
+
+TEST_CASE("platform: the kept world is the world drawn whole with two helpers sharing the draws")
+{
+    KeptAsDrawnWhole(2);
 }
 
 /// <summary>
-/// Frames of random draws standing on a map, a few of them changed, added or taken away from one to the next, the view
-/// still, panning a little or far, the ground changing in places or drawn whole, something drawn on the world outside the
-/// frame's holding: the kept world is the one drawn whole, every frame, its saved ground the map's.
+/// The system refuses a thread: the held draws are made on the game's thread alone, the same picture, and no helper is
+/// asked for again.
 /// </summary>
-TEST_CASE("platform: the kept world is the world drawn whole, however its draws change and the view pans")
+TEST_CASE("platform: the kept world is drawn on one thread where no helper can start")
 {
-    constexpr int32_t Runs = 12;
-    constexpr int32_t Frames = 80;
-    constexpr size_t DrawsAtFirst = 30;
-    std::mt19937 dice(22'12'2026);
+    std::mt19937 dice(7);
     const MCBlendForTest blend;
     const MCStock stock(dice);
-    const MCKeptDrawsCounts before = MCKeptWorld::Counts();
+    const MCSharedAs shared(2);
+    MCTwoWorlds worlds(dice);
+    std::vector<MCDraw> draws;
 
-    for (int32_t run = 0; run < Runs; ++run)
+    for (int32_t draw = 0; draw < 40; ++draw)
     {
-        MCTwoWorlds worlds(dice);
-        std::vector<MCDraw> draws;
-
-        while (draws.size() < DrawsAtFirst)
-        {
-            draws.push_back(SomeDraw(stock, dice));
-        }
-
-        for (int32_t frame = 0; frame < Frames; ++frame)
-        {
-            const auto at = draws.begin() + UpTo(dice, static_cast<int32_t>(std::ssize(draws)) - 1);
-
-            switch (dice() % 8)
-            {
-                case 0:
-                {
-                    *at = SomeDraw(stock, dice);
-                    break;
-                }
-                case 1:
-                {
-                    draws.insert(at, SomeDraw(stock, dice));
-                    break;
-                }
-                case 2:
-                {
-                    if (draws.size() > 3)
-                    {
-                        draws.erase(at);
-                    }
-
-                    break;
-                }
-                case 3:
-                {
-                    // Before the frame: gone under the ground's boxes or drawn again as it was.
-                    if (frame > 0)
-                    {
-                        worlds.Draw(SomeDraw(stock, dice));
-                    }
-
-                    break;
-                }
-                case 4:
-                {
-                    const MCRect box = SomeBox(dice, 40, 40);
-                    worlds.Change(MCCommonBox(box, MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1}),
-                                  static_cast<uint8_t>(dice()));
-                    break;
-                }
-                default:
-                {
-                    break;
-                }
-            }
-
-            // Every other few frames the view pans, now and then far.
-            if (frame / 10 % 2 == 1)
-            {
-                const int32_t most = dice() % 8 == 0 ? 90 : 7;
-                worlds.Look(worlds.X + UpTo(dice, 2 * most) - most, worlds.Y + UpTo(dice, 2 * most) - most);
-            }
-
-            const bool whole = frame == 0 || dice() % 25 == 0;
-            worlds.Frame(draws, whole, std::format("run {}, frame {}{}", run, frame, whole ? ", whole" : ""));
-        }
+        draws.push_back(SomeDraw(stock, dice));
     }
 
-    const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
-    std::cout << std::format("    {} the same, {} in part, {} whole, {:.0f}% drawn\n", now.Same - before.Same,
-                             now.Part - before.Part, now.Whole - before.Whole,
-                             100.0 * static_cast<double>(now.Drawn - before.Drawn) /
-                                 static_cast<double>(std::max<int64_t>(now.Pixels - before.Pixels, 1)));
-    CHECK(now.Same - before.Same > Frames);
-    CHECK(now.Part - before.Part > Frames);
-    CHECK_EQ(now.Settled, before.Settled);
-    CHECK_EQ(now.Different, before.Different);
+    MCWorkers::RefuseThreads(true);
+    worlds.Frame(draws, true, "refused");
+    worlds.Frame(draws, false, "refused, drawn again");
+    MCWorkers::RefuseThreads(false);
+    const int64_t banded = MCKeptWorld::Counts().Banded;
+    std::ranges::reverse(draws);
+    worlds.Frame(draws, false, "after");
+    CHECK_EQ(MCKeptWorld::Counts().Banded, banded);
 }
 
 /// <summary>
