@@ -16,6 +16,8 @@ namespace
     inline constexpr const char* TEDITOR_FOLDER = "Teditor";
     /// <summary>Where the setup put the editor's sounds, in the game folder.</summary>
     inline constexpr const char* SOUND_FOLDER = "Data\\Sound";
+    /// <summary>Port-only (Redux HD): what the script's name takes for a Quick Save's orders file.</summary>
+    inline constexpr const char* QUICK_ORDERS_EXTENSION = ".quick.fit";
     /// <summary>The editor setup's folder on the Gold CD, and its cabinet.</summary>
     inline constexpr const char* SETUP_FOLDER = "MCEDSETP\\DISK1";
     inline constexpr const char* SETUP_DISK_FOLDER = "DISK1";
@@ -279,6 +281,11 @@ void SetEditorDataPath(const CString& folder)
 {
     dataPathOverride = CString(toPath(folder).string().c_str());
     dataPathOverride.TrimRight('\\');
+}
+
+CString QuickOrdersPath(const CString& scriptName)
+{
+    return EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + scriptName + QUICK_ORDERS_EXTENSION;
 }
 
 bool IsGameFolder(const CString& folder)
