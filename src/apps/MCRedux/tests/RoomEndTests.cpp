@@ -1651,7 +1651,8 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a player who had left the re
 /// <summary>
 /// Port-only (SPEC-rematch.md): a host's LEAVE from its rematch's room lets the match go: ANN, who had pressed DONE, is
 /// just another player in the next room, one of hers this game joins or one this game hosts. Red before: every room after
-/// it showed her "On results", and this game's gave her no seat.
+/// it showed her "On results", and this game's gave her no seat. Nor is a place kept in the next room for CAL, who chose
+/// REMATCH and wasn't back yet. Red before: for the rest of his 30 s it waited for him, START asking first.
 /// </summary>
 TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its LEAVE keeps nothing of the match for "
                    "the next room")
@@ -1665,16 +1666,28 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its
     constexpr std::string_view NextPort = "29357";
     const std::string address = "127.0.0.1:29353";
     const MCTestGame::SaveGameCleanup saves;
-    HostNextSession(address, {"ANN"});
+    HostNextSession(address, {"ANN", "CAL"});
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
     const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
-    ann->SendTo(MultiPlayer()->SessionManager->MyPlayerID, RematchChoice(MCRematch::MCChoice::Done));
-    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("ANN") == MCRematch::MCChoice::Done; }));
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+    ann->SendTo(host, RematchChoice(MCRematch::MCChoice::Done));
+    cal->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil(
+        []
+        {
+            return MCRematch::ChoiceOf("ANN") == MCRematch::MCChoice::Done &&
+                   MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch;
+        }));
     LeaveSession(*ann);
+    LeaveSession(*cal);
     OpenRematchRoom();
+    CHECK(MCLobbyUpdate::KeepsPlaceOf("CAL"));
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil([] { return OnLan(); }));
     CHECK(!MCRoomEnd::InNextSession());
     CHECK(!MCRematch::Kept());
+    CHECK(MCLobbyUpdate::StartWaitsLine().empty());
+    CHECK(MCLobbyUpdate::StartQuestion().empty());
 
     // ANN's own room, joined from the LAN games.
     Host annsRoom;
