@@ -70,6 +70,8 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <nlohmann/json.hpp>
+
 #include <charconv>
 #include <fstream>
 #include <regex>
@@ -398,7 +400,8 @@ namespace
 /// test's steps (FrameHashTests' "game: the GPU alone draws the logistics screens' recorded frames"; a new campaign's
 /// briefing with its video, the pages, the mission's tab, units dragged into the drop, between slots and back, the box's
 /// list scrolled; PURCHASING's buys and sales; the 'MECH BAY's parts, MechWarriors and 'Mechs moved, its rows picked),
-/// each settled as it settled them, its shot named as its, at --window, with --hd-pack's HD art.
+/// each settled as it settled them, its shot named as its, at --window, with --hd-pack's HD art; --campaign-pick <id>
+/// plays the game folder's fan campaign <id> instead.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages through release 12's steps")
 {
@@ -442,7 +445,18 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
 
     // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
     const MCStep steps[] = {
-        {5, "briefing", [] { NewCampaign(); }},
+        {5, "briefing",
+         []
+         {
+             // --campaign-pick <id>: a fan campaign's package in place of 1998's campaign, picked from CAMPAIGNS.
+             if (const std::optional<std::string_view> pick = MCTest::Option("campaign-pick"); pick.has_value())
+             {
+                 MCTestGuest::NewFromCampaigns(*pick, MCSaves::MCCampaign::Original);
+                 return;
+             }
+
+             NewCampaign();
+         }},
         {6, "purchase", [] { ShowPage(MCTab::Purchasing); }},
         {7, "purchase, pilots", [] { ShowInventory(MCClassicInventory::MCTab::Pilots); }},
         {8, "purchase, components", [] { ShowInventory(MCClassicInventory::MCTab::Components); }},
@@ -3366,6 +3380,106 @@ TEST_CASE("CLASSIC's wide pieces of 1998's pixels and of the earlier pack's are 
     checkBand(MCClassicTokens::Inventory::LabelBand);
     check(MCClassicTokens::Inventory::StoneArt, MCClassicTokens::Inventory::StoneWidth,
           MCClassicTokens::Inventory::InfoHeight);
+}
+
+/// <summary>
+/// The labels CLASSIC writes over 1998's pictures (ui/art/labels, MCRmlRecorder::MCLabels) are those pictures' own: each
+/// listed picture is the game's, by its pixels' hash, and every letter and shadow pixel of a label is the picture's at the
+/// label's place, in the picture's colour. With --hd-pack (the one the releases ship), its HD copy is the one they're laid
+/// over: one drawn again for the pack needs the labels made again.
+/// </summary>
+TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pixels")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    constexpr std::string_view Retail = "1998 ";
+    // The one picture that isn't in logart's folder.
+    constexpr std::string_view LoadScreen = "ses_bk00";
+    constexpr size_t RetailPictures = 25;
+    constexpr int Opaque = 255;
+    const std::filesystem::path folder = MCRmlFiles::AppFolder() / "art" / "labels";
+    std::ifstream listed(folder / "labels.json");
+    const nlohmann::json list = nlohmann::json::parse(listed, nullptr, false);
+    REQUIRE(list.is_object());
+    const MCSdlHandle<SDL_Surface> loaded(SDL_LoadPNG(MCFileSystem::ToUtf8(folder / "letters.png").c_str()));
+    REQUIRE(loaded != nullptr);
+    const MCSdlHandle<SDL_Surface> letters(SDL_ConvertSurface(loaded.get(), SDL_PIXELFORMAT_RGBA32));
+    REQUIRE(letters != nullptr);
+    size_t pictures = 0;
+    const MCWidePiecesRestore restore;
+    const std::optional<std::string_view> pack = MCTest::Option("hd-pack");
+
+    if (pack.has_value())
+    {
+        GHdArt = 1;
+        MCHdArt::SetPackFolder(std::filesystem::absolute(std::filesystem::path(*pack)));
+    }
+
+    for (const auto& [hash, picture] : list["pictures"].items())
+    {
+        const std::string name = picture["name"].get<std::string>();
+
+        if (!name.starts_with(Retail))
+        {
+            continue;
+        }
+
+        const MCTest::Scope scope(name);
+        const std::string file = name.substr(Retail.size());
+        const MCArtFile art = ReadArtFile(file == LoadScreen ? file : "logart/" + file);
+        const size_t colours = TgaHeaderBytes + art.Bytes[0];
+        CHECK_EQ(std::format("{:016x}", MCHdArt::PictureHash(art.Pixels(), art.Width, art.Height)), hash);
+        ++pictures;
+
+        if (pack.has_value())
+        {
+            const std::optional<uint64_t> copy = MCRmlArt::HdCopyHash(art.Pixels(), art.Width, art.Height);
+            CHECK_EQ(std::format("{:016x}", copy.value_or(0)), picture["hd"].get<std::string>());
+        }
+
+        size_t wrong = 0;
+        size_t inked = 0;
+
+        for (const nlohmann::json& label : picture["labels"])
+        {
+            const auto [x, y, width, height] =
+                std::array{label[0].get<int>(), label[1].get<int>(), label[2].get<int>(), label[3].get<int>()};
+            const int lettersX = label[10].get<int>();
+            const int lettersY = label[11].get<int>();
+
+            for (int row = 0; row < height; ++row)
+            {
+                for (int column = 0; column < width; ++column)
+                {
+                    SDL_Color ink{};
+                    REQUIRE(SDL_ReadSurfacePixel(letters.get(), lettersX + column, lettersY + row, &ink.r, &ink.g,
+                                                 &ink.b, &ink.a));
+
+                    if (ink.a != Opaque)
+                    {
+                        continue;
+                    }
+
+                    const size_t index = art.Pixels()[static_cast<size_t>(y + row) * static_cast<size_t>(art.Width) +
+                                                      static_cast<size_t>(x + column)];
+                    const size_t colour = colours + index * MCTgaColorBytes;
+                    ++inked;
+                    wrong +=
+                        art.Bytes[colour] != ink.b || art.Bytes[colour + 1] != ink.g || art.Bytes[colour + 2] != ink.r
+                            ? 1
+                            : 0;
+                }
+            }
+        }
+
+        CHECK(inked > 0);
+        CHECK_EQ(wrong, size_t{0});
+    }
+
+    CHECK_EQ(pictures, RetailPictures);
 }
 
 /// <summary>

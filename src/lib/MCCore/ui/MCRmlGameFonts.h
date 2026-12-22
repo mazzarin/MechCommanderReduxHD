@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/MCRmlLettering.h"
 #include "ui/MCRmlRecorder.h"
 
 class MCGuiFont;
@@ -33,36 +34,6 @@ namespace MCRmlGameFonts
     inline constexpr std::string_view InkSuffix = "-ink";
     /// <summary>The scheme of a font's glyph picture, which the engine names and <see cref="Load"/> makes.</summary>
     inline constexpr std::string_view Scheme = "mc-font:";
-
-    /// <summary>How the words are drawn on a view (<see cref="Refresh"/>).</summary>
-    struct MCLettering
-    {
-        enum class MCWay
-        {
-            /// <summary>The font's pixels, scaled as the stage is (HD art off, or a view of 640x480).</summary>
-            Pixels,
-            /// <summary>The sharp redraw, strokes through the pixels' centres (MCSharpText).</summary>
-            Strokes,
-            /// <summary>
-            /// The font's pixels, each <see cref="Times"/> whole window pixels a side, on whole window pixels: 1998's
-            /// letters exactly, a little smaller than their place where the view's scale isn't whole.
-            /// </summary>
-            Whole,
-            /// <summary>
-            /// The font's pixels as shapes at the view's scale, only the window pixels an edge crosses blended: for a
-            /// view so large that an edge is a small part of a stroke.
-            /// </summary>
-            Shapes,
-        };
-
-        MCWay Way = MCWay::Pixels;
-        /// <summary>Whole: the window pixels a font pixel is a side; Shapes: the texels it's drawn with; else 1.</summary>
-        int32_t Times = 1;
-        /// <summary>How long a line is drawn against its place on the stage (1: as long).</summary>
-        float Share = 1.0f;
-
-        bool operator==(const MCLettering&) const = default;
-    };
 
     /// <summary>The font engine to give RmlUi before it starts (it lives until RmlUi has shut down).</summary>
     std::unique_ptr<Rml::FontEngineInterface> MakeEngine();

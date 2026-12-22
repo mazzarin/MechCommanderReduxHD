@@ -3566,6 +3566,9 @@
     <ClInclude Include="ui\MCRmlLayer.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ui\MCRmlLettering.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ui\MCRmlMenus.h">
       <Filter>ui</Filter>
     </ClInclude>

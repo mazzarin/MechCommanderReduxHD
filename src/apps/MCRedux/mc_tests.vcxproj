@@ -305,6 +305,15 @@
     <CopyFileToFolders Include="..\..\res\ui\art\main_menu.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\ground.png">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\labels.json">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\letters.png">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\loadout\bolt.png">
       <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
     </CopyFileToFolders>
