@@ -199,6 +199,22 @@ public:
     /// </summary>
     static MCBands ShareAs(const MCBands& bands);
 
+    /// <summary>
+    /// PROBE (never merge): with MC_PROBE_FLIP set, the way the frame's held draws are made changes every few frames: 0 on
+    /// one thread, 1 with a helper, 2 with a helper kept on the other core. This frame's way, and where its time went.
+    /// </summary>
+    struct Probe
+    {
+        static inline int Way = 1;
+        static inline int64_t WorldNs = 0;
+        static inline int64_t Runs = 0;
+        static inline int64_t RunNs = 0;
+        static inline int64_t GameNs = 0;
+        static inline int64_t HelperNs = 0;
+        static inline int64_t StartNs = 0;
+        static inline int64_t Woken = 0;
+    };
+
     // One.
 
     bool Holding() const { return _Window != nullptr; }

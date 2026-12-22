@@ -3,6 +3,12 @@
 
 #include "lib/MCWorkers.h"
 #include "platform/MCSoftwareRenderer.h"
+#if defined(_WIN32)
+// PROBE: the two calls it needs, without windows.h.
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread();
+extern "C" __declspec(dllimport) unsigned long long __stdcall SetThreadAffinityMask(void* thread,
+                                                                                    unsigned long long mask);
+#endif
 // xxHash, header-only: its functions inline in this file alone (the held draws).
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -16,6 +22,20 @@ namespace
 
     /// <summary>The bands for each thread that makes them: one that's quick, or kept from its core, leaves more to the rest.</summary>
     constexpr size_t BandsAThread = 4;
+
+    /// <summary>PROBE: this thread kept on one core of two (4 threads) while the way is 2, free otherwise.</summary>
+    void ProbePin([[maybe_unused]] bool game)
+    {
+#if defined(_WIN32)
+        thread_local bool pinned = false;
+
+        if (const bool pins = MCDrawRecorder::Probe::Way == 2; pins != pinned)
+        {
+            pinned = pins;
+            SetThreadAffinityMask(GetCurrentThread(), !pins ? 0xf : game ? 0x3 : 0xc);
+        }
+#endif
+    }
 
     /// <summary>The helpers that share the making of the held draws, and how; the game's thread's alone.</summary>
     struct MCSharing
@@ -362,7 +382,9 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
                         { return sum + int64_t{cut.Box.X1 - cut.Box.X0 + 1} * (cut.Box.Y1 - cut.Box.Y0 + 1); });
     _Starts.assign(1, 0);
 
-    if (pixels >= Sharing().Bands.LeastPixels && MCRenderer::OpPlane(target).empty())
+    ProbePin(true);
+
+    if (Probe::Way != 0 && pixels >= Sharing().Bands.LeastPixels && MCRenderer::OpPlane(target).empty())
     {
         if (const size_t helpers = Sharing().Helpers().Helpers(); helpers != 0)
         {
@@ -379,29 +401,60 @@ void MCDrawRecorder::MakeCuts(MCWindow& target)
 
     const std::thread::id game = std::this_thread::get_id();
     std::atomic<int64_t> helped{0};
-    Sharing().Helpers().Run(_Starts.size(),
-                            [&](size_t band)
-                            {
-                                const int32_t last =
-                                    band + 1 < _Starts.size() ? _Starts[band + 1] - 1 : _Grid.Height - 1;
-                                const MCRect rows{0, _Starts[band], _Grid.Width - 1, last};
+    const uint64_t begun = SDL_GetTicksNS();
+    int64_t gameNs = 0;
+    std::atomic<int64_t> helperNs{0};
+    std::atomic<int64_t> helperStart{0};
+    Sharing().Helpers().Run(
+        _Starts.size(),
+        [&](size_t band)
+        {
+            const bool byGame = std::this_thread::get_id() == game;
+            const uint64_t bandStart = SDL_GetTicksNS();
 
-                                bool drew = false;
+            if (!byGame)
+            {
+                ProbePin(false);
+                int64_t none = 0;
+                helperStart.compare_exchange_strong(none, static_cast<int64_t>(bandStart - begun) + 1);
+            }
 
-                                for (const Cut& cut : _Cuts)
-                                {
-                                    if (const MCRect box = MCCommonBox(cut.Box, rows); !MCIsEmpty(box))
-                                    {
-                                        MakeHeld(target, _Draws[cut.Draw], box);
-                                        drew = true;
-                                    }
-                                }
+            const int32_t last = band + 1 < _Starts.size() ? _Starts[band + 1] - 1 : _Grid.Height - 1;
+            const MCRect rows{0, _Starts[band], _Grid.Width - 1, last};
 
-                                if (drew && std::this_thread::get_id() != game)
-                                {
-                                    ++helped;
-                                }
-                            });
+            bool drew = false;
+
+            for (const Cut& cut : _Cuts)
+            {
+                if (const MCRect box = MCCommonBox(cut.Box, rows); !MCIsEmpty(box))
+                {
+                    MakeHeld(target, _Draws[cut.Draw], box);
+                    drew = true;
+                }
+            }
+
+            const auto took = static_cast<int64_t>(SDL_GetTicksNS() - bandStart);
+
+            if (byGame)
+            {
+                gameNs += took;
+            }
+            else
+            {
+                helperNs += took;
+            }
+
+            if (drew && !byGame)
+            {
+                ++helped;
+            }
+        });
+    ++Probe::Runs;
+    Probe::RunNs += static_cast<int64_t>(SDL_GetTicksNS() - begun);
+    Probe::GameNs += gameNs;
+    Probe::HelperNs += helperNs.load();
+    Probe::StartNs += helperStart.load();
+    Probe::Woken += helperStart.load() != 0 ? 1 : 0;
     Counts.Helped += helped.load();
     ++Counts.Banded;
     _Cuts.clear();
