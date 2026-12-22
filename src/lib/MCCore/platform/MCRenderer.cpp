@@ -1,9 +1,15 @@
 #include "stdafx.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCDrawReach.h"
+#include "platform/MCKeptScreen.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCSavedUnder.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "vfx/MCVfxView.h"
+// xxHash, header-only: its functions inline in this file alone (the op tables' rows).
+#define XXH_INLINE_ALL
+#include "xxhash.h"
 
 namespace
 {
@@ -95,7 +101,7 @@ namespace
         return *planes;
     }
 
-    /// <summary>The frame's op tables, and their bookkeeping.</summary>
+    /// <summary>The op tables, and their bookkeeping.</summary>
     struct OpTableSet
     {
         OpTableSet() { Reset(); }
@@ -108,14 +114,17 @@ namespace
             }
 
             Count = 1;
-            ByTable.clear();
+            ByBytes.clear();
             Composed.clear();
         }
 
         std::array<uint8_t, 256 * 256> Rows{};
         int32_t Count = 1;
-        /// <summary>The rows by the address of the table they were taken from.</summary>
-        std::map<MCAddressKey, uint8_t> ByTable;
+        /// <summary>
+        /// The rows by their bytes' hash: a table's row is the same wherever it lies (a draw kept to be made later reads a
+        /// copy of its own), and a table changed in place takes another.
+        /// </summary>
+        std::unordered_map<uint64_t, uint8_t> ByBytes;
         /// <summary>first << 8 | second → their composition.</summary>
         std::unordered_map<uint16_t, uint8_t> Composed;
     };
@@ -474,20 +483,19 @@ namespace
 
         void Copy(MCWindow& target, const MCCopyCommand& command) override
         {
-            const MCRect& from = command.SourceRect;
-            Save(target, MCRect{command.X, command.Y, command.X + from.X1 - from.X0, command.Y + from.Y1 - from.Y0});
+            Save(target, MCReachOf(command));
             _Next->Copy(target, command);
         }
 
         void AlphaBlit(MCWindow& target, const MCAlphaBlitCommand& command) override
         {
-            Save(target, BlitBox(command));
+            Save(target, MCReachOf(command));
             _Next->AlphaBlit(target, command);
         }
 
         void ShapeBlit(MCWindow& target, const MCShapeBlitCommand& command) override
         {
-            Save(target, BlitBox(command.Blit));
+            Save(target, MCReachOf(command));
             _Next->ShapeBlit(target, command);
         }
 
@@ -511,60 +519,38 @@ namespace
 
         void Shape(MCWindow& target, const MCShapeCommand& command) override
         {
-            Save(target, MCShapeReach(command));
+            Save(target, MCReachOf(command));
             _Next->Shape(target, command);
         }
 
         void FastShape(MCWindow& target, const MCFastShapeCommand& command) override
         {
-            // Each row writes at most Limit pixels from the shape's left or, clipped on the left, the clip's.
-            const int32_t left = command.LeftSkip > 0 ? command.ClipX0 : command.StartX;
-            Save(target, MCRect{left, command.Top, left + command.Limit - 1,
-                                command.Top + command.EndRow - command.FirstRow - 1});
+            Save(target, MCReachOf(command));
             _Next->FastShape(target, command);
         }
 
         void Tile(MCWindow& target, const MCTileCommand& command) override
         {
-            Save(target, MCTileReach(command));
+            Save(target, MCReachOf(command));
             _Next->Tile(target, command);
         }
 
         void Polygon(MCWindow& target, const MCPolygonCommand& command) override
         {
-            if (!command.Vertices.empty())
-            {
-                const auto [left, right] =
-                    std::ranges::minmax(command.Vertices | std::views::transform(&MCScreenVertex::X));
-                const auto [top, bottom] =
-                    std::ranges::minmax(command.Vertices | std::views::transform(&MCScreenVertex::Y));
-                Save(target, Fits16(left, top, right, bottom)
-                                 ? MCRect{command.OriginX + left, command.OriginY + top, command.OriginX + right,
-                                          command.OriginY + bottom}
-                                 : MCRect{command.OriginX, command.OriginY, command.OriginX + command.XMax,
-                                          command.OriginY + command.YMax});
-            }
-
+            Save(target, MCReachOf(command));
             _Next->Polygon(target, command);
         }
 
         void MapQuad(MCWindow& target, const MCMapQuadCommand& command) override
         {
-            const auto [left, right] =
-                std::ranges::minmax(command.Corners | std::views::transform(&MCMapQuadVertex::X));
-            const auto [top, bottom] =
-                std::ranges::minmax(command.Corners | std::views::transform(&MCMapQuadVertex::Y));
-            const MCRect& clip = command.Clip;
-            Save(target, Fits16(left, top, right, bottom) ? MCRect{std::max(left, clip.X0), std::max(top, clip.Y0),
-                                                                   std::min(right, clip.X1), std::min(bottom, clip.Y1)}
-                                                          : clip);
+            Save(target, MCReachOf(command));
             _Next->MapQuad(target, command);
         }
 
         void Line(MCWindow& target, const MCLineCommand& command) override
         {
             _Boxes.clear();
-            MCLinePixels(command, [&](int32_t x, int32_t y) { _Boxes.push_back(Widened(MCRect{x, y, x, y})); });
+            MCLinePixels(command, [&](int32_t x, int32_t y) { _Boxes.push_back(MCWidened(MCRect{x, y, x, y})); });
             SaveAll(target, _Boxes);
             _Next->Line(target, command);
         }
@@ -572,8 +558,8 @@ namespace
         void Ellipse(MCWindow& target, const MCEllipseCommand& command) override
         {
             _Boxes.clear();
-            MCEllipseRuns(command,
-                          [&](int32_t y, int32_t x0, int32_t x1) { _Boxes.push_back(Widened(MCRect{x0, y, x1, y})); });
+            MCEllipseRuns(command, [&](int32_t y, int32_t x0, int32_t x1)
+                          { _Boxes.push_back(MCWidened(MCRect{x0, y, x1, y})); });
             SaveAll(target, _Boxes);
             _Next->Ellipse(target, command);
         }
@@ -586,7 +572,7 @@ namespace
 
         void Glyph(MCWindow& target, const MCGlyphCommand& command) override
         {
-            Save(target, MCRect{command.X, command.Y, command.X + command.Columns - 1, command.Y + command.Rows - 1});
+            Save(target, MCReachOf(command));
             _Next->Glyph(target, command);
         }
 
@@ -604,41 +590,11 @@ namespace
         void OnAlphaTableChanged() override {}
 
     private:
-        /// <summary>Each box saved a pixel wider all round than the command says it writes (rounding, quirks).</summary>
-        static constexpr int32_t Margin = 1;
-
-        /// <summary>
-        /// The fillers' 16-bit reach: they place a vertex and step an edge by its width and height in 16 bits
-        /// (EdgeXSlope, the 16.16 edges), so past it a row can land anywhere in the clip.
-        /// </summary>
-        static constexpr int64_t Most16 = INT16_MAX;
-
-        /// <summary>Whether a polygon's or quad's corners and sides lie within the fillers' 16 bits.</summary>
-        static bool Fits16(int32_t left, int32_t top, int32_t right, int32_t bottom)
-        {
-            const auto wide = [](int32_t a, int32_t b) { return int64_t{b} - int64_t{a}; };
-            const auto far = [](int32_t a) { return std::abs(int64_t{a}); };
-            return std::max(wide(left, right), wide(top, bottom)) <= Most16 &&
-                   std::max({far(left), far(right), far(top), far(bottom)}) <= Most16;
-        }
-
-        /// <summary><paramref name="box"/> a margin wider all round.</summary>
-        static MCRect Widened(const MCRect& box)
-        {
-            return MCRect{box.X0 - Margin, box.Y0 - Margin, box.X1 + Margin, box.Y1 + Margin};
-        }
-
-        /// <summary>Where a blit writes: Columns x Rows from its corner (a half-size blit writes a quarter of it).</summary>
-        static MCRect BlitBox(const MCAlphaBlitCommand& blit)
-        {
-            return MCRect{blit.Left, blit.Top, blit.Left + blit.Columns - 1, blit.Top + blit.Rows - 1};
-        }
-
         void Save(const MCWindow& target, const MCRect& box) const
         {
-            if (box.X1 >= box.X0 && box.Y1 >= box.Y0)
+            if (!MCIsEmpty(box))
             {
-                const MCRect widened = Widened(box);
+                const MCRect widened = MCWidened(box);
                 SaveAll(target, std::span<const MCRect>(&widened, 1));
             }
         }
@@ -920,6 +876,12 @@ MCRenderer& MCRenderer::For(const MCWindow& window)
         }
     }
 
+    // Port-only (Redux HD): the screen's draws, held back to the end of its drawing (platform/MCKeptScreen.h).
+    if (const MCOptionalRef<MCRenderer> recorder = MCKeptScreen::Taking(window); recorder.has_value())
+    {
+        return *recorder;
+    }
+
     // The software renderer draws into the picture's memory: its texture is no longer what the GPU holds.
     if (const std::shared_ptr<MCTexture> texture = window.Texture.lock(); texture != nullptr)
     {
@@ -987,6 +949,8 @@ MCOptionalRef<MCChangedCells> MCRenderer::ChangesOf(const MCWindow& window)
 
 void MCRenderer::WatchChanges(const MCWindow& window, const std::shared_ptr<MCChangedCells>& changes)
 {
+    // Port-only: the screen's draws held back mark the changes watched until now.
+    BeforeChange();
     const MCAddressKey key = MCAddressKey::Of(window);
     std::erase_if(Watches(), [key](const MCWatchOf& watch) { return watch.Window == key || watch.Changes.expired(); });
 
@@ -1283,6 +1247,16 @@ MCRenderer::SunShadowScope::~SunShadowScope()
 bool MCRenderer::DrawingSunShadow()
 {
     return SunShadowDrawn;
+}
+
+MCRenderer::NoSunShadowScope::NoSunShadowScope() : _Was(SunShadowDrawn)
+{
+    SunShadowDrawn = false;
+}
+
+MCRenderer::NoSunShadowScope::~NoSunShadowScope()
+{
+    SunShadowDrawn = _Was;
 }
 
 MCRenderer::StandingTreeScope::StandingTreeScope(bool tree) : _Was(StandingTreeDrawn)
@@ -1622,6 +1596,8 @@ void MCRenderer::NoteStale(std::string_view what)
 
 void MCRenderer::NoteCpuRead(const MCWindow& source, std::string_view command)
 {
+    BeforeRead(source.Bytes());
+
     if (const std::shared_ptr<MCTexture> texture = source.Texture.lock(); texture != nullptr && texture->CpuStale)
     {
         NoteStale(std::format("{} reads a stream texture whose pixels went to the GPU alone", command));
@@ -1643,8 +1619,20 @@ int64_t MCRenderer::StaleCpuReads()
     return StaleReads;
 }
 
+void MCRenderer::BeforeChange()
+{
+    MCKeptScreen::BeforeChange();
+}
+
+void MCRenderer::BeforeRead(std::span<const uint8_t> bytes)
+{
+    MCKeptScreen::BeforeRead(bytes);
+}
+
 void MCRenderer::AlphaTableChanged()
 {
+    // Port-only: what the screen keeps was blended through the old one.
+    MCKeptScreen::Forget();
     ForEachRenderer([](MCRenderer& renderer) { renderer.OnAlphaTableChanged(); });
 }
 
@@ -1656,6 +1644,9 @@ namespace
         static MCNeverDestroyed<std::map<MCAddressKey, MCDataBlock>> blocks;
         return *blocks;
     }
+
+    /// <summary>The number the next block registered, or changed, gets (<see cref="MCDataBlock::Stamp"/>).</summary>
+    uint64_t NextStamp = 1;
 
     /// <summary>The block <see cref="MCRenderer::DataBlockOf"/> found last (most draws read the block before's).</summary>
     std::optional<MCDataBlock> LastDataBlock;
@@ -1694,7 +1685,7 @@ void MCRenderer::RegisterData(std::span<const uint8_t> bytes, MCDataKind kind)
         it = DropDataBlock(it);
     }
 
-    blocks.emplace(first, MCDataBlock{first, end, kind});
+    blocks.emplace(first, MCDataBlock{.Begin = first, .End = end, .Kind = kind, .Stamp = NextStamp++});
 }
 
 void MCRenderer::DataChanged(std::span<const uint8_t> bytes)
@@ -1704,10 +1695,23 @@ void MCRenderer::DataChanged(std::span<const uint8_t> bytes)
 
 void MCRenderer::DataChanged(MCAddressKey begin, size_t size)
 {
-    // The frame's op rows taken from the bytes keep the old ones (draws made before used them); a new use takes the
-    // new bytes.
-    auto& byTable = Tables().ByTable;
-    byTable.erase(byTable.lower_bound(MCFirstTableReaching(begin)), byTable.lower_bound(begin + size));
+    // Port-only: draws held back read the bytes before they go.
+    MCKeptScreen::BeforeChange(begin, size);
+    LastDataBlock.reset();
+    auto& blocks = DataBlocks();
+    auto block = blocks.upper_bound(begin);
+
+    if (block != blocks.begin() && std::prev(block)->second.End > begin)
+    {
+        --block;
+    }
+
+    for (; block != blocks.end() && block->first < begin + size; ++block)
+    {
+        block->second.Stamp = NextStamp++;
+    }
+
+    MCShapeColumns::Instance().Forget(begin, size);
     ForEachRenderer([&](MCRenderer& renderer) { renderer.OnDataChanged(begin, size); });
 }
 
@@ -1773,6 +1777,9 @@ std::span<const MCUnderlay> MCRenderer::Underlays()
 
 void MCRenderer::SetOpPlane(const MCWindow& target, std::shared_ptr<std::vector<uint8_t>> ops)
 {
+    // Port-only: the screen's draws held back write the plane it has. (Its own only: the check's copy gets one as each
+    // held screen starts.)
+    BeforeRead(target.Bytes());
     auto& planes = OpPlanes();
     const MCAddressKey key = MCAddressKey::Of(target);
     std::erase_if(planes, [key](const OpPlaneEntry& plane) { return plane.Window == key; });
@@ -1780,6 +1787,12 @@ void MCRenderer::SetOpPlane(const MCWindow& target, std::shared_ptr<std::vector<
     if (ops != nullptr)
     {
         planes.push_back(OpPlaneEntry{key, PixelsOf(target), ops});
+    }
+
+    // Port-only: what a kept screen's pixels stand for changed with it, so all of them are drawn again.
+    if (const std::shared_ptr<MCChangedCells> changes = WatchOf(target); changes != nullptr)
+    {
+        changes->MarkAll();
     }
 }
 
@@ -1814,28 +1827,21 @@ int32_t MCRenderer::OpTableCount()
 uint8_t MCRenderer::OpFor(MCColorTable table)
 {
     OpTableSet& tables = Tables();
-    const MCAddressKey key = MCAddressKey::OfData(table);
+    const uint64_t key = XXH3_64bits(table.data(), table.size());
 
-    if (const auto found = tables.ByTable.find(key); found != tables.ByTable.end())
+    if (const auto found = tables.ByBytes.find(key); found != tables.ByBytes.end())
     {
         return found->second;
     }
 
-    const std::optional<MCDataBlock> block = DataBlockOf(key);
-
-    if (!block.has_value() || block->Kind != MCDataKind::Tables || block->BytesFrom(key) < 256)
-    {
-        NoteUnregistered("a colour table mapping an underlay");
-    }
-
-    if (tables.Count == 256)
+    if (tables.Count == OpTableLimit)
     {
         return 0;
     }
 
     const auto op = static_cast<uint8_t>(tables.Count++);
     std::ranges::copy(table, tables.Rows.begin() + static_cast<ptrdiff_t>(op) * 256);
-    tables.ByTable.emplace(key, op);
+    tables.ByBytes.emplace(key, op);
     return op;
 }
 
@@ -1859,21 +1865,13 @@ uint8_t MCRenderer::ComposeOps(uint8_t first, uint8_t second)
         return found->second;
     }
 
-    if (tables.Count == 256)
-    {
-        return 0;
-    }
-
-    const auto op = static_cast<uint8_t>(tables.Count++);
-    const size_t composed = static_cast<size_t>(op) * 256;
-    const size_t a = static_cast<size_t>(first) * 256;
-    const size_t b = static_cast<size_t>(second) * 256;
-
-    for (size_t i = 0; i < 256; ++i)
-    {
-        tables.Rows[composed + i] = tables.Rows[b + tables.Rows[a + i]];
-    }
-
+    const std::span<const uint8_t> rows = tables.Rows;
+    const std::span<const uint8_t> a = rows.subspan(static_cast<size_t>(first) * 256, 256);
+    const std::span<const uint8_t> b = rows.subspan(static_cast<size_t>(second) * 256, 256);
+    std::array<uint8_t, 256> composed{};
+    std::ranges::transform(a, composed.begin(), [b](uint8_t mapped) { return b[mapped]; });
+    // (0, every row taken, is kept too: the pair gets one once the tables start anew.)
+    const uint8_t op = OpFor(composed);
     tables.Composed.emplace(key, op);
     return op;
 }
@@ -1881,6 +1879,8 @@ uint8_t MCRenderer::ComposeOps(uint8_t first, uint8_t second)
 void MCRenderer::ResetOpTables()
 {
     Tables().Reset();
+    // Port-only: the kept screen's ops named the old tables.
+    MCKeptScreen::Forget();
 }
 
 namespace

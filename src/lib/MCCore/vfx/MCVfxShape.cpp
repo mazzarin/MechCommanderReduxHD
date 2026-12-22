@@ -140,6 +140,8 @@ int32_t VfxShapeRemapColors(std::span<uint8_t> shapeTable, int32_t shapeNum)
 
     const MCShapeInfo shape = ReadShape(shapeTable, shapeNum);
     const std::span<uint8_t> header = MCVfxShape(shapeTable, shapeNum);
+    // Port-only: draws held back read the shape as it was.
+    MCRenderer::BeforeChange();
     // The first row's first token.
     size_t at = 0x18;
 
@@ -512,6 +514,7 @@ int32_t VfxShapeScanAsm(const MCPane& pane, uint8_t transparentColor, int32_t ho
     hotY += clip.PaneY;
     const int32_t width = clip.X1 + 1 - clip.X0;
 
+    MCRenderer::BeforeRead(clip.Window->Bytes());
     // Pass 1: the bounding box of the non-transparent pixels.
     int32_t minX = INT32_MAX;
     int32_t minY = INT32_MAX;

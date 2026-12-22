@@ -191,6 +191,8 @@ void MCDisplay::SetTitle(std::string_view title)
 
 void MCDisplay::MakeScreen()
 {
+    // Port-only: draws held back onto the screen as it was are made before its pixels and plane are resized.
+    MCRenderer::BeforeChange();
     const size_t size = static_cast<size_t>(_Width) * static_cast<size_t>(_Height);
 
     if (size > _PixelCapacity)

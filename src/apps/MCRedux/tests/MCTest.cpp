@@ -13,6 +13,7 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <future>
 #include <iostream>
 #include <mutex>
@@ -30,6 +31,7 @@
 #include "MCPort.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCKeptScreen.h"
 #include "platform/MCUtf8Path.h"
 #include "sprite/MCHdArt.h"
 
@@ -928,6 +930,29 @@ int main(int argc, char** argv)
         }
     };
 
+    // Every screen any test shows on the software renderer is the one drawn as it comes, whatever the test is about.
+    MCKeptScreenCounts screens = MCKeptScreen::Counts();
+
+    const auto endScreens = [&screens](const MCTest::TestCase& test)
+    {
+        const MCKeptScreenCounts& now = MCKeptScreen::Counts();
+
+        if (const int64_t different = now.Different - screens.Different; different != 0)
+        {
+            MCTest::ReportFailure(test.File, test.Line,
+                                  std::format("{} of {} kept screens aren't as drawn whole; the first ever: {}",
+                                              different, now.Checked - screens.Checked, now.First));
+        }
+
+        if (const int64_t settled = now.Settled - screens.Settled; settled != 0)
+        {
+            std::cout << std::format("    {} of {} screens drawn as they came, the last for {}\n", settled,
+                                     now.Checked - screens.Checked, now.Why);
+        }
+
+        screens = now;
+    };
+
     for (const MCTest::TestCase& test : here)
     {
         if (test.Isolated && !only)
@@ -954,6 +979,7 @@ int main(int argc, char** argv)
                 FAIL(*problem);
             }
 
+            MCKeptScreen::CheckEveryFrame(true);
             test.Body();
         }
         catch (const MCTest::RequireFailed&)
@@ -969,6 +995,7 @@ int main(int argc, char** argv)
         }
 
         state.Scopes.clear();
+        endScreens(test);
         state.Current = {};
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();

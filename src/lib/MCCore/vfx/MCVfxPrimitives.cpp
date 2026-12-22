@@ -22,7 +22,8 @@ int32_t VfxPixelWrite(const MCPane& pane, int32_t x, int32_t y, uint8_t color)
         return VfxErrClipped;
     }
 
-    // The pixel it replaces is returned (no caller uses it; a view has no pixels to read).
+    // The pixel it replaces is returned (no caller uses it, so the screen's is as it lies, without the draws held back:
+    // MCKeptScreen; a view has no pixels to read).
     const int32_t previous = clip.HasPixels() ? clip.Row(x, y)[0] : 0;
     MCRenderer::For(clip.Target()).Pixel(clip.Target(), x, y, color);
     return previous;

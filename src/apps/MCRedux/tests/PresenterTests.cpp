@@ -669,6 +669,80 @@ TEST_CASE("presenter: a picture composited where it changed is the picture compo
 }
 
 /// <summary>
+/// Port-only (21 Dec): one of the see-through pixels' tables changed: only the picture's cells whose pixels go through it
+/// are composited and uploaded again, not those through another.
+/// </summary>
+TEST_CASE("presenter: a see-through table changed composites again only the pixels that go through it")
+{
+    constexpr int ScreenWidth = 320;
+    constexpr int ScreenHeight = 192;
+    constexpr size_t ScreenSize = static_cast<size_t>(ScreenWidth) * ScreenHeight;
+    constexpr MCRect First{4, 4, 20, 20};
+    constexpr MCRect Second{200, 100, 215, 110};
+    std::mt19937 random(5);
+    const std::shared_ptr<MCWindow> screen = MCWindow::Make(ScreenWidth, ScreenHeight);
+    std::ranges::fill(screen->Bytes(), MCRenderer::UnderlayKey);
+    const auto ops = std::make_shared<std::vector<uint8_t>>(ScreenSize, uint8_t{0});
+    MCRenderer::SetOpPlane(*screen, ops);
+    const auto changes = std::make_shared<MCChangedCells>();
+    changes->Size(ScreenWidth, ScreenHeight);
+    MCRenderer::WatchChanges(*screen, changes);
+    const std::shared_ptr<MCWindow> world = RandomWindow(ScreenWidth, ScreenHeight, random);
+    const auto worldChanges = std::make_shared<MCChangedCells>();
+    worldChanges->Size(ScreenWidth, ScreenHeight);
+    MCRenderer::WatchChanges(*world, worldChanges);
+    const std::array<MCUnderlay, 1> underlays = {MCUnderlay{.Owner = MCAddressKey::Of(*world),
+                                                            .TargetPixels = MCAddressKey::Of(screen->Pixels[0]),
+                                                            .Rect = MCRect{0, 0, ScreenWidth - 1, ScreenHeight - 1},
+                                                            .Source = world}};
+    std::array<std::array<uint8_t, MCColorTable::extent>, 3> tables{};
+
+    for (size_t i = 0; i < MCColorTable::extent; ++i)
+    {
+        tables[0][i] = static_cast<uint8_t>(i ^ 1);
+        tables[1][i] = static_cast<uint8_t>(i ^ 2);
+        tables[2][i] = static_cast<uint8_t>(i ^ 4);
+    }
+
+    MCRenderer::ResetOpTables();
+    MCRenderer::For(*screen).Translate(*screen, First, tables[0]);
+    MCRenderer::For(*screen).Translate(*screen, Second, tables[1]);
+    MCFrame frame{.Screen = *screen};
+    frame.Pixels = screen->Bytes();
+    frame.Width = ScreenWidth;
+    frame.Height = ScreenHeight;
+    frame.View = SDL_Rect{0, 0, ScreenWidth, ScreenHeight};
+    frame.Ops = *ops;
+    frame.Underlays = underlays;
+    frame.OutputWidth = ScreenWidth * 2;
+    frame.OutputHeight = ScreenHeight * 2;
+    MCFrameComposer composer;
+    // Composited whole while all of the world is new to it, then with the screen kept to compare.
+    static_cast<void>(composer.Compose(frame));
+    static_cast<void>(composer.Compose(frame));
+    CHECK(composer.Compose(frame).Changed.empty());
+
+    // The second's row holds another table; the first's is as it was.
+    MCRenderer::ResetOpTables();
+    CHECK_EQ(MCRenderer::OpFor(tables[0]), 1);
+    CHECK_EQ(MCRenderer::OpFor(tables[2]), 2);
+    const MCFrameComposer::MCPicture picture = composer.Compose(frame);
+    CHECK(std::ranges::equal(picture.Pixels, ComposedPixelByPixel(frame)));
+    REQUIRE_EQ(picture.Changed.size(), 1);
+    const SDL_Rect box = picture.Changed.front();
+    CHECK(box.x <= Second.X0 * 2);
+    CHECK(box.y <= Second.Y0 * 2);
+    CHECK(box.x + box.w > Second.X1 * 2);
+    CHECK(box.y + box.h > Second.Y1 * 2);
+    CHECK(box.w <= 2 * MCChangedCells::BoxOf(0, 0, 0).X1 + 2);
+    CHECK(box.x > First.X1 * 2);
+    MCRenderer::WatchChanges(*world, nullptr);
+    MCRenderer::WatchChanges(*screen, nullptr);
+    MCRenderer::SetOpPlane(*screen, nullptr);
+    MCRenderer::ResetOpTables();
+}
+
+/// <summary>
 /// Port-only (20 Dec): the keep-awake gives the graphics chip work only once no frame has been shown for a while: never
 /// between frames at 60 or 30 a second, from 35 ms into a long frame (a load) and every 20 ms after, and not at all
 /// before the first frame or after 10 s without one (a game stopped, its window gone).

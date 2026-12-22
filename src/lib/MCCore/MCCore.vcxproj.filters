@@ -201,9 +201,6 @@
     <ClCompile Include="camera\MCCameraList.cpp">
       <Filter>camera</Filter>
     </ClCompile>
-    <ClCompile Include="camera\MCKeptWipe.cpp">
-      <Filter>camera</Filter>
-    </ClCompile>
     <ClCompile Include="camera\MCMainWindow.cpp">
       <Filter>camera</Filter>
     </ClCompile>
@@ -1366,6 +1363,9 @@
     <ClCompile Include="platform\MCDisplay.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCDrawReach.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCFileSystem.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1391,6 +1391,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCInput.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCKeptScreen.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCMemoryLedger.cpp">
@@ -1430,6 +1433,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCServiceSignaling.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCShapeColumns.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCShapeRows.cpp">
@@ -1979,9 +1985,6 @@
       <Filter>camera</Filter>
     </ClInclude>
     <ClInclude Include="camera\MCCameraList.h">
-      <Filter>camera</Filter>
-    </ClInclude>
-    <ClInclude Include="camera\MCKeptWipe.h">
       <Filter>camera</Filter>
     </ClInclude>
     <ClInclude Include="camera\MCMainWindow.h">
@@ -3141,6 +3144,9 @@
     <ClInclude Include="platform\MCDisplay.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCDrawReach.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCFileSystem.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3166,6 +3172,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCInput.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCKeptScreen.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCMemoryLedger.h">
@@ -3211,6 +3220,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCServiceSignaling.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCShapeColumns.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCShapeRows.h">
