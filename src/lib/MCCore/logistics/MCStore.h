@@ -7,6 +7,7 @@
 // original's confirmed dialogs did); which parts the store lists, and a part's texts. What sells, and for how much,
 // is decided here alone: both screens and a co-op host's orders ask Offer and sell through Sell. The sounds, the words
 // and a purchase's rows are the caller's.
+#include <map>
 
 class MCLogPart;
 class MCLogWarrior;
