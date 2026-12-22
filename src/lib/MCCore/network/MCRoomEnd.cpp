@@ -553,6 +553,13 @@ namespace
         if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
         {
             game->SessionManager->EndInternet();
+
+            // Still its match's (the session lost as the results closed): done with, as DONE's is, or the next room
+            // hosted or joined would take itself as in a mission.
+            if (game->InMission)
+            {
+                MCGameContext::Current().SetMultiPlayer(nullptr);
+            }
         }
 
         // Port-only (Redux HD): the MCO room kept for the rematch goes too, with or without an internet game ended.
@@ -2295,6 +2302,7 @@ auto MCRoomEnd::KeepsMcoMatch() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return Way == MCRoomWay::SameSession && game != nullptr && game->SessionManager != nullptr &&
+           game->SessionManager->CurrentSession() != nullptr &&
            std::ranges::any_of(OtherIds(*game->SessionManager), MCMcoSeats::CameByRelay);
 }
 

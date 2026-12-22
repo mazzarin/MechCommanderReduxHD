@@ -1368,12 +1368,19 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(mco.Closed().size(), closed);
     CHECK_EQ(mco.Asked("create_session"), started);
 
-    // KERENSKY leaves, from MCO's room too: its match is over, and VANESSA can be let in.
+    // KERENSKY leaves, from MCO's room too: its match is over, and VANESSA can be let in. Not while the match is planned,
+    // when nobody can be: MCO shows it In Progress still.
     mco.AddPlayer(game.RoomId, "VANESSA", true);
     Settle();
     CHECK(MCMcoSeats::Waiting().empty());
+    game.Host->InLogistics = true;
     game.Kerensky.Leave();
     mco.Leave(game.RoomId, "KERENSKY");
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(game.Kerensky.Id()) == nullptr; }));
+    Settle();
+    CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);
+    CHECK_EQ(mco.Closed().size(), closed);
+    game.Host->InLogistics = false;
     REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
     CHECK_EQ(MCMcoSeats::Waiting().front().Name, std::string("VANESSA"));
     CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::None);

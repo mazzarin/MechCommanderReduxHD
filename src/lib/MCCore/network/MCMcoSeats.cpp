@@ -1119,7 +1119,8 @@ namespace
 
         // Port-only (Redux HD; SPEC-mco-hosting.md's "A co-op campaign's NEXT MISSION"): in the room with the last of
         // MCO's players let in gone, MCO's match is over: those waiting (that player come back too) can be let in, not
-        // a whole mission later. (A match on only to show the room In Progress had none: it stays.)
+        // a whole mission later. (A match on only to show the room In Progress had none: it stays. The planning is the
+        // match, where nobody can be let in: MCO's goes on with it.)
         if (Host.Live &&
             std::ranges::any_of(GuestsOf(manager), [&](uint32_t guest) { return CameByRelay(manager, guest); }))
         {
@@ -1129,7 +1130,8 @@ namespace
         {
             Host.PlayersCame = false;
         }
-        else if (Host.PlayersCame && !Host.LetInUnderWay && !game.InMission && !game.PrepareScenarioReceived)
+        else if (Host.PlayersCame && !Host.LetInUnderWay && !game.InLogistics && !game.InMission &&
+                 !game.PrepareScenarioReceived)
         {
             SDL_Log("MCO seats: the last MCO player let in left game %s's room; its MCO match is over",
                     internet.Code().c_str());
