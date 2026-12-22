@@ -28,6 +28,18 @@ namespace
         return upper;
     }
 
+    /// <summary>
+    /// <paramref name="text"/> in lower case: how a co-op packet names its mission, however the campaign spells it (the
+    /// expansion's are in capitals).
+    /// </summary>
+    std::string Lower(std::string_view text)
+    {
+        std::string lower(text);
+        std::ranges::transform(lower, lower.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return lower;
+    }
+
     /// <summary>Every packet of room packet <paramref name="path"/>; none when it can't be read.</summary>
     std::optional<std::vector<std::vector<uint8_t>>> ReadPackets(const std::string& path)
     {
@@ -110,10 +122,7 @@ std::optional<std::string> MCCoopRoom::MissionOf(std::string_view packet)
         return std::nullopt;
     }
 
-    std::string mission(name.substr(PacketPrefix.size()));
-    std::ranges::transform(mission, mission.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return mission;
+    return Lower(name.substr(PacketPrefix.size()));
 }
 
 std::optional<std::string> MCCoopRoom::PacketText(std::string_view mission)
@@ -152,10 +161,13 @@ std::optional<std::string> MCCoopRoom::PacketText(std::string_view mission)
     const size_t from = text.find('\n', block);
     const size_t to = text.find("\n[", from);
     const std::string name = Upper(mission);
+    // Port-only (a 0.9.3 player's report): in lower case, as a guest has it from the packet's name (MissionOf): as the
+    // campaign spells it, the host's packet of an expansion mission ("MCX0101") was another file than every guest's, whom
+    // the room's data check then refused.
     const std::string lines =
         std::format("st {} = \"{}\"{}st LongMissionName = \"{}\"{}st LongMapName = \"{}\"{}"
                     "st MapFileName = \"{}\"{}",
-                    MCMissionNameKey, mission, LineEnd, name, LineEnd, *map, LineEnd, *map, LineEnd);
+                    MCMissionNameKey, Lower(mission), LineEnd, name, LineEnd, *map, LineEnd, *map, LineEnd);
     text.replace(from + 1, to == std::string::npos ? std::string::npos : to - from, lines);
     return MCRoomPacketWithKeys(text, MCMapPacketKeys{.Needs = MCNeedsWords(MCCoopNeeds)});
 }

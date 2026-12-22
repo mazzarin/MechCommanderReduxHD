@@ -1914,6 +1914,7 @@ namespace
     constexpr std::string_view CoopNewerPort = "29060";
     constexpr std::string_view CoopApartPort = "29423";
     constexpr std::string_view CoopLastMissionPort = "29431";
+    constexpr std::string_view CoopExpansionPort = "29771";
     constexpr std::string_view CoopGuestLeavesPort = "29434";
     constexpr std::string_view CoopFieldedPort = "29061";
     constexpr std::string_view CoopCampaignPort = "29062";
@@ -2091,6 +2092,11 @@ namespace
     /// </summary>
     constexpr std::string_view CoopHostSeat = "force Commando A/BEAST, Firestarter W/LYNX; pilots ; points 5000";
     constexpr std::string_view CoopGuestSeat = "force Commando W/HUNTER; pilots HAWK; points 5000";
+    /// <summary>The same of the expansion's start file.</summary>
+    constexpr std::string_view CoopExpansionHostSeat =
+        "force Commando J/ROOSTER, Centurion W/SPICE, JagerMech A/GOBLIN; pilots ; points 10000";
+    constexpr std::string_view CoopExpansionGuestSeat =
+        "force Raven J/BARON, Bushwacker W/THUNDER; pilots SIREN; points 10000";
     /// <summary>
     /// The 'Mechs each co-op player buys and fields, by chassis: single player's starting lance (START0.PKK) between two,
     /// the host's Firestarter and a Commando and the guest's other Commando, 1-1's whole 85 tons, the players' one pool.
@@ -2493,9 +2499,11 @@ namespace
         HostDropsAtEnd,
         /// <summary>Port-only: 1-1 won, the guest quitting the game on its results; the host's NEXT MISSION after it.</summary>
         GuestQuits,
+        /// <summary>As <see cref="NextMission"/>, the campaign the expansion, whose missions are named in capitals.</summary>
+        Expansion,
     };
 
-    constexpr std::array<std::string_view, 35> CoopPlayNames{"load",
+    constexpr std::array<std::string_view, 36> CoopPlayNames{"load",
                                                              "scripted",
                                                              "lossy",
                                                              "seats",
@@ -2529,7 +2537,8 @@ namespace
                                                              "next-mission-alone",
                                                              "host-quits",
                                                              "host-drops-at-end",
-                                                             "guest-quits"};
+                                                             "guest-quits",
+                                                             "expansion"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -7668,7 +7677,7 @@ namespace
         }
 
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
-        CHECK_EQ(CoopSeatText(), CoopGuestSeat);
+        CHECK_EQ(CoopSeatText(), play == MCCoopPlay::Expansion ? CoopExpansionGuestSeat : CoopGuestSeat);
 
         if (play == MCCoopPlay::Seats)
         {
@@ -7763,7 +7772,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone)
+        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone || play == MCCoopPlay::Expansion)
         {
             PlayNextMissionAsGuest(folder, port, play == MCCoopPlay::NextMissionAlone);
             return;
@@ -8194,7 +8203,9 @@ namespace
         room.Assign(guest, 1, 1);
         // The co-op campaign hosted (a new one, START0 dealt; or the copy kept), its mission the room's; the guest seated
         // by its key and sent the save, the room's start waiting for it.
-        REQUIRE((kept.empty() ? MCCoopSession::HostNew(CoopStartFile) : MCCoopSession::HostKept(kept)));
+        const std::string_view startFile =
+            play == MCCoopPlay::Expansion ? MCSaves::StartFileOf(MCSaves::MCCampaign::Expansion) : CoopStartFile;
+        REQUIRE((kept.empty() ? MCCoopSession::HostNew(startFile) : MCCoopSession::HostKept(kept)));
 
         // Port-only (the workspace's SPEC-coop.md, "Joining"): a kept campaign's guest is new to it (no copy keeps a seat
         // for its key: the further-on copy's, the big save's, the beside test's): it waits, BEGIN PLANNING off, until
@@ -8276,7 +8287,7 @@ namespace
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
         screen->PressBegin();
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
-        CHECK_EQ(CoopSeatText(), CoopHostSeat);
+        CHECK_EQ(CoopSeatText(), play == MCCoopPlay::Expansion ? CoopExpansionHostSeat : CoopHostSeat);
 
         if (play == MCCoopPlay::Seats)
         {
@@ -8385,7 +8396,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone)
+        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone || play == MCCoopPlay::Expansion)
         {
             PlayNextMissionAsHost(folder.Path(), ann, guest, play == MCCoopPlay::NextMissionAlone);
             // The guest stays in the next mission's room until this game's checks are done (PlayNextMissionAsGuest).
@@ -8942,6 +8953,75 @@ TEST_CASE_ISOLATED("game: co-op campaign: past a won mission's results, both gam
 TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")
 {
     PlayCoop(CoopNextMissionAlonePort, MCCoopPlay::NextMissionAlone);
+}
+
+/// <summary>
+/// Port-only (a 0.9.3 player's report): as "past a won mission's results", in the expansion's campaign, whose missions
+/// its file names in capitals ("MCX0101"): the room's data check passes the guest, both play the first mission, and its
+/// win takes both to the second's room (red before: "game data differs", COOP_MCX0101.mpk, for every guest at every
+/// mission of it).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: two games play the expansion's first mission, then are in its second's room")
+{
+    PlayCoop(CoopExpansionPort, MCCoopPlay::Expansion);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op room's packet is the same file from the host, which has the mission's name as the
+/// campaign spells it, as from a guest, which has it from the packet's own: for every mission the two campaigns play. The
+/// expansion's are in capitals ("MCX0101", the main campaign's "mis0101"), and the room's data check refused each guest.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op room's packet is the same file from the host as from a guest, every campaign mission's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    std::vector<std::string> missions;
+
+    for (const std::string_view master : CampaignMasters)
+    {
+        std::ranges::copy(CampaignScenarios(master), std::back_inserter(missions));
+    }
+
+    REQUIRE_EQ(missions.size(), CampaignMissions);
+    // In capitals: what the test is for.
+    REQUIRE(std::ranges::contains(missions, std::string("MCX0101")));
+
+    const auto bytesOf = [](const std::string& path) -> std::optional<std::vector<uint8_t>>
+    {
+        MCFile file;
+
+        if (file.Open(path) != 0)
+        {
+            return std::nullopt;
+        }
+
+        std::vector<uint8_t> bytes(file.GetLength());
+        REQUIRE_EQ(file.Read(bytes), static_cast<int32_t>(bytes.size()));
+        return bytes;
+    };
+
+    for (const std::string& mission : missions)
+    {
+        MCTest::Scope scope(mission);
+        const std::string packet = GamePath(SavePath, MCCoopRoom::PacketName(mission), MCMatchMapExtension);
+        REQUIRE(MCCoopRoom::Write(mission));
+        const std::optional<std::vector<uint8_t>> hosts = bytesOf(packet);
+        REQUIRE(hosts.has_value());
+        REQUIRE(MCFileSystem::RemoveFile(packet));
+        MCCoopRoom::Provide(packet);
+        const std::optional<std::vector<uint8_t>> guests = bytesOf(packet);
+        REQUIRE(guests.has_value());
+        CHECK(*hosts == *guests);
+        // The host's own again after a guest's (a player who joined one before): left as it is.
+        CHECK(MCCoopRoom::Write(mission));
+        CHECK(bytesOf(packet) == hosts);
+        CHECK(MCFileSystem::RemoveFile(packet));
+    }
 }
 
 /// <summary>
