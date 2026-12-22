@@ -173,7 +173,10 @@ public:
     /// they can't move and writes the mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
     /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
-    /// <remarks>0x0044b560. The undo list is emptied (and the document marked unmodified) first.</remarks>
+    /// <remarks>
+    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written
+    /// (the original does so first).
+    /// </remarks>
     bool saveAll(const CString& path, bool withMission);
     /// <summary>
     /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
