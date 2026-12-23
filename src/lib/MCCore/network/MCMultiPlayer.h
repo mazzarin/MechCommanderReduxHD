@@ -1218,6 +1218,13 @@ public:
     /// <summary>The ids of the players in this machine's team group, or none without the group.</summary>
     std::optional<std::vector<uint32_t>> PlayersOnHomeTeam() const;
 
+    /// <summary>
+    /// How many players the home team's tonnage and points are shared among. Port fix: this one alone where the team has
+    /// no group (upstream's room can start a match with this player on no team): the absent list's size was read, and
+    /// divided by.
+    /// </summary>
+    int32_t HomeTeamShares() const;
+
     /// <summary>The ids of the players in the other team's group, or none without the group.</summary>
     std::optional<std::vector<uint32_t>> PlayersOnEnemyTeam() const;
 

@@ -888,6 +888,12 @@ std::optional<std::vector<uint32_t>> MCMultiPlayer::PlayersOnHomeTeam() const
     return group != nullptr ? std::optional(group->Players) : std::nullopt;
 }
 
+int32_t MCMultiPlayer::HomeTeamShares() const
+{
+    const std::optional<std::vector<uint32_t>> players = PlayersOnHomeTeam();
+    return players.has_value() ? std::max(static_cast<int32_t>(players->size()), 1) : 1;
+}
+
 std::optional<std::vector<uint32_t>> MCMultiPlayer::PlayersOnEnemyTeam() const
 {
     const auto group = SessionManager->GetGroup(EnemyTeamGroupID);

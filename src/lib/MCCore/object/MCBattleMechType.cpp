@@ -872,19 +872,16 @@ auto MCBattleMechType::LayOutHotSpotPackets(const std::vector<std::vector<uint8_
         const Block& own = blocks[self];
         const size_t shipped = own.Size / sizeof(float);
         HotSpotPacketShippedFloats[gesture] = static_cast<uint32_t>(shipped);
-        const size_t wanted = std::max(shipped, static_cast<size_t>(NumFramesPerHotSpot[gesture]) * declared * 3);
+        // Port fix: one hot spot's place at least. A mod's gesture can have no frames and an empty packet, and the first
+        // is read of it all the same (MCBattleMech::GetPositionFromHS): zeros, the 'Mech's own place.
+        const size_t wanted =
+            std::max({shipped, static_cast<size_t>(NumFramesPerHotSpot[gesture]) * declared * 3, size_t{3}});
         std::vector<float>& packet = HotSpotPackets[gesture];
-        packet.assign(3 + wanted, 0.0f);
-
-        if (self + 1 < blocks.size() && !blocks[self + 1].Bytes.empty() && blocks[self + 1].Size >= sizeof(float))
-        {
-            std::memcpy(packet.data(), blocks[self + 1].Bytes.subspan(blocks[self + 1].Size - sizeof(float)).data(),
-                        sizeof(float));
-        }
+        packet.assign(wanted, 0.0f);
 
         if (shipped != 0)
         {
-            std::memcpy(&packet[3], own.Bytes.data(), shipped * sizeof(float));
+            std::memcpy(packet.data(), own.Bytes.data(), shipped * sizeof(float));
         }
 
         std::vector<uint8_t> tail(blockTotal(own.Size) - 8 - own.Size, 0);
@@ -912,7 +909,7 @@ auto MCBattleMechType::LayOutHotSpotPackets(const std::vector<std::vector<uint8_
 
         if (tailBytes != 0)
         {
-            std::memcpy(&packet[3 + shipped], tail.data(), tailBytes);
+            std::memcpy(&packet[shipped], tail.data(), tailBytes);
         }
     }
 }
@@ -922,8 +919,7 @@ auto MCBattleMechType::ReplaceWildHotSpots() -> void
     for (size_t packet = 0; packet < HotSpotPackets.size(); ++packet)
     {
         const size_t frames = NumFramesPerHotSpot[packet];
-        const std::span<float> offsets =
-            std::span(HotSpotPackets[packet]).subspan(3, HotSpotPacketShippedFloats[packet]);
+        const std::span<float> offsets = std::span(HotSpotPackets[packet]).first(HotSpotPacketShippedFloats[packet]);
 
         for (size_t at = 0; at < offsets.size(); ++at)
         {
@@ -960,7 +956,7 @@ auto MCBattleMechType::PlaceRunHotSpots(uint64_t runPacket) -> void
     }
 
     const std::span<const float> walking = GestureHotSpots(WalkHotSpotPacket);
-    const std::span<float> running = std::span(HotSpotPackets[RunHotSpotPacket]).subspan(3);
+    const std::span<float> running = HotSpotPackets[RunHotSpotPacket];
 
     for (const size_t hotSpot : run->HotSpots)
     {

@@ -99,6 +99,12 @@ namespace
         return mechs;
     }
 
+    /// <summary>The object type of the JagerMech.</summary>
+    constexpr int32_t JagerMechType = 50;
+
+    /// <summary>The gesture of a 'Mech standing (MCMechActor::CurrentGesture).</summary>
+    constexpr int32_t Standing = 2;
+
     /// <summary>World units per unit of a hot spot file (MCBattleMech::PlaceHotSpot's).</summary>
     constexpr float HotSpotScale = 20.0f;
 
@@ -429,6 +435,63 @@ TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it 
 }
 
 /// <summary>
+/// A 'Mech no frame has drawn yet (one the mission hasn't brought into play, as the canyon benchmark's battle has firing)
+/// has its first hot spot where its first frame does. Red before: it was read from in front of the gesture's hot spots
+/// (the memory checker stops the game at it), at the ground, about a 'Mech's height to its side.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot where that frame does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
+    REQUIRE(type != nullptr);
+    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
+    REQUIRE(mech != nullptr);
+    auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
+    actor.CurrentGesture = Standing;
+    REQUIRE_EQ(actor.CurrentFrame[MCMechPart::Legs], -1);
+    const MCVector3D before = mech->GetPositionFromHS(0);
+    actor.CurrentFrame = {};
+    const MCVector3D first = mech->GetPositionFromHS(0);
+    CHECK_EQ(before.X, first.X);
+    CHECK_EQ(before.Y, first.Y);
+    CHECK_EQ(before.Z, first.Z);
+}
+
+/// <summary>
+/// A gesture with no frames and nothing in its packet (none of the game's or the fan campaigns' 'Mechs has one; a mod's
+/// can) has every hot spot at the 'Mech's own place, and is read inside its packet.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech whose gesture has no hot spots at all has them at its own place")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
+    REQUIRE(type != nullptr);
+    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
+    REQUIRE(mech != nullptr);
+    static_cast<MCMechActor&>(*mech->GetAppearance()).CurrentGesture = Standing;
+    std::ranges::fill(type->NumFramesPerHotSpot, 0u);
+    type->LayOutHotSpotPackets(std::vector<std::vector<uint8_t>>(type->NumHotSpotPackets));
+
+    for (const uint32_t hotSpot : {0u, 1u})
+    {
+        const MCVector3D at = mech->GetPositionFromHS(hotSpot);
+        CHECK_EQ(at.X, mech->GetPosition().X);
+        CHECK_EQ(at.Y, mech->GetPosition().Y);
+        CHECK_EQ(at.Z, mech->GetPosition().Z);
+    }
+}
+
+/// <summary>
 /// OB-306: the JagerMech's shots are drawn leaving its gun ends. While it aims its arms are held level, and 1998's files
 /// have the guns only where the arms hang, at its knees. What the battle goes by stays there, to the bit: a shot that
 /// landed sooner could destroy a 'Mech the original only disables.
@@ -448,8 +511,7 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their 
         CHECK_EQ(mech->ArmGuns.has_value(), mech->Name == "jm");
     }
 
-    // The object type of the JagerMech, and its hot spots: an arm's gun each, and the centre torso's.
-    constexpr int32_t JagerMechType = 50;
+    // Its hot spots: an arm's gun each, and the centre torso's.
     constexpr uint32_t LeftGun = 2;
     constexpr uint32_t RightGun = 0;
     constexpr uint32_t CenterTorso = 5;
@@ -458,7 +520,6 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their 
     const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
     REQUIRE(mech != nullptr);
     auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
-    constexpr int32_t Standing = 2;
     constexpr int32_t Walking = 4;
     constexpr int32_t GunChange = 0x1b;
     actor.CurrentGesture = Standing;

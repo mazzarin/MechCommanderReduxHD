@@ -479,7 +479,7 @@ auto MCDeploy::GroupTons(size_t group) -> int32_t
     }
 
     // Multiplayer: a group counts once one of its slots holds a unit (the second always with two players).
-    bool occupied = group == 1 && static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size()) == 2;
+    bool occupied = group == 1 && MultiPlayer()->HomeTeamShares() == 2;
 
     for (size_t slot = 0; slot < GroupSlots && !occupied; slot++)
     {

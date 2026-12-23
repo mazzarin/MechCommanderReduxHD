@@ -982,9 +982,9 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         PlanningTime = file.Read<uint32_t>("PlanningTime").value_or(DefaultPlanningTime);
 
         // The team's resource points (typed on the session screen, or configured) are shared among its players.
-        const int32_t teamPlayers = static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
         const MPMatchState& match = MultiPlayer()->Match;
-        ResourcePoints = (MultiPlayer()->HomeTeam == 0 ? match.Team1Points : match.Team2Points) / teamPlayers;
+        ResourcePoints =
+            (MultiPlayer()->HomeTeam == 0 ? match.Team1Points : match.Team2Points) / MultiPlayer()->HomeTeamShares();
 
         if (file.SeekBlock("MPQuickStart") == 0)
         {
@@ -1731,7 +1731,7 @@ auto MCLogistics::GetCurrentMission() -> void
         // teammates' (MCDeploy::TeamTons).
         if (!MCCoopIds::Played())
         {
-            MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+            MaxDeployTonnage /= MultiPlayer()->HomeTeamShares();
         }
         else
         {

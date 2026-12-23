@@ -2598,8 +2598,11 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     _Extra = MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth;
     Keep(model, "c_stage_width", _StageWidth, ScreenWidth + _Extra);
     PlacePane();
+    // Both ways' scale, as the stage's (MCRmlClassic): RmlUi 6.3 compares what follows a text's first function with names
+    // of up to 11 letters, read past the end of a shorter one ("scale(1)").
     Keep(model, "c_pane_transform", _PaneTransform,
-         std::format("translate({}px, 0px) scale({})", _PaneLeft - MCClassicTokens::Screen::PaneLeft, _PaneScale));
+         std::format("translate({0}px, 0px) scale({1}, {1})", _PaneLeft - MCClassicTokens::Screen::PaneLeft,
+                     _PaneScale));
     Keep(model, "c_pane_height", _PaneHeightShown, std::format("{}px", PaneHeight / _PaneScale));
     Keep(model, "c_box_fade_left", _BoxFadeLeft, BoxLeft + _Extra);
     const MCRmlClassic::MCView operation = OperationView();
