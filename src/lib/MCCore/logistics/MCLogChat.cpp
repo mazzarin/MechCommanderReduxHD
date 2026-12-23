@@ -10,6 +10,44 @@ namespace
 {
     /// <summary>Between a name and its text in a line of MCO's room, as MCMcoSeats words it ("Clanner: text").</summary>
     constexpr std::string_view McoNameEnd = ": ";
+
+    /// <summary>The text formatter's code character (MCSmuti), and what it draws one for.</summary>
+    constexpr char Code = '%';
+    constexpr std::string_view PlainCode = "%%";
+
+    /// <summary>
+    /// What a player's game sent as its line, <paramref name="text"/>, as they could have typed it: to its NUL, at most
+    /// MaxLength characters, no control characters, and each '%' one the formatter draws (a "%%" is one already, a name's
+    /// in a notice: MCChatView::AsNameBytes), so it's one line in one colour, whatever sent it. Typed lines have neither
+    /// (MCChatView::AsChatBytes).
+    /// </summary>
+    std::string AsTyped(std::string_view text)
+    {
+        text = text.substr(0, text.find('\0'));
+        std::string plain;
+        size_t characters = 0;
+
+        for (size_t at = 0; at < text.size() && characters < static_cast<size_t>(MCLogChat::MaxLength); ++at)
+        {
+            if (text[at] == Code)
+            {
+                plain += PlainCode;
+                at += text.substr(at).starts_with(PlainCode) ? 1 : 0;
+            }
+            else if (SDL_iscntrl(static_cast<unsigned char>(text[at])) != 0)
+            {
+                continue;
+            }
+            else
+            {
+                plain += text[at];
+            }
+
+            ++characters;
+        }
+
+        return plain;
+    }
 }
 
 auto MCLogChat::NetworkLine(uint32_t fromPlayerId, std::span<const uint8_t> message) -> HistoryLine
@@ -23,7 +61,6 @@ auto MCLogChat::NetworkLine(uint32_t fromPlayerId, std::span<const uint8_t> mess
 auto MCLogChat::PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
                            std::optional<MCChatKind> kind) -> HistoryLine
 {
-    text = text.substr(0, text.find('\0'));
     auto player = MultiPlayer()->SessionManager->GetPlayer(fromPlayerId);
     // OB-162 (fixed): a sender no longer in the session shows as "?" in player 0's colour (the original read its name
     // and number through null).
@@ -39,7 +76,8 @@ auto MCLogChat::PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t
     const int32_t nameColour = playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColours.size()
                                    ? PlayerColours[static_cast<size_t>(playerNumber)]
                                    : UnnumberedColour;
-    return {.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColour, text),
+    return {.Text =
+                std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColour, AsTyped(text)),
             .Kind = kind,
             .Sender = std::move(name)};
 }
@@ -62,16 +100,17 @@ auto MCLogChat::AddLine(std::string_view line, std::optional<MCChatKind> kind) -
 
 auto MCLogChat::AddMcoLine(std::string_view line) -> void
 {
-    const size_t nameEnd = line.find(McoNameEnd);
+    const std::string plain = AsTyped(line);
+    const size_t nameEnd = plain.find(McoNameEnd);
 
-    if (nameEnd == 0 || nameEnd == line.npos || nameEnd + McoNameEnd.size() >= line.size())
+    if (nameEnd == 0 || nameEnd == plain.npos || nameEnd + McoNameEnd.size() >= plain.size())
     {
-        AddLine(line);
+        AddLine(plain);
         return;
     }
 
-    Append(
-        HistoryLine{.Text = std::string(line), .Sender = MCChatView::AsUtf8(line.substr(0, nameEnd)), .FromMco = true});
+    Append(HistoryLine{
+        .Text = plain, .Sender = MCChatView::AsUtf8(std::string_view(plain).substr(0, nameEnd)), .FromMco = true});
 }
 
 auto MCLogChat::Append(HistoryLine line) -> void

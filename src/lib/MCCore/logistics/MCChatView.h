@@ -61,6 +61,14 @@ public:
     /// </summary>
     bool NewMatch();
 
+    /// <summary>
+    /// Port fix (Redux HD): whether the line in this view's box, <paramref name="typed"/> with TEAM on
+    /// (<paramref name="toTeam"/>), was begun for a team its player has left since (taken off it, or put on the other):
+    /// true once. Asked each frame and as Enter sends the line. The box and its TEAM empty then, as at a match's start
+    /// (<see cref="NewMatch"/>): the words were for that team, and Enter said them to everyone, or to the other one.
+    /// </summary>
+    bool TeamLeft(bool typed, bool toTeam);
+
     const std::vector<MCLine>& Lines() const { return _Lines; }
 
     /// <summary>The chat's lines as a remade screen shows them, oldest first.</summary>
@@ -89,6 +97,13 @@ public:
 
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);
+
+    /// <summary>
+    /// Port fix (Redux HD): whether what the player says now is heard: not until the room has numbered this game, a moment
+    /// after it's in (a launcher's game lets go of what it says to everyone before: MCSessionManager::SendMessageToGroup).
+    /// Enter leaves the line in the room's box meanwhile, never shown as said.
+    /// </summary>
+    static bool CanSay();
 
     /// <summary>A line the player said (<see cref="Say"/>).</summary>
     struct MCSaid
@@ -159,4 +174,6 @@ private:
     std::optional<uint64_t> _Seen;
     /// <summary>The match when <see cref="NewMatch"/> last asked (MCLogChat::Match); none before.</summary>
     std::optional<uint64_t> _Match;
+    /// <summary>Whom the line being typed for the team is for (MCMultiPlayer::ChatTeam); none with no such line.</summary>
+    std::optional<uint32_t> _TypedFor;
 };

@@ -341,6 +341,9 @@ namespace MCTestGuest
         /// <summary>The messages of <paramref name="type"/> (one <see cref="Watch"/> named), in the order they came.</summary>
         std::vector<std::vector<uint8_t>> Watched(MCMPMessageType type);
 
+        /// <summary>What the chat's messages said (<see cref="Watch"/> asked to keep them), in the order they came.</summary>
+        std::vector<std::string> ChatHeard();
+
         /// <summary>
         /// Keeps every message the host sends from now on (or player <paramref name="from"/> alone, as the game a room
         /// rolls over to), of every type but the link's own (acknowledgements, pings, latencies), in the order they

@@ -229,6 +229,15 @@ private:
                    const std::vector<MCMcoSeats::MCWaiting>& waiting);
     void ShowMatch();
     void ShowChat();
+    /// <summary>Whether the chat's TEAM is on, in the style shown.</summary>
+    bool ToTeam() const;
+    /// <summary>
+    /// The chat box's line, entered: said (<see cref="Say"/>), or gone with the team it was typed for; whether the box
+    /// empties (not while the line can't be said yet: MCChatView::CanSay).
+    /// </summary>
+    bool SayTyped(const std::string& line);
+    /// <summary>The chat's box emptied of a line not sent, and its TEAM turned to ALL.</summary>
+    void EmptySay();
     void ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players, const std::vector<MCMcoSeats::MCWaiting>& waiting);
     /// <summary>
     /// Port-only (Redux HD): the foot's line while anyone waits on MCO (<paramref name="waiting"/>): who waits, or for

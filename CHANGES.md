@@ -747,6 +747,15 @@ adds are in the [README](README.md#what-redux-hd-adds).
   as said to the team, and not everyone got it.
 - **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
   Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
+- **Redux HD.** A line typed for the team and not sent is that team's alone: the host taking its player off the team, or
+  putting them on the other, empties the chat's box. Before, Enter said it to everyone, or to the other team.
+- **Redux HD.** A line entered in the moment before a room has given a player their number stays in the chat's box. Before,
+  a launcher's game showed it as said, and nobody got it.
+- **Redux HD.** A line of chat is one line in one colour, of at most the 255 characters a player can type, whatever a
+  changed game sends as one. Before, it could colour its words, or add a line that read as another player's.
+- **Redux HD.** A match a launcher set up is played by the teams the launcher named. Before, a player the host had put on
+  the other team while waiting in the room was on both: they got what that team said to its own, and that team's points
+  were shared among one player more.
 - **Redux HD.** CLASSIC's MULTIPLAYER CHAT tab no longer blinks, after F7 from MODERN with MATCH OPTIONS in front, for
   lines MODERN's room has shown.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game

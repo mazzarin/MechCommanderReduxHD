@@ -3009,9 +3009,10 @@ namespace
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
-    /// <summary>The ports of the no-team player's match and of the one a launcher set up.</summary>
+    /// <summary>The ports of the no-team player's match and of the ones a launcher set up.</summary>
     constexpr std::string_view NoTeamMatchPort = "29502";
     constexpr std::string_view LaunchersMatchPort = "29508";
+    constexpr std::string_view LaunchersSeatedPort = "29521";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3459,6 +3460,70 @@ TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to
     CHECK_EQ(ReadLinkupMessage<MCMPChatMessage>(sent.front()).ToAll, uint8_t{1});
 }
 
+namespace
+{
+    /// <summary>
+    /// A match its host's launcher set up (-matchmap, -slot) on <paramref name="port"/>, COMMANDER (this game) and BOB
+    /// against ANN: ANN joins first, <paramref name="whileWaiting"/> is done in the room, if any (this game's and ANN's
+    /// ids its), and the match starts as BOB joins. A line said on its BRIEFING with TEAM on, as MODERN's starts, and one
+    /// to all: BOB is sent both, ANN the one to all alone.
+    /// </summary>
+    void TalkOnLaunchersBriefing(std::string_view port,
+                                 const std::function<void(uint32_t, uint32_t)>& whileWaiting = {})
+    {
+        // After the boot, which takes a match without -host for no launcher's.
+        REQUIRE(MCTestGame::StartLogistics());
+        GameConfiguration.Active = true;
+        GameConfiguration.Mission = MatchMission;
+        GameConfiguration.Roster = {{.Name = "COMMANDER", .Team = InnerSphereTeam, .Slot = 0},
+                                    {.Name = "BOB", .Team = InnerSphereTeam, .Slot = 1},
+                                    {.Name = "ANN", .Team = ClanTeam, .Slot = 0}};
+        MCTestGuest::OpenLan();
+        const std::string address = std::format("127.0.0.1:{}", port);
+        MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
+        MCTestGuest::Settle();
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+        MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+        for (MCTestGuest::Guest& guest : std::array{std::ref(ann), std::ref(bob)})
+        {
+            guest.Watch(MCMPMessageType::Chat);
+            guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
+            REQUIRE(guest.Join(*manager.DirectPlay, address));
+            REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+            REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+
+            if (&guest == &ann && whileWaiting)
+            {
+                REQUIRE(MCTestGuest::SettleUntil([&ann] { return MCTestGuest::RoomShows(ann.Id()); }));
+                whileWaiting(manager.MyPlayerID, ann.Id());
+                MCTestGuest::Settle();
+            }
+        }
+
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        RunWhileChanging();
+        MCCampaignScreen& screen = Shown();
+        REQUIRE(screen.ToTeam());
+        TypeLine(screen, "say-brief", "Lasers on mine.");
+        REQUIRE(!screen.ChatLines().empty());
+        CHECK(screen.ChatLines().back().Team);
+        MCChatView::Say("Good luck.", false);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return bob.ChatHeard().size() >= 2 && !ann.ChatHeard().empty(); }));
+        MCTestGuest::Settle();
+        CHECK_EQ(bob.ChatHeard(), (std::vector<std::string>{"Lasers on mine.", "Good luck."}));
+        CHECK_EQ(ann.ChatHeard(), std::vector<std::string>{"Good luck."});
+
+        // Each team its own players, and the team's points shared between its two.
+        const std::set<uint32_t> ours = {manager.MyPlayerID, bob.Id()};
+        const std::vector<uint32_t> home = MultiPlayer()->PlayersOnHomeTeam().value_or(std::vector<uint32_t>());
+        CHECK_EQ(std::set<uint32_t>(home.begin(), home.end()), ours);
+        CHECK_EQ(MultiPlayer()->PlayersOnEnemyTeam(), std::optional(std::vector{ann.Id()}));
+        CHECK_EQ(ResourcePoints, MultiPlayer()->Match.Team1Points / static_cast<int32_t>(ours.size()));
+    }
+}
+
 /// <summary>
 /// Port fix (Redux HD): a match its host's launcher set up (-matchmap, -slot) starts with nobody on the room's teams, for
 /// nobody picked them there: a line said on its BRIEFING with TEAM on, as MODERN's starts, goes to the player's team
@@ -3466,58 +3531,28 @@ TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to
 /// </summary>
 TEST_CASE_ISOLATED("game: a line to the team on a launcher's match's BRIEFING never reaches the other team")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        TalkOnLaunchersBriefing(LaunchersMatchPort);
     }
+}
 
-    // After the boot, which takes a match without -host for no launcher's.
-    REQUIRE(MCTestGame::StartLogistics());
-    GameConfiguration.Active = true;
-    GameConfiguration.Mission = MatchMission;
-    GameConfiguration.Roster = {{.Name = "COMMANDER", .Team = InnerSphereTeam, .Slot = 0},
-                                {.Name = "BOB", .Team = InnerSphereTeam, .Slot = 1},
-                                {.Name = "ANN", .Team = ClanTeam, .Slot = 0}};
-    MCTestGuest::OpenLan();
-    const std::string address = std::format("127.0.0.1:{}", LaunchersMatchPort);
-    MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
-    MCTestGuest::Settle();
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
-    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
-
-    for (MCTestGuest::Guest& guest : std::array{std::ref(bob), std::ref(ann)})
+/// <summary>
+/// Port fix (Redux HD): the teams a launcher named are the match's, whatever the room had while it waited for the last
+/// player: ANN put on COMMANDER's side there, and COMMANDER on hers after. Red before: each stayed on the room's team as
+/// well as the match's, so ANN was sent what COMMANDER said to the team, and the points were shared among three.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match's teams are its own, though its players sat on others in the room")
+{
+    if (MCTestGame::Available())
     {
-        guest.Watch(MCMPMessageType::Chat);
-        guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
-        REQUIRE(guest.Join(*manager.DirectPlay, address));
-        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+        TalkOnLaunchersBriefing(LaunchersSeatedPort,
+                                [](uint32_t me, uint32_t ann)
+                                {
+                                    GlobalLog()->Room.JoinTeam(ann, InnerSphereTeam);
+                                    GlobalLog()->Room.JoinTeam(me, ClanTeam);
+                                });
     }
-
-    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
-    RunWhileChanging();
-    MCCampaignScreen& screen = Shown();
-    REQUIRE(screen.ToTeam());
-    TypeLine(screen, "say-brief", "Lasers on mine.");
-    REQUIRE(!screen.ChatLines().empty());
-    CHECK(screen.ChatLines().back().Team);
-    MCChatView::Say("Good luck.", false);
-
-    // BOB was sent both, ANN the one to all.
-    const auto heard = [](MCTestGuest::Guest& guest)
-    {
-        std::vector<std::string> lines;
-        std::ranges::transform(guest.Watched(MCMPMessageType::Chat), std::back_inserter(lines),
-                               [](const std::vector<uint8_t>& message)
-                               { return std::string(MessageText(message, sizeof(MCMPChatMessage))); });
-        return lines;
-    };
-
-    REQUIRE(MCTestGuest::SettleUntil([&] { return heard(bob).size() >= 2 && !heard(ann).empty(); }));
-    MCTestGuest::Settle();
-    CHECK_EQ(heard(bob), (std::vector<std::string>{"Lasers on mine.", "Good luck."}));
-    CHECK_EQ(heard(ann), std::vector<std::string>{"Good luck."});
 }
 
 namespace

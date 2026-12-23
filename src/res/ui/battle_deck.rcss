@@ -229,6 +229,7 @@ img { display: block; }
 .chat .line { margin-bottom: var(--s-2); }
 .chat .line .name { display: inline; margin-right: var(--inline-gap); }
 .chat .line .say { display: inline; color: var(--c-white); }
+.chat .line.team .say { color: var(--c-cyan); }
 .chat .name.orange { color: var(--c-orange); }
 .chat .name.red { color: var(--c-red); }
 .chat .name.cream { color: var(--c-cream); }
