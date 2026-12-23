@@ -280,7 +280,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
     /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.
-    /// Not once the match has started, which plays on over its links with whoever stayed.
+    /// (It says the same of a game it ended itself, a host's unheard of for 5 minutes: nobody can come to that room any
+    /// more either.) Not once the match has started, which plays on over its links with whoever stayed.
     /// </summary>
     bool RoomTaken() const;
 

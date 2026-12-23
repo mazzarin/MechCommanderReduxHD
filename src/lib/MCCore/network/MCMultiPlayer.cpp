@@ -801,7 +801,8 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players.
     if (!InMission && !PrepareScenarioReceived && SessionManager->RoomTaken())
     {
-        SDL_Log("Multiplayer: another player's game hosts this room now; leaving it");
+        SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
+                "leaving it");
         SessionManager->HandsOn = false;
         HandleLocalPlayerRemoved();
         return 0;
