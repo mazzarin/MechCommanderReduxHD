@@ -3336,6 +3336,20 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", "unread"), std::string());
 }
 
+namespace
+{
+    /// <summary>The planned match's mission's own drop limit, read from its file.</summary>
+    int32_t MatchMissionTons()
+    {
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(GamePath(MissionPath, GlobalLog()->MpMissionName, ".fit")), 0);
+        REQUIRE_EQ(file.SeekBlock("Campaign"), 0);
+        const MCFitResult<int32_t> tons = file.Read<int32_t>("MaxTonnage");
+        REQUIRE(tons.has_value());
+        return *tons;
+    }
+}
+
 /// <summary>
 /// A match's BRIEFING shows the player's share of the drop's limit, as BRIEFING weighs it: COMMANDER and BOB on one team
 /// against ANN, each of the two has half the mission's tons (1998's equal share, MCLogistics::GetCurrentMission), on
@@ -3355,14 +3369,7 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows the player's share of the dro
     REQUIRE(home.has_value());
     REQUIRE_EQ(home->size(), size_t{2});
 
-    // The mission's own tons, read from its file.
-    MCFitIniFile file;
-    REQUIRE_EQ(file.Open(GamePath(MissionPath, GlobalLog()->MpMissionName, ".fit")), 0);
-    REQUIRE_EQ(file.SeekBlock("Campaign"), 0);
-    const MCFitResult<int32_t> missionTons = file.Read<int32_t>("MaxTonnage");
-    REQUIRE(missionTons.has_value());
-    file.Close();
-    const int32_t share = *missionTons / 2;
+    const int32_t share = MatchMissionTons() / 2;
     REQUIRE(share > 0);
 
     CHECK_EQ(MaxDeployTonnage, share);
@@ -3494,7 +3501,9 @@ TEST_CASE_ISOLATED("game: a match whose host leaves its planning, not ready, sta
 /// <summary>
 /// The guest's side of it: its host's word to show the room (SwitchScreen, as the host's game sends it going back) takes
 /// it there from the planning, the match's state gone; an earlier build's host's start with nobody on the other team
-/// makes it leave the match, saying why, rather than load a battle against no one.
+/// makes it leave the match, saying why, rather than load a battle against no one. BOB's session has no team groups, as
+/// an earlier build's guest on no team had none of its own: the drop's limit is then this player's alone. Red before: it
+/// was shared among the size of a list that isn't there (the memory checker stops the game at it).
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: a guest's planning goes back to its room with its host's, and never loads a match against no one")
@@ -3522,6 +3531,8 @@ TEST_CASE_ISOLATED(
     };
 
     plan();
+    CHECK(!MultiPlayer()->PlayersOnHomeTeam().has_value());
+    CHECK_EQ(MaxDeployTonnage, MatchMissionTons());
     bob.SendRoomAgain(ann);
     REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
     MCTestGuest::Settle();
