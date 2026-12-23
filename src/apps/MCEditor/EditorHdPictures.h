@@ -1,6 +1,8 @@
 #pragma once
 
+#include <expected>
 #include <string>
+#include <vector>
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-editor.md, "The new-style briefing map and minimap"): draws the map's own
@@ -13,7 +15,9 @@
 /// <param name="tilesFile">The editor's tile table (Teditor\Tiles.csv).</param>
 /// <param name="gTiles">The map uses the GTiles terrain set, whose missions take the palettex palette.</param>
 /// <returns>
-/// Nothing when both pictures were written; otherwise what went wrong, in a sentence, with any pictures of an earlier
-/// save removed (the game then shows the 1998 pictures, never stale ones).
+/// The marks of the 1998 briefing picture the new one leaves out, a line each (none: all drawn), when both pictures were
+/// written; otherwise what went wrong, in a sentence, with any pictures of an earlier save removed (the game then shows
+/// the 1998 pictures, never stale ones).
 /// </returns>
-std::string writeOwnPictures(const char* base, const char* objectFile, const char* tilesFile, bool gTiles);
+std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
+                                                                      const char* tilesFile, bool gTiles);

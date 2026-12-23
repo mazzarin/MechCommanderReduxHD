@@ -621,6 +621,9 @@
     <ClInclude Include="tests\MCContentFixture.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCEditorMarks.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCEditorOverlayWeights.h">
       <Filter>tests</Filter>
     </ClInclude>

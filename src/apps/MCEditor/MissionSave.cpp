@@ -145,15 +145,16 @@ namespace
     /// </summary>
     /// <remarks>
     /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
-    /// fatal error to the (missing) console and exits the editor; the port writes nothing.
+    /// fatal error to the (missing) console and exits the editor; the port's answer is false.
     /// </remarks>
-    void buildPacketFile(const char* responseName, const char* packetName)
+    /// <returns>Whether the packet file has every file listed.</returns>
+    bool buildPacketFile(const char* responseName, const char* packetName)
     {
         File response;
 
         if (response.open(responseName, READ, 50) != 0)
         {
-            return;
+            return false;
         }
 
         PacketFile packets;
@@ -161,11 +162,12 @@ namespace
         if (packets.create(packetName) != 0)
         {
             response.close();
-            return;
+            return false;
         }
 
         const uint32_t lines = response.getNumLines();
         packets.reserve(static_cast<int32_t>(lines), 1);
+        bool whole = true;
 
         for (uint32_t i = 0; i < lines; i++)
         {
@@ -181,6 +183,7 @@ namespace
 
             if (source.open(line, READ, 50) != 0)
             {
+                whole = false;
                 continue;
             }
 
@@ -193,11 +196,15 @@ namespace
 
             std::vector<uint8_t> data(size);
             source.read(data.data(), static_cast<int32_t>(size));
-            packets.writePacket(static_cast<int32_t>(i), data.data(), static_cast<int32_t>(size), STORAGE_TYPE_LZD);
+            // The bytes written: none when the packet couldn't be.
+            whole = packets.writePacket(static_cast<int32_t>(i), data.data(), static_cast<int32_t>(size),
+                                        STORAGE_TYPE_LZD) > 0 &&
+                    whole;
         }
 
         packets.close();
         response.close();
+        return whole;
     }
 
     /// <summary>
@@ -236,13 +243,13 @@ namespace
     }
 }
 
-std::optional<std::vector<char>> EditorMap::readTemplate(const CString& path)
+std::vector<char> EditorMap::readTemplate(const CString& path)
 {
     CFile file;
 
     if (!file.Open(path, CFile::modeRead))
     {
-        return std::nullopt;
+        ThrowDaoException("Couldn't open " + path + ".");
     }
 
     const auto length = static_cast<size_t>(file.GetLength());
@@ -250,6 +257,16 @@ std::optional<std::vector<char>> EditorMap::readTemplate(const CString& path)
     file.Read(text.data(), static_cast<UINT>(length));
     file.Close();
     return text;
+}
+
+void EditorMap::closeWritten(FILE* file, const CString& path)
+{
+    const bool written = std::fflush(file) == 0 && std::ferror(file) == 0;
+
+    if (std::fclose(file) != 0 || !written)
+    {
+        ThrowCannotWrite(path);
+    }
 }
 
 bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave save)
@@ -458,7 +475,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     if (!orders)
     {
         // Said by saveUnits, and the save stops.
-        ThrowDaoException("Couldn't write " + ordersPath + ".");
+        ThrowCannotWrite(ordersPath);
     }
 
     return true;
@@ -848,8 +865,13 @@ bool EditorMap::checkMissionSize()
 bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave save)
 {
     const CString path = dataPath();
-    missionText.write(path + "\\Data\\Missions\\" + (name + ".txt"), artillerySmall, artilleryLarge, artillerySensor,
-                      artilleryCamera);
+    const CString dispatchPath = path + "\\Data\\Missions\\" + (name + ".txt");
+
+    if (!missionText.write(dispatchPath, artillerySmall, artilleryLarge, artillerySensor, artilleryCamera))
+    {
+        ThrowCannotWrite(dispatchPath);
+    }
+
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
@@ -895,69 +917,62 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     }
 
     // The campaign file: Teditor\campaign.txt with the mission's name in it.
-    const std::optional<std::vector<char>> campaign = readTemplate(path + "\\Teditor\\campaign.txt");
-
-    if (!campaign.has_value())
-    {
-        return false;
-    }
-
+    const std::vector<char> campaign = readTemplate(path + "\\Teditor\\campaign.txt");
     // Original behaviour: the campaign file goes under the current folder, not the data path.
     const CString campaignPath = "data\\missions\\campaign" + name + ".fit";
     FILE* file = std::fopen(campaignPath, "w+b");
 
     if (file == nullptr)
     {
-        return false;
+        ThrowCannotWrite(campaignPath);
     }
 
-    std::fprintf(file, campaign->data(), static_cast<LPCTSTR>(name));
-    std::fflush(file);
-    std::fclose(file);
-    return writeSave(name, nullptr);
+    std::fprintf(file, campaign.data(), static_cast<LPCTSTR>(name));
+    closeWritten(file, campaignPath);
+    writeSave(name, nullptr);
+    return true;
 }
 
-bool SingleMap::writeSave(const CString& name, const char* saveName)
+void SingleMap::writeSave(const CString& name, const char* saveName)
 {
     const CString path = dataPath();
-    const std::optional<std::vector<char>> save = readTemplate(path + "\\Teditor\\sol.txt");
-
-    if (!save.has_value())
-    {
-        return false;
-    }
-
+    const std::vector<char> save = readTemplate(path + "\\Teditor\\sol.txt");
     FILE* file = std::fopen(SAVE_WORK_FILE, "w+b");
 
     if (file == nullptr)
     {
-        return false;
+        ThrowCannotWrite(SAVE_WORK_FILE);
     }
 
     // Original behaviour: the game state name is the save name, which the mission save leaves null; the C library
     // prints that as "(null)".
-    std::fprintf(file, save->data(), saveName != nullptr ? saveName : "(null)",
+    std::fprintf(file, save.data(), saveName != nullptr ? saveName : "(null)",
                  static_cast<long>(tileSetStringOffset == GTILES_OFFSET ? 1 : 0), resourcePoints);
-    std::fflush(file);
-    std::fclose(file);
+    closeWritten(file, SAVE_WORK_FILE);
 
     // The packet file's list: the save, then the player's inventory (without an Uller or with it).
     {
         CStdioFile response;
 
-        if (response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite))
+        if (!response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite))
         {
-            response.WriteString(CString(SAVE_WORK_FILE) + "\n");
-            CString inventory = path + "\\teditor\\";
-            inventory += noUller ? "issolo.pur\n" : "clansolo.pur\n";
-            response.WriteString(inventory);
-            response.Close();
+            ThrowCannotWrite(RESPONSE_FILE);
         }
+
+        response.WriteString(CString(SAVE_WORK_FILE) + "\n");
+        CString inventory = path + "\\teditor\\";
+        inventory += noUller ? "issolo.pur\n" : "clansolo.pur\n";
+        response.WriteString(inventory);
+        response.Close();
     }
 
     const CString savePath = path + "\\Data\\Savegame\\" + (saveName != nullptr ? CString(saveName) : name) + ".sol";
-    buildPacketFile(RESPONSE_FILE, savePath);
+    const bool saved = buildPacketFile(RESPONSE_FILE, savePath);
     DeleteFileA(RESPONSE_FILE);
     DeleteFileA(SAVE_WORK_FILE);
-    return true;
+
+    if (!saved)
+    {
+        ThrowCannotWrite(savePath);
+    }
 }

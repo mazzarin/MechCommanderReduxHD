@@ -325,7 +325,7 @@ private:
     void ShowPalette(int32_t first, int32_t count);
     /// <summary>
     /// Port-only: runs the threads that draw a frame on the CPU a step up, or as they were (MCRaiseDrawingThreads), when
-    /// that changes.
+    /// that changes, or the system refused to lower the game's.
     /// </summary>
     void SetDrawingRaised(bool raised);
 

@@ -400,6 +400,12 @@ public:
     /// <summary>The kind of renderer this presenter belongs to.</summary>
     virtual MCRendererKind Kind() const = 0;
 
+    /// <summary>
+    /// Port-only: whether the graphics device is gone for good (the system couldn't make another): nothing is shown from
+    /// then on, and nothing waits for the screen.
+    /// </summary>
+    virtual bool DeviceLost() const { return false; }
+
     /// <summary>A name for logs ("vulkan", "software (direct3d11)", ...).</summary>
     virtual std::string Name() const = 0;
 

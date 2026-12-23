@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCEditorMarks.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestArchive.h"
@@ -23,6 +24,7 @@
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
 #include "terrain/MCMapBlockManager.h"
+#include "terrain/MCMapPictureParts.h"
 #include "terrain/MCMapPictureRaster.h"
 #include "terrain/MCMapPictures.h"
 #include "terrain/MCTerrain.h"
@@ -1121,7 +1123,7 @@ namespace
 {
     /// <summary>
     /// The briefing-map tools' drawing of one of TestInstall's missions' maps, as the test keeps it: its briefing map's
-    /// and minimap's signatures (tools/briefing-maps/compare_cpp.py --signatures over the tools' drawings, 4 Dec).
+    /// and minimap's signatures (tools/briefing-maps/compare_cpp.py --signatures over the tools' drawings, 23 Dec).
     /// </summary>
     struct MCToolsDrawing
     {
@@ -1172,20 +1174,20 @@ namespace
 
     constexpr MCToolsDrawing FirstMission = {
         1, "m0101",
-        "323f201d2b2e202f313c42223c49263b4522303a1e29311b23312b1b2b331c2c3434432b3f4c2838432336422140502a"
-        "1b2a311c2c34203035535945565c333c4a27424c2a4c5d311c2b3326363039472e3b47246853325a512c6f492c54542d"
-        "1f2f322131343d4b2c5764375763374145255e4823504e2829372f1f2f353b422847552c615431504e2c514f29464f29"
-        "303d2526353227373243462145502c53542f434b2a3342292834231e2c2e1c2b322432302d3b2c323e2d363d2e1b282a",
+        "323f201d2b2e202f313c42223b48253943212e371b242c1723312b1b2b331c2c3434432b3d4a2636402034401f404f29"
+        "1b2a311c2c34203035515743565c333a48243f4a274c5d311c2b3326363039472e3a4623685232594f2b6f492c54542d"
+        "1f2f322131343d4b2c5764375662363f43235e4823504e2829372f1f2f353b422847552c6053314f4c2a514f29464f29"
+        "303d25263532273732434621434f2a52542f434b2a3342292834231e2c2e1c2b322432302d3b2c323e2d363d2e1b282a",
         "3d4d272030332232343e44233c4a263d4722333e1e2d371c2737301c2c341c2c3434432b3d4a2636401f36422048592e"
         "1c2c341c2c342030343b4423565c333948243f4a275061331c2c3426363039472d394623585a32584f2a5f4b2a55562e"
         "2030342130333c4b2b5764375561363e43235e48225150282b3a311f2f353b422746542c53562f4f4e2b514f2949542b"
         "364529273733273731434521434e2a51532e444c2a3a4a2e31402b2131341d2d342433312d3c2d34412f3b4433213133"};
     constexpr MCToolsDrawing RouteMission = {
         9, "m0203",
-        "313b202c361d3c49233a472b3f482b3e4a2c3f4a2737422537432d565f493d4431444b284e4a26424d3258522e374226"
-        "3e4d284b563a3a442545512a313c2d48532b404d2c374323343f223e4c283d4c284f582e3643313e49283b48263b4926"
-        "39472544552d41502959593a5250412f3d314b58283743253743263947273e49296e6041534d2d3741303a4631434d28"
-        "3b492743542c374426384527505230343e2a2f3c2a404b243542213f4f2841522b42532c3541252f3c2c2e3a29363b1f",
+        "2f391e2831193a47213a472b3f482b3e4a2c3c4724353f2336422c555f493d44314248264c4824424d3256502c333e22"
+        "3d4b274a5539364021445028313c2d47532b3d4928344020303b1e3c4b263b49254f582e3542313c4726384523394724"
+        "37442343532b404f285858395250412f3d314a5727333f21333f213542233a45256e5f40534d2d3741303a4631404a25"
+        "39472542532b323e213441224f502e333d2a2e3b293f49223542213f4e2840512a41512a303c202e3c2c2e3a2933381c",
         "303c252c371b38452334422c3a432c3a472d3e4c28404d2a34432933412b3c43304047254b47233e4a3044522c384525"
         "3f4f28384624353f20424e272f3a2b414c2b3b4827354221303c1e3b4a253b4a254d572d33402f3540263745233a4824"
         "38462342532b3e4e275354354e4c3d2d3c303d4b27344021354323354222394423645736504a2b353f2d3845303e4928"
@@ -1216,6 +1218,97 @@ TEST_CASE_ISOLATED("game: mission 9's map pictures, with a route arrow, are draw
     }
 
     CheckDrawnAsTheTools(RouteMission);
+}
+
+namespace
+{
+    /// <summary>The map editor's versions of a mark: one a side of its point.</summary>
+    constexpr int32_t EditorMarkSides = 4;
+    /// <summary>A small map's 1998 briefing picture, a mark's place on it, and its ground's colour.</summary>
+    constexpr int32_t MarkedSize = 90;
+    constexpr int32_t MarkedAt = 28;
+    constexpr std::array<uint8_t, RgbBytes> MarkedGround = {60, 80, 40};
+
+    /// <summary>
+    /// A 1998 briefing picture of bare ground with one of the map editor's marks (<paramref name="marks"/>:
+    /// MCEditorMarks.h's) as a save places it: mark <paramref name="number"/> from 0, its version for side
+    /// <paramref name="side"/>.
+    /// </summary>
+    MCMapPictures::MCRgbPicture EditorMarked(std::span<const std::string_view> marks, int32_t width, int32_t height,
+                                             int32_t number, int32_t side)
+    {
+        MCMapPictures::MCRgbPicture picture{MarkedSize, MarkedSize, {}};
+
+        for (int32_t i = 0; i < MarkedSize * MarkedSize; ++i)
+        {
+            picture.Rgb.insert(picture.Rgb.end(), MarkedGround.begin(), MarkedGround.end());
+        }
+
+        for (int32_t y = 0; y < height; ++y)
+        {
+            for (int32_t x = 0; x < width; ++x)
+            {
+                const char letter =
+                    marks[static_cast<size_t>(number) * height + y][static_cast<size_t>(side) * width + x];
+                const auto colour = std::ranges::find(MCEditorMarkColours, letter, &MCEditorMarkColour::Letter);
+
+                if (colour != MCEditorMarkColours.end())
+                {
+                    std::ranges::copy(colour->Rgb,
+                                      picture.Rgb.begin() +
+                                          (static_cast<std::ptrdiff_t>(MarkedAt + y) * MarkedSize + MarkedAt + x) *
+                                              RgbBytes);
+                }
+            }
+        }
+
+        return picture;
+    }
+
+    /// <summary>
+    /// Each of the map editor's <paramref name="numbers"/> marks of a kind is read and drawn again on the HD briefing
+    /// map, on every side of its point: nothing is left out, and no two read as the same mark, whose drawings on the
+    /// first side would be alike.
+    /// </summary>
+    void CheckEditorMarks(std::span<const std::string_view> marks, int32_t width, int32_t height, int32_t numbers)
+    {
+        std::vector<std::vector<double>> firstSides;
+
+        for (int32_t number = 0; number < numbers; ++number)
+        {
+            for (int32_t side = 0; side < EditorMarkSides; ++side)
+            {
+                MCTest::Scope scope(std::format("mark {}, side {}", number + 1, side));
+                MCMapPictureRaster::MCImage out(MarkedSize * MCMapPictures::Scale, MarkedSize * MCMapPictures::Scale);
+                std::vector<std::string> notes;
+                MCMapPictureParts::Marked(out, EditorMarked(marks, width, height, number, side), notes);
+
+                for (const std::string& note : notes)
+                {
+                    FAIL_CHECK(note);
+                }
+
+                if (side == 0)
+                {
+                    CHECK(!std::ranges::contains(firstSides, out.Rgb));
+                    firstSides.push_back(std::move(out.Rgb));
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// F070: a mission saved in the map editor has the editor's own marks on its 1998 briefing picture (its bitmaps, outlined
+/// in (8, 4, 4) where the 1998 pictures' are black, their letters' greys a little off, its 6 drawn another way): each is
+/// drawn again on the mission's HD briefing map, and reads as itself. They were all left out.
+/// </summary>
+TEST_CASE("map pictures: the map editor's own drop zone tags and objective pins are drawn again on the HD briefing map")
+{
+    constexpr int32_t Tags = 3;
+    constexpr int32_t Pins = 6;
+    CheckEditorMarks(MCEditorZoneMarks, MCEditorZoneMarkWidth, MCEditorZoneMarkHeight, Tags);
+    CheckEditorMarks(MCEditorObjectiveMarks, MCEditorObjectiveMarkWidth, MCEditorObjectiveMarkHeight, Pins);
 }
 
 /// <summary>

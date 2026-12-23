@@ -1706,9 +1706,21 @@ namespace MCHdArt
     /// Port-only (SPEC-memory.md's "The GPU from the briefing": counted again at each change): a mech placed in a lance
     /// (<see cref="HoldMechAhead"/>) is taken off, <paramref name="folders"/> its tree's. Its archives, unless a mech
     /// placed or the mission's own needs them, are the mission's no more for the fill on the GPU: off its size, and not
-    /// put up until it's placed again. The hold keeps what it read of them.
+    /// put up until it's placed again. The hold keeps what it read of them until the mission's load
+    /// (<see cref="StartLoadFill"/>), in case it is.
     /// </summary>
     void MechTakenOff(std::span<const std::filesystem::path> folders);
+
+    /// <summary>
+    /// Port-only (SPEC-memory.md's "Between missions"): a play of the mission held is over and the mission plays again (a
+    /// loss replayed, a rematch on the same map): every mech placed is taken off (<see cref="MechTakenOff"/>), as the next
+    /// play's are placed by its own briefing or room. A mech of the last play's stayed one of the mission's, so each
+    /// play left less room for the mechs in it.
+    /// </summary>
+    void TakeMechsOff();
+
+    /// <summary>Port-only, for the tests: the mechs placed, each as many times as it has folders.</summary>
+    size_t MechFoldersPlaced();
 
     /// <summary>Port-only: how many reads the hold has made (<see cref="StartHold"/>), for the tests.</summary>
     size_t HeldReads();

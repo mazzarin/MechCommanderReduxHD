@@ -820,18 +820,22 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Saving no longer quits the editor without a word when `Data\Savegame` is missing, or when a file for a distribution
   file can't be opened. It also no longer writes to a path map or tactical map file that didn't open.
 - The multiplayer save no longer overruns memory with a long description.
+- Opening a match map no longer loses the teams' resource points when its save's checksum or offsets have a certain byte
+  (1A), which the next save then wrote for good.
 - Reading a damaged Access database no longer reads past its pages, and a column name holding a bracket no longer
   breaks the import.
 - Pressing a tool's key while dragging on the map no longer leaves the view using a deleted tool.
 - Changing a control structure's side no longer crashes when one of its linked buildings was erased.
+- A gate, sensor tower or turret control that was turned or damaged can be linked to its controller again without
+  stopping every later save of the map. It was linked twice, which the mission database refuses.
 - Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
   building's side now asks to save them. The original closed without asking and lost them.
 - Closing the editor after a save that was refused (a match map without its drop zones, say) or that failed now asks to
   save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
   closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
   cells.
-- A save that can't write the map's `.fit` (a read-only file, a full disk) says so and fails, instead of counting as
-  saved.
+- A save that can't write one of its files (a read-only file, a full disk, a missing `Data\Savegame`) says which one and
+  fails. The original showed an empty box, stopped without a word or counted as saved, by the file.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.
@@ -985,8 +989,7 @@ These are in the original Mission Editor.
 - Transition tiles never pick their first variant when they have others.
 - Colours 233 to 245 ignore the gamma setting, and the brightest colours brighten to dark ones.
 - The hourglass cursor stays after a failed save.
-- Some error messages are empty: a mission file missing while writing a distribution file, or a path map file that
-  doesn't open.
+- The error message for a mission file missing while writing a distribution file is empty.
 - **Help > Help Topics** doesn't open: the help file is Windows Help (`.hlp`), which Windows 10 and 11 can't show.
 
 ### HD Lighting

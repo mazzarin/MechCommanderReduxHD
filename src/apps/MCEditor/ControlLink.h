@@ -27,7 +27,7 @@ public:
     /// <remarks>0x0044fdd0.</remarks>
     explicit ControlLink(const EditorObject& controller);
 
-    /// <summary>Links <paramref name="structure"/> unless it is linked already (same cell and id).</summary>
+    /// <summary>Links <paramref name="structure"/> unless it is linked already (<see cref="isLinked"/>).</summary>
     /// <returns>Whether it was added.</returns>
     /// <remarks>0x004500b0.</remarks>
     bool addLinked(const EditorObject& structure);

@@ -249,7 +249,7 @@ namespace MCParticles
     bool BridgedAt(float x, float y);
 
     /// <summary>
-    /// Whether palette entry <paramref name="index"/> is the water's (composite.pshader's IsWater): its blues, and the
+    /// Whether palette entry <paramref name="index"/> is the water's (shaders/channels.hlsli's IsWaterIndex): its blues, and the
     /// colour cycle's.
     /// </summary>
     bool IsWaterColor(uint8_t index);

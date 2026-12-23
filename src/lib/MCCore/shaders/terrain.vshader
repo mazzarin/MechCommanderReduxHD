@@ -45,6 +45,8 @@ StructuredBuffer<uint4> cells : register(t1, space0);
 StructuredBuffer<Image> images : register(t2, space0);
 
 #include "pixels.hlsli"
+// The draw a cell becomes: its kind, flags and fields' bits.
+#include "draws.hlsli"
 
 cbuffer Terrain : register(b0, space1)
 {
@@ -90,17 +92,6 @@ static const float2 quad[6] = {
     float2(0.0, 1.0), float2(1.0, 0.0), float2(1.0, 1.0),
 };
 
-// draw.pshader's kinds and flags.
-static const uint KindTexture = 2;
-static const uint KindTerrainSeam = 15;
-// draw.pshader's HD terrain fields in op.w: the HD scale in the low bits, then the relief map's scale and its place in
-// whole blocks (x, y).
-static const uint ReliefScaleShift = 4;
-static const uint ReliefXShift = 8;
-static const uint ReliefYShift = 20;
-static const uint TableBefore = 1u << 7;
-static const uint UseColor = 1u << 10;
-static const uint HdColors = 1u << 16;
 // How far the seam pass reaches past a tile's box (window pixels): as far as its B-spline's coverage reaches.
 static const int SeamReach = 2;
 // Port-only (HD weather's puddles and snow): with a relief map, where the cell lies on the window and how much of its
@@ -112,11 +103,6 @@ static const int SeamReach = 2;
 // composite's FogEdgeShade) and the tile's own count of movement cells that can't be entered (from GroundOwnShift); w
 // the neighbours' counts, as the cell's w holds them. Without a relief map (or HD colours), only that count of corners
 // seen (draw.pshader's HazedWater).
-static const uint GroundStepShift = 16;
-static const uint GroundStepMask = 0x3ffu;
-static const uint GroundFogShift = 26;
-static const uint GroundOwnShift = 28;
-static const uint MovementCells = 9;
 
 // The screen point of map vertex (row, col) at elevation level e.
 int2 Point(int row, int col, uint e)

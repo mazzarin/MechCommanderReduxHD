@@ -516,8 +516,7 @@ namespace MCMapPictures
         }
 
         const MCMapPictureParts::MCFrame frame = MCMapPictureParts::Framed(map, briefing, tactical);
-        MCMapPictureRaster::MCImage out =
-            MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map), MCMapPictureParts::BriefingForestDots);
+        MCMapPictureRaster::MCImage out = MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map));
         MCMapPictureParts::Vignetted(out, BriefingVignette);
         MCDrawn drawn;
         MCMapPictureParts::Marked(out, briefing, drawn.Notes);
@@ -540,8 +539,7 @@ namespace MCMapPictures
 
         const MCMapPictureParts::MCFrame frame = MCMapPictureParts::Framed(map, tactical, tactical);
         MCDrawn drawn;
-        drawn.Picture = MCMapPictureParts::Rounded(
-            MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map), MCMapPictureParts::MinimapForestDots));
+        drawn.Picture = MCMapPictureParts::Rounded(MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map)));
         return drawn;
     }
 

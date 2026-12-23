@@ -96,14 +96,16 @@ namespace
 
     /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
-    /// is played (not behind the loading screen, where a match waits for its players), in front, with vsync on, whose
-    /// waits leave the cores to the rest.
+    /// is played (not paused, nor behind the loading screen, where a match waits for its players), in front, with vsync
+    /// on, whose waits leave the cores to the rest: once the graphics device is lost for good nothing waits.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
         const bool played = Scenario() != nullptr && Mission() != nullptr &&
-                            Mission()->State == MCMissionState::Scenario && !LoadingScreenUp && !MCScreenChange::Dark();
+                            Mission()->State == MCMissionState::Scenario && !GamePaused && !LoadingScreenUp &&
+                            !MCScreenChange::Dark();
         return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
+               !display.Presenter().DeviceLost() &&
                (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
@@ -618,11 +620,22 @@ auto MCGuiSystem::Run() -> void
     UpdateDisplay(false, false, 0, false, 0);
     bool quit = false;
 
+    // Port-only: however the loop ends (a quit from inside a frame is thrown: MCGameQuit), the game's thread goes on as
+    // it was.
+    struct MCLowered
+    {
+        explicit MCLowered(MCGuiSystem& system) : System(system) {}
+        MCLowered(const MCLowered&) = delete;
+        MCLowered& operator=(const MCLowered&) = delete;
+        ~MCLowered() { System.SetDrawingRaised(false); }
+
+        MCGuiSystem& System;
+    } const lowered(*this);
+
     do
     {
         PerfStartTime = MCPort::PerformanceCounter();
         MCFrameLog::NextFrame(MCFrameLog::Enabled() && _Display != nullptr ? FrameLogRefresh(*_Display) : 0.0, GVSync);
-        SetDrawingRaised(_Display != nullptr && RaisesDrawing(*_Display));
         // Port-only (HD weather's snow): whether the last frame threw the weather's pieces.
         const bool drewWeather = MCWeather::TakeSnowDrawn();
 
@@ -666,6 +679,9 @@ auto MCGuiSystem::Run() -> void
         {
             quit = true;
         }
+
+        // After the window's messages: the focus one of them took away lowers it before the wait below.
+        SetDrawingRaised(_Display != nullptr && RaisesDrawing(*_Display));
 
         if (ApplicationActive)
         {
@@ -757,8 +773,6 @@ auto MCGuiSystem::Run() -> void
         }
     } while (!quit);
 
-    SetDrawingRaised(false);
-
     // Port-only: the last frame presented ahead is shown before the game goes on.
     if (_Display != nullptr)
     {
@@ -770,6 +784,8 @@ auto MCGuiSystem::SetDrawingRaised(bool raised) -> void
 {
     if (raised == _DrawingRaised)
     {
+        // Lowering the system refused is asked for again, until it takes it (nothing to do once it has).
+        MCFollowDrawingThreads();
         return;
     }
 

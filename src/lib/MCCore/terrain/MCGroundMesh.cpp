@@ -27,6 +27,7 @@
 #include "vfx/MCVfx.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "shaders/channels.hlsli"
 
 #include <unordered_set>
 
@@ -61,7 +62,6 @@ namespace
     /// </summary>
     constexpr float FogEdgeLeastLuma = 0.5f;
     constexpr float FogEdgeMostChroma = 0.12f;
-    constexpr std::array<float, 3> PaletteLuma{0.299f, 0.587f, 0.114f};
     /// <summary>A palette channel's most (6 bits).</summary>
     constexpr float PaletteChannelMost = 63.0f;
 
@@ -91,7 +91,8 @@ namespace
             for (size_t i = 0; i < colors.size(); ++i)
             {
                 const std::array<float, 3> own = channels(colors[i]);
-                const float luma = own[0] * PaletteLuma[0] + own[1] * PaletteLuma[1] + own[2] * PaletteLuma[2];
+                const float luma = own[0] * MCGpuChannels::LumaRed + own[1] * MCGpuChannels::LumaGreen +
+                                   own[2] * MCGpuChannels::LumaBlue;
                 const float chroma = std::max({own[0], own[1], own[2]}) - std::min({own[0], own[1], own[2]});
 
                 if (greysOnly && (luma < FogEdgeLeastLuma || chroma > FogEdgeMostChroma))

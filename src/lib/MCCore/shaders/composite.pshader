@@ -255,8 +255,6 @@ cbuffer Composite : register(b0, space3)
     float4 lightUnits[MaxLights * LightUnits];
 };
 
-// The brightness the relief takes for height, and the grey a light's hue is taken from.
-static const float3 Luma = float3(0.299, 0.587, 0.114);
 // A light's pool falls off as a light's at a height does, s^2 / (d^2 + s^2), s its height or, from a light lower than
 // this much of its reach, that much of its reach; faded out to nothing at its reach.
 static const float LightSoftness = 0.3;
@@ -985,11 +983,6 @@ uint WorldIndexAt(float2 texel)
     return Byte(TexelAt(worldTex, worldSampler, at, worldSize.zw).r);
 }
 
-bool IsWater(uint index)
-{
-    return index - FirstWaterBlue < WaterBlues || index - FirstWaterColor < WaterColors;
-}
-
 // Port-only (the sun's relief): whether something stands on the ground at a world texel (a unit, a building, an object:
 // channels.hlsli's StandingMark), told from the ground in a GPU world (mode.y), whose ground the terrain layer marks.
 bool IsStanding(float2 texel)
@@ -1004,7 +997,7 @@ bool IsStanding(float2 texel)
 // can't tell them apart (IsStanding).
 bool IsWaterAt(float2 texel)
 {
-    return IsWater(WorldIndexAt(texel)) && !IsStanding(texel);
+    return IsWaterIndex(WorldIndexAt(texel)) && !IsStanding(texel);
 }
 
 // The fog of war's edge on the HD ground at a texel of the index target (`drawn`): how many of its tile's corners the
@@ -1899,7 +1892,14 @@ float3 SnowAt(float3 color, float3 art, float2 texel, float4 specked)
         return color;
     }
 
-    const float3 under = print ? lerp(color, GroundRound(color, texel), filled) : color;
+    // Read only where something is printed: a ?: would read the ground round every pixel under the snow.
+    float3 under = color;
+
+    if (print)
+    {
+        under = lerp(color, GroundRound(color, texel), filled);
+    }
+
     const float shade = lerp(SnowShade(art, texel, SnowShadeSpan, specked), 1.0, print ? filled : 0.0);
     return lerp(under, SnowColour(shade) * FogEdgeShade(edge), amount);
 }
@@ -2211,7 +2211,7 @@ void LayRainSplashes(inout float4 laid, float2 texel, float share, float waterSh
     float life = speckLives[RestingSpecks];
     float shown = share;
 
-    if (IsWater(WorldIndexAt(texel)))
+    if (IsWaterIndex(WorldIndexAt(texel)))
     {
         look = float4(speckWaterLook.rgb, speckWater.z);
         strongest = speckWater.w;

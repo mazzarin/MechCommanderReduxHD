@@ -386,7 +386,10 @@ private:
     /// (MCX.EXE quit the game), fading in from black.
     /// </summary>
     void EndToMainMenu();
-    /// <summary>Port-only: lets go of the mission's held art once its scenario has ended, unless <see cref="KeepsHoldPastEnd"/>.</summary>
+    /// <summary>
+    /// Port-only: lets go of the mission's held art once its scenario has ended, unless <see cref="KeepsHoldPastEnd"/>:
+    /// its 'Mechs are taken off then.
+    /// </summary>
     void LetGoHoldUnlessKept() const;
     /// <summary>
     /// Port-only (Redux HD): the battle over: its end's first steps (<see cref="MCMissionEnding"/>), the result settled

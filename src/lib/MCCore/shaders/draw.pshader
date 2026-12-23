@@ -160,107 +160,15 @@ struct Output
 // know.
 #include "channels.hlsli"
 
-// Kinds (op.x bits 0-3).
-static const uint KindFill = 0;
-static const uint KindHash = 1;
-static const uint KindTexture = 2;
-static const uint KindGouraud = 3;
-static const uint KindTexelWalk = 4;
-static const uint KindHd = 5;
-static const uint KindSharpGlyph = 6;
-// Port-only: a line's and an ellipse's colour pass at the output's resolution (SmoothShapePixel).
-static const uint KindSmoothLine = 7;
-static const uint KindSmoothEllipse = 8;
-// Port-only: a textured polygon's picture (a tactical map's) shown from the HD art pack, turned and scaled (HdMapPixel).
-static const uint KindHdMap = 9;
-// Port-only: a game-drawn picture mapped with its key transparent (the fog of war), its edges smooth (SmoothMapPixel).
-static const uint KindSmoothMap = 10;
-// Port-only: a flat or Gouraud polygon (a laser's beam) at the output's resolution, its edges smooth (SmoothPolygonPixel).
-static const uint KindSmoothPolygon = 11;
-// Port-only: a status bar's part (a health bar's) at the output's resolution, its fill ending where the game measured it
-// (SmoothBarPixel).
-static const uint KindSmoothBar = 12;
-// Port-only (HD lighting): a unit's shadow, into the colours' alpha alone (the shadow pipeline).
-static const uint KindShadow = 13;
-// Port-only: an HD art frame drawn as KindHd is, its coverage the original's pixels smoothed (HdMaskCoverage) instead
-// of its alpha (their mask scaled up, which keeps the pixels' steps). Kind 13 is left for other branches.
-static const uint KindHdSmooth = 14;
-// Port-only: a terrain tile's seam pass (terrain.vshader), drawn over every tile after them all (TerrainSeamPixel).
-static const uint KindTerrainSeam = 15;
+// A draw's kind and flags, and what its fields' bits hold.
+#include "draws.hlsli"
 
-// Flags (op.x).
-static const uint OpaqueSource = 1u << 4;
-static const uint FillSkipped = 1u << 5;
-static const uint SkipRunKey = 1u << 6;
-static const uint TableBefore = 1u << 7;
-static const uint SkipKeyAfterTable = 1u << 8;
-static const uint ColorKey = 1u << 9;
-static const uint UseColor = 1u << 10;
-// Port-only (HD lighting): a light's glow, blended as strong as look.x.
-static const uint Glow = 1u << 11;
-static const uint AlphaBlend = 1u << 12;
-static const uint TableAfter = 1u << 13;
-// The alpha colour is op.w, not the pixel's value.
-static const uint GivenAlpha = 1u << 14;
-// A terrain tile's colours from the HD art pack: op.w the scale, walk the tile's place in the atlas (x, y, w, h).
-// (Bit 15 is the renderer's IndexOnly.)
-static const uint HdColors = 1u << 16;
-// With HdColors, op.w holds the HD scale in its low bits, then the tile's relief map's scale (0: none) and its place in
-// its atlas in whole blocks (terrain.vshader).
-static const uint HdScaleMask = 15u;
-static const uint ReliefScaleShift = 4;
-static const uint ReliefXShift = 8;
-static const uint ReliefYShift = 20;
-static const uint ReliefPlaceMask = 0xfffu;
 // span.w (terrain.vshader): the relief map's atlas; the index target's alpha where none of the ground can be entered is
 // BlockedMarkSpan below 1 (the composite's).
 static const int ReliefAtlasMask = 0xff;
-// A terrain tile's ground (terrain.vshader's, BlockedAt): the step across in z's bits from GroundStepShift, how many of
-// its corners the fog of war leaves seen from GroundFogShift (1 to 3 at its edge, 0 elsewhere; every terrain tile's,
-// with a relief map or not; 0 for any other draw), the tile's count of movement cells that can't be entered from
-// GroundOwnShift (of MovementCells); w its neighbours' counts, BlockedRoundBits each (MCTerrainMesh::CellBlockedRound).
-static const uint GroundStepShift = 16;
-static const uint GroundStepMask = 0x3ffu;
-static const uint GroundFogShift = 26;
-static const uint GroundFogMask = 3u;
-static const uint GroundOwnShift = 28;
-static const uint BlockedRoundBits = 4;
-static const uint BlockedRoundMask = 15u;
-static const float MovementCells = 9.0;
 // The least the quadratic BlockedAt solves may divide by (a cell squashed flat on the window: its middle's taken).
 static const float LeastCellSpan = 1e-3;
 static const int BlockSide = 4;
-// A translucent shape whose coverage is taken between its pixels, so its edges are smooth at the output's resolution:
-// walk its place in the source (x0, y0, x1, y1).
-static const uint SmoothEdges = 1u << 17;
-// Port-only, for a translucent shape drawn from the HD art pack: only its opaque pixels (drawn index-only under the HD
-// frame), or only its blended ones (which the HD frame leaves out; with SmoothEdges, smooth: SmoothBlendedPixel).
-static const uint OpaqueOnly = 1u << 18;
-static const uint BlendedOnly = 1u << 19;
-// An HD frame's colours shown as made, not Corrected (a menu's picture, made from its own screen's palette).
-static const uint HdAsMade = 1u << 20;
-// Port-only: an HD art frame holding its blended pixels.
-static const uint HdLight = 1u << 21;
-// Port-only (sun shadows): an HD art frame drawn as a unit's shadow (KindHdMap, its map the sun's shear): black at its
-// coverage, as dark as look.y.
-static const uint SunShadowDraw = 1u << 22;
-// Port-only (HD particles): a KindSmoothEllipse draw that is a particle (MCParticleCommand: ParticlePixel).
-static const uint Particle = 1u << 23;
-// Port-only (HDSway): a draw of a forest's canopy (MCVulkanRenderer's Sways): its index pass sets its pixels' alpha in
-// the index target to SwayMark, which the composite sways (composite.pshader's SwayedAt; the relief maps' alpha is 1);
-// its HD frame, drawn after, sets it again, 0 on its painted shadow, which shows the ground under it (the frame's
-// pipeline writes nothing else of the indices). The renderer's IndexOnly marks an index pass (an HD frame's: its mark
-// pass, StandingMark).
-static const uint Sways = 1u << 24;
-static const uint IndexOnly = 1u << 15;
-// Port-only (HD weather's snow): a footprint's or a crater's draw under the snow (MCVulkanRenderer's GroundFill), filled
-// in as far as op.x's bits from GroundFillShift say (of GroundFillMost): its pixels in the index target are marked as
-// flat ground (ReliefFlat, both slopes), their alpha FilledMarkFrom to FilledMarkFrom + FilledMarkSpan as far as it has
-// filled in, below the ground's own (BlockedMarkSpan below 1 at the lowest); the composite lays the snow over it as far
-// (composite.pshader's SnowAt).
-static const uint GroundFill = 1u << 25;
-static const uint GroundFillShift = 26;
-static const uint GroundFillMost = 63;
 // Port-only (HD lighting's headlights): a unit's draw (MCRenderer::StandingScope) carries the window row its feet stand
 // on in op.y's bits from FeetShift (MCVulkanRenderer's FeetBits: a quarter row a step, 1 more; 0 none), which its
 // pixels write in the index target's green (the high byte) and blue, as its HD frame's mark pass does (its pipeline
@@ -290,10 +198,6 @@ static const float HdOwnColourAlpha = 0.5;
 static const float LightFloor = 6.0 / 255.0;
 static const float CoverageFloor = 4.5 / 255.0;
 
-// The alpha colours' kinds.
-static const uint AlphaNothing = 0;
-static const uint AlphaOpaque = 1;
-
 float4 Fetch(Texture2D<float4> tex, SamplerState samp, int2 texel)
 {
     uint width;
@@ -317,14 +221,9 @@ static int2 sourceCorner;
 static int2 hdCorner;
 static int2 placeSize;
 
-// Port-only (SPEC-memory.md's indices): place.w's bit for a draw of a shape's indices from its version 2 HD frame's own
-// index picture (MCVulkanRenderer's Picture::HdMarks), in place of the original's rows: its green is the frame's marks,
-// not an atlas page's state, from main.
-static const uint HdMarksSource = 1u;
+// Port-only (SPEC-memory.md's indices): whether the draw's source is a version 2 HD frame's own index picture
+// (HdMarksSource), from main.
 static bool sourceMarks;
-// Port-only (HD lighting's sun relief): place.w's bit for a draw laid on the ground (a terrain overlay's, a crater's or a
-// footprint's: MCVulkanRenderer's LaidOnGround), which marks its pixels as the ground's (TerrainMark), from main.
-static const uint LaidOnGround = 4u;
 
 // A texel of the draw's source, in its picture.
 float4 SourceAt(int2 texel)
@@ -512,20 +411,19 @@ float3 Corrected(float3 color, float a, uint index, uint shown, float tintKept)
 {
     const float3 then = MadeWith(index);
     const uint times = BrightenedTimes(shown);
-    const float3 luma = float3(LumaRed, LumaGreen, LumaBlue);
 
     if (shown == index)
     {
         const float3 now = ShownBefore(index);
-        const float scale = clamp(dot(now, luma) / max(dot(then, luma), MadeWithFloor), 0.0, MaxCorrection);
+        const float scale = clamp(dot(now, Luma) / max(dot(then, Luma), MadeWithFloor), 0.0, MaxCorrection);
         const float3 left = now - then * scale;
 
         if (!CycledEntry(index) && (tintKept < 1.0 || any(abs(left) > RecolouredBy)))
         {
-            const float3 nowTint = now - dot(now, luma);
-            const float3 thenTint = then - dot(then, luma);
+            const float3 nowTint = now - dot(now, Luma);
+            const float3 thenTint = then - dot(then, Luma);
             const float tint = min(length(nowTint) / max(length(thenTint), MadeWithFloor), tintKept);
-            const float light = dot(color, luma);
+            const float light = dot(color, Luma);
             return Brightened(max(light * scale + (color - light) * tint + a * (nowTint - thenTint * tint), 0.0), a,
                               times);
         }
@@ -533,7 +431,7 @@ float3 Corrected(float3 color, float a, uint index, uint shown, float tintKept)
         return Brightened(color * clamp(now / max(then, MadeWithFloor), 0.0, MaxCorrection), a, times);
     }
 
-    const float brightness = dot(color, luma) / max(a * dot(then, luma), 1.0 / 255.0);
+    const float brightness = dot(color, Luma) / max(a * dot(then, Luma), 1.0 / 255.0);
     return Brightened(saturate(ShownBefore(shown) * brightness) * a, a, times);
 }
 
@@ -552,8 +450,7 @@ float3 CorrectedShare(float3 color, float a, uint index, uint shown)
         return color;
     }
 
-    const float3 luma = float3(0.299, 0.587, 0.114);
-    const float brightness = dot(color, luma) / max(a * dot(MadeWith(index), luma), 1.0 / 255.0);
+    const float brightness = dot(color, Luma) / max(a * dot(MadeWith(index), Luma), 1.0 / 255.0);
     return saturate(brightness * a * max(MadeWith(shown), MadeWithFloor));
 }
 
@@ -607,17 +504,6 @@ float2 TileLocal(Input input, int2 target)
     return float2(input.source.xy) + (window - float2(input.rect.xy)) - float2(input.walk.zw);
 }
 
-// Port-only (HD lighting's living water): whether palette entry `index` is the water's, its blues or its colour-cycled
-// ones (the composite's IsWater, which finds the water by them in the index target). The haze's tables at the fog of
-// war's edge map most of them to other ramps' entries (greys, greens) and a few to water blues, so a water pixel there
-// keeps its own index (HazedWater), and the composite finds the water whole, not a speckle of it. Without a relief map,
-// its alpha in the index target is FoggedWaterMark for each of its tile's corners the fog leaves seen (the composite's
-// FoggedWaterAt; under the canopy's mark); with one, the slopes' low bits hold them, as for all the ground.
-bool IsWaterEntry(uint index)
-{
-    return index - FirstWaterBlue < WaterBlues || index - FirstWaterColor < WaterColors;
-}
-
 // How many of a terrain tile's corners the fog of war leaves seen where the haze's table draws it (1 to 3; 0 where all
 // are, and for any other draw): its ground's (terrain.vshader).
 uint FogEdge(Input input)
@@ -625,10 +511,15 @@ uint FogEdge(Input input)
     return (input.ground.z >> GroundFogShift) & GroundFogMask;
 }
 
-// Port-only: whether a terrain tile's pixel of original index `original` is water the haze's table draws (FogEdge).
+// Port-only (HD lighting's living water): whether a terrain tile's pixel of original index `original` is water the haze's
+// table draws (FogEdge). The haze's tables at the fog of war's edge map most of the water's entries (IsWaterIndex, by
+// which the composite finds the water in the index target) to other ramps' (greys, greens) and a few to water blues, so a
+// water pixel there keeps its own index, and the composite finds the water whole, not a speckle of it. Without a relief
+// map, its alpha in the index target is FoggedWaterMark for each of its tile's corners the fog leaves seen (the
+// composite's FoggedWaterAt; under the canopy's mark); with one, the slopes' low bits hold them, as for all the ground.
 bool HazedWater(Input input, uint original)
 {
-    return FogEdge(input) != 0u && IsWaterEntry(original);
+    return FogEdge(input) != 0u && IsWaterIndex(original);
 }
 
 // Port-only: how the haze's table `row` changes the water's colour on the whole, a channel at a time: the mean of what it
@@ -780,7 +671,7 @@ float BlockedAt(Input input, int2 target)
     const float2 toward = abs(place);
     const float row = lerp(BlockedCount(ground, 0, 0), BlockedCount(ground, 0, dc), toward.x);
     const float next = lerp(BlockedCount(ground, dr, 0), BlockedCount(ground, dr, dc), toward.x);
-    return lerp(row, next, toward.y) / MovementCells;
+    return lerp(row, next, toward.y) / (float)MovementCells;
 }
 
 // A terrain tile's pixel in HD colours (HdTerrainColour), and its index (TerrainIndex); port-only, with its relief map's
@@ -844,7 +735,7 @@ float4 BSplineWeights(float f)
 // smooth map's texture texel (walk.zw its size) that isn't the key.
 bool CoverageTexel(Input input, int2 texel, out uint value)
 {
-    if ((input.op.x & 15u) != KindSmoothMap)
+    if ((input.op.x & KindMask) != KindSmoothMap)
     {
         return DrawnTexel(input, texel, value);
     }
@@ -1377,23 +1268,16 @@ float HdMaskCoverage(int2 original, float2 shape, out int2 nearest)
     return smoothstep(SpriteEdgeLow, SpriteEdgeHigh, coverage);
 }
 
-// Port-only: a KindHd draw's op.w, its edges (MCVulkanRenderer's HdEdges). A picture's (a menu's art, a movie's frame:
-// HdEdges::Picture) has a hard border: nothing outside its rectangle counts as undrawn, a texel past it being the one at
-// its edge, so a picture drawn beside or into another covers its own pixels whole.
-static const uint PictureBorder = 1u;
 #if DRAW_STANDS
-// Port-only: a KindHd draw's op.w bit for a forest's version 2 frame with its index pass folded in (MCVulkanRenderer's
-// HdMarks::Folded, through its BlendFold pipeline): where the original draws (its index picture's OriginalDrawsIn) it
-// writes the original's index as the pass would (DrawnOutput's KindTexture: the picture's red, through the table before
-// with its key left out when the draw has one, as an overlay's; green and blue 0), the index target's alpha 1 so the
-// pipeline blends it in, and 0 elsewhere; what stands goes in the stands target, the sway mark where the frame's colour
-// leaves the pixel, the frame's mark where it shows (HdPixelAt).
-static const uint FoldsIndex = 2u;
-
-// Whether a draw is a fold (FoldsIndex: an HD frame's draw only).
+// Port-only: whether a draw is a fold (FoldsIndex: an HD frame's draw only), a forest's version 2 frame with its index
+// pass folded in (through MCVulkanRenderer's BlendFold pipeline): where the original draws (its index picture's
+// OriginalDrawsIn) it writes the original's index as the pass would (DrawnOutput's KindTexture: the picture's red, through
+// the table before with its key left out when the draw has one, as an overlay's; green and blue 0), the index target's
+// alpha 1 so the pipeline blends it in, and 0 elsewhere; what stands goes in the stands target, the sway mark where the
+// frame's colour leaves the pixel, the frame's mark where it shows (HdPixelAt).
 bool FoldsIn(Input input)
 {
-    const uint kind = input.op.x & 15u;
+    const uint kind = input.op.x & KindMask;
     return (kind == KindHd || kind == KindHdSmooth) && (input.op.w & FoldsIndex) != 0;
 }
 #endif
@@ -1401,7 +1285,6 @@ bool FoldsIn(Input input)
 // FillHoles), at most FilledHolesMost, each in two words of span and walk (hole i: low i, high i), its first original
 // pixel and the one past its last (x the low half, y the high; none when both are 0). Their edges aren't softened
 // (HdColourBesideHoles), so the copy in a hole and the picture round it meet without the black under them showing.
-static const uint FilledHolesMost = 4u;
 static const uint HalfShift = 16u;
 static const uint HalfMask = 0xffffu;
 
@@ -1437,7 +1320,7 @@ bool CarriesFilledHoles(Input input)
 // (PictureBorder), clamped to it.
 int2 HdTap(Input input, int2 texel, int2 size)
 {
-    if ((input.op.x & 15u) == KindHd && (input.op.w & PictureBorder) != 0u)
+    if ((input.op.x & KindMask) == KindHd && (input.op.w & PictureBorder) != 0u)
     {
         return clamp(texel, int2(0, 0), size - 1);
     }
@@ -1828,10 +1711,6 @@ Output SmoothMapPixel(Input input, int2 target)
 
     return Blended(float4(Shown(value), 1.0) * coverage);
 }
-
-// A sharp glyph's colour field, above its scale (the low byte): the layer runs on past the glyph's border
-// (MCVulkanRenderer.cpp's SharpGlyphRunsOn).
-static const uint SharpGlyphRunsOn = 1u << 8;
 
 // A redrawn glyph's texel (red the font byte, green the coverage): nothing outside its size, or, for a layer that runs
 // on past the glyph's border (a box behind letters), its border's, so it runs into the next glyph's without fading.
@@ -2331,7 +2210,7 @@ Output DrawnOutput(Input input)
         return SharpGlyphPixel(input, target);
     }
 
-    if (kind == KindSmoothEllipse && (flags & Particle) != 0)
+    if (kind == KindSmoothEllipse && (flags & ParticleDraw) != 0)
     {
         return ParticlePixel(input, target);
     }
@@ -2556,18 +2435,11 @@ Output DrawnOutput(Input input)
 #endif
 }
 
-#if DRAW_VARIANT == DRAW_TREE_KINDS
-// Port-only: a forest's HD frame's draw (MCVulkanRenderer's TreeDraw: a smooth-edged frame, blended, that sways, with no
-// key, light, glow, sun shadow, mark pass, ground fill or colours as made). The tree build knows those flags, so its
-// pixels skip the paths no such draw takes; a table's (TableBefore) and the rest stay the draw's.
-static const uint TreeKnown = 15u | ColorKey | Glow | AlphaBlend | IndexOnly | HdAsMade | HdLight | SunShadowDraw |
-                              Sways | GroundFill;
-static const uint TreeFlags = KindHdSmooth | AlphaBlend | Sways;
-#endif
-
 Output main(Input input)
 {
 #if DRAW_VARIANT == DRAW_TREE_KINDS
+    // Port-only: the tree build knows these flags (TreeFlags), so its pixels skip the paths no such draw takes; a table's
+    // (TableBefore) and the rest stay the draw's.
     input.op.x = (input.op.x & ~TreeKnown) | TreeFlags;
 #endif
     sourceCorner = int2(input.place.x & 0xffffu, input.place.x >> 16);
@@ -2624,7 +2496,7 @@ Output main(Input input)
 
     // Only the kinds MCVulkanRenderer's CarriesFeet gives feet: other kinds' colours fill their bits.
     const uint feet = input.op.y >> FeetShift;
-    const uint kind = input.op.x & 15u;
+    const uint kind = input.op.x & KindMask;
 
     if (feet != 0 && (kind == KindTexture || kind == KindTexelWalk || kind == KindHd || kind == KindHdSmooth ||
                       kind == KindHdMap))

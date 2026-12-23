@@ -159,9 +159,11 @@ TEST_CASE_ISOLATED(
             CHECK(!presenter.MenusOnChip());
         }
 
-        // The device lost for good: nothing drawn, and nothing made on it.
+        // The device lost for good: nothing drawn, and nothing made on it; the presenter says so (a reset isn't a loss).
+        CHECK(!presenter.DeviceLost());
         reset(SDL_EVENT_RENDER_DEVICE_LOST);
         CHECK(!bench.Present(menus).empty());
+        CHECK(presenter.DeviceLost());
         SDL_FlushEvents(SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_LOST);
     }
 

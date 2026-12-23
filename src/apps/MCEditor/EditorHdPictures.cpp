@@ -151,7 +151,8 @@ namespace
     }
 }
 
-std::string writeOwnPictures(const char* base, const char* objectFile, const char* tilesFile, bool gTiles)
+std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
+                                                                      const char* tilesFile, bool gTiles)
 {
     const std::string path = base;
     const std::string briefingName = MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION);
@@ -174,7 +175,8 @@ std::string writeOwnPictures(const char* base, const char* objectFile, const cha
         // An earlier save's pictures would show a map that has changed since: the 1998 pictures show instead.
         DeleteFileA(briefingName.c_str());
         DeleteFileA(minimapName.c_str());
+        return std::unexpected(problem);
     }
 
-    return problem;
+    return pictures->Notes;
 }

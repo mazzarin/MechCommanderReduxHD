@@ -1,22 +1,24 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "color/MCWaterCycle.h"
+#include "platform/MCRenderer.h"
 #include "shaders/channels.hlsli"
+#include "shaders/draws.hlsli"
 #include "sprite/MCHdArt.h"
 
 // Port-only: the GPU's channels (shaders/channels.hlsli), the values the draws that share a target or a picture agree
-// on: each means one thing, and each mark a draw writes lies in the windows its readers read it by.
+// on: each means one thing, and each mark a draw writes lies in the windows its readers read it by. And its draws
+// (shaders/draws.hlsli): no two kinds share a value, and no two fields of a word a bit.
 
 namespace
 {
     namespace Gc = MCGpuChannels;
+    namespace Gd = MCGpuDraws;
 
     /// <summary>The bytes a UNORM8 channel holds.</summary>
     constexpr uint32_t Bytes = 256;
     /// <summary>A UNORM8 channel's largest value, as a float.</summary>
     constexpr float UnormMost = 255.0f;
-    /// <summary>The most a print under the snow has filled in (draw.pshader's GroundFillMost).</summary>
-    constexpr uint32_t FillSteps = 63;
     /// <summary>The fog of war's most seen corners counted at a water texel (composite.pshader's FoggedWaterAt).</summary>
     constexpr uint32_t FogEdges = 3;
 
@@ -68,6 +70,77 @@ namespace
     // The CPU's copies are the header's.
     static_assert(Gc::FirstWaterColor == FirstWaterColor);
     static_assert(MCHdArt::ReliefFlat == static_cast<int32_t>(Gc::ReliefFlat));
+    static_assert(MCTerrainMesh::BlockedRoundBits == Gd::BlockedRoundBits);
+
+    /// <summary>The bits of a field <paramref name="mask"/> wide from <paramref name="shift"/>.</summary>
+    constexpr uint32_t Field(uint32_t mask, uint32_t shift)
+    {
+        return mask << shift;
+    }
+
+    /// <summary>Whether <paramref name="fields"/> each hold a bit, and no two of them the same one.</summary>
+    template <size_t Count> constexpr bool Apart(const std::array<uint32_t, Count>& fields)
+    {
+        uint32_t taken = 0;
+
+        for (const uint32_t field : fields)
+        {
+            if (field == 0 || (field & taken) != 0)
+            {
+                return false;
+            }
+
+            taken |= field;
+        }
+
+        return true;
+    }
+
+    // A draw's kinds, each its own value: every one KindMask has.
+    constexpr std::array Kinds = {Gd::KindFill,          Gd::KindHash,   Gd::KindTexture,    Gd::KindGouraud,
+                                  Gd::KindTexelWalk,     Gd::KindHd,     Gd::KindSharpGlyph, Gd::KindSmoothLine,
+                                  Gd::KindSmoothEllipse, Gd::KindHdMap,  Gd::KindSmoothMap,  Gd::KindSmoothPolygon,
+                                  Gd::KindSmoothBar,     Gd::KindShadow, Gd::KindHdSmooth,   Gd::KindTerrainSeam};
+
+    constexpr bool AllKindsOnce()
+    {
+        uint32_t seen = 0;
+
+        for (const uint32_t kind : Kinds)
+        {
+            seen |= 1u << kind;
+        }
+
+        return Kinds.size() == Gd::KindMask + 1 && seen == (1u << Kinds.size()) - 1;
+    }
+
+    static_assert(AllKindsOnce());
+    // op.x: the kind, the flags and how far a print has filled in.
+    static_assert(Apart(std::array{Gd::KindMask,   Gd::OpaqueSource,  Gd::FillSkipped,
+                                   Gd::SkipRunKey, Gd::TableBefore,   Gd::SkipKeyAfterTable,
+                                   Gd::ColorKey,   Gd::UseColor,      Gd::Glow,
+                                   Gd::AlphaBlend, Gd::TableAfter,    Gd::GivenAlpha,
+                                   Gd::IndexOnly,  Gd::HdColors,      Gd::SmoothEdges,
+                                   Gd::OpaqueOnly, Gd::BlendedOnly,   Gd::HdAsMade,
+                                   Gd::HdLight,    Gd::SunShadowDraw, Gd::ParticleDraw,
+                                   Gd::Sways,      Gd::GroundFill,    Field(Gd::GroundFillMost, Gd::GroundFillShift)}));
+    // op.w: an HD frame's bits; a terrain tile's scales and its relief's place.
+    static_assert(Apart(std::array{Gd::PictureBorder, Gd::FoldsIndex}));
+    static_assert(Apart(std::array{Gd::HdScaleMask, Field(Gd::HdScaleMask, Gd::ReliefScaleShift),
+                                   Field(Gd::ReliefPlaceMask, Gd::ReliefXShift),
+                                   Field(Gd::ReliefPlaceMask, Gd::ReliefYShift)}));
+    // A terrain tile's ground.z, its low half the bottom corner's place; MovementCells fits above GroundOwnShift.
+    static_assert(Apart(std::array{Field(1, Gd::GroundStepShift) - 1, Field(Gd::GroundStepMask, Gd::GroundStepShift),
+                                   Field(Gd::GroundFogMask, Gd::GroundFogShift),
+                                   Field(Gd::BlockedRoundMask, Gd::GroundOwnShift)}));
+    static_assert(Gd::MovementCells <= Gd::BlockedRoundMask &&
+                  Gd::BlockedRoundMask == (1u << Gd::BlockedRoundBits) - 1);
+    // place.w.
+    static_assert(Apart(std::array{Gd::HdMarksSource, Gd::SubPixelPlaced, Gd::LaidOnGround,
+                                   Field(Gd::SubPixelMask, Gd::SubPixelXShift),
+                                   Field(Gd::SubPixelMask, Gd::SubPixelYShift)}));
+    // What the tree build takes as given lies in what it knows.
+    static_assert((Gd::TreeFlags & ~Gd::TreeKnown) == 0);
 
     /// <summary>The index target's alpha as composite.pshader reads it (its comparisons, by the header's values).</summary>
     struct AlphaRead
@@ -180,9 +253,9 @@ TEST_CASE("gpu channels: each mark in the index target's alpha reads as itself a
     CHECK_EQ(canopy.FoggedWater, 0u);
 
     // A print under the snow, filled in step by step, and how far it reads.
-    for (uint32_t step = 0; step <= FillSteps; step++)
+    for (uint32_t step = 0; step <= Gd::GroundFillMost; step++)
     {
-        const float filled = static_cast<float>(step) / static_cast<float>(FillSteps);
+        const float filled = static_cast<float>(step) / static_cast<float>(Gd::GroundFillMost);
         const uint32_t byte = Written(Gc::FilledMarkFrom + Gc::FilledMarkSpan * filled);
         const AlphaRead print = ReadAlpha(byte);
         CHECK(print.Ground && !print.Canopy && !print.OverCanopy && print.Print && !print.Standing);

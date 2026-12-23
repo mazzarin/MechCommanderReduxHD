@@ -40,9 +40,18 @@ namespace
     }
 
     /// <summary>
-    /// A slot no longer draws <paramref name="source"/>: once none does, RmlUi lets go of it and the menus know to read
-    /// it ahead again (MCRmlArt::TextureReleased), the frames drawing it keeping theirs meanwhile (MCRmlRecorder). With
-    /// the menus stopped (RmlUi let go of everything), only counted.
+    /// RmlUi lets go of <paramref name="source"/> and the menus know to read it ahead again (MCRmlArt::TextureReleased),
+    /// the frames drawing it keeping theirs meanwhile (MCRmlRecorder).
+    /// </summary>
+    void Release(const std::string& source)
+    {
+        Rml::ReleaseTexture(source);
+        MCRmlArt::TextureReleased(source);
+    }
+
+    /// <summary>
+    /// A slot no longer draws <paramref name="source"/>: once none does, it's let go of (Release). With the menus stopped
+    /// (RmlUi let go of everything), only counted.
     /// </summary>
     void LetGo(const std::string& source)
     {
@@ -58,8 +67,7 @@ namespace
 
         if (MCRmlMenus::Running().has_value())
         {
-            Rml::ReleaseTexture(source);
-            MCRmlArt::TextureReleased(source);
+            Release(source);
         }
     }
 }
@@ -127,6 +135,22 @@ void MCRmlPictureSlot::Frame(const MCRmlScreen& screen)
 void MCRmlPictureSlot::Drop()
 {
     _Ahead.reset();
+}
+
+void MCRmlPictureSlot::LetGoOthers(const std::function<bool(std::string_view)>& which)
+{
+    if (!MCRmlMenus::Running().has_value())
+    {
+        return;
+    }
+
+    for (const std::string& source : Rml::GetTextureSourceList())
+    {
+        if (which(source) && !Drawers().contains(source))
+        {
+            Release(source);
+        }
+    }
 }
 
 void MCRmlPictureSlot::Draw(const MCRmlScreen& screen, const std::string& source)

@@ -45,8 +45,10 @@ public:
     /// objectives' and drop zones' rows and its save (<see cref="writeSave"/>, for a save of kind
     /// <paramref name="save"/>).
     /// </summary>
-    /// <returns>What writing the save returned.</returns>
-    /// <remarks>0x004691b0.</remarks>
+    /// <returns>false when its rows weren't all written, which is said here.</returns>
+    /// <remarks>
+    /// 0x004691b0. Port: throws, naming it, on a file it can't write; the original stopped without a word or went on.
+    /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>
     /// Checks each team has an objective and three drop zones, then (Redux HD) the game's limits on a match map
@@ -81,9 +83,8 @@ public:
     /// Quick Save, which leaves the mission FIT as the last full save wrote it, keeps the needs of the save it replaces
     /// (MCMapNeedsOfPacket), which describe that FIT, or the map's where there was none.
     /// </summary>
-    /// <returns>false when MPK.txt or the save doesn't open.</returns>
-    /// <remarks>0x0046a0b0.</remarks>
-    bool writeSave(const CString& name, const char* saveName, MissionSave save = MissionSave::Full);
+    /// <remarks>0x0046a0b0. Port: throws as <see cref="saveMission"/> does.</remarks>
+    void writeSave(const CString& name, const char* saveName, MissionSave save = MissionSave::Full);
 
     /// <summary>Each team's settings (+0x7114, team 1 first).</summary>
     std::array<MissionSettings, MULTI_TEAMS> teams;

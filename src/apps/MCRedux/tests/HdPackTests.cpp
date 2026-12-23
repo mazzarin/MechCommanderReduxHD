@@ -51,6 +51,7 @@
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUtf8Path.h"
+#include "platform/MCVulkanRenderer.h"
 #include "sound/MCHdAudio.h"
 #include "terrain/MCGroundMesh.h"
 #include "terrain/MCGroundNames.h"
@@ -4804,6 +4805,70 @@ TEST_CASE("hd art: a mission that fits goes on the GPU under the loading bar, th
 }
 
 /// <summary>
+/// Port-only (the 16 Dec review's G23): the pack changed in play (a fan campaign gone into), the pictures of the pack
+/// before go from the GPU, and those of the new one its first mission's load puts up stay there until they're drawn,
+/// however many frames that takes. They went a frame after they came, counted as never drawn, so older than the change.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pictures a new pack's load puts on the GPU stay there until they're drawn")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto renderer = std::dynamic_pointer_cast<MCVulkanRenderer>(MCRenderer::Hardware());
+
+    if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
+    {
+        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        return;
+    }
+
+    constexpr float FrameSeconds = 1.0f / 30.0f;
+    constexpr int32_t UndrawnFrames = 4;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    // A load's fill of `pack`, the game's own frames taking its pictures up, then frames that draw none of them: how many
+    // are on the GPU.
+    const auto upAfter = [&](const HoldPack& pack)
+    {
+        MCHdArt::StartLoadFill();
+        pack.Open();
+        MCHdArt::FillGpu(pack.Packets());
+        MCHdArt::FinishLoadFill([] { MCTestGame::RunFrame(FrameSeconds); });
+
+        for (int32_t frame = 0; frame < UndrawnFrames; ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        const size_t up = renderer->HdPictureCount();
+        MCHdArt::LetGoHold();
+        return up;
+    };
+
+    const std::vector<HoldPiece> before{{StreamKind::Heads}, {StreamKind::Packet}, {StreamKind::Packet, 1000}};
+    const std::vector<HoldPiece> after{{StreamKind::Heads}, {StreamKind::Packet}};
+
+    {
+        MCTest::Scope scope("the first pack");
+        const HoldPack pack("gpu-fill-pack-before", before);
+        CHECK_EQ(upAfter(pack), before.size());
+    }
+
+    {
+        MCTest::Scope scope("the pack after it");
+        const HoldPack pack("gpu-fill-pack-after", after);
+        CHECK_EQ(upAfter(pack), after.size());
+    }
+
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's plan, item 2): a picture the fill put up and the GPU let go of (past its room) before its
 /// frame was drawn held the frame's only colours: the frame goes from the cache whole, so asked for ahead it's read again
 /// by the readers, and its first draw finds its colours, reading nothing on the game's thread (19 Nov: mission 28, its
@@ -5902,6 +5967,95 @@ TEST_CASE("hd art: a mech taken off at the briefing comes off the mission's size
     CHECK_EQ(missionBytes(), own);
     MCHdArt::HoldMechAhead(mech);
     CHECK_EQ(missionBytes(), 2 * own);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (F066; SPEC-memory.md's "Between missions"): the mission plays again (a loss replayed, a rematch on the same
+/// map): the last play's mechs come off its size on the GPU at once, and the hold keeps their art, in case they're placed
+/// again, only until the next load begins. One placed again is counted once and read no more; one that isn't leaves its
+/// room to the mechs that play.
+/// </summary>
+TEST_CASE("hd art: a play over, its mechs are the mission's no more, and the next load lets go of those not placed")
+{
+    constexpr std::string_view Mission = "mis0101";
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces{{StreamKind::Heads}, {StreamKind::Packet}, {StreamKind::Packet, 1000}};
+    const HoldPack pack("play-again-mechs", pieces);
+    const FillSlotsScope slots;
+    // The other archive stands for a mech's folder of its own, as big as the mission's.
+    const std::array<std::filesystem::path, 1> mech{std::filesystem::path(HoldPack::MoreFolder)};
+
+    struct Sizes
+    {
+        uint64_t OnGpu = 0;
+        size_t Held = 0;
+        size_t Reads = 0;
+        double Share = 0.0;
+    };
+
+    const auto sizes = []
+    {
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::WaitForHold();
+        MCHdArt::NextFrame(false);
+        return Sizes{MCHdArt::GpuFillNow().MissionBytes, MCHdArt::HeldBytes(), MCHdArt::HeldReads(),
+                     MCHdArt::LoadFillShare()};
+    };
+
+    // A briefing, its mech placed or not, then its load and its play's end.
+    const auto play = [&](bool placed)
+    {
+        MCHdArt::StartBriefingHold(Mission, PacketFolders(pack), false);
+
+        if (placed)
+        {
+            MCHdArt::HoldMechAhead(mech);
+        }
+
+        sizes();
+        MCHdArt::StartLoadFill(Mission);
+        const Sizes loading = sizes();
+        FinishTakingEveryPicture();
+        MCHdArt::TakeMechsOff();
+        return loading;
+    };
+
+    const Sizes first = play(true);
+    CHECK_EQ(first.Held, 2 * pack.HeldBytes());
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), 0u);
+    const Sizes over = sizes();
+    CHECK_EQ(2 * over.OnGpu, first.OnGpu);
+    CHECK_EQ(over.Held, first.Held);
+
+    {
+        MCTest::Scope scope("the same mech placed again");
+        const Sizes again = play(true);
+        CHECK_EQ(again.OnGpu, first.OnGpu);
+        CHECK_EQ(again.Held, first.Held);
+        CHECK_EQ(again.Reads, first.Reads);
+    }
+
+    {
+        MCTest::Scope scope("another in its place");
+        const Sizes without = play(false);
+        CHECK_EQ(without.OnGpu, over.OnGpu);
+        CHECK_EQ(without.Held, pack.HeldBytes());
+        CHECK_EQ(without.Reads, first.Reads);
+        CHECK_EQ(without.Share, 1.0);
+    }
+
+    {
+        MCTest::Scope scope("and placed after that");
+        const Sizes back = play(true);
+        CHECK_EQ(back.OnGpu, first.OnGpu);
+        CHECK_EQ(back.Held, first.Held);
+        CHECK(back.Reads > first.Reads);
+    }
+
     MCHdArt::LetGoHold();
     GHdArt = previous;
 }

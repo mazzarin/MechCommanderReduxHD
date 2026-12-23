@@ -1094,6 +1094,7 @@
     <ClInclude Include="tests\GuiTree.h" />
     <ClInclude Include="tests\MCCommandPipe.h" />
     <ClInclude Include="tests\MCContentFixture.h" />
+    <ClInclude Include="tests\MCEditorMarks.h" />
     <ClInclude Include="tests\MCEditorOverlayWeights.h" />
     <ClInclude Include="tests\MCFakeUpdaterBackend.h" />
     <ClInclude Include="tests\MCFastFileFixture.h" />

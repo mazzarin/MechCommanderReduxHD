@@ -27,6 +27,7 @@
 #include "vfx/MCAgShape.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "shaders/channels.hlsli"
 #include "smol-atlas.h"
 // xxHash, header-only: its functions inline in this file alone (an HD copy's hash).
 #define XXH_INLINE_ALL
@@ -1445,7 +1446,7 @@ namespace
     }
 
     /// <summary>The share each channel gives a colour's brightness, as the draw shader's Corrected weighs them.</summary>
-    constexpr std::array<float, 3> Luma = {0.299f, 0.587f, 0.114f};
+    using MCGpuChannels::Luma;
     constexpr float ByteMax = 255.0f;
     /// <summary>An HD frame's index picture: two bytes a 1998 pixel, its index and whether it has one.</summary>
     constexpr size_t IndexBytes = 2;
@@ -3646,6 +3647,24 @@ namespace MCRmlArt
         const std::vector<std::optional<int32_t>> states(static_cast<size_t>(mech ? MechLocations : VehicleLocations),
                                                          -1);
         return UnitSource(mech, nameIndex, states);
+    }
+
+    bool IsOneMissions(std::string_view source)
+    {
+        if (IsMapPicture(source) || IsClassicDrawing(source))
+        {
+            return true;
+        }
+
+        if (!source.starts_with(UnitScheme))
+        {
+            return false;
+        }
+
+        // unit:<kind>/<name index>/<states>, and how it's drawn after them for some.
+        constexpr size_t StatesPart = 2;
+        auto parts = source | std::views::split('/') | std::views::drop(StatesPart);
+        return !parts.empty() && std::ranges::any_of(*parts.begin(), [](char mark) { return mark != Unhurt; });
     }
 
     std::string TerrainPicture(std::string_view map)

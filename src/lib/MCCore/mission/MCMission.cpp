@@ -2410,7 +2410,12 @@ auto MCMission::KeepsHoldPastEnd() const -> bool
 
 auto MCMission::LetGoHoldUnlessKept() const -> void
 {
-    if (!KeepsHoldPastEnd())
+    if (KeepsHoldPastEnd())
+    {
+        // The next play's are placed again, by its briefing, its room or RETRY (MCDeploy::PutBackKept).
+        MCHdArt::TakeMechsOff();
+    }
+    else
     {
         MCHdArt::LetGoHold();
     }

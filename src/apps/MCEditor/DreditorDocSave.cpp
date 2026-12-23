@@ -65,6 +65,8 @@ namespace
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
     const char* const HD_PICTURES_FAILED =
         "The Redux HD briefing map and minimap weren't drawn: %s. Redux HD shows the 1998 pictures for this map.";
+    const char* const HD_MARKS_LEFT_OUT =
+        "The Redux HD briefing map was saved without these marks. Marks that overlap can't be drawn.\n%s";
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -79,6 +81,10 @@ namespace
     /// Tells that <paramref name="fileName"/> didn't open or wasn't written, by the format string
     /// <paramref name="format"/>.
     /// </summary>
+    /// <remarks>
+    /// EB-099 fixed: the original never loads the format string for the path maps', the buildings' and the preload's
+    /// files, whose box is empty, and writes to a path map that didn't open.
+    /// </remarks>
     void reportOpenFailure(const CString& format, const CString& fileName)
     {
         CString message;
@@ -211,8 +217,6 @@ void DreditorDoc::buildPathMaps()
     const CString elvName = base + ELV_EXTENSION;
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
-    // EB-099: the message's format string is never loaded, so a file that doesn't open shows an empty box.
-    const CString noFormat;
 
     if (map->scenarioMap != nullptr)
     {
@@ -230,8 +234,7 @@ void DreditorDoc::buildPathMaps()
     }
     else
     {
-        // EB-099: the original writes to the file that didn't open as well.
-        reportOpenFailure(noFormat, datName);
+        reportOpenFailure(FILE_WRITE_FAILED, datName);
     }
 
     if (map->globalMap != nullptr)
@@ -250,7 +253,7 @@ void DreditorDoc::buildPathMaps()
     }
     else
     {
-        reportOpenFailure(noFormat, gmmName);
+        reportOpenFailure(FILE_WRITE_FAILED, gmmName);
     }
 }
 
@@ -284,14 +287,11 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         const CString datName = base + DAT_EXTENSION;
         const CString tgaName = base + TGA_EXTENSION;
         const CString logisticName = base + LOGISTIC_TGA_EXTENSION;
-        // EB-099: the message's format string is never loaded, so a file that doesn't open shows an empty box.
-        const CString noFormat;
-
         CFile bdgFile;
 
         if (!bdgFile.Open(bdgName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, bdgName);
+            reportOpenFailure(FILE_WRITE_FAILED, bdgName);
             return false;
         }
 
@@ -318,7 +318,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, datName);
+            reportOpenFailure(FILE_WRITE_FAILED, datName);
             return false;
         }
 
@@ -339,7 +339,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, gmmName);
+            reportOpenFailure(FILE_WRITE_FAILED, gmmName);
             return false;
         }
 
@@ -348,7 +348,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!preFile.Open(preName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, preName);
+            reportOpenFailure(FILE_WRITE_FAILED, preName);
             return false;
         }
 
@@ -415,18 +415,35 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::string problem = writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
-                                                 tileSetStringOffset == GTILES_OFFSET);
+    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
+        base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE, tileSetStringOffset == GTILES_OFFSET);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {
         frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
     }
 
-    if (!problem.empty())
+    CString message;
+
+    if (!leftOut)
     {
-        CString message;
-        message.Format(HD_PICTURES_FAILED, problem.c_str());
+        message.Format(HD_PICTURES_FAILED, leftOut.error().c_str());
+    }
+    else if (!leftOut->empty())
+    {
+        CString marks;
+
+        for (const std::string& mark : *leftOut)
+        {
+            marks += "\n";
+            marks += mark.c_str();
+        }
+
+        message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(marks));
+    }
+
+    if (!message.IsEmpty())
+    {
         AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
     }
 }
