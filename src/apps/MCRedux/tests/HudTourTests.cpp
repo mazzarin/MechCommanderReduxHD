@@ -1836,3 +1836,90 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle cards at AUTO in a 1440-line window s
 
     MCScreenInput::SaveWindowShot("classic_cards_whole");
 }
+
+/// <summary>
+/// Port-only (Redux HD): with HD art on, CLASSIC's battle at AUTO's interface size takes a whole number of the window's
+/// pixels for each of its own at 1080, 1440 and 2160 lines, so a card's callsign shows each of its font's pixels as the
+/// same square of them, in the font's colour.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: with HD art on, CLASSIC's battle words at AUTO are their font's pixels, two, three or four each")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGame::BootOptions.Started = []
+    {
+        GInterfaceSize = AutoInterfaceSize;
+        GHdArt = 1;
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    };
+
+    REQUIRE(MCTestGame::StartMission(1));
+    Frames(2);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+
+    if (!display->SharpScreen())
+    {
+        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        return;
+    }
+
+    /// <summary>A window, the screen's lines it gets, and the window pixels each screen pixel takes across and down.</summary>
+    struct MCWholeWindow
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Lines = 0;
+        int32_t Each = 0;
+    };
+
+    constexpr MCWholeWindow Windows[] = {{1920, 1080, 540, 2}, {2560, 1440, 480, 3}, {3840, 2160, 540, 4}};
+    // The callsign's place on its card (MCFriendlyMechIcon's NameX and NameY) and its font's white.
+    constexpr int32_t NameX = 5;
+    constexpr int32_t NameY = 3;
+    constexpr uint8_t NameWhite = 0x1f;
+
+    for (const MCWholeWindow& window : Windows)
+    {
+        MCTest::Scope scope(std::format("{}x{}", window.Width, window.Height));
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        Frames(2);
+        REQUIRE_EQ(ScreenWindow()->Height(), window.Lines);
+        const std::vector<uint8_t> indices = display->ComposeScreen();
+        std::array<SDL_Color, 256> colors{};
+        display->GetShownColors(colors);
+        const auto shown = display->ReadShownScreen();
+        REQUIRE(shown.has_value());
+        const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButton(0);
+        REQUIRE(card != nullptr);
+        int32_t letters = 0;
+        int32_t wrong = 0;
+
+        for (int32_t y = card->GlobalY() + NameY; y < card->GlobalY() + NameY + WhiteFont->Height(); y++)
+        {
+            for (int32_t x = card->GlobalX() + NameX; x < card->GlobalX() + NameX + MCFriendlyMechIcon::NameRoom; x++)
+            {
+                const uint8_t index = indices[static_cast<size_t>(y) * static_cast<size_t>(display->Width()) + x];
+                const SDL_Color wanted = colors[index];
+                letters += index == NameWhite ? 1 : 0;
+
+                for (int32_t i = 0; i < window.Each * window.Each; i++)
+                {
+                    const SDL_Color seen = shown->Pixels[static_cast<size_t>(
+                        (y * window.Each + i / window.Each) * shown->Width + x * window.Each + i % window.Each)];
+                    wrong += seen.r != wanted.r || seen.g != wanted.g || seen.b != wanted.b ? 1 : 0;
+                }
+            }
+        }
+
+        CHECK(letters > 0);
+        CHECK_EQ(wrong, 0);
+    }
+
+    GHdArt = 0;
+}

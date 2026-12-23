@@ -339,9 +339,8 @@ int SteppedInterfaceSize(int size, int steps)
 
 bool StepInterfaceSize(int steps)
 {
-    // AUTO steps on from the size it picks for the display, and a step back onto that size is AUTO again. Port fix: in
-    // the screen's own pixels AUTO takes a whole number of window lines a line (MCScreenFit::WholeStretch), which can
-    // put its size between the choices (180% in a 1200-line window) or past them (225% at 1440 lines): a stop of its
+    // AUTO steps on from the size it picks for the display, and a step back onto that size is AUTO again. Port fix:
+    // AUTO takes a whole number of window lines a line (MCDisplay::FollowingScreenSize), which can put its size between the choices (180% in a 1200-line window) or past them (225% at 1440 lines): a stop of its
     // own among them, where the keys had stepped from it as from the original's.
     const int autoSize = GuiSystem().AutoInterfaceSizeNow();
     std::vector<int> stops(InterfaceSizes.begin(), InterfaceSizes.end());

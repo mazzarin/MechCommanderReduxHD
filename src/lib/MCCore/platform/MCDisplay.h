@@ -78,11 +78,6 @@ struct MCScreenFit
     /// many as suit the display).
     /// </summary>
     float InterfaceScale = 1.0f;
-    /// <summary>
-    /// Port-only: the screen is shown in its own pixels (not drawn at the size it is shown,
-    /// <see cref="MCDisplay::SharpScreen"/>), so AUTO's lines are those a whole number of the window's take each.
-    /// </summary>
-    bool WholeStretch = false;
 };
 
 /// <summary>
