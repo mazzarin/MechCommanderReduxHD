@@ -159,6 +159,13 @@ namespace
     std::expected<void, std::string> makeFolder(const fs::path& folder)
     {
         std::error_code error;
+
+        // One that's there is left: Windows can refuse to make the folders above it again, a network share's among them.
+        if (fs::is_directory(folder, error))
+        {
+            return {};
+        }
+
         fs::create_directories(folder, error);
 
         if (error)
