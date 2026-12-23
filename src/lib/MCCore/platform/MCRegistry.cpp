@@ -5,6 +5,7 @@
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCUpdateDisk.h"
+#include "update/MCUpdateJson.h"
 
 #include <condition_variable>
 #include <set>
@@ -38,14 +39,24 @@ namespace
         return key;
     }
 
-    /// <summary>The values in the store's file; each line of the file is <c>key=data</c>.</summary>
-    MCValues LoadStore()
+    /// <summary>
+    /// The values in the store's file, none where there's no file; or why it can't be read. Each line of the file is
+    /// <c>key=data</c>.
+    /// </summary>
+    std::expected<MCValues, std::string> LoadStore()
     {
+        const auto text = MCUpdateJson::FileText(*MakeDisk(), MCFileSystem::Resolve(StoreFileName));
+
+        if (!text)
+        {
+            return std::unexpected(text.error());
+        }
+
         MCValues values;
-        std::ifstream file(MCFileSystem::Resolve(StoreFileName));
+        std::istringstream lines(text->value_or(std::string()));
         std::string line;
 
-        while (std::getline(file, line))
+        while (std::getline(lines, line))
         {
             if (!line.empty() && line.back() == '\r')
             {
@@ -93,6 +104,11 @@ namespace
         std::filesystem::path UserRoot;
         std::filesystem::path GameRoot;
         MCValues Values;
+        /// <summary>
+        /// Whether their file is there but couldn't be read (held by another program): what's set since is this run's
+        /// alone, and the file isn't written over.
+        /// </summary>
+        bool Unread = false;
         /// <summary>Each file still to write and the text it's to hold: the newest only.</summary>
         std::map<std::filesystem::path, std::string> Saves;
         /// <summary>The files whose leftovers of a crash (SweepBeside) are taken away this run: the saver's.</summary>
@@ -122,7 +138,15 @@ namespace
         if (!store.Loaded || store.UserRoot != userRoot || store.GameRoot != gameRoot)
         {
             store.Changed.wait(lock, [&store] { return !store.Saving; });
-            store.Values = LoadStore();
+            auto values = LoadStore();
+            store.Unread = !values;
+
+            if (!values)
+            {
+                SDL_Log("MCRegistry: %s: what's set in this run isn't kept", values.error().c_str());
+            }
+
+            store.Values = std::move(values).value_or(MCValues());
             store.UserRoot = userRoot;
             store.GameRoot = gameRoot;
             store.Loaded = true;
@@ -216,6 +240,12 @@ namespace MCRegistry
         }
 
         values[key] = std::string(data);
+
+        if (store.Unread)
+        {
+            return;
+        }
+
         // The file found here, by the folders set now: the saver's thread only writes it.
         AskSave(store, MCFileSystem::ResolveWrite(StoreFileName), StoreText(values));
     }

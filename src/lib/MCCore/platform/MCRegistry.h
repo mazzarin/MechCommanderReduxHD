@@ -24,7 +24,8 @@ namespace MCRegistry
 
     /// <summary>
     /// <c>RegSetValueExA</c>: sets string value <paramref name="valueName"/> of <paramref name="keyName"/>, read
-    /// back at once; the file is saved behind (a value as stored already isn't saved again; a failed save is logged).
+    /// back at once; the file is saved behind (a value as stored already isn't saved again; a failed save is logged; a
+    /// file that's there but couldn't be read isn't written over, and the value is this run's alone).
     /// </summary>
     void Write(std::string_view keyName, std::string_view valueName, std::string_view data);
 
