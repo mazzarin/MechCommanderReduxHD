@@ -555,7 +555,8 @@ void MCChatView::Show(MCRmlModel& model)
 
 void MCChatView::Forget()
 {
-    _Seen = 0;
+    // Not 0: another chat, nothing said in it yet, has had 0 lines too, and the last one's stayed up.
+    _Seen.reset();
 }
 
 bool MCChatView::NewRoom()

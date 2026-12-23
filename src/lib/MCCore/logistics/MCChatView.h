@@ -159,8 +159,8 @@ private:
     std::string _LastName;
     std::vector<MCLine> _Last;
     size_t _LastCount = 0;
-    /// <summary>The chat's count of lines added when last read.</summary>
-    size_t _Seen = 0;
+    /// <summary>The chat's count of lines added when last read; none to read it afresh.</summary>
+    std::optional<size_t> _Seen;
     /// <summary>The chat <see cref="NewRoom"/> last asked of (none before the first ask), and its clears then.</summary>
     std::weak_ptr<const MCLogChat> _RoomOf;
     size_t _RoomClears = 0;

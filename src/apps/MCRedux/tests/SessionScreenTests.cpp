@@ -5243,6 +5243,43 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
 
 namespace
 {
+    /// <summary>The fresh room's test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view FreshRoomHostAddress = "127.0.0.1:29500";
+}
+
+/// <summary>
+/// Port fix (Redux HD): MODERN's room shown over a chat with nothing said shows nothing, not the last chat's lines: the
+/// room after a battle, its chat a new one, showed the room before it until someone spoke.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's room with nothing said yet shows none of the last room's lines")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(FreshRoomHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Fresh room", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    RoomScreen()->Say("The last match's talk.", false);
+    Settle();
+    REQUIRE(!RoomScreen()->Seen().Chat.empty());
+
+    // UPDATE opened over it, another chat meanwhile, nothing said in it, and the room shown again.
+    MCUpdateScreen::Open();
+    REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
+    GlobalLog()->Chat = std::make_shared<MCLogChat>();
+    CHECK(MCScreenFlow::Back());
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    Settle();
+    CHECK(RoomScreen()->Seen().Chat.empty());
+}
+
+namespace
+{
     /// <summary>The long word test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view LongWordHostAddress = "127.0.0.1:29240";
 }
