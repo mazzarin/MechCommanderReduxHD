@@ -1668,7 +1668,7 @@ TEST_CASE_ISOLATED("game: a rejoin that finds no room says it has closed")
         return;
     }
 
-    CHECK_EQ(RejoinFails("28891"), std::string("Couldn't join the room again: it has closed."));
+    CHECK_EQ(RejoinFails("29821"), std::string("Couldn't join the room again: it has closed."));
 }
 
 /// <summary>A rejoin finding the room's match started says so.</summary>

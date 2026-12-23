@@ -476,7 +476,7 @@ TEST_CASE_ISOLATED("game: a LAN host's goodbye goes on after its LEAVE and a way
         return;
     }
 
-    constexpr std::string_view Port = "28985";
+    constexpr std::string_view Port = "29853";
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
     HostFromLan(Port);
@@ -1084,7 +1084,7 @@ TEST_CASE_ISOLATED(
         return;
     }
 
-    constexpr std::string_view Port = "28963";
+    constexpr std::string_view Port = "29841";
     const std::string address = std::format("127.0.0.1:{}", Port);
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
@@ -1188,7 +1188,7 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest follows its host
         return;
     }
 
-    constexpr std::string_view Port = "28967";
+    constexpr std::string_view Port = "29845";
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
@@ -2269,7 +2269,7 @@ TEST_CASE_ISOLATED(
         return;
     }
 
-    const std::string address = "127.0.0.1:29371";
+    const std::string address = "127.0.0.1:29863";
     MCServiceScript::ListScript list;
     MCFakeGames::MCFakeGamesService service;
     const MCInternetSpots::MCServicesScope scope(list, service);

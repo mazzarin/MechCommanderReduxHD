@@ -113,7 +113,7 @@ namespace
     /// <summary>The MATCH OPTIONS test's, so it can run beside the frames test (--jobs).</summary>
     constexpr std::string_view OptionsHostAddress = "127.0.0.1:28879";
     /// <summary>The game data check's test's, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view DataHostAddress = "127.0.0.1:28881";
+    constexpr std::string_view DataHostAddress = "127.0.0.1:29817";
     /// <summary>The newcomers' test's (seated in place, or shown the room with everyone).</summary>
     constexpr std::string_view NewcomersHostAddress = "127.0.0.1:29015";
     /// <summary>The room's chat test's, so it can run beside the others (--jobs).</summary>
@@ -304,7 +304,7 @@ TEST_CASE_ISOLATED(
 namespace
 {
     /// <summary>The NA map test's host's port, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view NoArtilleryHostPort = "28974";
+    constexpr std::string_view NoArtilleryHostPort = "29849";
 }
 
 /// <summary>
@@ -3122,7 +3122,7 @@ TEST_CASE_ISOLATED("game: a LAN guest seats a player who joins after it, its own
 namespace
 {
     /// <summary>The menus' test's loopback address, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view MenuHostAddress = "127.0.0.1:28893";
+    constexpr std::string_view MenuHostAddress = "127.0.0.1:29823";
     /// <summary>The room's test's.</summary>
     constexpr std::string_view RoomHostAddress = "127.0.0.1:28923";
     /// <summary>The room's joiners' test's.</summary>
@@ -4620,7 +4620,7 @@ TEST_CASE_ISOLATED(
 namespace
 {
     /// <summary>The room's seats' test's, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view SeatsHostAddress = "127.0.0.1:28931";
+    constexpr std::string_view SeatsHostAddress = "127.0.0.1:29827";
     /// <summary>The game's frame while a card is carried, as the room's tests step it.</summary>
     constexpr float CarryFrame = 1.0f / 15.0f;
     /// <summary>The pointer's moves from a card to where it's put.</summary>
@@ -4871,7 +4871,7 @@ TEST_CASE_ISOLATED("game: the room's cards keep their name and HOST apart while 
 namespace
 {
     /// <summary>The room's team chat test's, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view TeamChatHostAddress = "127.0.0.1:28933";
+    constexpr std::string_view TeamChatHostAddress = "127.0.0.1:29829";
     /// <summary>
     /// 1998's chat text to a team (MCLogChatInput's colour 4: blue.fnt, its ink palette 0xe3), the look's cyan, as
     /// 0xRRGGBB.
@@ -4977,7 +4977,7 @@ TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's tea
 namespace
 {
     /// <summary>The locked map test's, so it can run beside the others (--jobs).</summary>
-    constexpr std::string_view LockedHostAddress = "127.0.0.1:28949";
+    constexpr std::string_view LockedHostAddress = "127.0.0.1:29831";
     /// <summary>A disabled form control's attribute (RmlUi's: no focus, no typing).</summary>
     constexpr const char* DisabledAttribute = "disabled";
 }
@@ -5546,8 +5546,8 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, cre
 namespace
 {
     /// <summary>The chat history test's and the chat's sayers test's, so they can run beside the others (--jobs).</summary>
-    constexpr std::string_view ChatHistoryHostAddress = "127.0.0.1:28953";
-    constexpr std::string_view ChatSayersHostAddress = "127.0.0.1:28957";
+    constexpr std::string_view ChatHistoryHostAddress = "127.0.0.1:29833";
+    constexpr std::string_view ChatSayersHostAddress = "127.0.0.1:29835";
 
     /// <summary>The room's chat's lines, in their box (look.rcss's .chat).</summary>
     Rml::Element& ChatLinesOf(const MCRoomScreen& room)

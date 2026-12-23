@@ -1467,11 +1467,11 @@ TEST_CASE_ISOLATED("game: a lobby's session screen shows the reports' notice onc
     const MCTestGame::KeepPrefs prefs;
     MCFakeReports reports;
     MCTestGuest::Guest guest("ANN");
-    const std::shared_ptr<MCRmlScreen> notice = NoticeOverLobbyRoom("28899", reports);
+    const std::shared_ptr<MCRmlScreen> notice = NoticeOverLobbyRoom("29825", reports);
     MCScreenInput::SaveWindowShot("reports notice session screen");
 
     // A guest joins while it shows: still the one notice on top, with the keys.
-    REQUIRE(guest.Join(*MultiPlayer()->SessionManager->DirectPlay, "127.0.0.1:28899"));
+    REQUIRE(guest.Join(*MultiPlayer()->SessionManager->DirectPlay, "127.0.0.1:29825"));
     REQUIRE(MCTestGuest::SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
     MCTestGuest::Settle();
     CHECK(RemadeNotice() == notice);

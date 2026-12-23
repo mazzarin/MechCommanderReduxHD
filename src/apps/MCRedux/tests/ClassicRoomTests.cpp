@@ -79,12 +79,12 @@ namespace
     constexpr std::string_view LongestPlayer = "WWWWWWWWWWWWWWWW";
     constexpr std::string_view LongestGuest = "MMMMMMMMMMMMMMMM";
     constexpr std::string_view LongestGame = "WWWWWWWWWWWWWWWWWWWWWWWW";
-    constexpr std::string_view RemadeAddress = "127.0.0.1:29131";
-    constexpr std::string_view ClassicAddress = "127.0.0.1:29132";
+    constexpr std::string_view RemadeAddress = "127.0.0.1:29855";
+    constexpr std::string_view ClassicAddress = "127.0.0.1:29857";
     constexpr std::string_view CampaignAddress = "127.0.0.1:29606";
     constexpr std::string_view CoopPort = "127.0.0.1:29607";
-    constexpr std::string_view ShotsAddress = "127.0.0.1:29135";
-    constexpr std::string_view GuestShotsPort = "29136";
+    constexpr std::string_view ShotsAddress = "127.0.0.1:29859";
+    constexpr std::string_view GuestShotsPort = "29861";
     constexpr std::string_view SwitchAddress = "127.0.0.1:29137";
     constexpr std::string_view MapsAddress = "127.0.0.1:29138";
     constexpr std::string_view HandoverAddress = "127.0.0.1:29490";

@@ -466,7 +466,7 @@ TEST_CASE_ISOLATED("screen flow: a launcher's room is the stack's end, and asks 
         return;
     }
 
-    REQUIRE(MCTestGame::StartLobby("-host -port 28977 -player BOB"));
+    REQUIRE(MCTestGame::StartLobby("-host -port 29851 -player BOB"));
     RunWhileChanging();
     REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
     CHECK(StackNow() == std::vector{MCMenuScreens::Room()});

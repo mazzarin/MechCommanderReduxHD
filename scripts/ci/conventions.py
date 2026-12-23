@@ -3,6 +3,10 @@
 - No pointer parameter defaults to nullptr: an optional borrowed parameter is `MCOptionalRef<T> x = std::nullopt`
   (lib/MCOptionalRef.h), so code can't keep a pointer to something that vanishes. Raw pointers stay only where an API
   needs them; the editor's MFC dialogs and records take their parent and database that way, so the editor is exempt.
+- No two of the tests that run at once open one port: the other's host is taken for the test's own, or it can't host at
+  all. A test in a process of its own (TEST_CASE_ISOLATED) runs beside every other; the rest share a process and run in
+  turn, so may share a port. A port counts as a test's where the test names it or a constant of its file that holds it;
+  one only a helper holds counts as its whole file's.
 
 Usage:
     python scripts/ci/conventions.py                 # report every break; exit 1 if any
@@ -41,6 +45,14 @@ EXEMPT = [os.path.join(REPO, "src", "apps", "MCEditor")]
 # end. Members (`T* x = nullptr;`) and template arguments end otherwise and don't match.
 NULLPTR_DEFAULT = re.compile(
     r"\b[A-Za-z_][\w:<>]*\s*(?:\*\s*)+(?:const\s+)?[A-Za-z_]\w*\s*=\s*(?:nullptr|NULL)\s*(?=[,)])")
+# The tests' folder, its test cases (each to its closing brace, at a line's start) and the constants beside them.
+TESTS = os.path.join(REPO, "src", "apps", "MCRedux", "tests")
+TEST_CASE = re.compile(r"^TEST_CASE(_ISOLATED)?\((.*?)^\{(.*?)^\}", re.DOTALL | re.MULTILINE)
+CONSTANT = re.compile(r"\bconstexpr\s+[\w:<>]+\s+(\w+)\s*=\s*([^;]*);")
+# The ports the tests take, alone or after an address ("127.0.0.1:29131"); not the game's own (28800), which they open
+# only on a loopback in the process.
+PORT = re.compile(r"(?<![\w.])2[89]\d{3}(?![\w.])")
+GAME_PORT = "28800"
 # Raw string literals (R"delim(...)delim", over lines, quotes inside), string and character literals and both kinds of
 # comment, in one left-to-right pass, so whichever starts first wins: a "/*" in a // comment or in a string
 # ("vfx/*.cpp") opens nothing, and a "//" in a string ("http://") comments nothing out.
@@ -54,6 +66,53 @@ def blank_comments(text):
     """The text with its comments and literals blanked (newlines kept), so a pattern in a comment or a string isn't a
     break and lines still count."""
     return LITERAL_OR_COMMENT.sub(lambda match: NOT_NEWLINE.sub(" ", match.group(0)), text)
+
+
+def blank_only_comments(text):
+    """The text with its comments blanked, its literals kept."""
+    return LITERAL_OR_COMMENT.sub(
+        lambda match: NOT_NEWLINE.sub(" ", match.group(0)) if match.group(0).startswith("/") else match.group(0), text)
+
+
+def ports_in(text):
+    return {m.group(0) for m in PORT.finditer(text)} - {GAME_PORT}
+
+
+def port_holders(path):
+    """(port, who, line, runs beside others) for each port the file's tests open, and those only its helpers do."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        text = blank_only_comments(f.read())
+    outside = TEST_CASE.sub(lambda match: NOT_NEWLINE.sub(" ", match.group(0)), text)
+    constants = {m.group(1): ports_in(m.group(2)) for m in CONSTANT.finditer(outside)}
+    holders = []
+    for case in TEST_CASE.finditer(text):
+        ports = ports_in(case.group(3))
+        for word in set(re.findall(r"\w+", case.group(3))) & constants.keys():
+            ports |= constants[word]
+        name = "".join(re.findall(r'"((?:\\.|[^"\\])*)"', case.group(2)))
+        line = text.count("\n", 0, case.start()) + 1
+        holders += [(port, f'"{name}"', line, case.group(1) is not None) for port in ports]
+    held = {port for port, *_ in holders}
+    # A helper runs beside other tests' processes if any test of its file does; a header's may be any test's.
+    beside_others = path.endswith(".h") or any(case.group(1) for case in TEST_CASE.finditer(text))
+    for match in PORT.finditer(outside):
+        if match.group(0) not in held | {GAME_PORT}:
+            holders.append((match.group(0), "a helper", outside.count("\n", 0, match.start()) + 1, beside_others))
+            held.add(match.group(0))
+    return holders
+
+
+def shared_ports(files):
+    """(path, line, text) for each port two tests may open at once, naming both."""
+    holders = {}
+    for path in files:
+        for port, who, line, beside_others in port_holders(path):
+            holders.setdefault(port, []).append((path, line, who, beside_others))
+    for port, held in sorted(holders.items()):
+        if len(held) > 1 and any(beside_others for *_, beside_others in held):
+            (path, line, who, _), *others = held
+            also = ", ".join(f"{other} ({os.path.relpath(at, REPO)}:{on})" for at, on, other, _ in others)
+            yield path, line, f"port {port} is {who}'s, and {also}'s: give one of them a port of its own"
 
 
 def breaks(path):
@@ -75,6 +134,10 @@ def main():
             found += 1
             print(f"{os.path.relpath(path, REPO)}:{line}: a pointer parameter defaults to nullptr ({text}): take an "
                   "MCOptionalRef<T> = std::nullopt (lib/MCOptionalRef.h)")
+    # Every test file, whichever are asked for: a port is shared with a file that isn't.
+    for path, line, text in shared_ports(ci_format.expand([TESTS])):
+        found += 1
+        print(f"{os.path.relpath(path, REPO)}:{line}: {text}")
     print(f"{found} convention breaks in {len(files)} files")
     return 1 if found else 0
 

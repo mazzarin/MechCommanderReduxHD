@@ -3095,7 +3095,7 @@ namespace
     }};
     /// <summary>The LAN room's port in the hosting test (the two-game tests' ports run to 29081).</summary>
     constexpr std::string_view CoopLanAddress = "127.0.0.1:29082";
-    constexpr std::string_view CoopNameAddress = "127.0.0.1:29673";
+    constexpr std::string_view CoopNameAddress = "127.0.0.1:29865";
     constexpr std::string_view CoopGameName = "Co-op night";
 
     /// <summary>A room hosted on a test's own address, the LAN games' own again after.</summary>

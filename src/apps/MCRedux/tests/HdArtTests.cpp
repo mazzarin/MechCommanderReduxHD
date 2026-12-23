@@ -15966,7 +15966,7 @@ namespace
     void TourMultiplayer(const std::function<void(const std::string&)>& shoot)
     {
         using namespace MCInternetSpots;
-        constexpr std::string_view HostAddress = "127.0.0.1:28877";
+        constexpr std::string_view HostAddress = "127.0.0.1:29815";
         constexpr std::string_view ServiceUrl = "wss://games.test";
         constexpr int32_t ClickFrames = 30;
         constexpr int32_t AnswerFrames = 150;

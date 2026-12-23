@@ -708,7 +708,7 @@ TEST_CASE_ISOLATED("game: INTERNET never shows the internet game's own MechComma
         return;
     }
 
-    constexpr uint16_t GamePort = 28881;
+    constexpr uint16_t GamePort = 29819;
     MCStandIns standIns;
     REQUIRE(MCTestGame::StartLogistics());
     MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
@@ -1788,7 +1788,7 @@ TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks 
 
     // GUS's game hosts the battle on our games service under its session, at its launcher's port (not the game's own),
     // and on its port for MCO's relay.
-    constexpr uint16_t LauncherPort = 28806;
+    constexpr uint16_t LauncherPort = 29811;
     MCInternetSpots::MCBobsGame ours(SessionKey, LauncherPort);
     MCBobsGame bobs(relay);
     mco.StartMatch(FieldBaseId, SessionHex);

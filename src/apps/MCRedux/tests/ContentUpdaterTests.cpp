@@ -5111,7 +5111,7 @@ namespace
     constexpr uint64_t ReleaseNineHdBytes = 7'400'000'000;
 
     /// <summary>The port the room's test hosts its lobby game on.</summary>
-    constexpr uint16_t DueRoomPort = 28961;
+    constexpr uint16_t DueRoomPort = 29839;
 
     /// <summary>Runs the game's frames, and the updater's with them, until <paramref name="done"/>; false if it never is.</summary>
     bool GameFramesUntil(const std::function<bool()>& done)

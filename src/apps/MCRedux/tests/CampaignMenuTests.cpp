@@ -2976,14 +2976,14 @@ namespace
     constexpr uint32_t LaunchersFeatures = MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
     constexpr std::string_view InnerSphereZonesPort = "28937";
     constexpr std::string_view ClanZonesPort = "28939";
-    constexpr std::string_view DropShareMatchPort = "28961";
+    constexpr std::string_view DropShareMatchPort = "29837";
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
-    constexpr std::string_view TeammateDeployPort = "28969";
+    constexpr std::string_view TeammateDeployPort = "29847";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
     constexpr int32_t ClanTeam = 2;
@@ -6026,7 +6026,7 @@ TEST_CASE_ISOLATED("game: a 'Mech the MECH BAY takes out of the drop takes its t
 namespace
 {
     /// <summary>The match test's port of its own (deploy_mp_out).</summary>
-    constexpr std::string_view DropLeftPort = "28965";
+    constexpr std::string_view DropLeftPort = "29843";
 }
 
 /// <summary>
@@ -6110,7 +6110,7 @@ TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves
 namespace
 {
     /// <summary>The ready lock's test's port of its own (ready_lock).</summary>
-    constexpr std::string_view ReadyLockPort = "28871";
+    constexpr std::string_view ReadyLockPort = "29813";
 }
 
 /// <summary>
