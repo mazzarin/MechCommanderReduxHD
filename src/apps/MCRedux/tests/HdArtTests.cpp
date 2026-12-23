@@ -2137,7 +2137,7 @@ namespace
 
         if (renderer == nullptr || MCRenderer::GpuDrawing() != drawing)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return nullptr;
         }
 
@@ -3339,7 +3339,7 @@ TEST_CASE_ISOLATED("game: an effect's HD frame draws its blended pixels and ligh
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -3650,7 +3650,7 @@ TEST_CASE_ISOLATED("game: the GPU draws HD art frames apart in as many batches a
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -3813,7 +3813,7 @@ TEST_CASE_ISOLATED("game: the GPU keeps HD frames while the card has room, never
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -4016,7 +4016,7 @@ TEST_CASE_ISOLATED("game: sun shadows darken the ground under an object's baked 
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -4257,7 +4257,7 @@ TEST_CASE_ISOLATED("game: sun shadows keep a forest's painted shadow at dusk, le
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -4423,7 +4423,7 @@ TEST_CASE_ISOLATED("game: cloud shadows darken part of the world, drifting with 
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -4762,7 +4762,7 @@ TEST_CASE_ISOLATED("game: with HDSway a forest's canopy sways downwind as the ga
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -5099,7 +5099,7 @@ namespace
 
         if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return;
         }
 
@@ -5608,7 +5608,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -5775,7 +5775,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -5960,7 +5960,7 @@ TEST_CASE_ISOLATED("game: particles burst where shots land, fly out as the game'
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -6166,7 +6166,7 @@ TEST_CASE_ISOLATED("game: rain falls as the game's time goes, under an overcast,
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -6293,7 +6293,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -6390,7 +6390,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -6768,7 +6768,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -7072,7 +7072,7 @@ TEST_CASE_ISOLATED("game: with HDParticles a foot coming down in the water drawn
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -7208,7 +7208,7 @@ TEST_CASE_ISOLATED(
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -7378,7 +7378,7 @@ namespace
 
         if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return;
         }
 
@@ -7694,7 +7694,7 @@ TEST_CASE_ISOLATED("game: a frame shows no in-between toward an entry past its t
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -7757,7 +7757,7 @@ TEST_CASE_ISOLATED("game: an effect's HD frame drawn through a table takes the t
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -11146,7 +11146,7 @@ TEST_CASE_ISOLATED("game: the kept view's overlays show as a frame drawing them,
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -11298,7 +11298,7 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -21633,7 +21633,7 @@ TEST_CASE_ISOLATED("game: a mech's legs turning show the pack's turn middle roun
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -21792,7 +21792,7 @@ TEST_CASE_ISOLATED("game: a mech's legs turning cast their turn middle's sun sha
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -22132,10 +22132,12 @@ TEST_CASE_ISOLATED(
 /// </summary>
 TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a damaged location recoloured")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartLogistics());
 
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
     REQUIRE(logistics != nullptr);
@@ -22991,7 +22993,7 @@ namespace
 
         if (renderer == nullptr || MCRenderer::GpuDrawing() != drawing)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return std::nullopt;
         }
 

@@ -666,7 +666,7 @@ namespace MCTestGame
 
         if (!available)
         {
-            MCTest::ReportSkip("pass --game <the MechCommander Gold install>");
+            MCTest::ReportMissingGame("pass --game <the MechCommander Gold install>");
         }
 
         return available;

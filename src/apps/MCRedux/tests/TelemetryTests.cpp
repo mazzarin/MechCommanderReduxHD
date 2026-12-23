@@ -685,7 +685,7 @@ TEST_CASE_ISOLATED("reports: a report says the card SDL's GPU device runs on, as
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -694,7 +694,7 @@ TEST_CASE_ISOLATED("reports: a report says the card SDL's GPU device runs on, as
 
     if (device == nullptr)
     {
-        std::cout << std::format("  (skipped: no GPU device: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no GPU device: {}", SDL_GetError()));
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;
     }

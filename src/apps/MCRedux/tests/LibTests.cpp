@@ -1015,6 +1015,8 @@ namespace
     constexpr std::string_view FaultOption = "runner-fault";
     /// <summary>A test that doesn't end.</summary>
     constexpr std::string_view NeverEnds = "never-ends";
+    /// <summary>A test that can't run on this machine.</summary>
+    constexpr std::string_view CantRun = "cant-run";
     /// <summary>An assert after the last test.</summary>
     constexpr std::string_view FailsAtEnd = "fails-at-end";
     /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
@@ -1098,6 +1100,32 @@ TEST_CASE("tests: a test that never ends among those of the runner's own process
     }
 
     CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
+}
+
+/// <summary>
+/// A test this machine can't run (no graphics chip, say) is skipped, not passed, and stays so where a release's run
+/// fails the tests without the game's files (--missing-game fail).
+/// </summary>
+TEST_CASE("tests: a test this machine can't run is skipped, not passed, nor failed for the game's files")
+{
+    if (MCTest::Option(FaultOption) == CantRun)
+    {
+        MCTest::ReportSkip("the test's own reason");
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(),
+                          {{std::string(FaultOption), std::string(CantRun)}, {"missing-game", "fail"}})
+            .get();
+    const bool counted = CHECK(output.contains("0 of 1 tests passed, 0 checks passed, 0 failed (")) &&
+                         CHECK(output.contains(" ms), 1 skipped")) &&
+                         CHECK(output.contains(std::format("  SKIPPED: {}", MCTest::CurrentTestName())));
+
+    if (!CHECK(passed) || !counted)
+    {
+        ShowRun(output);
+    }
 }
 
 /// <summary>

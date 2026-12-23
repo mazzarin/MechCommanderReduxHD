@@ -200,7 +200,7 @@ TEST_CASE_ISOLATED("game: the debug console's art command switches the art from 
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 

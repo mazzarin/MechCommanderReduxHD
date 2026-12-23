@@ -3572,7 +3572,7 @@ TEST_CASE_ISOLATED("first start: the window shows the work's progress and ends w
 {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
     {
-        std::cout << "  (skipped: no video: " << SDL_GetError() << ")\n";
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -3598,7 +3598,7 @@ TEST_CASE_ISOLATED("first start: the window shows the work's progress and ends w
 
     if (!done && done.error().Reason.find("can't open") != std::string::npos)
     {
-        std::cout << "  (skipped: " << done.error().Reason << ")\n";
+        MCTest::ReportSkip(done.error().Reason);
         SDL_Quit();
         return;
     }
@@ -3726,7 +3726,7 @@ namespace
     {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         {
-            std::cout << "  (skipped: no video: " << SDL_GetError() << ")\n";
+            MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
             return false;
         }
 
@@ -4239,7 +4239,7 @@ TEST_CASE_ISOLATED("first start: a failed download says so in the same window ov
 
     if (!again)
     {
-        std::cout << "  (skipped: " << again.error() << ")\n";
+        MCTest::ReportSkip(again.error());
         SDL_Quit();
         return;
     }
@@ -4603,7 +4603,7 @@ TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its button
 {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
     {
-        std::cout << "  (skipped: no video: " << SDL_GetError() << ")\n";
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -4625,7 +4625,7 @@ TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its button
 
     if (!shown)
     {
-        std::cout << "  (skipped: the window can't open)\n";
+        MCTest::ReportSkip("the window can't open");
         SDL_Quit();
         return;
     }

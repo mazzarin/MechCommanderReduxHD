@@ -2568,7 +2568,7 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer shows the CPU's world by night as 
 
     if (display->RendererKind() != MCRendererKind::Vulkan)
     {
-        std::cout << "  (skipped: Vulkan can't start on this machine)\n";
+        MCTest::ReportSkip("Vulkan can't start on this machine");
         return;
     }
 
@@ -2602,7 +2602,7 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer presents and maps the mouse")
 
     if (display->RendererKind() != MCRendererKind::Vulkan)
     {
-        std::cout << "  (skipped: Vulkan can't start on this machine)\n";
+        MCTest::ReportSkip("Vulkan can't start on this machine");
         return;
     }
 
@@ -2701,7 +2701,7 @@ namespace
 
         if (display->RendererKind() != kind)
         {
-            std::cout << "  (skipped: the renderer can't start on this machine)\n";
+            MCTest::ReportSkip("the renderer can't start on this machine");
             return;
         }
 

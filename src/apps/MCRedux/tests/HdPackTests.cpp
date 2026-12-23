@@ -6554,7 +6554,7 @@ TEST_CASE_ISOLATED("game: a version 2 pack's stripped shape tables load a mech's
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -6732,7 +6732,7 @@ TEST_CASE_ISOLATED("game: a version 2 pack's overlays rebuild the map's overlays
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 

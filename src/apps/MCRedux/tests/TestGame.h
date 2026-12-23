@@ -307,6 +307,9 @@ namespace MCTestGame
     /// </summary>
     std::string ClassicProblems(Rml::Context& context);
 
+    /// <summary>Why a test that draws on the GPU is skipped (MCTest::ReportSkip) on a machine that can't.</summary>
+    inline constexpr std::string_view NoGpuRenderer = "no GPU renderer on this machine";
+
     /// <summary>
     /// Runs frames until no change of screen runs or waits (a press's fade out, its work, the fade in), for a few
     /// seconds of game time at most; whether they ended.

@@ -569,7 +569,7 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
     // The rows as the GPU shows them: on a machine whose GPU couldn't start, the next case's.
     if (GpuFellBack())
     {
-        std::cout << "  (skipped: the GPU renderer couldn't start on this machine)\n";
+        MCTest::ReportSkip("the GPU renderer couldn't start on this machine");
         return;
     }
 

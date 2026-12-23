@@ -9036,7 +9036,7 @@ namespace
 
         if (!MCUiSdl::DrawsOnChip(*renderer))
         {
-            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+            MCTest::ReportSkip("SDL's renderer is its software one");
             return;
         }
 

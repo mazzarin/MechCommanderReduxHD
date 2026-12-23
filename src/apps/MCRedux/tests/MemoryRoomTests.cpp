@@ -316,7 +316,7 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -325,7 +325,7 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
 
     if (device == nullptr)
     {
-        std::cout << std::format("  (skipped: no GPU device: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no GPU device: {}", SDL_GetError()));
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;
     }
@@ -340,7 +340,7 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
     // DXGI lists no hardware adapter under a Vulkan device drawing in software (a build machine's).
     if (!before.has_value())
     {
-        std::cout << std::format("  (skipped: DXGI says nothing of {})\n", name);
+        MCTest::ReportSkip(std::format("DXGI says nothing of {}", name));
         device.reset();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;

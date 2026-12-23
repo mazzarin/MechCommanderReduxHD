@@ -187,11 +187,16 @@ namespace MCTest
     void ReportPass();
 
     /// <summary>
-    /// Says the running test can't run here, for want of the game's files (<paramref name="reason"/>: what to give it):
-    /// it ends as skipped, counted and listed apart from those that passed, unless a check of it fails. With
-    /// <c>--missing-game fail</c> that fails it instead. The test then returns by itself.
+    /// Says the running test can't run here (<paramref name="reason"/>: what this machine lacks): it ends as skipped,
+    /// counted and listed apart from those that passed, unless a check of it fails. The test then returns by itself.
     /// </summary>
     void ReportSkip(std::string_view reason);
+
+    /// <summary>
+    /// <see cref="ReportSkip"/> for want of the game's files (<paramref name="reason"/>: what to give the run), which
+    /// with <c>--missing-game fail</c> fails the test instead.
+    /// </summary>
+    void ReportMissingGame(std::string_view reason);
 
     /// <summary>A value as text for a failure message: <c>std::format</c>'s form when it has one.</summary>
     template <typename T> std::string Describe(const T& value)

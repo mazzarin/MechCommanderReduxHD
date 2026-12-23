@@ -2607,7 +2607,7 @@ TEST_CASE_ISOLATED("menus: the GPU's largest texture is the device's own, and a 
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -2672,7 +2672,7 @@ TEST_CASE_ISOLATED("menus: the GPU draws the same menus again from the vertices 
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -2757,7 +2757,7 @@ TEST_CASE_ISOLATED("menus: the GPU writes a live picture's next frame over its l
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -2848,7 +2848,7 @@ TEST_CASE_ISOLATED("menus: the GPU makes the operation video's HD frames' colour
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -3507,7 +3507,7 @@ TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics c
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -3519,7 +3519,7 @@ TEST_CASE_ISOLATED("menus: the software path's menus are drawn by the graphics c
 
         if (!MCUiSdl::DrawsOnChip(*renderer))
         {
-            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+            MCTest::ReportSkip("SDL's renderer is its software one");
         }
         else
         {
@@ -3625,7 +3625,7 @@ TEST_CASE_ISOLATED("menus: the chip's menus keep a live picture's scaling and CL
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -3637,7 +3637,7 @@ TEST_CASE_ISOLATED("menus: the chip's menus keep a live picture's scaling and CL
 
         if (!MCUiSdl::DrawsOnChip(*renderer))
         {
-            std::cout << "  (skipped: SDL's renderer is its software one)\n";
+            MCTest::ReportSkip("SDL's renderer is its software one");
         }
         else
         {

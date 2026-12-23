@@ -505,7 +505,7 @@ TEST_CASE_ISOLATED("game: the frames' uploads never wait for the upload slots, t
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         MCUploadSlots::SetBytes(std::nullopt);
         return;
     }

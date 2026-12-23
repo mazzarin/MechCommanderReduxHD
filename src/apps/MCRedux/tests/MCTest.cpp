@@ -180,22 +180,25 @@ namespace MCTest
 
     void ReportSkip(std::string_view reason)
     {
+        // Once a test: its helpers ask for what's missing again.
+        if (!std::exchange(State().Skipped, true))
+        {
+            std::cout << "  (skipped: " << reason << ")\n";
+        }
+    }
+
+    void ReportMissingGame(std::string_view reason)
+    {
         RunState& state = State();
 
-        // Once a test: its helpers ask for the game's files again.
-        if (std::exchange(state.Skipped, true))
+        if (!Option(MissingGameOption).has_value())
         {
-            return;
+            ReportSkip(reason);
         }
-
-        if (Option(MissingGameOption).has_value())
+        else if (!std::exchange(state.Skipped, true))
         {
             ReportFailure(state.CurrentFile, state.CurrentLine,
                           std::format("the game's files are missing: {}", reason));
-        }
-        else
-        {
-            std::cout << "  (skipped: " << reason << ")\n";
         }
     }
 
@@ -852,10 +855,11 @@ std::future<MCTest::PeerResult> MCTest::StartRun(std::string_view filter,
 /// temporary folder of its own (its own user folder: a test that reads what earlier ones saved there may see less), and
 /// the others beside them, in one process of their own (<c>--in-process</c>). Each test starts with a settings folder of
 /// its own, empty (<see cref="MCTest::SettingsFolder"/>). Any other <c>--name value</c> is an option the tests read
-/// (<see cref="MCTest::Option"/>). A test of the game without the game's files is skipped, counted and listed apart from
-/// the passed ones; <c>--missing-game fail</c> fails it. A test that runs past its time (<see cref="TestLife"/>, or
-/// <c>--end-after &lt;seconds&gt;</c>) ends its process as failed, named. Exits 0 when no selected test failed; a filter or <c>--only</c>
-/// that names no test fails the run before any starts.
+/// (<see cref="MCTest::Option"/>). A test that can't run on this machine (no graphics chip, no game's files) is
+/// skipped, counted and listed apart from the passed ones; <c>--missing-game fail</c> fails one without the game's
+/// files. A test that runs past its time (<see cref="TestLife"/>, or <c>--end-after &lt;seconds&gt;</c>) ends its
+/// process as failed, named. Exits 0 when no selected test failed; a filter or <c>--only</c> that names no test fails
+/// the run before any starts.
 /// </summary>
 #ifdef _WIN32
 // Windows hands main the command line in the ANSI code page, which can't spell every folder; wmain gets it whole.

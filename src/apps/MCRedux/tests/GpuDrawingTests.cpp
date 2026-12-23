@@ -50,7 +50,7 @@ namespace
 
         if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::Mirror)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return nullptr;
         }
 
@@ -94,7 +94,7 @@ namespace
 
         if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || presenter == nullptr)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return std::nullopt;
         }
 
@@ -727,7 +727,7 @@ TEST_CASE_ISOLATED("game: the GPU blends translucent colours over what is shown"
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -787,7 +787,7 @@ TEST_CASE_ISOLATED("game: the GPU draws what lies apart in a batch for each kind
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -912,7 +912,7 @@ TEST_CASE_ISOLATED("game: the GPU alone draws mission 1's battle without per-fra
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
@@ -1058,7 +1058,7 @@ TEST_CASE_ISOLATED("game: a movie's frames go straight to the GPU, once each")
 
     if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 

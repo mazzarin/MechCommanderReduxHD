@@ -109,7 +109,7 @@ TEST_CASE_ISOLATED(
 {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 

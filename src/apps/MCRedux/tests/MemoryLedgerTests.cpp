@@ -282,7 +282,7 @@ TEST_CASE_ISOLATED("memory ledger: a GPU object counts from its making to its re
 
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
         return;
     }
 
@@ -291,7 +291,7 @@ TEST_CASE_ISOLATED("memory ledger: a GPU object counts from its making to its re
 
     if (device == nullptr)
     {
-        std::cout << std::format("  (skipped: no GPU device: {})\n", SDL_GetError());
+        MCTest::ReportSkip(std::format("no GPU device: {}", SDL_GetError()));
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;
     }

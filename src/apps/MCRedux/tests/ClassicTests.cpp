@@ -2928,10 +2928,12 @@ TEST_CASE_ISOLATED("game: PURCHASE VEHICLE centres a vehicle's outline with HD a
 /// </summary>
 TEST_CASE_ISOLATED("game: CLASSIC's switch to MODERN takes a fan campaign's page's RP colour, retail's its cyan")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartLogistics());
 
     using namespace MCClassicTokens;
     constexpr std::string_view Page = "art:logart/lsbbk00";
@@ -2998,10 +3000,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's switch to MODERN takes a fan campaign's page
 TEST_CASE_ISOLATED(
     "game: CLASSIC's wide pages draw the pieces cut from the page as it's drawn, a fan campaign's its own")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartLogistics());
 
     using namespace MCClassicTokens::Campaign;
     constexpr std::string_view Page = "art:logart/lsbbk00";
@@ -3391,10 +3395,12 @@ TEST_CASE("CLASSIC's wide pieces of 1998's pixels and of the earlier pack's are 
 /// </summary>
 TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pixels")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartLogistics());
 
     constexpr std::string_view Retail = "1998 ";
     // The one picture that isn't in logart's folder.
@@ -3494,10 +3500,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pieces are cut from the HD pack's own c
 {
     const std::optional<std::string_view> pack = MCTest::Option("hd-pack");
 
-    if (!pack.has_value() || !MCTestGame::Available() || !MCTestGame::StartLogistics())
+    if (!pack.has_value() || !MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartLogistics());
 
     const MCWidePiecesRestore restore;
     GHdArt = 1;

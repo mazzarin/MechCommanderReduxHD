@@ -47,7 +47,7 @@ namespace
     {
         if (gpu && MCRenderer::GpuDrawing() != MCGpuDrawing::On)
         {
-            std::cout << "  (skipped: no GPU renderer on this machine)\n";
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
             return false;
         }
 
@@ -151,7 +151,7 @@ TEST_CASE_ISOLATED("game: the GPU composite matches the CPU composite")
 
     if (!display->CompositesOnGpu())
     {
-        std::cout << "  (skipped: no GPU composite on this machine)\n";
+        MCTest::ReportSkip("no GPU composite on this machine");
         return;
     }
 

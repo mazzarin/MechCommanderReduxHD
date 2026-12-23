@@ -533,10 +533,12 @@ namespace
 TEST_CASE_ISOLATED("game: each cursor shape is made when first shown, and switching between shapes shown in today's "
                    "colours makes none")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartMission(1))
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartMission(1));
 
     const std::vector<size_t> shapes = CursorShapesInPlay();
     REQUIRE(shapes.size() > 2);
@@ -581,10 +583,12 @@ TEST_CASE_ISOLATED("game: each cursor shape is made when first shown, and switch
 /// </summary>
 TEST_CASE_ISOLATED("game: a brightness step makes only the cursor shown again, and each other shape when shown")
 {
-    if (!MCTestGame::Available() || !MCTestGame::StartMission(1))
+    if (!MCTestGame::Available())
     {
         return;
     }
+
+    REQUIRE(MCTestGame::StartMission(1));
 
     const std::vector<size_t> shapes = CursorShapesInPlay();
     REQUIRE(shapes.size() > 2);

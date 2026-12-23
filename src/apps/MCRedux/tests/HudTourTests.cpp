@@ -2100,7 +2100,7 @@ TEST_CASE_ISOLATED(
 
     if (!display->SharpScreen())
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
         return;
     }
 
