@@ -4,6 +4,7 @@
 #include "update/MCUpdateJson.h"
 
 #include <charconv>
+#include <tuple>
 
 namespace
 {
@@ -459,6 +460,21 @@ MCKept MCReleaseFile::Keep(const MCKept& kept, const MCTrusted& trusted)
     taken.ReleaseIssue = std::max(taken.ReleaseIssue, trusted.Releases.Issue);
     taken.Mirrors = trusted.Releases.Mirrors;
     return taken;
+}
+
+MCKept MCReleaseFile::Newest(const MCKept& first, const MCKept& second)
+{
+    const auto order = [](const MCKept& kept) { return std::tuple(kept.Epoch, kept.KeyListIssue, kept.ReleaseIssue); };
+    MCKept newest = order(second) > order(first) ? second : first;
+    newest.KeyListIssue = std::max(first.KeyListIssue, second.KeyListIssue);
+
+    // An epoch's release.json has issues of its own.
+    if (first.Epoch == second.Epoch)
+    {
+        newest.ReleaseIssue = std::max(first.ReleaseIssue, second.ReleaseIssue);
+    }
+
+    return newest;
 }
 
 MCOrder MCReleaseFile::OrderOf(const MCRelease& release)

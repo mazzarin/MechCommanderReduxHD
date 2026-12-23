@@ -201,7 +201,7 @@ namespace MCReleaseFile
 
     /// <summary>Where the game keeps it, in the user folder.</summary>
     constexpr std::string_view KeptFile = "update.json";
-    /// <summary>Its copy beside it, written first (never behind it): read when it's damaged.</summary>
+    /// <summary>Its copy beside it, written first: the newest of the two that reads is what's kept (<see cref="Newest"/>).</summary>
     constexpr std::string_view KeptCopyFile = "update-copy.json";
 
     /// <summary>Both files, checked.</summary>
@@ -231,6 +231,12 @@ namespace MCReleaseFile
     /// mirrors; under a key list of a later epoch, that epoch, its release.json's issue and no skip.
     /// </summary>
     MCKept Keep(const MCKept& kept, const MCTrusted& trusted);
+
+    /// <summary>
+    /// The newest of <paramref name="first"/> and <paramref name="second"/>, <paramref name="first"/> where they're as
+    /// new: of the later epoch, then the higher issues; with the higher of each issue, so neither is ever lowered.
+    /// </summary>
+    MCKept Newest(const MCKept& first, const MCKept& second);
 
     /// <summary>Where <paramref name="release"/> comes in the order releases are taken.</summary>
     MCOrder OrderOf(const MCRelease& release);

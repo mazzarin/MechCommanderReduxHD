@@ -125,6 +125,25 @@ namespace
         return GamePath(SavePath, name, SaveExtension);
     }
 
+    /// <summary>
+    /// The game's name for a save of its own, <paramref name="name"/>, numbered (from 2): where a save of the player's has
+    /// the name itself.
+    /// </summary>
+    std::string Numbered(std::string_view name, int32_t number)
+    {
+        return std::format("{} {}", name, number);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="rest"/>, what follows one of the game's names, is nothing or its number (<see
+    /// cref="Numbered"/>).
+    /// </summary>
+    bool IsNumberOrNone(std::string_view rest)
+    {
+        return rest.empty() ||
+               (rest.starts_with(' ') && rest.find_first_not_of("0123456789", 1) == std::string_view::npos);
+    }
+
     /// <summary>The names quick slot <paramref name="slot"/>'s file may have, the slot's own first.</summary>
     std::vector<std::string> QuickNames(const std::string& slot)
     {
@@ -132,25 +151,28 @@ namespace
 
         for (int32_t number = 2; number <= MostQuickFiles; number++)
         {
-            names.push_back(std::format("{} {}", slot, number));
+            names.push_back(Numbered(slot, number));
         }
 
         return names;
     }
 
-    /// <summary>The operation and mission numbers <paramref name="name"/> has by <paramref name="format"/>, if it has it.</summary>
+    /// <summary>
+    /// The operation and mission numbers <paramref name="name"/> has by <paramref name="format"/>, if it has it, alone or
+    /// with a number of its own (<see cref="MCSaves::GamesOwnName"/>).
+    /// </summary>
     std::optional<std::pair<int32_t, int32_t>> NumbersBy(std::string_view name, const std::string& format)
     {
         int32_t operation = 0;
         int32_t mission = 0;
         int consumed = -1;
         const std::string whole(name);
-        // The game's format with %n after it: only a name it makes whole is one of its own.
+        // The game's format with %n after it: only a name it makes, whole but for its own number, is one of its own.
         const std::string withEnd = format + "%n";
 
         // NOLINTNEXTLINE(cert-err34-c): the numbers are checked by %n's count, not sscanf's result.
-        if (std::sscanf(whole.c_str(), withEnd.c_str(), &operation, &mission, &consumed) == 2 &&
-            consumed == static_cast<int>(whole.size()))
+        if (std::sscanf(whole.c_str(), withEnd.c_str(), &operation, &mission, &consumed) == 2 && consumed >= 0 &&
+            IsNumberOrNone(name.substr(static_cast<size_t>(consumed))))
         {
             return std::pair{operation, mission};
         }
@@ -595,7 +617,7 @@ bool MCSaves::HoldsQuickSave(const std::string& gamePath)
     return settings.has_value() && settings->InMission.has_value() && settings->InMission->Quick;
 }
 
-bool MCSaves::IsGamesName(std::string_view name, bool battle)
+bool MCSaves::IsGamesName(std::string_view name)
 {
     const std::string lowered = Lowered(name);
     const std::string quick = Lowered(QuickSlot);
@@ -605,8 +627,7 @@ bool MCSaves::IsGamesName(std::string_view name, bool battle)
         // Alone, with a campaign's or a single mission's name after it, or with a number.
         const std::string_view rest = std::string_view(lowered).substr(quick.size());
 
-        if (rest.empty() || rest.starts_with(" (") ||
-            (rest.starts_with(' ') && rest.find_first_not_of("0123456789", 1) == std::string_view::npos))
+        if (rest.starts_with(" (") || IsNumberOrNone(rest))
         {
             return true;
         }
@@ -615,7 +636,26 @@ bool MCSaves::IsGamesName(std::string_view name, bool battle)
     // Whatever its letters' case, as its file is found whatever its case.
     const auto numbered = [&lowered](uint32_t format)
     { return NumbersBy(lowered, Lowered(LoadGameString(format, SaveNameLength))).has_value(); };
-    return battle && (std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered));
+    return std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered);
+}
+
+std::string MCSaves::GamesOwnName(const std::string& name)
+{
+    const auto battles = [](const std::string& taken)
+    {
+        const std::optional<MCSettings> settings =
+            FileExists(SaveFile(taken)) ? ReadSettings(SaveFile(taken)) : std::nullopt;
+        return settings.has_value() && settings->InMission.has_value();
+    };
+
+    std::string own = name;
+
+    for (int32_t number = 2; battles(own); number++)
+    {
+        own = Numbered(name, number);
+    }
+
+    return own;
 }
 
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)

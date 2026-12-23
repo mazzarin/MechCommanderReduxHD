@@ -24,6 +24,7 @@
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCPauseScreen.h"
 #include "iface/MCTacticalInterface.h"
 #include "logistics/MCSaves.h"
@@ -32,6 +33,7 @@
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
@@ -47,6 +49,7 @@
 #include "object/MCTeam.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCInput.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
@@ -445,14 +448,13 @@ TEST_CASE("mission save: a battle's name never cuts a letter, and is never one t
          {"Quick save", "quick save", "Quick save 2", "Quick save (Expansion)", "Quick save (Ace Hunt) 3"})
     {
         MCTest::Scope scope(name);
-        CHECK(MCSaves::IsGamesName(name, false));
-        CHECK(MCSaves::IsGamesName(name, true));
+        CHECK(MCSaves::IsGamesName(name));
     }
 
     for (const std::string_view name : {"Quick saves", "Quick save before the base", "M1 Quick save 12.40", "Quick"})
     {
         MCTest::Scope scope(name);
-        CHECK(!MCSaves::IsGamesName(name, true));
+        CHECK(!MCSaves::IsGamesName(name));
     }
 
     MCMissionLaunch launch;
@@ -693,6 +695,8 @@ TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over
     Press(SDL_SCANCODE_F6);
     REQUIRE(WaitFor([] { return NoticeWords() == MCQuickSave::SavedText; }));
     const std::vector<uint8_t> good = BytesOf(QuickSaveFile());
+    REQUIRE(MCMissionSave::Take().Write(PathOf("named")));
+    const std::vector<uint8_t> goodNamed = BytesOf(PathOf("named"));
     static_cast<void>(Play(0, SavedAfter));
 
     // The value wrong only as it's saved, never as a frame draws.
@@ -706,12 +710,147 @@ TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over
     CHECK(named == MCSaves::MCWritten::Failed);
     CHECK(!saves.Writes());
     CHECK_EQ(NoticeWords(), std::string(MCSavesMenu::SaveFailedText));
+    // (One begun all the same is on the disk by now.)
+    saves.TakeLook();
     CHECK(BytesOf(QuickSaveFile()) == good);
+    CHECK(BytesOf(PathOf("named")) == goodNamed);
 
     // Right again, it saves.
     MCQuickSave::Save();
     CHECK(MCQuickSave::Finish());
     CHECK(BytesOf(QuickSaveFile()) != good);
+}
+
+/// <summary>
+/// A battle that couldn't come back if the load in its place failed (a save of it is one its load would refuse) is asked
+/// about before it's left: CANCEL, the answer it opens on, goes on with it; LOAD loads. Red before: left unasked, and
+/// lost where the save loaded was bad too.
+/// </summary>
+TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCRemadeTest::OnTop;
+    constexpr auto Battle = MCRemadeTest::MCLayer::Mission;
+    constexpr std::string_view BetweenMissions = "At the briefing";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCSaves::Game().Write(BetweenMissions) == MCSaves::MCWritten::Saved);
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const int32_t savedTurn = Turn;
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    static_cast<void>(Play(SavedAfter, 15));
+    const int32_t turn = Turn;
+
+    // The value wrong only as it's looked at, never as a frame draws.
+    const auto load = [](const std::function<void()>& press)
+    {
+        int32_t& zoom = TacticalInterface()->Battle().Minimap().Zoom;
+        const int32_t was = std::exchange(zoom, MCMinimap::MostZoom + 1);
+        press();
+        zoom = was;
+        CHECK(!MCScreenChange::Running());
+        CHECK(GamePaused);
+        const std::shared_ptr<MCRmlDialog> asked = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(asked != nullptr);
+        CHECK_EQ(MCRemadeTest::Words(*asked, "say"), std::string("This battle can't be saved. Load anyway?"));
+        CHECK_EQ(MCRemadeTest::Words(*asked, "main"), std::string("Load"));
+        CHECK_EQ(MCRemadeTest::Words(*asked, "other"), std::string("Cancel"));
+        return asked;
+    };
+
+    // Enter, on the answer it opens on: the battle goes on.
+    load(MCQuickSave::Load);
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    MCScreenInput::SaveWindowShot("load_over_unsaved");
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(!MCScreenChange::Running());
+    CHECK(!GamePaused);
+    CHECK(Turn >= turn);
+
+    load(MCQuickSave::Load)->PressMain();
+    ComesInPlayingOn();
+    CHECK_EQ(Turn, savedTurn);
+
+    // One that can be saved loads at once, as ever.
+    Press(SDL_SCANCODE_F8);
+    ComesInPlayingOn();
+
+    // LOAD GAME's LOAD of a save made between missions, over the pause: CANCEL is back at LOAD GAME, the battle waiting.
+    Press(SDL_SCANCODE_ESCAPE);
+    const std::shared_ptr<MCPauseScreen> pause = OnTop<MCPauseScreen>(Battle);
+    REQUIRE(pause != nullptr);
+    REQUIRE(MCRemadeTest::Press(*pause, "load"));
+    REQUIRE(WaitFor([] { return !MCSaves::Game().Looking(); }));
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    const std::shared_ptr<MCSavesScreen> saves = OnTop<MCSavesScreen>(Battle);
+    REQUIRE(saves != nullptr);
+    const auto row = std::ranges::find(saves->Saves(), BetweenMissions);
+    REQUIRE(row != saves->Saves().end());
+    saves->Pick(static_cast<int>(row - saves->Saves().begin()));
+    const auto pressLoad = [&saves]
+    {
+        saves->PressMain();
+        const std::shared_ptr<MCSavesDialog> leaves = OnTop<MCSavesDialog>(Battle);
+        REQUIRE(leaves != nullptr);
+        leaves->Answer();
+    };
+
+    load(pressLoad);
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    MCScreenInput::SaveWindowShot("load_over_unsaved_from_pause");
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(OnTop<MCSavesScreen>(Battle) == saves);
+    CHECK(GamePaused);
+    CHECK(!MCScreenChange::Running());
+
+    load(pressLoad)->PressMain();
+    REQUIRE(MCTestGame::FinishChanges());
+    CHECK(Scenario() == nullptr);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK(!GamePaused);
+}
+
+/// <summary>
+/// A second QUICK SAVE asked for while the first is written is written too when the game closes before a frame could
+/// begin it (closed from the Dock, another window in front): red before, the first alone was kept.
+/// </summary>
+TEST_CASE_ISOLATED("game: a second quick save asked for while the first is written is kept as the game closes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float PlayedMeanwhile = 5.0f;
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    MCQuickSave::Save();
+    ScenarioTime += PlayedMeanwhile;
+    const float last = ScenarioTime;
+    MCQuickSave::Save();
+
+    ApplicationActive = false;
+    MCInput::PostQuitMessage(0);
+    GuiSystem().Run();
+    ApplicationActive = true;
+    MCSaves::Game().TakeLook();
+    const std::expected<MCMissionSaveFile, std::string> kept =
+        MCMissionSaveFile::Read("a test's save", BytesOf(QuickSaveFile()));
+    REQUIRE(kept.has_value());
+    const std::optional<MCMissionSave::MCHeader> header = MCMissionSave::ReadHeader(*kept);
+    REQUIRE(header.has_value());
+    CHECK_EQ(header->Time, last);
 }
 
 /// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>
@@ -1169,6 +1308,50 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         MCMenuScreens::LeaveCampaign();
         FinishChange();
     }
+}
+
+/// <summary>
+/// The game's own save before a mission never takes the place of a battle's save: one a player named so (0.9.4 let them,
+/// in small letters) stays as it is, and the game's goes under the next number, listed as before the mission; the next
+/// launch writes that one again. Red before: the battle's save written over.
+/// </summary>
+TEST_CASE_ISOLATED("game: the save before a mission never writes over a battle's save that has its name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t PortArthurBefore = 0x37b;
+    constexpr uint32_t SaveNameLength = 199;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const MCMissionSaveFile battle = MCMissionSave::Take();
+    const std::string name = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    REQUIRE(std::filesystem::remove(PathOf(name)));
+    const std::filesystem::path players = PathOf(MCMissionNames::Lowered(name));
+    REQUIRE(battle.Write(players));
+    const std::vector<uint8_t> bytes = BytesOf(players);
+    ToMainMenuFromTheBattle();
+
+    for (int32_t launch = 0; launch < 2; launch++)
+    {
+        MCTest::Scope scope(std::format("launch {}", launch));
+        REQUIRE(MCTestGame::StartCampaignMission());
+        CHECK(BytesOf(players) == bytes);
+        CHECK(std::filesystem::exists(PathOf(name + " 2")));
+        CHECK(!std::filesystem::exists(PathOf(name + " 3")));
+        ToMainMenuFromTheBattle();
+    }
+
+    MCSaves::Game().Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> listed = MCSaves::Game().Find(name + " 2");
+    REQUIRE(listed.has_value());
+    CHECK(listed->get().When == MCSaves::MCWhen::Before);
+    CHECK_EQ(listed->get().Mission, 1);
+    CHECK(MCSaves::IsGamesName(name + " 2"));
 }
 
 /// <summary>

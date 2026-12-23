@@ -2892,6 +2892,26 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     std::error_code removed;
     std::filesystem::remove(aside, removed);
     CHECK(!removed);
+
+#ifndef _WIN32
+    // One that's there but can't even be looked at isn't taken for none: a win doesn't write over it (red before).
+    const auto kept = [&winsPath]
+    {
+        std::ifstream file(winsPath, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
+
+    const std::string before = kept();
+    REQUIRE(!before.empty());
+    const std::filesystem::perms folder = std::filesystem::status(winsPath.parent_path()).permissions();
+    MCSoloMissions unread;
+    std::filesystem::permissions(winsPath.parent_path(), std::filesystem::perms::none);
+    unread.Won(MCSoloMissions::GoldFiles.front(), std::nullopt);
+    std::filesystem::permissions(winsPath.parent_path(), folder);
+    unread.Won(MCSoloMissions::GoldFiles.front(), std::nullopt);
+    MCRegistry::WaitForSaves();
+    CHECK_EQ(kept(), before);
+#endif
 }
 
 /// <summary>

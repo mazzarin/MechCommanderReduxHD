@@ -329,6 +329,35 @@ TEST_CASE("update disk: a crash's leftover beside a file is taken away with any 
     CHECK(std::filesystem::exists(other));
 }
 
+/// <summary>
+/// Only the names BesideName gives, whole, are a crash's leftovers: a file of the player's own beside the settings whose
+/// name only begins as one (a copy put aside), and a folder, stay. Red before: each was deleted.
+/// </summary>
+TEST_CASE("update disk: a file whose name only looks like a crash's leftover is left alone")
+{
+    const MCScratchFolder folder(Group, "sweep-others");
+    const std::filesystem::path settings = folder.Path() / "registry.cfg";
+    Write(settings, "text");
+    std::vector<std::filesystem::path> others;
+
+    for (const std::string_view middle :
+         {"2147483644-backup", "2147483644-", "2147483644-0 old", "2147483644x-0", "-0"})
+    {
+        others.push_back(folder.Path() / std::format("registry.cfg.{}.tmp", middle));
+        Write(others.back(), "text");
+    }
+
+    others.push_back(folder.Path() / "registry.cfg.2147483644-1.tmp");
+    REQUIRE(std::filesystem::create_directory(others.back()));
+    SweepBeside(settings);
+
+    for (const std::filesystem::path& other : others)
+    {
+        MCTest::Scope scope(MCFileSystem::ToUtf8(other.filename()));
+        CHECK(std::filesystem::exists(other));
+    }
+}
+
 TEST_CASE("content stage: the patch applied, files fetched from the zips holding them, checked, then swapped in")
 {
     MCRelease release(Group, "whole");

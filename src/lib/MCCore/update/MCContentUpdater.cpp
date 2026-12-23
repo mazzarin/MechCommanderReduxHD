@@ -12,6 +12,7 @@
 
 #include <array>
 #include <random>
+#include <ranges>
 
 namespace
 {
@@ -60,35 +61,47 @@ namespace
     }
 
     /// <summary>
-    /// <c>update.json</c> as kept: none yet is new. One that can't be read, or isn't as it must be, is never taken for
-    /// none, which would lower the issues kept: its copy, whose issues are as high, stands in for it until the next write;
-    /// with none to read, the check stops, saying why, and the file stays as it is.
+    /// What's kept: the newest of <c>update.json</c> and its copy, <c>update.json</c>'s where they're as new. One gone,
+    /// behind (another game's, or a write cut short between them) or that can't be read leaves it to the other; only with
+    /// both gone is it new. With none to read, the check stops, saying why, and the files stay as they are: they're never
+    /// taken for none, which would lower the issues kept.
     /// </summary>
     std::expected<MCReleaseFile::MCKept, std::string> ReadKept(const MCSetup& setup, MCUpdateDisk& disk)
     {
-        const auto kept = ReadKeptFile(setup, disk, MCReleaseFile::KeptFile);
+        std::optional<MCReleaseFile::MCKept> newest;
+        std::string problem;
 
-        if (kept)
+        for (const std::string_view file : KeptFiles | std::views::reverse)
         {
-            return kept->value_or(MCReleaseFile::MCKept{});
+            const auto kept = ReadKeptFile(setup, disk, file);
+
+            if (!kept && problem.empty())
+            {
+                problem = std::format("what updates keep can't be read ({}): {} is left as it is", kept.error(),
+                                      MCFileSystem::ToUtf8(KeptPath(setup, file)));
+            }
+            else if (kept && kept->has_value())
+            {
+                newest = newest ? MCReleaseFile::Newest(*newest, **kept) : **kept;
+            }
         }
 
-        const std::string problem =
-            std::format("what updates keep can't be read ({}): {} is left as it is", kept.error(),
-                        MCFileSystem::ToUtf8(KeptPath(setup, MCReleaseFile::KeptFile)));
-        const auto copy = ReadKeptFile(setup, disk, MCReleaseFile::KeptCopyFile);
+        if (problem.empty())
+        {
+            return newest.value_or(MCReleaseFile::MCKept{});
+        }
 
-        if (!copy || !copy->has_value())
+        if (!newest)
         {
             return std::unexpected(problem);
         }
 
-        SDL_Log("Updates: %s, its copy read in its place", problem.c_str());
-        return **copy;
+        SDL_Log("Updates: %s, the other read in its place", problem.c_str());
+        return *newest;
     }
 
     /// <summary>
-    /// Writes <c>update.json</c> durably, its folder made, its copy first: the copy's issues are then never lower.
+    /// Writes <c>update.json</c> durably, its folder made, its copy first: one stays whole whatever stops the other's write.
     /// </summary>
     std::expected<void, std::string> WriteKept(const MCSetup& setup, MCUpdateDisk& disk,
                                                const MCReleaseFile::MCKept& kept)
@@ -470,6 +483,15 @@ namespace
     std::expected<MCReleaseFor, MCFailure> ReleaseFor(const MCSetup& setup, MCUpdateDisk& disk,
                                                       MCContentStage::MCSource& source, bool newCopy = false)
     {
+        const auto read = source.ReadSigned(KeyListName, ReleasesName, MostSignedBytes);
+
+        if (!read)
+        {
+            return std::unexpected(SourceFailure(read.error(), source));
+        }
+
+        // What's kept as it is now, not as the fetch began, which may have taken long: another game's check or a skip
+        // written meanwhile stands, and files older than those it read are refused.
         const auto before = ReadKept(setup, disk);
 
         if (!before)
@@ -485,13 +507,6 @@ namespace
             kept.RolloutNumber = static_cast<uint32_t>(random());
         }
 
-        const auto read = source.ReadSigned(KeyListName, ReleasesName, MostSignedBytes);
-
-        if (!read)
-        {
-            return std::unexpected(SourceFailure(read.error(), source));
-        }
-
         const auto trusted =
             MCReleaseFile::Check(read->KeyList, read->Releases, setup.RootKeys, kept, setup.LowestKeyListIssue);
 
@@ -502,7 +517,7 @@ namespace
 
         kept = MCReleaseFile::Keep(kept, *trusted);
 
-        // Also when only a file of the two doesn't have it: no copy yet (a game from before it), or one damaged.
+        // Also when only a file of the two doesn't have it: no copy yet (a game from before it), one damaged, or behind.
         if (!std::ranges::all_of(KeptFiles,
                                  [&](std::string_view file)
                                  {

@@ -6,6 +6,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCSaves.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCSystemConfig.h"
@@ -158,7 +159,7 @@ auto MCLogistics::BeforeMissionName() const -> std::string
                                                      " could not find mission number in master mission file ");
     // "Operation %d Mission %d" (a printf format from the string table).
     const std::string format = LoadGameString(CurPlanet == 0 ? 0x37b : 0x387, 199);
-    return MCFormatPrintf(format.c_str(), operationNumber, missionNumber);
+    return MCSaves::GamesOwnName(MCFormatPrintf(format.c_str(), operationNumber, missionNumber));
 }
 
 auto MCLogistics::SaveOrAsk(const std::string& name, std::string_view goOn, const std::function<void()>& then) -> void

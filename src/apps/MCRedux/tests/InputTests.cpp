@@ -731,6 +731,61 @@ TEST_CASE("input: the Mac's Command is Ctrl while it's held, and its letters typ
     MCInput::Reset();
 }
 
+/// <summary>
+/// Ctrl is held to the game as long as one of its keys is: another let go meanwhile (a Ctrl beside the Mac's Command, or
+/// beside the other Ctrl) says nothing, where a forced order begun by the first ended.
+/// </summary>
+TEST_CASE("input: one of two keys held as Ctrl let go leaves Ctrl held")
+{
+#ifdef __APPLE__
+    constexpr std::array Others{std::pair{SDL_SCANCODE_LGUI, SDL_KMOD_LGUI},
+                                std::pair{SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL}};
+#else
+    constexpr std::array Others{std::pair{SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL}};
+#endif
+
+    for (const auto& [other, otherMod] : Others)
+    {
+        MCTest::Scope scope(SDL_GetScancodeName(other));
+        MCInput::Reset();
+        std::vector<uint32_t> ups;
+        MCInput::SetWindowProc(
+            [&ups](uint32_t message, uint32_t wParam, int32_t)
+            {
+                if (message == WM_KEYUP)
+                {
+                    ups.push_back(wParam);
+                }
+
+                return 0;
+            });
+
+        // As SDL sends them: the modifiers held once the key is down or up.
+        const auto key = [](SDL_Scancode scancode, bool down, SDL_Keymod mod)
+        {
+            SDL_Event made{};
+            made.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            made.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+            made.key.scancode = scancode;
+            made.key.mod = mod;
+            made.key.down = down;
+            MCInput::HandleEvent(made);
+        };
+
+        key(other, true, otherMod);
+        key(SDL_SCANCODE_LCTRL, true, static_cast<SDL_Keymod>(otherMod | SDL_KMOD_LCTRL));
+        key(SDL_SCANCODE_LCTRL, false, otherMod);
+        CHECK(MCInput::IsKeyDown(VK_CONTROL));
+        CHECK(ups.empty());
+        key(other, false, SDL_KMOD_NONE);
+        CHECK(!MCInput::IsKeyDown(VK_CONTROL));
+        CHECK(ups == std::vector<uint32_t>{VK_CONTROL});
+    }
+
+    MCInput::SetWindowProc({});
+    MCInput::Reset();
+}
+
 TEST_CASE("input: held, the mouse and keys reach nothing but Escape's own, and quitting still works")
 {
     MCInput::Reset();

@@ -753,6 +753,30 @@ namespace
         return kill(static_cast<pid_t>(id), 0) == 0 || errno == EPERM;
 #endif
     }
+
+    /// <summary>
+    /// The process that made the file beside another whose name has <paramref name="middle"/> between the other's and the
+    /// suffix (BesideName's <c>&lt;process&gt;-&lt;n&gt;</c>, digits alone); none for any other name: a player's own file.
+    /// </summary>
+    std::optional<uint32_t> MakerOf(std::string_view middle)
+    {
+        const auto number = [](std::string_view digits) -> std::optional<uint32_t>
+        {
+            uint32_t value = 0;
+            const char* const end = digits.data() + digits.size();
+            const auto [last, error] = std::from_chars(digits.data(), end, value);
+            return error == std::errc() && last == end ? std::optional(value) : std::nullopt;
+        };
+
+        const size_t dash = middle.find('-');
+
+        if (dash == std::string_view::npos || !number(middle.substr(dash + 1)).has_value())
+        {
+            return std::nullopt;
+        }
+
+        return number(middle.substr(0, dash));
+    }
 }
 
 void SweepBeside(const std::filesystem::path& path)
@@ -775,13 +799,11 @@ void SweepBeside(const std::filesystem::path& path)
 
         // <name>.<process>-<n>.tmp: left by a process that runs no more.
         const std::string_view middle(name.data() + stem.size(), name.size() - stem.size() - BesideSuffix.size());
-        const size_t dash = middle.find('-');
-        uint32_t process = 0;
+        const std::optional<uint32_t> process = MakerOf(middle);
+        std::error_code unread;
 
-        if (dash == std::string_view::npos ||
-            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): from_chars is given the end
-            std::from_chars(middle.data(), middle.data() + dash, process).ec != std::errc() ||
-            process == MCPort::ProcessId() || ProcessRunning(process))
+        if (!process.has_value() || !std::filesystem::is_regular_file(at->symlink_status(unread)) ||
+            *process == MCPort::ProcessId() || ProcessRunning(*process))
         {
             continue;
         }

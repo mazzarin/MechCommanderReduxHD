@@ -1581,6 +1581,35 @@ TEST_CASE("file: deleting a save removes the install's copy too")
     CHECK_EQ(left[0], std::string("other.sav"));
 }
 
+#ifndef _WIN32
+/// <summary>
+/// The registry's file there but not to be read (held by another program, its permissions) isn't taken for none: what
+/// this run sets is its own, and the file stays as it is. Red before: written over with the run's values alone.
+/// </summary>
+TEST_CASE("file: a registry that's there but can't be read is never written over")
+{
+    constexpr std::string_view Key = "Software\\Fasa Interactive\\MechCommander Expansion";
+    constexpr std::string_view NameValue = "Player Name";
+    constexpr std::string_view Kept = "a|player name=Firestorm\nb|campaign=2\n";
+    ScratchFolder folder("registry-unread");
+    const std::filesystem::path file = folder.Path() / "user/registry.cfg";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << Kept;
+    MCTestContextScope scope;
+    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    MCFileSystem::SetGameRoot(folder.Path() / "install");
+    MCFileSystem::SetUserRoot(folder.Path() / "user");
+    std::filesystem::permissions(file, std::filesystem::perms::none);
+    CHECK(!MCRegistry::Read(Key, NameValue).has_value());
+    MCRegistry::Write(Key, NameValue, "Hammer");
+    CHECK(MCRegistry::Read(Key, NameValue) == std::optional<std::string>("Hammer"));
+    MCRegistry::WaitForSaves();
+    std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+    std::ifstream in(file);
+    CHECK_EQ(std::string(std::istreambuf_iterator<char>(in), {}), Kept);
+}
+#endif
+
 /// <summary>
 /// The registry's values (registry.cfg) read back as soon as they're written, the file saved behind on a thread of its
 /// own, so the writer (a menu's button) waits for no disk; a value as stored already isn't saved again, and each user

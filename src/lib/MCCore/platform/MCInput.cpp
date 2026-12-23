@@ -709,7 +709,15 @@ namespace
         bool previousDown = key.repeat || !down;
         bool altDown = (key.mod & SDL_KMOD_ALT) != 0;
         bool ctrlDown = (key.mod & SDL_KMOD_CTRL) != 0;
-        setKey(vk, down);
+        // Port-only: a key of Ctrl's let go while another is held (the Mac's Command, the other Ctrl; the event says what's
+        // still held): Ctrl stays held, and the game isn't told it went, which ended the other's forced order.
+        const bool stillCtrl = !down && vk == VK_CONTROL && ctrlDown;
+
+        if (!stillCtrl)
+        {
+            setKey(vk, down);
+        }
+
         int sided = sidedModifier(key.scancode);
 
         if (sided != 0)
@@ -718,7 +726,7 @@ namespace
         }
 
         // Port-only (hotfix 0.8.1): a key-up SDL made up as the focus went lets the key go, and says nothing more.
-        if (onlyState)
+        if (onlyState || stillCtrl)
         {
             return;
         }

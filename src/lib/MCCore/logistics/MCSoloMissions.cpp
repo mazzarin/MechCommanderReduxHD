@@ -739,12 +739,15 @@ void MCSoloMissions::ReadWins()
     const std::filesystem::path path = WinsPath();
     std::error_code error;
 
-    if (path.empty() || !std::filesystem::exists(path, error))
+    const bool there = !path.empty() && std::filesystem::exists(path, error);
+
+    // (One that can't even be looked at isn't taken for none: below.)
+    if (!there && !error)
     {
         return;
     }
 
-    const std::uintmax_t bytes = std::filesystem::file_size(path, error);
+    const std::uintmax_t bytes = there ? std::filesystem::file_size(path, error) : 0;
     std::ifstream file;
 
     if (!error && bytes <= MostWinsBytes)

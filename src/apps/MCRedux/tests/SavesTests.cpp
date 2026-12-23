@@ -492,13 +492,15 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
     const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
     const std::string after = MCFormatPrintf(LoadGameString(PortArthurAfter, SaveNameLength).c_str(), 1, 1);
 
-    // The game's own names, whatever their letters' case, as their files are (the campaign's next save would take a
-    // battle's of that name): red before for the lower-case ones.
+    // The game's own names, whatever their letters' case, as their files are (the campaign's next save would take the
+    // player's of that name), in a battle's SAVE GAME and between missions: red before for the lower-case ones, and for
+    // all of them between missions.
     for (const std::string& name : {before, after, MCMissionNames::Lowered(before), MCMissionNames::Lowered(after)})
     {
         MCTest::Scope scope(name);
-        CHECK(MCSaves::IsGamesName(name, true));
-        CHECK(!MCSaves::IsGamesName(name + " mine", true));
+        CHECK(MCSaves::IsGamesName(name));
+        CHECK(MCSaves::IsGamesName(name + " 2"));
+        CHECK(!MCSaves::IsGamesName(name + " mine"));
     }
 
     REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
@@ -2061,21 +2063,29 @@ TEST_CASE_ISOLATED("game: LOAD GAME's DELETE asks first, then deletes the save a
     CHECK_EQ(screen.PickedSave(), std::optional<std::string>(before));
     CHECK(screen.Shown());
 
-    // SAVE GAME: a deleted save's NAME follows the pick to the save after it.
+    // SAVE GAME: a deleted save's NAME follows the pick to the save after it; the game's own, whose name isn't the
+    // player's to save under, offers an unused one.
+    constexpr std::string_view Newest = "Kaio, third try";
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();
     SaveFirstMission();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(Newest)), 0);
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
     RunWhileChanging();
-    REQUIRE_EQ(screen.Saves().size(), size_t{2});
+    REQUIRE_EQ(screen.Saves().size(), size_t{3});
     screen.Pick(0);
-    CHECK_EQ(screen.Name(), named);
-    screen.PressDelete();
-    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
-    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(screen.Name(), Newest);
+
+    for (const std::string& next : {named, before})
+    {
+        screen.PressDelete();
+        MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        CHECK_EQ(screen.PickedSave(), std::optional(next));
+        CHECK_EQ(screen.Name(), next == before ? MCSaves::FreeName().value_or(std::string()) : next);
+    }
+
     REQUIRE_EQ(screen.Saves().size(), size_t{1});
-    CHECK_EQ(screen.PickedSave(), std::optional<std::string>(before));
-    CHECK_EQ(screen.Name(), before);
 
     // LOAD GAME: the Delete key, then Enter twice, keeps the save.
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
