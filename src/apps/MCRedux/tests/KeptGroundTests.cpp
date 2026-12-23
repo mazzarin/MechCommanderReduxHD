@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "BusyBattle.h"
 #include "MCTest.h"
+#include "MCTestDraws.h"
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
@@ -19,6 +20,7 @@
 #include "platform/MCSavedUnder.h"
 #include "platform/MCShapeColumns.h"
 #include "platform/MCSlidingPixels.h"
+#include "platform/MCSoftwareRenderer.h"
 #include "platform/MCWindowShade.h"
 #include "sprite/MCPaletteNight.h"
 #include "sprite/MCSceneLights.h"
@@ -102,6 +104,12 @@ namespace
     /// <summary>A stretch's screens drawn as they came, from a draw that couldn't be held back: at most one in this many.</summary>
     constexpr int64_t MostSettledOf = 10;
 
+    /// <summary>
+    /// The most of its draws a zoom's stretch makes again where little on the map moves (a tenth; about one in sixty is
+    /// made, and more than one in three were each new size to draw all that stands on the ground again).
+    /// </summary>
+    constexpr double MostMadeZooming = 0.1;
+
     /// <summary>Whether a stretch shows the minimap (the CLASSIC map page): then it's laid, and checked, every frame.</summary>
     enum class MCMinimapShown
     {
@@ -131,11 +139,13 @@ namespace
             const MCKeptSquareCounts& square = MCMinimap::KeptCounts();
             const MCKeptGroundCounts made{.Still = ground.Still - _Ground.Still,
                                           .Shifted = ground.Shifted - _Ground.Shifted,
+                                          .Zoomed = ground.Zoomed - _Ground.Zoomed,
                                           .Whole = ground.Whole - _Ground.Whole,
                                           .WholeNew = ground.WholeNew - _Ground.WholeNew,
                                           .WholeUnalike = ground.WholeUnalike - _Ground.WholeUnalike,
                                           .WholeBusy = ground.WholeBusy - _Ground.WholeBusy,
                                           .WholeLost = ground.WholeLost - _Ground.WholeLost,
+                                          .Quads = ground.Quads - _Ground.Quads,
                                           .Boxes = ground.Boxes - _Ground.Boxes,
                                           .BoxPixels = ground.BoxPixels - _Ground.BoxPixels,
                                           .UnderPixels = ground.UnderPixels - _Ground.UnderPixels,
@@ -143,15 +153,16 @@ namespace
                                           .Renders = ground.Renders - _Ground.Renders,
                                           .Checked = ground.Checked - _Ground.Checked,
                                           .Different = ground.Different - _Ground.Different};
-            std::cout << std::format(
-                "  {}: the ground {} kept, {} moved ({} out of room), {} whole ({} new, {} unalike, {} busy, {} "
-                "lost); "
-                "{} boxes, {} pixels; {} pixels put back; {} checked, {} different; the minimap {} kept, {} fog drawn, "
-                "{} drawn, {} checked, {} different\n",
-                _Name, made.Still, made.Shifted, made.OutOfRoom, made.Whole, made.WholeNew, made.WholeUnalike,
-                made.WholeBusy, made.WholeLost, made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked,
-                made.Different, square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn,
-                square.Drawn - _Square.Drawn, square.Checked - _Square.Checked, square.Different - _Square.Different);
+            std::cout << std::format("  {}: the ground {} kept, {} moved, {} zoomed ({} out of room), {} whole "
+                                     "({} new, {} unalike, {} busy, {} lost); {} quads, {} boxes, {} pixels; "
+                                     "{} pixels put back; {} checked, {} different; the minimap {} kept, "
+                                     "{} fog drawn, {} drawn, {} checked, {} different\n",
+                                     _Name, made.Still, made.Shifted, made.Zoomed, made.OutOfRoom, made.Whole,
+                                     made.WholeNew, made.WholeUnalike, made.WholeBusy, made.WholeLost, made.Quads,
+                                     made.Boxes, made.BoxPixels, made.UnderPixels, made.Checked, made.Different,
+                                     square.Kept - _Square.Kept, square.FogDrawn - _Square.FogDrawn,
+                                     square.Drawn - _Square.Drawn, square.Checked - _Square.Checked,
+                                     square.Different - _Square.Different);
 
             if (made.Different != 0 && !ground.First.empty())
             {
@@ -166,10 +177,10 @@ namespace
             // Every ground the terrain window drew was kept or drawn whole by the keeper, and checked.
             CHECK(made.Checked > 0);
             CHECK_EQ(made.Checked, made.Renders);
-            CHECK_EQ(made.Checked, made.Still + made.Shifted + made.Whole);
+            CHECK_EQ(made.Checked, made.Still + made.Shifted + made.Zoomed + made.Whole);
             CHECK_EQ(made.Different, 0);
             // A pan moves where the ground starts, its pixels only when the room for that runs out: rarely.
-            CHECK(made.OutOfRoom * MostOutOfRoomOf <= made.Shifted + MostOutOfRoomOf);
+            CHECK(made.OutOfRoom * MostOutOfRoomOf <= made.Shifted + made.Zoomed + MostOutOfRoomOf);
             // Every minimap laid (kept, its fog drawn again or all of it) was checked; shown, it was laid every frame the
             // ground was drawn (never drawn directly instead), most of them from the kept square.
             const int64_t kept = square.Kept - _Square.Kept;
@@ -188,8 +199,16 @@ namespace
             CHECK(MCKeptScreen::Counts().Checked > _Screen.Checked);
             // What stands on the ground, held back wherever the ground was kept.
             EndKept("worlds", _World, MCKeptWorld::Counts());
-            CHECK_EQ(MCKeptWorld::Counts().Checked - _World.Checked, made.Still + made.Shifted);
+            CHECK_EQ(MCKeptWorld::Counts().Checked - _World.Checked, made.Still + made.Shifted + made.Zoomed);
             return made;
+        }
+
+        /// <summary>How much of what was drawn on the ground since the stretch began was made again, not kept (0 to 1).</summary>
+        double WorldMade() const
+        {
+            const MCKeptDrawsCounts& now = MCKeptWorld::Counts();
+            return static_cast<double>(now.Made - _World.Made) /
+                   static_cast<double>(std::max<int64_t>(now.Held - _World.Held, 1));
         }
 
     private:
@@ -261,9 +280,74 @@ namespace
         MCKeptDrawsCounts _World;
     };
 
+    /// <summary>The zoom eases by the test's own clock, a sixtieth of a second a frame, for the test's life.</summary>
+    class MCEaseBySixtieths
+    {
+    public:
+        MCEaseBySixtieths()
+        {
+            MCZoomEaseClock = [this]
+            { return static_cast<uint32_t>(_Frame * MillisecondsPerSecond / FramesPerSecond); };
+        }
+
+        ~MCEaseBySixtieths() { MCZoomEaseClock = nullptr; }
+        MCEaseBySixtieths(const MCEaseBySixtieths&) = delete;
+        MCEaseBySixtieths& operator=(const MCEaseBySixtieths&) = delete;
+
+        void NextFrame() { ++_Frame; }
+
+    private:
+        static constexpr int64_t MillisecondsPerSecond = 1000;
+        static constexpr int64_t FramesPerSecond = 60;
+        int64_t _Frame = 0;
+    };
+
+    /// <summary>The world surface's new sizes over a stretch: how many it grew and shrank by, odd and even.</summary>
+    class MCSizesTaken
+    {
+    public:
+        explicit MCSizesTaken(const MCViewWindow& view)
+            : _View(view), _Width(view.WorldWidth()), _Height(view.WorldHeight())
+        {
+        }
+
+        /// <summary>A frame was drawn: whether the surface was made another size for it.</summary>
+        bool Note()
+        {
+            const int32_t wider = _View.WorldWidth() - _Width;
+            const int32_t taller = _View.WorldHeight() - _Height;
+            _Width += wider;
+            _Height += taller;
+
+            if (wider == 0 && taller == 0)
+            {
+                return false;
+            }
+
+            const bool larger = wider > 0 || taller > 0;
+            (larger ? Grew : Shrank)++;
+            (wider % 2 != 0 ? OddAcross : EvenAcross)++;
+            (taller % 2 != 0 ? OddDown : EvenDown)++;
+            return true;
+        }
+
+        int64_t Grew = 0;
+        int64_t Shrank = 0;
+        int64_t OddAcross = 0;
+        int64_t EvenAcross = 0;
+        int64_t OddDown = 0;
+        int64_t EvenDown = 0;
+
+    private:
+        const MCViewWindow& _View;
+        int32_t _Width;
+        int32_t _Height;
+    };
+
     /// <summary>
-    /// The tour a mission's view takes: still frames, pans every way slow and fast, a zoom in and out (easing), a jump
-    /// across the map and back; each stretch's frames checked, the pans' laid from the kept ground.
+    /// The tour a mission's view takes: still frames, pans every way slow and fast, zooms in and out (easing), some turned
+    /// round on their way as the window's width changes, a jump across the map and back; each stretch's frames checked, the
+    /// pans' and the zooms' laid from the kept ground.
     /// </summary>
     void TourTheView(MCMinimapShown minimap = MCMinimapShown::Yes)
     {
@@ -316,22 +400,107 @@ namespace
             CHECK(counts.Shifted * 2 > counts.Checked);
         }
 
+        const std::shared_ptr<MCViewWindow> view = Eye()->View();
+        REQUIRE(view != nullptr);
+        // Sixtieths of a second: enough for the longest zoom to arrive.
+        constexpr int32_t FramesAZoom = 45;
+
+        // Zooms in and out by the keys' steps and further, eased as a player's are, the view still and panning: laid from
+        // the kept ground through every new size, odd or even, larger or smaller.
         {
             MCKeptStretch zooms("zooms", minimap);
-            const std::shared_ptr<MCViewWindow> view = Eye()->View();
-            REQUIRE(view != nullptr);
+            MCEaseBySixtieths clock;
+            MCSizesTaken sizes(*view);
+            int64_t eased = 0;
+            int64_t shaded = 0;
 
-            for (const float factor : {0.8f, 1.25f, 1.6f, 0.625f})
+            struct Zoom
             {
-                view->ZoomBy(factor);
+                float Factor = 1.0f;
+                Pan By;
+            };
 
-                for (int32_t frame = 0; frame < 10; frame++)
+            constexpr float KeyStep = MCTacticalInterface::ZoomKeyStep;
+            constexpr std::array<Zoom, 6> Zooms = {
+                Zoom{1.0f / KeyStep, {}},
+                Zoom{KeyStep, {}},
+                Zoom{KeyStep, {2.0f, 1.0f}},
+                Zoom{1.0f / KeyStep, {-3.0f, 5.0f}},
+                Zoom{MCViewWindow::ZoomFurthest / MCViewWindow::ZoomClosest, {}},
+                Zoom{MCViewWindow::ZoomClosest / MCViewWindow::ZoomFurthest, {1.0f, 0.0f}}};
+
+            for (const Zoom& zoom : Zooms)
+            {
+                view->ZoomBy(zoom.Factor);
+
+                for (int32_t frame = 0; frame < FramesAZoom; frame++)
                 {
-                    PanFrame(2.0f, 1.0f);
+                    clock.NextFrame();
+                    PanFrame(zoom.By.Across, zoom.By.Down);
+                    eased += sizes.Note() ? 1 : 0;
+                    shaded += MCWindowShade::Of(*view->WorldWindow) != nullptr ? 1 : 0;
                 }
+
+                CHECK_EQ(view->ZoomHeight, view->ZoomTarget);
             }
 
-            zooms.End();
+            const MCKeptGroundCounts counts = zooms.End();
+            std::cout << std::format(
+                "    {} sizes: {} larger, {} smaller; across {} odd, {} even; down {} odd, {} even\n", eased,
+                sizes.Grew, sizes.Shrank, sizes.OddAcross, sizes.EvenAcross, sizes.OddDown, sizes.EvenDown);
+            CHECK(sizes.Grew > 0);
+            CHECK(sizes.Shrank > 0);
+            CHECK(sizes.OddAcross > 0);
+            CHECK(sizes.EvenAcross > 0);
+            CHECK(sizes.OddDown > 0);
+            CHECK(sizes.EvenDown > 0);
+            // Every one of them kept the ground, and what stands on it with it.
+            CHECK_EQ(counts.Zoomed, eased);
+            CHECK_EQ(counts.Whole, 0);
+            CHECK(zooms.WorldMade() < MostMadeZooming);
+            // By night each was shown darkened (the pictures' check can't tell: it shows the world through the same shade).
+            CHECK_EQ(shaded, MCPaletteNight::Shown() ? counts.Checked : 0);
+        }
+
+        // The window made narrower and its own width again before each frame, the view at rest and then through zooms
+        // turned round on their way: two or three new sizes to a frame, the picture cut by one, its edges drawn again.
+        {
+            MCKeptStretch turns("zooms turned round, the window's width changed", minimap);
+            MCEaseBySixtieths clock;
+            const int32_t width = view->Width();
+            const int32_t height = view->Height();
+            constexpr int32_t Narrower = 160;
+            constexpr int32_t FramesATurn = 5;
+            constexpr int32_t Turns = 8;
+            int32_t turned = 0;
+
+            for (int32_t turn = 0; turn < Turns; turn++)
+            {
+                for (int32_t frame = 0; frame < FramesATurn; frame++)
+                {
+                    view->Resize(width - Narrower, height);
+                    view->Resize(width, height);
+                    clock.NextFrame();
+                    PanFrame(0.0f, 0.0f);
+                }
+
+                turned += view->ZoomHeight != view->ZoomTarget ? 1 : 0;
+                view->ZoomBy(turn % 2 == 0 ? MCTacticalInterface::ZoomKeyStep
+                                           : 1.0f / MCTacticalInterface::ZoomKeyStep);
+            }
+
+            // The view arrives, back where it was.
+            for (int32_t frame = 0; frame < FramesAZoom; frame++)
+            {
+                clock.NextFrame();
+                PanFrame(0.0f, 0.0f);
+            }
+
+            CHECK_EQ(view->ZoomHeight, view->ZoomTarget);
+            const MCKeptGroundCounts counts = turns.End();
+            CHECK_EQ(turned, Turns - 1);
+            CHECK(counts.Zoomed >= int64_t{Turns} * FramesATurn);
+            CHECK_EQ(counts.Whole, 0);
         }
 
         {
@@ -526,6 +695,57 @@ TEST_CASE_ISOLATED(
     CHECK(counts.UnderPixels > 0);
 
     all.End();
+}
+
+/// <summary>
+/// The busy battle with a zoom key pressed whenever the view arrives, out to the furthest zoom and in to the closest, so
+/// nearly every frame is of another size: the ground and what stands on it as drawn whole, every frame, kept through the
+/// zooms.
+/// </summary>
+TEST_CASE_ISOLATED("game: the software renderer's kept ground draws the busy battle zoomed in and out as drawn whole")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootAsPlayer();
+    const MCCheckKept check;
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    ShowMapPage();
+    const std::shared_ptr<MCViewWindow> view = MCMainView();
+    REQUIRE(view != nullptr);
+    MCEaseBySixtieths clock;
+    MCSizesTaken sizes(*view);
+    MCKeptStretch battle("the busy battle, zooming");
+    bool out = true;
+    int64_t eased = 0;
+
+    for (int32_t turn = 0; turn < MCBusyBattle::StageTurns; turn++)
+    {
+        if (view->ZoomHeight == view->ZoomTarget &&
+            !view->ZoomBy(out ? MCTacticalInterface::ZoomKeyStep : 1.0f / MCTacticalInterface::ZoomKeyStep))
+        {
+            out = !out;
+        }
+
+        MCBusyBattle::Stage(turn);
+        ActiveMainCamera()->SetPosition(MCBusyBattle::InView(turn));
+        clock.NextFrame();
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        eased += sizes.Note() ? 1 : 0;
+    }
+
+    const MCKeptGroundCounts counts = battle.End();
+    std::cout << std::format("    {} sizes: {} larger, {} smaller\n", eased, sizes.Grew, sizes.Shrank);
+    CHECK(sizes.Grew > 0);
+    CHECK(sizes.Shrank > 0);
+    CHECK(eased * 2 > MCBusyBattle::StageTurns);
+    // (Its view jumps from one part of the battle to the next now and then.)
+    CHECK(counts.Zoomed * 10 > eased * 9);
+    // What stood still was kept through them (a little over half of the draws were made again, not all).
+    constexpr double MostMadeFighting = 0.7;
+    CHECK(battle.WorldMade() < MostMadeFighting);
 }
 
 /// <summary>
@@ -835,6 +1055,98 @@ namespace
 }
 
 /// <summary>
+/// Any rows of a registered shape drawn from where they're known to start are the rows drawn by stepping over those above,
+/// and it's those starts they're drawn from; they go with its bytes, and none are given of a shape nobody registered, one
+/// whose rows run past its data, or a table cut shorter than the one walked.
+/// </summary>
+TEST_CASE("platform: a shape's rows drawn from their kept starts are those drawn by stepping over the rows above")
+{
+    constexpr int32_t ShapeWidth = 70;
+    constexpr int32_t ShapeHeight = 41;
+    constexpr int32_t WindowWidth = 90;
+    // A shape's header, before its rows.
+    constexpr size_t ShapeRowsAt = 0x18;
+    std::mt19937 dice(41);
+    MCShapeColumns& columns = MCShapeColumns::Instance();
+
+    for (const bool blended : {false, true})
+    {
+        const std::vector<uint8_t> table = MCTestDraws::SomeShape(ShapeWidth, ShapeHeight, blended, dice);
+        MCShapeCommand command{.ShapeTable = table,
+                               .ShapeNum = 0,
+                               .SkipRows = 0,
+                               .Rows = ShapeHeight,
+                               .Top = 0,
+                               .Left = 5,
+                               .Lo = 0,
+                               .Hi = WindowWidth - 1,
+                               .Op = blended ? MCShapeOp::Alpha : MCShapeOp::Draw};
+        columns.Reach(command);
+        CHECK(columns.RowStarts(command).empty());
+
+        MCTestDraws::MCRegistered shape(table, MCDataKind::Shapes);
+        command.ShapeTable = shape.Bytes;
+        CHECK(columns.RowStarts(command).empty());
+        columns.Reach(command);
+        const std::span<const uint32_t> given = columns.RowStarts(command);
+        const std::vector<uint32_t> starts(given.begin(), given.end());
+        REQUIRE_EQ(starts.size(), static_cast<size_t>(ShapeHeight));
+        const std::shared_ptr<MCWindow> before = MCWindow::Make(WindowWidth, ShapeHeight);
+        std::ranges::generate(before->Bytes(), [&dice] { return static_cast<uint8_t>(dice()); });
+        const auto drawn = [&](int32_t skip, int32_t rows, std::span<const uint32_t> from)
+        {
+            const std::shared_ptr<MCWindow> window = MCWindow::Make(WindowWidth, ShapeHeight);
+            std::ranges::copy(before->Bytes(), window->Bytes().begin());
+            command.SkipRows = skip;
+            command.Rows = rows;
+            command.RowStarts = from;
+            MCSoftwareRenderer::Instance().Shape(*window, command);
+            return window;
+        };
+
+        const auto same = [](const std::shared_ptr<MCWindow>& one, const std::shared_ptr<MCWindow>& other)
+        { return std::ranges::equal(one->Bytes(), other->Bytes()); };
+
+        for (int32_t skip = 0; skip < ShapeHeight; ++skip)
+        {
+            const int32_t rows = std::min(1 + static_cast<int32_t>(dice() % ShapeHeight), ShapeHeight - skip);
+
+            if (!same(drawn(skip, rows, starts), drawn(skip, rows, {})))
+            {
+                FAIL_CHECK(std::format("{} rows from row {} aren't the same", rows, skip));
+            }
+        }
+
+        // Told another start, it draws from there: the starts are used, not stepped to.
+        std::vector<uint32_t> other = starts;
+        other[1] = starts[2];
+        CHECK(same(drawn(1, 1, other), drawn(2, 1, {})));
+
+        // The table up to its last row's first byte.
+        command.ShapeTable =
+            std::span<const uint8_t>(shape.Bytes).first(MCShapeOffset(shape.Bytes, 0) + ShapeRowsAt + starts.back());
+        CHECK(columns.RowStarts(command).empty());
+        command.ShapeTable = shape.Bytes;
+        CHECK_EQ(columns.RowStarts(command).size(), starts.size());
+
+        MCRenderer::DataChanged(shape.Bytes);
+        CHECK(columns.RowStarts(command).empty());
+        columns.Reach(command);
+        CHECK_EQ(columns.RowStarts(command).size(), starts.size());
+        MCRenderer::UnregisterData(std::span(shape.Bytes).first(1));
+        CHECK(columns.RowStarts(command).empty());
+
+        // Its last row's end is missing.
+        MCTestDraws::MCRegistered cut(std::vector<uint8_t>(table.begin(), table.end() - 1), MCDataKind::Shapes);
+        command.ShapeTable = cut.Bytes;
+        command.SkipRows = 0;
+        command.Rows = 1;
+        columns.Reach(command);
+        CHECK(columns.RowStarts(command).empty());
+    }
+}
+
+/// <summary>
 /// A registered shape's columns are walked once and kept: drawn again, anywhere and cut any way, it saves every pixel it
 /// writes; its bytes changed, or its block gone and another's in its place, it's walked again. A shape that isn't
 /// registered, or whose rows below the pane run past its data, saves what it writes without them.
@@ -1027,6 +1339,68 @@ TEST_CASE("platform: a picture moved in its room is the picture moved by its pix
 
         // With room most moves move no pixels; without any, all of them do.
         CHECK(withRoom ? inRoom > outOfRoom && outOfRoom > 0 : outOfRoom > inRoom);
+    }
+}
+
+/// <summary>
+/// A window made one size after another with its picture kept, among moves, against pixels copied one by one: each pixel
+/// where it moved to, those that left the window gone, zeros where there were none.
+/// </summary>
+TEST_CASE("platform: a picture kept through its window's new sizes is the picture moved and cut")
+{
+    constexpr int32_t Sizes = 2000;
+    constexpr int32_t Most = 90;
+    constexpr uint32_t Seed = 22;
+    std::mt19937 random(Seed);
+    const auto between = [&random](int32_t least, int32_t most)
+    { return least + static_cast<int32_t>(random() % static_cast<uint32_t>(most - least + 1)); };
+    const auto window = std::make_shared<MCWindow>();
+    int32_t width = between(1, Most);
+    int32_t height = between(1, Most);
+    MCSlidingPixels::Make(*window, width, height, true);
+    std::ranges::generate(window->Bytes(), [&random] { return static_cast<uint8_t>(random()); });
+    std::vector<uint8_t> expected(window->Bytes().begin(), window->Bytes().end());
+
+    for (int32_t size = 0; size < Sizes; size++)
+    {
+        // A little larger or smaller, as a zoom is, or any size; its middle where it was, or moved anywhere.
+        const bool eased = random() % 4 != 0;
+        const int32_t nextWidth = eased ? std::clamp(width + between(-9, 9), 1, Most) : between(1, Most);
+        const int32_t nextHeight = eased ? std::clamp(height + between(-9, 9), 1, Most) : between(1, Most);
+        const int32_t dx = eased ? (nextWidth - 1) / 2 - (width - 1) / 2 : between(-Most, Most);
+        const int32_t dy = eased ? (nextHeight - 1) / 2 - (height - 1) / 2 : between(-Most, Most);
+        std::vector<uint8_t> next(static_cast<size_t>(nextWidth) * static_cast<size_t>(nextHeight));
+
+        for (int32_t y = std::max(0, dy); y < std::min(nextHeight, height + dy); y++)
+        {
+            for (int32_t x = std::max(0, dx); x < std::min(nextWidth, width + dx); x++)
+            {
+                next[static_cast<size_t>(y * nextWidth + x)] = expected[static_cast<size_t>((y - dy) * width + x - dx)];
+            }
+        }
+
+        MCSlidingPixels::Resize(*window, nextWidth, nextHeight, dx, dy);
+        REQUIRE_EQ(window->XMax + 1, nextWidth);
+        REQUIRE_EQ(window->YMax + 1, nextHeight);
+
+        if (!std::ranges::equal(window->Bytes(), next))
+        {
+            FAIL_CHECK(std::format("size {}: {} x {} made {} x {}, moved ({}, {})", size, width, height, nextWidth,
+                                   nextHeight, dx, dy));
+            break;
+        }
+
+        width = nextWidth;
+        height = nextHeight;
+
+        // Most of the time moved on in its room too, so that it doesn't start from the middle of it; every pixel new.
+        if (random() % 4 != 0)
+        {
+            MCSlidingPixels::Move(*window, between(1 - width, width - 1), between(1 - height, height - 1));
+        }
+
+        std::ranges::generate(window->Bytes(), [&random] { return static_cast<uint8_t>(random()); });
+        expected.assign(window->Bytes().begin(), window->Bytes().end());
     }
 }
 

@@ -75,6 +75,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCHoldLists.h"
+#include "sprite/MCOpeningLists.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCSpriteTree.h"
 #include "sprite/MCSceneLights.h"
@@ -424,6 +425,54 @@ TEST_CASE_ISOLATED("game: a mech put in the lance at the briefing is held from t
     Settle();
     CHECK_EQ(MCHdArt::HeldBytes(), before + stored);
     CHECK(MCHdArt::HoldsFor(mission));
+}
+
+/// <summary>
+/// Port-only (SPEC-memory.md's "From the briefing"): every mission of the game's two campaigns has its row in both lists
+/// the program carries, what its load holds and what its opening draws first (the expansion's last had neither, its HD
+/// art all read under the loading bar).
+/// </summary>
+TEST_CASE_ISOLATED("game: every mission of the two campaigns is in the program's hold and opening lists")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Booted first: the campaigns' files lie in the game's archives.
+    REQUIRE(MCTestGame::StartLogistics());
+    std::string missing;
+
+    for (const MCSaves::MCCampaign campaign : {MCSaves::MCCampaign::Original, MCSaves::MCCampaign::Expansion})
+    {
+        const std::expected<MCMissionLists, int32_t> lists =
+            MCMission::ReadCampaignLists(MCSaves::MasterFileOf(campaign));
+        REQUIRE(lists.has_value());
+        const std::span<const std::string> played =
+            MCFanCampaign::PlayedScenarios(lists->Scenarios, lists->LastScenario);
+        REQUIRE(!played.empty());
+
+        for (const std::string& scenario : played)
+        {
+            const auto lacks = [&scenario](const auto& missions)
+            {
+                return std::ranges::none_of(missions,
+                                            [&](const auto& listed) { return MCIEquals(listed.Name, scenario); });
+            };
+
+            if (lacks(MCHoldLists::Missions))
+            {
+                missing += std::format("{} (hold) ", scenario);
+            }
+
+            if (lacks(MCOpeningLists::Missions))
+            {
+                missing += std::format("{} (opening) ", scenario);
+            }
+        }
+    }
+
+    CHECK_EQ(missing, std::string());
 }
 
 /// <summary>

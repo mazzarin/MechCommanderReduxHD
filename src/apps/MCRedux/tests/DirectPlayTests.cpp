@@ -895,6 +895,39 @@ TEST_CASE("directplay: the host takes one player a joiner, named as the game's m
 }
 
 /// <summary>
+/// Issue #25: the session's groups are its host's: a joiner makes none (the game's never asks to). One's with data near a
+/// frame's megabyte went into every join's answer after it, which no joiner reads: nobody new could join the room, though
+/// that joiner left.
+/// </summary>
+TEST_CASE("directplay: a joiner makes no group in the session, and new machines still join it")
+{
+    constexpr size_t HugeData = 600 * 1024;
+    ThreeMachines session(29403);
+    const std::vector<uint8_t> huge(HugeData, 0x5a);
+    const std::map<uint32_t, std::string> groups{{session.Team, "Team"}};
+
+    for (int32_t asked = 0; asked < 2; asked++)
+    {
+        uint32_t group = 0;
+        CHECK_EQ(
+            WithHostRunning(
+                *session.Host, [&]
+                { return session.AnnMachine.CreateGroup(group, DPNAME{std::string("Ann's"), std::nullopt}, huge, 0); }),
+            uint32_t{DPERR_CANTCREATEGROUP});
+    }
+
+    // The host's own group's data is its own to set.
+    REQUIRE_EQ(session.AnnMachine.SetGroupData(session.Team, huge, 0), DP_OK);
+    Drain(session.CatMachine, {*session.Host, session.AnnMachine});
+    CHECK(Listed(*session.Host, true) == groups);
+    CHECK(Listed(session.CatMachine, true) == groups);
+    REQUIRE_EQ(session.AnnMachine.Close(), DP_OK);
+    MCDirectPlay danMachine;
+    JoinAs(danMachine, *session.Host, session.Address, "Dan");
+    CHECK(Listed(danMachine, true) == groups);
+}
+
+/// <summary>
 /// The host's link cut (its machine gone without a word): the session goes on under Ann's machine, the earliest
 /// joined, with the same instance, players, ids and groups; Cat's machine comes back to it. Ann's game hears Bob leave
 /// (out of his group first, flagged as the hub's player) and that it hosts; Cat's hears Bob leave. Messages go between
@@ -960,6 +993,62 @@ TEST_CASE("directplay: the host's link cut, the session rolls over to the earlie
     REQUIRE(danJoined.has_value());
     CHECK_EQ(danJoined->SystemType(), uint32_t{DPSYS_CREATEPLAYERORGROUP});
     CHECK_EQ(danJoined->As<DPMSG_CREATEPLAYERORGROUP>().dpId, dan);
+}
+
+namespace
+{
+    /// <summary>
+    /// The host at <paramref name="address"/> goes and Ann's machine takes the session over, Cat's coming back to it: Dan,
+    /// new, finds it at the same address and joins it there, on the port MCO's relay reaches the game on too (HostPort).
+    /// Then Ann's machine leaves in its turn: Cat's takes the session over, Dan's coming back to it.
+    /// </summary>
+    void JoinWhereTheHostWas(std::string address)
+    {
+        ThreeMachines session(std::move(address));
+        session.Host.reset();
+        Drain(session.AnnMachine, {session.CatMachine});
+        Drain(session.CatMachine, {session.AnnMachine});
+        REQUIRE(session.AnnMachine.IsSessionHostPlayer(session.Ann));
+        CHECK(!session.CatMachine.RollingOver());
+
+        MCDirectPlay danMachine;
+        const uint32_t dan = JoinAs(danMachine, session.AnnMachine, session.Address, "Dan");
+        const std::map<uint32_t, std::string> players{{session.Ann, "Ann"}, {session.Cat, "Cat"}, {dan, "Dan"}};
+        CHECK(Listed(session.AnnMachine, false) == players);
+        CHECK(Listed(danMachine, false) == players);
+
+        // Ann's next session is on the port this one is: where Cat, who came back to it, looks for it as Dan does.
+        const std::string onItsPort = std::format(":{}", session.AnnMachine.HostPort());
+        CHECK(danMachine.JoinedAddress().value_or("").ends_with(onItsPort));
+        CHECK(session.CatMachine.JoinedAddress().value_or("").ends_with(onItsPort));
+
+        REQUIRE_EQ(session.AnnMachine.Leave(), DP_OK);
+        Drain(session.CatMachine, {danMachine});
+        Drain(danMachine, {session.CatMachine});
+        CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
+        const std::map<uint32_t, std::string> left{{session.Cat, "Cat"}, {dan, "Dan"}};
+        CHECK(Listed(session.CatMachine, false) == left);
+        CHECK(Listed(danMachine, false) == left);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a session rolled over takes new machines at its old host's address, one typed on a LAN or an
+/// internet game's code: a search there takes no answer naming another port (issue #25), and the new hub's named the one
+/// it had listened on as a guest, so nobody new found the room.
+/// </summary>
+TEST_CASE("directplay: a session rolled over is found and joined at the address its host had")
+{
+    JoinWhereTheHostWas("127.0.0.1:29401");
+}
+
+TEST_CASE("directplay: an internet game rolled over, over its links, is found and joined by its code")
+{
+    MCTestContextScope scope;
+    MCFakeSignalBoard board;
+    board.Host("K7QF", "this game");
+    scope.Context().SetNet(std::make_unique<MCIceTransport>(board.Endpoint("this game")));
+    JoinWhereTheHostWas("K7QF:29402");
 }
 
 /// <summary>
@@ -1053,7 +1142,7 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
     std::vector<Received> ann = Drain(session.AnnMachine, {});
     REQUIRE(std::ranges::contains(SystemTypes(ann), uint32_t{DPSYS_HOST}));
 
-    // A search on the session's port is answered by the new hub, naming its own port: an impostor connects there and
+    // A search on the session's port is answered by the new hub, naming that port: an impostor connects there and
     // asks to be Cat's machine.
     uint16_t hubPort = 0;
     {
@@ -1084,7 +1173,7 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
     }
 
     REQUIRE(hubPort != 0);
-    CHECK(hubPort != port);
+    CHECK_EQ(hubPort, port);
     const MCSocket::Handle impostor = MCSocket::ConnectTcp({MCSocket::LoopbackIp, hubPort}, 1000);
     REQUIRE(impostor != MCSocket::InvalidHandle);
     std::vector<uint8_t> resume;

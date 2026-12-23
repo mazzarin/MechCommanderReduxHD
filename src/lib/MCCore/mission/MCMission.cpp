@@ -956,7 +956,7 @@ auto MCMission::Run() -> int32_t
                 {
                     // Port-only (SPEC-menus.md's stage 2): the campaign's last mission won, its two end movies, then the
                     // main menu (MCX.EXE quit the game).
-                    if (GameOver && GlobalGameSegment == 0 && InDemo == 0)
+                    if (EndsAtMainMenu())
                     {
                         EndToMainMenu();
                         break;
@@ -1010,6 +1010,14 @@ auto MCMission::Run() -> int32_t
             }
 
             EscapedSmackerMovie = 0;
+
+            // Port-only (SPEC-menus.md's stage 2): the first of the campaign's end movies escaped goes to the main menu, as
+            // the last over does.
+            if (EndsAtMainMenu())
+            {
+                EndToMainMenu();
+                break;
+            }
 
             if (GameOver)
             {
@@ -2401,6 +2409,11 @@ auto MCMission::LetGoHoldUnlessKept() const -> void
     {
         MCHdArt::LetGoHold();
     }
+}
+
+auto MCMission::EndsAtMainMenu() const -> bool
+{
+    return GameOver && GlobalGameSegment == 0 && InDemo == 0;
 }
 
 auto MCMission::EndToMainMenu() -> void

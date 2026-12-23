@@ -175,6 +175,29 @@ TEST_CASE("logistics: the text formatter measures %n lines a font height and a r
     CHECK_EQ(formatter.Process(std::string_view("a\0%n%n", 6), std::nullopt, 100, 0), 0);
 }
 
+/// <summary>
+/// A briefing's file loses its closing line end, and no letter with it: the original dropped its last two bytes whatever
+/// they were, so a fan mission's that ends in an LF or in none lost a letter or two (a UTF-8 letter's half of one).
+/// </summary>
+TEST_CASE("logistics: a briefing's file loses its closing line end alone, whichever it is")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+
+    for (const std::string_view end : {"\r\n", "\n", "\r", ""})
+    {
+        const MCTest::Scope ending(std::format("a line end of {} bytes", end.size()));
+        files.AddFile("data\\missions\\cafe.txt", std::format("%cCaf\xC3\xA9{}", end));
+        CHECK_EQ(MCSmuti::ReadFile("data\\missions\\cafe.txt"), std::string("%cCaf\xC3\xA9"));
+    }
+
+    // Its last line's own code stays, and only one line end goes.
+    files.AddFile("data\\missions\\end.txt", std::string_view("END DISPATCH%n\r\n\r\n"));
+    CHECK_EQ(MCSmuti::ReadFile("data\\missions\\end.txt"), std::string("END DISPATCH%n\r\n"));
+    files.AddFile("data\\missions\\empty.txt", std::string_view());
+    CHECK(MCSmuti::ReadFile("data\\missions\\empty.txt").empty());
+}
+
 TEST_CASE("game: the text formatter wraps a line at the last space that fits and centres a %c line")
 {
     LogisticsScreen screen;

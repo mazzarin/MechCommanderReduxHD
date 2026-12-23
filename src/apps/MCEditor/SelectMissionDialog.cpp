@@ -286,6 +286,9 @@ void SelectMissionDialog::deleteMission()
 
         do
         {
+            // Port-only (Redux HD): the orders its last Quick Save wrote.
+            DeleteFile(QuickOrdersPath(missions.m_ScriptFileName));
+
             if (units.FindFirst(unitFilter))
             {
                 do

@@ -987,13 +987,18 @@ namespace
     constexpr std::string_view NoPlayerName = "Player";
 }
 
+auto KeepsPlayerName(std::string_view name) -> bool
+{
+    return name.size() + 1 <= NameBufferSize;
+}
+
 auto SavedPlayerName() -> std::optional<std::string>
 {
     // The name last entered on the multiplayer screens (HKLM\Software\FASA Interactive\MechCommander Expansion,
     // "Player Name"; the port's registry file).
     if (std::optional<std::string> saved =
             MCRegistry::Read("Software\\FASA Interactive\\MechCommander Expansion", "Player Name");
-        saved.has_value() && saved->size() + 1 <= NameBufferSize)
+        saved.has_value() && KeepsPlayerName(*saved))
     {
         return saved;
     }

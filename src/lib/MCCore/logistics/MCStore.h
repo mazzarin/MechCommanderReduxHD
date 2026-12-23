@@ -7,6 +7,7 @@
 // original's confirmed dialogs did); which parts the store lists, and a part's texts. What sells, and for how much,
 // is decided here alone: both screens and a co-op host's orders ask Offer and sell through Sell. The sounds, the words
 // and a purchase's rows are the caller's.
+#include <map>
 
 class MCLogPart;
 class MCLogWarrior;
@@ -90,6 +91,16 @@ namespace MCStore
 
     /// <summary>Whether <paramref name="each"/> resource points pay for one more after <paramref name="quantity"/>.</summary>
     bool PaysFor(int32_t each, int32_t quantity);
+
+    /// <summary>Port-only: a store 'Mech's name, as its type's: its first variant's file.</summary>
+    std::string MechFile(const MCPurMech& purMech);
+
+    /// <summary>
+    /// Port-only (co-op): the variant each store 'Mech shows, by its <see cref="MechFile"/>; and put back on the store's
+    /// 'Mechs, which a seat's state read makes anew. Both menu styles' PURCHASING keep them over it.
+    /// </summary>
+    std::map<std::string, int32_t> ShownVariants();
+    void ShowVariants(const std::map<std::string, int32_t>& shown);
 
     /// <summary>Why <paramref name="purMech"/>'s shown variant can't be bought, without the unit limit's warning.</summary>
     MCRefusal WhyNotBuy(const MCPurMech& purMech);

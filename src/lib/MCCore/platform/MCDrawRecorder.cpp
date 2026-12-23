@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "platform/MCDrawRecorder.h"
 
+#include "lib/MCWorkers.h"
+#include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 // xxHash, header-only: its functions inline in this file alone (the held draws).
 #define XXH_INLINE_ALL
@@ -12,6 +14,30 @@ namespace
 {
     /// <summary>Why a shape's draw isn't held: its owner says nothing before its bytes change or go.</summary>
     constexpr std::string_view UnregisteredShape = "an unregistered shape";
+
+    /// <summary>The bands for each thread that makes them: one that's quick, or kept from its core, leaves more to the rest.</summary>
+    constexpr size_t BandsAThread = 4;
+
+    /// <summary>The helpers that share the making of the held draws, and how; the game's thread's alone.</summary>
+    struct MCSharing
+    {
+        MCDrawRecorder::MCBands Bands;
+        /// <summary>Made with the first draws shared, gone with the game.</summary>
+        std::optional<MCWorkers> Workers;
+
+        MCWorkers& Helpers()
+        {
+            return Workers.has_value() ? *Workers
+                                       : Workers.emplace(Bands.Helpers.value_or(
+                                             MCWorkers::HelpersFor(MCDrawRecorder::MCBands::MostHelpers)));
+        }
+    };
+
+    MCSharing& Sharing()
+    {
+        static MCSharing sharing;
+        return sharing;
+    }
 
     /// <summary>What a held draw is, for its hash.</summary>
     enum class DrawKind : uint8_t
@@ -144,6 +170,12 @@ void MCDrawRecorder::BeforeChange(MCAddressKey begin, size_t size)
 void MCDrawRecorder::BeforeRead(std::span<const uint8_t> bytes)
 {
     SettleWhere("its window read", [&](const MCDrawRecorder& recorder) { return recorder.ReadsWindow(bytes); });
+}
+
+MCDrawRecorder::MCBands MCDrawRecorder::ShareAs(const MCBands& bands)
+{
+    Sharing().Workers.reset();
+    return std::exchange(Sharing().Bands, bands);
 }
 
 // One ------------------------------------------------------------------------------------------------------------------------
@@ -288,12 +320,18 @@ void MCDrawRecorder::GatherBoxes(const MCRect& cells, std::vector<MCRect>& boxes
 
 void MCDrawRecorder::MakeDraws(MCWindow& target)
 {
-    for (const Held& held : _Draws)
+    _Cuts.clear();
+
+    for (size_t draw = 0; draw < _Draws.size(); ++draw)
     {
+        const Held& held = _Draws[draw];
+
         if (!held.Cuts)
         {
             if (held.Taken)
             {
+                // It can't be cut to a band: made alone, over those before it and under those after.
+                MakeCuts(target);
                 MakeHeld(target, held, held.Box);
                 ++Counts.Made;
             }
@@ -303,8 +341,98 @@ void MCDrawRecorder::MakeDraws(MCWindow& target)
 
         // Its own cells' boxes, not the picture's: one that's all in changed cells is made at once.
         GatherBoxes(_Grid.CellsOf(held.Box), _Pieces);
-        std::ranges::for_each(_Pieces, [&](const MCRect& box) { MakeHeld(target, held, MCCommonBox(held.Box, box)); });
+
+        for (const MCRect& piece : _Pieces)
+        {
+            if (const MCRect box = MCCommonBox(held.Box, piece); !MCIsEmpty(box))
+            {
+                _Cuts.push_back({.Draw = draw, .Box = box});
+            }
+        }
+
         Counts.Made += _Pieces.empty() ? 0 : 1;
+    }
+
+    MakeCuts(target);
+}
+
+void MCDrawRecorder::MakeCuts(MCWindow& target)
+{
+    const int64_t pixels =
+        std::accumulate(_Cuts.begin(), _Cuts.end(), int64_t{0}, [](int64_t sum, const Cut& cut)
+                        { return sum + int64_t{cut.Box.X1 - cut.Box.X0 + 1} * (cut.Box.Y1 - cut.Box.Y0 + 1); });
+    _Starts.assign(1, 0);
+
+    if (pixels >= Sharing().Bands.LeastPixels && MCRenderer::OpPlane(target).empty())
+    {
+        if (const size_t helpers = Sharing().Helpers().Helpers(); helpers != 0)
+        {
+            ShareRows(pixels, (helpers + 1) * BandsAThread);
+        }
+    }
+
+    if (_Starts.size() == 1)
+    {
+        std::ranges::for_each(_Cuts, [&](const Cut& cut) { MakeHeld(target, _Draws[cut.Draw], cut.Box); });
+        _Cuts.clear();
+        return;
+    }
+
+    const std::thread::id game = std::this_thread::get_id();
+    std::atomic<int64_t> helped{0};
+    Sharing().Helpers().Run(_Starts.size(),
+                            [&](size_t band)
+                            {
+                                const int32_t last =
+                                    band + 1 < _Starts.size() ? _Starts[band + 1] - 1 : _Grid.Height - 1;
+                                const MCRect rows{0, _Starts[band], _Grid.Width - 1, last};
+
+                                bool drew = false;
+
+                                for (const Cut& cut : _Cuts)
+                                {
+                                    if (const MCRect box = MCCommonBox(cut.Box, rows); !MCIsEmpty(box))
+                                    {
+                                        MakeHeld(target, _Draws[cut.Draw], box);
+                                        drew = true;
+                                    }
+                                }
+
+                                if (drew && std::this_thread::get_id() != game)
+                                {
+                                    ++helped;
+                                }
+                            });
+    Counts.Helped += helped.load();
+    ++Counts.Banded;
+    _Cuts.clear();
+}
+
+void MCDrawRecorder::ShareRows(int64_t pixels, size_t bands)
+{
+    const auto height = static_cast<size_t>(_Grid.Height);
+    _RowPixels.assign(height + 1, 0);
+
+    for (const Cut& cut : _Cuts)
+    {
+        const int64_t width = cut.Box.X1 - cut.Box.X0 + 1;
+        _RowPixels[static_cast<size_t>(cut.Box.Y0)] += width;
+        _RowPixels[static_cast<size_t>(cut.Box.Y1) + 1] -= width;
+    }
+
+    int64_t row = 0;
+    int64_t above = 0;
+
+    for (size_t y = 0; y + 1 < height && _Starts.size() < bands; ++y)
+    {
+        row += _RowPixels[y];
+        above += row;
+
+        // The next band starts under the row that gives those so far their share.
+        if (above * static_cast<int64_t>(bands) >= pixels * static_cast<int64_t>(_Starts.size()))
+        {
+            _Starts.push_back(static_cast<int32_t>(y) + 1);
+        }
     }
 }
 
@@ -693,7 +821,11 @@ void MCDrawRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
     const auto [table, tableHash] = CopyTable(command.Table);
     HeldShape held{command, table};
     held.Command.Table = std::nullopt;
-    Hold(held, MCReachOf(command),
+    const MCRect reach = MCReachOf(command);
+    // Known now its reach is; gone only with the shape's bytes, and what's held is made before they change or go.
+    held.Command.RowStarts = MCShapeColumns::Instance().RowStarts(command);
+    Counts.RowsKnown += held.Command.RowStarts.empty() ? 0 : 1;
+    Hold(held, reach,
          DrawKey(DrawKind::Shape, *stamp, command.ShapeNum, PlacedX(command.Left),
                  PlacedY(command.Top - command.SkipRows), command.Op, tableHash)
              .Hash());

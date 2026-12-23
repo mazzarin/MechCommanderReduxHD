@@ -774,6 +774,8 @@ void MCSoloMissions::ReadWins()
         return;
     }
 
+    // Closed before it may be set aside: Windows moves no file that's still open.
+    file.close();
     const nlohmann::json json = nlohmann::json::parse(text, nullptr, false);
 
     // One too long or not a list of wins: set aside (the next win would write over it), none kept.

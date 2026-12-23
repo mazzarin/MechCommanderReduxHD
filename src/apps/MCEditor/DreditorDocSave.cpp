@@ -21,6 +21,8 @@ namespace
 {
     /// <summary>"Couldn't open the %s file."</summary>
     inline constexpr UINT FILE_OPEN_FAILED = 0xe006;
+    /// <summary>Port-only: what's said of a file that didn't open or wasn't all written.</summary>
+    const char* const FILE_WRITE_FAILED = "Couldn't write %s.";
     /// <summary>The caption of the editor's message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
     /// <summary>The working files without a document path, under the current folder.</summary>
@@ -73,7 +75,10 @@ namespace
                    : path;
     }
 
-    /// <summary>Tells that <paramref name="fileName"/> didn't open, by the format string <paramref name="format"/>.</summary>
+    /// <summary>
+    /// Tells that <paramref name="fileName"/> didn't open or wasn't written, by the format string
+    /// <paramref name="format"/>.
+    /// </summary>
     void reportOpenFailure(const CString& format, const CString& fileName)
     {
         CString message;
@@ -172,10 +177,13 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const char* const tileSet = objectLibrary->gTiles ? "GTiles" : "Tiles";
 
     // Original behaviour (EB-097): the lowest elevation goes in as HighestPoint and the highest as LowestPoint.
-    if (fit != nullptr)
+    const bool printed = fit != nullptr && fprintf(fit, templateText, blocks, lowest + 1, highest + 1, tileSet) >= 0;
+
+    // Port: a file that didn't open (read-only) or isn't all written (a full disk) fails the save, as the two above do.
+    if (fit == nullptr || fclose(fit) != 0 || !printed)
     {
-        fprintf(fit, templateText, blocks, lowest + 1, highest + 1, tileSet);
-        fclose(fit);
+        reportOpenFailure(FILE_WRITE_FAILED, fitName);
+        return false;
     }
 
     if (withMission)
@@ -189,10 +197,9 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
         }
 
         rows.Commit();
+        map->keepOrders(save);
     }
 
-    // Original behaviour: a save to the working files leaves the document unmodified too.
-    SetModifiedFlag(FALSE);
     return true;
 }
 
@@ -256,7 +263,6 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
-    undoActions.reset();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
     CreateDirectoryA(missionsFolder, nullptr);
@@ -388,6 +394,14 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         return false;
     }
 
+    // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
+    // that was refused or failed, closing the editor lost the work without asking. Save Map Only keeps both, as it leaves
+    // the mission's changes unsaved; the original's doesn't.
+    if (withMission)
+    {
+        undoActions.reset();
+    }
+
     AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
     EndWaitCursor();
     return true;
@@ -455,13 +469,14 @@ void DreditorDoc::nameDocument(const CString& path)
 BOOL DreditorDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
     const CString path = lpszPathName;
-    nameDocument(path);
 
     if (!saveAll(path, true))
     {
         return FALSE;
     }
 
+    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
+    // next one went over the map of that name without asking.
     nameDocument(path);
     return TRUE;
 }
@@ -500,17 +515,18 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
             return FALSE;
         }
 
-        nameDocument(dialog.mapPath);
         newName = dialog.mapPath;
     }
 
     CWaitCursor wait;
+    const bool isNewFile = GetFileAttributesA(newName) == INVALID_FILE_ATTRIBUTES;
 
     if (!OnSaveDocument(newName))
     {
-        if (lpszPathName == nullptr)
+        if (lpszPathName == nullptr && isNewFile)
         {
-            // MFC's DoSave: a new file that failed to save is deleted.
+            // MFC's DoSave: a new file that failed to save is deleted. EB-140 fixed: the original deletes the map it was
+            // told to save over too, even when the mission was refused before anything was written.
             try
             {
                 CFile::Remove(newName);
@@ -546,17 +562,19 @@ void DreditorDoc::OnQuickSave()
         }
 
         path = dialog.mapPath;
-        nameDocument(path);
     }
+
+    // Port-only (Redux HD): the missions' folder, as a full save makes it: a new map's first save has files to put there.
+    CreateDirectoryA(dataPath + MISSIONS_FOLDER, nullptr);
 
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     if (saveMap(path, true, MissionSave::Quick))
     {
         nameDocument(path);
+        // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
+        undoActions.reset();
     }
-
-    undoActions.reset();
 }
 
 bool DreditorDoc::saveChecked()
@@ -584,7 +602,6 @@ bool DreditorDoc::saveChecked()
         return false;
     }
 
-    nameDocument(dialog.mapPath);
     return OnSaveDocument(dialog.mapPath) != FALSE;
 }
 
@@ -604,14 +621,15 @@ void DreditorDoc::OnFileSaveAs()
 
     if (dialog.DoModal() == IDOK)
     {
-        nameDocument(dialog.mapPath);
         OnSaveDocument(dialog.mapPath);
     }
 }
 
 void DreditorDoc::OnFileSaveMapOnly()
 {
-    if (m_strPathName.IsEmpty())
+    CString path = m_strPathName;
+
+    if (path.IsEmpty())
     {
         SaveDialog dialog(&database, true);
 
@@ -620,12 +638,12 @@ void DreditorDoc::OnFileSaveMapOnly()
             return;
         }
 
-        nameDocument(dialog.mapPath);
+        path = dialog.mapPath;
     }
 
-    if (saveAll(m_strPathName, false))
+    if (saveAll(path, false))
     {
-        nameDocument(m_strPathName);
+        nameDocument(path);
     }
     else
     {

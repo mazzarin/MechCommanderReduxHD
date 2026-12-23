@@ -323,6 +323,12 @@ auto MCDebris::TearOff(MCBattleMech& mech, const MCDrawnArm& arm, int32_t paint,
         return;
     }
 
+    // A Centurion's arm art holds its whole body: torn off, a second body flew from it.
+    if (static_cast<MCMechActor&>(*mech.Appearance).MechTree->ArmsHoldBody())
+    {
+        return;
+    }
+
     // The arm's middle from the mech's foot, in window pixels (a mirrored frame's columns run the other way), and how
     // many window pixels a meter up takes there.
     const std::span<const uint8_t> frames = arm.Shape->FrameList();

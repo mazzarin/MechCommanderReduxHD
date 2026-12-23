@@ -1276,7 +1276,7 @@ MCProgramSwap::MCResult MCProgramSwap::Recover(MCUpdateDisk& disk, const std::fi
         {
             SDL_Log("Updater: build %llu's program update, stopped midway, is finished",
                     static_cast<unsigned long long>(journal.Build));
-            return {.Outcome = MCOutcome::Finished};
+            return {.Outcome = MCOutcome::Finished, .StartAgain = journal.Build != runningBuild};
         }
 
         gone = in.error();
@@ -1291,5 +1291,5 @@ MCProgramSwap::MCResult MCProgramSwap::Recover(MCUpdateDisk& disk, const std::fi
 
     SDL_Log("Updater: build %llu's program update, stopped midway, is put back: %s",
             static_cast<unsigned long long>(journal.Build), gone.c_str());
-    return {.Outcome = MCOutcome::PutBack, .Error = gone};
+    return {.Outcome = MCOutcome::PutBack, .Error = gone, .StartAgain = journal.Build == runningBuild};
 }

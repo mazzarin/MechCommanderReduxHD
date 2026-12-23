@@ -75,6 +75,12 @@ namespace
         return *value;
     }
 
+    /// <summary>
+    /// How far a scripted reveal reaches (<see cref="MCTerrain::MarkRadiusSeen"/>), and how far off the map one is looked
+    /// at, in map sides.
+    /// </summary>
+    constexpr uint32_t MapSidesReached = 2;
+
     /// <summary>Whether (tileRow, tileCol) is on the map.</summary>
     bool TileOnMap(int32_t tileRow, int32_t tileCol)
     {
@@ -597,11 +603,24 @@ auto MCTerrain::MarkRadiusSeen(const MCVector3D& looker, const MCVector3D& /*loo
     const float fromTop = MapTopLeft3d100.Y - looker.Y;
     const double gridX = std::floor(OneOvermetersPerVertex * (static_cast<double>(looker.X) - MapTopLeft3d100.X));
     const double gridY = std::floor(static_cast<double>(OneOvermetersPerVertex) * fromTop);
-    const int32_t col = static_cast<int32_t>(std::floor(static_cast<float>(gridX)));
-    const int32_t row = static_cast<int32_t>(std::floor(static_cast<float>(gridY)));
+    const float col = std::floor(static_cast<float>(gridX));
+    const float row = std::floor(static_cast<float>(gridY));
     MCByteFlag& visibleBits = MarkedBits(who);
-    visibleBits.SetCircle(static_cast<uint32_t>(col), static_cast<uint32_t>(row),
-                          static_cast<uint32_t>(static_cast<int32_t>(radius)));
+
+    // Port fix: the circle is walked a row at a time, on the map or off it, and a co-op host's message or a script gives
+    // its numbers. A radius of twice the map's side covers it from anywhere on it, and from further off none is drawn.
+    const auto farthest = static_cast<float>(MapSidesReached * std::max(visibleBits.Rows(), visibleBits.Columns()));
+    const auto inReach = [farthest](float at, uint32_t side)
+    { return at >= -farthest && at <= static_cast<float>(side) + farthest; };
+
+    if (!inReach(col, visibleBits.Columns()) || !inReach(row, visibleBits.Rows()))
+    {
+        return;
+    }
+
+    visibleBits.SetCircle(static_cast<uint32_t>(static_cast<int32_t>(col)),
+                          static_cast<uint32_t>(static_cast<int32_t>(row)),
+                          static_cast<uint32_t>(std::min(std::max(0.0f, radius), farthest)));
 }
 
 auto MCTerrain::HomeVisibleBits() const -> MCByteFlag&

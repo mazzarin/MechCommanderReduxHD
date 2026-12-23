@@ -1802,8 +1802,16 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
     CString warriorPath = path;
     warriorPath += mission.m_ScriptFileName;
     warriorPath += ".fit";
+    // Port-only (Redux HD): a map last saved by a Quick Save has that save's orders in a file apart, numbered as the
+    // rows it wrote are (writeUnits); the warrior FIT is numbered as the last full save's.
+    std::ifstream warriors(static_cast<LPCTSTR>(QuickOrdersPath(mission.m_ScriptFileName)));
+
     // A warrior FIT that doesn't open leaves the stream failed: every orders read fails.
-    std::ifstream warriors(static_cast<LPCTSTR>(warriorPath));
+    if (!warriors.is_open())
+    {
+        warriors.open(static_cast<LPCTSTR>(warriorPath));
+    }
+
     UnitRecord unit(&database);
     CString sql;
     sql.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld ORDER BY [Alignment] DESC, "

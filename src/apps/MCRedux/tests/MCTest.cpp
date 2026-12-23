@@ -30,6 +30,7 @@
 #include "main/MCPrefs.h"
 #include "MCPort.h"
 #include "platform/MCAllocator.h"
+#include "platform/MCDrawRecorder.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCKeptScreen.h"
 #include "platform/MCKeptWorld.h"
@@ -57,6 +58,33 @@ namespace
     {
         static RunState state;
         return state;
+    }
+
+    /// <summary>
+    /// With MC_TEST_DRAW_HELPERS=n in the environment (its isolated tests' too), the software renderer's held draws are
+    /// shared with n helpers in every test, however few pixels they write; without, as on the machine it runs on.
+    /// </summary>
+    void ShareDrawsAsAsked()
+    {
+        constexpr const char* Switch = "MC_TEST_DRAW_HELPERS";
+        const char* const asked = std::getenv(Switch);
+
+        if (asked == nullptr)
+        {
+            return;
+        }
+
+        const std::string_view text(asked);
+        size_t helpers = 0;
+
+        if (const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), helpers);
+            error != std::errc() || end != text.data() + text.size())
+        {
+            std::cerr << std::format("{}=\"{}\" isn't a number of helpers\n", Switch, text);
+            std::exit(EXIT_FAILURE);
+        }
+
+        MCDrawRecorder::ShareAs({.Helpers = helpers, .LeastPixels = 1});
     }
 
     /// <summary>
@@ -930,6 +958,8 @@ int main(int argc, char** argv)
             skipped.emplace_back(test);
         }
     };
+
+    ShareDrawsAsAsked();
 
     // Every screen and world any test shows on the software renderer is the one drawn as it comes, whatever the test is
     // about.

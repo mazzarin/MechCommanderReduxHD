@@ -214,6 +214,13 @@ namespace MCTestGuest
         /// <summary>Leaves the session once what waits to be sent is out, the link flushed before it closes.</summary>
         void Disconnect()
         {
+            FinishSending();
+            _DirectPlay.Close();
+        }
+
+        /// <summary>Sends what waits to be sent, the listener stopped after it, and flushes the link.</summary>
+        void FinishSending()
+        {
             constexpr int32_t MostWaits = 200;
             constexpr int32_t Flushes = 20;
 
@@ -229,8 +236,6 @@ namespace MCTestGuest
                 _DirectPlay.Pump();
                 SDL_Delay(1);
             }
-
-            _DirectPlay.Close();
         }
 
         /// <summary>Leaves <paramref name="message"/> for the listener, which owns the connection, to send to <paramref name="to"/>.</summary>
@@ -1052,8 +1057,34 @@ namespace MCTestGuest
                 return false;
             }
 
+            if (_MakesGroups && !CreateGroups())
+            {
+                return false;
+            }
+
             StartListening(id);
             return true;
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): its session has the three groups a host's game makes (MCMultiPlayer::CreateSession), said
+        /// before <see cref="Open"/>.
+        /// </summary>
+        void MakesGroups() { _MakesGroups = true; }
+
+        /// <summary>
+        /// Port-only (Redux HD): sets player <paramref name="to"/> up as a host's game does once it has numbered it: the
+        /// groups' ids, guaranteed, the next such message to it after its number (<see cref="SendNumbers"/>).
+        /// </summary>
+        void SendSetup(uint32_t to)
+        {
+            MCMPPlayerSetupMessage message{};
+            message.Header = GuaranteedHeader(MCMPMessageType::PlayerSetup);
+            message.Tagger.SendCount.fill(1);
+            message.AllPlayerGroupID = _Groups[0];
+            message.InnerSphereGroupID = _Groups[1];
+            message.ClanGroupID = _Groups[2];
+            Send(to, message);
         }
 
         /// <summary>Closes the room to new players, as a host's GO does (on the listener, which owns the connection).</summary>
@@ -1107,6 +1138,16 @@ namespace MCTestGuest
 
         /// <summary>Ends the session once what waits to be sent is out, as the host's game quitting does.</summary>
         void Close() { Disconnect(); }
+
+        /// <summary>
+        /// Port-only (Redux HD): leaves the session to its next machine once what waits to be sent is out, as a host's DONE
+        /// in its rematch's room does.
+        /// </summary>
+        void HandOn()
+        {
+            FinishSending();
+            _DirectPlay.Leave();
+        }
 
         /// <summary>Sends <paramref name="message"/> to player <paramref name="to"/> (0: everyone), as the host.</summary>
         template <typename Message> void SendTo(uint32_t to, Message message) { Send(to, message); }
@@ -1220,6 +1261,25 @@ namespace MCTestGuest
         }
 
     private:
+        /// <summary>A host's game's groups (MCMultiPlayer.cpp's): everyone's, the Inner Sphere's and the Clan's.</summary>
+        static constexpr std::array<std::string_view, 3> GroupNames = {"AllPlayerGroup", "InnerSphereGroup",
+                                                                       "ClanGroup"};
+
+        /// <summary>Makes the session's groups, before the listener owns the connection; whether each was made.</summary>
+        bool CreateGroups()
+        {
+            for (size_t group = 0; group < GroupNames.size(); group++)
+            {
+                if (_DirectPlay.CreateGroup(_Groups.at(group), DPNAME{std::string(GroupNames.at(group)), std::nullopt},
+                                            {}, 0) != DP_OK)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>A SwitchScreen's screen: the room.</summary>
         static constexpr int32_t SwitchToRoom = 1;
 
@@ -1339,6 +1399,9 @@ namespace MCTestGuest
         /// <summary>The session as hosted, and what the test wants of its new players.</summary>
         DPSESSIONDESC2 _Desc{};
         std::atomic<Admit> _AdmitWanted = Admit::AsIs;
+        /// <summary>Whether its session has groups (<see cref="MakesGroups"/>), and their ids (as GroupNames has them).</summary>
+        bool _MakesGroups = false;
+        std::array<uint32_t, GroupNames.size()> _Groups{};
     };
 
     /// <summary>A player's id, and the name a recorded message's bytes give it (<see cref="DescribedMessages"/>).</summary>

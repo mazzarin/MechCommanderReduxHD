@@ -618,6 +618,55 @@ TEST_CASE("service signaling: a takeover keeps its socket to the game until take
 }
 
 /// <summary>
+/// Port-only (Redux HD): the service closes this game's own socket to a game it takes over as soon as the place is the
+/// host's, and says hosted only after its calls out: the socket doesn't come back to the place meanwhile (it did after up
+/// to 3 s, and its coming back closed the new host's own socket). It does once the takeover is given up.
+/// </summary>
+TEST_CASE("service signaling: a guest's socket stays away from its place while its game takes the game over")
+{
+    constexpr auto longWait = std::chrono::hours(1);
+    constexpr auto shortWait = std::chrono::milliseconds(50);
+    /// <summary>A dropped socket's try at coming back takes two looks (AtOnce); a few more than that.</summary>
+    constexpr int32_t looks = 5;
+
+    for (const bool taken : {true, false})
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        signaling.Join(GameCode);
+        service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+        CHECK(signaling.Take().empty());
+        REQUIRE(signaling.TakeOver(GameCode, taken ? std::chrono::milliseconds(longWait) : shortWait));
+        service.At(JoinUrl).Now = MCWebSocket::State::Closed;
+
+        for (int32_t look = 0; look < looks; look++)
+        {
+            signaling.Take();
+        }
+
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{0});
+
+        if (taken)
+        {
+            service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
+        }
+        else
+        {
+            std::this_thread::sleep_for(shortWait);
+        }
+
+        for (int32_t look = 0; look < looks; look++)
+        {
+            signaling.Take();
+        }
+
+        CHECK(signaling.HostedCode() == (taken ? std::optional<std::string>(GameCode) : std::nullopt));
+        CHECK(service.At(TakeoverUrl).Now == (taken ? MCWebSocket::State::Open : MCWebSocket::State::Closed));
+        CHECK_EQ(service.OpenedTo(BackUrl), taken ? size_t{0} : size_t{1});
+    }
+}
+
+/// <summary>
 /// A guest's socket coming back to its place while the game's guests are at the cap: the service refuses it as full
 /// (closing it), and it tries again while its place waits, rather than giving the game up.
 /// </summary>

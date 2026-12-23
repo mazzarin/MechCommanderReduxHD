@@ -193,6 +193,11 @@ private:
     MCClassicHost& _Host;
     MCClassicInventory _Inventory;
     MCTab _StoreTab = MCTab::Mechs;
+    /// <summary>
+    /// Port-only (co-op): the variant each store 'Mech shows, as last listed or picked (MCStore::ShownVariants): put back
+    /// when the lists are read again.
+    /// </summary>
+    std::map<std::string, int32_t> _ShownVariants;
     /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot's picture, 3 pixels narrower).</summary>
     bool _PilotsNarrowed = false;
     MCClassicParts::MCScroll _StoreScroll;

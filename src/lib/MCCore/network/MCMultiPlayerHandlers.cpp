@@ -325,6 +325,8 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
 
     // Port (personal): a guest back from its update (network/MCLobbyUpdate.h), by the player its card says it was.
     MCLobbyUpdate::PlayerJoined(msg.dpId, MCJoinCardWas(card));
+    // Port-only (Redux HD; SPEC-rematch.md): a match's player back in its room after leaving it is seated as any newcomer.
+    MCRematch::JoinedAgain(msg.dpId);
     // Port-only (Redux HD; SPEC-rematch.md): a player joining the room's next session hears each game's choice again.
     MCRematch::TellAgain();
 }
@@ -799,7 +801,16 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
     const bool targetPointValid =
         order.Code != MCTacticalOrderCode::AttackPoint || OnMap(order.AttackParams.TargetPoint);
 
-    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid)
+    // Port fix: a queued order at a target that isn't here is dropped: the queue has nothing to keep of it. No game of
+    // ours queues one at an object; an order at a target this game has lost, not queued, goes to its unit as ever. A
+    // guard on one, queued or not, is dropped too: its unit would take it for a guard at a point, and walk to the map's
+    // middle. One at a point has its point (Unpack).
+    const int fromGroup = (message.Flags & MCMPPlayerOrderMessage::FromGroup) != 0 ? 1 : 0;
+    const bool guardsObject = order.Code == MCTacticalOrderCode::Guard && order.MoveParams.WayPath.NumPoints == 0;
+    const bool atNothing =
+        LockObject(order.Target) == nullptr && (guardsObject || (fromGroup != 0 && order.IsToObject()));
+
+    if (order.Code >= MCTacticalOrderCode::Count || !aimValid || !wayPointValid || !targetPointValid || atNothing)
     {
         Dropped("an order the game can't carry out", fromID);
         return;
@@ -861,8 +872,6 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
         CalcJumpGoals(order.GetWayPoint(0), std::min(numGoals, static_cast<int32_t>(jumpGoals.size())), jumpGoals,
                       order.GetJumpTarget());
     }
-
-    const int fromGroup = (message.Flags & 0x20) != 0 ? 1 : 0;
 
     if (numMovers > 0)
     {
@@ -1013,10 +1022,12 @@ void HandleAppPlayerArtillery(uint32_t fromID, std::span<const uint8_t> msg)
     location.Y = message.TargetY;
 
     // The strike is the sender's own, with a side here, on the map (its type is three bits, all of them kinds of
-    // strike).
-    if (!IsSendersOwn(fromID, chunk.CommanderId) || !HasArtillerySide(chunk.CommanderId) || !OnMap(location))
+    // strike), at a delay the strike's world-state chunk carries to the other games: one past it ended the host's game.
+    if (!IsSendersOwn(fromID, chunk.CommanderId) || !HasArtillerySide(chunk.CommanderId) || !OnMap(location) ||
+        !MCWorldStateChunk::CarriesStrikeSeconds(chunk.Seconds))
     {
-        Dropped("an artillery call for another player, with no side here or off the map", fromID);
+        Dropped("an artillery call for another player, with no side here, off the map or at no delay it can have",
+                fromID);
         return;
     }
 
@@ -2453,11 +2464,11 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::Latency:
         {
-            if (game.SessionManager->ReadyToChooseServer())
-            {
-                game.SwitchServers();
-            }
-
+            // Port fix (Redux HD): the room's host runs its match, as it does its co-op campaign's missions (the workspace's
+            // SPEC-coop.md, "Leaving"). 1998 made the player whose machine has the most memory the server once every
+            // latency was in: in a room taken over, whose new host never heard its own or the others', whoever joined
+            // since. The session and its internet game stayed the host's, so as it left they went to one player and the
+            // match to another, and nobody could host the room again. (An older build's host still switches: NewServer.)
             break;
         }
 

@@ -15,6 +15,7 @@
 #include "object/MCBaseObject.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCRenderer.h"
+#include "platform/MCSavedUnder.h"
 #include "platform/MCSlidingPixels.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -462,10 +463,25 @@ auto MCViewWindow::UpdateWorldSurface() -> void
 
     if (WorldWindow->Pixels == nullptr || surfaceWidth != WorldWidth() || surfaceHeight != WorldHeight())
     {
-        // A size's pixels start as zeros, in the pixels kept when they hold enough (a zoom easing doesn't make them again
-        // each frame). Port-only (Redux HD): drawn by the software renderer, with room for a pan to move the kept ground
-        // in (platform/MCSlidingPixels.h).
-        MCSlidingPixels::Make(*WorldWindow, surfaceWidth, surfaceHeight, MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+        // Port-only (Redux HD): the software renderer's kept ground, and what stands on it, stay through a zoom: the world
+        // is drawn at one scale, so a new size shows more or less of it round the same middle (terrain/MCKeptGround.h).
+        const bool software = MCRenderer::GpuDrawing() == MCGpuDrawing::Off;
+        const std::shared_ptr<MCSavedUnder> under = software ? MCRenderer::SavedUnderOf(*WorldWindow) : nullptr;
+        // (The middle the camera places the world by, MCCamera::SetViewSize's half: the ground is drawn on whole pixels.)
+        const auto middle = [](int32_t size) { return (size - 1) / 2; };
+
+        if (under == nullptr ||
+            !under->Resize(*WorldWindow, surfaceWidth, surfaceHeight, middle(surfaceWidth) - middle(WorldWidth()),
+                           middle(surfaceHeight) - middle(WorldHeight())))
+        {
+            // A size's pixels start as zeros, in the pixels kept when they hold enough (a zoom easing doesn't make them
+            // again each frame). Port-only (Redux HD): drawn by the software renderer, with room for a pan to move the
+            // kept ground in (platform/MCSlidingPixels.h).
+            MCSlidingPixels::Make(*WorldWindow, surfaceWidth, surfaceHeight, software);
+            // Port-only (Redux HD): the kept ground puts nothing back into the cleared pixels.
+            MCRenderer::Cleared(*WorldWindow);
+        }
+
         // (Its night was the last pixels'.)
         WorldWindow->Shade = nullptr;
         WorldPane->Window = WorldWindow;
@@ -475,8 +491,6 @@ auto MCViewWindow::UpdateWorldSurface() -> void
         WorldPane->Y1 = surfaceHeight - 1;
         MCTerrain::ForceRedraw = true;
         MCRenderer::AddFrameSurface(WorldWindow);
-        // Port-only (Redux HD): the kept ground (terrain/MCKeptGround.h) puts nothing back into the cleared pixels.
-        MCRenderer::Cleared(*WorldWindow);
     }
 }
 

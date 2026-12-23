@@ -8,7 +8,7 @@
 /// at a time. While <see cref="On"/>, the first draw to reach a cell saves its ground, and the cell knows what was drawn
 /// on it (<see cref="Drawn"/>). The kept world (MCKeptWorld) puts the ground back and draws again only the cells whose
 /// draws changed; the kept ground (terrain/MCKeptGround.h) puts back those it draws in. The cells move with the ground
-/// (<see cref="Move"/>), so what stands on it stays saved as the view pans.
+/// (<see cref="Move"/>), so what stands on it stays saved as the view pans, and as it zooms (<see cref="Resize"/>).
 /// </summary>
 class MCSavedUnder
 {
@@ -17,6 +17,22 @@ public:
     static constexpr uint64_t Bare = 0;
     /// <summary>... or draws made as they came, not known (see <see cref="Save"/>). Anything else: a hash of its draws.</summary>
     static constexpr uint64_t Unknown = 1;
+
+    /// <summary>A picture more than this share of which (a half) is to be drawn again is drawn whole instead.</summary>
+    static constexpr int64_t WholeShareOf = 2;
+
+    /// <summary>The picture the window's keeper left in it, and what the window's new sizes have done to it since.</summary>
+    struct MCLeft
+    {
+        /// <summary>The window's first pixel (only compared, never read through).</summary>
+        const uint8_t* Pixels = nullptr;
+        /// <summary>The part of the window it fills: all of it, but for a new size's edges.</summary>
+        MCRect Box{0, 0, -1, -1};
+        /// <summary>Whether the window was made another size since (<see cref="Resize"/>), and how far that moved it.</summary>
+        bool Resized = false;
+        int32_t MovedX = 0;
+        int32_t MovedY = 0;
+    };
 
     /// <summary>Whether draws into the window save what they cover.</summary>
     bool On = false;
@@ -32,6 +48,9 @@ public:
     /// worth holding back (MCKeptWorld). Not where the whole ground was drawn.
     /// </summary>
     bool Kept = false;
+
+    /// <summary>What the window's keeper left in it: set each time it has drawn (none until then).</summary>
+    MCLeft Left;
 
     /// <summary>
     /// Where the window's pixels changed: where something is drawn as it comes and where ground is put back, what its
@@ -80,6 +99,14 @@ public:
     /// </summary>
     void Move(int32_t dx, int32_t dy);
 
+    /// <summary>
+    /// Makes <paramref name="window"/>, this one's, <paramref name="width"/> x <paramref name="height"/> with its picture
+    /// and what's saved under it kept, moved by (<paramref name="dx"/>, <paramref name="dy"/>); its new edges are zeros
+    /// (MCSlidingPixels::Resize), <see cref="Left"/> says where. False, nothing done, when what it holds isn't its
+    /// keeper's last picture, or that would fill less than half of it: it's to be made anew and drawn whole.
+    /// </summary>
+    bool Resize(MCWindow& window, int32_t width, int32_t height, int32_t dx, int32_t dy);
+
     /// <summary>Puts all of the saved ground back into <paramref name="window"/>: every cell is bare. Returns the pixels written.</summary>
     int64_t PutBack(MCWindow& window);
 
@@ -124,6 +151,13 @@ private:
     /// <summary>A cell's pixels, saved (where it's cut by the window's edge, only those in it).</summary>
     static constexpr size_t CellPixels = size_t{1} << (MCCellGrid::ShiftX + MCCellGrid::ShiftY);
 
+    /// <summary>
+    /// The cells after they moved <paramref name="columns"/> and <paramref name="rows"/> further on from where they were in
+    /// <paramref name="then"/>: each takes what's drawn on it and where its ground is saved with it; one that came in is
+    /// bare, with a place no other has.
+    /// </summary>
+    void Follow(const MCCellGrid& then, int32_t columns, int32_t rows);
+
     /// <summary>Saves a cell's ground.</summary>
     void Take(const MCWindow& window, int32_t column, int32_t row);
 
@@ -138,9 +172,10 @@ private:
     std::vector<uint64_t> _Drawn;
     std::vector<uint32_t> _Slots;
     std::vector<uint8_t> _Pixels;
-    /// <summary>Room to move the cells' rows in.</summary>
+    /// <summary>Room to move the cells' rows in, and which of the places in <c>_Pixels</c> are a cell's.</summary>
     std::vector<uint64_t> _DrawnThen;
     std::vector<uint32_t> _SlotsThen;
+    std::vector<uint8_t> _SlotTaken;
     bool _Lost = false;
     bool _Zeroed = false;
 };

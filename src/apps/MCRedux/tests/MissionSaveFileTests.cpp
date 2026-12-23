@@ -489,6 +489,35 @@ TEST_CASE("mission save: a launch on a planet with no campaign is refused")
     }
 }
 
+/// <summary>
+/// A battle 0.9.3 saved has its mission's title in the briefing's own Windows-1252 ("Defend Çther Valley"): LOAD GAME's
+/// row (the header's) and the name SAVE GAME offers (the launch's) read it as UTF-8, as a battle saved now has it.
+/// </summary>
+TEST_CASE("mission save: a title saved in Windows-1252 is read as UTF-8, the header's and the launch's")
+{
+    const std::string mended = "Defend \xC3\x87ther Valley";
+
+    for (const std::string& title : {std::string("Defend \xC7ther Valley"), mended})
+    {
+        MCMissionLaunch launch;
+        launch.Scenario = "mis0101";
+        launch.Title = title;
+        launch.SoloFile = "valley";
+        MCMissionSaveFile file;
+        file.Header = std::format("FITini\r\n\r\n[MissionSave]\r\nl Format = 1\r\nst Scenario = \"mis0101\"\r\n"
+                                  "st Title = \"{}\"\r\n\r\nFITend\r\n",
+                                  title);
+        launch.AddTo(file);
+        const std::optional<MCMissionSave::MCHeader> header = MCMissionSave::ReadHeader(file);
+        REQUIRE(header.has_value());
+        CHECK_EQ(header->Title, mended);
+        const std::expected<MCMissionLaunch, std::string> read = MCMissionLaunch::From(file);
+        REQUIRE(read.has_value());
+        CHECK_EQ(read->Title, mended);
+        CHECK_EQ(MCSaves::BattleName(*read, 65.0f), mended + " 1.05");
+    }
+}
+
 namespace
 {
     std::string NoticeWords()

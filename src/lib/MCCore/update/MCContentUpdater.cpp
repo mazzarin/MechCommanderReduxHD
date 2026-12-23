@@ -1068,17 +1068,37 @@ std::expected<void, std::string> MCContentUpdater::Arm(const MCSetup& setup, MCU
     return MCContentStage::Arm(disk, setup.GameFolder, offer.Content->Plan);
 }
 
+namespace
+{
+    /// <summary>Keeps <paramref name="release"/> as the one the player skipped (0: none).</summary>
+    std::expected<void, std::string> KeepSkipped(const MCContentUpdater::MCSetup& setup, MCUpdateDisk& disk,
+                                                 uint64_t release)
+    {
+        auto kept = ReadKept(setup, disk);
+
+        if (!kept)
+        {
+            return std::unexpected(kept.error());
+        }
+
+        if (kept->Skipped == release)
+        {
+            return {};
+        }
+
+        kept->Skipped = release;
+        return WriteKept(setup, disk, *kept);
+    }
+}
+
 std::expected<void, std::string> MCContentUpdater::Skip(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer)
 {
-    auto kept = ReadKept(setup, disk);
+    return KeepSkipped(setup, disk, offer.Release.Number);
+}
 
-    if (!kept)
-    {
-        return std::unexpected(kept.error());
-    }
-
-    kept->Skipped = offer.Release.Number;
-    return WriteKept(setup, disk, *kept);
+std::expected<void, std::string> MCContentUpdater::ForgetSkip(const MCSetup& setup, MCUpdateDisk& disk)
+{
+    return KeepSkipped(setup, disk, 0);
 }
 
 MCContentUpdater::MCSets MCContentUpdater::SetsFound(const std::filesystem::path& gameFolder)
@@ -1263,6 +1283,15 @@ MCContentUpdater::MCSets MCContentUpdater::Wanted(const MCSetup& setup, MCUpdate
     MCSets sets = HdWanted(setup, choice, installed, purpose);
     SettleCampaigns(sets, installed, purpose, choice ? choice->Removed : MCPackageIds{});
     return sets;
+}
+
+std::expected<void, std::string> MCContentUpdater::ChooseWithoutHd(const MCSetup& setup, MCUpdateDisk& disk,
+                                                                   const MCInstalled::MCRecord& installed)
+{
+    MCSets sets = Wanted(setup, disk, installed);
+    sets.erase(std::string(MCContentList::HdSet));
+    sets.erase(std::string(MCContentList::Hd2xSet));
+    return Choose(disk, setup.GameFolder, WithCampaignsHd(std::move(sets), installed));
 }
 
 bool MCContentUpdater::AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder)

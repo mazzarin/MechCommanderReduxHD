@@ -38,8 +38,9 @@ public:
     /// <remarks>0x00447ca0.</remarks>
     bool newOrOpen(bool multiplayer, bool startup);
     /// <summary>
-    /// File > Open: asks whether to load the map with its mission data or the map only, then which mission or map,
-    /// and opens it; asks again until one opens unless <paramref name="retry"/> is false.
+    /// File > Open: asks whether to load the map with its mission data or the map only, then which mission or map, and
+    /// whether to save the changes to the one open (EB-139), and opens it; asks again until one opens unless
+    /// <paramref name="retry"/> is false.
     /// </summary>
     /// <returns>False when the first question is cancelled; else true.</returns>
     /// <remarks>0x00448100.</remarks>
@@ -51,9 +52,9 @@ public:
     /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
     bool loadMission(const CString& name);
     /// <summary>
-    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: titles the document after it,
-    /// switches the libraries to the terrain set its map's .fit names, opens the map, reads the mission data onto it
-    /// and shows its editor's view.
+    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
+    /// terrain set its map's .fit names, opens the map, names the document after it, reads the mission data onto it and
+    /// shows its editor's view.
     /// </summary>
     /// <returns>Whether the mission was found and its map and data loaded; a database error says so in a message.</returns>
     /// <remarks>0x0044ca30.</remarks>
@@ -79,7 +80,7 @@ public:
     /// <summary>
     /// Opens the map <paramref name="path"/> (with or without its extension): loads the tile and object libraries
     /// for the terrain set its .fit names when that changed, then replaces <see cref="map"/> with one read from its
-    /// .elv and .obj files.
+    /// .elv and .obj files, which leaves the document without a path (EB-139).
     /// </summary>
     /// <param name="multiplayer">Make the multiplayer map rather than the single-player one.</param>
     /// <returns>
@@ -152,10 +153,13 @@ public:
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
     /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
-    /// that doesn't open is named in a message box.
+    /// that doesn't open, or settings that can't be written, is named in a message box.
     /// </summary>
-    /// <returns>Whether it was saved; the document is then unmodified.</returns>
-    /// <remarks>0x0044c4a0. Port-only (Redux HD): the save's kind.</remarks>
+    /// <returns>Whether it was saved.</returns>
+    /// <remarks>
+    /// 0x0044c4a0. Port-only (Redux HD): the save's kind. EB-138 fixed: the original marks the document unmodified here,
+    /// after Save Map Only and the cell display's working files too, so the mission's changes were lost without asking.
+    /// </remarks>
     bool saveMap(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
@@ -173,7 +177,10 @@ public:
     /// they can't move and writes the mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
     /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
-    /// <remarks>0x0044b560. The undo list is emptied (and the document marked unmodified) first.</remarks>
+    /// <remarks>
+    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
+    /// the mission with it (the original does so first, and without the mission too).
+    /// </remarks>
     bool saveAll(const CString& path, bool withMission);
     /// <summary>
     /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
@@ -194,15 +201,18 @@ public:
     /// Port: the 1998 editor named a map before its first save wrote it (SetPathName(path, TRUE)); MFC's recent files
     /// list now takes only a file that exists (on Windows 7 and later CRecentFileList::Add makes a shell item of it and
     /// throws CInvalidArgException, "Encountered an improper argument.", when it can't), so a new map's save stopped
-    /// before writing anything. A save names it again once written.
+    /// before writing anything. A save names it once written (EB-140).
     /// </remarks>
     void nameDocument(const CString& path);
-    /// <summary>Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path.</summary>
+    /// <summary>
+    /// Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path once saved.
+    /// </summary>
     /// <remarks>0x00448670 (virtual table slot 30).</remarks>
     BOOL OnSaveDocument(LPCTSTR lpszPathName) override;
     /// <summary>
     /// MFC's DoSave with the editor's <see cref="SaveDialog"/> in place of the file dialog: without
-    /// <paramref name="lpszPathName"/>, asks for the name; then saves, deleting a new file that failed to save.
+    /// <paramref name="lpszPathName"/>, asks for the name; then saves, deleting a new file that failed to save (never
+    /// one that was there before, EB-140).
     /// </summary>
     /// <remarks>0x0044d6b0 (virtual table slot 38).</remarks>
     BOOL DoSave(LPCTSTR lpszPathName, BOOL bReplace = TRUE) override;

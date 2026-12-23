@@ -42,6 +42,9 @@ namespace
     /// <summary>The packed code of a Guard order on a point (rather than an object).</summary>
     constexpr uint32_t GuardPointCode = 0x1f;
 
+    /// <summary>The packed target's low two bits for an order at an object that names none (Unpack leaves it none).</summary>
+    constexpr uint32_t NoTargetKind = 3;
+
     /// <summary>The origin as the pilot's order functions take it.</summary>
     int32_t OriginValue(MCOrderOrigin origin)
     {
@@ -190,6 +193,22 @@ auto MCTacticalOrder::IsMoveOrder() const -> bool
     return Code == MCTacticalOrderCode::MoveToPoint || Code == MCTacticalOrderCode::MoveToObject;
 }
 
+auto MCTacticalOrder::IsToObject() const -> bool
+{
+    switch (Code)
+    {
+        case MCTacticalOrderCode::MoveToObject:
+        case MCTacticalOrderCode::JumpToObject:
+        case MCTacticalOrderCode::AttackObject:
+        case MCTacticalOrderCode::Capture:
+        case MCTacticalOrderCode::Refit:
+        case MCTacticalOrderCode::GetFixed:
+            return true;
+        default:
+            return false;
+    }
+}
+
 auto MCTacticalOrder::IsWayPathOrder() const -> bool
 {
     return Code == MCTacticalOrderCode::TraversePath || Code == MCTacticalOrderCode::PatrolPath;
@@ -279,7 +298,7 @@ auto MCTacticalOrder::Pack() -> void
 
     Data[0] = word0;
 
-    // The target (low 2 bits: 0 a mover's net roster index, 1 a terrain object part, 2 a train car part) or cell.
+    // The target (low 2 bits: 0 a mover's net roster index, 1 a terrain object part, 2 a train car part, 3 none) or cell.
     auto encodeObject = [](const MCGameObject& object) -> uint32_t
     {
         const MCObjectClass objectClass = object.ObjectClass;
@@ -325,8 +344,12 @@ auto MCTacticalOrder::Pack() -> void
         case MCTacticalOrderCode::Capture:
         case MCTacticalOrderCode::Refit:
         case MCTacticalOrderCode::GetFixed:
-            targetBits = encodeObject(*LockObject(Target));
+        {
+            // Port fix: a target gone, or never there, packs as none (Unpack's); the original read through the null.
+            const std::shared_ptr<MCGameObject> target = LockObject(Target);
+            targetBits = target != nullptr ? encodeObject(*target) : NoTargetKind;
             break;
+        }
         case MCTacticalOrderCode::Guard:
         {
             const std::shared_ptr<MCGameObject> target = LockObject(Target);

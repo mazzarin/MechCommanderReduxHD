@@ -544,29 +544,39 @@ namespace
     /// <summary>What the player is told of a program update that can neither finish nor be undone.</summary>
     constexpr std::string_view StuckSwapFormat =
         "The last update of Redux HD didn't finish, and couldn't be undone ({}).";
+    /// <summary>
+    /// What the player is told where that left the other version's program in the folder (finished by the old one, or put
+    /// back by the new one), and this one can't start it.
+    /// </summary>
+    constexpr std::string_view SwapEnded =
+        "The last update of Redux HD had stopped midway. Start the game again to play.";
 
     /// <summary>
     /// At a start, under the staging lock (another copy holding it is swapping: it finishes its own): a program update
     /// stopped midway finished or put back, or with none, what earlier ones set aside cleared (update/MCProgramSwap.h).
     /// </summary>
-    void RecoverProgramSwap(const std::filesystem::path& gameFolder)
+    /// <returns>Whether the program in the folder is now the other version's, its files too: the game starts again.</returns>
+    bool RecoverProgramSwap(const std::filesystem::path& gameFolder)
     {
         const std::unique_ptr<MCUpdateLock> staging = MCUpdateLock::Open(gameFolder, MCUpdateLock::StagingLock);
 
         if (staging == nullptr || !staging->TryExclusive())
         {
-            return;
+            return false;
         }
 
-        if (const MCProgramSwap::MCResult recovered = MCProgramSwap::Recover(
-                *MakeDisk(), gameFolder, MC_VERSION_BUILD, MCSetupBackend::SwapPlatform(SetupPlatform()));
-            recovered.Outcome == MCProgramSwap::MCOutcome::Stuck)
+        const MCProgramSwap::MCResult recovered = MCProgramSwap::Recover(*MakeDisk(), gameFolder, MC_VERSION_BUILD,
+                                                                         MCSetupBackend::SwapPlatform(SetupPlatform()));
+
+        if (recovered.Outcome == MCProgramSwap::MCOutcome::Stuck)
         {
             // The game may be a mix of two versions: the player is told, and plays on as it is.
             SDL_Log("Updates: the program update stopped midway is left as it is (%s): the setup repairs it",
                     recovered.Error.c_str());
             Report(MCWithRepair(std::format(StuckSwapFormat, recovered.Error)), true);
         }
+
+        return recovered.StartAgain;
     }
 
     /// <summary>The folder a program is hosted in (the fork's releases), over https.</summary>
@@ -879,10 +889,17 @@ int main(int argc, char** argv)
     }
 
     // A program update stopped midway is finished (or put back); then one armed before the game last ended and never
-    // run (a crash) installs first, with its content.
-    if (updates)
+    // run (a crash) installs first, with its content. Finished by the old program, or put back by the new one, the other
+    // starts: its menus' files aren't this one's.
+    if (updates && RecoverProgramSwap(options->DataFolder))
     {
-        RecoverProgramSwap(options->DataFolder);
+        if (!canStart || !MCStartAgain(utf8Arguments))
+        {
+            Report(std::string(SwapEnded), false);
+        }
+
+        SDL_Quit();
+        return 0;
     }
 
     if (updates && MCSetupBackend::RunLeftOver(options->DataFolder, MC_VERSION_BUILD, SetupPlatform(), canStart))

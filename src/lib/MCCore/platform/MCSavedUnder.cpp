@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "platform/MCSavedUnder.h"
 
+#include "platform/MCSlidingPixels.h"
+
 auto MCSavedUnder::Size(int32_t width, int32_t height) -> void
 {
     _Grid = MCCellGrid::Moving(width, height);
@@ -121,34 +123,91 @@ auto MCSavedUnder::Lose() -> void
 
 auto MCSavedUnder::Move(int32_t dx, int32_t dy) -> void
 {
-    const auto [columns, rows] = _Grid.Move(dx, dy);
+    const MCCellGrid then = _Grid;
 
-    if (columns == 0 && rows == 0)
+    if (const auto [columns, rows] = _Grid.Move(dx, dy); columns != 0 || rows != 0)
     {
-        return;
+        Follow(then, columns, rows);
     }
+}
 
-    // Each cell takes what's now where it was, round the grid's edges: a cell that came in is bare, in the place of one
-    // that left.
+auto MCSavedUnder::Follow(const MCCellGrid& then, int32_t columns, int32_t rows) -> void
+{
     _DrawnThen.swap(_Drawn);
     _SlotsThen.swap(_Slots);
-    _Drawn.resize(_DrawnThen.size());
-    _Slots.resize(_SlotsThen.size());
-    const auto round = [](int32_t place, int32_t count) { return ((place % count) + count) % count; };
+    _Drawn.assign(_Grid.Count(), Bare);
+    _Slots.resize(_Grid.Count());
+
+    if (_Pixels.size() < _Grid.Count() * CellPixels)
+    {
+        _Pixels.resize(_Grid.Count() * CellPixels);
+    }
+
+    _SlotTaken.assign(_Pixels.size() / CellPixels, 0);
+    // The columns and rows of the cells that were there.
+    const MCRect stay = MCCommonBox(MCRect{columns, rows, columns + then.Across - 1, rows + then.Down - 1},
+                                    MCRect{0, 0, _Grid.Across - 1, _Grid.Down - 1});
+
+    for (int32_t row = stay.Y0; row <= stay.Y1; ++row)
+    {
+        for (int32_t column = stay.X0; column <= stay.X1; ++column)
+        {
+            const size_t cell = _Grid.At(column, row);
+            const size_t was = then.At(column - columns, row - rows);
+            _Drawn[cell] = _DrawnThen[was];
+            _Slots[cell] = _SlotsThen[was];
+            _SlotTaken[_Slots[cell]] = 1;
+        }
+    }
+
+    // (There are at least as many places as cells.)
+    uint32_t free = 0;
 
     for (int32_t row = 0; row < _Grid.Down; ++row)
     {
         for (int32_t column = 0; column < _Grid.Across; ++column)
         {
-            const int32_t thenColumn = column - columns;
-            const int32_t thenRow = row - rows;
-            const size_t then = _Grid.At(round(thenColumn, _Grid.Across), round(thenRow, _Grid.Down));
-            const bool stays = thenColumn >= 0 && thenColumn < _Grid.Across && thenRow >= 0 && thenRow < _Grid.Down;
-            const size_t cell = _Grid.At(column, row);
-            _Slots[cell] = _SlotsThen[then];
-            _Drawn[cell] = stays ? _DrawnThen[then] : Bare;
+            if (column >= stay.X0 && column <= stay.X1 && row >= stay.Y0 && row <= stay.Y1)
+            {
+                continue;
+            }
+
+            while (_SlotTaken[free] != 0)
+            {
+                ++free;
+            }
+
+            _Slots[_Grid.At(column, row)] = free++;
         }
     }
+}
+
+auto MCSavedUnder::Resize(MCWindow& window, int32_t width, int32_t height, int32_t dx, int32_t dy) -> bool
+{
+    if (!On || _Lost || !Fits(window) || Left.Pixels != window.Pixels.get())
+    {
+        return false;
+    }
+
+    const MCRect moved{Left.Box.X0 + dx, Left.Box.Y0 + dy, Left.Box.X1 + dx, Left.Box.Y1 + dy};
+    const MCRect box = MCCommonBox(moved, MCRect{0, 0, width - 1, height - 1});
+
+    if (MCIsEmpty(box) || int64_t{box.X1 - box.X0 + 1} * (box.Y1 - box.Y0 + 1) * WholeShareOf < int64_t{width} * height)
+    {
+        return false;
+    }
+
+    MCSlidingPixels::Resize(window, width, height, dx, dy);
+    const MCCellGrid then = _Grid;
+    const auto [columns, rows] = _Grid.Resize(width, height, dx, dy);
+    Follow(then, columns, rows);
+    Changes.Size(_Grid.Width, _Grid.Height);
+    Left = MCLeft{.Pixels = window.Pixels.get(),
+                  .Box = box,
+                  .Resized = true,
+                  .MovedX = Left.MovedX + dx,
+                  .MovedY = Left.MovedY + dy};
+    return true;
 }
 
 auto MCSavedUnder::PutBack(MCWindow& window) -> int64_t

@@ -791,7 +791,8 @@ std::optional<size_t> MCFirstStart::Ask(std::string_view heading, std::string_vi
 }
 
 std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view heading, const MCWork& work,
-                                                         const MCWindowOptions& options)
+                                                         const MCWindowOptions& options,
+                                                         MCOptionalRef<const MCWayOn> wayOn)
 {
     const auto open = MCOpenWindow::Open(WindowHeight, options.Hidden);
 
@@ -799,8 +800,6 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
     {
         return std::unexpected(open.error());
     }
-
-    constexpr std::array<std::string_view, 2> Buttons = {TryAgainButton, QuitButton};
 
     for (;;)
     {
@@ -813,15 +812,33 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
 
         SDL_Log("First start: %s failed: %s; the window asks whether to try again", std::string(heading).c_str(),
                 done.error().Reason.c_str());
-        const std::optional<size_t> answer = AskIn(**open, ProblemHeading, ProblemText(done.error()), Buttons, options);
+        std::vector<std::string_view> buttons{TryAgainButton};
 
-        if (!answer || Buttons[*answer] == QuitButton)
+        if (wayOn && wayOn->get().Helps(done.error()))
+        {
+            buttons.push_back(wayOn->get().Button);
+        }
+
+        // Last, as Escape presses it.
+        buttons.push_back(QuitButton);
+        const std::optional<size_t> answer = AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options);
+
+        if (!answer || buttons[*answer] == QuitButton)
         {
             SDL_Log("First start: the player quit; the next start carries on");
             return false;
         }
 
-        SDL_Log("First start: the player tries again");
+        if (buttons[*answer] == TryAgainButton)
+        {
+            SDL_Log("First start: the player tries again");
+        }
+        else
+        {
+            SDL_Log("First start: the player chose %s", std::string(buttons[*answer]).c_str());
+            wayOn->get().Take();
+        }
+
         (*open)->SetHeight(WindowHeight);
     }
 }

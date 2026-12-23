@@ -12,23 +12,30 @@ struct MCKeptGroundCounts
     int64_t Still = 0;
     /// <summary>Frames laid from the kept ground moved by the pan, the strips it uncovered and what changed drawn.</summary>
     int64_t Shifted = 0;
-    /// <summary>Frames that drew the whole ground (the first, a zoom, a jump, the haze, too much changed).</summary>
+    /// <summary>
+    /// Frames of a zoom laid from the kept ground: moved and cut to the world surface's new size
+    /// (<see cref="MCSavedUnder::Resize"/>), its new edges and what changed drawn.
+    /// </summary>
+    int64_t Zoomed = 0;
+    /// <summary>Frames that drew the whole ground (the first, a jump, the haze, too much changed).</summary>
     int64_t Whole = 0;
     /// <summary>
-    /// Why they did: nothing kept (the first frame, a new world surface, the haze or the block cache changed); the quads
-    /// not all moved alike, or none drawn both frames (a zoom, a jump); too much changed (half the pane or more); the
+    /// Why they did: nothing kept (the first frame, a world surface made anew, the haze or the block cache changed); the
+    /// quads not all moved alike, or none drawn both frames (a jump); too much changed (half the pane or more); the
     /// surface cleared since, or drawn into as another size (<see cref="MCSavedUnder::Lost"/>).
     /// </summary>
     int64_t WholeNew = 0;
     int64_t WholeUnalike = 0;
     int64_t WholeBusy = 0;
     int64_t WholeLost = 0;
-    /// <summary>The boxes drawn into the kept ground (Still and Shifted frames), and their pixels.</summary>
+    /// <summary>The quads' tiles and overlays drawn, on every kind of frame.</summary>
+    int64_t Quads = 0;
+    /// <summary>The boxes drawn into the kept ground (every frame but the Whole), and their pixels.</summary>
     int64_t Boxes = 0;
     int64_t BoxPixels = 0;
     /// <summary>The pixels of ground put back under the boxes, where something stood on it.</summary>
     int64_t UnderPixels = 0;
-    /// <summary>The Shifted frames whose pixels had to be moved, the world surface out of room (MCSlidingPixels).</summary>
+    /// <summary>The frames whose pixels a pan had to move, the world surface out of room (MCSlidingPixels).</summary>
     int64_t OutOfRoom = 0;
     /// <summary>
     /// The terrain windows' grounds drawn on the software renderer, kept or not (counted by the terrain window, apart from
@@ -49,13 +56,15 @@ struct MCKeptGroundCounts
 /// drew every tile every frame instead. Here what the units and effects draw over the ground is saved first, a cell at
 /// a time (MCSavedUnder, MCRenderer::SaveUnder), and the next frame draws only what differs from the last: when the
 /// view pans, the ground moves by the whole pixels every vertex moved, what stands on it and what's saved with it
-/// (MCKeptWorld), and the strips it uncovered are drawn; a quad whose look changed (the fog of war, a mine, a bridge's
-/// overlay), or that came onto or left the pane, is drawn again within its box. The ground is put back under each box,
-/// the box cleared and every quad reaching into it drawn, tiles then overlays in the grid's order, cut to the box, so
-/// the ground is the one drawn whole, pixel for pixel. A frame the view jumped, zoomed or changed its haze on, or where
-/// most of the ground changed, draws it whole. MCTerrain::ForceRedraw, the original's call for the whole ground, isn't
-/// read: what it was set for (a new target, a zoom, a new world surface, a destroyed bridge's, forest's or wall's
-/// overlay, a load) moves the grid, changes the surface, or changes a quad's look.
+/// (MCKeptWorld), and the strips it uncovered are drawn; when it zooms, the world surface shows more or less of the map at
+/// the same scale, so the ground moves with the view's middle and is cut to the new size (MCSavedUnder::Resize), and its
+/// new edges are drawn; a quad whose look changed (the fog of war, a mine, a bridge's overlay), or that came onto or left
+/// the pane, is drawn again within its box. The ground is put back under each box, the box cleared and every quad reaching
+/// into it drawn, tiles then overlays in the grid's order, cut to the box, so the ground is the one drawn whole, pixel for
+/// pixel. A frame the view jumped or changed its haze on, or where most of the ground changed, draws it whole.
+/// MCTerrain::ForceRedraw, the original's call for the whole ground, isn't read: what it was set for (a new target, a
+/// zoom, a new world surface, a destroyed bridge's, forest's or wall's overlay, a load) moves the grid, changes the
+/// surface, or changes a quad's look.
 /// </summary>
 class MCKeptGround
 {

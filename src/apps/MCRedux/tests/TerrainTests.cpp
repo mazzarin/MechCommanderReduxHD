@@ -293,6 +293,45 @@ TEST_CASE("terrain: a looker marks the vertices around it as seen by its own sid
     CHECK(!view.ISVisibleBits->GetFlag(12, 2));
 }
 
+/// <summary>
+/// A reveal far wider than the map (a co-op host's that sends one, or a script's) shows all of it at once, and one far
+/// off the map shows nothing. Red before: the circle was walked a row at a time, for seconds, the game standing still
+/// meanwhile.
+/// </summary>
+TEST_CASE("terrain: a reveal far wider than the map shows all of it at once")
+{
+    constexpr int32_t Side = 16;
+    constexpr uint8_t InnerSphere = 1;
+    constexpr float WholeCircle = 360.0f;
+    // A walk of a billion rows takes the better part of a second on the fastest machine; the map's, microseconds.
+    constexpr std::chrono::milliseconds AtOnce{250};
+    TinyTerrain terrain(Side);
+    MCTestContextScope scope;
+    const auto land = std::make_shared<MCTerrain>();
+    MCTerrain& view = *land;
+    scope.Context().SetTerrain(land);
+
+    const auto seen = [&](const MCVector3D& looker, float meters)
+    {
+        view.ISVisibleBits = std::make_unique<MCByteFlag>(Side, Side, false);
+        const auto started = std::chrono::steady_clock::now();
+        view.MarkRadiusSeen(looker, MCVector3D(), WholeCircle, meters, InnerSphere);
+        CHECK(std::chrono::steady_clock::now() - started < AtOnce);
+        return std::ranges::count(view.ISVisibleBits->Data().first(size_t{Side} * Side), uint8_t{0xff});
+    };
+
+    const MCVector3D inside = TinyTerrain::At(8.5f, 6.5f);
+
+    for (const float meters : {1.0e6f, 4.0e10f, std::numeric_limits<float>::max()})
+    {
+        const MCTest::Scope reveal(std::format("{} m", meters));
+        CHECK_EQ(seen(inside, meters), Side * Side);
+    }
+
+    CHECK_EQ(seen(MCVector3D(1.0e30f, -1.0e30f, 0.0f), 80.0f), 0);
+    CHECK(seen(inside, 80.0f) > 1);
+}
+
 TEST_CASE("terrain: the blocks drawn this frame have no limit, and no block (-1) always counts")
 {
     MCTerrain terrain;

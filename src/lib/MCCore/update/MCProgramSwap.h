@@ -21,7 +21,8 @@ class MCUpdateDisk;
 /// version, and deletes the journal: the commit. Stopped midway, the next start finishes it from the journal, or puts
 /// the old files back when a staged one is gone or damaged; a start with nothing under way deletes what earlier swaps
 /// set aside, as no copy runs it any more. The program's files in its folder (the menus' <c>ui</c>) go the same way, the
-/// folders on their way made where the copy lacks them.
+/// folders on their way made where the copy lacks them; the game running reads no text of the new version's there
+/// (MCRmlFiles::KeepTexts).
 /// </summary>
 namespace MCProgramSwap
 {
@@ -119,6 +120,11 @@ namespace MCProgramSwap
     {
         MCOutcome Outcome = MCOutcome::Nothing;
         std::string Error;
+        /// <summary>
+        /// Finished by the old program, or put back by the new one: the files in its folder (the menus' <c>ui</c>) are the
+        /// other version's now, and the game starts again, as that one, before it reads any.
+        /// </summary>
+        bool StartAgain = false;
     };
 
     /// <summary>

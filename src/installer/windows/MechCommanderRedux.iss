@@ -228,6 +228,7 @@ DriveFolder=%1 is a whole drive. Choose a folder on it for the game.
 SharedFolder=%1 belongs to Windows, the programs or another account, or holds their folders. Choose a folder of the game's own.
 LinkedFolder=A folder on the way to %1 is a link to elsewhere, or can't be read. Choose another folder.
 FolderUnwritable=Your account can't change %1. Choose a folder it can.
+FolderSpace=The drive with %1 has %2 GB free, and the game with HD needs about %3 GB. Untick HD, or choose a folder on another drive.
 FolderNotEmpty=%1 holds other files already. Choose an empty folder for the game, or a new one.
 FolderSigns=Setup can't use %1: its name has a percent sign or a quote. Choose another folder.
 FolderProtected=Windows protects %1. Setup will ask Windows to let you change it.
@@ -1711,6 +1712,31 @@ begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('LinkedFolder'), [Folder]), mbError, MB_OK, IDOK);
 end;
 
+// Why Folder can't take HD (empty: it can, or HD isn't chosen): its drive hasn't the room for what the page says it
+// downloads. The game measures the download again before it starts, with the room it's unpacked in, and offers to play
+// without HD there (MCRedux --get-content). A silent install asks nothing.
+function HdSpaceRefusal(const Folder: String): String;
+var
+  FreeBytes, TotalBytes, NeededBytes: Int64;
+begin
+  Result := '';
+
+  if WizardSilent or not SizesKnown or not HdBox.Checked then
+    Exit;
+
+  NeededBytes := StrToInt64(ChosenHdBytes);
+
+  // The player's own copy has the game already.
+  if not GameCopy.Checked then
+    NeededBytes := NeededBytes + StrToInt64('{#GameBytes}');
+
+  if not GetSpaceOnDisk64(ExistingFolder(Folder), FreeBytes, TotalBytes) then
+    Log(Format('The free space of %s''s drive can''t be read', [Folder]))
+  else if FreeBytes < NeededBytes then
+    Result := FmtMessage(CustomMessage('FolderSpace'), [Folder, ShownGB(IntToStr(FreeBytes)),
+      ShownGB(IntToStr(NeededBytes))]);
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Folder, Refusal: String;
@@ -1735,6 +1761,9 @@ begin
   end;
 
   Refusal := FolderRefusal(Folder, not GameCopy.Checked);
+
+  if Refusal = '' then
+    Refusal := HdSpaceRefusal(Folder);
 
   if GameCopy.Checked and not IsGameFolder(Folder) then
   begin

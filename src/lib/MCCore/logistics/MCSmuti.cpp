@@ -82,10 +82,19 @@ auto MCSmuti::ReadFile(std::string_view fileName) -> std::string
     std::vector<uint8_t> text(file.GetLength());
     file.Read(text);
     file.Close();
-    // The last two bytes (the file's closing CR LF) are dropped.
-    constexpr size_t LineEnd = 2;
-    const size_t length = text.size() >= LineEnd ? text.size() - LineEnd : 0;
-    return std::string(reinterpret_cast<const char*>(text.data()), length);
+    // The file's closing line end is dropped. Port fix: only one that's there: the original dropped the last two bytes
+    // whatever they were, and some fan briefings end in an LF or in none ("END DISPAT").
+    std::string read(text.begin(), text.end());
+
+    for (const char end : {'\n', '\r'})
+    {
+        if (read.ends_with(end))
+        {
+            read.pop_back();
+        }
+    }
+
+    return read;
 }
 
 auto MCSmuti::At(int32_t index) const -> char

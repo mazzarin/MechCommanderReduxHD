@@ -8,8 +8,9 @@
 <!-- Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME, a window over CAMPAIGNS (a 1998
      campaign's CO-OP), in HOST GAME's shape: its campaign over the title; CO-OP CAMPAIGN, the co-op campaigns of that
      campaign this game holds, its players over where it stands and when it was saved, then a new one; WHERE (INTERNET or
-     LAN), the game's name, who can join (an internet game: PUBLIC or PRIVATE); CANCEL, DELETE (this game's copy of the
-     co-op campaign picked, asked first; off on a new one) and HOST GAME. logistics/MCCoopHostWindow. -->
+     LAN), the player's name (INTERNET's box, the one remembered in it), the game's name, who can join (an internet game:
+     PUBLIC or PRIVATE); CANCEL, DELETE (this game's copy of the co-op campaign picked, asked first; off on a new one) and
+     HOST GAME (off with no player's name). logistics/MCCoopHostWindow. -->
 <body class="window-body" data-model="coop_host">
     <div class="veil"></div>
     <div class="window-place">
@@ -29,6 +30,10 @@
             <div class="set-row">
                 <div class="set-words"><div class="set-name">Where</div></div>
                 <div class="set-control"><div class="switch" id="where"><div class="on">Internet</div><div>LAN</div></div></div>
+            </div>
+            <div class="set-row">
+                <div class="set-words"><div class="set-name">Player name</div></div>
+                <div class="set-control"><input type="text" class="field" id="player-name" maxlength="16" placeholder="Type your name"/></div>
             </div>
             <div class="set-row">
                 <div class="set-words"><div class="set-name">Game name</div></div>

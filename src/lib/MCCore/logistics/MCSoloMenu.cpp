@@ -450,9 +450,12 @@ void MCSoloScreen::ShowChoice()
     {
         if (Rml::Element* stepper = document->get().GetElementById(StepperId); stepper != nullptr)
         {
+            // The arrows go by how many choices there are: worked out again when those change, the choice the same (solo.rml
+            // has one, so both stayed dim until the first step).
+            const bool reworded = stepper->GetAttribute<Rml::String>(ChoicesAttribute, "") != _ChoiceWords;
             stepper->SetAttribute(ChoicesAttribute, _ChoiceWords);
 
-            if (MCRmlKit::Choice(*stepper) != _Chosen)
+            if (reworded || MCRmlKit::Choice(*stepper) != _Chosen)
             {
                 MCRmlKit::SetChoice(*stepper, _Chosen);
             }

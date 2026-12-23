@@ -24,6 +24,11 @@ struct MCKeptDrawsCounts
     /// <summary>The draws held back, and those made (in whole or in part).</summary>
     int64_t Held = 0;
     int64_t Made = 0;
+    /// <summary>The runs of draws made in bands, on the game's thread and its helpers, and the bands a helper drew in.</summary>
+    int64_t Banded = 0;
+    int64_t Helped = 0;
+    /// <summary>The shapes held with where their rows start known.</summary>
+    int64_t RowsKnown = 0;
     /// <summary>The Same, Part and Whole pictures' pixels, and those drawn again.</summary>
     int64_t Pixels = 0;
     int64_t Drawn = 0;
@@ -157,7 +162,7 @@ namespace MCHeldDraws
 /// stamp (<see cref="MCDataBlock::Stamp"/>), and what's held is made before they change or go
 /// (<see cref="BeforeChange"/>). A draw that can't be held (a texture's polygons, an unregistered table) and a read of the
 /// window itself (<see cref="BeforeRead"/>) settle it: what's held is made, and the rest is drawn as it comes. The game
-/// thread's alone.</para>
+/// thread's alone, but for the helpers that share the making (<see cref="MakeDraws"/>), done before it returns.</para>
 /// </remarks>
 class MCDrawRecorder : public MCRenderer
 {
@@ -178,6 +183,23 @@ public:
 
     /// <summary><paramref name="bytes"/> are about to be read: draws held onto them are made first.</summary>
     static void BeforeRead(std::span<const uint8_t> bytes);
+
+    /// <summary>How the held draws are shared out as they're made (<see cref="MakeDraws"/>).</summary>
+    struct MCBands
+    {
+        /// <summary>The most helpers the game's thread has for it.</summary>
+        static constexpr size_t MostHelpers = 3;
+        /// <summary>The helpers (none given: MCWorkers::HelpersFor's, by the machine's threads).</summary>
+        std::optional<size_t> Helpers;
+        /// <summary>The fewest pixels a run of draws writes for them to be woken: fewer are made sooner without.</summary>
+        int64_t LeastPixels = 20'000;
+    };
+
+    /// <summary>
+    /// For the tests: the held draws shared as <paramref name="bands"/> says from now on, by new helpers. Returns how they
+    /// were.
+    /// </summary>
+    static MCBands ShareAs(const MCBands& bands);
 
     // One.
 
@@ -234,7 +256,11 @@ protected:
     /// <summary>The changed cells as boxes of the window (<c>_Boxes</c>), none over another.</summary>
     void GatherBoxes() { GatherBoxes(MCRect{0, 0, _Grid.Across - 1, _Grid.Down - 1}, _Boxes); }
 
-    /// <summary>Makes the held draws in the changed cells, and those taken whole, onto <paramref name="target"/>.</summary>
+    /// <summary>
+    /// Makes the held draws in the changed cells, and those taken whole, onto <paramref name="target"/>. Those that are cut
+    /// are made in bands of rows, on the game's thread and its helpers together, each band all of them in order: at every
+    /// pixel the draws come as they were held.
+    /// </summary>
     void MakeDraws(MCWindow& target);
 
     /// <summary>Makes every held draw on <paramref name="target"/>.</summary>
@@ -424,6 +450,28 @@ private:
     {
         std::visit([&](const auto& draw) { Make(target, draw, held.Box, cut); }, held.Draw);
     }
+
+    /// <summary>A held draw to be made (its place in <c>_Draws</c>), and the box it's cut to.</summary>
+    struct Cut
+    {
+        size_t Draw = 0;
+        MCRect Box;
+    };
+
+    /// <summary>
+    /// Makes <c>_Cuts</c> on <paramref name="target"/>, and empties it: in bands where they write enough pixels, and only
+    /// pixels (what a see-through one is over the world, its op, is mapped as it's made, one at a time).
+    /// </summary>
+    void MakeCuts(MCWindow& target);
+
+    /// <summary>The rows the bands of <c>_Cuts</c> start at (<c>_Starts</c>), each of about as many pixels.</summary>
+    void ShareRows(int64_t pixels, size_t bands);
+
+    /// <summary>The cuts to be made next, in the draws' order.</summary>
+    std::vector<Cut> _Cuts;
+    /// <summary>The pixels a row of the cuts holds more than the row above, and the bands' first rows.</summary>
+    std::vector<int64_t> _RowPixels;
+    std::vector<int32_t> _Starts;
 
     /// <summary>The picture's draws, and what they read.</summary>
     std::vector<Held> _Draws;

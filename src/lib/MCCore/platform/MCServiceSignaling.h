@@ -314,6 +314,8 @@ public:
     /// it the host; the service tells the game's other guests to reach it. Whether it asked.
     /// </summary>
     bool TakeOver(std::string_view game, std::chrono::milliseconds wait);
+    /// <summary>Port-only (Redux HD): whether a takeover (<see cref="TakeOver"/>) is still waiting for the service.</summary>
+    bool TakingOver();
     /// <summary>
     /// Port-only (Redux HD): how many times the service said <paramref name="game"/> has a new host since this game
     /// joined it (another guest took it over): links to it from before go nowhere.

@@ -804,6 +804,18 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Changing a control structure's side no longer crashes when one of its linked buildings was erased.
 - Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
   building's side now asks to save them. The original closed without asking and lost them.
+- Closing the editor after a save that was refused (a match map without its drop zones, say) or that failed now asks to
+  save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
+  closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
+  cells.
+- A save that can't write the map's `.fit` (a read-only file, a full disk) says so and fails, instead of counting as
+  saved.
+- **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
+  when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
+  before.
+- A new map saved under another map's name on closing (or on **File > Open**) no longer deletes that map when the save
+  is refused or fails, and a map takes a new name only once it's saved under it. The original deleted the other map's
+  `.fit`, so it couldn't be opened again.
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.

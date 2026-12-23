@@ -10631,6 +10631,55 @@ namespace
     }
 }
 
+/// <summary>
+/// Port-only (HD art's arms): an arm shot off is torn off its shoulder as the 'Mech's own art, but a Centurion's, whose
+/// arm art holds its whole body (MCSpriteTree::ArmsHoldBody): a second body flew off. Its debris is the original's.
+/// </summary>
+TEST_CASE_ISOLATED("game: with HD art a Centurion's arm comes off as the original's debris, another's as its own art")
+{
+    if (!MCTestGame::Available() || StartScaledUp(MCGpuDrawing::On) == nullptr)
+    {
+        return;
+    }
+
+    constexpr int32_t CenturionPacket = 0x0F;
+    constexpr int32_t MostFrames = 5;
+    const std::vector<std::pair<std::string, int32_t>> trees = MCTestGame::MechTrees();
+    const auto centurion = std::ranges::find(trees, CenturionPacket, &std::pair<std::string, int32_t>::second);
+    REQUIRE(centurion != trees.end());
+    const MCHdArtOn hdArt(EmptyPack("mc_tests_hd_centurion_arm"));
+    std::shared_ptr<MCBaseObject> before;
+    // The debris of an arm of the player's 'Mech, drawn as the 'Mech <tree>, shot off.
+    const auto shotOff =
+        [&](const std::string& tree, bool holdsBody, bool MCBattleMech::* blown, MCDrawnArm MCMechActor::* drawn)
+    {
+        MCTest::Scope scope{tree};
+        const PlayerMech player = GivePlayerMech(tree);
+        CHECK_EQ(player.Tree->ArmsHoldBody(), holdsBody);
+        MCTestGame::FaceMech(*player.Mech, 0.0f);
+        // Drawn once, so the arm has a picture to be torn off as.
+        MCTestGame::RunFrame(FrameSeconds);
+        REQUIRE(((*player.Actor).*drawn).Shape != nullptr);
+        (*player.Mech).*blown = true;
+        std::shared_ptr<MCBaseObject> debris;
+
+        for (int32_t frame = 0; frame < MostFrames && debris == nullptr; ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+            debris = ObjectList()->FindIf(
+                [&before](MCBaseObject& object)
+                { return object.ObjectClass == MCObjectClass::Debris && &object != before.get(); });
+        }
+
+        REQUIRE(debris != nullptr);
+        CHECK_EQ(static_cast<MCDebris&>(*debris).Wreck.empty(), holdsBody);
+        before = debris;
+    };
+
+    shotOff("madcat", false, &MCBattleMech::RightArmBlownThisFrame, &MCMechActor::DrawnRightArm);
+    shotOff(centurion->first, true, &MCBattleMech::LeftArmBlownThisFrame, &MCMechActor::DrawnLeftArm);
+}
+
 /// <summary>HD terrain: with a pack holding the map's tiles (colours inverted), most of the view shows the pack's colours.</summary>
 TEST_CASE_ISOLATED("game: HD art draws the ground in the pack's colours")
 {
