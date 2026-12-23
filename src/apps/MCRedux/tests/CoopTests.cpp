@@ -9005,8 +9005,8 @@ TEST_CASE_ISOLATED("game: co-op campaign: a 'Mech's hit and whole copies of one 
 /// repaired in the 'MECH BAY first (REPAIR ALL through its order, a guest's seat the same on both games after), boarded
 /// if their MechWarrior left them; 1-1 lost on the host after its first 30 s and played again (REPLAY MISSION), the
 /// campaign kept at its start; 1-2 played its first minute, then ended on the host as a big win.
-/// After each, the host's REMATCH hosts the room again at the campaign's next mission, the guest back in its seat by
-/// its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
+/// After each, the host's NEXT MISSION opens the room again in its session at the campaign's next mission, the guest back
+/// in its seat by its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
 /// earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest are dealt in turn
 /// from the deal's turn, which moves on a seat, and a MechWarrior's skills change only on the seat that fielded it; a
 /// loss keeps nothing.

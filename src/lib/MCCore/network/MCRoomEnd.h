@@ -79,8 +79,8 @@ namespace MCRoomEnd
         /// </summary>
         Started = 3,
         /// <summary>
-        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT
-        /// MISSION, or one's from the menus with an MCO player let in: the room goes on in the same session; each guest's
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's NEXT MISSION, a
+        /// launcher's or one's from the menus whose guests can all stay: the room goes on in the same session; each guest's
         /// results close into its room there. An earlier build's game from the menus ignores it.
         /// </summary>
         GoesOn = 4,
@@ -250,7 +250,7 @@ namespace MCRoomEnd
     /// the choice told to everyone, and the results close into the room once this game is in the room's next session.
     /// Otherwise, the host's: the room is told, and once its guests have left (<see cref="LeaveWait"/> at most) the
     /// results close and the room is hosted again (<see cref="AfterMatch"/>). Port-only (the workspace's SPEC-coop.md,
-    /// "After the mission"): a launcher's co-op host's NEXT MISSION: its guests told (<see cref="MCHow::GoesOn"/>), and
+    /// "After the mission"): a co-op host's NEXT MISSION in its session: its guests told (<see cref="MCHow::GoesOn"/>), and
     /// once each has its room open again (<see cref="RoomOpenedBy"/>) or has left, <see cref="ReturnWait"/> at most, the
     /// results close into the room in the same session.
     /// </summary>
@@ -258,7 +258,7 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest
-    /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a launcher's co-op host's NEXT
+    /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a co-op host's NEXT
     /// MISSION waits for it no longer, and its game is told the campaign's seats again.
     /// </summary>
     void RoomOpenedBy(uint32_t playerId);
