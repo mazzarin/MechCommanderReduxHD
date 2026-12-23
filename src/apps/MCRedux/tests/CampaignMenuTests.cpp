@@ -3451,6 +3451,9 @@ TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to
     // The match's teams, without this player.
     std::ranges::replace(MultiPlayer()->Match.Team1Players, MultiPlayer()->SessionManager->MyPlayerID,
                          MPMatchState::NoPlayer);
+    // A frame before it's typed: in the one a player leaves their team in, a line with TEAM on is that team's
+    // (MCChatView::TeamLeft).
+    MCTestGame::RunFrame(FlowFrame);
     CHECK(!lastSaid("Which team?"));
     // ANN, on the other team, was sent the second alone, as a line to all.
     REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::Chat).empty(); }));
