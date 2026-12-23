@@ -16,9 +16,10 @@
 //   again, a new session as each battle's is (SPEC-in-game-lobby.md's "No link outlives its battle"): its name, size
 //   and port, or an internet game's code (its place on the service kept through the leave, MCInternetGame::KeepPlace),
 //   and the picks the match started with: the mission, the points, the tech bases, the match options, and each player's
-//   team and slot by name, taken again as the player returns. The room keeps its guests' places for a while, as it does
-//   for guests away updating (network/MCLobbyUpdate.h). Each guest's results close, and its game joins the room again
-//   as a guest whose host restarts into an update does; one that doesn't come back is said over the games.
+//   team and slot by its number at START (MCRematch::AtStart), taken again as it returns. The room keeps its guests'
+//   places for a while, as it does for guests away updating (network/MCLobbyUpdate.h). Each guest's results close, and its
+//   game joins the room again as a guest whose host restarts into an update does; one that doesn't come back is said over
+//   the games.
 // - Port-only (Redux HD; SPEC-rematch.md): REMATCH for every player, between builds with MCMatchFeature::RematchAll
 //   (network/MCRematch.h keeps the choices). The host's game hosts the room's next session under its results, as they
 //   show when every guest's build takes it, else at the first REMATCH: it tells the room (RoomEnds, Rematch), waits for
@@ -398,9 +399,9 @@ namespace MCRoomEnd
     bool Rematching();
 
     /// <summary>
-    /// The host shows its room again (MCRoomModel::ShowRoomAgain), or seats a newcomer in place
-    /// (MCRoomModel::GiveNewcomerTheRoom): a rematch's player who returned goes back to its team and slot, once. A guest's
-    /// room shows it there too as it seats it (MCRoomModel::SeatArrivals).
+    /// A room is shown again (MCRoomModel::ShowRoomAgain), or a newcomer seated in it (MCRoomModel::SeatNewcomer): a
+    /// rematch's player who returned goes back to its team and slot, once. The host tells everyone; a guest's room shows it
+    /// there too.
     /// </summary>
     void PlaceReturning(MCRoomModel& room);
 

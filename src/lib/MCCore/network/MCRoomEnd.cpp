@@ -1162,7 +1162,7 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the room opens on the next session this game is in, its results closed: a host's
-    /// (one handed it too) takes the match's picks, each player placed by name as its room opens, the rooms of its guests
+    /// (one handed it too) takes the match's picks, each player back in its slot as its room opens, the rooms of its guests
     /// there given the room in place; a guest's is drawn from the match's picks, then given the room by its host (it seats
     /// in place: MCMPMessageType::SeatsInPlace).
     /// </summary>

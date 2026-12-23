@@ -2167,6 +2167,60 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
 }
 
 /// <summary>
+/// Port fix (Redux HD): CAL is back in BOB's room, and off his team again by BOB's word, before ANN's game hears CAL's
+/// REMATCH. He stays off it in her room, as in BOB's, as DAN comes back after him. Red before: seated by BOB's word, CAL
+/// still had his slot of the match waiting for him there, and went back to it.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a guest's room keeps a player off the team its host took him off, the "
+    "host's word ahead of his")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29983";
+    const std::string address = std::format("127.0.0.1:{}", Port);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    std::vector<std::unique_ptr<Guest>> played;
+    const std::unique_ptr<Host> bob = FollowBobsNextSession(
+        Port,
+        [&](Host& host)
+        {
+            MCMultiPlayer& match = *MultiPlayer();
+
+            for (const std::string_view name : {"CAL", "DAN"})
+            {
+                played.push_back(JoinAs(name, address));
+                match.LearnFeatures(played.back()->Id(), MCMatchFeature::Supported, "the test");
+            }
+
+            // The match's players are these from its start.
+            MCRoomEnd::MatchStarts();
+            SeatAtStart({host.Id(), played[1]->Id()}, {match.SessionManager->MyPlayerID, played[0]->Id()});
+        });
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    OpenRematchRoom();
+    const MCRoomModel& room = GlobalLog()->Room;
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+    REQUIRE(!MCTestGuest::RoomShows(cal->Id()));
+    bob->SendJoinTeam(ann, cal->Id(), MCRoomModel::Team2, 1);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[1] == cal->Id(); }));
+    bob->SendJoinTeam(ann, cal->Id(), MCRoomModel::NoTeam, 0);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[1] == MCRoomModel::NoPlayer; }));
+    cal->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch; }));
+
+    const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
+    dan->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([&] { return room.Team1Players[1] == dan->Id(); }));
+    CHECK_EQ(room.Team2Players[1], MCRoomModel::NoPlayer);
+}
+
+/// <summary>
 /// Port fix (Redux HD): BOB moves DAN to ANN's team and goes before his word of it reaches her: the session has DAN on
 /// both teams. The room is ANN's then, and each team's players are those her room shows, alone. Red before: DAN stayed
 /// on both, and her team shared its points and its weight with one player more than it had.

@@ -657,8 +657,8 @@ private:
 
     /// <summary>
     /// Port-only (Redux HD): player <paramref name="playerId"/>, who joined after the room opened, seated in its first
-    /// free seat, on no team, with its light, as the room's opening seats each player; whether it was (not seated
-    /// already, a seat free).
+    /// free seat, on no team, with its light, as the room's opening seats each player, then in its slot of the match if it
+    /// has one waiting (network/MCRoomEnd.h's PlaceReturning); whether it was (not seated already, a seat free).
     /// </summary>
     bool SeatNewcomer(uint32_t playerId);
 

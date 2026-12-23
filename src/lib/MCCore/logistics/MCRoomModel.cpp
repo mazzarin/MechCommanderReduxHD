@@ -1394,9 +1394,9 @@ auto MCRoomModel::SeatArrivals() -> void
     for (const std::shared_ptr<MCFidpPlayer>& player : manager->get().GetPlayers(nullptr))
     {
         if (player != nullptr && player->HasPlayerNumber && !SeatIndexOf(player->Id).has_value() &&
-            !MCRoomEnd::OnResults(player->Id) && SeatNewcomer(player->Id))
+            !MCRoomEnd::OnResults(player->Id))
         {
-            MCRoomEnd::PlaceReturning(*this);
+            SeatNewcomer(player->Id);
         }
     }
 }
@@ -1427,6 +1427,11 @@ auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
     AssignPlayer(playerId, NoTeam, 0, true);
     lights.SetPlayerID(static_cast<int32_t>(seat), playerId);
     lights.SetPlayerStatus(playerId, LightIdle);
+
+    // A rematch's player back in its slot (network/MCRoomEnd.h): the host tells everyone, as the room shown again does.
+    // Port fix (Redux HD): before the host's own word of it, which has the last say: a player that word seated here still
+    // had the slot waiting, and went back to it as the next one came, though the host had taken it off since.
+    MCRoomEnd::PlaceReturning(*this);
 
     // Port-only (Redux HD): on a guest, the host's move of it that came before it could be seated.
     if (const auto held = HeldMoves.find(playerId); held != HeldMoves.end())
@@ -1495,9 +1500,7 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
             seat.has_value() ? seat->get().Name.c_str() : "a newcomer");
     ShownReady.insert(playerId);
 
-    // A rematch's player back in its slot, told to everyone (network/MCRoomEnd.h), as the room shown again places it; so
-    // is a guest back from its update.
-    MCRoomEnd::PlaceReturning(*this);
+    // A guest back from its update in its slot, told to everyone, as the room shown again places it.
     PlaceBackInSlots();
 
     const auto tellPlace = [playerId](uint32_t placedId, int8_t team, size_t slot)
