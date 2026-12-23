@@ -1032,6 +1032,13 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
     // Alt+Enter switches between full screen and a window (not during a movie). Port-only (hotfix 0.8.1): once a press,
     // not again at each of a held Enter's repeats.
     if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (lParam & MCInput::KeyWasDown) == 0 &&
+                // Port fix (OB-295's pause): single player's battle stood still while another window had the front, and
+                // its script's countdowns ran on by the wall clock.
+                if (wParam != 0 && !ApplicationActive && gui.TimerManager != nullptr)
+                {
+                    gui.TimerManager->PutScriptsOff();
+                }
+
         AllowMagicWindowSwitching && gui.DisplayReady() && gui.SmackerWindow == nullptr)
     {
         if (GFullScreen != 0)
