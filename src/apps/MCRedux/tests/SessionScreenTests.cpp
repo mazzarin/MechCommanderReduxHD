@@ -4219,6 +4219,16 @@ TEST_CASE_ISOLATED("game: a room on a map with settings of its own starts MATCH 
     CHECK_EQ(listed->Needs.Features, NightNeeds);
     CHECK(listed->Listed);
 
+    // Port fix (0.9.5): a look off the game's thread can't read a mission the game put (MCFilesAhead::ReadOnAnyThread):
+    // it leaves the map to the game's thread, which lists it the same.
+    MCMatchMapCatalogue catalogue;
+    catalogue.Look();
+    catalogue.Finish();
+    const auto looked = std::ranges::find(catalogue.Maps(), std::string(NightMap), &MCMatchMap::File);
+    REQUIRE(looked != catalogue.Maps().end());
+    CHECK(looked->Seconds == listed->Seconds);
+    CHECK_EQ(looked->Needs.Features, listed->Needs.Features);
+
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
     MCMultiPlayer& game = *MultiPlayer();
