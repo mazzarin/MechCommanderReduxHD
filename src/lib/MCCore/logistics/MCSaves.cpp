@@ -901,7 +901,12 @@ bool MCSaves::InPlay(const std::optional<std::string>& package)
 
 std::optional<MCFanCampaign::MCReader> MCSaves::ReaderOf(const std::optional<std::string>& package)
 {
-    return InPlay(package) ? std::nullopt : std::optional<MCFanCampaign::MCReader>(std::in_place, package);
+    if (InPlay(package))
+    {
+        return std::nullopt;
+    }
+
+    return std::optional<MCFanCampaign::MCReader>(std::in_place, package);
 }
 
 auto MCSaves::KeptFacts(const MCLookedCampaign& campaign) -> MCFacts&
