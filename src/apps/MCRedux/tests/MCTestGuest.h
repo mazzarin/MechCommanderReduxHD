@@ -1640,7 +1640,13 @@ namespace MCTestGuest
     /// <summary>Runs one frame of a fifteenth of a second, giving the network a moment first.</summary>
     inline void Step()
     {
+#ifdef __linux__
+        // A hidden window's frames wait for no display here: the data's hashing and the lists' scrolling, which go by
+        // real time, need what they take elsewhere.
+        constexpr uint32_t NetworkMs = 10;
+#else
         constexpr uint32_t NetworkMs = 3;
+#endif
         SDL_Delay(NetworkMs);
         MCTestGame::RunFrame(1.0f / 15.0f);
     }

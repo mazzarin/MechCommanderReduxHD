@@ -245,7 +245,8 @@ TEST_CASE("memory ledger: a GPU texture's bytes are its format's blocks over its
     CHECK_EQ(MCGpuCounted::TextureBytes(info), uint64_t{256 * 64 + 128 * 32 + 64 * 16} * 4);
 }
 
-TEST_CASE("memory ledger: an archive's tables count while it's open, the HD art's frames as each frame starts")
+// (In its own process: archives of one file share its tables, counted once, so one an earlier test left open counts them.)
+TEST_CASE_ISOLATED("memory ledger: an archive's tables count while it's open, the HD art's frames as each frame starts")
 {
     if (!MCTestGame::Available())
     {

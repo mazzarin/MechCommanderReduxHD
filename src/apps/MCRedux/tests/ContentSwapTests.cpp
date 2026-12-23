@@ -959,9 +959,15 @@ TEST_CASE("content swap: the disk's writes are durable and replace a file whole"
     CHECK(disk->Files(folder / "none").value_or(std::vector<std::string>{"?"}).empty());
     CHECK(!disk->Files(folder / "d.json").has_value());
 
-    // A file's time is the one std::filesystem gives (as the records written before kept it).
+    // A file's time is the one std::filesystem gives (as the records written before kept it); on Linux since 1970,
+    // where GCC's library counts from 2174.
+    const auto fileTime = std::filesystem::last_write_time(folder / "d.json");
+#ifdef __linux__
     CHECK_EQ(disk->Stat(folder / "d.json").Written,
-             static_cast<int64_t>(std::filesystem::last_write_time(folder / "d.json").time_since_epoch().count()));
+             static_cast<int64_t>(std::chrono::file_clock::to_sys(fileTime).time_since_epoch().count()));
+#else
+    CHECK_EQ(disk->Stat(folder / "d.json").Written, static_cast<int64_t>(fileTime.time_since_epoch().count()));
+#endif
     CHECK_EQ(MCInstalled::WrittenAt(folder / "d.json").value_or(0), disk->Stat(folder / "d.json").Written);
 
     // Missing is only what isn't there: a file in a folder that can't be read can't be looked at.
