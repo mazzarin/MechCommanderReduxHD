@@ -2461,7 +2461,7 @@ TEST_CASE(
 }
 
 TEST_CASE("content updater: on Windows the first start leaves the setup's launcher and editor in MCX.EXE's and "
-          "MCEditor.exe's places; on the Mac they're the release's")
+          "MCEditor.exe's places; on the Mac they're the release's, but in a Windows Redux HD's folder")
 {
     MCHostedRelease release("program-files");
     const std::filesystem::path& game = release.Game.Path();
@@ -2485,9 +2485,15 @@ TEST_CASE("content updater: on Windows the first start leaves the setup's launch
     release.Publish(1, 2, RunningBuild);
 
     // A folder the setup prepared: the launcher and Redux's editor, and its HD answer.
-    const auto installFor = [&](std::string_view platform)
+    const auto installFor = [&](std::string_view platform, bool windowsProgram = false)
     {
         std::filesystem::remove_all(game);
+
+        if (windowsProgram)
+        {
+            Write(game / "MCRedux.exe", "the Windows game");
+        }
+
         Write(game / "MCX.EXE", "the launcher");
         Write(game / "MCEditor.exe", "Redux's editor");
         REQUIRE(MCContentUpdater::Choose(*disk, game, WithoutHd).has_value());
@@ -2514,6 +2520,15 @@ TEST_CASE("content updater: on Windows the first start leaves the setup's launch
     CHECK_EQ(Read(game / "MCEditor.exe"), std::string("the original editor"));
     CHECK_EQ(Read(game / "Redux backup" / "MCX.EXE"), std::string("the launcher"));
     CHECK(mac.Files.contains("MCX.EXE"));
+
+    // The Mac app on a Windows Redux HD's folder (a CrossOver bottle's): the game's files go in, the program's stay.
+    const MCInstalled::MCRecord shared = installFor(MCReleaseFile::MacPlatform, true);
+    CHECK_EQ(Read(game / "MCRedux.exe"), std::string("the Windows game"));
+    CHECK_EQ(Read(game / "MCX.EXE"), std::string("the launcher"));
+    CHECK_EQ(Read(game / "MCEditor.exe"), std::string("Redux's editor"));
+    CHECK(!std::filesystem::exists(game / "Redux backup" / "MCX.EXE"));
+    CHECK(!shared.Files.contains("MCX.EXE"));
+    CHECK(!shared.Files.contains("MCEDITOR.EXE"));
 }
 
 namespace

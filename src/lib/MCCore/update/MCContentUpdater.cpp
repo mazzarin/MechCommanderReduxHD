@@ -394,8 +394,8 @@ namespace
     /// <summary>
     /// Plans <paramref name="content"/>'s list for the copy: <paramref name="sets"/> against what
     /// <paramref name="installed"/> records, and the hashes the last plan kept; this plan's are kept in their place. The
-    /// program's own files on this platform are left to it (MCContentPlan::LeftToProgram). <paramref name="goOn"/> is
-    /// asked as it hashes, and <paramref name="looked"/> told the bytes looked at (MCContentPlan::Make). Port-only
+    /// Windows program's own files are left to it where the folder holds it (MCContentPlan::HoldsProgram).
+    /// <paramref name="goOn"/> is asked as it hashes, and <paramref name="looked"/> told the bytes looked at (MCContentPlan::Make). Port-only
     /// (Redux HD): with the definitive packages the list names, but those the player took out, none over a package the
     /// copy won't have, and the fan campaigns' HD sets as the list gives them (<see cref="SettlePackages"/>).
     /// </summary>
