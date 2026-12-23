@@ -175,6 +175,8 @@ namespace
     constexpr std::string_view HireGonePort = "29676";
     constexpr std::string_view DropAndOrdersPort = "29677";
     constexpr std::string_view ReadyWaitsPort = "29678";
+    constexpr std::string_view LeftReadyPort = "29681";
+    constexpr std::string_view LeftReadyHeldPort = "29682";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -6125,4 +6127,79 @@ TEST_CASE_ISOLATED(
     CHECK(!MCDeploy::Locked());
     CHECK(!CheckedIn(me));
     CHECK(!toldReady());
+}
+
+namespace
+{
+    /// <summary>
+    /// A co-op guest with READY waiting for its orders' answers confirms EXIT as the last comes: the match is left at once,
+    /// its co-op seat only once the screens have changed. The answer is taken before the EXIT, or (<paramref name="held"/>)
+    /// held under CLASSIC's question, as a window open holds it, and taken after; that one refuses the drop's vehicle.
+    /// </summary>
+    void LeaveWithReadyWaiting(std::string_view port, bool held)
+    {
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        const std::unique_ptr<Guest> ironside = PlanWithIronside(port);
+        const std::shared_ptr<MCLogVehicle> vehicle = SeatForOrders();
+        std::optional<MCAsGuestOf> guest(std::in_place, *ironside);
+        MCCoopHostSide::MCHostsGame host;
+
+        if (held)
+        {
+            host.Change([] { GlobalLog()->VehicleList->Vehicles.clear(); });
+        }
+
+        JoinAndDrop(vehicle);
+        MCCampaignMenu::Screen()->get().PressBegin();
+        REQUIRE(MCDeploy::Locked());
+        REQUIRE(MCPlanningActions::Waiting());
+        MCMenuScreens::LeaveCampaign();
+        REQUIRE(MCRmlDialogs::Shown());
+
+        if (held)
+        {
+            MCPlanningActions::Busy();
+        }
+
+        CHECK_EQ(host.AnswerAll(), held ? MCCoopAnswer::NotThere : MCCoopAnswer::Done);
+        CHECK_EQ(MCPlanningActions::Waiting(), held);
+        MCRmlDialogs::Dialog()->PressMain();
+        REQUIRE(MultiPlayer()->SessionManager->MyPlayer() == nullptr);
+        REQUIRE(MCCoopSession::Current().has_value());
+
+        // (What a window held is taken on the second frame after it.)
+        for (int32_t frame = 0; frame < 2; ++frame)
+        {
+            MCPlanningActions::Tend();
+            CHECK(!MCDeploy::Locked());
+        }
+
+        guest.reset();
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
+        CHECK(!MCCoopSession::Current().has_value());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): READY still waiting for the host's answers goes
+/// with the match as the guest leaves it: the answer, come as the guest confirmed EXIT, readied a player no longer there,
+/// and the game crashed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest leaves its planning with READY still waiting, as the host's answer comes")
+{
+    if (MCTestGame::Available())
+    {
+        LeaveWithReadyWaiting(LeftReadyPort, false);
+    }
+}
+
+/// <summary>The same with the answer held under a window, and one that takes the drop's vehicle away.</summary>
+TEST_CASE_ISOLATED("game: a co-op guest leaves its planning with READY still waiting, a refusal held under a window")
+{
+    if (MCTestGame::Available())
+    {
+        LeaveWithReadyWaiting(LeftReadyHeldPort, true);
+    }
 }

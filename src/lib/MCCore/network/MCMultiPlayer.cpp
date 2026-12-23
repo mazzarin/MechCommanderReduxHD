@@ -2236,6 +2236,9 @@ void MCMultiPlayer::LeaveSession()
     // Port-only (Redux HD): no report is owed the host left, nor an inquiry held for its players.
     OwedReport.reset();
     HeldInquiry.reset();
+    // Port-only (Redux HD): a READY goes with the match, at once: a co-op guest's seat stays in the planning until the
+    // screens have changed, and its orders' answers, taken by then, said ready for a player no longer here.
+    MCDeploy::SetLocked(false);
 }
 
 void MCMultiPlayer::ResetForNewGame()

@@ -229,8 +229,8 @@ namespace MCDeploy
 
     /// <summary>
     /// A match's ready lock: once the player's BEGIN MISSION has told the others it's ready (<see cref="Begin"/>), the
-    /// drop and the tabs are theirs no more until a campaign or match loads (1998's briefing's ButtonsLocked, now the
-    /// model's: the remade DEPLOY and the 1998 briefing read it).
+    /// drop and the tabs are theirs no more until a campaign or match loads, or the match is left (1998's briefing's
+    /// ButtonsLocked, now the model's: the remade DEPLOY and the 1998 briefing read it).
     /// </summary>
     bool Locked();
 
@@ -257,7 +257,7 @@ namespace MCDeploy
     /// <summary>Port-only (Redux HD): the host's answer to a guest's <see cref="PickAgain"/>; none asked for, or the start heard, nothing.</summary>
     void PickAgainAnswered();
 
-    /// <summary>The ready lock set or let go (a load lets it go), the count bumped.</summary>
+    /// <summary>The ready lock set or let go (a load and MCMultiPlayer::LeaveSession let it go), the count bumped.</summary>
     void SetLocked(bool locked);
 
     /// <summary>
