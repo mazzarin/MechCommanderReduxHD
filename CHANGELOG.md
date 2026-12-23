@@ -10,6 +10,10 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## Unreleased
+
+- Redux HD runs on Linux (64-bit): an AppImage or an archive. It plays your copy of MechCommander Gold, or downloads the game, and gets the HD pack from HD OPTIONS. The Mission Editor is for Windows only.
+
 ## 0.9.4
 
 - Fixed co-op bug preventing co-op in expansion campaign

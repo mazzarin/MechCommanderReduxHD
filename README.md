@@ -27,13 +27,18 @@ You can see a full list of changes in [CHANGES.md](CHANGES.md).
 ## Download
 
 **[⬇ The latest version](https://github.com/mazzarin/MechCommanderReduxHD/releases/latest)**:
-the `-setup.exe` for Windows 10 or later, and the `-mac.pkg` for a Mac (Apple silicon, macOS 14 or later).
+the `-setup.exe` for Windows 10 or later, and the `-mac.pkg` for a Mac (Apple silicon, macOS 14 or later). For Linux
+(x86-64), releases built with this repository's workflow have `MechCommanderRedux-linux-x64.AppImage` and
+`MechCommanderRedux-linux-x64.tar.gz`; [INSTALL-Linux.txt](src/docs/INSTALL-Linux.txt) has the steps.
 
 | | With HD | The original's look |
 |---|---|---|
 | Memory | 8 GB (16 GB recommended) | 4 GB |
 | Free disk space | 10 GB | 2 GB |
-| Graphics | Windows: a graphics card from 2016 on, or built-in graphics from 2020 on. Mac: any with Apple silicon | Any |
+| Graphics | Windows: a graphics card from 2016 on, or built-in graphics from 2020 on. Mac: any with Apple silicon. Linux: a Vulkan card | Any |
+
+Linux needs glibc 2.39 or later (Ubuntu 24.04, Debian 13, Fedora 40), libcurl, and FUSE for the AppImage. The
+Mission Editor is Windows only.
 
 ### Installing
 
@@ -46,7 +51,7 @@ The Windows installer is signed. The Mac's isn't yet, so macOS may stop it the f
 ## More
 
 - [MANUAL.md](MANUAL.md): each option, Mission Editor details, and the anonymous reports the game sends.
-- [BUILDING.md](BUILDING.md): building on Windows and the Mac, and contributing.
+- [BUILDING.md](BUILDING.md): building on Windows, the Mac and Linux, and contributing.
 - Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues), or the
   [Discord](https://discord.com/invite/R8GPvDVMxY).
 

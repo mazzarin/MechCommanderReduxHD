@@ -7,6 +7,7 @@
   workload, which includes the v145 toolset and the Windows SDK. SDL3 and every other library are in the repository and
   built with the solution, so nothing else needs installing.
 - **Mac:** Xcode 16.3 or later, CMake, glslang and SPIRV-Cross.
+- **Linux:** GCC 14 or later, CMake, Ninja, glslang, libcurl's headers and SDL's development packages (below).
 
 ## Compiling on Windows
 
@@ -45,10 +46,29 @@ The output goes to `src/mac/build/`: `MechCommander Redux.app` (the game: open i
 `"MechCommander Redux.app/Contents/MacOS/MechCommander Redux" --data <your MechCommander Gold folder>`) and `mc_tests`
 (the test suite). The source lists come from the Visual Studio projects, so a file added to them builds on macOS too.
 
+## Compiling on Linux
+
+The game and the test suite build for x86-64 Linux (the Mission Editor is Windows only). The GPU renderer runs on
+Vulkan; glslang compiles the HLSL shaders. On Ubuntu 24.04:
+
+```
+sudo apt-get install g++-14 cmake ninja-build glslang-tools pkg-config libcurl4-openssl-dev libwayland-dev \
+  libdecor-0-dev libegl-dev libxkbcommon-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+  libxi-dev libxss-dev libxtst-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libdbus-1-dev libibus-1.0-dev \
+  libudev-dev
+cmake -S src/linux -B src/linux/build -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+cmake --build src/linux/build
+src/linux/build/mc_tests --jobs "$(nproc)"
+```
+
+The output goes to `src/linux/build/`: `MCRedux`, its menus' files in `ui`, and `mc_tests`. A release links the C++
+runtime in (`-DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++ -Wl,--as-needed"`) and packs the program as an
+AppImage with `src/linux/appimage.sh src/linux/build/MCRedux <output.AppImage>`.
+
 ## Version Numbers
 
 The version (`major.minor.release.build`) is `version.json`'s first three parts with the branch's count of commits as
-the build (`git rev-list --count HEAD`), the same on Windows and the Mac, and the game shows it as `0.8.1 (1879)`.
+the build (`git rev-list --count HEAD`), the same on Windows, the Mac and Linux, and the game shows it as `0.8.1 (1879)`.
 Outside a git checkout the build still works but reports build 0, and a shallow clone counts only the commits it has.
 To start a new version, edit `version.json`; the build number keeps rising, which the updaters need (they install only
 a higher build).
@@ -72,7 +92,7 @@ its pull request template and checks apply. [CHANGES.md](CHANGES.md) lists a fix
 ## Technologies
 
 - **C++23** (MSVC `/std:c++latest`), built with **MSBuild / Visual Studio 2026** (toolset v145) on Windows and **CMake**
-  with Xcode on the Mac
+  with Xcode on the Mac and GCC on Linux
 - **SDL3** for windowing, input, audio and timing
 - **SDL3's GPU renderer** (Vulkan where available, Metal on the Mac) to draw the game, the HD art, the light and the
   weather
@@ -82,7 +102,7 @@ its pull request template and checks apply. [CHANGES.md](CHANGES.md) lists a fix
 - **mimalloc**, the game's memory allocator
 - The HD pack: **libdeflate** (its archives), **bc7enc_rdo** (its textures), **dr_flac** (its sound) and **xxHash**
 - Updates: **Sparkle** (the Mac app), **libsodium** (signatures and hashes), **JSON for Modern C++**, **miniz**'s zip
-  reader and **HDiffPatch**'s patcher, over the systems' own HTTPS (NSURLSession, WinHTTP)
+  reader and **HDiffPatch**'s patcher, over the systems' own HTTPS (NSURLSession, WinHTTP; libcurl on Linux)
 - The Mission Editor: **MFC** (linked statically), as the original editor used, **SQLite** for its mission database in
   place of Microsoft Jet/DAO, and **miniz** to unpack its files from the CD's InstallShield setup
 
@@ -96,6 +116,7 @@ its pull request template and checks apply. [CHANGES.md](CHANGES.md) lists a fix
 | `src/apps/MCEditor/`          | The Mission Editor                                                 |
 | `src/res/ui/`                 | The remade menus' screens, styles and art                          |
 | `src/mac/`                    | The macOS build (CMake) and its shader translator                  |
+| `src/linux/`                  | The Linux build (CMake), the AppImage script and desktop entry     |
 | `src/installer/windows/`      | The Windows setup                                                  |
 | `src/lib/`                    | The libraries above, each in a folder named with its version       |
 | `HD_AUDIO.md`                 | The HD audio pack's layout, for pack makers                        |

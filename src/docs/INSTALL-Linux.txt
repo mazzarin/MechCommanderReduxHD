@@ -1,0 +1,115 @@
+Installing MechCommander Redux HD on Linux
+==========================================
+
+Redux HD plays your own copy of MechCommander Gold, or downloads the game for you. The
+HD pack (sharper art, movies and sound) is downloaded by the game. The archive and the
+AppImage hold the program and its menus only.
+
+It needs a 64-bit (x86-64) Linux with glibc 2.39 or later (Ubuntu 24.04, Debian 13,
+Fedora 40 or later), a Wayland or X11 desktop, a Vulkan driver (without one the game
+draws in software) and libcurl (libcurl.so.4, which desktops have) for downloads. HD
+needs about 10 GB of disk for the download, and more while it installs. The Mission
+Editor is for Windows only.
+
+There are two downloads of the same game: an archive (below), and an AppImage, a single
+file with nothing to extract (see "The AppImage").
+
+
+The archive
+-----------
+
+1. Extract the archive anywhere you like:
+
+       tar -xzf MechCommanderRedux-linux-x64.tar.gz
+
+2. Run MCRedux in the folder it makes:
+
+       cd MechCommanderRedux
+       ./MCRedux
+
+   Keep the ui folder beside MCRedux: it holds the game's menus.
+
+   It looks for MechCommander Gold:
+   - in the current folder, in MCRedux's own folder and in the folders next to MCRedux,
+   - in ~/Games,
+   - in Wine's C: drive (~/.wine, or $WINEPREFIX when it's set), and in those Lutris (in
+     ~/Games), Heroic, Bottles, CrossOver, winetricks, PlayOnLinux and Steam (Proton)
+     make,
+   - where the games set up in Lutris are, in any folder.
+
+   If it finds more than one copy, it asks which one to play. If it finds none, it asks
+   you to choose the folder MechCommander Gold is installed in (the one with SYSTEM.CFG
+   and MCX.EXE), or to Download the game. Upper or lower case in the files' names doesn't
+   matter.
+
+The game and the HD pack
+----------------------
+
+Download puts the game (about 650 MB) in
+
+       ~/.local/share/MechCommander Redux/MechCommander Gold
+
+($XDG_DATA_HOME when it's set). A download that's interrupted carries on at the next
+start. Get the HD pack from HD OPTIONS in the game's menus (about 8 GB, less on a card
+under 4 GB). UPDATE on the main menu keeps the game's files up to date. In your own copy
+of MechCommander Gold the HD pack and the updates go into that folder; a file of yours
+that an update replaces is kept in its Redux backup folder.
+
+The program doesn't update itself on Linux: get a newer archive or AppImage.
+
+To name the folder yourself, without being asked:
+
+       ./MCRedux --data ~/Games/MechCommander
+
+
+The AppImage
+------------
+
+Make it executable (or allow it in the file's properties in your file manager), and run
+it:
+
+       chmod +x MechCommanderRedux-linux-x64.AppImage
+       ./MechCommanderRedux-linux-x64.AppImage
+
+It finds the game as MCRedux does (the AppImage's folder counts as MCRedux's own), and
+takes the same options: wherever these instructions say ./MCRedux, use the AppImage.
+
+It needs FUSE to open itself: the fusermount3 or fusermount program, in the package fuse3
+(or fuse), which most desktops have. If it says it can't be mounted, install that
+package, or let it unpack itself to a temporary folder each time:
+
+       ./MechCommanderRedux-linux-x64.AppImage --appimage-extract-and-run
+
+
+Choosing another copy
+---------------------
+
+It remembers the copy you chose. To choose again:
+
+       MCREDUX_CHOOSE_FOLDER=1 ./MCRedux
+
+or delete gamefolder.txt from ~/.local/share/MechCommander Redux. (A copy in the current
+folder or in MCRedux's own folder is always played without asking.)
+
+The questions need a desktop's dialogs: if none opens, install zenity or your desktop's
+xdg-desktop-portal, or use --data.
+
+
+Adding it to the applications menu (optional)
+---------------------------------------------
+
+MCRedux.desktop and MCRedux.png give MechCommander Redux its menu entry and its window's
+icon. (The AppImage has its own copies, which tools such as AppImageLauncher and Gear
+Lever add to the menu for you.) In the MechCommanderRedux folder:
+
+       share=~/.local/share
+       mkdir -p ~/.local/bin $share/applications $share/icons/hicolor/256x256/apps
+       cp -R MCRedux ui ~/.local/bin/
+       cp MCRedux.png $share/icons/hicolor/256x256/apps/
+       sed "/^Exec=/s|MCRedux\$|$HOME/.local/bin/MCRedux|" \
+           MCRedux.desktop > $share/applications/MCRedux.desktop
+
+
+Your saved games and settings are kept in ~/.local/share/MechCommander Redux (in
+$XDG_DATA_HOME when it's set). Games you saved in your MechCommander Gold folder show up
+too.

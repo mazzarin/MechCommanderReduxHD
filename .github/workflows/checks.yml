@@ -1,6 +1,6 @@
 # Checks every pull request: the C++ is formatted (scripts/ci/format.py), the .vcxproj/.filters files list
 # every source file (scripts/ci/sync_projects.py), the solution builds and its tests pass as the release build does
-# (release.yml), and the Mac build (src/mac) builds and its tests pass. Run either script without --check locally to
+# (release.yml), and the Mac (src/mac) and Linux (src/linux) builds build and their tests pass. Run either script without --check locally to
 # fix what it reports.
 name: Checks
 
@@ -74,3 +74,41 @@ jobs:
       # As on Windows, the game's tests are skipped without the retail install.
       - name: Test
         run: src/mac/build/mc_tests
+
+  linux:
+    # The Linux build (src/linux): the game and the tests with CMake and GCC, then the tests, with the release build's
+    # image, compiler and options (release.yml). ubuntu-24.04 has GCC 14, the oldest the build supports.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # The same packages as in release.yml.
+      - name: Install the compiler, the shader tools and SDL's dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-14 ninja-build glslang-tools pkg-config \
+            libcurl4-openssl-dev libwayland-dev libdecor-0-dev libegl-dev libxkbcommon-dev libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libpipewire-0.3-dev \
+            libpulse-dev libasound2-dev libdbus-1-dev libibus-1.0-dev libudev-dev
+
+      - name: Build
+        run: |
+          cmake -S src/linux -B src/linux/build -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++ -Wl,--as-needed"
+          cmake --build src/linux/build
+
+      # SDL leaves out, with no error, what it has no development package for.
+      - name: Check SDL's window and sound systems
+        run: |
+          for driver in VIDEO_DRIVER_WAYLAND VIDEO_DRIVER_X11 AUDIO_DRIVER_PIPEWIRE AUDIO_DRIVER_PULSEAUDIO \
+            AUDIO_DRIVER_ALSA; do
+            grep -q "^#define SDL_$driver 1" src/linux/build/sdl/include-config-*/build_config/SDL_build_config.h ||
+              { echo "SDL was built without $driver"; exit 1; }
+          done
+
+      # As on Windows, the game's tests are skipped without the retail install.
+      - name: Test
+        run: src/linux/build/mc_tests --jobs "$(nproc)"
