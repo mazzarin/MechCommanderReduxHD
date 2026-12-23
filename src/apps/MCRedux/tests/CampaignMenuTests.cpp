@@ -6461,6 +6461,48 @@ TEST_CASE_ISOLATED("game: a FORCE card's MechWarrior leaves by their photo, drag
 }
 
 /// <summary>
+/// Port-only (0.9.5): with a MechWarrior's photo dragged, the right button on a spare MechWarrior does nothing: they
+/// boarded the 'Mech the photo came off, and letting go moved them instead of the one in the hand.
+/// </summary>
+TEST_CASE_ISOLATED("game: the MECH BAY's other presses do nothing while a MechWarrior's photo is dragged")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = logistics->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 3);
+    const std::array pilots = {PilotOf(*mechs[0]), PilotOf(*mechs[1]), PilotOf(*mechs[2])};
+    REQUIRE(std::ranges::none_of(pilots, [](const std::shared_ptr<MCLogWarrior>& pilot) { return pilot == nullptr; }));
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    const auto card = [&tabs, &mechs](size_t mech) { return ForceCardOf(tabs, mechs[mech]); };
+
+    // The third's MechWarrior out: a spare. The first 'Mech is the one worked on.
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, card(2));
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(0));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(spares, pilots[2]));
+
+    // The first's photo dragged; the spare right-clicked under it; let go on the second's card.
+    DragTo(PhotoOf(screen, card(0)), ForceCard(screen, card(1)), false);
+    ClickOn(ElementOf(screen, std::format("stock{}", WarriorCard(pilots[2]))), SDL_BUTTON_RIGHT);
+    CHECK(PilotOf(*mechs[0]) == pilots[0]);
+    CHECK(std::ranges::contains(spares, pilots[2]));
+    LetGo(ForceCard(screen, card(1)));
+    CHECK(PilotOf(*mechs[1]) == pilots[0]);
+    CHECK(PilotOf(*mechs[0]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[1]));
+    CHECK(std::ranges::contains(spares, pilots[2]));
+}
+
+/// <summary>
 /// A MechWarrior dragged from the 'MECH BAY's INVENTORY onto a FORCE card boards that 'Mech (the user's, 26 Nov), the
 /// one aboard to the INVENTORY; the card edged while held over it, as BRIEFING's open slot. A row's photo dragged onto
 /// another FORCE card moves its MechWarrior there. By the keys: Tab reaches a row's photo, and Enter on it sends the

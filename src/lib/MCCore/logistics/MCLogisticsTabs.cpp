@@ -2476,7 +2476,12 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
 
             if (button == RightButton)
             {
-                Send(card->first, card->second);
+                // Port-only: not while the left button holds a card or a photo: a MechWarrior sent aboard the 'Mech a
+                // dragged photo came off was the one moved as it was let go.
+                if (!_Hold.has_value())
+                {
+                    Send(card->first, card->second);
+                }
             }
             else if (button == LeftButton)
             {
@@ -2576,7 +2581,12 @@ bool MCLogisticsTabs::OnKey(int key, MCOptionalRef<const Rml::Element> focus)
         case Rml::Input::KI_RETURN:
         case Rml::Input::KI_NUMPADENTER:
         {
-            Send(card->first, card->second);
+            // (Nor by the keys while the mouse holds something: OnMouse's right button.)
+            if (!_Hold.has_value())
+            {
+                Send(card->first, card->second);
+            }
+
             return true;
         }
         case Rml::Input::KI_SPACE:
