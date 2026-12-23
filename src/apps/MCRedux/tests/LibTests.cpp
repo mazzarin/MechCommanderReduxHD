@@ -1147,11 +1147,12 @@ TEST_CASE(SharedNeverEnds)
 
 /// <summary>
 /// A test that holds the output's lock as it hangs is ended at its time all the same: what ends it waited for the lock to
-/// say so, as long as the test held it.
+/// say so, as long as the test held it. What started the process says so instead, by the status it exits with, which one
+/// that didn't start, or crashed, doesn't have.
 /// </summary>
 TEST_CASE("tests: a test holding its output's lock is ended at its time too")
 {
-    constexpr std::string_view Outlasted = "it outlasted its time";
+    constexpr std::string_view Holds = "it holds its output's lock";
 
     if (MCTest::Option(FaultOption) == HoldsOutput)
     {
@@ -1160,8 +1161,8 @@ TEST_CASE("tests: a test holding its output's lock is ended at its time too")
 #else
         flockfile(stdout);
 #endif
+        std::cout << Holds << std::endl;
         std::this_thread::sleep_for(FarPast);
-        std::cout << Outlasted << std::endl;
 #ifdef _WIN32
         _unlock_file(stdout);
 #else
@@ -1174,9 +1175,10 @@ TEST_CASE("tests: a test holding its output's lock is ended at its time too")
         MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(HoldsOutput)}},
                           std::nullopt, ShortLife)
             .get();
-    const bool ended = CHECK(!output.contains(Outlasted));
+    // (Its own last words waited for the lock.)
+    const bool held = CHECK(output.contains(Holds)) && CHECK(!output.contains("  ended after its "));
 
-    if (!CHECK(!passed) || !ended)
+    if (!CHECK(!passed) || !CHECK(output.contains("  (its process was ended by its own clock)\n")) || !held)
     {
         ShowRun(output);
     }

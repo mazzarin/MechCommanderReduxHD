@@ -28,6 +28,10 @@
 #include <unordered_set>
 #include <utility>
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
@@ -334,6 +338,8 @@ namespace
     constexpr std::chrono::seconds TestLife{900};
     /// <summary>The most a process out of time waits to say so: what hangs may hold its output too.</summary>
     constexpr std::chrono::seconds LastWordsTime{2};
+    /// <summary>What a process out of time exits with (as the command timeout does), and no other end of one.</summary>
+    constexpr int OutOfTimeStatus = 124;
     /// <summary>
     /// How much longer than a test's time a run waits for a word of the process it runs in. That one ends itself, naming
     /// it; this is for one that can't, or that left a process of its own holding its output.
@@ -620,8 +626,17 @@ namespace
 #ifdef _WIN32
         const int status = _pclose(pipe);
 #else
-        const int status = pclose(pipe);
+        const int ended = pclose(pipe);
+        const int status = WIFEXITED(ended) ? WEXITSTATUS(ended) : ended;
 #endif
+
+        // It may not have got to say so itself (LastWordsTime).
+        if (status == OutOfTimeStatus)
+        {
+            output += "  (its process was ended by its own clock)\n";
+            passOn();
+        }
+
         return {status == 0, std::move(output)};
     }
 
@@ -837,7 +852,7 @@ namespace
                 .detach();
             // (Said or not, the process ends.)
             static_cast<void>(said.get_future().wait_for(LastWordsTime));
-            std::_Exit(EXIT_FAILURE);
+            std::_Exit(OutOfTimeStatus);
         }
 
         std::mutex _Lock;
