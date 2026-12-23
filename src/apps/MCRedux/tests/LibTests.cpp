@@ -971,6 +971,28 @@ TEST_CASE("tests: a run sharing this one's temporary folder leaves this run's se
     CHECK(std::filesystem::is_regular_file(folder / "prefs.cfg"));
 }
 
+namespace
+{
+    /// <summary>What the runner's own tests give a run of themselves: the fault it is to have, by this option.</summary>
+    constexpr std::string_view FaultOption = "runner-fault";
+    /// <summary>A test that doesn't end.</summary>
+    constexpr std::string_view NeverEnds = "never-ends";
+    /// <summary>A test that can't run on this machine.</summary>
+    constexpr std::string_view CantRun = "cant-run";
+    /// <summary>An assert after the last test.</summary>
+    constexpr std::string_view FailsAtEnd = "fails-at-end";
+    /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
+    constexpr std::string_view SaysTime = "says-time";
+    constexpr std::string_view AsksForLonger = "asks-for-longer";
+    /// <summary>What a test says the time it has after (<see cref="SaysTime"/>).</summary>
+    constexpr std::string_view TimeWords = "it has, in seconds: ";
+    /// <summary>What outlasts a test's time by far, and ends, so a run that doesn't end it fails rather than hangs.</summary>
+    constexpr std::chrono::seconds FarPast{30};
+    /// <summary>The time the runner's own tests give those that never end, and the others.</summary>
+    constexpr std::chrono::seconds ShortLife{2};
+    constexpr std::chrono::seconds LongLife{60};
+}
+
 /// <summary>
 /// A test of the game whose files are missing is skipped: counted and listed apart from those that passed, its run still
 /// green; with --missing-game fail it fails. A run of a name no test has fails, where it ended "0 of 0" as passed.
@@ -1011,14 +1033,6 @@ TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passe
 
 namespace
 {
-    /// <summary>What the runner's own tests give a run of themselves: the fault it is to have, by this option.</summary>
-    constexpr std::string_view FaultOption = "runner-fault";
-    /// <summary>A test that doesn't end.</summary>
-    constexpr std::string_view NeverEnds = "never-ends";
-    /// <summary>A test that can't run on this machine.</summary>
-    constexpr std::string_view CantRun = "cant-run";
-    /// <summary>An assert after the last test.</summary>
-    constexpr std::string_view FailsAtEnd = "fails-at-end";
     /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
     constexpr std::string_view NeverEndsTests = "tests: a test that never ends";
 
@@ -1029,8 +1043,6 @@ namespace
     /// <returns>Whether this is such a run.</returns>
     bool NeverEndsHere()
     {
-        constexpr std::chrono::seconds FarPast{30};
-
         if (MCTest::Option(FaultOption) != NeverEnds)
         {
             return false;
@@ -1058,15 +1070,15 @@ namespace
     /// </summary>
     void CheckEndedAndNamed(std::string_view filter, std::initializer_list<std::string_view> names)
     {
-        constexpr std::chrono::seconds Life{2};
         const auto [passed, output] =
-            MCTest::StartRun(filter, {{std::string(FaultOption), std::string(NeverEnds)}}, Life).get();
+            MCTest::StartRun(filter, {{std::string(FaultOption), std::string(NeverEnds)}}, ShortLife).get();
         bool named = CHECK(!passed);
 
         for (const std::string_view name : names)
         {
-            named = CHECK(output.contains(std::format("  ended after its {} seconds: {}\n", Life.count(), name))) &&
-                    CHECK(output.contains(std::format("  FAILED: {}\n", name))) && named;
+            named =
+                CHECK(output.contains(std::format("  ended after its {} seconds: {}\n", ShortLife.count(), name))) &&
+                CHECK(output.contains(std::format("  FAILED: {}\n", name))) && named;
         }
 
         if (!named)
@@ -1100,6 +1112,92 @@ TEST_CASE("tests: a test that never ends among those of the runner's own process
     }
 
     CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
+}
+
+namespace
+{
+    /// <summary>In a run of the runner's asking (<see cref="SaysTime"/>), says the time the running test has; whether it is one.</summary>
+    bool SaysTimeHere()
+    {
+        if (MCTest::Option(FaultOption) != SaysTime)
+        {
+            return false;
+        }
+
+        const std::optional<std::chrono::seconds> time = MCTest::TestTime();
+        std::cout << TimeWords << (time.has_value() ? std::format("{}", time->count()) : std::string("no end")) << "\n";
+        return true;
+    }
+
+    /// <summary>The time said in <paramref name="output"/> (<see cref="SaysTimeHere"/>); none for no end, or nothing said.</summary>
+    std::optional<int32_t> TimeSaid(std::string_view output)
+    {
+        const size_t said = output.find(TimeWords);
+        int32_t time = 0;
+
+        if (said == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view rest = output.substr(said + TimeWords.size());
+        return std::from_chars(rest.data(), rest.data() + rest.size(), time).ec == std::errc() ? std::optional(time)
+                                                                                               : std::nullopt;
+    }
+}
+
+/// <summary>A run that isn't told how long its tests have gives each fifteen minutes, so one that never ends is ended.</summary>
+TEST_CASE("tests: a test has fifteen minutes in a run that doesn't say")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    constexpr int32_t FifteenMinutes = 900;
+    const auto [passed, output] =
+        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}}, std::nullopt)
+            .get();
+
+    if (!CHECK(passed) || !CHECK_EQ(TimeSaid(output).value_or(0), FifteenMinutes))
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>
+/// A process a test starts has no more time than the test has left, whatever it asks for: a test ended at its time left
+/// its other players' games running, in its folder.
+/// </summary>
+TEST_CASE("tests: a test's peer has no more time than the test has left")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    if (MCTest::Option(FaultOption) == AsksForLonger)
+    {
+        const auto [passed, output] =
+            MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}},
+                              std::nullopt, std::chrono::hours(1))
+                .get();
+        CHECK(passed);
+        std::cout << output;
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(AsksForLonger)}},
+                          std::nullopt, LongLife)
+            .get();
+    const std::optional<int32_t> time = TimeSaid(output);
+    const bool within = CHECK(time.has_value()) && CHECK(*time >= 1) && CHECK(*time <= LongLife.count());
+
+    if (!CHECK(passed) || !within)
+    {
+        ShowRun(output);
+    }
 }
 
 /// <summary>

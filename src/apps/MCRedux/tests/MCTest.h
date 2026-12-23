@@ -74,8 +74,8 @@ namespace MCTest
     /// run's of the same name) go with it, and
     /// its temporary folder (so its user folder) is its own, or <paramref name="tempFolder"/> (another run sharing one).
     /// The future holds its end, which comes after ten minutes at most, or <paramref name="life"/> (a longer run's peer:
-    /// co-op's sweep). Start it before this process opens a socket another is to find closed: the peer holds what this
-    /// process does.
+    /// co-op's sweep), and no later than the running test's own time. Start it before this process opens a socket another
+    /// is to find closed: the peer holds what this process does.
     /// </summary>
     std::future<PeerResult> StartPeer(std::string_view name, std::vector<std::pair<std::string, std::string>> options,
                                       std::optional<std::filesystem::path> tempFolder = std::nullopt,
@@ -84,10 +84,13 @@ namespace MCTest
     /// <summary>
     /// Starts this program as a run of the tests whose names hold <paramref name="filter"/>, the isolated ones two at a
     /// time, as <see cref="StartPeer"/> starts one test: for the tests of the runner itself. Each of its tests has
-    /// <paramref name="life"/>.
+    /// <paramref name="life"/>, or without one what a run gives by itself.
     /// </summary>
     std::future<PeerResult> StartRun(std::string_view filter, std::vector<std::pair<std::string, std::string>> options,
-                                     std::chrono::seconds life);
+                                     std::optional<std::chrono::seconds> life);
+
+    /// <summary>The time the running test has, from its start to its end; none when it may take as long as it takes.</summary>
+    std::optional<std::chrono::seconds> TestTime();
 
     /// <summary>The name of the test running in this process, or an empty string between tests.</summary>
     std::string_view CurrentTestName();

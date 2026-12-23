@@ -52,6 +52,8 @@ namespace
         int CurrentLine = 0;
         size_t Passes = 0;
         size_t Failures = 0;
+        /// <summary>The time the running test has (MCTest::TestTime).</summary>
+        std::optional<std::chrono::seconds> Life;
         /// <summary>Whether the running test said it can't run here (MCTest::ReportSkip).</summary>
         bool Skipped = false;
     };
@@ -260,6 +262,11 @@ std::string_view MCTest::CurrentTestName()
     return State().Current;
 }
 
+std::optional<std::chrono::seconds> MCTest::TestTime()
+{
+    return State().Life;
+}
+
 namespace
 {
     /// <summary>The runner's own option (not passed on to isolated tests' processes): how many isolated tests run at
@@ -276,8 +283,9 @@ namespace
     /// <summary>The most a peer's process runs: past every wait of its test together, on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerLife{600};
     /// <summary>
-    /// The seconds a test has when <see cref="EndAfterOption"/> doesn't say: past a peer's, whose own end its test then
-    /// reports, and five times the slowest's on the Mac beside eleven others (171 s, 22 Dec). Without it, a test that
+    /// The seconds a test has when <see cref="EndAfterOption"/> doesn't say: past a peer's (<see cref="PeerLife"/>), whose
+    /// own end its test then reports, and five times the slowest's on the Mac beside eleven others (171 s, 22 Dec). Without
+    /// it, a test that
     /// never ended held its run and the machine (76 minutes once), and nothing said which it was. A test started by hand
     /// with <c>--only</c> has none: a sweep or a debugger takes as long as it takes.
     /// </summary>
@@ -701,6 +709,22 @@ namespace
             }
         }
 
+        /// <summary>The time what the process is at has left, a second at least; none when it has as long as it takes.</summary>
+        std::optional<std::chrono::seconds> Left()
+        {
+            constexpr std::chrono::seconds Least{1};
+            const std::scoped_lock guard(_Lock);
+
+            if (!_Life.has_value())
+            {
+                return std::nullopt;
+            }
+
+            return std::max(
+                std::chrono::duration_cast<std::chrono::seconds>(_Started + *_Life - std::chrono::steady_clock::now()),
+                Least);
+        }
+
     private:
         /// <summary>Waits until what the process is at has had its time, and ends the process.</summary>
         void Watch()
@@ -760,6 +784,13 @@ namespace
         return path;
     }
 
+    /// <summary>This process's clock (main's), which its peers' time is taken from.</summary>
+    const std::shared_ptr<RunClock>& ProcessClock()
+    {
+        static const std::shared_ptr<RunClock> clock = std::make_shared<RunClock>();
+        return clock;
+    }
+
     /// <summary>The peers started so far, which names each one's temporary folder.</summary>
     std::atomic<int32_t> PeersStarted = 0;
 
@@ -815,12 +846,20 @@ namespace
 {
     /// <summary>
     /// Starts this program again with <paramref name="selection"/> (the runner's arguments choosing its tests), as
-    /// <see cref="ChildCommand"/> has it, in <paramref name="tempFolder"/> or a folder of its own.
+    /// <see cref="ChildCommand"/> has it, in <paramref name="tempFolder"/> or a folder of its own, for
+    /// <paramref name="life"/> or what the running test has left, if that's less: a test ended at its time ends its own
+    /// process alone, and one it left behind would play on in its folder.
     /// </summary>
     std::future<MCTest::PeerResult> StartAgain(std::string_view selection, const OptionList& options,
                                                const std::optional<std::filesystem::path>& tempFolder,
-                                               std::chrono::seconds life)
+                                               std::optional<std::chrono::seconds> life)
     {
+        if (const std::optional<std::chrono::seconds> left = ProcessClock()->Left();
+            life.has_value() && left.has_value())
+        {
+            life = std::min(*life, *left);
+        }
+
         std::error_code error;
         const std::filesystem::path folder =
             tempFolder.has_value()
@@ -842,7 +881,7 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
 
 std::future<MCTest::PeerResult> MCTest::StartRun(std::string_view filter,
                                                  std::vector<std::pair<std::string, std::string>> options,
-                                                 std::chrono::seconds life)
+                                                 std::optional<std::chrono::seconds> life)
 {
     constexpr int32_t AtOnce = 2;
     return StartAgain(std::format("{} {} {}", Quoted(filter), JobsOption, AtOnce), options, std::nullopt, life);
@@ -970,7 +1009,7 @@ int main(int argc, char** argv)
         life = life.value_or(TestLife);
     }
 
-    const auto clock = std::make_shared<RunClock>();
+    const std::shared_ptr<RunClock>& clock = ProcessClock();
     clock->Start("the run's start", life);
 
     if (const std::optional<std::string_view> missing = MCTest::Option(MissingGameOption);
@@ -1108,7 +1147,8 @@ int main(int argc, char** argv)
             continue;
         }
 
-        clock->Start(test.Name, only ? life : LifeOf(test, life));
+        state.Life = only ? life : LifeOf(test, life);
+        clock->Start(test.Name, state.Life);
         std::cout << "[ RUN  ] " << test.Name << std::endl;
         const size_t failuresBefore = state.Failures;
         const auto start = std::chrono::steady_clock::now();
