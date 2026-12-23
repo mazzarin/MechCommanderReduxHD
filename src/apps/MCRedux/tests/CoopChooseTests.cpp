@@ -5,6 +5,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
 #include "gui/MCGuiGlobals.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChooseCampaignModel.h"
@@ -19,11 +20,16 @@
 #include "logistics/MCSaves.h"
 #include "lib/MCFile.h"
 #include "main/MCGamePaths.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
 #include "main/MCLogistics.h"
+#include "main/MCLogisticsShared.h"
 #include "main/MCSystemConfig.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
@@ -69,8 +75,9 @@ namespace
     constexpr int32_t OlderOperationMission = 1;
     /// <summary>How long ago the older copy was saved.</summary>
     constexpr std::chrono::hours OlderCopyAgo{24 * 8};
-    /// <summary>The seats of the campaigns kept: Fox's (this game's), Ironside's.</summary>
+    /// <summary>The seats of the campaigns kept: Fox's (this game's), Ironside's, Kestrel's.</summary>
     constexpr size_t IronsideSeat = 1;
+    constexpr size_t KestrelSeat = 2;
     /// <summary>A key the campaigns keep no seat for: a newcomer's.</summary>
     constexpr size_t NewcomerKeySeat = 7;
     constexpr std::string_view HostAddressFormat = "127.0.0.1:{}";
@@ -669,10 +676,71 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
     CHECK(SettleUntil([&room] { return room.Seen().CanBegin; }));
 }
 
+namespace
+{
+    /// <summary>
+    /// Co-op campaign <paramref name="id"/>'s copy kept again, a save newer, with no engine in any 'Mech past the first
+    /// seat's: its facts read, but its load refuses it once the first seat is in.
+    /// </summary>
+    void KeepWithoutEngines(const std::string& id)
+    {
+        std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::ReadCopy(id).and_then(
+            [](const std::vector<uint8_t>& copy) { return MCCoopCampaign::FromImage(copy); });
+        REQUIRE(campaign.has_value());
+
+        for (const MCCoopSeat& seat : campaign->Seats | std::views::drop(1))
+        {
+            for (const MCLogMechList& mechs :
+                 {std::cref(*seat.Company.ForceMechList), std::cref(*seat.Company.MechList)})
+            {
+                for (const std::shared_ptr<MCLogMech>& mech : mechs.Mechs)
+                {
+                    std::erase_if(mech->Inventory->Items, [](const std::shared_ptr<MCLogInventoryItem>& item)
+                                  { return MasterComponentList[item->MasterID].Form == MCComponentForm::Engine; });
+                }
+            }
+        }
+
+        campaign->Serial++;
+        const std::expected<std::vector<uint8_t>, std::string> image = campaign->Image();
+        REQUIRE(image.has_value());
+        REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+        // As the main menu leaves the game (MCTestGuest::KeepCoopCopy).
+        GlobalLog()->CurrentMission = -1;
+    }
+
+    /// <summary>The co-op campaigns this game keeps, each with its copy's serial.</summary>
+    std::map<std::string, uint32_t> CopiesKept()
+    {
+        std::map<std::string, uint32_t> kept;
+
+        for (const MCCoopCopy& copy : MCCoopCampaign::Copies())
+        {
+            kept.emplace(copy.Id, copy.Serial);
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// A folder where the room packet of 1998's campaign's mission <paramref name="mission"/> (its index) goes: it can't
+    /// be written, as on a full disk.
+    /// </summary>
+    void BlockPacket(int32_t mission)
+    {
+        const MCSaves::MCSave save = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, mission);
+        REQUIRE(save.Read);
+        REQUIRE(std::filesystem::create_directory(MCFileSystem::ResolveWrite(
+            GamePath(SavePath, MCCoopRoom::PacketName(save.Scenario), MCMatchMapExtension))));
+    }
+}
+
 /// <summary>
-/// Port fix (Redux HD): a CHANGE that fails (the disk doesn't take the new mission's room packet) leaves the room on the
-/// campaign it plays, its mission, its players seated and its start as they were; the same campaign chosen again fails
-/// again. Red before: the room held the new campaign over the old one's mission, and the second CHOOSE said it was fine.
+/// Port fix (Redux HD): a CHANGE that fails (the disk doesn't take the new mission's room packet, or the campaign isn't
+/// read whole) leaves the room on the campaign it plays, its mission, its players seated and its start as they were, and
+/// the copies kept as they were; the same campaign chosen again fails again. Red before: the room held the new campaign
+/// over the old one's mission, and the second CHOOSE said it was fine; then the game stayed at the new campaign's
+/// mission, so the host's next seat move was refused, and the failed campaign's save was kept (a new one more each time).
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room's CHANGE that fails leaves the room on the campaign it plays")
 {
@@ -687,6 +755,8 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE that fails leaves the room on th
     const int32_t otherMission = MissionAt(OlderOperation, OlderOperationMission);
     const std::string played = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, playedMission);
     const std::string other = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, otherMission);
+    const std::string unread = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, otherMission);
+    KeepWithoutEngines(unread);
     MCTestGuest::OpenLan();
     MCRoomScreen& room = HostRoom(FailedChangePort, RoomPlayers);
     const std::unique_ptr<Guest> ironside = JoinRoom(FailedChangePort, IronsideName);
@@ -695,22 +765,36 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE that fails leaves the room on th
     REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     REQUIRE(SettleUntil([&room] { return room.Seen().CanBegin; }));
     const std::string packet = GlobalLog()->Room.MissionFile;
+    const int32_t planet = CurPlanet;
+    REQUIRE_EQ(GlobalLog()->CurrentMission, playedMission);
+    BlockPacket(otherMission);
+    BlockPacket(0);
+    size_t seat = IronsideSeat;
 
-    // A folder where the other mission's packet goes: it can't be written, as on a full disk.
-    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, otherMission);
-    REQUIRE(mission.Read);
-    REQUIRE(std::filesystem::create_directory(
-        MCFileSystem::ResolveWrite(GamePath(SavePath, MCCoopRoom::PacketName(mission.Scenario), MCMatchMapExtension))));
-
-    for (int32_t press = 0; press < 2; press++)
+    // The other campaign twice; one whose load is refused with its first seat in; a new one.
+    for (const MCCoopChoice& choice : {KeptChoice(other), KeptChoice(other), KeptChoice(unread),
+                                       MCCoopChoice{.Campaign = MCSaves::MCCampaign::Original}})
     {
-        CHECK(!MCChooseCampaignModel::Host(KeptChoice(other)));
+        const MCTest::Scope scope(!choice.Kept.has_value() ? "a new campaign"
+                                  : *choice.Kept == unread ? "a campaign whose load is refused"
+                                                           : "a campaign whose packet isn't written");
+        const std::map<std::string, uint32_t> copies = CopiesKept();
+        CHECK(!MCChooseCampaignModel::Host(choice));
         Settle();
         CHECK_EQ(Session().Campaign.Id, played);
         CHECK_EQ(GlobalLog()->Room.MissionFile, packet);
         CHECK_EQ(room.Coop().Seen().Where, WhereOf(playedMission));
-        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(seat));
         CHECK(room.Seen().CanBegin);
+        CHECK_EQ(GlobalLog()->CurrentMission, playedMission);
+        CHECK_EQ(CurPlanet, planet);
+        CHECK(CopiesKept() == copies);
+
+        // The host's next seat move, Ironside to the other of the two seats: done, and saved.
+        seat = seat == IronsideSeat ? KestrelSeat : IronsideSeat;
+        CHECK(room.Coop().PressSeat(ironside->Id(), static_cast<int>(seat + 1)));
+        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(seat));
+        REQUIRE(SettleUntil([&room] { return room.Seen().CanBegin; }));
     }
 }
 

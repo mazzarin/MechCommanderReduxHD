@@ -728,10 +728,15 @@ private:
     /// </summary>
     void TellNotSaved();
     /// <summary>
-    /// The room plays <paramref name="made"/>, its campaign saved and its mission chosen. Whether it could be: a room
-    /// where it couldn't goes on with the campaign it had, or none.
+    /// The room plays <paramref name="made"/>, its mission's packet written, its campaign saved and its mission chosen.
+    /// Whether it could be: a room where it couldn't goes on with the campaign it had, or none.
     /// </summary>
     static bool HostMade(const std::shared_ptr<MCCoopSession>& made);
+    /// <summary>
+    /// The scenario of the campaign's mission, which its room plays (<see cref="ChooseMission"/>); none for a mission its
+    /// campaign hasn't (logged).
+    /// </summary>
+    std::optional<std::string> PlayedScenario() const;
     /// <summary>The host: player <paramref name="player"/>, gone from the room, is out of their seat, kept for its key, and its drop.</summary>
     void LeaveSeat(uint32_t player);
     /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
@@ -743,8 +748,9 @@ private:
 
     std::vector<MCSeated> SeatedNow() const;
     /// <summary>
-    /// The host: a seating its disk didn't take undone: the campaign as last saved, which every guest holds, with
-    /// <paramref name="seated"/> in their seats as before it, and the player told (<see cref="TellNotSaved"/>).
+    /// The host: a seating its disk didn't take undone, or a CHANGE that failed (<see cref="HostInRoom"/>): the campaign as
+    /// last saved, which every guest holds, read again, with <paramref name="seated"/> in their seats as before it, and the
+    /// player told of a save not kept (<see cref="TellNotSaved"/>).
     /// </summary>
     void UndoSeating(const std::vector<MCSeated>& seated);
     /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>

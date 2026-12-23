@@ -355,6 +355,11 @@ public:
     /// room's, its room packet written here first (MCCoopRoom); whether it could be.
     /// </summary>
     bool ChooseCoopMission(std::string_view mission);
+    /// <summary>
+    /// Port-only (the same): campaign mission <paramref name="mission"/>'s room packet written here, the room's own
+    /// mission left as it is: whether <see cref="ChooseCoopMission"/> would choose it now.
+    /// </summary>
+    bool ReadyCoopMission(std::string_view mission) const;
     /// <summary>Starts the match (the host's BEGIN PLANNING), when it can start and no one waits on MCO or is let in.</summary>
     void BeginPlanning();
 

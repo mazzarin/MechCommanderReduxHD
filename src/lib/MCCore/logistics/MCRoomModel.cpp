@@ -600,9 +600,14 @@ auto MCRoomModel::ChooseMission(std::string_view mission) -> void
     }
 }
 
+auto MCRoomModel::ReadyCoopMission(std::string_view mission) const -> bool
+{
+    return Made() && CanChangeTeams() && MCCoopRoom::Write(mission);
+}
+
 auto MCRoomModel::ChooseCoopMission(std::string_view mission) -> bool
 {
-    if (!Made() || !CanChangeTeams() || !MCCoopRoom::Write(mission))
+    if (!ReadyCoopMission(mission))
     {
         return false;
     }

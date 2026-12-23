@@ -355,8 +355,13 @@ bool MCCoopSession::HostMade(const std::shared_ptr<MCCoopSession>& made)
 {
     MCMultiPlayer& game = *MultiPlayer();
     const std::shared_ptr<MCCoopSession> before = std::exchange(game.CoopSession, made);
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::optional<std::string> scenario = made->PlayedScenario();
 
-    if (made->Commit() && made->ChooseMission())
+    // Port fix (Redux HD): its room packet first, so a campaign whose packet the disk doesn't take isn't saved: each try
+    // at a new one left one more in CAMPAIGNS.
+    if (logistics != nullptr && scenario.has_value() && logistics->Room.ReadyCoopMission(*scenario) && made->Commit() &&
+        made->ChooseMission())
     {
         return true;
     }
@@ -462,26 +467,49 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
 
     // The co-op room's players on one side, this game's in the first place.
     logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
-    return kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech);
+
+    if (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech))
+    {
+        return true;
+    }
+
+    // Port fix (Redux HD): the campaign the room goes on with read again, its players in their seats: the other one's
+    // load, or its deal, left the game at its own mission and shop, so the host's next change to the seats wasn't saved.
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value() && current->get().Hosting)
+    {
+        current->get().UndoSeating(current->get().SeatedNow());
+    }
+
+    return false;
+}
+
+std::optional<std::string> MCCoopSession::PlayedScenario() const
+{
+    const std::shared_ptr<MCMission> mission = Mission();
+
+    if (mission == nullptr || Campaign.Mission < 0 ||
+        static_cast<size_t>(Campaign.Mission) >= mission->Scenarios.size())
+    {
+        SDL_Log("Co-op: campaign %s's mission %d isn't one its campaign plays", Campaign.Id.c_str(), Campaign.Mission);
+        return std::nullopt;
+    }
+
+    return mission->Scenarios[static_cast<size_t>(Campaign.Mission)];
 }
 
 bool MCCoopSession::ChooseMission()
 {
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<MCMission> mission = Mission();
+    const std::optional<std::string> name = PlayedScenario();
 
-    if (logistics == nullptr || mission == nullptr || Campaign.Mission < 0 ||
-        static_cast<size_t>(Campaign.Mission) >= mission->Scenarios.size())
+    if (logistics == nullptr || !name.has_value())
     {
-        SDL_Log("Co-op: campaign %s's mission %d isn't one its campaign plays", Campaign.Id.c_str(), Campaign.Mission);
         return false;
     }
 
-    const std::string& name = mission->Scenarios[static_cast<size_t>(Campaign.Mission)];
-
-    if (!logistics->Room.ChooseCoopMission(name))
+    if (!logistics->Room.ChooseCoopMission(*name))
     {
-        SDL_Log("Co-op: campaign %s's mission %s couldn't be chosen in the room", Campaign.Id.c_str(), name.c_str());
+        SDL_Log("Co-op: campaign %s's mission %s couldn't be chosen in the room", Campaign.Id.c_str(), name->c_str());
         return false;
     }
 
