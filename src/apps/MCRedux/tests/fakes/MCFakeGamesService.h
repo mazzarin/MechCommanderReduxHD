@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -176,6 +177,11 @@ namespace MCFakeGames
         /// own, a drop, however its game closes it here.
         /// </summary>
         std::atomic<bool> HostCrashed = false;
+        /// <summary>
+        /// Port-only (Redux HD): called as the host's REMOVE of a guest reaches the service (its "remove"), under the
+        /// service's lock: it may only read the game.
+        /// </summary>
+        std::function<void()> HostRemoves;
 
         /// <summary>
         /// Port-only (Redux HD): the host's socket is lost, its game going on: its place kept, its guests told it's away.
@@ -309,6 +315,10 @@ namespace MCFakeGames
             if (from.Host && message.at("t") == "room")
             {
                 KeepRoom(from, message);
+            }
+            else if (from.Host && message.at("t") == "remove" && HostRemoves)
+            {
+                HostRemoves();
             }
             else if (from.Host && message.at("t") == "signal")
             {

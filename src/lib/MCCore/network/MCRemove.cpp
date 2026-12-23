@@ -99,8 +99,10 @@ bool MCRemove::Player(uint32_t playerId)
 
     Pending.erase(playerId);
 
-    // Its game hears it first, ahead of the service's farewell (which may close the links it would come over).
+    // Its game hears it first, then that the session ends for it, ahead of the service's farewell (which may close the
+    // link both go over: its game, the next in line, would be left asking the service for the room).
     MCRoomEnd::TellRemoved(playerId);
+    manager.DirectPlay->RemovePlayer(playerId, MCRoomEnd::LeaveWait);
 
     // The side it came from: our service's guest, or MCO's carried in (its seat below); else a computer at the door.
     if (const std::optional<std::string> guest =
@@ -116,7 +118,6 @@ bool MCRemove::Player(uint32_t playerId)
 
     // Its seat in MCO's room: a Redux HD guest's as it said, or MCO's player let in (named as its account).
     MCMcoSeats::KeepOut(playerId, player->Name);
-    manager.DirectPlay->RemovePlayer(playerId, MCRoomEnd::LeaveWait);
     SDL_Log("Remove: %s removed from the game", player->Name.c_str());
     return true;
 }

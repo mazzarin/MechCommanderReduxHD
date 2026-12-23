@@ -1929,12 +1929,13 @@ namespace MCTestGuest
     inline constexpr int32_t HostedPlayers = 4;
 
     /// <summary>INTERNET's HOST GAME, then its window's HOST GAME for <see cref="HostedPlayers"/>: the room. The game's name.</summary>
-    inline std::string HostFrom(MCGamesScreen& screen)
+    inline std::string HostFrom(MCGamesScreen& screen, bool isPublic = true)
     {
         screen.PressHost();
         REQUIRE(screen.HostWindow());
         MCHostWindow::MCHost host = screen.HostWindow()->Choices();
         host.MaxPlayers = HostedPlayers;
+        host.Public = isPublic;
         screen.HostWindow()->SetChoices(host);
         screen.HostWindow()->PressHost();
         REQUIRE(SettleUntil(InRoom));
