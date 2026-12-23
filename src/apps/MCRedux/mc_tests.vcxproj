@@ -976,6 +976,7 @@
     <ClCompile Include="tests\MCTest.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\MCTestGuest.cpp" />
     <ClCompile Include="tests\MechHandoverTests.cpp" />
     <ClCompile Include="tests\MechStopsTests.cpp" />
     <ClCompile Include="tests\MechTests.cpp" />
