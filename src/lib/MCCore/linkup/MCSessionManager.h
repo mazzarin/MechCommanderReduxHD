@@ -18,6 +18,7 @@
 #include <functional>
 
 enum class MCServiceRefusal;
+enum class MCHostLink : uint8_t;
 class MCDirectPlay;
 class MCInternetGame;
 
@@ -289,6 +290,11 @@ public:
     /// </summary>
     /// <returns>Whether a session was left.</returns>
     bool LeaveSession();
+    /// <summary>
+    /// Port-only (Redux HD), a guest: how its link to its internet game's host stands (MCDirectPlay::HostLink); Up with no
+    /// session.
+    /// </summary>
+    MCHostLink HostLink() const;
     /// <summary>
     /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
     /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.

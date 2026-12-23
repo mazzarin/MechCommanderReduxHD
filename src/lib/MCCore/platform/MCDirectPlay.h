@@ -75,6 +75,20 @@ enum class MCHostAnswer : uint8_t
 };
 
 /// <summary>
+/// Port-only (Redux HD): how a guest's link to its internet game's host stands, for its player to be told
+/// (MCDirectPlay::HostLink).
+/// </summary>
+enum class MCHostLink : uint8_t
+{
+    /// <summary>Nothing to tell: it's up, or this machine hosts, or the game has no service to go by.</summary>
+    Up,
+    /// <summary>It has only just ended: a host who leaves is replaced within about a second.</summary>
+    JustEnded,
+    /// <summary>It ended a moment ago (MCDirectPlay::ReconnectingAfter), and this machine still tries to go on.</summary>
+    Reconnecting,
+};
+
+/// <summary>
 /// Port-only (Redux HD): an internet game's service, which alone says who hosts the game, as a guest goes by it
 /// (MCDirectPlay::SetHostService).
 /// </summary>
@@ -484,6 +498,17 @@ public:
     /// machine taking over, or asking the games service to be it (<see cref="SetHostService"/>).
     /// </summary>
     bool RollingOver() const;
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner of an internet game (<see cref="SetHostService"/>): how its link to its host stands,
+    /// the one place that says so: its player reads that the game is reconnecting (MCRoomEnd::ReconnectingLine) from
+    /// <see cref="ReconnectingAfter"/> after the link's end until the session goes on, under this machine or another, or is
+    /// lost. Up on a LAN and wherever no service says who hosts, whose games never say it.
+    /// </summary>
+    MCHostLink HostLink() const;
+
+    /// <summary>How long that link has been gone before its player reads it: a host who leaves is replaced sooner.</summary>
+    static constexpr std::chrono::milliseconds ReconnectingAfter{1500};
 
     /// <summary>
     /// Port-only (Redux HD), a host: whether another machine in its session takes the session over should this one leave

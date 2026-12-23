@@ -52,6 +52,8 @@ namespace
     constexpr std::string_view ClosedSentence = "{} closed the game.";
     constexpr std::string_view LostSentence = "Lost the connection to {}'s game.";
     constexpr std::string_view SomeHostSentence = "the host";
+    /// <summary>Port-only (Redux HD): what a guest reads while its link to its host is gone and its game still tries.</summary>
+    constexpr std::string_view ReconnectingFormat = "Reconnecting to {}'s game...";
     /// <summary>Port-only (Redux HD; SPEC-mco-hosting.md): the room handed to an MCO player, as its host and guests say it.</summary>
     constexpr std::string_view NowHostSentence = "{} is now the host.";
     constexpr std::string_view HandedOnSentence = "{} handed the room to {}.";
@@ -1746,6 +1748,19 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     ClosedBy = HostName(*game, false);
     SDL_Log("Room end: %s closed the room", ClosedBy->c_str());
     return true;
+}
+
+auto MCRoomEnd::ReconnectingLine(bool named) -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr ||
+        game->SessionManager->HostLink() != MCHostLink::Reconnecting)
+    {
+        return {};
+    }
+
+    return std::format(ReconnectingFormat, named ? HostName(*game, false) : std::string(SomeHostSentence));
 }
 
 auto MCRoomEnd::SessionLost() -> bool

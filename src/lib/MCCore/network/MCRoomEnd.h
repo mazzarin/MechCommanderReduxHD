@@ -189,6 +189,14 @@ namespace MCRoomEnd
     std::string GuestLine();
 
     /// <summary>
+    /// Port-only (Redux HD; the user's, 23 Dec: "Show it"): what a guest of an internet game reads, wherever it is, while its
+    /// link to its host is gone and its game still tries to go on ("Reconnecting to BOB's game...", the name as typed, in
+    /// UTF-8); empty otherwise. When is MCDirectPlay::HostLink's to say: the screens ask each frame. <paramref name="named"/>
+    /// false: without his name, for a place too narrow for it.
+    /// </summary>
+    std::string ReconnectingLine(bool named = true);
+
+    /// <summary>
     /// Port-only (Redux HD): what a host says over its games as it leaves a room whose place on the games service has gone
     /// while its connection was away: to another player's game, or for good (it can't tell which).
     /// </summary>

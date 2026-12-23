@@ -20,6 +20,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 #include "sound/MCSoundSystem.h"
@@ -745,6 +746,24 @@ void MCCampaignClassic::MessageMouse(int kind, int x, int y, int button)
 void MCCampaignClassic::ShowHelp(std::optional<uint32_t> id)
 {
     _Ticker = id.has_value() ? GameString(*id) : std::string();
+}
+
+std::string MCCampaignClassic::TickerLine() const
+{
+    const auto fits = [width = TickerWidth + LeftExtra()](const std::string& line)
+    { return MCRmlGameFonts::WidthShown(*MedWhiteFont, line) <= width; };
+
+    // Port-only (Redux HD): this game's own link to the match gone, with its host's name if there's room for it.
+    for (const bool named : {true, false})
+    {
+        if (std::string line = MCFontGlyphs::TextOf(MCRoomEnd::ReconnectingLine(named)); !line.empty() && fits(line))
+        {
+            return line;
+        }
+    }
+
+    // Wider than its line, release 12 drew none of it (OB-072).
+    return fits(_Ticker) ? _Ticker : std::string();
 }
 
 bool MCCampaignClassic::BarHover(int x, int y)
@@ -2306,15 +2325,11 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
         }
     }
 
-    // The ticker: wider than its line, release 12 drew none of it (OB-072). On a wide stage, as much wider as the left
-    // column.
+    // The ticker: on a wide stage, as much wider as the left column.
     const int tickerWidth = TickerWidth + LeftExtra();
     painter.Fill(TickerLeft, TickerTop, tickerWidth, TickerHeight, TickerBack);
 
-    if (MCRmlGameFonts::WidthShown(*MedWhiteFont, _Ticker) <= tickerWidth)
-    {
-        painter.Text(TickerLeft, TickerTop, *MedWhiteFont, _Ticker, tickerWidth);
-    }
+    painter.Text(TickerLeft, TickerTop, *MedWhiteFont, TickerLine(), tickerWidth);
 
     const bool strip = MCHdArt::Active();
 

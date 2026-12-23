@@ -187,6 +187,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A player whose own connection to an internet game's host breaks no longer becomes the host of a second
   room that nobody can find. Their game asks the games service for the room for half a minute (10 seconds in a battle);
   if the host is still there, it says the connection was lost and goes back to the list of games.
+- **Redux HD.** While that goes on, and while a game waits for its internet room's next host, its player reads
+  "Reconnecting to BOB's game..." in the room, in the planning, as the battle loads, in the battle's chat and on the results.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
   the title bar long enough was dropped from the battle.

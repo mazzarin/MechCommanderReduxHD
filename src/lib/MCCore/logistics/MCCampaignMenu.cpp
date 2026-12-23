@@ -29,6 +29,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCInput.h"
 #include "sound/MCMenuSounds.h"
 #include "sound/MCSoundSystem.h"
@@ -510,6 +511,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
                        std::pair{"colour", &MCBarPlayer::Colour}, std::pair{"ready", &MCBarPlayer::Ready});
     model.Value("readyCount", _ReadyCount);
     model.Value("playerCount", _PlayerCount);
+    model.Value("reconnecting", _Reconnecting);
     _Chat.Bind(model, "chat");
     _Chat.BindLast(model, "chat_last", ChatStripLines);
     model.Value("say", _Say);
@@ -1049,8 +1051,10 @@ bool MCCampaignScreen::FillPlayers()
 
     std::string readyCount = std::to_string(ready);
     std::string playerCount = std::to_string(players.size());
+    std::string reconnecting = MCRoomEnd::ReconnectingLine();
 
-    if (ours == _Ours && theirs == _Theirs && readyCount == _ReadyCount && playerCount == _PlayerCount)
+    if (ours == _Ours && theirs == _Theirs && readyCount == _ReadyCount && playerCount == _PlayerCount &&
+        reconnecting == _Reconnecting)
     {
         return false;
     }
@@ -1059,6 +1063,7 @@ bool MCCampaignScreen::FillPlayers()
     _Theirs = std::move(theirs);
     _ReadyCount = std::move(readyCount);
     _PlayerCount = std::move(playerCount);
+    _Reconnecting = std::move(reconnecting);
     return true;
 }
 

@@ -95,6 +95,11 @@ public:
     const MCMechBayClassic& MechBay() const { return _MechBay; }
     /// <summary>The red help line as it stands (a test's look).</summary>
     const std::string& HelpLine() const { return _Ticker; }
+    /// <summary>
+    /// The ticker's line as drawn, in the game fonts' characters: the help line, or port-only (Redux HD) that the game is
+    /// reconnecting (MCRoomEnd::ReconnectingLine) while it is.
+    /// </summary>
+    std::string TickerLine() const;
     /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }

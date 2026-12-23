@@ -92,6 +92,8 @@ private:
     std::vector<MCLine> _Orders;
     /// <summary>The map as a decorator (none: no map).</summary>
     std::string _Map;
+    /// <summary>The foot's words, and those shown (that the game is reconnecting, while it is).</summary>
+    std::string _Foot;
     std::string _What;
     int _Percent = 0;
     bool _Match = false;

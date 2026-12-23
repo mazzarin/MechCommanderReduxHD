@@ -438,6 +438,8 @@ public:
     const std::vector<MCBarPlayer>& OtherTeam() const { return _Theirs; }
     const std::string& ReadyCount() const { return _ReadyCount; }
     const std::string& PlayerCount() const { return _PlayerCount; }
+    /// <summary>Port-only (Redux HD): what stands in that count's place while this game's link to the match is gone.</summary>
+    const std::string& Reconnecting() const { return _Reconnecting; }
     /// <summary>A match's chat as shown, and whether the line typed goes to the team (TEAM) or to all (ALL).</summary>
     const std::vector<MCChatView::MCLine>& ChatLines() const { return _Chat.Lines(); }
     bool ToTeam() const { return _Open.ToTeam; }
@@ -762,6 +764,7 @@ private:
     std::vector<MCBarPlayer> _Theirs;
     std::string _ReadyCount;
     std::string _PlayerCount;
+    std::string _Reconnecting;
     /// <summary>A match's chat as the document binds it (stage 4's, the room's too).</summary>
     MCChatView _Chat;
     /// <summary>The line being typed, one in all the chat's places (each box's value).</summary>

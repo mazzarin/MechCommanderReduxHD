@@ -655,11 +655,12 @@ MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
 {
     // The update's line as release 12's room said it, in 1998's capitals, while nobody is waited for.
     const bool updateShows = GlobalLog() != nullptr && Room().StartWaits.empty() && MCLobbyUpdate::InRoom();
-    // Port-only: whom or what the room waits for, the shared line's words in capitals: the players away, the map's hold,
-    // MCO's waiting players, or (a co-op room's guest's) the host.
-    const std::string waits = !Room().StartWaits.empty() ? Room().StartWaits
-                              : !_Waits.empty()          ? Capitals(_Waits)
-                              : !_McoLine.empty()        ? Capitals(_McoLine)
+    // Port-only: whom or what the room waits for, the shared line's words in capitals: its own link to the room, the
+    // players away, the map's hold, MCO's waiting players, or (a co-op room's guest's) the host.
+    const std::string waits = !_Reconnecting.empty()       ? Capitals(_Reconnecting)
+                              : !Room().StartWaits.empty() ? Room().StartWaits
+                              : !_Waits.empty()            ? Capitals(_Waits)
+                              : !_McoLine.empty()          ? Capitals(_McoLine)
                               : _Coop.Shown() && !_Hosting && !_WaitName.empty()
                                   ? Capitals(std::format(WaitingForFormat, _WaitName, _Coop.Model().WaitWhat()))
                                   : std::string();
@@ -1216,20 +1217,25 @@ void MCRoomScreen::ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players,
     // Whom the start waits for (guests away updating), else the update waiting for a launcher's game.
     // Its names as typed ("Waiting for Ann to rejoin."), not the 1998 room's capitals. Port-only (Redux HD): with none
     // away, whom the map waits for ("Tell Ann to upgrade for this map's turrets.").
+    // Port-only (Redux HD): before all of it, that this game's own link to the room is gone (MCRoomEnd::ReconnectingLine):
+    // none of the rest can come about meanwhile.
     const std::string waitsLine = MCLobbyUpdate::StartWaitsLine();
+    _Reconnecting = MCRoomEnd::ReconnectingLine();
     Keep("waits", _Waits,
-         room.StartWaits.empty() ? room.MapHeld
-         : !waitsLine.empty()    ? waitsLine
-                                 : Sentence(room.StartWaits));
+         !_Reconnecting.empty()    ? _Reconnecting
+         : room.StartWaits.empty() ? room.MapHeld
+         : !waitsLine.empty()      ? waitsLine
+                                   : Sentence(room.StartWaits));
     // Port-only (Redux HD): then MCO's waiting players, in the update's line's place and the guest's.
-    Keep("mco_line", _McoLine, room.StartWaits.empty() ? McoLine(waiting) : std::string());
+    Keep("mco_line", _McoLine, _Reconnecting.empty() && room.StartWaits.empty() ? McoLine(waiting) : std::string());
     // The update waiting, as a launcher's players start here: the HD art a program installed alone came for in the main
     // menu's foot's words, any other update in the update line's.
     const std::string artLine = DueArtLineText();
     Keep("update_line", _UpdateLine,
-         !room.StartWaits.empty() || !_McoLine.empty() || !MCLobbyUpdate::InRoom() ? std::string()
-         : !artLine.empty()                                                        ? artLine
-                                                                                   : Sentence(UpdateLineText()));
+         !_Reconnecting.empty() || !room.StartWaits.empty() || !_McoLine.empty() || !MCLobbyUpdate::InRoom()
+             ? std::string()
+         : !artLine.empty() ? artLine
+                            : Sentence(UpdateLineText()));
 
     // A guest waits for the host: to choose a map and the teams, or whichever is left, then to begin planning.
     const auto host = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Host);

@@ -891,10 +891,13 @@ auto MCResultsScreen::ChoicesText() const -> std::string
 auto MCResultsScreen::ShowChoices() -> bool
 {
     const uint32_t changes = MCRematch::Changes();
-    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION pressed, whom it waits for.
+    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION pressed, whom it waits for; before either,
+    // that this game's own link to the room is gone (MCRoomEnd::ReconnectingLine).
     const bool waits = MCRoomEnd::WaitsForHost();
-    const std::string said =
-        _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName()) : MCRoomEnd::ResultsLine();
+    const std::string reconnecting = MCRoomEnd::ReconnectingLine();
+    const std::string said = !reconnecting.empty()     ? reconnecting
+                             : _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName())
+                                                       : MCRoomEnd::ResultsLine();
     const bool offered = MCRoomEnd::OffersRematchAll() || waits;
 
     if (_ChoicesSeen == changes && said == _ChoicesSaid && offered == _OfferedSeen)

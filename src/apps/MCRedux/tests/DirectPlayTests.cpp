@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestLog.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeSignaling.h"
 #include "fakes/MCFakeSplitNet.h"
@@ -1513,7 +1514,7 @@ TEST_CASE("directplay: a no from the service, and the next in line leaves the se
 /// </summary>
 TEST_CASE("directplay: a guest whose link to its host ends asks the service for the game, and hosts with its yes alone")
 {
-    ClockedMachines machines(29885);
+    ClockedMachines machines(28500);
     machines.OnInternet();
     ThreeMachines& session = machines.Session;
     machines.ToAnn.Answer = MCHostAnswer::Awaited;
@@ -1647,7 +1648,7 @@ TEST_CASE("directplay: a guest told the game has a new host goes to it at once, 
 
     for (const Meanwhile meanwhile : {Meanwhile::Heard, Meanwhile::Goodbye, Meanwhile::LinkEnds})
     {
-        ClockedMachines machines(29887);
+        ClockedMachines machines(28502);
         machines.OnInternet();
         ThreeMachines& session = machines.Session;
         machines.HostIsHeard();
@@ -1701,6 +1702,124 @@ TEST_CASE("directplay: the next in line never hosts a game the service has given
     CHECK_EQ(machines.ToAnn.Asked, 0);
     machines.Pass(MCSessionManager::InternetRolloverWait + std::chrono::milliseconds(1));
     CHECK(ClockedMachines::Lost(ann));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 23 Dec: "Show it"): a guest whose link to its internet host is gone is told so a
+/// moment later (MCDirectPlay::HostLink), whether it asks the service for the game or waits for the game's next host, and
+/// for as long: until it hosts the game or comes back to the new host's, or the session is lost. A host who leaves is
+/// replaced sooner, so nobody is told; nor of a silence, its link still up. The log says when it starts and ends, with no
+/// address in it. Red before: nothing knew.
+/// </summary>
+TEST_CASE("directplay: a guest whose link to its internet host is gone is told so, until the game goes on or is lost")
+{
+    constexpr auto Just = std::chrono::milliseconds(1);
+    constexpr std::string_view Starts = "; reconnecting";
+    constexpr std::string_view Ends = "no longer reconnecting";
+    // The two guests' links gone, both told of it once its moment has passed.
+    const auto told = [&](ClockedMachines& machines)
+    {
+        MCDirectPlay& ann = machines.Session.AnnMachine;
+        MCDirectPlay& cat = machines.Session.CatMachine;
+        machines.OnInternet();
+        machines.ToAnn.Answer = MCHostAnswer::Refused;
+        machines.HostIsHeard();
+        CHECK(ann.HostLink() == MCHostLink::Up);
+        machines.CutAnnsLink();
+        machines.CutCatsLink();
+        machines.CheckAsItWas(ann);
+        machines.CheckAsItWas(cat);
+        CHECK(ann.HostLink() == MCHostLink::JustEnded);
+        CHECK(cat.HostLink() == MCHostLink::JustEnded);
+        machines.Pass(MCDirectPlay::ReconnectingAfter - Just);
+        machines.CheckAsItWas(ann);
+        machines.CheckAsItWas(cat);
+        CHECK(ann.HostLink() == MCHostLink::JustEnded);
+        CHECK(cat.HostLink() == MCHostLink::JustEnded);
+        machines.Pass(Just);
+        machines.CheckAsItWas(ann);
+        machines.CheckAsItWas(cat);
+        CHECK(ann.HostLink() == MCHostLink::Reconnecting);
+        CHECK(cat.HostLink() == MCHostLink::Reconnecting);
+    };
+
+    {
+        const MCTest::Scope goesOn("the service gives Ann the game, and Cat comes to her");
+        const MCTest::LogLines log;
+        ClockedMachines machines(28504);
+        told(machines);
+        machines.ToAnn.Answer = MCHostAnswer::Given;
+        machines.ToAnn.Words.Away++;
+        REQUIRE(machines.AnnTakesOver());
+        CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
+        CHECK(HubLeft(Drain(machines.Session.CatMachine, {machines.Session.AnnMachine}), machines.Session.Bob,
+                      machines.Session.Team));
+        CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+
+        for (const std::string_view said : {Starts, Ends})
+        {
+            const std::vector<std::string> lines = log.Holding(said);
+            CHECK_EQ(lines.size(), size_t{2});
+            CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.contains("127.0.0.1"); }));
+        }
+    }
+
+    {
+        const MCTest::Scope lost("nobody is given the game");
+        ClockedMachines machines(28504);
+        told(machines);
+        machines.Pass(MCSessionManager::InternetRolloverWait);
+        CHECK(ClockedMachines::Lost(machines.Session.AnnMachine));
+        CHECK(ClockedMachines::Lost(machines.Session.CatMachine));
+        CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
+        CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+    }
+
+    {
+        const MCTest::Scope left("Bob leaves, and Ann has the game at once");
+        const MCTest::LogLines log;
+        ClockedMachines machines(28504);
+        machines.OnInternet();
+        machines.HostIsHeard();
+        machines.CutAnnsLink();
+        machines.CutCatsLink();
+        REQUIRE(machines.AnnTakesOver());
+        CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
+        CHECK(!Drain(machines.Session.CatMachine, {machines.Session.AnnMachine}).empty());
+        CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+        CHECK(log.Holding("reconnecting").empty());
+    }
+
+    {
+        const MCTest::Scope silent("Bob silent, his links up");
+        ClockedMachines machines(28504);
+        machines.OnInternet();
+        machines.HostIsHeard();
+        machines.Pass(LongSilence);
+        machines.CheckNothingChanged();
+        CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
+        CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN game's guest, or one of a game of MCO's launcher, never is: no service says who hosts, and
+/// the next in line hosts at once; Cat, who waits for her a while, is told nothing of it.
+/// </summary>
+TEST_CASE("directplay: a LAN guest whose link to its host is gone is never told the game is reconnecting")
+{
+    ClockedMachines machines(28506);
+    machines.HostIsHeard();
+    machines.CutCatsLink();
+    CHECK(Drain(machines.Session.CatMachine, {}).empty());
+    CHECK(machines.Session.CatMachine.RollingOver());
+    machines.Pass(2 * MCDirectPlay::ReconnectingAfter);
+    CHECK(Drain(machines.Session.CatMachine, {}).empty());
+    CHECK(machines.Session.CatMachine.RollingOver());
+    CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+    machines.CutAnnsLink();
+    CHECK(machines.AnnTakesOver());
+    CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
 }
 
 /// <summary>

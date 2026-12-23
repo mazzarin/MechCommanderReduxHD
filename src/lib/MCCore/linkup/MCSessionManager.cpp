@@ -1661,6 +1661,11 @@ bool MCSessionManager::ReopenSession()
     return true;
 }
 
+MCHostLink MCSessionManager::HostLink() const
+{
+    return DirectPlay != nullptr ? DirectPlay->HostLink() : MCHostLink::Up;
+}
+
 bool MCSessionManager::RoomTaken() const
 {
     const std::shared_ptr<MCFidpSession> session = CurrentSession();

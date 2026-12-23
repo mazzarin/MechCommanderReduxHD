@@ -2023,6 +2023,16 @@ void MCMultiPlayer::WatchHost(uint64_t now)
         return;
     }
 
+    if (const MCHostLink link = SessionManager->HostLink(); link != MCHostLink::Up)
+    {
+        if (link == MCHostLink::Reconnecting && !std::exchange(HostSilence.SaidReconnecting, true))
+        {
+            ShowChat(MCChatView::AsNameBytes(MCRoomEnd::ReconnectingLine()), MCChatKind::Notice);
+        }
+
+        return;
+    }
+
     if (now - HostSilence.LookedAt > StoodStillMs)
     {
         HostSilence.Since = now;
