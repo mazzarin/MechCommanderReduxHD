@@ -24,6 +24,7 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCSaves.h"
 #include "MCPort.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
@@ -1992,6 +1993,37 @@ namespace
         CHECK(Mission()->State == MCMissionState::Results);
         return manager;
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): this game, back first in its rematch's room, picks a co-op campaign there. ANN's REMATCH seats her
+/// while her game is still on its results, which drop the seats she's told: she's told them again once her room is open.
+/// Red before: told once, her game asked for no seat, and START never lit. ("Told again" went by the match just played.)
+/// </summary>
+TEST_CASE_ISOLATED("game: a rematch's room gone on to a co-op campaign tells a guest its seats as her room opens")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29373";
+    const MCTestGame::KeepPrefs prefs;
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(std::string(Address), {"ANN"});
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", Address);
+    ann->Watch(MCMPMessageType::CoopSeats);
+    OpenRematchRoom();
+    REQUIRE(MCRoomEnd::OnResults(ann->Id()));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+
+    ann->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([&] { return !ann->Watched(MCMPMessageType::CoopSeats).empty(); }));
+    Settle();
+    const size_t onResults = ann->Watched(MCMPMessageType::CoopSeats).size();
+    ann->SendSeatsInPlace(host);
+    CHECK(SettleUntil([&] { return ann->Watched(MCMPMessageType::CoopSeats).size() > onResults; }));
 }
 
 /// <summary>

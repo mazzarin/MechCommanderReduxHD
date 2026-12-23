@@ -2411,10 +2411,8 @@ auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void
         GlobalLog()->Room.ShownReady.erase(playerId);
     }
 
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && (late || GoesOnInSession(*game)))
-    {
-        MCCoopSession::TellSeatsAgain(playerId);
-    }
+    // Whatever was played before: a match's results drop the seats they're told as a co-op mission's do.
+    MCCoopSession::TellSeatsAgain(playerId);
 }
 
 auto MCRoomEnd::LeaveToGames() -> void
