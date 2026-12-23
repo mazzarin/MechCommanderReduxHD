@@ -674,6 +674,46 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, playing on
     CHECK(!saves.Writes());
 }
 
+/// <summary>
+/// A battle whose save its own load would refuse (a value past what a load takes) isn't saved over a good one: the quick
+/// save and a named save there stay as they were, and "Couldn't save the game." says so. Red before: written over them,
+/// "Saved." said.
+/// </summary>
+TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over a good save")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    Press(SDL_SCANCODE_F6);
+    REQUIRE(WaitFor([] { return NoticeWords() == MCQuickSave::SavedText; }));
+    const std::vector<uint8_t> good = BytesOf(QuickSaveFile());
+    static_cast<void>(Play(0, SavedAfter));
+
+    // The value wrong only as it's saved, never as a frame draws.
+    int32_t& zoom = TacticalInterface()->Battle().Minimap().Zoom;
+    const int32_t was = std::exchange(zoom, MCMinimap::MostZoom + 1);
+    MCQuickSave::Save();
+    MCSaves& saves = MCSaves::Game();
+    const std::optional<MCSaves::MCWritten> named =
+        saves.BeginWriteMission("named", MCMissionSave::Take(), MCSaves::MCThen::Look);
+    zoom = was;
+    CHECK(named == MCSaves::MCWritten::Failed);
+    CHECK(!saves.Writes());
+    CHECK_EQ(NoticeWords(), std::string(MCSavesMenu::SaveFailedText));
+    CHECK(BytesOf(QuickSaveFile()) == good);
+
+    // Right again, it saves.
+    MCQuickSave::Save();
+    CHECK(MCQuickSave::Finish());
+    CHECK(BytesOf(QuickSaveFile()) != good);
+}
+
 /// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>
 TEST_CASE_ISOLATED("game: a quick load's way out shows no pause box")
 {

@@ -603,8 +603,9 @@ bool MCSaves::IsGamesName(std::string_view name, bool battle)
         }
     }
 
-    const auto numbered = [name](uint32_t format)
-    { return NumbersBy(name, LoadGameString(format, SaveNameLength)).has_value(); };
+    // Whatever its letters' case, as its file is found whatever its case.
+    const auto numbered = [&lowered](uint32_t format)
+    { return NumbersBy(lowered, Lowered(LoadGameString(format, SaveNameLength))).has_value(); };
     return battle && (std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered));
 }
 
@@ -1673,6 +1674,18 @@ std::optional<MCSaves::MCWritten> MCSaves::Refusal(std::string_view name) const
     return std::nullopt;
 }
 
+std::optional<MCSaves::MCWritten> MCSaves::Refusal(std::string_view name, const MCMissionSaveFile& save) const
+{
+    if (!save.Misfits.empty())
+    {
+        SDL_Log("MCSaves: the battle isn't saved as %.*s: a load would refuse it (%zu values, named above)",
+                static_cast<int>(name.size()), name.data(), save.Misfits.size());
+        return MCWritten::Failed;
+    }
+
+    return Refusal(name);
+}
+
 std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
 {
     if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
@@ -1699,7 +1712,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
 
 std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view name, MCMissionSaveFile save, MCThen then)
 {
-    if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
+    if (const std::optional<MCWritten> refused = Refusal(name, save); refused.has_value())
     {
         return refused;
     }
@@ -1714,7 +1727,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view na
 
 std::optional<MCSaves::MCWritten> MCSaves::BeginWriteQuick(const std::string& slot, MCMissionSaveFile save)
 {
-    if (const std::optional<MCWritten> refused = Refusal(slot); refused.has_value())
+    if (const std::optional<MCWritten> refused = Refusal(slot, save); refused.has_value())
     {
         return refused;
     }

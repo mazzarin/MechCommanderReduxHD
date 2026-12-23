@@ -500,14 +500,7 @@ namespace
 
 auto MCBattleSave::Write() -> std::string
 {
-    MCWritten written = Written();
-
-    for (const std::string& misfit : written.Misfits)
-    {
-        SDL_Log("The battle saved would be refused: %s", misfit.c_str());
-    }
-
-    return std::move(written.Text);
+    return Written().Text;
 }
 
 auto MCBattleSave::Written() -> MCWritten
@@ -539,6 +532,12 @@ auto MCBattleSave::Written() -> MCWritten
     MCSaveArchive between(aside, objects.Keys());
     CheckAll(between, objects.All());
     misfits.append_range(between.Misfits());
+
+    for (const std::string& misfit : misfits)
+    {
+        SDL_Log("The battle saved would be refused: %s", misfit.c_str());
+    }
+
     return {.Text = writer.Take(), .Misfits = std::move(misfits)};
 }
 

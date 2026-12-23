@@ -880,6 +880,11 @@ private:
     /// <summary>Why a save can't be written as <paramref name="name"/>, the log told; none when it can.</summary>
     std::optional<MCWritten> Refusal(std::string_view name) const;
     /// <summary>
+    /// The same for a battle's <paramref name="save"/>, whose own load must take it: one it would refuse never goes over
+    /// a good save.
+    /// </summary>
+    std::optional<MCWritten> Refusal(std::string_view name, const MCMissionSaveFile& save) const;
+    /// <summary>
     /// <paramref name="commit"/> (the save written, 0 or its error) run on a thread of its own, then <paramref name="then"/>.
     /// </summary>
     void StartWrite(std::string_view name, std::function<int32_t()> commit, MCThen then);
