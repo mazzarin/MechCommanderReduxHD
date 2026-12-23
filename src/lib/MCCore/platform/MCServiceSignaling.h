@@ -326,6 +326,12 @@ public:
     /// service said so (or didn't say) at any time since it joined.
     /// </summary>
     bool GamePublic(std::string_view game);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the port the host of
+    /// <paramref name="game"/>, joined by this one, has its game at: the one MCO's launcher gave it; 0, the game's own,
+    /// until the service says one.
+    /// </summary>
+    uint16_t GameHostPort(std::string_view game);
     /// <summary>Why the host's socket or <paramref name="game"/>'s closed, if it did (for the log and the trial).</summary>
     std::optional<std::string> WhyClosed(std::string_view game = {});
     /// <summary>
@@ -388,6 +394,8 @@ private:
         /// public until the service says, and never lowered once it has said so.
         /// </summary>
         bool Public = true;
+        /// <summary>Port-only (Redux HD), a game reached: its host's port (joined's), when MCO's launcher gave it one.</summary>
+        uint16_t HostPort = 0;
         /// <summary>Why the service ended it: no coming back.</summary>
         std::optional<MCServiceRefusal> Refusal;
         /// <summary>Port-only (Redux HD): with Refusal Removed, how long the copy is kept out (from KeptOutAt).</summary>

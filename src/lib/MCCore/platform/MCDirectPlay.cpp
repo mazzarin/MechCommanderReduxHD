@@ -2967,6 +2967,14 @@ uint32_t MCDirectPlay::InitializeConnection(std::span<const uint8_t> connection,
     return DP_OK;
 }
 
+void MCDirectPlay::SearchAt(uint16_t port)
+{
+    if (_Impl->State == Impl::Mode::None)
+    {
+        _Impl->Port = port;
+    }
+}
+
 uint32_t MCDirectPlay::EnumSessions(const DPSESSIONDESC2& desc, uint32_t, const MCEnumSessionsCallback& callback,
                                     uint32_t flags)
 {

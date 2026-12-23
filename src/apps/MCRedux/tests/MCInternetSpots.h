@@ -138,10 +138,12 @@ namespace MCInternetSpots
         /// <summary>
         /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): Bob's game hosting MCO
         /// session <paramref name="mcoSession"/>'s battle, as MCO's launcher's game does: listed nowhere, its links
-        /// relayed, at <paramref name="port"/> (the launcher's, which the service passes on).
+        /// relayed unless <paramref name="relayed"/> is false (the stand-in has no relays: a test whose link opens), at
+        /// <paramref name="port"/> (the launcher's, which the service passes on).
         /// </summary>
-        explicit MCBobsGame(std::string_view mcoSession, uint16_t port = GamePort)
-            : Game(MCInternetGame::Host(Net, !mcoSession.empty(), mcoSession, mcoSession.empty() ? uint16_t{0} : port))
+        explicit MCBobsGame(std::string_view mcoSession, uint16_t port = GamePort, bool relayed = true)
+            : Game(MCInternetGame::Host(Net, !mcoSession.empty() && relayed, mcoSession,
+                                        mcoSession.empty() ? uint16_t{0} : port))
         {
             REQUIRE(Game != nullptr);
             Listener = Net.ListenTcp(port);
