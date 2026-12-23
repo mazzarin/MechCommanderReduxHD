@@ -4,8 +4,10 @@
 #include "logistics/MCMissionNames.h"
 #include "MCPort.h"
 #include "lib/MCFile.h"
+#include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapSettings.h"
@@ -44,9 +46,11 @@ namespace
     /// <summary>
     /// Room packet <paramref name="file"/> (its name without the extension) in folder <paramref name="folder"/> read,
     /// its name as the menus show it (MCMatchMap::Name) left to the game's thread (MCMissionNames is its own); none when
-    /// it can't be. Any thread.
+    /// it can't be. Its mission's files, which the game's archives hold, are opened by <paramref name="open"/> (none:
+    /// MCFile::Open, the game's thread's): any thread with one that is.
     /// </summary>
-    std::optional<MCMatchMap> ReadPacket(std::string_view folder, std::string_view file)
+    std::optional<MCMatchMap> ReadPacket(std::string_view folder, std::string_view file,
+                                         const MCMissionFileOpener& open = nullptr)
     {
         const std::string path = GamePath(folder, file, MCMatchMapExtension);
         MCPacketFile packets;
@@ -77,7 +81,7 @@ namespace
         // weather and time of day need with what the packet says.
         const MCFitResult<std::string> mission = facts.Read<std::string>(MCMissionNameKey);
         const std::optional<MCMissionSettings> own =
-            mission.has_value() ? MCReadMissionSettings(*mission) : std::optional<MCMissionSettings>();
+            mission.has_value() ? MCReadMissionSettings(*mission, open) : std::optional<MCMissionSettings>();
 
         if (own.has_value())
         {
@@ -112,6 +116,12 @@ namespace
 
         map.NoArtillery = std::ranges::any_of(map.Description, SaysNoArtillery);
         return map;
+    }
+
+    /// <summary>A room packet's file name without its extension, as <see cref="ReadPacket"/> takes it.</summary>
+    std::string MapNameOf(const std::string& fileName)
+    {
+        return MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(fileName).stem());
     }
 
     /// <summary>
@@ -236,9 +246,21 @@ auto MCMatchMapCatalogue::PlaceNow() -> MCPlace
     return MCPlace{.Folder = SavePath, .Roots = {MCFileSystem::GameRoot(), MCFileSystem::LauncherRoot()}};
 }
 
-auto MCMatchMapCatalogue::LookIn(const MCPlace& place, const std::vector<MCMapFile>& known) -> MCLooked
+auto MCMatchMapCatalogue::LookIn(const MCPlace& place, const std::vector<MCMapFile>& known,
+                                 MCOptionalRef<MCFastFileSet> archives) -> MCLooked
 {
     MCLooked looked{.Place = place};
+    // Port fix (Redux HD, 0.9.5): the maps' missions' files read as MCFile::Open would read them, through files of the
+    // look's own. MCFile::Open reads the archives through the set the game's thread reads by, whose list of open files
+    // (MCFastFileSet::KeepOpen) this thread's reads changed under it, as a room opening checks its players' data: the
+    // game could crash, though none was seen to.
+    bool left = false;
+    const auto open = [&archives, &left](MCFitIniFile& file, const std::string& path) -> int32_t
+    {
+        std::optional<MCFilesAhead::MCAheadFile> read = MCFilesAhead::ReadOnAnyThread(path, *archives);
+        left = left || !read.has_value();
+        return read.has_value() && read->Found ? file.OpenImage(path, std::move(read->Bytes)) : FILE_NOT_FOUND;
+    };
 
     for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(place.Folder, "*", MCMatchMapExtension)))
     {
@@ -271,7 +293,10 @@ auto MCMatchMapCatalogue::LookIn(const MCPlace& place, const std::vector<MCMapFi
         }
         else
         {
-            file.Read = ReadPacket(place.Folder, MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem()));
+            left = false;
+            file.Read = ReadPacket(place.Folder, MapNameOf(found.Name),
+                                   archives.has_value() ? MCMissionFileOpener(open) : MCMissionFileOpener());
+            file.Left = left;
             looked.Reads++;
         }
 
@@ -283,6 +308,14 @@ auto MCMatchMapCatalogue::LookIn(const MCPlace& place, const std::vector<MCMapFi
 
 void MCMatchMapCatalogue::TakeIn(MCLooked looked)
 {
+    for (MCMapFile& file : looked.Files)
+    {
+        if (std::exchange(file.Left, false))
+        {
+            file.Read = ReadPacket(looked.Place.Folder, MapNameOf(file.Name));
+        }
+    }
+
     _PacketsRead += looked.Reads;
     const bool same = _Place == looked.Place &&
                       std::ranges::equal(looked.Files, _Files,
@@ -321,9 +354,9 @@ void MCMatchMapCatalogue::Look()
     MCPlace place = PlaceNow();
     std::vector<MCMapFile> known = KnownIn(place);
     look.Thread = std::jthread(
-        [&look, place = std::move(place), known = std::move(known)]
+        [&look, place = std::move(place), known = std::move(known), context = MCGameContext::CurrentShared()]
         {
-            look.Looked = LookIn(place, known);
+            look.Looked = LookIn(place, known, context->FastFiles());
             look.Done.store(true, std::memory_order_release);
         });
 }

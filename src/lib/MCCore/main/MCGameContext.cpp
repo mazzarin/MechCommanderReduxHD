@@ -138,7 +138,7 @@ void MCGameContext::Clear()
 
     _TacticalInterface.reset();
     _SoundSystem.reset();
-    _SoundRenderer.reset();
+    _SoundRenderer.store(nullptr);
     _AblRuntime.reset();
     _AblSymbols.reset();
     _ObjectSystem.reset();
@@ -389,12 +389,13 @@ std::shared_ptr<MCAblRuntime> MCGameContext::SetAblRuntime(std::shared_ptr<MCAbl
 
 std::shared_ptr<MCSoundRenderer> MCGameContext::SoundRenderer() const
 {
-    return FindShared<&MCGameContext::_SoundRenderer>();
+    std::shared_ptr<MCSoundRenderer> own = _SoundRenderer.load();
+    return own != nullptr || _Parent == nullptr ? own : _Parent->SoundRenderer();
 }
 
 std::shared_ptr<MCSoundRenderer> MCGameContext::SetSoundRenderer(std::shared_ptr<MCSoundRenderer> renderer)
 {
-    return std::exchange(_SoundRenderer, std::move(renderer));
+    return _SoundRenderer.exchange(std::move(renderer));
 }
 
 std::shared_ptr<MCMission> MCGameContext::Mission() const

@@ -60,8 +60,9 @@ namespace
         /// <summary>Where the running test is declared.</summary>
         std::string_view CurrentFile;
         int CurrentLine = 0;
-        size_t Passes = 0;
-        size_t Failures = 0;
+        /// <summary>The checks passed and failed; atomic, as a test's server's thread checks too.</summary>
+        std::atomic<size_t> Passes = 0;
+        std::atomic<size_t> Failures = 0;
         /// <summary>The time the running test has (MCTest::TestTime).</summary>
         std::optional<std::chrono::seconds> Life;
         /// <summary>Whether the running test said it can't run here (MCTest::ReportSkip, ReportMissingGame).</summary>

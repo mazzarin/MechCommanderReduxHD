@@ -406,7 +406,11 @@ private:
     std::shared_ptr<MCAblSymbolTable> _AblSymbols;
     /// <summary>Declared after the symbols: it goes first.</summary>
     std::shared_ptr<MCAblRuntime> _AblRuntime;
-    std::shared_ptr<MCSoundRenderer> _SoundRenderer;
+    /// <summary>
+    /// Atomic (port fix, 0.9.5): the mouse timer's thread asks for it to fill the sound streams (MouseTimerTick) as the
+    /// game's start gives it.
+    /// </summary>
+    MCAtomicPtr<std::shared_ptr<MCSoundRenderer>> _SoundRenderer;
     /// <summary>Declared after the renderer: it goes first (it stops its channels and frees its resources).</summary>
     std::shared_ptr<MCSoundSystem> _SoundSystem;
     /// <summary>Goes first, before the objects (its own and the parts' still reach for every system).</summary>

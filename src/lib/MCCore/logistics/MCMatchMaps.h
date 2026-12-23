@@ -4,6 +4,7 @@
 // (data/savegame/*.mpk, and the user folder's): each one's name, its file, the points each team starts with, its time
 // limit and its description, read as the room reads the one it loads (MCRoomModel::LoadMission).
 
+#include "lib/MCOptionalRef.h"
 #include "network/MCMatchFeatures.h"
 #include <array>
 #include <atomic>
@@ -17,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+class MCFastFileSet;
 class MCFitIniFile;
 
 /// <summary>A room packet, as CHOOSE MAP lists it.</summary>
@@ -148,6 +150,11 @@ private:
         uintmax_t Bytes = 0;
         std::filesystem::file_time_type Written;
         std::optional<MCMatchMap> Read;
+        /// <summary>
+        /// Whether a look off the game's thread left its read to the game's (<see cref="TakeIn"/>): one of its mission's
+        /// files is MCFile::Open's to read (MCFilesAhead::ReadOnAnyThread's none: a match began or ended meanwhile).
+        /// </summary>
+        bool Left = false;
 
         /// <summary>Whether it is the same file, unchanged (its packet not compared).</summary>
         bool Same(const MCMapFile& other) const;
@@ -173,9 +180,11 @@ private:
     static MCPlace PlaceNow();
     /// <summary>
     /// The room packets in <paramref name="place"/>, each read unless <paramref name="known"/> has its file unchanged.
-    /// Any thread: it reads those folders' files only, as the saves' look does.
+    /// Any thread's, given the game's archives (<paramref name="archives"/>, open until it returns), which it reads
+    /// through files of its own; without them the game's thread's, which reads as the game does.
     /// </summary>
-    static MCLooked LookIn(const MCPlace& place, const std::vector<MCMapFile>& known);
+    static MCLooked LookIn(const MCPlace& place, const std::vector<MCMapFile>& known,
+                           MCOptionalRef<MCFastFileSet> archives = std::nullopt);
     /// <summary>The files the last look found, when it looked in <paramref name="place"/>; none otherwise.</summary>
     std::vector<MCMapFile> KnownIn(const MCPlace& place) const;
     /// <summary>A look taken in: the maps named, sorted and counted again when a file changed.</summary>

@@ -10,11 +10,18 @@
 #include "network/MCMPGameConfiguration.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 
 class MCFitIniFile;
+
+/// <summary>
+/// How a map's mission's files are opened to read: a file and the game path to open into it, MCFile::Open's result
+/// returned. None: MCFile::Open itself, the game's thread's (the maps' look off it brings its own: MCMatchMapCatalogue).
+/// </summary>
+using MCMissionFileOpener = std::function<int32_t(MCFitIniFile& file, const std::string& path)>;
 
 /// <summary>A map's starting values for MATCH OPTIONS' rule rows (its room packet's [MatchOptions]).</summary>
 struct MCMapOptions
@@ -65,23 +72,24 @@ MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map);
 
 /// <summary>
 /// What mission file <paramref name="mission"/> sets for itself (its [Environment] and [Objectives] TimeLeft, and
-/// whether its computer units have orders).
+/// whether its computer units have orders, their file opened by <paramref name="open"/>).
 /// </summary>
-MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission);
+MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission, const MCMissionFileOpener& open = nullptr);
 
 /// <summary>
 /// Port-only (Redux HD): whether mission file <paramref name="mission"/>'s computer units have orders: a pilot of one of
 /// its parts not marked PlayerPart has a section (Warrior&lt;n&gt;) in the brain parameter file its [Warriors] block
-/// names (in WarriorPath), which the game has. Never fatal, unlike MCReadComputerUnits: a part or key the mission lacks
-/// is passed over.
+/// names (in WarriorPath, opened by <paramref name="open"/>), which the game has. Never fatal, unlike
+/// MCReadComputerUnits: a part or key the mission lacks is passed over.
 /// </summary>
-bool MCMissionHasUnitOrders(MCFitIniFile& mission);
+bool MCMissionHasUnitOrders(MCFitIniFile& mission, const MCMissionFileOpener& open = nullptr);
 
 /// <summary>
 /// What mission <paramref name="mission"/> (its name, as a room packet's MissionName gives it: data/missions/NAME.fit)
-/// sets for itself; none where it can't be read.
+/// sets for itself, its files opened by <paramref name="open"/>; none where it can't be read.
 /// </summary>
-std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission);
+std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission,
+                                                       const MCMissionFileOpener& open = nullptr);
 
 /// <summary>
 /// What a map set as <paramref name="own"/> needs of every game (MCEnvironmentNeeds: rain or snow, night), beside its

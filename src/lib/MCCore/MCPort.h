@@ -152,6 +152,13 @@ public:
         _Pointer.swap(pointer);
     }
 
+    P exchange(P pointer, std::memory_order = std::memory_order_seq_cst)
+    {
+        std::scoped_lock lock(_Lock);
+        _Pointer.swap(pointer);
+        return pointer;
+    }
+
     void operator=(P pointer) { store(std::move(pointer)); }
 
 private:

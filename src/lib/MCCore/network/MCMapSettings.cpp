@@ -31,6 +31,12 @@ namespace
     constexpr std::string_view BrainParameterFileKey = "BrainParameterFile";
     constexpr std::string_view WarriorSectionFormat = "Warrior{}";
     constexpr std::string_view FitExtension = ".fit";
+
+    /// <summary>Opens <paramref name="path"/> into <paramref name="file"/> as <paramref name="open"/> does (none: MCFile::Open).</summary>
+    int32_t OpenBy(const MCMissionFileOpener& open, MCFitIniFile& file, const std::string& path)
+    {
+        return open ? open(file, path) : file.Open(path);
+    }
 }
 
 MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
@@ -76,7 +82,7 @@ MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
     return options;
 }
 
-bool MCMissionHasUnitOrders(MCFitIniFile& mission)
+bool MCMissionHasUnitOrders(MCFitIniFile& mission, const MCMissionFileOpener& open)
 {
     if (mission.SeekBlock(WarriorsBlock) != 0)
     {
@@ -127,7 +133,7 @@ bool MCMissionHasUnitOrders(MCFitIniFile& mission)
 
     MCFitIniFile parameters;
 
-    if (parameters.Open(GamePath(WarriorPath, *fileName, FitExtension)) != 0)
+    if (OpenBy(open, parameters, GamePath(WarriorPath, *fileName, FitExtension)) != 0)
     {
         return false;
     }
@@ -139,11 +145,11 @@ bool MCMissionHasUnitOrders(MCFitIniFile& mission)
     return any;
 }
 
-MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission)
+MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission, const MCMissionFileOpener& open)
 {
     MCMissionSettings own{.Weather = MCWeather::Read(mission),
                           .TimeOfDay = MCSceneLights::ReadTimeOfDay(mission),
-                          .UnitOrders = MCMissionHasUnitOrders(mission)};
+                          .UnitOrders = MCMissionHasUnitOrders(mission, open)};
 
     // As the battle reads it: a limit only above none (MCScenario's warnings and HbGetTimeLeft).
     if (mission.SeekBlock(ObjectivesBlock) == 0)
@@ -158,18 +164,18 @@ MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission)
     return own;
 }
 
-std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission)
+std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission, const MCMissionFileOpener& open)
 {
     MCFitIniFile file;
-    const std::string path = GamePath(MissionPath, mission, ".fit");
+    const std::string path = GamePath(MissionPath, mission, FitExtension);
 
-    if (mission.empty() || file.Open(path) != 0)
+    if (mission.empty() || OpenBy(open, file, path) != 0)
     {
         SDL_Log("Map settings: the mission %s can't be read; its room packet's time limit is shown", path.c_str());
         return std::nullopt;
     }
 
-    MCMissionSettings own = MCMissionSettingsOf(file);
+    MCMissionSettings own = MCMissionSettingsOf(file, open);
     file.Close();
     return own;
 }

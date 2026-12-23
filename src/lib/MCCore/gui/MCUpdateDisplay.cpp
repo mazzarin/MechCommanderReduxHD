@@ -24,7 +24,7 @@
 #include "vfx/MCVfxFunctions.h"
 
 bool LoadingScreenUp = false;
-uint32_t MouseTicks = 0;
+std::atomic<uint32_t> MouseTicks = 0;
 int MouseScreenX = 320;
 int MouseScreenY = 240;
 std::array<float, FrameGraphLength> FrameRateArray = {};
