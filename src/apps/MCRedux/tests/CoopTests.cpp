@@ -2063,6 +2063,7 @@ namespace
     constexpr std::string_view CoopBigSavePort = "29133";
     constexpr std::string_view CoopBesidePort = "29134";
     constexpr std::string_view CoopDigestHitPort = "29075";
+    constexpr std::string_view CoopCapturePort = "29076";
     constexpr std::string_view CoopPilotsPort = "29140";
     /// <summary>Port-only (the workspace's SPEC-coop.md, "In the mission"): the pause, marks, strikes and abort test's.</summary>
     constexpr std::string_view CoopTogetherPort = "29176";
@@ -2630,9 +2631,11 @@ namespace
         GuestQuits,
         /// <summary>As <see cref="NextMission"/>, the campaign the expansion, whose missions are named in capitals.</summary>
         Expansion,
+        /// <summary>1-1's two buildings to capture, one taken by the guest and one by the host (CaptureAsHost).</summary>
+        Capture,
     };
 
-    constexpr std::array<std::string_view, 36> CoopPlayNames{"load",
+    constexpr std::array<std::string_view, 37> CoopPlayNames{"load",
                                                              "scripted",
                                                              "lossy",
                                                              "seats",
@@ -2667,7 +2670,8 @@ namespace
                                                              "host-quits",
                                                              "host-drops-at-end",
                                                              "guest-quits",
-                                                             "expansion"};
+                                                             "expansion",
+                                                             "capture"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -5747,6 +5751,252 @@ namespace
     }
 
     /// <summary>
+    /// The capture test: 1-1's two buildings its script lets the player capture for their parts (its LRMStack and
+    /// Rbunker), the guest's and then the host's to take.
+    /// </summary>
+    constexpr std::array<MCBuildingPlace, 2> MissionOneCaptures{{{8, 114}, {20, 222}}};
+    /// <summary>
+    /// How far from a building, in meters, the 'Mech that takes it and the enemy unit beside it are set down (well within
+    /// the range an enemy blocks a capture from), and the step out from a spot that isn't open ground.
+    /// </summary>
+    constexpr float CapturerMeters = 45.0f;
+    constexpr float GuardMeters = 60.0f;
+    constexpr float SetDownStepMeters = 5.0f;
+    constexpr float SetDownMostMeters = 200.0f;
+    /// <summary>How long, in the mission's seconds, a guest's game may take to show what an order came to.</summary>
+    constexpr float CaptureSeenSeconds = 20.0f;
+    /// <summary>
+    /// The capture test's steps, a file each: the host's word that a step is ready for the guest, then what the guest's
+    /// game shows of the buildings once it has done its part ("capture-guest-N").
+    /// </summary>
+    constexpr std::string_view CaptureHostFile = "capture-host-{}";
+    constexpr std::string_view CaptureGuestFile = "capture-guest-{}";
+
+    enum class MCCaptureStep
+    {
+        /// <summary>An enemy up beside the guest's building: both games refuse the capture.</summary>
+        Guarded,
+        /// <summary>The same enemy put to sleep by the script: the guest's order takes the building.</summary>
+        Asleep,
+        /// <summary>The host's 'Mech has taken the other building.</summary>
+        HostTook,
+        /// <summary>The guest orders that one captured too: refused with the same line, no enemy near.</summary>
+        TakenAlready,
+        Count,
+    };
+
+    /// <summary>The capture test's file <paramref name="name"/> of <paramref name="step"/>.</summary>
+    std::filesystem::path CaptureFile(const std::filesystem::path& folder, std::string_view name, MCCaptureStep step)
+    {
+        return RoundFile(folder, name, static_cast<int32_t>(step));
+    }
+
+    /// <summary>1-1's building to capture <paramref name="which"/> (MissionOneCaptures).</summary>
+    std::shared_ptr<MCGameObject> CapturePrize(size_t which)
+    {
+        const MCBuildingPlace& place = MissionOneCaptures[which];
+        const auto prize = std::dynamic_pointer_cast<MCGameObject>(
+            ObjectList()->FindObjectFromPart(TerrainObjectPart(place.Block, place.Index)));
+        REQUIRE(prize != nullptr);
+        return prize;
+    }
+
+    /// <summary>
+    /// What this game's player is shown of the two buildings, a line each: what the pointer over it goes by (its side,
+    /// whether it is captured or to capture, and whether an enemy too near blocks that) and whether the SALVAGE page
+    /// lists its parts.
+    /// </summary>
+    std::string CapturesSeen()
+    {
+        std::string seen;
+        const int32_t side = HomeTeam()->Alignment;
+
+        for (size_t which = 0; which < MissionOneCaptures.size(); which++)
+        {
+            const std::shared_ptr<MCGameObject> prize = CapturePrize(which);
+            seen +=
+                std::format("building {}: {}, {}captured, {}, {}, {}in salvage\n", which,
+                            prize->GetAlignment() == side ? "ours" : "theirs", prize->IsCaptured() != 0 ? "" : "not ",
+                            prize->IsCaptureable() != 0 ? "to capture" : "nothing to capture",
+                            prize->GetCaptureBlocker(side) != nullptr ? "an enemy too near" : "no enemy near",
+                            TacticalInterface()->Battle().Salvage.Contains(*prize) ? "" : "not ");
+        }
+
+        return seen;
+    }
+
+    /// <summary>
+    /// Sets <paramref name="unit"/> down on open ground about <paramref name="meters"/> from <paramref name="prize"/>, on
+    /// the host's game, whose moves the guest's warps to.
+    /// </summary>
+    void SetDownBy(MCMover& unit, MCGameObject& prize, float meters)
+    {
+        const MCVector3D center = prize.GetPosition();
+
+        for (float out = meters; out < SetDownMostMeters; out += SetDownStepMeters)
+        {
+            for (const auto [x, y] :
+                 {std::pair(1.0f, 0.0f), std::pair(-1.0f, 0.0f), std::pair(0.0f, 1.0f), std::pair(0.0f, -1.0f)})
+            {
+                MCVector3D spot(center.X + x * out * WorldUnitsPerMeter, center.Y + y * out * WorldUnitsPerMeter, 0.0f);
+
+                if (const auto [row, col] = MCTestGame::CellAt(spot);
+                    MCTestGame::CellPassable(row, col) && GlobalMoveMap().Connects(spot, unit.GetPosition()))
+                {
+                    spot.Z = MCTerrain::GetTerrainElevation(spot);
+                    unit.SetPosition(spot);
+                    std::cout << std::format("  unit {} set down {:.0f} m from part {}\n",
+                                             static_cast<int32_t>(unit.PartId), out,
+                                             static_cast<int32_t>(prize.PartId));
+                    return;
+                }
+            }
+        }
+
+        FAIL("no open ground by the building");
+    }
+
+    /// <summary>
+    /// This player's 'Mech <paramref name="index"/> ordered to capture <paramref name="prize"/>, as a click does.
+    /// </summary>
+    void OrderCaptureOf(uint16_t index, const std::shared_ptr<MCGameObject>& prize)
+    {
+        MCBattleMech& mech = RosterMech(index);
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = prize;
+        order.MoveParams.WayPath.Mode[0] = 1;
+
+        if (MultiPlayer()->IsServer == 0)
+        {
+            const std::array<int32_t, 1> parts{static_cast<int32_t>(mech.PartId)};
+            MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
+        }
+        else
+        {
+            mech.HandleTacticalOrder(order, 1, 0);
+        }
+    }
+
+    /// <summary>
+    /// Every enemy unit up near <paramref name="prize"/> put to sleep as the mission's script does it (setObjectActive).
+    /// </summary>
+    void PutGuardsToSleep(MCGameObject& prize)
+    {
+        while (const std::shared_ptr<MCGameObject> guard = prize.GetCaptureBlocker(HomeTeam()->Alignment))
+        {
+            static_cast<void>(MCAblEffects::Make(
+                {.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {MCCoopIds::ToScript(guard->PartId), 0}}));
+            REQUIRE_EQ(guard->GetAwake(), 0);
+        }
+    }
+
+    /// <summary>
+    /// The capture test's host: an enemy up beside the guest's building refuses the guest's order, as on both games'
+    /// pointers; put to sleep by the script, it lets the guest's 'Mech take it. Then the host's own 'Mech takes the other.
+    /// After each, the guest's game shows both buildings as this one does; the guest's order to take the host's is refused.
+    /// </summary>
+    void CaptureAsHost(const std::filesystem::path& folder, const MCTestGuest::PeerProcess& ann)
+    {
+        MCTwoGames::PlayTo("the capture test's moment", [] { return ScenarioTime >= FocusActAt; });
+        const auto guestSees = [&folder, &ann](MCCaptureStep step)
+        {
+            const std::filesystem::path said = CaptureFile(folder, CaptureGuestFile, step);
+            MCTwoGames::PlayTo("the guest's look at the buildings",
+                               [&said, &ann] { return std::filesystem::exists(said) || ann.Ended(); });
+            std::ifstream file(said);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(file), {}), CapturesSeen());
+        };
+
+        const std::shared_ptr<MCGameObject> guests = CapturePrize(0);
+        const std::shared_ptr<MCGameObject> ours = CapturePrize(1);
+        REQUIRE(guests->IsCaptureable() != 0);
+        REQUIRE(ours->IsCaptureable() != 0);
+        REQUIRE(!CommandersMechs(0).empty());
+        REQUIRE(!CommandersMechs(1).empty());
+        const std::shared_ptr<MCMover> guard = NearestEnemy(RosterMech(CommandersMechs(1).front()));
+        REQUIRE(guard != nullptr);
+        SetDownBy(*guard, *guests, GuardMeters);
+        SetDownBy(RosterMech(CommandersMechs(1).front()), *guests, CapturerMeters);
+        std::cout << std::format("  an enemy blocks a capture within {:.0f} m\n", BlockCaptureRange);
+        REQUIRE(guests->GetCaptureBlocker(HomeTeam()->Alignment) != nullptr);
+        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Guarded), "1");
+        guestSees(MCCaptureStep::Guarded);
+        CHECK_EQ(guests->IsCaptured(), 0);
+
+        PutGuardsToSleep(*guests);
+        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Asleep), "1");
+        guestSees(MCCaptureStep::Asleep);
+        CHECK(guests->IsCaptured() != 0);
+
+        PutGuardsToSleep(*ours);
+        const uint16_t mech = CommandersMechs(0).front();
+        SetDownBy(RosterMech(mech), *ours, CapturerMeters);
+        OrderCaptureOf(mech, ours);
+        MCTwoGames::PlayTo("the host's capture", [&ours] { return ours->IsCaptured() != 0; });
+        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::HostTook), "1");
+        guestSees(MCCaptureStep::HostTook);
+        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::TakenAlready), "1");
+        guestSees(MCCaptureStep::TakenAlready);
+    }
+
+    /// <summary>
+    /// The capture test's guest: at each step the host readies, once its game shows an enemy near the building or not as
+    /// the step has it, orders its 'Mech to capture it (but for the host's own), and says what its game then shows. An
+    /// order refused is one its pilot answers with "cannot capture".
+    /// </summary>
+    void CaptureAsGuest(const std::filesystem::path& folder)
+    {
+        const std::shared_ptr<MCGameObject> prize = CapturePrize(0);
+        const std::shared_ptr<MCGameObject> hosts = CapturePrize(1);
+        const uint16_t mech = CommandersMechs(1).front();
+        const std::shared_ptr<MCMechWarrior> pilot = RosterMech(mech).GetPilot();
+        REQUIRE(pilot != nullptr);
+
+        for (int32_t at = 0; at < static_cast<int32_t>(MCCaptureStep::Count); at++)
+        {
+            const auto step = static_cast<MCCaptureStep>(at);
+            const std::filesystem::path word = CaptureFile(folder, CaptureHostFile, step);
+            MCTwoGames::PlayTo("the host's word", [&word] { return std::filesystem::exists(word); });
+            const std::shared_ptr<MCGameObject>& target = step == MCCaptureStep::TakenAlready ? hosts : prize;
+            const float from = ScenarioTime;
+
+            if (step != MCCaptureStep::HostTook)
+            {
+                MCTwoGames::PlayTo("an enemy near the building or not, as the step has it",
+                                   [&]
+                                   {
+                                       return (target->GetCaptureBlocker(HomeTeam()->Alignment) != nullptr) ==
+                                              (step == MCCaptureStep::Guarded);
+                                   });
+                OrderCaptureOf(mech, target);
+            }
+
+            const auto shown = [&]
+            {
+                switch (step)
+                {
+                    case MCCaptureStep::Asleep:
+                        return prize->IsCaptured() != 0;
+                    case MCCaptureStep::HostTook:
+                        return hosts->IsCaptured() != 0;
+                    default:
+                        return pilot->LastMessageType == static_cast<int32_t>(MCRadioMessageType::CannotCapture) &&
+                               pilot->LastMessageTime >= from;
+                }
+            };
+
+            // What this game is never told of ends the wait too: the host's check then says what is missing.
+            MCTwoGames::PlayTo("the step's end on the guest's game",
+                               [&] { return shown() || ScenarioTime >= from + CaptureSeenSeconds; });
+            CHECK(shown());
+            MCTwoGames::Say(CaptureFile(folder, CaptureGuestFile, step), CapturesSeen());
+        }
+
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test. The guest's seat as the
     /// host changes it: points enough for a 'Mech of 1-1's store, its first 'Mech's armour cut and a weapon copy hit
     /// (twice); the store stocked with as many of everything (1-1's has no 'Mech left); what a guest's thing says while
@@ -8013,6 +8263,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::Capture)
+        {
+            CaptureAsGuest(folder);
+            return;
+        }
+
         if (play == MCCoopPlay::Lossy)
         {
             MakeLossy(GuestSeed);
@@ -8638,6 +8894,12 @@ namespace
         if (IsFocused(play))
         {
             guestAsked = PlayFocusAsHost(folder.Path(), play, guest, ann);
+        }
+        else if (play == MCCoopPlay::Capture)
+        {
+            CaptureAsHost(folder.Path(), ann);
+            // The guest stays in the mission until this game's checks are done (CaptureAsGuest).
+            ended.Say();
         }
         else if (play != MCCoopPlay::Load && play != MCCoopPlay::ClassicLoad && play != MCCoopPlay::Pilots)
         {
@@ -9716,6 +9978,18 @@ TEST_CASE_ISOLATED(
     "game: two games in co-op, a guest taking the host's digest and a later hit in one frame asks nothing")
 {
     PlayCoop(CoopDigestHitPort, MCCoopPlay::DigestHit);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): two games load 1-1 in co-op, and each player's
+/// 'Mech captures one of the two buildings its script lets them take. An enemy up beside the guest's refuses it on both
+/// games, the same one asleep doesn't, and both games then show each building taken: on the players' side, nothing left
+/// to capture, its parts on the SALVAGE page. Red before: a guest's game was never told of a capture, its own or the
+/// host's, so its pointer went on offering it and the host refused the order as if an enemy were too near.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games in co-op, a building either player captures is captured on both")
+{
+    PlayCoop(CoopCapturePort, MCCoopPlay::Capture);
 }
 
 /// <summary>
