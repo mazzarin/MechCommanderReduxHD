@@ -370,21 +370,18 @@ bool MCInternetGame::TakeUnlistedNotice()
     return true;
 }
 
-void MCInternetGame::TakeOver(std::chrono::milliseconds wait)
+void MCInternetGame::TakeOver()
 {
-    if (_Hosting || _Signaling == nullptr || _Stage != Stage::Ready)
+    if (TakeoverAnswer() != MCHostAnswer::Given)
     {
+        SDL_Log("Internet game %s: not taken over: the service hasn't given it", _Code.c_str());
         return;
     }
 
     // A public game's guest taking it over stays public: its links relayed, its room listed as the old host's was.
     _Public = _Public || _Signaling->GamePublic(_Code);
-
-    if (_Signaling->TakeOver(_Code, wait))
-    {
-        _Hosting = true;
-        SDL_Log("Internet game %s: taking it over as its host", _Code.c_str());
-    }
+    _Hosting = true;
+    SDL_Log("Internet game %s: taken over as its host", _Code.c_str());
 }
 
 void MCInternetGame::AskToTakeOver()
@@ -395,22 +392,9 @@ void MCInternetGame::AskToTakeOver()
     }
 }
 
-std::optional<bool> MCInternetGame::TakeoverAnswer()
+MCHostAnswer MCInternetGame::TakeoverAnswer()
 {
-    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer() : false;
-}
-
-void MCInternetGame::TakeBackTakeover()
-{
-    if (!_Hosting && _Signaling != nullptr)
-    {
-        _Signaling->TakeBackTakeover();
-    }
-}
-
-bool MCInternetGame::TakingOver()
-{
-    return _Hosting && _Signaling != nullptr && _Signaling->TakingOver();
+    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer(_Code) : MCHostAnswer::Never;
 }
 
 bool MCInternetGame::HostReached()

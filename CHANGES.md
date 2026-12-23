@@ -176,6 +176,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   games service has lost, the next player's game asks the service for the room, and nothing changes until it says yes: a
   host whose connection only dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a
   minute. A host cut off for so long that another player's game took its room over leaves the room once it's back.
+- **Redux HD.** A player whose own connection to an internet game's host breaks no longer becomes the host of a second
+  room that nobody can find. Their game asks the games service for the room for half a minute (10 seconds in a battle);
+  if the host is still there, it says the connection was lost and goes back to the list of games.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
   the title bar long enough was dropped from the battle.

@@ -890,13 +890,6 @@ namespace
         if (MatchRoom->From == MCRoomEnd::MCGames::Internet)
         {
             const std::unique_ptr<MCInternetGame>& internet = game->SessionManager->Internet;
-
-            // Taken over from a host just gone, and the service hasn't answered yet: begun once it has (NextDue).
-            if (internet != nullptr && internet->TakingOver())
-            {
-                return;
-            }
-
             MatchRoom->Place = internet != nullptr ? internet->Place() : std::nullopt;
 
             if (!MatchRoom->Place.has_value())

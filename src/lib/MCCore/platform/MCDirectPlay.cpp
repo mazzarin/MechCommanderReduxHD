@@ -140,6 +140,11 @@ namespace
     /// later are a live host's, and the word is spent.
     /// </summary>
     constexpr uint64_t HostLastBytesMs = 1000;
+    /// <summary>
+    /// Port-only (Redux HD): how often the next in line asks the games service for the game of a host its link to has
+    /// ended. The service has a host whose computer has gone without a word in until it has been silent 20 seconds.
+    /// </summary>
+    constexpr uint64_t HostAskEveryMs = 2000;
     /// <summary>Port-only (Redux HD): the bytes of the key a machine proves itself with as it resumes.</summary>
     constexpr size_t MachineKeyBytes = 32;
     using MachineKey = std::array<uint8_t, MachineKeyBytes>;
@@ -729,15 +734,13 @@ struct MCDirectPlay::Impl
     /// <summary>How long a new hub keeps a machine's slot for it to come back to (MCDirectPlay::SetRolloverReach).</summary>
     uint64_t ReturnWait = RolloverWaitMs;
 
-    /// <summary>What the games service said of the hub (MCDirectPlay::SetHostService), its silence yet to confirm it.</summary>
+    /// <summary>What the games service said of the hub (MCDirectPlay::SetHostService).</summary>
     enum class HubWord
     {
         None,
-        /// <summary>Its socket to the service has closed.</summary>
+        /// <summary>Its socket to the service has closed, its silence yet to confirm it has gone.</summary>
         Away,
-        /// <summary>The same, and this machine, the next in line, has asked the service for its game.</summary>
-        Asked,
-        /// <summary>Another machine has taken the game over.</summary>
+        /// <summary>The service has given its game to another machine.</summary>
         Moved,
     };
 
@@ -746,6 +749,18 @@ struct MCDirectPlay::Impl
     MCHostWords WordsSeen;
     HubWord Word = HubWord::None;
     uint64_t WordAt = 0;
+
+    /// <summary>The next in line's question to the service for the hub's game.</summary>
+    struct HubQuestion
+    {
+        /// <summary>It's out: the session stands as it is until its answer.</summary>
+        bool Out = false;
+        /// <summary>The link to the hub gone: when it's asked next, and when it's given up.</summary>
+        uint64_t NextAt = 0;
+        std::optional<uint64_t> Until;
+    };
+
+    HubQuestion Question;
     /// <summary>The tests' clock (MCDirectPlay::SetClockForTests), else none.</summary>
     std::function<uint64_t()> TestClock;
 
@@ -2086,17 +2101,17 @@ struct MCDirectPlay::Impl
         Flush(Server);
 
         // (Once what had come is read: a hub is silent only if nothing was waiting.)
-        if (!Server.Dead && HubGone())
+        if (const std::optional<MCHostWords> words =
+                HostService.has_value() && RollsOn() ? HostService->Words() : std::nullopt)
         {
-            EndLink(Server, "the games service has given its host's game to another");
+            GoByService(*words);
         }
-
-        if (Server.Dead)
+        else if (Server.Dead)
         {
             // Port-only (Redux HD): a hub gone without ending the session hands it on (see the header's top).
-            if (HandsOn())
+            if (!Ending && RollsOn())
             {
-                StartRollover();
+                StartRollover(IsNextInLine());
             }
             else
             {
@@ -2106,110 +2121,152 @@ struct MCDirectPlay::Impl
     }
 
     /// <summary>Port-only (Redux HD), a joiner: whether its session goes on to another machine once its hub is gone.</summary>
-    bool HandsOn() const { return !Ending && RollsOver && (Session.Desc.dwFlags & DPSESSION_MIGRATEHOST) != 0; }
+    bool RollsOn() const { return RollsOver && (Session.Desc.dwFlags & DPSESSION_MIGRATEHOST) != 0; }
+
+    /// <summary>Port-only (Redux HD), a joiner: whether it's the earliest-joined machine that can take over from its hub.</summary>
+    bool IsNextInLine() const
+    {
+        const auto next = std::ranges::find_if(Machines, [&](const Machine& machine)
+                                               { return machine.Id != HubMachine && machine.TakesOver(); });
+        return next != Machines.end() && next->Id == SelfMachine;
+    }
 
     /// <summary>
-    /// Port-only (Redux HD), a joiner: whether the hub's game is another's, or this machine's, by the games service
-    /// (<see cref="HostService"/>), long before the link's end would say the hub has gone. That another machine has it
-    /// counts for every joiner, once the hub has been silent (HostSilenceMs). That the hub is away from the service has the
-    /// next in line alone ask it for the game, once the hub has been silent as long after the word: the service, which has
-    /// the hub back within that time if only its socket dropped, then says no. Nothing of the session changes while the
-    /// answer is out, and the answer alone counts from there: a yes has taken the game from a hub heard again meanwhile
-    /// too, and let go it would leave the game no host. A no, or a hub heard after the word before it's asked, and it
-    /// takes another word to doubt it again. While the battle loads, the words are taken in and wait.
+    /// Port-only (Redux HD), a joiner of a game on the games service, which alone says who hosts it
+    /// (<see cref="HostService"/>): what the service's answer, its further <paramref name="words"/> of the hub, the hub's
+    /// goodbye, its silence and the link's end come to, in that order. The session stays as it is while an answer is out: a
+    /// yes has taken the game from a hub that's heard again or says goodbye too.
     /// </summary>
-    bool HubGone()
+    void GoByService(const MCHostWords& words)
     {
-        const std::optional<MCHostWords> words =
-            HostService.has_value() && HandsOn() ? HostService->Words() : std::nullopt;
-
-        if (!words.has_value())
+        if (Server.Dead && !Question.Until.has_value())
         {
+            Question.Until = NowMs() + static_cast<uint64_t>(HostService->AskFor().count());
+        }
+
+        if (Question.Out && !TakeAnswer(words))
+        {
+            return;
+        }
+
+        if (words != WordsSeen)
+        {
+            HearHostWords(words);
+        }
+
+        if (Word == HubWord::Moved && (Server.Dead || !HostService->Loading()))
+        {
+            // Whatever the old one says: it isn't the host.
+            StartRollover(false);
+        }
+        else if (Ending)
+        {
+            if (Server.Dead)
+            {
+                LoseSession("its host has gone");
+            }
+        }
+        else if (!IsNextInLine())
+        {
+            // The others wait for the one the service will name (PumpRollover).
+            if (Server.Dead)
+            {
+                StartRollover(false);
+            }
+        }
+        else if (Server.Dead && AskingIsOver())
+        {
+            LoseSession("its host has gone, and the games service didn't give this machine its game");
+        }
+        else if (Server.Dead ? NowMs() >= Question.NextAt : HubIsAway())
+        {
+            SDL_Log("MCDirectPlay: the host of \"%s\" %s; asking the games service for its game", Session.Name.c_str(),
+                    Server.Dead ? "has gone" : "is away and silent");
+            HostService->Ask();
+            Question.Out = true;
+            Question.NextAt = NowMs() + HostAskEveryMs;
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), the next in line with its question out: takes the service's answer, if it has come. Whether
+    /// there's more to look at: not once it hosts the session or has lost it, nor while the answer is still to come.
+    /// </summary>
+    bool TakeAnswer(const MCHostWords& words)
+    {
+        const MCHostAnswer answer = HostService->Answer();
+
+        if (answer == MCHostAnswer::Given)
+        {
+            StartRollover(true);
             return false;
         }
 
-        if (*words != WordsSeen)
+        if (answer == MCHostAnswer::Awaited)
         {
-            HearHostWords(*words);
+            if (Server.Dead && AskingIsOver())
+            {
+                LoseSession("its host has gone, and the games service never answered");
+            }
+
+            return false;
         }
 
+        Question.Out = false;
+
+        if (!Server.Dead)
+        {
+            Word = HubWord::None;
+            return true;
+        }
+
+        // The hub was away from the service and is in again: its game goes on, without this machine.
+        const bool hubIsBack = answer == MCHostAnswer::Refused && Word == HubWord::Away && words == WordsSeen;
+
+        if (hubIsBack || answer == MCHostAnswer::Never)
+        {
+            LoseSession(hubIsBack ? "the link to its host has gone, and its host is still in the game"
+                                  : "its host has gone, and this machine is no longer in the game");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Port-only (Redux HD), the next in line, its link to the hub gone: whether it has asked for its time.</summary>
+    bool AskingIsOver() const { return Question.Until.has_value() && NowMs() >= *Question.Until; }
+
+    /// <summary>
+    /// Port-only (Redux HD), the next in line, its link to the hub up: whether the hub, away from the service, has been
+    /// silent since for long enough to ask for its game: the service has it back within that time if only its socket
+    /// dropped. One heard after the word is alive, and the word is spent. While the battle loads the word waits.
+    /// </summary>
+    bool HubIsAway()
+    {
         if (Word == HubWord::None || HostService->Loading())
         {
             return false;
         }
 
-        if (Word == HubWord::Asked)
-        {
-            const std::optional<bool> answer = HostService->Answer();
-
-            if (answer == false)
-            {
-                ForgetWord();
-            }
-
-            return answer == true;
-        }
-
         if (Server.HeardAt > WordAt + HostLastBytesMs)
         {
-            ForgetWord();
+            Word = HubWord::None;
             return false;
         }
 
-        const uint64_t silentSince = Word == HubWord::Moved ? Server.HeardAt : std::max(Server.HeardAt, WordAt);
-
-        if (NowMs() - silentSince < HostSilenceMs)
-        {
-            return false;
-        }
-
-        if (Word == HubWord::Moved)
-        {
-            return true;
-        }
-
-        const auto next = std::ranges::find_if(Machines, [&](const Machine& machine)
-                                               { return machine.Id != HubMachine && machine.TakesOver(); });
-
-        if (next != Machines.end() && next->Id == SelfMachine)
-        {
-            SDL_Log("MCDirectPlay: the host of \"%s\" is away and silent; asking the games service for its game",
-                    Session.Name.c_str());
-            HostService->Ask();
-            Word = HubWord::Asked;
-        }
-
-        return false;
+        return NowMs() - std::max(Server.HeardAt, WordAt) >= HostSilenceMs;
     }
 
     /// <summary>
     /// Port-only (Redux HD), a joiner: takes the games service's further words of the hub in. That another machine has the
-    /// game stands over that the hub is away; an answer already asked for is waited for however often it's away.
+    /// game stands over that the hub is away; that it's away has the next in line whose link is gone ask at once.
     /// </summary>
     void HearHostWords(const MCHostWords& words)
     {
-        const bool moved = words.Moved != WordsSeen.Moved || Word == HubWord::Moved;
-        WordsSeen = words;
-
-        if (!moved && Word == HubWord::Asked)
-        {
-            return;
-        }
-
-        ForgetWord();
-        Word = moved ? HubWord::Moved : HubWord::Away;
+        Word = words.Moved != WordsSeen.Moved || Word == HubWord::Moved ? HubWord::Moved : HubWord::Away;
         WordAt = NowMs();
-    }
-
-    /// <summary>Port-only (Redux HD), a joiner: the word on the hub is spent, its question to the service let go.</summary>
-    void ForgetWord()
-    {
-        if (Word == HubWord::Asked)
-        {
-            HostService->TakeBack();
-        }
-
-        Word = HubWord::None;
+        WordsSeen = words;
+        Question.NextAt = 0;
     }
 
     /// <summary>
@@ -2219,7 +2276,8 @@ struct MCDirectPlay::Impl
     void SeeHostWords()
     {
         WordsSeen = (HostService.has_value() ? HostService->Words() : std::nullopt).value_or(WordsSeen);
-        ForgetWord();
+        Word = HubWord::None;
+        Question = {};
     }
 
     /// <summary>Joiner: the session is lost (DPSYS_SESSIONLOST): everything fails until Close.</summary>
@@ -2228,35 +2286,41 @@ struct MCDirectPlay::Impl
         SDL_Log("MCDirectPlay: lost \"%s\": %.*s", Session.Name.c_str(), static_cast<int>(why.size()), why.data());
         Lost = true;
         EndRollover();
+        Question = {};
         Incoming message;
         message.SystemType = DPSYS_SESSIONLOST;
         QueueSystem(std::move(message));
     }
 
     /// <summary>
-    /// Port-only (Redux HD), a joiner whose hub has gone: the session's earliest-joined machine left that takes over is
-    /// its new hub, which every joiner picks alike from the machines its hub shared. This machine takes it over itself,
-    /// or comes back to it (<see cref="PumpRollover"/>).
+    /// Port-only (Redux HD), a joiner whose hub has gone, or is the host no longer: the session's earliest-joined machine
+    /// left that takes over is its new hub, which every joiner picks alike from the machines its hub shared. This machine
+    /// takes it over itself (<paramref name="mine"/>: it's that machine, or the games service has given it the game), or
+    /// comes back to another (<see cref="PumpRollover"/>).
     /// </summary>
-    void StartRollover()
+    void StartRollover(bool mine)
     {
         const uint32_t gone = HubMachine;
         const MCSocket::Address hubAddress = ServerAddress.value_or(MCSocket::Address{});
+        EndLink(Server, "the games service has given its host's game to another");
         MCSocket::Close(Server.Socket);
         // What it hadn't sent goes with it: the game sends its guaranteed messages again until they're answered.
         Server = Link{};
+        Question = {};
         std::erase_if(Machines, [&](const Machine& machine) { return machine.Id == gone; });
-        const auto successor = std::ranges::find_if(Machines, &Machine::TakesOver);
+
+        if (mine)
+        {
+            TakeOver(gone);
+            return;
+        }
+
+        const auto successor = std::ranges::find_if(Machines, [&](const Machine& machine)
+                                                    { return machine.Id != SelfMachine && machine.TakesOver(); });
 
         if (successor == Machines.end())
         {
             LoseSession("its host has gone, and no machine can take over");
-            return;
-        }
-
-        if (successor->Id == SelfMachine)
-        {
-            TakeOver(gone);
             return;
         }
 
@@ -3026,6 +3090,7 @@ struct MCDirectPlay::Impl
         ListenPort = 0;
         EndRollover();
         Word = HubWord::None;
+        Question = {};
     }
 };
 
@@ -3390,7 +3455,7 @@ uint32_t MCDirectPlay::Leave()
 
 bool MCDirectPlay::RollingOver() const
 {
-    return _Impl->Roll.has_value();
+    return _Impl->Roll.has_value() || _Impl->Question.Until.has_value();
 }
 
 uint32_t MCDirectPlay::RolloverIp(uint32_t sharedIp, uint32_t hubIp)
