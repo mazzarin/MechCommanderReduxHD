@@ -953,9 +953,9 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
 }
 
 /// <summary>
-/// Port-only (23 Dec): one frame queued that had to be given up before a minute was out is tried again only after a
-/// minute of clear frames, not ten seconds (each time costs a few late frames); once it lasts a minute, after ten seconds
-/// again. The start's own one frame isn't a try.
+/// Port-only (22 Dec): one frame queued that had to be given up before a minute was out is tried again only after a
+/// minute of clear frames, not ten seconds (each time costs a few late frames); once it lasts a minute, or after a load,
+/// after ten seconds again. The start's own one frame isn't a try.
 /// </summary>
 TEST_CASE("presenter: one frame queued that didn't last waits a minute before it's tried again")
 {
@@ -963,15 +963,24 @@ TEST_CASE("presenter: one frame queued that didn't last waits a minute before it
     constexpr double RefreshHz = 60.0;
     constexpr double RefreshMs = 1000.0 / RefreshHz;
     constexpr double Clear = 0.6;
+    constexpr double Unclear = 0.75;
     constexpr double Near = 0.9;
-    const auto work = [&](double share, uint64_t frames)
+    constexpr double TakenLate = 1.8;
+    const auto work = [&](double share, uint64_t frames, double takenShare = 1.0)
     {
         for (uint64_t i = 0; i < frames; ++i)
         {
-            pacing.Worked(RefreshMs * share, RefreshHz);
+            pacing.Worked(RefreshMs * share, RefreshHz, RefreshMs * takenShare);
         }
 
         return pacing.Frames();
+    };
+
+    // One frame queued for this many frames, the near ones that end it the last of them.
+    const auto lasts = [&](uint64_t frames)
+    {
+        CHECK_EQ(work(Clear, frames - MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Fewest);
+        CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
     };
 
     // Clear frames until one is queued again: exactly this many.
@@ -985,17 +994,30 @@ TEST_CASE("presenter: one frame queued that didn't last waits a minute before it
     CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
     waits(MCFrameQueuePacing::ClearFor);
 
-    // Given up within the minute, each time: a minute, and it doesn't grow.
+    // Given up a frame short of the minute, each time: a minute, and it doesn't grow.
     for (int i = 0; i < 2; ++i)
     {
-        CHECK_EQ(work(Clear, MCFrameQueuePacing::LastedFor / 2), MCFrameQueuePacing::Fewest);
-        CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
+        lasts(MCFrameQueuePacing::LastedFor - 1);
         waits(MCFrameQueuePacing::ClearForAfterShort);
     }
 
-    // It lasts a minute: ten seconds again.
-    CHECK_EQ(work(Clear, MCFrameQueuePacing::LastedFor), MCFrameQueuePacing::Fewest);
-    CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
+    // It lasts the minute: ten seconds again.
+    lasts(MCFrameQueuePacing::LastedFor);
+    waits(MCFrameQueuePacing::ClearFor);
+
+    // Given up for frames taken late, in time as they were: a minute too, begun again by a frame that isn't clear.
+    CHECK_EQ(work(Clear, MCFrameQueuePacing::NearToQueue, TakenLate), MCFrameQueuePacing::Most);
+    CHECK_EQ(work(Clear, MCFrameQueuePacing::ClearForAfterShort - 1), MCFrameQueuePacing::Most);
+    CHECK_EQ(work(Unclear, 1), MCFrameQueuePacing::Most);
+    waits(MCFrameQueuePacing::ClearForAfterShort);
+
+    // A load forgets it, before the next try or during one: a load's own frames, then ten seconds.
+    const double load = MCFrameQueuePacing::LoadMs / RefreshMs;
+    lasts(MCFrameQueuePacing::NearToQueue * 2);
+    CHECK_EQ(work(load, 1), MCFrameQueuePacing::Most);
+    waits(MCFrameQueuePacing::ClearFor);
+    CHECK_EQ(work(load, 1), MCFrameQueuePacing::Fewest);
+    lasts(MCFrameQueuePacing::NearToQueue * 2);
     waits(MCFrameQueuePacing::ClearFor);
 }
 
