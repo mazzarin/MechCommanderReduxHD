@@ -1298,6 +1298,48 @@ TEST_CASE("linkup: what a guest says after leaving one room isn't said in the ne
 }
 
 /// <summary>
+/// Port fix (Redux HD): what a guest was sent in a room it left before it had its number there goes with that room. In the
+/// next, whose host has the number the last one had, it isn't heard as that host's. Red before: it waited for the next
+/// room's number, and was its host's first word.
+/// </summary>
+TEST_CASE("linkup: what a guest was sent before its number in one room isn't heard in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint16_t SameIds = 0x5e5e;
+    constexpr uint32_t LastRooms = 1;
+    constexpr uint32_t ThisRooms = 2;
+    MCDirectPlay::SetIdsHighWordForTests(SameIds);
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    std::vector<uint8_t> word;
+    guest.ApplicationCallback = [&heard, &word](MCFidpMessage& msg)
+    {
+        KeepBurstValue(msg, heard);
+        word.assign(msg.Bytes().begin(), msg.Bytes().end());
+    };
+
+    // The last host's first word after the numbers, held as it is when it comes before them.
+    HostWithGuest(bob, guest, "127.0.0.1:29565");
+    SendBurstMessage(bob, guest, LastRooms);
+    REQUIRE(Exchange(bob, guest, [&heard] { return !heard.empty(); }));
+    auto held = std::make_shared<MCFidpMessage>(guest.MyPlayerID, static_cast<uint32_t>(word.size()));
+    held->SetMessageBuffer(word);
+    held->FromID = bob.MyPlayerID;
+    guest.PreIDReceivedMessages.push_back(std::move(held));
+    heard.clear();
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29567");
+    MCDirectPlay::SetIdsHighWordForTests(std::nullopt);
+    REQUIRE_EQ(cat.MyPlayerID, bob.MyPlayerID);
+    SendBurstMessage(cat, guest, ThisRooms);
+    REQUIRE(Exchange(cat, guest, [&heard] { return !heard.empty(); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): no more than MostWaiting messages ever wait for a player that answers
 /// slower than it's sent them: one more and it's removed from the game, its line dropped.
 /// </summary>

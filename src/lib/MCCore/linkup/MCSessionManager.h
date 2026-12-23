@@ -630,7 +630,7 @@ public:
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
     /// <summary>
     /// Guaranteed messages received before this machine had a player number (it can't read their send counts yet);
-    /// handled once the server's player numbers arrive.
+    /// handled once the server's player numbers arrive. This session's: each starts with none (PlayerCreated).
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDReceivedMessages;
     /// <summary>

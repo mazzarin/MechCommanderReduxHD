@@ -1739,6 +1739,9 @@ void MCSessionManager::PlayerCreated()
         std::scoped_lock lock(CriticalSection);
         PreIDGroupMessages.clear();
         PreIDServerMessages.clear();
+        // Port fix (Redux HD): and what came for it there before its number did: the next room's host may have the number
+        // of the last one's, and was heard to say it.
+        PreIDReceivedMessages.clear();
     }
 
     {
