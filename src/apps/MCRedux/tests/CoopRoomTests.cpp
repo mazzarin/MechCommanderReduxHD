@@ -6037,7 +6037,8 @@ TEST_CASE_ISOLATED("game: a co-op guest's drop stays whole as the host answers o
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest presses BEGIN MISSION with orders the
 /// host hasn't answered, a repair's slider's last place not even sent. That goes first; the guest is held as a ready
 /// player from the press (its button too), and says it's ready once every order is answered, its drop as the answers left
-/// it. Pressed again meanwhile, it picks again at once. A drop that can't begin any more isn't ready.
+/// it. Pressed again meanwhile, it picks again at once. A drop that can't begin any more isn't ready; nor is one on a seat
+/// the host's answer couldn't be read for.
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: a co-op guest says it's ready once the host has answered its orders, its slider's place first")
@@ -6127,6 +6128,47 @@ TEST_CASE_ISOLATED(
     CHECK(!MCDeploy::Locked());
     CHECK(!CheckedIn(me));
     CHECK(!toldReady());
+
+    // A vehicle in the drop that the host refused the force, its state not one this game can read: the vehicle is still
+    // there, so this game isn't ready with it, however often it's pressed, until a state that can be read puts it right.
+    MaxDeployTonnage = RoomyDropTons;
+    REQUIRE(!GlobalLog()->VehicleList->Vehicles.empty());
+    const std::shared_ptr<MCLogVehicle> spare = GlobalLog()->VehicleList->Vehicles.front();
+    host.Change([] { GlobalLog()->VehicleList->Vehicles.clear(); });
+    JoinAndDrop(spare);
+    const int32_t withVehicle = CurDeployTonnage;
+    screen.PressBegin();
+    CHECK_EQ(host.AnswerAll(false), MCCoopAnswer::NotThere);
+
+    for (const bool again : {false, true})
+    {
+        const MCTest::Scope scope(again ? "pressed again" : "as the answer comes");
+
+        if (again)
+        {
+            screen.PressBegin();
+            CHECK(!MCDeploy::Locked());
+            screen.PressBegin();
+        }
+
+        MCPlanningActions::Tend();
+        CHECK(MCDeploy::Locked());
+        CHECK(MCDeploy::CanPickAgain());
+        CHECK_EQ(CurDeployTonnage, withVehicle);
+        CHECK(!CheckedIn(me));
+        CHECK(!toldReady());
+    }
+
+    screen.PressBegin();
+    REQUIRE(!MCDeploy::Locked());
+    BuyOnePart();
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    CHECK(GlobalLog()->ForceVehicleList->Vehicles.empty());
+    DropOne();
+    screen.PressBegin();
+    CHECK(MCDeploy::Locked());
+    CHECK(CheckedIn(me));
+    CHECK(toldReady());
 }
 
 namespace

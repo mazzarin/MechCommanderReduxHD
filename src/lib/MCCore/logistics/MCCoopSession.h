@@ -618,7 +618,10 @@ public:
     std::vector<std::vector<uint8_t>> SeatImages;
     /// <summary>The seat put into GlobalLog() for the planning, while it is (<see cref="PutOwnSeatIn"/>).</summary>
     std::optional<size_t> OwnSeatIn;
-    /// <summary>A guest's: the orders it has sent and those the host has answered (its seat states naming them), and the last answer.</summary>
+    /// <summary>
+    /// A guest's: the orders it has sent and those the host has answered (its seat states naming them, those it could
+    /// read), and the last answer.
+    /// </summary>
     uint16_t OrdersSent = 0;
     uint16_t OrdersAnswered = 0;
     MCCoopAnswer LastAnswer = MCCoopAnswer::None;

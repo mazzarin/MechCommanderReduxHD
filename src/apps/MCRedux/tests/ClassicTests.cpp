@@ -4132,7 +4132,8 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal the host did part of says how man
             MCPlanningActions::Tend();
         }
 
-        CHECK(!MCPlanningActions::Waiting());
+        // (One whose state couldn't be read is waited for still: this seat isn't the host's.)
+        CHECK_EQ(MCPlanningActions::Waiting(), deal.Comes == MCComes::Unread);
         const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
         REQUIRE(answered.has_value());
         CHECK_EQ(answered->Sentence, std::vformat(deal.Says, std::make_format_args(component.Name)));
