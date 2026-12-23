@@ -2109,7 +2109,7 @@ auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing,
     const std::span<const uint8_t> table = legs.FrameList();
     const int32_t frame = MCClampShapeFrame(table, frameNow);
 
-    if (!MCHdArt::Active() || !DrawnLegs.has_value())
+    if (!MCHdArt::BattlefieldDrawn() || !DrawnLegs.has_value())
     {
         return {frame, std::nullopt};
     }

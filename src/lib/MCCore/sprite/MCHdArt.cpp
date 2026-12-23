@@ -13,6 +13,7 @@
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSdlHandle.h"
@@ -6672,6 +6673,23 @@ std::optional<std::filesystem::path> MCHdArt::SharpArchive()
     return *state.Sharp;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only: whether a display is shown and the software renderer draws its battlefield (no display, as the tools
+    /// and most tests: not known, so no).
+    /// </summary>
+    bool SoftwareDraws()
+    {
+        return MCRenderer::GpuDrawing() == MCGpuDrawing::Off && MCInput::Display() != nullptr;
+    }
+}
+
+bool MCHdArt::BattlefieldDrawn()
+{
+    return !SoftwareDraws() && NumberedFolders();
+}
+
 bool MCHdArt::NumberedFolders()
 {
     if (!Active())
@@ -7010,7 +7028,7 @@ void MCHdArt::ReadLoadedShapesAhead()
     State& state = TheState();
     std::vector<uint64_t> hashes = std::exchange(state.ShapeHashesToRead, {});
 
-    if (!Active())
+    if (!BattlefieldDrawn())
     {
         return;
     }
@@ -7116,7 +7134,7 @@ std::filesystem::path MCHdArt::FolderOf(const IconShapeKey& key)
 
 void MCHdArt::Attach(const std::shared_ptr<MCShape>& shape, const MechShapeKey& key)
 {
-    if (shape != nullptr)
+    if (shape != nullptr && BattlefieldDrawn())
     {
         AttachTo(shape->FrameList(), shape, FolderOf(key), false, shape->Stripped);
     }
@@ -7124,7 +7142,7 @@ void MCHdArt::Attach(const std::shared_ptr<MCShape>& shape, const MechShapeKey& 
 
 void MCHdArt::Attach(const std::shared_ptr<MCShape>& shape, const ObjectShapeKey& key)
 {
-    if (shape != nullptr)
+    if (shape != nullptr && BattlefieldDrawn())
     {
         AttachTo(shape->FrameList(), shape, FolderOf(key), false, shape->Stripped);
     }
@@ -7271,7 +7289,7 @@ namespace
 
 void MCHdArt::OpenArchivesAhead(std::span<const std::filesystem::path> folders)
 {
-    if (!NumberedFolders() || folders.empty())
+    if (!BattlefieldDrawn() || folders.empty())
     {
         return;
     }
@@ -7311,7 +7329,7 @@ void MCHdArt::OpenPictureArchivesAhead()
 
 void MCHdArt::AttachFolder(const std::shared_ptr<MCShape>& shape)
 {
-    if (shape != nullptr && !shape->HdFolder.empty())
+    if (shape != nullptr && !shape->HdFolder.empty() && BattlefieldDrawn())
     {
         AttachTo(shape->FrameList(), shape, shape->HdFolder, false, shape->Stripped);
         NoteNeighbours(*shape);
@@ -9438,7 +9456,7 @@ size_t MCHdArt::ReaderReads()
 
 bool MCHdArt::HoldWanted()
 {
-    return GetReaderSettings().Hold.value_or(true);
+    return GetReaderSettings().Hold.value_or(!SoftwareDraws());
 }
 
 std::optional<uint64_t> MCHdArt::HoldRoom()

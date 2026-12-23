@@ -180,7 +180,7 @@ auto MCAppearance::ShowsInView(MCVector2D upperLeft, MCVector2D lowerRight, std:
 
 auto MCAppearance::ReadAheadNear(const MCCamera& view, bool shown) -> void
 {
-    if ((shown || NearView(view)) && MCHdArt::NumberedFolders())
+    if ((shown || NearView(view)) && MCHdArt::BattlefieldDrawn())
     {
         const MCFrameLog::Scope part(FrameLogAsk);
         ReadAhead();

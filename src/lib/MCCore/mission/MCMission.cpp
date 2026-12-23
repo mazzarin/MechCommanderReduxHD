@@ -1371,7 +1371,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     // list for its next briefing, so a mission the program has no list for (a mod's, a multiplayer map, one made in the
     // editor) is held from its second play on; and the pieces of the game's files it read, which its briefing reads
     // ahead from then on (what's still being read ahead of this load is of no more use).
-    if (MCHdArt::NumberedFolders())
+    if (MCHdArt::BattlefieldDrawn())
     {
         MCHdArt::KeepHoldList(missionName, Scenario()->HoldList(scenarioName).Folders);
     }
@@ -1530,7 +1530,7 @@ auto MCMission::PrepareOpeningView() -> void
 {
     const std::shared_ptr<MCCamera> eye = Eye();
 
-    if (eye == nullptr || !MCHdArt::NumberedFolders())
+    if (eye == nullptr || !MCHdArt::BattlefieldDrawn())
     {
         return;
     }
