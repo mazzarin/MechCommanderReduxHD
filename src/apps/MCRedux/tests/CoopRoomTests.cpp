@@ -2161,8 +2161,22 @@ TEST_CASE_ISOLATED("game: a co-op room takes a seated player's ask once, and a n
     }
 
     Settle();
-    CHECK(Session().Campaign.Serial <= serial + 1);
+    // The first name is taken, the others, a moment after it, aren't.
+    const auto name = [] { return Session().Campaign.Seats[IronsideSeat].Name; };
+    CHECK_EQ(name(), std::format("{} 0", IronsideName));
+    CHECK_EQ(Session().Campaign.Serial, serial + 1);
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+
+    // The next one a while after it is: another ask every so often, until the wait is over.
+    const auto takes = [&]
+    {
+        ironside->AskSeat(host, MCCoopSignedAsk(Session().TableShown(), secret, TalonName, ironside->Id()));
+        Settle();
+        return name() == TalonName;
+    };
+
+    CHECK(SettleUntil(takes));
+    CHECK_EQ(Session().Campaign.Serial, serial + 2);
 }
 
 /// <summary>

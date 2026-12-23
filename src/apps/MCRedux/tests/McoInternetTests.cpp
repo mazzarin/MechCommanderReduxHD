@@ -1120,23 +1120,31 @@ TEST_CASE_ISOLATED("game: an internet game off MechCommander Online for its batt
     const auto off = [] { return !MCMcoRooms::Now().Seen().Room.has_value(); };
     const size_t others = rooms() - 1;
 
-    // The planning begun with none of its players in MCO's room: MCO can't start the match, and the game leaves it.
+    // The planning begun with none of its players in MCO's room: MCO can't start the match, and the game leaves it. It
+    // isn't asked for in the planning, nor in the load after it.
     MCMcoSeats::MatchStarts();
     MultiPlayer()->InLogistics = true;
     REQUIRE(SettleUntil([&] { return off() && rooms() == others; }));
-    MCMcoSeats::RehostDueForTests();
     constexpr int32_t Looks = 5;
 
-    for (int32_t look = 0; look < Looks; look++)
+    for (const bool loading : {false, true})
     {
-        Settle();
+        const MCTest::Scope scope(loading ? "in the load" : "in the planning");
+        MultiPlayer()->InLogistics = !loading;
+        MultiPlayer()->PrepareScenarioReceived = loading;
+        MCMcoSeats::RehostDueForTests();
+
+        for (int32_t look = 0; look < Looks; look++)
+        {
+            Settle();
+        }
+
+        CHECK_EQ(rooms(), others);
+        CHECK(off());
     }
 
-    CHECK_EQ(rooms(), others);
-    CHECK(off());
-
     // Back in the room, it's hosted there again.
-    MultiPlayer()->InLogistics = false;
+    MultiPlayer()->PrepareScenarioReceived = false;
     CHECK(!OwnMcoRoom(standIns.Mco).empty());
 }
 

@@ -865,10 +865,14 @@ TEST_CASE("service signaling: a host restarting leaves its place as a drop, and 
 
 TEST_CASE("service signaling: a room's names go as the service takes them, plain ASCII within its lengths")
 {
-    // Windows-1252, as a mission's name and an old player's: accented letters as plain ones, what has none left out, spaces run together and trimmed,
-    // cut to the service's length; nothing left, the fallback.
+    // Windows-1252, as a mission's name and an old player's: accented letters as plain ones, what has none left out,
+    // spaces run together and trimmed, cut to the service's length; nothing left, the fallback.
     CHECK_EQ(MCServiceName("Pil\xf3to", MCServicePlayerNameMost, "PLAYER"), std::string("Piloto"));
     CHECK_EQ(MCServiceName("\xc6sir \xdf \x9c \xbfy\xbd?", 24, {}), std::string("AEsir ss oe y?"));
+    // Two readings of one name: side by side, those two letters' bytes are also one letter's in UTF-8 (U+07DC, N'Ko's),
+    // which has no plain one. A name says nothing of which it's in, and those typed in the menus are UTF-8, so UTF-8 is
+    // tried first: the pair is left out. (Read as Windows-1252 alone, they were "ssoe", and José was JosA.)
+    CHECK_EQ(MCServiceName("\xc6sir \xdf\x9c \xbfy\xbd?", 24, {}), std::string("AEsir y?"));
     // Port fix (Redux HD): a name typed in the menus is UTF-8. Red before: José went as JosA.
     CHECK_EQ(MCServiceName("Jos\xc3\xa9", MCServicePlayerNameMost, "PLAYER"), std::string("Jose"));
     CHECK_EQ(MCServiceGameName("Jos\xc3\xa9's \xc5\x93uvre\xe2\x84\xa2"), std::string("Jose's oeuvre"));
