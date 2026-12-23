@@ -604,10 +604,11 @@ struct MCDirectPlay::Impl
     /// <summary>Host: one per joiner (slots are never reused while hosting, so owners stay valid).</summary>
     std::vector<Link> Joiners;
     /// <summary>
-    /// Port-only (Redux HD), a host that closed its session: its joiners' links, kept open after the word that it ends
-    /// until each joiner's machine closes its end or <see cref="LingerMs"/> passes, what they send meanwhile read and
-    /// dropped (a socket closed with bytes unread resets its connection, and Windows then throws away what the joiner
-    /// hadn't read, the word with it: the joiner then took the session over).
+    /// Port-only (Redux HD), a host that closed its session, or removed a player: its joiners' links (the removed
+    /// player's machine's alone), kept open after the word that it ends until each joiner's machine closes its end or
+    /// <see cref="LingerMs"/> passes, what they send meanwhile read and dropped (a socket closed with bytes unread resets
+    /// its connection, and Windows then throws away what the joiner hadn't read, the word with it: the joiner then took
+    /// the session over).
     /// </summary>
     struct Lingering
     {
@@ -733,11 +734,19 @@ struct MCDirectPlay::Impl
 
     // ---- a closed session's links --------------------------------------------------------------------------------
 
-    /// <summary>Host: keeps its joiners' links open as the session closes (see <see cref="Closing"/>).</summary>
+    /// <summary>
+    /// Host: keeps <paramref name="joiner"/>'s link open after its last word (see <see cref="Closing"/>), its slot left
+    /// without one.
+    /// </summary>
+    void Linger(Link& joiner)
+    {
+        Closing.push_back(Lingering{std::move(joiner), NowMs() + LingerMs});
+        joiner.Socket = MCSocket::InvalidHandle;
+    }
+
+    /// <summary>Host: keeps its joiners' links open as the session closes.</summary>
     void LingerJoiners()
     {
-        const uint64_t until = NowMs() + LingerMs;
-
         for (Link& link : Joiners)
         {
             if (link.Dead || link.Socket == MCSocket::InvalidHandle)
@@ -745,8 +754,7 @@ struct MCDirectPlay::Impl
                 continue;
             }
 
-            Closing.push_back(Lingering{std::move(link), until});
-            link.Socket = MCSocket::InvalidHandle;
+            Linger(link);
         }
 
         PumpClosing();
@@ -1729,14 +1737,21 @@ struct MCDirectPlay::Impl
             }
 
             // Port-only (Redux HD): a machine whose player the host removed, still here once its time is up: told the
-            // session ends for it, so it never takes the session over, its link closing once that's sent.
+            // session ends for it, so it never takes the session over, its link closing once it has read that.
             if (Joiners[i].DropBy.has_value() && NowMs() >= *Joiners[i].DropBy &&
                 Joiners[i].Socket != MCSocket::InvalidHandle)
             {
                 SDL_Log("MCDirectPlay: machine %u removed from \"%s\"", Joiners[i].Machine, Session.Name.c_str());
                 Joiners[i].DropBy.reset();
                 Queue(Joiners[i], FrameType::Ending, Writer{});
-                Joiners[i].CloseWhenFlushed = true;
+
+                if (!Joiners[i].Dead)
+                {
+                    Linger(Joiners[i]);
+                }
+
+                DropJoiner(i);
+                continue;
             }
 
             if (Joiners[i].Socket == MCSocket::InvalidHandle)
