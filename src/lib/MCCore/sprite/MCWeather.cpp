@@ -2564,7 +2564,7 @@ namespace
     /// </summary>
     MCWorkers& Helpers()
     {
-        static MCWorkers helpers(MCWorkers::HelpersFor(MostHelpers));
+        static MCWorkers helpers(MCWorkers::HelpersFor(MostHelpers), MCWorkers::Priority::Drawing);
         return helpers;
     }
 

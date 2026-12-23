@@ -95,12 +95,14 @@ namespace
     }
 
     /// <summary>
-    /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): in a mission the CPU draws, in
-    /// front, with vsync on, whose waits leave the cores to the rest.
+    /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
+    /// is played, in front, with vsync on, whose waits leave the cores to the rest.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        return Scenario() != nullptr && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
+        const bool played =
+            Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Scenario;
+        return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
                (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
@@ -771,6 +773,7 @@ auto MCGuiSystem::SetDrawingRaised(bool raised) -> void
     }
 
     _DrawingRaised = raised;
+    const MCThreadPriority before = MCSystemThreadPriority();
 
     if (!MCRaiseDrawingThreads(raised))
     {
@@ -778,7 +781,10 @@ auto MCGuiSystem::SetDrawingRaised(bool raised) -> void
                 raised ? "raise" : "lower");
     }
 
-    MCFrameLog::Note(raised ? "drawing threads: a step up" : "drawing threads: as they were");
+    if (MCSystemThreadPriority() != before)
+    {
+        MCFrameLog::Note(raised ? "drawing threads: a step up" : "drawing threads: as they were");
+    }
 }
 
 auto MCGuiSystem::AddCallback(std::weak_ptr<MCGuiCallback> callback) -> int32_t
