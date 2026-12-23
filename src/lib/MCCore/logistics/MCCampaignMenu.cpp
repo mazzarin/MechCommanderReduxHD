@@ -534,7 +534,12 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // match's chat line, sent on Enter as the room's (OnChatLine).
     if (_Classic != nullptr)
     {
-        OnChatLine(MCCampaignMenu::ClassicSayId, [this](const std::string& line) { _Classic->Said(line); });
+        OnChatLine(MCCampaignMenu::ClassicSayId,
+                   [this](const std::string& line)
+                   {
+                       SayTyped(line);
+                       return true;
+                   });
         return;
     }
 
@@ -568,7 +573,12 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // by the others.
     for (const char* id : SayIds)
     {
-        OnChatLine(id, [this](const std::string& line) { SayTyped(line); });
+        OnChatLine(id,
+                   [this](const std::string& line)
+                   {
+                       SayTyped(line);
+                       return true;
+                   });
     }
 
     for (const char* id : ToIds)
@@ -636,15 +646,7 @@ void MCCampaignScreen::OnStyleLeft()
     if (_Classic != nullptr)
     {
         _Classic->Leave();
-        const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
-
-        if (const auto* typed =
-                say.has_value() ? dynamic_cast<const Rml::ElementFormControlInput*>(&say->get()) : nullptr;
-            typed != nullptr)
-        {
-            _Say = typed->GetValue();
-        }
-
+        _Say = Typed();
         _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), MCCampaignMenu::ClassicSayId, _Say);
         _Logistics->KeepVariants(_Classic->Purchase().ShownVariants());
         _ParkedClassic = std::move(_Classic);
@@ -734,7 +736,7 @@ void MCCampaignScreen::OnShow()
     _LastFrame = RmlNow();
     // The chat read afresh: it may have lines from the room, or from while a 1998 screen showed.
     _Chat.Forget();
-    EmptySayInNewMatch();
+    EmptySayLeft();
 
     // A dialog over it belongs to the mission ("Beachhead · Mission 1", "Solo"), not the main menu it came from; a
     // match's to its room, which named them as it showed.
@@ -1075,10 +1077,32 @@ void MCCampaignScreen::ChooseWhoReads(bool toTeam)
     }
 }
 
+std::string MCCampaignScreen::Typed()
+{
+    if (_Classic == nullptr)
+    {
+        return _Say;
+    }
+
+    // (CLASSIC's box holds its own line.)
+    const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
+    const auto* box = say.has_value() ? dynamic_cast<const Rml::ElementFormControlInput*>(&say->get()) : nullptr;
+    return box != nullptr ? box->GetValue() : _Say;
+}
+
 void MCCampaignScreen::SayTyped(const std::string& typed)
 {
-    // As the room's chat says it: to the team or to all, sent to the room and put in the chat.
-    MCChatView::Say(typed, _Open.ToTeam);
+    // As the room's chat says it: to the team or to all, sent to the room and put in the chat. Its player may have left
+    // the team it's for since the last frame.
+    if (_Chat.TeamLeft(!typed.empty(), _Open.ToTeam))
+    {
+        ChooseWhoReads(_Classic == nullptr);
+    }
+    else
+    {
+        MCChatView::Say(typed, _Open.ToTeam);
+    }
+
     EmptySay();
 }
 
@@ -1098,11 +1122,12 @@ void MCCampaignScreen::EmptySay()
     }
 }
 
-void MCCampaignScreen::EmptySayInNewMatch()
+void MCCampaignScreen::EmptySayLeft()
 {
     // Port-only (the WIP 15 review): a line typed and not sent stays with its match while the screen shows again, and
-    // the next match's boxes start empty, as the room's own does, their TEAM as each style starts it.
-    if (_Chat.NewMatch())
+    // the next match's boxes start empty, as the room's own does, their TEAM as each style starts it. Port fix (Redux HD):
+    // and a line typed for the team stays with that team.
+    if (_Chat.NewMatch() || _Chat.TeamLeft(!Typed().empty(), _Open.ToTeam))
     {
         EmptySay();
         ChooseWhoReads(_Classic == nullptr);
@@ -2475,7 +2500,7 @@ void MCCampaignScreen::OnFrame()
     {
         if (_Multiplayer)
         {
-            EmptySayInNewMatch();
+            EmptySayLeft();
         }
 
         _Classic->Show(*_Model);
@@ -2545,7 +2570,7 @@ void MCCampaignScreen::OnFrame()
 
         if (_Model != nullptr)
         {
-            EmptySayInNewMatch();
+            EmptySayLeft();
             _Chat.Show(*_Model);
         }
     }

@@ -737,7 +737,7 @@ bool MCRmlScreen::OnText(const std::string& id, std::function<void(const std::st
     return true;
 }
 
-bool MCRmlScreen::OnChatLine(const std::string& id, std::function<void(const std::string& line)> say)
+bool MCRmlScreen::OnChatLine(const std::string& id, std::function<bool(const std::string& line)> say)
 {
     const MCOptionalRef<Rml::Element> element = ElementById(id);
 
@@ -750,12 +750,10 @@ bool MCRmlScreen::OnChatLine(const std::string& id, std::function<void(const std
     return OnText(id,
                   [box = element->get().GetObserverPtr(), say = std::move(say)](const std::string& typed, bool enter)
                   {
-                      if (!enter)
+                      if (!enter || !say(typed))
                       {
                           return;
                       }
-
-                      say(typed);
 
                       if (Rml::Element* shown = box.get(); shown != nullptr)
                       {

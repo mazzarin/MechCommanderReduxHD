@@ -46,6 +46,7 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <charconv>
@@ -93,6 +94,9 @@ namespace
     constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
     constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
     constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
+    constexpr std::string_view MovedTeamsAddress = "127.0.0.1:29523";
+    constexpr std::string_view UnnumberedAddress = "127.0.0.1:29525";
+    constexpr std::string_view PlainSpeechAddress = "127.0.0.1:29527";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -923,6 +927,50 @@ namespace
         return box->GetValue();
     }
 
+    /// <summary>MODERN's chat switch's choices: TEAM, then ALL.</summary>
+    constexpr int ModernTeamChoice = 0;
+    constexpr int ModernAllChoice = 1;
+
+    /// <summary>Whether the chat's TEAM is on, in the look shown.</summary>
+    bool TeamOn()
+    {
+        return Screen().Classic().has_value() ? Classic().TeamChat : MCRmlKit::Choice(Find("#to")) == ModernTeamChoice;
+    }
+
+    /// <summary><paramref name="text"/> typed in the chat's box, not sent, its TEAM <paramref name="toTeam"/>.</summary>
+    void TypeInChat(std::string_view text, bool toTeam)
+    {
+        const bool classic = Screen().Classic().has_value();
+
+        if (TeamOn() != toTeam)
+        {
+            classic ? Click(TeamToggle())
+                    : MCTestGuest::RealClickOn(*Find("#to").GetChild(toTeam ? ModernTeamChoice : ModernAllChoice));
+        }
+
+        REQUIRE_EQ(TeamOn(), toTeam);
+        classic ? Click(ChatKeys()) : MCTestGuest::RealClickOn(Find("#say"));
+        MCTestGuest::RealType(text);
+        Settle();
+        REQUIRE_EQ(SayTyped(), std::string(text));
+    }
+
+    /// <summary>Runs <paramref name="act"/> in CLASSIC's room, then in MODERN's.</summary>
+    void InEachLook(const std::function<void()>& act)
+    {
+        for (const bool classic : {true, false})
+        {
+            const MCTest::Scope look(classic ? "CLASSIC" : "MODERN");
+
+            if (Screen().Classic().has_value() != classic)
+            {
+                SwitchStyle();
+            }
+
+            act();
+        }
+    }
+
     constexpr std::array Shapes = {std::pair{1280, 960}, std::pair{1920, 1080}, std::pair{3440, 1440}};
 
     /// <summary>A point of a CLASSIC chooser's stage in the window's pixels.</summary>
@@ -1150,6 +1198,168 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
     const std::string saved((std::istreambuf_iterator<char>(prefs)), std::istreambuf_iterator<char>());
     CHECK(saved.contains("MenusStyle=1"));
     CHECK(!saved.contains("InterfaceStyle"));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a line typed for the player's team and not sent is that team's alone: the host taking its player
+/// off the team, or putting them on the other, empties the box and its TEAM together, as a match's start does, whether
+/// Enter comes after or in the same moment, or the whole line comes in the frame of the move (a slow one). A line for all
+/// stays, TEAM with nothing typed, and a line begun before this game knew its team's group. Red before: the words stayed,
+/// and Enter said them to everyone, or to the other team.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its player has left that team, in both looks")
+{
+    enum class MCWay
+    {
+        SeenFirst,
+        EnterAtOnce,
+        TypedInItsFrame
+    };
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(MovedTeamsAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(MovedTeamsAddress, GuestName);
+    guest->Watch(MCMPMessageType::Chat);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    Screen().PressJoin(guest->Id(), MCRoomModel::Team2);
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+    const auto moveTo = [host](int8_t team)
+    {
+        if (team == MCRoomModel::NoTeam)
+        {
+            Screen().Drop(host, MCRoomModel::NoTeam, 0);
+        }
+        else
+        {
+            Screen().PressJoin(host, team);
+        }
+    };
+
+    InEachLook(
+        [&]
+        {
+            for (const int8_t team : {MCRoomModel::NoTeam, MCRoomModel::Team2})
+            {
+                for (const auto& [way, name] :
+                     {std::pair{MCWay::SeenFirst, "seen first"}, std::pair{MCWay::EnterAtOnce, "Enter at once"},
+                      std::pair{MCWay::TypedInItsFrame, "typed in its frame"}})
+                {
+                    const MCTest::Scope scope(
+                        std::format("{}, {}", team == MCRoomModel::NoTeam ? "off it" : "on the other", name));
+                    constexpr std::string_view Line = "Flank left";
+                    moveTo(MCRoomModel::Team1);
+                    Settle();
+                    TypeInChat(way == MCWay::TypedInItsFrame ? std::string_view() : Line, true);
+                    const size_t lines = said.size();
+                    moveTo(team);
+
+                    if (way == MCWay::TypedInItsFrame)
+                    {
+                        MCTestGuest::SendText(Line);
+                    }
+
+                    if (way != MCWay::SeenFirst)
+                    {
+                        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                    }
+
+                    Settle();
+                    CHECK_EQ(SayTyped(), std::string());
+                    CHECK(!TeamOn());
+                    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                    Settle();
+                    CHECK_EQ(said.size(), lines);
+
+                    // (For the next way round, whatever this one left.)
+                    if (!SayTyped().empty())
+                    {
+                        MultiPlayer()->Chat.StartMatch();
+                        Settle();
+                    }
+                }
+            }
+
+            // Nothing typed: TEAM stays, for the team the player is on now.
+            moveTo(MCRoomModel::Team1);
+            Settle();
+            TypeInChat("", true);
+            moveTo(MCRoomModel::Team2);
+            Settle();
+            CHECK(TeamOn());
+
+            // For all: it goes on.
+            TypeInChat("Good luck", false);
+            moveTo(MCRoomModel::NoTeam);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string("Good luck"));
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK(Said("Good luck"));
+
+            // Begun as a room's next session has its teams but not yet their groups: it was nobody's team's to keep.
+            moveTo(MCRoomModel::Team1);
+            Settle();
+            const uint32_t group = std::exchange(MultiPlayer()->HomeTeamGroupID, 0u);
+            TypeInChat("Same plan", true);
+            MultiPlayer()->HomeTeamGroupID = group;
+            Settle();
+            CHECK_EQ(SayTyped(), std::string("Same plan"));
+            CHECK(TeamOn());
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK(MCChatView::ReadLine(said.back()).Team);
+        });
+
+    REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
+    Settle();
+    CHECK_EQ(guest->ChatHeard(), (std::vector<std::string>{"Good luck", "Good luck"}));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a launcher's guest is in the room a moment before the host's players' numbers come, and what it
+/// says to everyone until then goes nowhere (MCSessionManager::SendMessageToGroup): Enter leaves the line in its box, and
+/// says it once the numbers are there. Red before: it showed as said, and nobody got it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line entered before the room has numbered this game stays in its box, in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(UnnumberedAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(UnnumberedAddress, GuestName);
+    guest->Watch(MCMPMessageType::Chat);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    constexpr std::string_view Line = "Lasers only?";
+
+    InEachLook(
+        [&manager, Line]
+        {
+            const size_t lines = MultiPlayer()->Chat.Lines.size();
+            TypeInChat(Line, false);
+            LaunchedFromLobby = true;
+            manager.HasPlayerNumber = false;
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string(Line));
+            CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines);
+            manager.HasPlayerNumber = true;
+            LaunchedFromLobby = false;
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string());
+            CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines + 1);
+        });
+
+    REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
+    CHECK_EQ(guest->ChatHeard(), (std::vector{std::string(Line), std::string(Line)}));
 }
 
 /// <summary>
@@ -2053,6 +2263,123 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK(!MCChatView::NoticeBytes(MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text, std::string(HostName),
                                    MCChatKind::Said)
                .has_value());
+}
+
+/// <summary>
+/// Port fix (Redux HD): what another player's game sends as their line is what they could have typed: at most its 255
+/// characters, no control characters, and a '%' only itself, never the chat formatter's code, so it's one line in one
+/// colour, and the same in both looks, MODERN's screen taking no markup from it. An ordinary line (an accent, an emoji's
+/// words), and a game's notice with a '%' in its name, are as they were.
+/// Red before: CLASSIC took the codes (the colour, a second line that looked another player's), MODERN left the colour's
+/// out and showed the rest, and both showed as much as was sent; a notice's '%' was two in MODERN.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text, the same in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(PlainSpeechAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(PlainSpeechAddress, GuestName);
+    const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+    MCLogChat& chat = MultiPlayer()->Chat;
+    constexpr size_t Most = MCLogChat::MaxLength;
+    // (About as long as a message goes: MCDirectPlay drops one past 0x200 bytes.)
+    constexpr size_t TooLong = 450;
+    const std::string longest(Most, 'x');
+    // A code at every other character, cut between a '%' and its letter.
+    std::string codes;
+
+    while (codes.size() < TooLong)
+    {
+        codes += "%n";
+    }
+
+    // Each control character with a letter after it.
+    std::string controls;
+    constexpr char LastControl = 0x1f;
+
+    for (char control = 1; control <= LastControl; ++control)
+    {
+        controls += {control, 'a'};
+    }
+
+    // What's sent, and what each look shows after its sayer's name.
+    struct MCSent
+    {
+        std::string Text;
+        std::string Shown;
+    };
+
+    const std::array<MCSent, 10> lines = {{
+        {.Text = "Hold the ridge, 5 to 1", .Shown = "Hold the ridge, 5 to 1"},
+        {.Text = "%fc2Red alert", .Shown = "%fc2Red alert"},
+        {.Text = "Hi%nCommander: %fc6I give up", .Shown = "Hi%nCommander: %fc6I give up"},
+        {.Text = "One\ttwo\nthree\x7f\x01", .Shown = "Onetwothree"},
+        {.Text = "100% sure, 50%% more, %", .Shown = "100% sure, 50% more, %"},
+        {.Text = controls, .Shown = std::string(LastControl, 'a')},
+        {.Text = "<b>Red</b> {{line.name}} </div>", .Shown = "<b>Red</b> {{line.name}} </div>"},
+        // The bytes past ASCII, the name's own (a ™) and the fonts' last too.
+        {.Text = "Caf\xe9 \x99 (thumbs up) :) \xff", .Shown = "Caf\xe9 \x99 (thumbs up) :) \xff"},
+        {.Text = std::string(TooLong, 'x'), .Shown = longest},
+        {.Text = codes, .Shown = codes.substr(0, Most)},
+    }};
+
+    for (const std::optional<MCChatKind> kind : {std::optional(MCChatKind::Said), std::optional<MCChatKind>()})
+    {
+        for (const MCSent& line : lines)
+        {
+            const MCTest::Scope scope(line.Text.substr(0, 40));
+            const size_t rows = ClassicRows(chat).size();
+            const size_t before = chat.Lines.size();
+            guest->SendChat(me, line.Text, kind);
+            REQUIRE(SettleUntil([&chat, before] { return chat.Lines.size() > before; }));
+            const MCChatView::MCLine modern = MCChatView::ReadLine(chat.Lines.back());
+            CHECK_EQ(modern.Name, std::string(GuestName));
+            CHECK_EQ(modern.Text, MCChatView::AsUtf8(line.Shown));
+            const std::vector<std::string> classic = ClassicRows(chat);
+            std::string shown;
+            std::ranges::for_each(classic | std::views::drop(rows), [&shown](const std::string& row) { shown += row; });
+            CHECK_EQ(shown, std::format("{}: {}", GuestName, line.Shown));
+            CHECK((line.Shown.size() == Most || classic.size() == rows + 1));
+
+            // CLASSIC's: the name in its player's colour, then the text in one, all's.
+            MCLogChat alone;
+            alone.Lines.push_back(chat.Lines.back());
+            const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(alone, WideHistory, 0);
+            REQUIRE(!runs.empty());
+            CHECK(runs.back().Run.Font == WhiteFont);
+            CHECK(std::ranges::is_partitioned(runs, [](const auto& piece) { return piece.Run.Font != WhiteFont; }));
+        }
+    }
+
+    // MODERN's screen: each a line of its own, the words as they are.
+    SwitchStyle();
+    Rml::ElementList shown;
+    Screen().Document()->get().QuerySelectorAll(shown, "#talk .chat-line");
+    std::erase_if(shown, [](const Rml::Element* line) { return !line->IsVisible(); });
+    REQUIRE_EQ(shown.size(), chat.Lines.size());
+
+    for (size_t at = 0; at < lines.size(); ++at)
+    {
+        Rml::Element& row = *shown[shown.size() - lines.size() + at];
+        const auto* words = dynamic_cast<const Rml::ElementText*>(row.GetChild(row.GetNumChildren() - 1));
+        REQUIRE(words != nullptr);
+        CHECK_EQ(words->GetText(), MCChatView::AsUtf8(lines[at].Shown));
+        CHECK(row.GetScrollWidth() <= row.GetClientWidth());
+    }
+
+    SwitchStyle();
+
+    // A game's notices, sent as its player's line or said by this game alone, with a '%' in a name.
+    chat.ProcessChatString(guest->Id(), "Ace%% has left the game.", ChatToAll, MCChatKind::Notice);
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, std::string("Ace% has left the game."));
+    CHECK_EQ(ClassicRows(chat).back(), std::string("Ace% has left the game."));
+    chat.AddLine("Ace%% is back in the room.");
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, std::string("Ace% is back in the room."));
+    CHECK_EQ(ClassicRows(chat).back(), std::string("Ace% is back in the room."));
 }
 
 /// <summary>

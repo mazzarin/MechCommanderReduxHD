@@ -1868,12 +1868,6 @@ bool MCCampaignClassic::ChatBlinkLit()
     return MultiPlayer() != nullptr && MCChatView::Unread() && (NowMs() / ChatBlinkMs) % 2 == 0;
 }
 
-void MCCampaignClassic::Said(const std::string& line) const
-{
-    // TEAM pressed in, a player on a team says it to the team.
-    MCChatView::Say(line, Open().ToTeam);
-}
-
 void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
 {
     ShowMessage(std::move(text));

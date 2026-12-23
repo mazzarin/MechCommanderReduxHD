@@ -275,13 +275,18 @@ namespace MCTestGuest
 
     void RealType(std::string_view text)
     {
+        SendText(text);
+        Step();
+    }
+
+    void SendText(std::string_view text)
+    {
         const std::string typed(text);
         SDL_Event event{};
         event.type = SDL_EVENT_TEXT_INPUT;
         event.text.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
         event.text.text = typed.c_str();
         MCInput::HandleEvent(event);
-        Step();
     }
 
     std::string DialogText()

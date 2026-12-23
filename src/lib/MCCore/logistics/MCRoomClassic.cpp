@@ -364,12 +364,6 @@ void MCRoomClassic::TypedPoints(int8_t team, const std::string& typed) const
     }
 }
 
-void MCRoomClassic::Said(const std::string& line) const
-{
-    // TEAM's button pressed in, a player on a team says it to the team (release 12's MCLogChatInput).
-    MCRoomScreen::Say(line, _TeamChat);
-}
-
 void MCRoomClassic::Unbind()
 {
     _Model.reset();
