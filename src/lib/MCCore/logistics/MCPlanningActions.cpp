@@ -319,9 +319,9 @@ namespace
             case MCCoopOp::BuyMechs:
             case MCCoopOp::BuyVehicles:
             case MCCoopOp::BuyParts:
-                return "wasn't bought";
+                return std::string(MCStore::NotBought);
             case MCCoopOp::HirePilot:
-                return "wasn't hired";
+                return std::string(MCStore::NotHired);
             case MCCoopOp::SellMech:
             case MCCoopOp::SellVehicle:
             case MCCoopOp::SellParts:
@@ -402,28 +402,6 @@ namespace
         return MCStore::MCRefusal::None;
     }
 
-    /// <summary>A refused buy's why, as a sentence ends with it; empty for none.</summary>
-    std::string_view BuyWords(MCStore::MCRefusal why)
-    {
-        switch (why)
-        {
-            case MCStore::MCRefusal::Full:
-                return "no room for more units";
-            case MCStore::MCRefusal::SoldOut:
-                return "none left";
-            case MCStore::MCRefusal::FewerLeft:
-                return "not that many left";
-            case MCStore::MCRefusal::TooPoor:
-                return "not enough RP";
-            case MCStore::MCRefusal::None:
-            case MCStore::MCRefusal::Required:
-            case MCStore::MCRefusal::NotSpare:
-                break;
-        }
-
-        return {};
-    }
-
     /// <summary>Why the host refused <paramref name="out"/>, as single player's rules would have (its likely why).</summary>
     std::string_view RefusedWhy(const MCOut& out)
     {
@@ -434,7 +412,7 @@ namespace
             case MCCoopOp::BuyParts:
             case MCCoopOp::HirePilot:
             {
-                if (const std::string_view why = BuyWords(WhyNotBought(out.Order)); !why.empty())
+                if (const std::string_view why = MCStore::ReasonWords(WhyNotBought(out.Order)); !why.empty())
                 {
                     return why;
                 }
@@ -473,26 +451,6 @@ namespace
         }
 
         return "the host refused it";
-    }
-
-    /// <summary>
-    /// Whether the co-op host's buy of <paramref name="quantity"/> of <paramref name="thing"/> (<paramref name="op"/>'s)
-    /// finds <paramref name="left"/> in the store (StillSold); when not, its refusal answered, naming it.
-    /// </summary>
-    bool StockHolds(MCCoopOp op, std::string_view thing, int32_t quantity, int32_t left)
-    {
-        if (!Hosting() || left >= quantity)
-        {
-            return true;
-        }
-
-        const MCOut out{.Order = {.Op = op}, .Thing = std::string(thing)};
-        TheAnswers.push_back(
-            MCPlanningActions::MCAnswered{.Order = out.Order,
-                                          .Answer = MCCoopAnswer::Refused,
-                                          .Sentence = std::format("{} {}: {}.", out.Thing, NotDone(out),
-                                                                  left == 0 ? "none left" : "not that many left")});
-        return false;
     }
 
     /// <summary>The one sentence a refused <paramref name="out"/> says, naming its thing.</summary>
@@ -763,35 +721,6 @@ std::vector<MCCoopOrder> MCPlanningActions::OrdersOut()
 }
 
 // MCStore's
-
-bool MCPlanningActions::StillSold(const MCPurMech& purMech, int32_t quantity)
-{
-    const bool shown = purMech.CurVariant >= 0 && static_cast<size_t>(purMech.CurVariant) < purMech.Variants.size() &&
-                       purMech.Variants[static_cast<size_t>(purMech.CurVariant)] != nullptr;
-    const MCPurMechData* data = shown ? purMech.Variants[static_cast<size_t>(purMech.CurVariant)].get() : nullptr;
-    return data == nullptr ||
-           StockHolds(MCCoopOp::BuyMechs, data->Name, quantity,
-                      data->NumAvailable == 0 ? 0 : std::min(MaxPurchase(data->NumAvailable), quantity));
-}
-
-bool MCPlanningActions::StillSold(const MCPurPilotData& pilot)
-{
-    return StockHolds(MCCoopOp::HirePilot, pilot.Callsign, 1, pilot.Status == MCPurPilotData::ForHire ? 1 : 0);
-}
-
-bool MCPlanningActions::StillSold(const MCLogInventoryItem& part, int32_t quantity)
-{
-    return StockHolds(MCCoopOp::BuyParts, MasterComponentList[part.MasterID].Name, quantity,
-                      MCStore::MostParts(part.Count));
-}
-
-bool MCPlanningActions::StillSold(const MCPurVehicle& purVehicle, int32_t quantity)
-{
-    const MCPurVehicleData* data = purVehicle.Data.get();
-    return data == nullptr ||
-           StockHolds(MCCoopOp::BuyVehicles, data->Name, quantity,
-                      data->NumAvailable == 0 ? 0 : std::min(MaxPurchase(data->NumAvailable), quantity));
-}
 
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
 {

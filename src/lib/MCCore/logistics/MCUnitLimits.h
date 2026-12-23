@@ -40,9 +40,11 @@ int32_t NumUnits();
 /// <summary>How many units a purchase may buy: the room left under <see cref="MaxUnits"/>, or the stock when that is less.</summary>
 int32_t MaxPurchase(int32_t available);
 
-/// <summary>Warns (a dialog) when the player owns <see cref="MaxUnits"/> units or more.</summary>
-/// <returns>True when no more may be bought.</returns>
-bool CheckMaxUnits();
+/// <summary>1998's message as the player owns as many units as allowed (<see cref="MaxUnits"/>).</summary>
+std::string UnitLimitText();
 
-/// <summary>Warns (a dialog) when the player owns <see cref="UnitWarning"/> units or more.</summary>
-void CheckNumUnits();
+/// <summary>
+/// What a purchase of units says once done, in both menu styles: that the limit is near (<see cref="UnitWarning"/>) or
+/// reached; empty with neither.
+/// </summary>
+std::string UnitWarningText();

@@ -117,9 +117,6 @@ namespace
     constexpr std::array<uint32_t, 3> VariantHelp = {0x44, 0x45, 0x46};
     constexpr uint32_t RatingHelp = 0x37;
 
-    constexpr uint32_t TooPoorMessage = 0x4d;
-    constexpr uint32_t ForceFullMessage = 0x374;
-    constexpr uint32_t NearLimitMessage = 0x372;
     constexpr uint32_t PilotSaleSubtitle = 0x5f;
 
     constexpr std::string_view DialogFrame = "art:logart/lspcb00";
@@ -136,7 +133,6 @@ namespace
     constexpr uint32_t QuantityString = 0x49;
     constexpr uint32_t RemainingString = 0x4a;
     constexpr uint32_t PointsString = 0x4b;
-    constexpr int32_t MostOnSpinner = 199;
     constexpr int32_t MostByRepeat = 200;
     constexpr int32_t SellPartType = 5;
     constexpr int32_t FireType = 3;
@@ -413,31 +409,25 @@ int MCPurchaseClassic::PictureIndexOf(const MCPurMech& purMech)
     return at->second;
 }
 
-bool MCPurchaseClassic::ForceFull()
+bool MCPurchaseClassic::Refused(MCStore::MCRefusal why, std::string_view thing, std::string_view notDone)
 {
-    if (NumUnits() < MaxUnits())
+    if (why == MCStore::MCRefusal::None)
     {
         return false;
     }
 
     PlayLogSound(RefusedSound);
-    _Host.ShowMessage(GameString(ForceFullMessage));
+    _Host.ShowMessage(MCStore::RefusalText(why, thing, notDone));
     return true;
 }
 
 void MCPurchaseClassic::WarnNearLimit()
 {
-    const int32_t units = NumUnits();
-
-    if (units < UnitWarning())
+    if (const std::string warning = UnitWarningText(); !warning.empty())
     {
-        return;
+        PlayLogSound(RefusedSound);
+        _Host.ShowMessage(warning);
     }
-
-    const int32_t most = MaxUnits();
-    PlayLogSound(RefusedSound);
-    _Host.ShowMessage(units == most ? GameString(ForceFullMessage)
-                                    : MCFormatPrintf(GameString(NearLimitMessage).c_str(), units, most));
 }
 
 // The mouse
@@ -721,13 +711,15 @@ void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
     const bool right = button == RightButton;
     bool inStock = false;
 
+    // Release 12's pick-up said the unit limit first, whatever of a unit's row was pressed; none left it only sounded.
+    if ((row->Mech != nullptr || row->Vehicle != nullptr) && NumUnits() >= MaxUnits() &&
+        Refused(MCStore::MCRefusal::Full))
+    {
+        return;
+    }
+
     if (row->Mech != nullptr)
     {
-        if (ForceFull())
-        {
-            return;
-        }
-
         MCPurMech& purMech = *row->Mech;
 
         if (localX > VariantClickLeft && localX < VariantClickRight && localY > VariantClickTop &&
@@ -743,11 +735,6 @@ void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
     }
     else if (row->Vehicle != nullptr)
     {
-        if (ForceFull())
-        {
-            return;
-        }
-
         inStock = !VehicleNoPickup.Holds(localX, localY) && row->Vehicle->Data->NumAvailable != 0;
     }
     else if (row->Part != nullptr)
@@ -846,15 +833,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
         MCPurMech& purMech = *row.Mech;
         const MCPurMechData& data = *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
 
-        if (!MCPlanningActions::StillSold(purMech, 1))
+        if (Refused(MCStore::WhyNotBuy(data, 1), data.Name))
         {
-            return;
-        }
-
-        if (ResourcePoints < data.Cost)
-        {
-            PlayLogSound(RefusedSound);
-            _Host.ShowMessage(GameString(TooPoorMessage));
             return;
         }
 
@@ -873,18 +853,19 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCPurMech> bought = weak.lock();
 
-                        if (!accepted || quantity == 0 || bought == nullptr ||
-                            !MCPlanningActions::StillSold(*bought, quantity))
+                        if (!accepted || quantity == 0 || bought == nullptr)
                         {
                             return;
                         }
 
-                        if (!Done(MCPlanningActions::BuyMechs(*bought, quantity, _Deal->UnitCost)))
+                        const MCPurMechData& data = *bought->Variants[static_cast<size_t>(bought->CurVariant)];
+
+                        if (Refused(MCStore::WhyNotBuy(data, quantity), data.Name) ||
+                            !Done(MCPlanningActions::BuyMechs(*bought, quantity, _Deal->UnitCost)))
                         {
                             return;
                         }
 
-                        GlobalLog()->NumberMechs();
                         _Inventory.SetUp(MCTab::Mechs, true, true);
                         WarnNearLimit();
                     }});
@@ -895,15 +876,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         MCPurPilotData& pilot = *row.Pilot;
 
-        if (!MCPlanningActions::StillSold(pilot))
+        if (Refused(MCStore::WhyNotHire(pilot), pilot.Callsign, MCStore::NotHired))
         {
-            return;
-        }
-
-        if (ResourcePoints < pilot.Cost)
-        {
-            PlayLogSound(RefusedSound);
-            _Host.ShowMessage(GameString(TooPoorMessage));
             return;
         }
 
@@ -918,17 +892,13 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCPurPilotData> hired = weak.lock();
 
-                        if (!accepted || hired == nullptr || !MCPlanningActions::StillSold(*hired))
+                        if (!accepted || hired == nullptr ||
+                            Refused(MCStore::WhyNotHire(*hired), hired->Callsign, MCStore::NotHired) ||
+                            !Done(MCPlanningActions::HirePilot(*hired, _Deal->UnitCost)))
                         {
                             return;
                         }
 
-                        if (!Done(MCPlanningActions::HirePilot(*hired, _Deal->UnitCost)))
-                        {
-                            return;
-                        }
-
-                        GlobalLog()->NumberPilots();
                         _Inventory.SetUp(MCTab::Pilots, true, true);
                         // The store's pilots listed again in a picture 3 pixels narrower, where they were scrolled to.
                         _PilotsNarrowed = true;
@@ -942,52 +912,35 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         const MCMasterComponent& component = MasterComponentList[row.Part->MasterID];
 
-        if (!MCPlanningActions::StillSold(*row.Part, 1))
+        if (Refused(MCStore::WhyNotBuy(*row.Part, 1), component.Name))
         {
-            return;
-        }
-
-        if (component.ResourcePoints > ResourcePoints)
-        {
-            _Host.ShowMessage(GameString(TooPoorMessage));
-            PlayLogSound(RefusedSound);
             return;
         }
 
         PlayLogSound(PlacedSound);
-        Open(MCDeal{.Type = 4,
-                    .UnitCost = component.ResourcePoints,
-                    .Most = row.Part->Count,
-                    .Title = component.Name,
-                    .Picture = [index = row.Part->RangeIndex](MCPainter& painter)
-                    { painter.Picture(0, 0, DialogPictureSize, DialogPictureSize, Art("lscicc", index)); },
-                    .Answer =
-                        [this, weak = std::weak_ptr<MCLogInventoryItem>(row.Part)](bool accepted, int32_t quantity)
-                    {
-                        const std::shared_ptr<MCLogInventoryItem> bought = weak.lock();
+        Open(
+            MCDeal{.Type = 4,
+                   .UnitCost = component.ResourcePoints,
+                   .Most = MCStore::MostParts(row.Part->Count),
+                   .Title = component.Name,
+                   .Picture = [index = row.Part->RangeIndex](MCPainter& painter)
+                   { painter.Picture(0, 0, DialogPictureSize, DialogPictureSize, Art("lscicc", index)); },
+                   .Answer =
+                       [this, weak = std::weak_ptr<MCLogInventoryItem>(row.Part)](bool accepted, int32_t quantity)
+                   {
+                       const std::shared_ptr<MCLogInventoryItem> bought = weak.lock();
 
-                        if (!accepted || quantity == 0 || bought == nullptr ||
-                            !MCPlanningActions::StillSold(*bought, quantity))
-                        {
-                            return;
-                        }
+                       std::shared_ptr<MCLogInventoryItem> spare;
 
-                        std::shared_ptr<MCLogInventoryItem> spare;
-                        const MCPlanningActions::MCActed<MCStore::MCPartRow> row =
-                            MCPlanningActions::BuyParts(*bought, quantity, _Deal->UnitCost, spare);
+                       if (!accepted || quantity == 0 || bought == nullptr ||
+                           Refused(MCStore::WhyNotBuy(*bought, quantity), MasterComponentList[bought->MasterID].Name) ||
+                           !Done(MCPlanningActions::BuyParts(*bought, quantity, _Deal->UnitCost, spare)))
+                       {
+                           return;
+                       }
 
-                        if (!Done(row))
-                        {
-                            return;
-                        }
-
-                        if (*row == MCStore::MCPartRow::Listed)
-                        {
-                            GlobalLog()->ReIndexInventory();
-                        }
-
-                        _Inventory.SetUp(MCTab::Components, true, true);
-                    }});
+                       _Inventory.SetUp(MCTab::Components, true, true);
+                   }});
         return;
     }
 
@@ -995,15 +948,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         const MCPurVehicleData& data = *row.Vehicle->Data;
 
-        if (!MCPlanningActions::StillSold(*row.Vehicle, 1))
+        if (Refused(MCStore::WhyNotBuy(data, 1), data.Name))
         {
-            return;
-        }
-
-        if (ResourcePoints < data.Cost)
-        {
-            PlayLogSound(RefusedSound);
-            _Host.ShowMessage(GameString(TooPoorMessage));
             return;
         }
 
@@ -1019,17 +965,12 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                         const std::shared_ptr<MCPurVehicle> bought = weak.lock();
 
                         if (!accepted || quantity == 0 || bought == nullptr ||
-                            !MCPlanningActions::StillSold(*bought, quantity))
+                            Refused(MCStore::WhyNotBuy(*bought->Data, quantity), bought->Data->Name) ||
+                            !Done(MCPlanningActions::BuyVehicles(*bought, quantity, _Deal->UnitCost)))
                         {
                             return;
                         }
 
-                        if (!Done(MCPlanningActions::BuyVehicles(*bought, quantity, _Deal->UnitCost)))
-                        {
-                            return;
-                        }
-
-                        GlobalLog()->NumberVehicles();
                         _Inventory.SetUp(MCTab::Vehicles, true, true);
                         WarnNearLimit();
                     }});
@@ -1203,11 +1144,6 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
 
 void MCPurchaseClassic::Open(MCDeal deal)
 {
-    if (deal.Most < 0)
-    {
-        deal.Most = MostOnSpinner;
-    }
-
     _Deal = std::move(deal);
 }
 
@@ -1277,7 +1213,7 @@ void MCPurchaseClassic::DialogMouse(int kind, int x, int y, int button)
     // The arrows work for purchases (even types) and a component's sale.
     const bool arrowsLocked = (deal.Type & 1) != 0 && deal.Type != SellPartType;
     const auto canAddOne = [&deal]
-    { return deal.Quantity < deal.Most && deal.UnitCost * (deal.Quantity + 1) <= ResourcePoints; };
+    { return deal.Quantity < deal.Most && MCStore::PaysFor(deal.UnitCost, deal.Quantity); };
 
     if (AcceptZone.Holds(localX, localY) || CancelZone.Holds(localX, localY))
     {
@@ -1355,7 +1291,7 @@ void MCPurchaseClassic::Frame()
         {
             deal.Quantity -= deal.Quantity != 0 ? 1 : 0;
         }
-        else if (deal.Quantity < deal.Most && deal.UnitCost * (deal.Quantity + 1) <= ResourcePoints &&
+        else if (deal.Quantity < deal.Most && MCStore::PaysFor(deal.UnitCost, deal.Quantity) &&
                  deal.Quantity < MostByRepeat)
         {
             ++deal.Quantity;

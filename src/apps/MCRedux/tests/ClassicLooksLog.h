@@ -303,25 +303,28 @@ says "You do not have enough resource points to purchase this item."
         {"PURCHASING", "a 'Mech none are left of",
          R"(sounds 0x35
 sounds 0x33
+says "Commando A wasn't bought: none left."
 )",
          R"(sounds 0x33
 )"},
         {"PURCHASING", "a vehicle none are left of",
          R"(sounds 0x35
 sounds 0x33
+says "Swiftwind wasn't bought: none left."
 )",
          R"(sounds 0x33
 )"},
         {"PURCHASING", "a part none are left of",
          R"(sounds 0x35
 sounds 0x33
-says "You do not have enough resource points to purchase this item."
+says "Pulse Laser wasn't bought: none left."
 )",
          R"(sounds 0x33
 )"},
         {"PURCHASING", "a 'Mech none are left of, and no points",
          R"(sounds 0x35
 sounds 0x33
+says "Commando A wasn't bought: none left."
 )",
          R"(sounds 0x33
 )"},
@@ -356,7 +359,7 @@ says "Inventory of 'Mechs and vehicles is at maximum.  Until you sell back units
         {"PURCHASING", "a 'Mech with no room and no points",
          R"(sounds 0x35
 sounds 0x33
-says "You do not have enough resource points to purchase this item."
+says "Inventory of 'Mechs and vehicles is at maximum.  Until you sell back units, you may not purchase new units and you will lose all future salvage."
 )",
          R"(sounds 0x33
 says "Inventory of 'Mechs and vehicles is at maximum.  Until you sell back units, you may not purchase new units and you will lose all future salvage."

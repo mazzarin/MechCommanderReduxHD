@@ -43,12 +43,6 @@ namespace
         return index >= 0 && static_cast<size_t>(index) < items.size() ? items[static_cast<size_t>(index)] : nullptr;
     }
 
-    /// <summary>Whether <paramref name="each"/> times <paramref name="count"/> is no more than the resource points.</summary>
-    bool Pays(int32_t each, int32_t count)
-    {
-        return static_cast<int64_t>(each) * count <= ResourcePoints;
-    }
-
     /// <summary>The store's 'Mech <paramref name="order"/> buys (a buy of <see cref="MCCoopOp::BuyMechs"/>).</summary>
     MCCoopAnswer DoBuyMechs(MCLogistics& logistics, const MCCoopOrder& order)
     {
@@ -63,7 +57,7 @@ namespace
 
         const MCPurMechData& data = *purMech->Variants[static_cast<size_t>(order.Other)];
 
-        if (data.NumAvailable == 0 || MaxPurchase(data.NumAvailable) < order.Count || !Pays(data.Cost, order.Count))
+        if (MCStore::WhyNotBuy(data, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
@@ -73,7 +67,6 @@ namespace
         purMech->CurVariant = order.Other;
         MCStore::BuyMechs(*purMech, order.Count, data.Cost);
         purMech->CurVariant = shown;
-        logistics.NumberMechs();
         return MCCoopAnswer::Done;
     }
 
@@ -89,13 +82,12 @@ namespace
 
         const MCPurVehicleData& data = *purVehicle->Data;
 
-        if (data.NumAvailable == 0 || MaxPurchase(data.NumAvailable) < order.Count || !Pays(data.Cost, order.Count))
+        if (MCStore::WhyNotBuy(data, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
 
         MCStore::BuyVehicles(*purVehicle, order.Count, data.Cost);
-        logistics.NumberVehicles();
         return MCCoopAnswer::Done;
     }
 
@@ -109,22 +101,13 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        const int32_t each = MasterComponentList[part->MasterID].ResourcePoints;
-
-        if (MCStore::WhyNotBuy(*part) != MCStore::MCRefusal::None || MCStore::MostParts(part->Count) < order.Count ||
-            !Pays(each, order.Count))
+        if (MCStore::WhyNotBuy(*part, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
 
         std::shared_ptr<MCLogInventoryItem> spare;
-
-        // A spare new, or back from none, gets its row; a counted one keeps its own.
-        if (MCStore::BuyParts(*part, order.Count, each, spare) == MCStore::MCPartRow::Listed)
-        {
-            logistics.ReIndexInventory();
-        }
-
+        MCStore::BuyParts(*part, order.Count, MasterComponentList[part->MasterID].ResourcePoints, spare);
         return MCCoopAnswer::Done;
     }
 
@@ -144,7 +127,6 @@ namespace
         }
 
         MCStore::HirePilot(*pilot, pilot->Cost);
-        logistics.NumberPilots();
         return MCCoopAnswer::Done;
     }
 

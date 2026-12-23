@@ -127,7 +127,6 @@ namespace
     using MCMenuSounds::PlacedSound;
     using MCMenuSounds::RefusedSound;
     /// <summary>1998's messages: too poor, the force full, too heavy, short of points to repair; the refit's question.</summary>
-    constexpr uint32_t TooPoorMessage = 0x4d;
     constexpr uint32_t ForceFullMessage = 0x285;
     constexpr uint32_t TooHeavyMessage = 99;
     constexpr uint32_t ShortOfPointsMessage = 0x57;
@@ -710,10 +709,8 @@ namespace
         return std::ranges::any_of(list, [&thing](const std::shared_ptr<Listed>& in) { return in.get() == &thing; });
     }
 
-    /// <summary>
-    /// A unit or a MechWarrior the store refuses, as 1998's drop: too poor, its message; sold out, its refusal sound.
-    /// </summary>
-    bool Refused(MCStore::MCRefusal refusal)
+    /// <summary>A purchase the store refuses, heard and said (MCStore::RefusalText).</summary>
+    bool Refused(MCStore::MCRefusal refusal, std::string_view thing, std::string_view notDone = MCStore::NotBought)
     {
         if (refusal == MCStore::MCRefusal::None)
         {
@@ -721,13 +718,18 @@ namespace
         }
 
         PlayLogSound(RefusedSound);
-
-        if (refusal == MCStore::MCRefusal::TooPoor)
-        {
-            ShowLogMessage(TooPoorMessage);
-        }
-
+        ShowLogMessage(MCStore::RefusalText(refusal, thing, notDone));
         return true;
+    }
+
+    /// <summary>1998's warning after units are bought: the limit near or reached; nothing with neither.</summary>
+    void WarnNearLimit()
+    {
+        if (const std::string warning = UnitWarningText(); !warning.empty())
+        {
+            PlayLogSound(RefusedSound);
+            ShowLogMessage(warning);
+        }
     }
 
     /// <summary>1998's refit question: what the store's parts would have cost, then what the spares left damaged.</summary>
@@ -3608,8 +3610,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         const MCOptionalRef<const MCPurMechData> shownData = ShownVariant(*purMech);
 
-        // 1998's pick-up refuses with the force at its size; its drop refuses when the points don't pay.
-        if (!shownData.has_value() || Refused(MCStore::WhyNotBuy(*purMech)) || CheckMaxUnits())
+        if (!shownData.has_value() || Refused(MCStore::WhyNotBuy(shownData->get(), 1), shownData->get().Name))
         {
             return;
         }
@@ -3626,7 +3627,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
-        if (Refused(MCStore::WhyNotHire(*pilot)))
+        if (Refused(MCStore::WhyNotHire(*pilot), pilot->Callsign, MCStore::NotHired))
         {
             return;
         }
@@ -3640,7 +3641,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         const MCPurVehicleData& data = *purVehicle->Data;
 
-        if (Refused(MCStore::WhyNotBuy(*purVehicle)) || CheckMaxUnits())
+        if (Refused(MCStore::WhyNotBuy(data, 1), data.Name))
         {
             return;
         }
@@ -3659,11 +3660,8 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
 
         if (thing.Place == MCPlace::Store)
         {
-            // 1998's part store says it can't be bought however it can't (sold out too).
-            if (MCStore::WhyNotBuy(*part) != MCStore::MCRefusal::None)
+            if (Refused(MCStore::WhyNotBuy(*part), component.Name))
             {
-                PlayLogSound(RefusedSound);
-                ShowLogMessage(TooPoorMessage);
                 return;
             }
 
@@ -3810,28 +3808,29 @@ void MCLogisticsTabs::DealCancel()
 
 bool MCLogisticsTabs::StillSold(const MCDeal& deal)
 {
-    const auto sold = [&deal](int32_t each, int32_t most)
-    { return each == deal.Each && deal.Count <= most && static_cast<int64_t>(each) * deal.Count <= ResourcePoints; };
+    const auto sold = [&deal](int32_t each, MCStore::MCRefusal why)
+    { return each == deal.Each && why == MCStore::MCRefusal::None; };
 
     if (const std::shared_ptr<MCPurMech> purMech = deal.Thing.StoreMech.lock(); purMech != nullptr)
     {
         const MCOptionalRef<const MCPurMechData> data = ShownVariant(*purMech);
         return data.has_value() && purMech->CurVariant == deal.Variant &&
-               sold(data->get().Cost, MaxPurchase(data->get().NumAvailable));
+               sold(data->get().Cost, MCStore::WhyNotBuy(data->get(), deal.Count));
     }
 
     if (const std::shared_ptr<MCPurPilotData> pilot = deal.Thing.StorePilot.lock(); pilot != nullptr)
     {
-        return pilot->Status == MCPurPilotData::ForHire && sold(pilot->Cost, 1);
+        return sold(pilot->Cost, MCStore::WhyNotHire(*pilot));
     }
 
     if (const std::shared_ptr<MCPurVehicle> purVehicle = deal.Thing.StoreVehicle.lock(); purVehicle != nullptr)
     {
-        return sold(purVehicle->Data->Cost, MaxPurchase(purVehicle->Data->NumAvailable));
+        return sold(purVehicle->Data->Cost, MCStore::WhyNotBuy(*purVehicle->Data, deal.Count));
     }
 
     const std::shared_ptr<MCLogInventoryItem> part = deal.Thing.Part.lock();
-    return part != nullptr && sold(MasterComponentList[part->MasterID].ResourcePoints, MCStore::MostParts(part->Count));
+    return part != nullptr &&
+           sold(MasterComponentList[part->MasterID].ResourcePoints, MCStore::WhyNotBuy(*part, deal.Count));
 }
 
 void MCLogisticsTabs::DealConfirm()
@@ -3868,15 +3867,13 @@ void MCLogisticsTabs::DealConfirm()
     {
         if (Done(MCPlanningActions::BuyMechs(*purMech, deal.Count, deal.Each)))
         {
-            GlobalLog()->NumberMechs();
-            CheckNumUnits();
+            WarnNearLimit();
         }
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
         if (Done(MCPlanningActions::HirePilot(*pilot, deal.Each)))
         {
-            GlobalLog()->NumberPilots();
             SoundSystem()->PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
 
             if (_Picked.has_value() && _Picked->Same(thing))
@@ -3889,8 +3886,7 @@ void MCLogisticsTabs::DealConfirm()
     {
         if (Done(MCPlanningActions::BuyVehicles(*purVehicle, deal.Count, deal.Each)))
         {
-            GlobalLog()->NumberVehicles();
-            CheckNumUnits();
+            WarnNearLimit();
         }
     }
     else if (const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock(); part != nullptr)
@@ -3898,14 +3894,7 @@ void MCLogisticsTabs::DealConfirm()
         if (!deal.Sale)
         {
             std::shared_ptr<MCLogInventoryItem> spare;
-
-            // A spare new, or back from none, gets its row; a counted one keeps its own.
-            if (const MCPlanningActions::MCActed<MCStore::MCPartRow> row =
-                    MCPlanningActions::BuyParts(*part, deal.Count, deal.Each, spare);
-                Done(row) && *row == MCStore::MCPartRow::Listed)
-            {
-                GlobalLog()->ReIndexInventory();
-            }
+            static_cast<void>(Done(MCPlanningActions::BuyParts(*part, deal.Count, deal.Each, spare)));
         }
         else
         {

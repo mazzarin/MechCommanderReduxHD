@@ -2035,7 +2035,7 @@ TEST_CASE_ISOLATED("game: with MoreUnits a save holding more than 50 units is bo
     // Sold down to 60: room in the shop for 140 more, and the mission starts.
     SellDownTo(60);
     CHECK_EQ(MaxPurchase(-1), 140);
-    CHECK(!CheckMaxUnits());
+    CHECK(NumUnits() < MaxUnits());
     CHECK(BeginMission(screen));
 }
 
@@ -2058,8 +2058,7 @@ TEST_CASE_ISOLATED("game: without MoreUnits a save holding more than 50 units la
     LoadCampaignOwning(Save, 60);
     RemoveSave(Save);
     CHECK_EQ(NumUnits(), 60);
-    CHECK(CheckMaxUnits());
-    MCRemadeTest::CloseDialog(LoadGameString(0x374, 0xfe));
+    CHECK(NumUnits() >= MaxUnits());
     MCCampaignScreen& screen = ShowDeploy();
     DeployFirstReady(screen);
     BeginRefused(screen, 60, 50);

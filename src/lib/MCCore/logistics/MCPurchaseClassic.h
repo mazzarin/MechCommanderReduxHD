@@ -58,7 +58,7 @@ public:
     /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (a guest's seat state or a save read,
     /// MCClassicParts::ListsReplaced): what was held let go, both lists shown again where they were scrolled. Another
     /// player's order done on the host changes the shop's stock alone: what's held stays (checked again as it's bought,
-    /// MCPlanningActions::StillSold), the store's rows listed again.
+    /// MCStore::WhyNotBuy), the store's rows listed again.
     /// </summary>
     void CatchUp();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
@@ -175,8 +175,8 @@ private:
     void OfferSale(const MCClassicInventory::MCRow& row);
     void Open(MCDeal deal);
     void CloseDeal(bool accepted);
-    /// <summary>Release 12's CheckMaxUnits: the force full (its message shown).</summary>
-    bool ForceFull();
+    /// <summary>A purchase the store refuses, heard and said (MCStore::RefusalText); whether it did.</summary>
+    bool Refused(MCStore::MCRefusal why, std::string_view thing = {}, std::string_view notDone = MCStore::NotBought);
     /// <summary>Release 12's CheckNumUnits: the warning near the limit.</summary>
     void WarnNearLimit();
 

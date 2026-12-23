@@ -92,17 +92,6 @@ namespace MCPlanningActions
     };
 
     /// <summary>
-    /// Port-only (Redux HD): whether the store still sells <paramref name="quantity"/> of what the co-op host agreed to buy
-    /// (another player's order may have taken them while its window was open, or its row carried: the host's screens
-    /// aren't held back as a guest's are); when not, a refusal naming it is answered (<see cref="TakeAnswer"/>), as a
-    /// guest's is. Always outside a co-op host's planning.
-    /// </summary>
-    bool StillSold(const MCPurMech& purMech, int32_t quantity);
-    bool StillSold(const MCPurPilotData& pilot);
-    bool StillSold(const MCLogInventoryItem& part, int32_t quantity);
-    bool StillSold(const MCPurVehicle& purVehicle, int32_t quantity);
-
-    /// <summary>
     /// How many times what the planning's screens show has changed but by them: a co-op seat's state (or a save) read into
     /// the logistics, its lists and the shop's new ones, or a guest's order done on the host's shop (<see
     /// cref="ChangedElsewhere"/>). A screen holding a pick finds it again by what it was once this changes.

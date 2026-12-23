@@ -21,12 +21,6 @@
 
 namespace
 {
-    /// <summary>The resource points pay for <paramref name="each"/> (the original's drops ask for one).</summary>
-    MCStore::MCRefusal Afford(int32_t each)
-    {
-        return ResourcePoints < each ? MCStore::MCRefusal::TooPoor : MCStore::MCRefusal::None;
-    }
-
     /// <summary>
     /// Why <paramref name="quantity"/> at <paramref name="each"/> can't be bought of the <paramref name="available"/> in the
     /// store (below zero: no limit).
@@ -121,6 +115,8 @@ namespace
     constexpr uint32_t LongRangeString = 0x6d;
     constexpr uint32_t TonsString = 0x6e;
     constexpr uint32_t NotApplicableString = 0x6c;
+    /// <summary>The original's message as the resource points don't pay for a purchase.</summary>
+    constexpr uint32_t TooPoorString = 0x4d;
     constexpr int StringBuffer = 0xfe;
     /// <summary>The weapons whose damage the texts show tripled (their WeaponFlags), and by how much.</summary>
     constexpr uint8_t TripledWeaponFlags = 4;
@@ -260,24 +256,22 @@ bool MCStore::PaysFor(int32_t each, int32_t quantity)
 MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurMech& purMech)
 {
     const MCPurMechData& data = Shown(purMech);
-    return data.NumAvailable == 0 ? MCRefusal::SoldOut : Afford(data.Cost);
+    return WhyNotSo(data.NumAvailable, data.Cost, 1);
 }
 
 MCStore::MCRefusal MCStore::WhyNotHire(const MCPurPilotData& pilot)
 {
-    return Afford(pilot.Cost);
+    return WhyNotSo(pilot.Status == MCPurPilotData::ForHire ? 1 : 0, pilot.Cost, 1);
 }
 
 MCStore::MCRefusal MCStore::WhyNotBuy(const MCLogInventoryItem& part)
 {
-    // The original's drop asks the price against the points the other way round (the price at most the points).
-    return part.Count == 0 ? MCRefusal::SoldOut : Afford(MasterComponentList[part.MasterID].ResourcePoints);
+    return WhyNotBuy(part, 1);
 }
 
 MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurVehicle& purVehicle)
 {
-    const MCPurVehicleData& data = *purVehicle.Data;
-    return data.NumAvailable == 0 ? MCRefusal::SoldOut : Afford(data.Cost);
+    return WhyNotSo(purVehicle.Data->NumAvailable, purVehicle.Data->Cost, 1);
 }
 
 MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurMechData& variant, int32_t quantity)
@@ -293,6 +287,37 @@ MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurVehicleData& vehicle, int32_t q
 MCStore::MCRefusal MCStore::WhyNotBuy(const MCLogInventoryItem& part, int32_t quantity)
 {
     return WhyNotSo(part.Count, MasterComponentList[part.MasterID].ResourcePoints, quantity);
+}
+
+std::string_view MCStore::ReasonWords(MCRefusal why)
+{
+    switch (why)
+    {
+        case MCRefusal::Full:
+            return "no room for more units";
+        case MCRefusal::SoldOut:
+            return "none left";
+        case MCRefusal::FewerLeft:
+            return "not that many left";
+        case MCRefusal::TooPoor:
+            return "not enough RP";
+        case MCRefusal::None:
+        case MCRefusal::Required:
+        case MCRefusal::NotSpare:
+            break;
+    }
+
+    return {};
+}
+
+std::string MCStore::RefusalText(MCRefusal why, std::string_view thing, std::string_view notDone)
+{
+    if (why == MCRefusal::TooPoor)
+    {
+        return LoadGameString(TooPoorString, StringBuffer);
+    }
+
+    return why == MCRefusal::Full ? UnitLimitText() : std::format("{} {}: {}.", thing, notDone, ReasonWords(why));
 }
 
 MCStore::MCSale MCStore::Offer(MCLogPart& unit)
@@ -353,6 +378,7 @@ void MCStore::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
     }
 
     GlobalLog()->ReorderMechs();
+    GlobalLog()->NumberMechs();
     data.NumAvailable -= quantity;
     ResourcePoints -= each * quantity;
 }
@@ -361,6 +387,7 @@ void MCStore::HirePilot(MCPurPilotData& pilot, int32_t cost)
 {
     GlobalLog()->WarriorList->AddWarrior(pilot.FileName.data(), true);
     GlobalLog()->ReorderWarriors();
+    GlobalLog()->NumberPilots();
     // A hired pilot (health cleared) is not drawn in the store.
     pilot.Health = 0;
     GlobalLog()->PurPilotList->SetPilotStatus(pilot.DescIndex, MCPurPilotData::Hired);
@@ -394,6 +421,12 @@ MCStore::MCPartRow MCStore::BuyParts(MCLogInventoryItem& part, int32_t quantity,
         row = MCPartRow::Counted;
     }
 
+    // A spare new, or back from none, gets its row; a counted one keeps its own.
+    if (row == MCPartRow::Listed)
+    {
+        GlobalLog()->ReIndexInventory();
+    }
+
     ResourcePoints -= each * quantity;
     return row;
 }
@@ -408,6 +441,7 @@ void MCStore::BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t ea
     }
 
     GlobalLog()->ReorderVehicles();
+    GlobalLog()->NumberVehicles();
     data.NumAvailable -= quantity;
     ResourcePoints -= each * quantity;
 }

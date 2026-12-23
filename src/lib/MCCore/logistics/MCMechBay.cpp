@@ -824,12 +824,7 @@ void MCMechBay::BuyForRefit(const MCRefitPlan& plan)
     for (const MCRefitBuy& buy : plan.Buys)
     {
         std::shared_ptr<MCLogInventoryItem> spare;
-
-        // A spare new, or back from none, gets its row, as the store's BUY does.
-        if (MCStore::BuyParts(*buy.StorePart, buy.Count, buy.Each, spare) == MCStore::MCPartRow::Listed)
-        {
-            GlobalLog()->ReIndexInventory();
-        }
+        MCStore::BuyParts(*buy.StorePart, buy.Count, buy.Each, spare);
     }
 }
 
