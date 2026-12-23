@@ -255,6 +255,12 @@ public:
     /// (who numbers the players and groups while players can still join).
     /// </summary>
     bool SpeaksForSession(uint32_t fromID) const;
+    /// <summary>
+    /// Port-only (Redux HD): the player whose machine holds the session, as DirectPlay marks it (0: none here): the room's
+    /// host. The server (<see cref="ServerID"/>) runs the match, and an earlier build's host may have moved it (0.9.3's at
+    /// START).
+    /// </summary>
+    uint32_t HubPlayer() const;
     /// <summary>The host closes the session to new players.</summary>
     /// <returns>Whether it was locked (false when not hosting, or the session is another machine's).</returns>
     bool LockSession();

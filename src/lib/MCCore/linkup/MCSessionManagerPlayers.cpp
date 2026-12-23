@@ -21,6 +21,18 @@ bool MCSessionManager::SpeaksForSession(uint32_t fromID) const
     return fromID != 0 && (fromID == ServerID || (DirectPlay != nullptr && DirectPlay->IsSessionHostPlayer(fromID)));
 }
 
+uint32_t MCSessionManager::HubPlayer() const
+{
+    if (DirectPlay == nullptr)
+    {
+        return 0;
+    }
+
+    const auto hub = std::ranges::find_if(Players, [this](const std::shared_ptr<MCFidpPlayer>& player)
+                                          { return DirectPlay->IsSessionHostPlayer(player->Id); });
+    return hub != Players.end() ? (*hub)->Id : 0;
+}
+
 bool MCSessionManager::MaySend(MCLinkupMessageType type, uint32_t fromID) const
 {
     switch (type)

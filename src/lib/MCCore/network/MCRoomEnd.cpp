@@ -321,17 +321,9 @@ namespace
     {
         const auto named = [capitals](std::string_view name) { return capitals ? Upper(name) : std::string(name); };
         MCSessionManager& manager = *game.SessionManager;
+        const uint32_t hub = manager.HubPlayer();
 
-        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->Id != manager.MyPlayerID && manager.DirectPlay != nullptr &&
-                manager.DirectPlay->IsSessionHostPlayer(player->Id))
-            {
-                return named(player->Name);
-            }
-        }
-
-        for (const uint32_t id : {game.HostID, game.ServerID, manager.ServerID})
+        for (const uint32_t id : {hub != manager.MyPlayerID ? hub : 0, game.HostID, game.ServerID, manager.ServerID})
         {
             if (const std::shared_ptr<MCFidpPlayer> host = id != 0 ? manager.GetPlayer(id) : nullptr; host != nullptr)
             {
@@ -667,13 +659,9 @@ namespace
 
         MCSessionManager& manager = *game.SessionManager;
 
-        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+        if (const uint32_t hub = manager.HubPlayer(); hub != 0 && hub != manager.MyPlayerID)
         {
-            if (player != nullptr && player->Id != manager.MyPlayerID && manager.DirectPlay != nullptr &&
-                manager.DirectPlay->IsSessionHostPlayer(player->Id))
-            {
-                return TakesRematchAll(game, player->Id);
-            }
+            return TakesRematchAll(game, hub);
         }
 
         return std::ranges::any_of(std::array{game.HostID, game.ServerID, manager.ServerID},
