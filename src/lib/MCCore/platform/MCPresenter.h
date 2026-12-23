@@ -260,6 +260,9 @@ private:
 /// before (the waits for the swap chain's waitable, MCSdlDirect3D, seeing each taken) though its work was in time is
 /// near too: its time after the present (the chip's drawing, the compositor's cut-off) didn't fit what was left of the
 /// refresh (21 Dec, the HP's menus: some 8 ms after a 2 ms frame, two in five frames a refresh late, 41-44 a second).
+/// Each time the fewest has to be given up costs a few late frames, so once it didn't last (<see cref="LastedFor"/>) it
+/// waits longer before it's tried again (23 Dec, the HP's canyon battle: given up 3-5 times in two minutes, about four late
+/// frames each).
 /// </summary>
 class MCFrameQueuePacing
 {
@@ -291,10 +294,20 @@ public:
     /// <summary>After this many frames in a row whose work took at most this share of a refresh, the fewest again.</summary>
     static constexpr uint64_t ClearFor = 600;
     static constexpr double ClearShare = 0.7;
+    /// <summary>
+    /// The fewest queued for this many frames before they were given up lasted (a minute at 60 a second): the next wait is
+    /// <see cref="ClearFor"/> again. For less, it's <see cref="ClearForAfterShort"/>.
+    /// </summary>
+    static constexpr uint64_t LastedFor = 3600;
+    static constexpr uint64_t ClearForAfterShort = 3600;
 
 private:
     uint32_t _Frames = Fewest;
     uint64_t _Frame = 0;
+    /// <summary>The frame the fewest were last queued from after the most (none yet: the start's own isn't a try).</summary>
+    std::optional<uint64_t> _FewestFrom;
+    /// <summary>How many frames in a row must be clear before the fewest again.</summary>
+    uint64_t _ClearWait = ClearFor;
     /// <summary>The last near frames' numbers (0: none yet), the oldest at <see cref="_NextNear"/>.</summary>
     std::array<uint64_t, NearToQueue> _NearAt{};
     size_t _NextNear = 0;

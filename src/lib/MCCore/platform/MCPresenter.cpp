@@ -165,10 +165,12 @@ uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double take
     if (_Frames == Fewest && oldestNear != 0 && _Frame - oldestNear < NearWithin)
     {
         _Frames = Most;
+        _ClearWait = _FewestFrom.has_value() && _Frame - *_FewestFrom < LastedFor ? ClearForAfterShort : ClearFor;
     }
-    else if (_Frames == Most && _Frame - _LastUnclear >= ClearFor)
+    else if (_Frames == Most && _Frame - _LastUnclear >= _ClearWait)
     {
         _Frames = Fewest;
+        _FewestFrom = _Frame;
     }
 
     return _Frames;
