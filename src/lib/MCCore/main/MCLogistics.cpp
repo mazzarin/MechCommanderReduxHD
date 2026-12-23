@@ -285,7 +285,6 @@ auto MCLogistics::Start() -> void
     }
 
     LocalDropSlot.fill(false);
-    PlayerColors = {1, 3, 4, 2, 6, 5};
     MultiplayerInitialized = false;
     DefaultPlanningTime = 0xf0;
     PlanningTime = 0xf0;

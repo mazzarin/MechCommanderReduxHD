@@ -1581,7 +1581,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     constexpr std::string_view Port = "28999";
     constexpr int32_t Places = 2;
     constexpr int32_t TypeFrames = 3;
-    // 1998's colours of a line to all and to the team (MCGuiChatWindow::PlayerLine's).
+    // 1998's colours of a line to all and to the team (MCLogChat::PlayerLine's).
     constexpr std::string_view ToAll = "%fc6";
     constexpr std::string_view ToTeam = "%fc4";
 

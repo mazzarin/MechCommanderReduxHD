@@ -6704,7 +6704,7 @@ namespace
     bool ChatHas(std::string_view words)
     {
         return std::ranges::any_of(TacticalInterface()->Battle().Chat,
-                                   [words](const MCBattleChatLine& line) { return line.Text.contains(words); });
+                                   [words](const MCLogChat::HistoryLine& line) { return line.Text.contains(words); });
     }
 
     /// <summary>A pool's words in the test's files: its small strikes and sensor probes left.</summary>

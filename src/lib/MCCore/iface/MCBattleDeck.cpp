@@ -1228,7 +1228,7 @@ auto MCBattleDeck::FillChat(MCBattleModel& battle) -> void
 {
     std::vector<MCChatLine> chat;
 
-    for (const MCBattleChatLine& line : battle.Chat)
+    for (const MCLogChat::HistoryLine& line : battle.Chat)
     {
         const MCChatView::MCLine read = MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
         chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});

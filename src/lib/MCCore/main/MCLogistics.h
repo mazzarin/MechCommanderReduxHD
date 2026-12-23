@@ -908,17 +908,12 @@ public:
     /// 0 when it has none.
     /// </summary>
     int32_t Operation = 0;
-    /// <summary>The multiplayer chat (its history and the line being typed), or null in the demo.</summary>
+    /// <summary>The multiplayer chat (its history), or null in the demo.</summary>
     std::shared_ptr<MCLogChat> Chat;
     /// <summary>Colour remap tables for drawing shapes (<c>VFX_shape_lookaside</c>).</summary>
     std::array<std::array<uint8_t, 256>, 10> ShapeLookaside{};
     /// <summary>Port-only: what the icon shapes' ties to the HD art pack last while it lives (AttachHdArt).</summary>
     std::shared_ptr<const int> HdArtOwner;
-    /// <summary>
-    /// The chat text colour of each player number (1, 3, 4, 2, 6, 5), used as <c>%fc</c> codes in the chat's lines
-    /// (MCLogChat).
-    /// </summary>
-    std::array<int32_t, 6> PlayerColors{};
     /// <summary>Each component's place in the logistics sort order (<c>objsort.rsp</c>; one per master id).</summary>
     std::array<int32_t, 256> ComponentSort{};
     /// <summary>The id the next <see cref="MCLogWarrior"/> gets.</summary>

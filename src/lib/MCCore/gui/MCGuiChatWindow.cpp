@@ -9,8 +9,8 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
-#include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCLogChat.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -35,13 +35,6 @@ namespace
     constexpr int32_t TextX = 0x14;
     /// <summary>The typed line's caret's colour, the palette's white.</summary>
     constexpr int32_t CaretColor = 0x1f;
-    /// <summary>The text colour (the chat formatter's %fc) of a message to all, and of the game's own lines.</summary>
-    constexpr int32_t ToAllColor = 6;
-    /// <summary>
-    /// OB-271 (fixed), as the menus' chat has it (MCLogChat): the name's colour of a sayer the room hasn't numbered yet,
-    /// none of the players'.
-    /// </summary>
-    constexpr int32_t UnnumberedColor = 0;
 
     /// <summary>Whether <paramref name="key"/> can be typed into a chat line ('%' is the chat formatter's code character).</summary>
     bool IsChatCharacter(uint8_t key)
@@ -322,45 +315,9 @@ auto MCGuiChatWindow::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t he
     return 0;
 }
 
-auto MCGuiChatWindow::NetworkLine(uint32_t fromID, std::span<const uint8_t> data) -> std::string
-{
-    // The message's team flag at byte 8, the text from byte 9 to its NUL.
-    const std::string_view text(reinterpret_cast<const char*>(data.data()) + 9, data.size() - 9);
-    return PlayerLine(fromID, text, data[8] != 0 ? 6 : 4);
-}
-
-auto MCGuiChatWindow::PlayerLine(uint32_t playerId, std::string_view text, int32_t color) -> std::string
-{
-    std::string name = "?";
-    int32_t playerNumber = 0;
-
-    // Port fix: a sender no longer in the session shows as "?" in player 0's colour, as OB-162 has it in the lobby's
-    // chat (the original read its name and number through null). Port-only (Redux HD): the name boxes take any letter
-    // (UTF-8); the name drawn in the 1998 font's bytes, as the lobby's chat holds it (MCChatView::AsNameBytes: its ™
-    // kept, the user's 21 Dec).
-    if (const auto player = playerId != 0 ? MultiPlayer()->SessionManager->GetPlayer(playerId) : nullptr;
-        player != nullptr)
-    {
-        name = MCChatView::AsNameBytes(player->Name);
-        playerNumber = player->PlayerNumber;
-    }
-
-    if (color == -1)
-    {
-        color = ToAllColor;
-    }
-
-    text = text.substr(0, text.find('\0'));
-    // (The original read before the colours for a player number of -1.)
-    const int32_t nameColor = playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColor.size()
-                                  ? PlayerColor[static_cast<size_t>(playerNumber)]
-                                  : UnnumberedColor;
-    return std::format("%fc{}{}: %fc{}{}", nameColor, name, color, text);
-}
-
 auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
 {
-    return std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0')));
+    return std::format("%fc{}{}", MCLogChat::ToAllColour, text.substr(0, text.find('\0')));
 }
 
 auto MCGuiChatWindow::AddLine(std::string line) -> void

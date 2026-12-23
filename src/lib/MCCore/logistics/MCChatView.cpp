@@ -27,11 +27,8 @@ namespace
     constexpr std::string_view ColourCode = "%fc";
     /// <summary>Between a player's name and their text in a line (MCLogChat::ProcessChatString's).</summary>
     constexpr std::string_view NameEnd = ": ";
-    /// <summary>The text colour of a line to the sender's team (MCLogChatInput's).</summary>
-    constexpr char TeamTextColour = '4';
-    /// <summary>As the 1998 chat box sends it (MCLogChatInput): to all in colour 6, to the team in 4.</summary>
-    constexpr int32_t AllColour = 6;
-    constexpr int32_t TeamColour = 4;
+    /// <summary>The text colour's code of a line to the sender's team.</summary>
+    constexpr char TeamTextColour = '0' + MCLogChat::ToTeamColour;
 
     /// <summary>The characters the 1998 chat box takes (MCLogChatInput): printable ASCII, and 0xbf-0xfd.</summary>
     constexpr Uint32 FirstPrintable = 0x20;
@@ -404,16 +401,9 @@ namespace
     /// <summary>The player number whose chat colour is the code's digit <paramref name="digit"/>; none for another.</summary>
     std::optional<int32_t> NumberOfColour(char digit)
     {
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-
-        if (logistics == nullptr)
-        {
-            return std::nullopt;
-        }
-
-        const auto found = std::ranges::find(logistics->PlayerColors, digit - '0');
-        return found != logistics->PlayerColors.end()
-                   ? std::optional(static_cast<int32_t>(found - logistics->PlayerColors.begin()))
+        const auto found = std::ranges::find(MCLogChat::PlayerColours, digit - '0');
+        return found != MCLogChat::PlayerColours.end()
+                   ? std::optional(static_cast<int32_t>(found - MCLogChat::PlayerColours.begin()))
                    : std::nullopt;
     }
 
@@ -677,8 +667,8 @@ std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool to
     // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
     const uint32_t team = toTeam && OnTeam(*logistics) ? game->HomeTeamGroupID : 0;
     game->SendChat(team, line, MCChatKind::Said);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, team != 0 ? TeamColour : AllColour,
-                            MCChatKind::Said);
+    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line,
+                            team != 0 ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said);
     return MCSaid{.Text = AsUtf8(line), .ToTeam = team != 0};
 }
 

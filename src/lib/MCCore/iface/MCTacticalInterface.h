@@ -3,6 +3,7 @@
 #include "gui/MCGuiRef.h"
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCVector2D.h"
+#include "logistics/MCLogChat.h"
 #include "lib/MCOptionalRef.h"
 #include "lib/MCVector3D.h"
 
@@ -27,7 +28,6 @@ class MCMoverGroup;
 class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
-struct MCBattleChatLine;
 struct MCHdMovieHold;
 struct MCSmackTag;
 
@@ -191,7 +191,7 @@ public:
     /// </summary>
     void ShowScriptLine(std::string_view text);
     /// <summary>Keeps chat <paramref name="line"/> in the battle model and shows it on the chat page.</summary>
-    void AddChatLine(MCBattleChatLine line);
+    void AddChatLine(MCLogChat::HistoryLine line);
     /// <summary>
     /// The player's chat line <paramref name="text"/> (the game's chat bytes) sent to all, or to their team
     /// (<paramref name="toTeam"/>), and kept as their own line, as 1998's chat box sent it (CLASSIC's box, MODERN's

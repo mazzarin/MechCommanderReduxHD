@@ -66,16 +66,6 @@ public:
     int32_t Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view name) override;
 
     /// <summary>
-    /// The line of a network chat message from player <paramref name="fromID"/>: byte 8 is the "to all" flag, the text
-    /// follows (the original's HandleNetworkMessage).
-    /// </summary>
-    static std::string NetworkLine(uint32_t fromID, std::span<const uint8_t> data);
-    /// <summary>
-    /// The line of <paramref name="text"/> from player <paramref name="playerId"/> (0: the game) in
-    /// <paramref name="color"/> (-1: 6), as the original's ProcessChatString formatted it.
-    /// </summary>
-    static std::string PlayerLine(uint32_t playerId, std::string_view text, int32_t color);
-    /// <summary>
     /// Port-only (Redux HD): the line of <paramref name="text"/> as the game's own, without a sender, in a message to
     /// all's colour (a mission script's print, which the original showed as from "?").
     /// </summary>
@@ -111,7 +101,5 @@ public:
 /// <summary>The network callback for chat messages during a scenario.</summary>
 void ScenarioChatCallback(MCFidpMessage& message);
 
-/// <summary>The players' chat colours, by player number.</summary>
-inline constexpr std::array<int32_t, 6> PlayerColor = {1, 3, 4, 2, 6, 5};
 /// <summary>Set to swallow the next Enter in the chat line (by the interface, when Enter opens the chat).</summary>
 extern bool FirstReturn;

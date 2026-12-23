@@ -3310,7 +3310,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK_EQ(screen.ReadyCount(), std::string("1"));
 
     // ANN's lines as the chat holds them (MCLogChat::ProcessChatString's): to all, then to her team.
-    const int32_t herChat = GlobalLog()->PlayerColors[static_cast<size_t>(her->PlayerNumber)];
+    const int32_t herChat = MCLogChat::PlayerColours[static_cast<size_t>(her->PlayerNumber)];
     GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc6Same map again?", herChat));
     GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc4Jump jets on mine.", herChat));
     MCTestGame::RunFrame(FlowFrame);

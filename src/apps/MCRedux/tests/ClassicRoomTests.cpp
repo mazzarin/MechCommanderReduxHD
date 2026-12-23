@@ -6,7 +6,6 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "gui/MCGuiChatWindow.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -100,8 +99,8 @@ namespace
     constexpr size_t MostDigits = 7;
     constexpr int32_t TypedPoints = 5000;
     constexpr std::string_view ChatLine = "hello there";
-    /// <summary>ProcessChatString's place for a line to everyone.</summary>
-    constexpr int32_t ChatToAll = -1;
+    /// <summary>The text colour of a line to everyone.</summary>
+    constexpr int32_t ChatToAll = MCLogChat::ToAllColour;
     /// <summary>WEATHER's row of MATCH OPTIONS' (under its first heading, PLAY).</summary>
     constexpr int32_t WeatherRow = 1;
     constexpr std::string_view RemoveGuest = "Remove Guest from the game? They can't come back for 10 minutes.";
@@ -1930,7 +1929,7 @@ TEST_CASE_ISOLATED(
     CHECK(rows.back().starts_with(std::string(HostName) + "%\x99:"));
     CHECK(rows.back().ends_with(ChatLine));
 
-    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll);
+    const std::string battleLine = MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text;
     CHECK(battleLine.find(std::string(HostName) + "%%\x99: ") != std::string::npos);
 
     MCMcoSeats::SetWaitingForTests(std::vector{MCMcoSeats::MCWaiting{.Name = "Ac\xc3\xa9\xe2\x84\xa2", .Ready = true}});
@@ -1969,11 +1968,11 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK(last[3].starts_with(std::format("{}:", HostName)));
     CHECK(last[3].ends_with(ChatLine));
 
-    // The match's chat box: the line as the battle has it (MCGuiChatWindow's), the game's own notice line.
-    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, "is now the server.", ChatToAll);
+    // The match's chat box: the line as the battle has it, the game's own notice line.
+    const std::string battleLine = MCLogChat::PlayerLine(me, "is now the server.", ChatToAll).Text;
     CHECK_EQ(MCChatView::NoticeBytes(battleLine, std::string(HostName), MCChatKind::Notice),
              std::optional(std::format("{} is now the server.", HostName)));
-    CHECK(!MCChatView::NoticeBytes(MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll), std::string(HostName),
+    CHECK(!MCChatView::NoticeBytes(MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text, std::string(HostName),
                                    MCChatKind::Said)
                .has_value());
 }

@@ -3,41 +3,36 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
-#include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerMessages.h"
 
 namespace
 {
     /// <summary>
     /// OB-271 (fixed): the name's colour code of a sayer the room hasn't numbered yet: none of the players'
-    /// colours (MCLogistics::PlayerColors), so the remade chat shows the name as no player's (MCChatView::Read).
+    /// colours (MCLogChat::PlayerColours), so the remade chat shows the name as no player's (MCChatView::Read).
     /// </summary>
     constexpr int32_t UnnumberedColour = 0;
     /// <summary>Between a name and its text in a line of MCO's room, as MCMcoSeats words it ("Clanner: text").</summary>
     constexpr std::string_view McoNameEnd = ": ";
 }
 
-auto MCLogChat::HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message) -> void
+auto MCLogChat::NetworkLine(uint32_t fromPlayerId, std::span<const uint8_t> message) -> HistoryLine
 {
-    // Team messages are in colour 6, messages to all in 4; the text follows the 9-byte header.
-    const std::span<const uint8_t> text = message.subspan(9);
-    ProcessChatString(fromPlayerId, std::string_view(reinterpret_cast<const char*>(text.data()), text.size()),
-                      message[8] != 0 ? 6 : 4, MCChatKindOf(message));
+    const std::span<const uint8_t> text = message.subspan(sizeof(MCMPChatMessage));
+    const bool toAll = ReadLinkupMessage<MCMPChatMessage>(message).ToAll != 0;
+    return PlayerLine(fromPlayerId, std::string_view(reinterpret_cast<const char*>(text.data()), text.size()),
+                      toAll ? ToAllColour : ToTeamColour, MCChatKindOf(message));
 }
 
-auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor,
-                                  std::optional<MCChatKind> kind) -> void
+auto MCLogChat::PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
+                           std::optional<MCChatKind> kind) -> HistoryLine
 {
     text = text.substr(0, text.find('\0'));
     auto player = MultiPlayer()->SessionManager->GetPlayer(fromPlayerId);
     // OB-162 (fixed): a sender no longer in the session shows as "?" in player 0's colour (the original read its name
     // and number through null).
     std::string name = fromPlayerId != 0 && player != nullptr ? player->Name : std::string(MCChatView::UnknownSender);
-
-    if (textColor == -1)
-    {
-        textColor = 6;
-    }
 
     // Port-only (Redux HD): the name boxes take any letter (UTF-8), the chat's text is 1998's bytes: the line's bytes
     // hold the name as those bytes can (each converted once, never the name's UTF-8 read as 1998's bytes), the name
@@ -46,14 +41,23 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
     // OB-271 (fixed): a sayer the room hasn't numbered yet (-1) has no colour of the players' (the original read before
     // them).
     const int32_t playerNumber = player != nullptr ? player->PlayerNumber : 0;
-    const std::array<int32_t, 6>& colours = GlobalLog()->PlayerColors;
-    const int32_t nameColour = playerNumber >= 0 && static_cast<size_t>(playerNumber) < colours.size()
-                                   ? colours[static_cast<size_t>(playerNumber)]
+    const int32_t nameColour = playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColours.size()
+                                   ? PlayerColours[static_cast<size_t>(playerNumber)]
                                    : UnnumberedColour;
-    Append(
-        HistoryLine{.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColor, text),
-                    .Kind = kind,
-                    .Sender = std::move(name)});
+    return {.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColour, text),
+            .Kind = kind,
+            .Sender = std::move(name)};
+}
+
+auto MCLogChat::HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message) -> void
+{
+    Append(NetworkLine(fromPlayerId, message));
+}
+
+auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
+                                  std::optional<MCChatKind> kind) -> void
+{
+    Append(PlayerLine(fromPlayerId, text, textColour, kind));
 }
 
 auto MCLogChat::AddLine(std::string_view line, std::optional<MCChatKind> kind) -> void
@@ -92,6 +96,5 @@ auto MCLogChat::Append(HistoryLine line) -> void
 auto MCLogChat::Clear() -> void
 {
     Lines.clear();
-    HideText();
     Clears++;
 }

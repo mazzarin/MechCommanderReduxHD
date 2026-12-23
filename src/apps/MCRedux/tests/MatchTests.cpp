@@ -1882,7 +1882,7 @@ namespace
         // Port-only (Redux HD): the battle model keeps the whole match's chat, the window the last lines that fit.
         std::vector<std::string> chat;
 
-        for (const MCBattleChatLine& line : TacticalInterface()->Battle().Chat)
+        for (const MCLogChat::HistoryLine& line : TacticalInterface()->Battle().Chat)
         {
             chat.push_back(line.Text);
         }

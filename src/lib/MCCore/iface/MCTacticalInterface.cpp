@@ -104,7 +104,7 @@ namespace
     /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as CLASSIC's chat box draws it: a game's notice
     /// sent as its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it.
     /// </summary>
-    std::string ClassicChatText(const MCBattleChatLine& line)
+    std::string ClassicChatText(const MCLogChat::HistoryLine& line)
     {
         const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
         return notice.has_value() ? MCGuiChatWindow::NoticeLine(*notice) : line.Text;
@@ -375,7 +375,7 @@ auto MCTacticalInterface::MakeClassic() -> void
 
     if (map->ChatWindow != nullptr)
     {
-        for (const MCBattleChatLine& line : _Battle->Chat)
+        for (const MCLogChat::HistoryLine& line : _Battle->Chat)
         {
             map->ChatWindow->AddLine(ClassicChatText(line));
         }
@@ -798,13 +798,7 @@ auto MCTacticalInterface::ActivateMech(int32_t partId) -> void
 
 auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message) -> void
 {
-    // The sayer as the session names them, and the kind their game said (none from 1998's): never read from the text,
-    // which its player typed (as the lobby's chat keeps them, MCLogChat::ProcessChatString).
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    const auto player = game != nullptr && fromID != 0 ? game->SessionManager->GetPlayer(fromID) : nullptr;
-    AddChatLine({.Text = MCGuiChatWindow::NetworkLine(fromID, message),
-                 .Sender = player != nullptr ? player->Name : std::string(MCChatView::UnknownSender),
-                 .Kind = MCChatKindOf(message)});
+    AddChatLine(MCLogChat::NetworkLine(fromID, message));
     NoteChatLine();
 }
 
@@ -844,7 +838,7 @@ auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
     _Battle->RevealObjectives();
 }
 
-auto MCTacticalInterface::AddChatLine(MCBattleChatLine line) -> void
+auto MCTacticalInterface::AddChatLine(MCLogChat::HistoryLine line) -> void
 {
     if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr && map->ChatWindow != nullptr)
     {
@@ -861,14 +855,9 @@ auto MCTacticalInterface::SayInChat(std::string_view text, bool toTeam) -> void
         return;
     }
 
-    // 1998's colours: a line to all 6, to the team 4.
-    constexpr int32_t AllColour = 6;
-    constexpr int32_t TeamColour = 4;
     MultiPlayer()->SendChat(toTeam ? MultiPlayer()->HomeTeamGroupID : 0, text);
-    const auto me = MultiPlayer()->SessionManager->MyPlayer();
-    AddChatLine({.Text = MCGuiChatWindow::PlayerLine(me->Id, text, toTeam ? TeamColour : AllColour),
-                 .Sender = me->Name,
-                 .Kind = MCChatKind::Said});
+    AddChatLine(MCLogChat::PlayerLine(MultiPlayer()->SessionManager->MyPlayer()->Id, text,
+                                      toTeam ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said));
 }
 
 auto MCTacticalInterface::NoteChatLine() -> void

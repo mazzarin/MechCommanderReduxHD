@@ -15,7 +15,6 @@
 #include "gui/MCScreenChange.h"
 #include "logistics/MCGamesScreen.h"
 #include "TestGame.h"
-#include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
@@ -186,7 +185,7 @@ TEST_CASE_ISOLATED(
     room.PickTechBase(MCRoomModel::Team2, MCRoomModel::Clan);
     room.Say("Evening all. Map in a minute.", false);
     // A guest's line as MCLogChat::ProcessChatString writes it: the name in the guest's colour, the text to all.
-    const char annColour = static_cast<char>('0' + GlobalLog()->PlayerColors[1]);
+    const char annColour = static_cast<char>('0' + MCLogChat::PlayerColours[1]);
     GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc6Clan for me, if nobody minds.", annColour));
     Settle();
     const MCRoomScreen::MCSeen teams = room.Seen();
@@ -372,8 +371,8 @@ namespace
 {
     /// <summary>The guest's room test's host's port, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view GuestRoomHostPort = "28978";
-    /// <summary>MCLogChat::ProcessChatString's colour for a line to all (its default, 1998's white).</summary>
-    constexpr int32_t ChatToAll = -1;
+    /// <summary>The text colour of a line to everyone.</summary>
+    constexpr int32_t ChatToAll = MCLogChat::ToAllColour;
 
     /// <summary>
     /// The test's host <paramref name="host"/> names room packet <paramref name="mission"/> to player
@@ -1487,7 +1486,7 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
     CHECK(std::ranges::find(chat, std::string("Bob: Ol\xc3\xa9, 100 sure !")) != chat.end());
 
     // A name with the chat's accented bytes (an MCO player's "René") and a game's line with one: shown in UTF-8 too.
-    GlobalLog()->Chat->AddLine(std::format("%fc{}", GlobalLog()->PlayerColors[0]) + "Ren\xe9: %fc6hi");
+    GlobalLog()->Chat->AddLine(std::format("%fc{}", MCLogChat::PlayerColours[0]) + "Ren\xe9: %fc6hi");
     GlobalLog()->Chat->AddLine("Ren\xe9 joined.");
     Settle();
     const std::vector<std::string> accented = room.Seen().Chat;
@@ -4955,7 +4954,7 @@ TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's tea
     room.Say("Flank left.", true);
     room.Say("Good luck.", false);
     constexpr int32_t AnnNumber = 1;
-    const int32_t annColour = GlobalLog()->PlayerColors[static_cast<size_t>(AnnNumber)];
+    const int32_t annColour = MCLogChat::PlayerColours[static_cast<size_t>(AnnNumber)];
     GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}On it.", annColour, TeamTextCode));
     GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}You too.", annColour, AllTextCode));
     Settle();
@@ -5678,7 +5677,7 @@ namespace
     /// <summary>Ann's line to all, as a guest's comes into the chat.</summary>
     void AnnSays(std::string_view text)
     {
-        const int32_t annColour = GlobalLog()->PlayerColors[1];
+        const int32_t annColour = MCLogChat::PlayerColours[1];
         GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}{}", annColour, AllTextCode, text));
     }
 
@@ -5875,11 +5874,10 @@ TEST_CASE_ISOLATED("game: the chat names MCO's sayers and a sayer the room hasn'
     const int32_t number = host->PlayerNumber;
     host->PlayerNumber = -1;
     chat.ProcessChatString(host->Id, "Which team?", AllTextCode);
-    // The battle's chat too.
-    const std::string inBattle = MCGuiChatWindow::PlayerLine(host->Id, "Which team?", AllTextCode);
     host->PlayerNumber = number;
     CHECK_EQ(last(), (MCChatView::MCLine{.Name = "Bob", .Colour = "grey", .Text = "Which team?"}));
-    CHECK_EQ(inBattle, std::string("%fc0Bob: %fc6Which team?"));
+    // As the battle's chat box takes it: its name in none of the players' colours.
+    CHECK_EQ(chat.Lines.back().Text, std::string("%fc0Bob: %fc6Which team?"));
 
     // Shown so: Clanner's name white, not the line grey.
     Settle();
