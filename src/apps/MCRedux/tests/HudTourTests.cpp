@@ -1694,6 +1694,15 @@ TEST_CASE_ISOLATED(
     MCScreenInput::RealMove(x, y);
     CHECK_EQ(MCCursorShapeShown(), std::to_underlying(MCInterfaceCursor::Normal));
 
+    // The palette's orders follow a selection the keys make while it's there.
+    const MCToolPalButton& order = *TacticalMap()->ToolButtons[0];
+    iface->ClearMechSelection();
+    Frames(Settle);
+    CHECK(order.Disabled != 0);
+    iface->SelectMech(MCMover::FirstPartId);
+    Frames(Settle);
+    CHECK(order.Disabled == 0);
+
     // The wheel: back a little and forward again, the view's zoom as it was.
     const float zoom = MCMainView()->ZoomTarget;
     MCScreenInput::RealWheel(3);
@@ -1770,17 +1779,21 @@ TEST_CASE_ISOLATED(
     MCScreenInput::RealButton(false);
     CHECK(bottom().ends_with("On my way"));
 
-    // The wheel pressed and the mouse moved up scrolls on up, until it's let go.
-    const auto px = static_cast<float>(x);
-    const auto py = static_cast<float>(y);
+    // The wheel pressed and the mouse moved up scrolls on up, until it's let go (in the window's pixels).
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    MCInput::Display()->PixelScale(scaleX, scaleY);
+    const float px = static_cast<float>(x) * scaleX;
+    const float py = static_cast<float>(y) * scaleY;
+    const float pulledTo = static_cast<float>(y - Pulled) * scaleY;
     MCScreenInput::PixelMove(px, py, FrameSeconds);
     MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, true, px, py, FrameSeconds);
-    MCScreenInput::PixelMove(px, py - static_cast<float>(Pulled), FrameSeconds);
+    MCScreenInput::PixelMove(px, pulledTo, FrameSeconds);
     Frames(Settle);
     const std::string first = top();
     Frames(Said);
     CHECK(top() != first);
-    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, false, px, py - static_cast<float>(Pulled), FrameSeconds);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, false, px, pulledTo, FrameSeconds);
     const std::string letGo = top();
     Frames(Said);
     CHECK_EQ(top(), letGo);

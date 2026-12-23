@@ -591,6 +591,12 @@ auto MCTacticalInterface::MouseOffBattle() -> void
     {
         bar->HighlightId = -1;
     }
+
+    // The palette's orders follow the selection wherever the mouse is: the keys change it, or a unit is lost.
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        map->UpdateOrderPalette();
+    }
 }
 
 auto MCTacticalInterface::DropHighlight() -> void
