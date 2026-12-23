@@ -11,12 +11,15 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <expected>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #if defined(__APPLE__)
 #include <CoreGraphics/CoreGraphics.h>
@@ -34,8 +37,11 @@ namespace
     /// <summary>What makes a folder the game's: its data's settings, and the original's program beside them.</summary>
     constexpr std::string_view GameDataFile = "SYSTEM.CFG";
     constexpr std::string_view GameProgramFile = "MCX.EXE";
-#if defined(__APPLE__)
-    /// <summary>The game folder the Mac's package puts beside the app (tools/bundle's layout).</summary>
+#if defined(__APPLE__) || defined(__linux__)
+    /// <summary>
+    /// The game folder the Mac's package puts beside the app (tools/bundle's layout), and on Linux the one in the
+    /// player's data folder that the game's download goes into.
+    /// </summary>
     constexpr std::string_view InstalledGameFolder = "MechCommander Gold";
 #endif
     /// <summary>
@@ -64,6 +70,53 @@ namespace
     /// Desktop, Documents and Downloads, which macOS asks the player before letting the app read).
     /// </summary>
     constexpr std::array<std::string_view, 2> SkippedFolders = {"windows", "users"};
+#if defined(__linux__)
+    /// <summary>
+    /// How deep ~/Games is searched: an install in a folder of games in it is 2. The Wine prefixes there are searched on
+    /// their own (PrefixFolders).
+    /// </summary>
+    constexpr int GamesDepth = 2;
+    /// <summary>
+    /// The folders in the home folder that hold Wine prefixes, a folder each: Lutris's (~/Games), Heroic's (now and
+    /// before), Bottles', CrossOver's, winetricks' and PlayOnLinux's, then Steam's for Proton. Bottles and Steam from
+    /// Flathub keep theirs under ~/.var/app.
+    /// </summary>
+    constexpr std::array<std::string_view, 13> PrefixFolders = {
+        "Games",
+        "Games/Heroic/Prefixes/default",
+        "Games/Heroic/Prefixes",
+        ".local/share/bottles/bottles",
+        ".var/app/com.usebottles.bottles/data/bottles/bottles",
+        ".cxoffice",
+        ".local/share/wineprefixes",
+        ".PlayOnLinux/wineprefix",
+        ".steam/steam/steamapps/compatdata",
+        ".steam/root/steamapps/compatdata",
+        ".local/share/Steam/steamapps/compatdata",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/compatdata",
+        ".var/app/com.valvesoftware.Steam/.steam/steam/steamapps/compatdata",
+    };
+
+    /// <summary>Where a prefix keeps its C: drive: Wine, and Proton (in the game's folder in compatdata).</summary>
+    constexpr std::array<std::string_view, 2> PrefixDrives = {"drive_c", "pfx/drive_c"};
+    /// <summary>
+    /// The folders in the home folder where Lutris keeps a .yml file for each game: ~/.config, or ~/.local/share when
+    /// it has no folder in ~/.config, then the same for Lutris from Flathub.
+    /// </summary>
+    constexpr std::array<std::string_view, 4> LutrisGameFolders = {
+        ".config/lutris/games",
+        ".local/share/lutris/games",
+        ".var/app/net.lutris.Lutris/config/lutris/games",
+        ".var/app/net.lutris.Lutris/data/lutris/games",
+    };
+
+    /// <summary>How deep the folder of a Lutris game's program is searched: the folders beside the program.</summary>
+    constexpr int LutrisExeDepth = 1;
+    /// <summary>The most of a Lutris file that is read; its "game" section is near the start.</summary>
+    constexpr size_t MaxLutrisFileSize = 256 * 1024;
+    /// <summary>The environment variable that asks for the game's folder again when it is set (and not empty).</summary>
+    constexpr const char* ChooseVariable = "MCREDUX_CHOOSE_FOLDER";
+#endif
     constexpr const char* DialogTitle = "MechCommander Redux";
     constexpr const char* QuitText = "Quit";
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
@@ -315,6 +368,319 @@ namespace
     }
 #endif
 
+#if defined(__linux__)
+    /// <summary>What a Lutris game's file says of where the game is; empty where it says nothing.</summary>
+    struct MCLutrisGame
+    {
+        /// <summary>The program it starts, which may be relative to the prefix.</summary>
+        std::string Exe;
+        /// <summary>Its Wine prefix.</summary>
+        std::string Prefix;
+    };
+
+    /// <summary><paramref name="text"/> without the spaces, tabs and carriage returns around it.</summary>
+    std::string_view Trim(std::string_view text)
+    {
+        constexpr std::string_view Blanks = " \t\r";
+        const size_t first = text.find_first_not_of(Blanks);
+
+        if (first == std::string_view::npos)
+        {
+            return {};
+        }
+
+        return text.substr(first, text.find_last_not_of(Blanks) - first + 1);
+    }
+
+    /// <summary>
+    /// The text of a double-quoted YAML string, given from after its opening quote; empty when it doesn't end or has
+    /// an escape no path needs. Lutris writes letters outside ASCII as escapes.
+    /// </summary>
+    std::string UnescapeYaml(std::string_view text)
+    {
+        std::string value;
+
+        for (size_t i = 0; i < text.size(); i++)
+        {
+            if (text[i] == '"')
+            {
+                return value;
+            }
+
+            if (text[i] != '\\')
+            {
+                value += text[i];
+                continue;
+            }
+
+            if (++i >= text.size())
+            {
+                break;
+            }
+
+            size_t digits = 0;
+
+            switch (text[i])
+            {
+                case '"':
+                case '\\':
+                case '/':
+                case ' ':
+                {
+                    value += text[i];
+                    continue;
+                }
+                case 'x':
+                    digits = 2;
+                    break;
+                case 'u':
+                    digits = 4;
+                    break;
+                case 'U':
+                    digits = 8;
+                    break;
+                default:
+                    return {};
+            }
+
+            const std::string_view hex = text.substr(i + 1, digits);
+            Uint32 letter = 0;
+            const auto [end, error] = std::from_chars(hex.data(), hex.data() + hex.size(), letter, 16);
+
+            if (hex.size() != digits || error != std::errc() || end != hex.data() + hex.size())
+            {
+                return {};
+            }
+
+            std::array<char, 4> utf8{};
+            value.append(utf8.data(), SDL_UCS4ToUTF8(letter, utf8.data()));
+            i += digits;
+        }
+
+        return {};
+    }
+
+    /// <summary>The text of a YAML string on one line: plain, or in single or double quotes.</summary>
+    std::string YamlText(std::string_view text)
+    {
+        if (text.starts_with('"'))
+        {
+            return UnescapeYaml(text.substr(1));
+        }
+
+        if (!text.starts_with('\''))
+        {
+            return std::string(Trim(text.substr(0, text.find(" #"))));
+        }
+
+        std::string value;
+
+        for (size_t i = 1; i < text.size(); i++)
+        {
+            if (text[i] == '\'')
+            {
+                // Two are a quote in the text; one ends it.
+                if (i + 1 >= text.size() || text[i + 1] != '\'')
+                {
+                    return value;
+                }
+
+                i++;
+            }
+
+            value += text[i];
+        }
+
+        return {};
+    }
+
+    /// <summary>
+    /// Adds <paramref name="line"/>, the next line of a YAML string, to <paramref name="text"/>. Lutris breaks long
+    /// strings at a space, which the break stands for; in double quotes a backslash at the end joins the lines.
+    /// </summary>
+    void AppendYamlLine(std::string& text, std::string_view line)
+    {
+        if (line.empty())
+        {
+            return;
+        }
+
+        const size_t last = text.find_last_not_of('\\');
+        const size_t backslashes = text.size() - (last == std::string::npos ? 0 : last + 1);
+
+        if (text.starts_with('"') && backslashes % 2 == 1)
+        {
+            text.pop_back();
+        }
+        else if (!text.empty())
+        {
+            text += ' ';
+        }
+
+        text += line;
+    }
+
+    /// <summary>
+    /// Reads "exe" and "prefix" in the "game" section of a Lutris game's file. This isn't a YAML parser: it reads the
+    /// block style Lutris writes, and what it can't read is left empty.
+    /// </summary>
+    MCLutrisGame ReadLutrisGame(const std::filesystem::path& file)
+    {
+        std::string contents(MaxLutrisFileSize, '\0');
+        std::ifstream in(file, std::ios::binary);
+        in.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+        contents.resize(static_cast<size_t>(in.gcount()));
+
+        std::string exe;
+        std::string prefix;
+        std::string* value = nullptr;
+        bool inGame = false;
+        size_t keyIndent = 0;
+
+        for (std::string_view rest = contents; !rest.empty();)
+        {
+            const size_t lineEnd = rest.find('\n');
+            const std::string_view line = rest.substr(0, lineEnd);
+            rest = lineEnd == std::string_view::npos ? std::string_view() : rest.substr(lineEnd + 1);
+
+            const std::string_view text = Trim(line);
+            const size_t indent = line.find_first_not_of(' ');
+
+            if (text.empty() || (value == nullptr && text.starts_with('#')))
+            {
+                continue;
+            }
+
+            if (indent == 0)
+            {
+                if (inGame)
+                {
+                    break;
+                }
+
+                inGame = Trim(text.substr(0, text.find(" #"))) == "game:";
+                continue;
+            }
+
+            if (!inGame)
+            {
+                continue;
+            }
+
+            // The section's first key sets the indent of all; a line further in belongs to the key before it.
+            if (keyIndent == 0)
+            {
+                keyIndent = indent;
+            }
+
+            if (indent > keyIndent)
+            {
+                if (value != nullptr)
+                {
+                    AppendYamlLine(*value, text);
+                }
+
+                continue;
+            }
+
+            const size_t colon = text.find(':');
+            const std::string_view key = text.substr(0, colon);
+            value = key == "exe" ? &exe : key == "prefix" ? &prefix : nullptr;
+
+            if (value != nullptr && colon != std::string_view::npos)
+            {
+                *value = Trim(text.substr(colon + 1));
+            }
+        }
+
+        return {YamlText(exe), YamlText(prefix)};
+    }
+
+    /// <summary>The path <paramref name="text"/> spells, with a leading ~ standing for the home folder.</summary>
+    std::filesystem::path ExpandHome(std::string_view text, const std::filesystem::path& home)
+    {
+        return text.starts_with("~/") ? home / FromUtf8(text.substr(2)) : FromUtf8(text);
+    }
+
+    /// <summary>The entries of <paramref name="folder"/>, sorted; none when it can't be read.</summary>
+    std::vector<std::filesystem::path> SortedEntries(const std::filesystem::path& folder)
+    {
+        std::vector<std::filesystem::path> entries;
+        std::error_code error;
+
+        for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+        {
+            entries.push_back(it->path());
+        }
+
+        std::ranges::sort(entries);
+        return entries;
+    }
+
+    /// <summary>A search of a home folder's places, each searched once however many games or links name it.</summary>
+    class MCHomeSearch
+    {
+    public:
+        /// <summary>Adds the installs in <paramref name="folder"/>, unless it was searched as deep before.</summary>
+        void Search(const std::filesystem::path& folder, int depth)
+        {
+            std::error_code error;
+            const std::filesystem::path canonical = std::filesystem::canonical(folder, error);
+
+            if (error || !std::filesystem::is_directory(canonical, error))
+            {
+                return;
+            }
+
+            const std::pair place(canonical, depth);
+
+            if (std::ranges::find(_Searched, place) != _Searched.end())
+            {
+                return;
+            }
+
+            _Searched.push_back(place);
+            AddNew(Found, MCGameFolder::FindInstalls(folder, depth));
+        }
+
+        /// <summary>Adds the installs on the C: drive of the Wine or Proton prefix <paramref name="prefix"/>.</summary>
+        void SearchPrefix(const std::filesystem::path& prefix)
+        {
+            for (const std::string_view drive : PrefixDrives)
+            {
+                Search(prefix / drive, WineDriveDepth);
+            }
+        }
+
+        /// <summary>
+        /// Adds the installs where the Lutris game of <paramref name="file"/> is: its program's folder, which can be
+        /// anywhere, and its prefix.
+        /// </summary>
+        void SearchLutrisGame(const std::filesystem::path& file, const std::filesystem::path& home)
+        {
+            const MCLutrisGame game = ReadLutrisGame(file);
+            const std::filesystem::path prefix = ExpandHome(game.Prefix, home);
+            const std::filesystem::path exe = ExpandHome(game.Exe, home);
+
+            // An absolute exe replaces the prefix here. Nothing is looked for relative to the current folder.
+            if (const std::filesystem::path program = prefix / exe; !exe.empty() && program.is_absolute())
+            {
+                Search(program.parent_path(), LutrisExeDepth);
+            }
+
+            if (prefix.is_absolute())
+            {
+                SearchPrefix(prefix);
+            }
+        }
+
+        std::vector<std::filesystem::path> Found;
+
+    private:
+        std::vector<std::pair<std::filesystem::path, int>> _Searched;
+    };
+#endif
+
 #if defined(__APPLE__)
     /// <summary>
     /// The app bundle MCRedux runs from, or empty when it isn't in one or runs from a translocated copy (a downloaded
@@ -377,6 +743,8 @@ namespace
 
 #if defined(__APPLE__)
         text += "\n\nTo choose again later, hold Option (\xE2\x8C\xA5) while MechCommander Redux opens.";
+#elif defined(__linux__)
+        text += std::format("\n\nTo choose again later, start MCRedux with {}=1 set.", ChooseVariable);
 #endif
         return text;
     }
@@ -535,6 +903,40 @@ bool MCGameFolder::IsInstall(const std::filesystem::path& folder)
     return HasFile(folder, GameProgramFile) && HasGameData(folder);
 }
 
+std::filesystem::path MCGameFolder::ProgramFolder()
+{
+    // SDL keeps the base path (null when it can't tell).
+    const char* basePath = SDL_GetBasePath();
+
+    if (basePath == nullptr)
+    {
+        return {};
+    }
+
+    std::filesystem::path folder = FromUtf8(basePath);
+
+#if defined(__linux__)
+    // An AppImage names its file and the folder it is mounted on. The programs it starts inherit both, so they count
+    // only when MCRedux itself is in that folder.
+    const char* appImage = SDL_getenv("APPIMAGE");
+    const char* appDir = SDL_getenv("APPDIR");
+
+    if (appImage != nullptr && *appImage != '\0' && appDir != nullptr && *appDir != '\0')
+    {
+        std::error_code error;
+        const std::filesystem::path mounted = std::filesystem::canonical(FromUtf8(appDir), error);
+        const std::filesystem::path inside = folder.lexically_relative(mounted);
+
+        if (!error && !inside.empty() && *inside.begin() != "..")
+        {
+            return FromUtf8(appImage).parent_path();
+        }
+    }
+#endif
+
+    return folder;
+}
+
 std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth)
 {
     std::vector<std::filesystem::path> found;
@@ -558,6 +960,10 @@ std::filesystem::path MCGameFolder::InstallFolder()
 #if defined(__APPLE__)
     const std::filesystem::path bundle = AppBundle();
     return bundle.empty() ? std::filesystem::path() : bundle.parent_path() / InstalledGameFolder;
+#elif defined(__linux__)
+    // The program's folder may be read only (an AppImage's mount, a system folder), so the game goes beside the saves.
+    const std::unique_ptr<char, decltype(&SDL_free)> data(SDL_GetPrefPath(nullptr, "MechCommander Redux"), &SDL_free);
+    return data != nullptr ? FromUtf8(data.get()) / InstalledGameFolder : std::filesystem::path();
 #else
     const char* basePath = SDL_GetBasePath();
     return basePath != nullptr ? FromUtf8(basePath) : std::filesystem::path();
@@ -693,10 +1099,64 @@ std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
             AddNew(found, {folder});
         }
     }
+#elif defined(__linux__)
+    // Beside MCRedux: the folders next to it (its own is looked in before).
+    if (const std::filesystem::path folder = ProgramFolder(); !folder.empty())
+    {
+        AddNew(found, FindInstalls(folder, 1));
+    }
+
+    // The game downloaded into the player's data folder.
+    if (const std::filesystem::path install = InstallFolder(); !install.empty() && IsInstall(install))
+    {
+        AddNew(found, {install});
+    }
+
+    if (const char* prefix = SDL_getenv("WINEPREFIX"); prefix != nullptr && *prefix != '\0')
+    {
+        AddNew(found, FindInstalls(FromUtf8(prefix) / "drive_c", WineDriveDepth));
+    }
+
+    if (const char* home = SDL_getenv("HOME"); home != nullptr && *home != '\0')
+    {
+        AddNew(found, FindInHome(FromUtf8(home)));
+    }
 #endif
 
     return found;
 }
+
+#if defined(__linux__)
+std::vector<std::filesystem::path> MCGameFolder::FindInHome(const std::filesystem::path& home)
+{
+    MCHomeSearch search;
+    search.Search(home / "Games", GamesDepth);
+    search.SearchPrefix(home / ".wine");
+
+    for (const std::string_view name : PrefixFolders)
+    {
+        for (const std::filesystem::path& prefix : SortedEntries(home / name))
+        {
+            search.SearchPrefix(prefix);
+        }
+    }
+
+    for (const std::string_view name : LutrisGameFolders)
+    {
+        for (const std::filesystem::path& file : SortedEntries(home / name))
+        {
+            std::error_code error;
+
+            if (file.extension() == ".yml" && std::filesystem::is_regular_file(file, error))
+            {
+                search.SearchLutrisGame(file, home);
+            }
+        }
+    }
+
+    return std::move(search.Found);
+}
+#endif
 
 std::filesystem::path MCGameFolder::VirtualStore(const std::filesystem::path& folder)
 {
@@ -818,6 +1278,10 @@ bool MCGameFolder::ChoiceRequested()
 {
 #if defined(__APPLE__)
     return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskAlternate) != 0;
+#elif defined(__linux__)
+    // Neither X11 nor Wayland tells a program without a window which keys are held.
+    const char* choose = SDL_getenv(ChooseVariable);
+    return choose != nullptr && *choose != '\0';
 #else
     return false;
 #endif

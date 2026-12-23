@@ -285,6 +285,167 @@ TEST_CASE("launcher: a setup's install is kept by its answers or content, unaske
     CHECK(!played.Updates);
 }
 
+#if defined(__linux__)
+/// <summary>
+/// On Linux the search of a home folder finds installs in ~/Games and in the Wine prefixes there, in ~/.wine and in
+/// Steam's Proton prefixes, those once though ~/.steam/steam links to the same folder; not in other folders.
+/// </summary>
+TEST_CASE("launcher: on Linux the game is found in ~/Games, Wine prefixes and Proton's")
+{
+    const ScratchFolder scratch("home");
+    const std::filesystem::path& home = scratch.Path();
+    const std::filesystem::path installed = std::filesystem::path("drive_c") / "Program Files" / "MicroProse" / "MCX";
+    const std::filesystem::path steam = home / ".local/share/Steam";
+    CHECK(MCGameFolder::FindInHome(home).empty());
+
+    std::vector<std::filesystem::path> expected = {
+        MakeInstall(home / "Games" / "MechCommander Gold", true, "system.cfg", "mcx.exe"),
+        MakeInstall(home / "Games" / "mechcommander-lutris" / installed),
+        MakeInstall(home / "Games/Heroic/Prefixes/default/MCG/pfx" / installed),
+        MakeInstall(home / ".wine" / installed),
+        MakeInstall(home / ".local/share/bottles/bottles/MCG" / installed),
+        MakeInstall(steam / "steamapps/compatdata/2147483649/pfx" / installed),
+    };
+
+    MakeInstall(home / "Documents" / "MCX");
+    MakeInstall(home / ".wine/drive_c/users/player/MCX");
+    MakeInstall(steam / "steamapps/compatdata/1/pfx/drive_c/windows/MCX");
+    std::filesystem::create_directories(home / ".steam");
+    std::filesystem::create_directory_symlink(steam, home / ".steam" / "steam");
+
+    std::vector<std::filesystem::path> found;
+
+    // Through the link or not, the same folders.
+    for (const std::filesystem::path& install : MCGameFolder::FindInHome(home))
+    {
+        found.push_back(std::filesystem::canonical(install));
+    }
+
+    for (std::filesystem::path& install : expected)
+    {
+        install = std::filesystem::canonical(install);
+    }
+
+    std::ranges::sort(found);
+    std::ranges::sort(expected);
+    REQUIRE_EQ(found.size(), expected.size());
+
+    for (size_t i = 0; i < found.size(); i++)
+    {
+        CHECK_EQ(MCFileSystem::ToUtf8(found[i]), MCFileSystem::ToUtf8(expected[i]));
+    }
+}
+
+/// <summary>
+/// On Linux the games set up in Lutris are followed to their program's folder and their Wine prefix, outside ~/Games
+/// too, however Lutris spells the paths: broken over lines, quoted, escaped, or relative to the prefix. Only the
+/// "game" section counts, and files that can't be read are passed over.
+/// </summary>
+TEST_CASE("launcher: on Linux the game is found where Lutris's games are")
+{
+    const ScratchFolder scratch("lutris");
+    const std::filesystem::path home = scratch.Path() / "home";
+    const std::filesystem::path other = scratch.Path() / "other disk";
+    const std::string root = MCFileSystem::ToUtf8(other);
+    const std::filesystem::path installed = std::filesystem::path("drive_c") / "Program Files" / "MicroProse" / "MCX";
+    const std::filesystem::path games = home / ".config/lutris/games";
+
+    const auto write = [](const std::filesystem::path& file, std::string_view text)
+    {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << text;
+    };
+
+    std::vector<std::filesystem::path> expected = {
+        MakeInstall(other / "Mod"),
+        MakeInstall(other / "prefix" / installed),
+        MakeInstall(other / "beside" / "MCG"),
+        MakeInstall(other / "a long name" / "MCX"),
+        MakeInstall(other / "it's: #1"),
+        MakeInstall(other / std::filesystem::path(u8"\u0141\u00F3d\u017A mecha")),
+        MakeInstall(other / "relative" / "Deep/er/than/a/drive/is/searched"),
+        MakeInstall(home / "Own"),
+        MakeInstall(other / "data"),
+        MakeInstall(other / "flatpak"),
+    };
+
+    // The program needn't be MCX.EXE; the installer's own "game" and "prefix", further in, don't count.
+    write(games / "mod.yml", "game:\n  exe: " + root + "/Mod/MCX1440x900.EXE\n  prefix: " + root +
+                                 "/prefix\ngame_slug: mcg\nscript:\n  game:\n    exe: " + root +
+                                 "/Unnamed/MCX.EXE\n  prefix: " + root + "/Unnamed\n");
+    write(games / "beside.yml", "game:\r\n  args: ''\r\n  exe: " + root + "/beside/launcher.exe\r\n");
+    write(games / "folded.yml", "game:\n  exe: " + root + "/a long\n    name/MCX/MCX.EXE\n");
+    write(games / "single.yml", "game:\n  exe: '" + root + "/it''s:\n    #1/MCX.EXE'\n");
+    write(games / "double.yml", "game:\n  exe: \"" + root + "/\\u0141\\xF3d\\u017A\\\n    \\ mecha/MCX.EXE\"\n");
+    write(games / "relative.yml",
+          "game:\n  exe: Deep/er/than/a/drive/is/searched/MCX.EXE\n  prefix: " + root + "/relative\n");
+    write(games / "home.yml", "game:\n  exe: ~/Own/MCX.EXE\n");
+    write(home / ".local/share/lutris/games/data.yml", "game:\n  exe: " + root + "/data/MCX.EXE\n");
+    write(home / ".var/app/net.lutris.Lutris/config/lutris/games/flatpak.yml",
+          "game:\n  exe: " + root + "/flatpak/MCX.EXE\n");
+
+    MakeInstall(other / "Unnamed");
+    write(games / "notes.txt", "game:\n  exe: " + root + "/Unnamed/MCX.EXE\n");
+    write(games / "empty.yml", "");
+    write(games / "binary.yml", std::string_view("\0\xFF\n:\n  \0", 8));
+    write(games / "novalue.yml", "game:\n  exe:\n  prefix\n");
+    write(games / "open.yml", "game:\n  exe: \"" + root + "/Unnamed/MCX.EXE\n  prefix: '" + root + "/Unnamed");
+    write(games / "escape.yml", "game:\n  exe: \"" + root + "/Unnamed/\\u01\"\n  prefix: \"\\");
+    write(games / "missing.yml", "game:\n  exe: " + root + "/Gone/MCX.EXE\n  prefix: " + root + "/Gone\n");
+    std::filesystem::create_directories(games / "folder.yml");
+    std::filesystem::create_symlink(games / "nowhere", games / "link.yml");
+
+    std::vector<std::filesystem::path> found = MCGameFolder::FindInHome(home);
+    std::ranges::sort(found);
+    std::ranges::sort(expected);
+    REQUIRE_EQ(found.size(), expected.size());
+
+    for (size_t i = 0; i < found.size(); i++)
+    {
+        CHECK_EQ(MCFileSystem::ToUtf8(found[i]), MCFileSystem::ToUtf8(expected[i]));
+    }
+}
+
+/// <summary>On Linux MCREDUX_CHOOSE_FOLDER asks for the game's folder again, unless it is empty.</summary>
+TEST_CASE("launcher: on Linux an environment variable asks for the game folder again")
+{
+    constexpr const char* Variable = "MCREDUX_CHOOSE_FOLDER";
+    SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), Variable);
+    CHECK(!MCGameFolder::ChoiceRequested());
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), Variable, "", true);
+    CHECK(!MCGameFolder::ChoiceRequested());
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), Variable, "1", true);
+    CHECK(MCGameFolder::ChoiceRequested());
+    SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), Variable);
+}
+
+/// <summary>
+/// In an AppImage MCRedux's folder is the AppImage's, not the one it is mounted on. Another program's AppImage, whose
+/// variables MCRedux inherits when started from it, doesn't count.
+/// </summary>
+TEST_CASE("launcher: in an AppImage the program's folder is the AppImage's")
+{
+    const ScratchFolder scratch("appimage");
+    SDL_Environment* environment = SDL_GetEnvironment();
+    const std::filesystem::path own = MCFileSystem::FromUtf8(SDL_GetBasePath());
+    const std::string appImage = MCFileSystem::ToUtf8(scratch.Path() / "MechCommanderRedux.AppImage");
+
+    SDL_UnsetEnvironmentVariable(environment, "APPDIR");
+    SDL_UnsetEnvironmentVariable(environment, "APPIMAGE");
+    CHECK(MCGameFolder::ProgramFolder() == own);
+
+    SDL_SetEnvironmentVariable(environment, "APPIMAGE", appImage.c_str(), true);
+    CHECK(MCGameFolder::ProgramFolder() == own);
+    SDL_SetEnvironmentVariable(environment, "APPDIR", MCFileSystem::ToUtf8(scratch.Path()).c_str(), true);
+    CHECK(MCGameFolder::ProgramFolder() == own);
+    SDL_SetEnvironmentVariable(environment, "APPDIR", SDL_GetBasePath(), true);
+    CHECK(MCGameFolder::ProgramFolder() == scratch.Path());
+
+    SDL_UnsetEnvironmentVariable(environment, "APPDIR");
+    SDL_UnsetEnvironmentVariable(environment, "APPIMAGE");
+}
+#endif
+
 /// <summary>The chosen folder is remembered in the user folder, accented letters and all; none is empty.</summary>
 TEST_CASE("launcher: the chosen game folder is remembered for the next start")
 {
