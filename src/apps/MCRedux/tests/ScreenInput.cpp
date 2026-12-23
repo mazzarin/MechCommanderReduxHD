@@ -199,14 +199,14 @@ namespace MCScreenInput
         MCTestGame::RunFrame(frame);
     }
 
-    void PixelButton(uint8_t button, bool down, float x, float y, float frame)
+    void PixelButton(uint8_t button, bool down, float x, float y, float frame, uint8_t clicks)
     {
         SDL_Event press{};
         press.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
         press.button.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
         press.button.button = button;
         press.button.down = down;
-        press.button.clicks = 1;
+        press.button.clicks = clicks;
         press.button.x = x * PointsPerPixel();
         press.button.y = y * PointsPerPixel();
         MCInput::HandleEvent(press);

@@ -272,6 +272,12 @@ namespace MCInput
     void SetDoubleClickTime(uint32_t milliseconds);
 
     /// <summary>
+    /// Port-only: which press in a row the mouse's last one was, as SDL counts them (1: on its own, 2: a double click's
+    /// second), those the menus took (SetEventLayer) among them: the double-click messages count the game's alone.
+    /// </summary>
+    uint8_t PressesInARow();
+
+    /// <summary>
     /// Translates one SDL event into messages and sends them, updating the key and mouse state. <see cref="PumpMessages"/>
     /// calls this for every event; tests call it with made-up events.
     /// </summary>

@@ -54,6 +54,8 @@ namespace
         int LastClickButton = -1;
         uint64_t LastClickTime = 0;
         MCPoint LastClickPos;
+        /// <summary>Port-only: SDL's count of the last button press (PressesInARow).</summary>
+        uint8_t PressesInARow = 0;
 
         /// <summary>Port-only (Redux HD): the mouse and keys held off the game, and what Escape does then (HoldInput).</summary>
         std::atomic<bool> Held = false;
@@ -1138,6 +1140,11 @@ namespace MCInput
         state().DoubleClickTime = milliseconds;
     }
 
+    uint8_t PressesInARow()
+    {
+        return state().PressesInARow;
+    }
+
     bool KeyUpAfterFocusLost(const SDL_Event& event)
     {
         return event.type == SDL_EVENT_KEY_UP && state().Active && SDL_GetKeyboardFocus() == nullptr;
@@ -1177,6 +1184,11 @@ namespace MCInput
                 default:
                     break;
             }
+        }
+
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+        {
+            input.PressesInARow = event.button.clicks;
         }
 
         // Port-only: the menus over the game take what they use (SetEventLayer). The game's cursor still follows the
@@ -1343,6 +1355,7 @@ namespace MCInput
         input.LastClickButton = -1;
         input.LastClickTime = 0;
         input.LastClickPos = {};
+        input.PressesInARow = 0;
         input.Held = false;
         input.HeldEscape = nullptr;
         input.Layer = nullptr;

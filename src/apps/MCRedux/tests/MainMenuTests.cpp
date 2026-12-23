@@ -2592,6 +2592,30 @@ TEST_CASE_ISOLATED("game: any key or click ends a movie, but no modifier key alo
                                std::filesystem::copy_options::overwrite_existing);
 
     const auto plays = [] { return GuiSystem().SmackerWindow != nullptr; };
+
+    // A double click on its button, the second press after the movie is up: it plays on (red before: the first press was
+    // the menus', so the second counted as a click of its own). The next press ends it.
+    {
+        ClickOn(MCMainPanel::Main, "cinema");
+        REQUIRE(MCTestGuest::SettleUntil(plays));
+        const std::optional<SDL_Point> button = MCInput::MousePixel();
+        REQUIRE(button.has_value());
+
+        for (const uint8_t clicks : {2, 3})
+        {
+            for (const bool down : {true, false})
+            {
+                MCScreenInput::PixelButton(SDL_BUTTON_LEFT, down, static_cast<float>(button->x),
+                                           static_cast<float>(button->y), FlowFrame, clicks);
+            }
+
+            CHECK_EQ(plays(), clicks == 2);
+        }
+
+        RunWhileChanging();
+        REQUIRE(MCTestGuest::SettleUntil([] { return OnMainMenu(); }));
+    }
+
     const std::array<std::pair<std::string_view, std::function<void()>>, 5> presses{
         {{"Space", [] { MCScreenInput::RealKey(SDL_SCANCODE_SPACE); }},
          {"F10", [] { MCScreenInput::RealKey(SDL_SCANCODE_F10); }},

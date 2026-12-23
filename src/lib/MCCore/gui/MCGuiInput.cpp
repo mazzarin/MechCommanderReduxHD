@@ -942,6 +942,7 @@ namespace
     {
         constexpr std::array<uint32_t, 8> Modifiers = {VK_SHIFT, VK_CONTROL, VK_MENU,    VK_LWIN,
                                                        VK_RWIN,  VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+        constexpr uint8_t DoubleClick = 2;
 
         switch (message)
         {
@@ -950,9 +951,13 @@ namespace
                 return (lParam & (MCInput::KeyWasDown | MCInput::AltHeld)) == 0 &&
                        !std::ranges::contains(Modifiers, key);
             case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
             case WM_RBUTTONDOWN:
+            case WM_RBUTTONDBLCLK:
             case WM_MBUTTONDOWN:
-                return true;
+            case WM_MBUTTONDBLCLK:
+                // By SDL's count, not the message: the menus' button that started the movie took the first press.
+                return MCInput::PressesInARow() != DoubleClick;
             default:
                 return false;
         }
