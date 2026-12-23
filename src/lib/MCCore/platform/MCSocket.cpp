@@ -123,15 +123,22 @@ namespace
 #endif
 
     /// <summary>
-    /// The TCP option for the seconds sent data may go unacknowledged (macOS's and Windows'; -1 where there is none,
-    /// and the system's own retransmission limit stands).
+    /// The TCP option for how long sent data may go unacknowledged, and its units a second (macOS's and Windows' take
+    /// seconds, Linux's milliseconds; -1 where there is none, and the system's own retransmission limit stands).
     /// </summary>
 #if defined(TCP_RXT_CONNDROPTIME)
     constexpr int DropOption = TCP_RXT_CONNDROPTIME;
 #elif defined(TCP_MAXRT)
     constexpr int DropOption = TCP_MAXRT;
+#elif defined(TCP_USER_TIMEOUT)
+    constexpr int DropOption = TCP_USER_TIMEOUT;
 #else
     constexpr int DropOption = -1;
+#endif
+#ifdef __linux__
+    constexpr int DropUnits = 1000;
+#else
+    constexpr int DropUnits = 1;
 #endif
 
     /// <summary>
@@ -650,7 +657,7 @@ void MCSocketTransport::KeepAlive(MCSocket::Handle socket)
 
     if constexpr (DropOption >= 0)
     {
-        SetOption(native, IPPROTO_TCP, DropOption, times.DropSeconds);
+        SetOption(native, IPPROTO_TCP, DropOption, times.DropSeconds * DropUnits);
     }
 }
 
@@ -664,7 +671,8 @@ std::optional<MCSocket::KeepAliveTimes> MCSocketTransport::KeepAliveOf(MCSocket:
     }
 
     const auto tcp = [&](int name) { return name >= 0 ? OptionOf(native, IPPROTO_TCP, name).value_or(0) : 0; };
-    return MCSocket::KeepAliveTimes{tcp(KeepIdleOption), tcp(TCP_KEEPINTVL), tcp(TCP_KEEPCNT), tcp(DropOption)};
+    return MCSocket::KeepAliveTimes{tcp(KeepIdleOption), tcp(TCP_KEEPINTVL), tcp(TCP_KEEPCNT),
+                                    tcp(DropOption) / DropUnits};
 }
 
 int MCSocketTransport::Send(MCSocket::Handle socket, std::span<const uint8_t> data)

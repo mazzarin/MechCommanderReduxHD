@@ -538,7 +538,7 @@ auto MCBattleSave::Written() -> MCWritten
     MCSaveWriter aside;
     MCSaveArchive between(aside, objects.Keys());
     CheckAll(between, objects.All());
-    misfits.append_range(between.Misfits());
+    misfits.insert(misfits.end(), between.Misfits().begin(), between.Misfits().end());
     return {.Text = writer.Take(), .Misfits = std::move(misfits)};
 }
 

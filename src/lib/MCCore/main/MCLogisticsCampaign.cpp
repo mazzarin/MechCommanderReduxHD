@@ -292,6 +292,13 @@ namespace
     /// <summary>The home team the Clans are.</summary>
     constexpr int32_t ClanHomeTeam = 1;
 
+    /// <summary>The players this machine's team shares its points and tonnage among, one at least.</summary>
+    int32_t HomeTeamSharers()
+    {
+        const std::optional<std::vector<uint32_t>> players = MultiPlayer()->PlayersOnHomeTeam();
+        return players.has_value() ? std::max(static_cast<int32_t>(players->size()), 1) : 1;
+    }
+
     /// <summary>Entry <paramref name="name"/> of a terrain file's TerrainData block; a missing one is reported.</summary>
     template <MCFitValue T> T ReadTerrainEntry(MCFitIniFile& file, std::string_view name)
     {
@@ -981,8 +988,9 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         MpMissionName = ReadRequiredText(file, "MissionName", 0x7f, "No mission file in save game file!");
         PlanningTime = file.Read<uint32_t>("PlanningTime").value_or(DefaultPlanningTime);
 
-        // The team's resource points (typed on the session screen, or configured) are shared among its players.
-        const int32_t teamPlayers = static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+        // The team's resource points (typed on the session screen, or configured) are shared among its players. Port fix:
+        // a team with no players, or no group yet, shares them as one player's would (it divided by none).
+        const int32_t teamPlayers = HomeTeamSharers();
         const MPMatchState& match = MultiPlayer()->Match;
         ResourcePoints = (MultiPlayer()->HomeTeam == 0 ? match.Team1Points : match.Team2Points) / teamPlayers;
 
@@ -1731,7 +1739,7 @@ auto MCLogistics::GetCurrentMission() -> void
         // teammates' (MCDeploy::TeamTons).
         if (!MCCoopIds::Played())
         {
-            MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+            MaxDeployTonnage /= HomeTeamSharers();
         }
         else
         {

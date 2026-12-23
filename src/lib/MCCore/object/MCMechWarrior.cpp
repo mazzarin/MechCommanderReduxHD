@@ -470,7 +470,8 @@ auto MCMechWarrior::GetTacOrderQueue() -> std::vector<MCQueuedTacOrder>
         current.PackedData = {playerOrder.Data[0], playerOrder.Data[1]};
     }
 
-    list.append_range(QueuedOrders.Orders());
+    const std::span<const MCQueuedTacOrder> queued = QueuedOrders.Orders();
+    list.insert(list.end(), queued.begin(), queued.end());
     return list;
 }
 

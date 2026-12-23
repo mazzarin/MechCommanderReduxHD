@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../MCGameFolder.h"
 #include "iface/MCInterfaceTypes.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
@@ -655,7 +656,7 @@ namespace MCTestGame
             const std::filesystem::path root =
                 option ? MCFileSystem::FromUtf8(*option) : std::filesystem::current_path();
 
-            if (!std::filesystem::is_regular_file(root / "SYSTEM.CFG"))
+            if (!MCGameFolder::HasGameData(root))
             {
                 return false;
             }
@@ -808,7 +809,8 @@ namespace MCTestGame
         ParkCursor();
 
         // The scenario loads and then counts down its start-up; run until units are moving.
-        for (int32_t frame = 0; frame < 3000; frame++)
+        // -hdbriefing's wait before the load is real time, however fast the hidden window's frames run.
+        for (int32_t frame = 0; frame < 3000; frame += TestBriefingSeconds > 0 ? 0 : 1)
         {
             RunFrame(1.0f / 15.0f);
 
@@ -909,7 +911,7 @@ namespace MCTestGame
             afterBoot();
         }
 
-        // The intro movie (if any) and the main menu's entrance.
+        // The main menu's entrance.
         for (int32_t frame = 0; frame < 3000; frame++)
         {
             RunFrame(1.0f / 15.0f);
@@ -1139,6 +1141,14 @@ namespace MCTestGame
                 return false;
             }
 
+            // The installer's own PREFS.CFG (its four lines), whatever settings the player's install has: its brightness
+            // changes every colour the tests look at. A test's in the user folder stands.
+            if (const std::filesystem::path prefs = userRoot / PrefsFile; !std::filesystem::exists(prefs))
+            {
+                std::ofstream(prefs, std::ios::binary)
+                    << "FITini\r\n[MechCommander]\r\nb DirectDraw=TRUE\r\nFITend\r\n";
+            }
+
             // Port-only (Redux HD's fan campaigns): --campaign <id> plays the package the game folder's Campaigns\<id>
             // holds, as the game's start does, its writes in the user folder's Campaigns\<id>.
             if (const std::optional<std::string_view> campaign = MCTest::Option("campaign"); campaign.has_value())
@@ -1191,6 +1201,10 @@ namespace MCTestGame
                 std::cout << "  aSystem::start failed\n";
                 return false;
             }
+
+            // The movies are looked for where there are none, as in an install without them: the CD's intro lasts four and
+            // a half minutes, and the time they take changes the frames recorded after them.
+            CDmoviePath = "no movies\\";
 
             // The original's pace and interface size, not AUTO's size for whatever window a test opens (a test, or
             // BootOptions.Started, sets another).

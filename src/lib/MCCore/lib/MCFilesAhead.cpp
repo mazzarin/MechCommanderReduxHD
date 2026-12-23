@@ -773,8 +773,10 @@ void MCFilesAhead::ReadPiecesAhead(std::vector<MCFilePiece> pieces)
                     if (!open.has_value() || open->get() != piece.File)
                     {
                         open = piece.File;
-                        file = MCDiskFile::Open(root / MCFileSystem::FromUtf8(piece.File), MCDiskFileMode::Read,
-                                                MCDiskFileReads::Direct);
+                        // As the disk spells it: the lists' case isn't every install's.
+                        file = MCDiskFile::Open(
+                            MCFileSystem::Resolve(MCFileSystem::ToUtf8(root / MCFileSystem::FromUtf8(piece.File))),
+                            MCDiskFileMode::Read, MCDiskFileReads::Direct);
                     }
 
                     if (file.has_value())

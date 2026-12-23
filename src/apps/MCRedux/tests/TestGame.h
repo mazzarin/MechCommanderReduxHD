@@ -112,9 +112,9 @@ namespace MCTestGame
     std::shared_ptr<MCMover> OrderMissionOneAttack();
 
     /// <summary>
-    /// Boots the whole game as a plain start does (no <c>-mission</c>): the intro, then logistics' main menu. Runs
-    /// frames until the main menu is up. Same rules as <see cref="StartMission"/>: a TEST_CASE_ISOLATED test only, and
-    /// one boot per process (StartMission after it fails, and the reverse).
+    /// Boots the whole game as a plain start does (no <c>-mission</c>), without the intro movies: logistics' main
+    /// menu. Runs frames until the main menu is up. Same rules as <see cref="StartMission"/>: a TEST_CASE_ISOLATED test
+    /// only, and one boot per process (StartMission after it fails, and the reverse).
     /// </summary>
     /// <param name="afterBoot">Run once the game has booted (its paths read from SYSTEM.CFG), before the main menu
     /// shows: where a test sets up what the menu reads (<see cref="PinnedSaves"/>).</param>

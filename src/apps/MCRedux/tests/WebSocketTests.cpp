@@ -136,7 +136,7 @@ namespace
 #elif defined(__APPLE__)
     constexpr std::string_view TimedOutEnding = "NSURLErrorDomain error -1001";
 #else
-    constexpr std::string_view TimedOutEnding{};
+    constexpr std::string_view TimedOutEnding = "(libcurl error 28)";
 #endif
 
     /// <summary>

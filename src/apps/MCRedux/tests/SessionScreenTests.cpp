@@ -435,6 +435,8 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
 
     using MCMenusPictures::CheckMenusFrames;
     REQUIRE(MCTestGame::StartLogistics());
+    // The menus' clock held: the say box's caret blinks by it, and stays on in every frame recorded here.
+    MCRmlMenus::Running()->get().SetClock([] { return 0.0; });
 
     // Ann joins Bob's room: no map, nobody on a team.
     MCTestGuest::OpenLan();
@@ -460,7 +462,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK_EQ(seen.Points1, std::string("300,000"));
     CHECK_EQ(seen.Points2, std::string("300,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to choose the teams."));
-    CheckMenusFrames("room guest map", {0x39bc3325, 0x35668431, 0x9af4bfb0});
+    CheckMenusFrames("room guest map", {0x3c2b5ce5, 0xed1a4f51, 0x51c091b0});
 
     // Bob on team 1, Ann on team 2 with the Clan's mechs, a line each way: the room waits for Bob to begin planning.
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
@@ -480,7 +482,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(seen.Team2.front() == "Ann");
     CHECK_EQ(seen.Map, std::string("Capture Base"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest", {0x7328ad43, 0xb0683691, 0x33d5844c});
+    CheckMenusFrames("room guest", {0x27d8ac43, 0xfc208131, 0xcf21c22c});
 
     // A guest's MATCH OPTIONS: VIEW, the values, the host setting them.
     MCTestGuest::PressInRoom("view-options");
@@ -4456,7 +4458,9 @@ namespace
         GlobalLog()->Room.AssignPlayer(manager.MyPlayerID, 1, 0, false);
         GlobalLog()->Room.AssignPlayer(ann, 2, 0, false);
         GlobalLog()->Room.AssignPlayer(cat, 2, 1, false);
-        GlobalLog()->Room.SetTeamTechBase(2, 1);
+        // Picked, so told to the guests: set alone, only a guest given the room after it would know it.
+        GlobalLog()->Room.SetTechBase(2, 1);
+        CHECK_EQ(GlobalLog()->Room.Team2TechBase, 1);
         GlobalLog()->Room.LoadMission(RolloverMission);
         REQUIRE(
             SettleLong([&] { return !GlobalLog()->Message->IsShowing() && !GlobalLog()->Room.MissionFile.empty(); }));

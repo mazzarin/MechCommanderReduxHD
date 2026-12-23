@@ -129,9 +129,14 @@ namespace
     /// </summary>
     constexpr uint64_t LowestContentRelease = 0;
 
-    /// <summary>This platform's name in release.json.</summary>
+    /// <summary>
+    /// This platform's name in release.json. It names no program for Linux, so a Linux build takes a release's content
+    /// alone (its program is updated by getting a newer package).
+    /// </summary>
 #ifdef _WIN32
     constexpr std::string_view ReleasePlatform = "windows";
+#elif defined(__linux__)
+    constexpr std::string_view ReleasePlatform = "linux";
 #else
     constexpr std::string_view ReleasePlatform = "mac";
 #endif
@@ -317,6 +322,11 @@ namespace
 #ifdef _WIN32
             const bool offersDownload =
                 contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install, MCSetupNames);
+#elif defined(__linux__)
+            // There's no setup: the download's folder is the game's own (MCGameFolder::InstallFolder).
+            const bool offersDownload =
+                contentUpdates && !install.empty() &&
+                MCGameFolder::OffersDownload(*MakeDisk(), install, [](const std::filesystem::path&) { return true; });
 #else
             const bool offersDownload = false;
 #endif

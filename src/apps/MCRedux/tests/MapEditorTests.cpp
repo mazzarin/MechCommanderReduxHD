@@ -364,7 +364,7 @@ TEST_CASE("map editor: the install's room packet template takes a map's keys and
         return;
     }
 
-    std::ifstream file(MCFileSystem::GameRoot() / "Teditor" / "MPK.txt", std::ios::binary);
+    std::ifstream file(MCFileSystem::Resolve("Teditor\\MPK.txt"), std::ios::binary);
     REQUIRE(file.good());
     const std::string original((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const MCMapPacketKeys keys{.Needs = MCNeedsWords(MCMatchFeature::ManyTurrets | MCMatchFeature::NightLights),

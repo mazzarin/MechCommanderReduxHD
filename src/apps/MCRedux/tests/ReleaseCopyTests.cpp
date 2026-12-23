@@ -69,6 +69,35 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="path"/> in scratch folder <paramref name="folder"/> as the disk spells what is there of it, so a
+    /// disk that tells names' case apart holds one DATA folder, as Windows' does.
+    /// </summary>
+    std::filesystem::path Spelled(const std::filesystem::path& folder, const std::filesystem::path& path)
+    {
+        std::filesystem::path spelled = folder;
+
+        for (const std::filesystem::path& part : path)
+        {
+            std::filesystem::path next = spelled / part;
+
+            if (std::filesystem::is_directory(spelled) && !std::filesystem::exists(next))
+            {
+                for (const auto& entry : std::filesystem::directory_iterator(spelled))
+                {
+                    if (MCIEquals(MCFileSystem::ToUtf8(entry.path().filename()), MCFileSystem::ToUtf8(part)))
+                    {
+                        next = entry.path();
+                    }
+                }
+            }
+
+            spelled = std::move(next);
+        }
+
+        return spelled;
+    }
+
+    /// <summary>
     /// A multiplayer mission's file at <paramref name="path"/> naming <paramref name="scenario"/> (as the game writes
     /// one: a packet file whose packet 0 is its settings).
     /// </summary>
@@ -311,7 +340,7 @@ TEST_CASE(
                                               {"data\\missions\\warriors\\newpilot.fit", "the mod's new pilot"}});
     WriteArchive(game.Path() / "MISSION.FST",
                  {{Profile, "FITini\n; the mod's profile\nFITend\n"}, {Pilot, "FITini\n; the mod's pilot\nFITend\n"}});
-    Write(user.Path() / "data" / "objects" / "compbas.csv", "1,the mod's laser,3\n");
+    Write(Spelled(user.Path(), "data/objects/compbas.csv"), "1,the mod's laser,3\n");
     WriteArchive(game.Path() / "FANMAP.FST", {{"data\\missions\\fanmap.fit", "the fan map's scenario"}});
 
     const MCGameFiles files(game.Path(), user.Path());
@@ -451,7 +480,7 @@ TEST_CASE("release copy: a match's data hash is the release's whatever mods the 
     WriteArchive(modded.Path() / "AA_MOD.FST", {{GameSystem, "FITini\n; the mod's game system\nFITend\n"},
                                                 {"data\\missions\\warriors\\newpilot.fit", "the mod's new pilot"}});
     WriteArchive(modded.Path() / "MISSION.FST", {{Pilot, "FITini\n; the mod's pilot\nFITend\n"}});
-    Write(moddedUser.Path() / "data" / "objects" / "compbas.csv", "1,the mod's laser,3\n");
+    Write(Spelled(moddedUser.Path(), "data/objects/compbas.csv"), "1,the mod's laser,3\n");
     const auto [moddedHash, moddedFiles] = matchHash(modded.Path(), moddedUser.Path());
 
     CHECK(moddedFiles == cleanFiles);
@@ -477,8 +506,8 @@ TEST_CASE("release copy: a map's own archive bringing pilots' files leaves every
     const auto setUp = [](const std::filesystem::path& folder, bool mapArchive)
     {
         WriteRelease(folder);
-        WriteMission(folder / "data" / "savegame" / "STOCK.MPK", "stock");
-        Write(folder / "data" / "missions" / "stock.fit",
+        WriteMission(Spelled(folder, "data/savegame/STOCK.MPK"), "stock");
+        Write(Spelled(folder, "data/missions/stock.fit"),
               "FITini\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
 
         if (mapArchive)
@@ -536,8 +565,8 @@ TEST_CASE("release copy: a map's computer units' profiles from its own archive c
     const auto setUp = [](const std::filesystem::path& folder, std::string_view units, std::string_view players)
     {
         WriteRelease(folder);
-        WriteMission(folder / "data" / "savegame" / "STOCK.MPK", "stock");
-        Write(folder / "data" / "missions" / "stock.fit",
+        WriteMission(Spelled(folder, "data/savegame/STOCK.MPK"), "stock");
+        Write(Spelled(folder, "data/missions/stock.fit"),
               "FITini\n[Parts]\nul NumParts = 2\n[Part1]\nst ObjectProfile = \"pm999998\"\nb PlayerPart = TRUE\n"
               "[Part2]\nst ObjectProfile = \"pm999999\"\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
         WriteArchive(folder / "STARBASE.FST", {{Profile, std::string(units)}, {PlayersProfile, std::string(players)}});
@@ -600,7 +629,7 @@ TEST_CASE("release copy: the component list kept across missions is read again w
     }
 
     REQUIRE(modded != *release);
-    Write(user.Path() / "data" / "objects" / "compbas.csv", modded);
+    Write(Spelled(user.Path(), "data/objects/compbas.csv"), modded);
 
     const auto named = [](std::string_view word)
     {
@@ -633,10 +662,10 @@ TEST_CASE("release copy: in a match a fan map's own files, which the copy doesn'
     const MCScratchFolder user(Group, "fan-map-user");
     WriteRelease(game.Path());
     InstallRelease(game.Path());
-    WriteMission(game.Path() / "data" / "savegame" / "FANMAP.MPK", "fanmap");
-    Write(game.Path() / "data" / "missions" / "fanmap.fit",
+    WriteMission(Spelled(game.Path(), "data/savegame/FANMAP.MPK"), "fanmap");
+    Write(Spelled(game.Path(), "data/missions/fanmap.fit"),
           "FITini\n[TerrainSystem]\nst TerrainFileName = \"fanmap\"\nFITend\n");
-    Write(game.Path() / "data" / "terrain" / "fanmap.dat", "the fan map's cells");
+    Write(Spelled(game.Path(), "data/terrain/fanmap.dat"), "the fan map's cells");
 
     const auto matchHash = [&]
     {
@@ -647,7 +676,7 @@ TEST_CASE("release copy: in a match a fan map's own files, which the copy doesn'
 
     const auto [hash, mapFiles] = matchHash();
     CHECK(std::ranges::find(mapFiles, std::string("data\\terrain\\fanmap.dat")) != mapFiles.end());
-    Write(game.Path() / "data" / "terrain" / "fanmap.dat", "another version's cells");
+    Write(Spelled(game.Path(), "data/terrain/fanmap.dat"), "another version's cells");
     CHECK(matchHash().first != hash);
 }
 
@@ -665,8 +694,8 @@ TEST_CASE("release copy: in a match a stray file of the release's map counts onl
     WriteArchive(game.Path() / "TERRAIN.FST", {{"data\\terrain\\stock.dat", "the release's cells"},
                                                {"data\\terrain\\stock.elv", "the release's heights"}});
     std::filesystem::remove(game.Path() / "DATA" / "SAVEGAME" / "STOCK.MPK");
-    WriteMission(game.Path() / "DATA" / "SAVEGAME" / "STOCK.MPK", "stock");
-    Write(game.Path() / "data" / "missions" / "stock.fit",
+    WriteMission(Spelled(game.Path(), "DATA/SAVEGAME/STOCK.MPK"), "stock");
+    Write(Spelled(game.Path(), "data/missions/stock.fit"),
           "FITini\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
     InstallRelease(game.Path());
 
@@ -771,10 +800,10 @@ TEST_CASE("release copy: the data's hash is kept from one match to the next, and
     const MCScratchFolder user(Group, "kept-hash-user");
     WriteRelease(game.Path());
     InstallRelease(game.Path());
-    WriteMission(game.Path() / "data" / "savegame" / "FANMAP.MPK", "fanmap");
-    Write(game.Path() / "data" / "missions" / "fanmap.fit",
+    WriteMission(Spelled(game.Path(), "data/savegame/FANMAP.MPK"), "fanmap");
+    Write(Spelled(game.Path(), "data/missions/fanmap.fit"),
           "FITini\n[TerrainSystem]\nst TerrainFileName = \"fanmap\"\nFITend\n");
-    Write(game.Path() / "data" / "terrain" / "fanmap.dat", "the fan map's cells");
+    Write(Spelled(game.Path(), "data/terrain/fanmap.dat"), "the fan map's cells");
     WriteArchive(game.Path() / "AA_MOD.FST", {{GameSystem, "FITini\n; the mod's game system\nFITend\n"}});
     const MCGameFiles files(game.Path(), user.Path());
 
