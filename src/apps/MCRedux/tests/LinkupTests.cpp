@@ -1035,10 +1035,17 @@ TEST_CASE("linkup: messages sent in turn all reach an answering player, in order
     CHECK(guestOnHost->HasPlayerNumber);
 }
 
+namespace
+{
+    /// <summary>The passes of the network in which what a game sent, or its going, has surely come (in this process).</summary>
+    constexpr int32_t PassesToHear = 10;
+}
+
 /// <summary>
 /// H010: while a guest's window is held (HoldMessages) its host's messages are verified, more of them than the numbers
 /// they have, and none is acted on: they're handed over in order afterwards, all of them. The host leaving in a hold is
-/// heard of after it too, and what it had sent goes unread, as when both come in one frame.
+/// heard of after it too, behind what it had sent in the frames before. Red before: every leaving was acted on ahead of
+/// every message of the hold, and what the leaver had sent went unread.
 /// </summary>
 TEST_CASE("linkup: messages that come while the window is held are answered then, and acted on afterwards, in order")
 {
@@ -1088,11 +1095,60 @@ TEST_CASE("linkup: messages that come while the window is held are answered then
     REQUIRE(holdUntil([&] { return guestOnHost->VerifyList.empty(); }));
     host->LeaveSession();
     host.reset();
-    REQUIRE(holdUntil([&] { return !guest.SystemMessages.empty(); }));
+    int32_t passes = 0;
+    REQUIRE(holdUntil([&] { return ++passes > PassesToHear; }));
     CHECK(guest.GetPlayer(hostId) != nullptr);
     guest.ProcessMessages();
     CHECK(guest.GetPlayer(hostId) == nullptr);
-    CHECK(received == InOrder(Bursts * EachBurst));
+    CHECK(received == InOrder(Bursts * EachBurst + 1));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host's last word to its guest (REMATCH's, say), then the end of its session, both while the
+/// guest's window is held: the word is acted on, then the session's end, and nothing of that session after it. Red before:
+/// the end came first, and the word went unread: a guest who held the window as its host went on to a REMATCH lost it.
+/// </summary>
+TEST_CASE("linkup: a host's last word while the window is held is acted on before the end of its session")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(*host, guest, "127.0.0.1:29141");
+    std::vector<uint32_t> received;
+    std::optional<size_t> receivedAtEnd;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    guest.SystemCallback = [&](MCFidpMessage& msg)
+    {
+        if (ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType == DPSYS_SESSIONLOST)
+        {
+            receivedAtEnd = received.size();
+        }
+    };
+
+    SendBurstMessage(*host, guest, 0);
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        host->ProcessMessages();
+        guest.HoldMessages();
+    }
+
+    REQUIRE(guestOnHost->VerifyList.empty());
+    host->HandsOn = false;
+    host->LeaveSession();
+    host.reset();
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        guest.HoldMessages();
+    }
+
+    CHECK(received.empty());
+    CHECK(!receivedAtEnd.has_value());
+    guest.ProcessMessages();
+    CHECK(received == InOrder(1));
+    CHECK(receivedAtEnd == std::optional<size_t>(1));
 }
 
 /// <summary>
