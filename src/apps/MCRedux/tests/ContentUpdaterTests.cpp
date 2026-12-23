@@ -279,6 +279,39 @@ namespace
         std::shared_ptr<MCGate> _Gate;
     };
 
+    /// <summary>The release's files hosted in a folder; what happens meanwhile comes once its signed files are read.</summary>
+    class MCOvertakenSource final : public MCContentStage::MCSource
+    {
+    public:
+        MCOvertakenSource(std::filesystem::path folder, std::function<void()> meanwhile)
+            : _Inner(std::move(folder)), _Meanwhile(std::move(meanwhile))
+        {
+        }
+
+        std::expected<void, std::string> Fetch(std::string_view name, const std::filesystem::path& to, uint64_t size,
+                                               const std::function<bool(std::span<const char>)>& received) override
+        {
+            return _Inner.Fetch(name, to, size, received);
+        }
+
+        std::expected<std::string, std::string> Read(std::string_view name, size_t most) override
+        {
+            return _Inner.Read(name, most);
+        }
+
+        std::expected<MCSignedFiles, std::string> ReadSigned(std::string_view keyList, std::string_view releases,
+                                                             size_t most) override
+        {
+            auto read = _Inner.ReadSigned(keyList, releases, most);
+            _Meanwhile();
+            return read;
+        }
+
+    private:
+        MCFolderSource _Inner;
+        std::function<void()> _Meanwhile;
+    };
+
     /// <summary>A transfer stalled on the network: its downloads wait, saying nothing, until it's cancelled.</summary>
     struct MCStall
     {
@@ -2244,6 +2277,105 @@ TEST_CASE(
     REQUIRE(MCContentUpdater::Skip(setup, *disk, **offer).has_value());
     REQUIRE(MCContentUpdater::ForgetSkip(setup, *disk).has_value());
     CHECK_EQ(Read(kept), good);
+}
+
+TEST_CASE("content updater: update.json gone, or behind its copy, goes by the newest of the two; only both gone is new")
+{
+    MCHostedRelease release("kept-newest");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    const std::filesystem::path kept = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptFile);
+    const std::filesystem::path copy = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptCopyFile);
+    MCFolderSource source(release.Host.Path());
+    release.Publish(5, 2, RunningBuild);
+    REQUIRE(MCContentUpdater::Check(setup, *disk, source).has_value());
+    const std::string good = Read(kept);
+    const auto refusedAsOlder = [&]
+    {
+        const auto checked = MCContentUpdater::Check(setup, *disk, source);
+        return !checked.has_value() && checked.error().find("older than issue 5") != std::string::npos;
+    };
+
+    // Either gone (red before: update.json's was taken for a new copy's, and the older issue was written over both).
+    release.Publish(4, 2, RunningBuild);
+    REQUIRE(std::filesystem::remove(kept));
+    CHECK(refusedAsOlder());
+    CHECK_EQ(Read(copy), good);
+    Write(kept, good);
+    REQUIRE(std::filesystem::remove(copy));
+    CHECK(refusedAsOlder());
+
+    // Either behind the other, by an issue or an epoch (red before: update.json's own went, whatever the copy's).
+    const std::string behind =
+        MCReleaseFile::KeptText({.KeyListIssue = 1, .ReleaseIssue = 3, .RolloutNumber = 7, .Skipped = 9});
+
+    for (const auto& [older, newer] : {std::pair(kept, copy), std::pair(copy, kept)})
+    {
+        Write(older, behind);
+        Write(newer, good);
+        CHECK(refusedAsOlder());
+        Write(newer, MCReleaseFile::KeptText({.KeyListIssue = 1, .ReleaseIssue = 1, .Epoch = 1, .RolloutNumber = 7}));
+        const auto earlier = MCContentUpdater::Check(setup, *disk, source);
+        REQUIRE(!earlier.has_value());
+        CHECK(earlier.error().find("epoch") != std::string::npos);
+    }
+
+    // The skip goes with the newest too, and a check puts both right by it.
+    release.Publish(5, 2, RunningBuild);
+    Write(kept, behind);
+    Write(copy, good);
+    const auto offer = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(offer.has_value());
+    CHECK(offer->has_value());
+    CHECK_EQ(Read(kept), good);
+    CHECK_EQ(Read(copy), good);
+
+    // Both gone: a new copy's, whatever the issue.
+    release.Publish(4, 2, RunningBuild);
+    REQUIRE(std::filesystem::remove(kept));
+    REQUIRE(std::filesystem::remove(copy));
+    const auto fresh = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(fresh.has_value());
+    CHECK(fresh->has_value());
+}
+
+TEST_CASE("content updater: a slow check never puts back what another game's check, or a skip, kept meanwhile")
+{
+    MCHostedRelease release("kept-overtaken");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    const std::filesystem::path kept = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptFile);
+    const std::filesystem::path copy = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptCopyFile);
+    MCFolderSource source(release.Host.Path());
+    release.Publish(5, 2, RunningBuild);
+    const auto offer = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(offer.has_value());
+    REQUIRE(offer->has_value());
+
+    // The other game's check reads issue 6 while this one's issue 5 is on its way (red before: 5 written over it).
+    MCOvertakenSource overtaken(release.Host.Path(),
+                                [&]
+                                {
+                                    release.Publish(6, 2, RunningBuild);
+                                    REQUIRE(MCContentUpdater::Check(setup, *disk, source).has_value());
+                                });
+    const auto slow = MCContentUpdater::Check(setup, *disk, overtaken);
+    REQUIRE(!slow.has_value());
+    CHECK(slow.error().find("older than issue 6") != std::string::npos);
+    const auto after = MCReleaseFile::ReadKept(Read(kept));
+    REQUIRE(after.has_value());
+    CHECK_EQ(after->ReleaseIssue, uint64_t{6});
+    CHECK_EQ(Read(copy), Read(kept));
+
+    // The player skips the release while a check is on its way (red before: the skip undone, the release offered again).
+    MCOvertakenSource skipped(release.Host.Path(),
+                              [&] { REQUIRE(MCContentUpdater::Skip(setup, *disk, **offer).has_value()); });
+    const auto checked = MCContentUpdater::Check(setup, *disk, skipped);
+    REQUIRE(checked.has_value());
+    CHECK(!checked->has_value());
+    const auto still = MCReleaseFile::ReadKept(Read(kept));
+    REQUIRE(still.has_value());
+    CHECK_EQ(still->Skipped, uint64_t{2});
 }
 
 TEST_CASE("content updater: REPAIR and the first start never install a release older than the one installed; after a "
