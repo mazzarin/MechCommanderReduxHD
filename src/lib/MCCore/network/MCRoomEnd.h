@@ -357,13 +357,6 @@ namespace MCRoomEnd
     bool OpensInPlace();
 
     /// <summary>
-    /// Port-only (SPEC-rematch.md): a guest's room on its match's next session has seated player
-    /// <paramref name="playerId"/>: one of the match's goes in its slot from the match if it's free, as its host's room
-    /// places it (MCRoomModel::PlaceByName).
-    /// </summary>
-    void PlaceArrival(MCRoomModel& room, uint32_t playerId);
-
-    /// <summary>
     /// Port-only (SPEC-rematch.md): a guest's room on its match's next session seats the players come into it at once
     /// (MCRoomModel::SeatArrivals), as their choices are heard and each frame, not on its tick: a host back from its
     /// results goes from its place there straight to its slot.
@@ -407,7 +400,8 @@ namespace MCRoomEnd
 
     /// <summary>
     /// The host shows its room again (MCRoomModel::ShowRoomAgain), or seats a newcomer in place
-    /// (MCRoomModel::GiveNewcomerTheRoom): a rematch's player who returned goes back to its team and slot.
+    /// (MCRoomModel::GiveNewcomerTheRoom): a rematch's player who returned goes back to its team and slot, once. A guest's
+    /// room shows it there too as it seats it (MCRoomModel::SeatArrivals).
     /// </summary>
     void PlaceReturning(MCRoomModel& room);
 

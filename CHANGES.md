@@ -823,6 +823,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When the host of a rematch's room restarts into an update and opens it again, the room starts afresh.
   Before, the players back in it saw the host as still on the last match's results.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
+- **Redux HD.** A player the host takes off a team in a rematch's room stays off it when another player comes back
+  from the results. Before, both went back to the teams they had played on.
+- **Redux HD.** Two players with the same name keep their own teams when a match goes back from its planning to its
+  room. Before, they could change teams.
 
 ### Graphics and Text
 

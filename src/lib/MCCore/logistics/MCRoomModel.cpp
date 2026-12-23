@@ -33,6 +33,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "sound/MCSoundSystem.h"
 
@@ -1096,77 +1097,55 @@ auto MCRoomModel::SetTeamsAgain(const std::array<int8_t, 2>& techBases, const st
 
 auto MCRoomModel::Picks() const -> MCRoomPicks
 {
-    MCRoomPicks picks;
-    picks.Mission = HasMission() ? LoadedMission : std::string();
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    const auto names =
-        [&manager](const std::array<uint32_t, TeamSlots>& players, std::array<std::string, TeamSlots>& into)
-    {
-        for (size_t slot = 0; slot < TeamSlots; ++slot)
-        {
-            const std::shared_ptr<MCFidpPlayer> player =
-                players[slot] != NoPlayer ? manager.GetPlayer(players[slot]) : nullptr;
-            into[slot] = player != nullptr ? player->Name : std::string();
-        }
-    };
-
-    names(Team1Players, picks.Team1);
-    names(Team2Players, picks.Team2);
-    picks.TechBases = {Team1TechBase, Team2TechBase};
-    picks.Points = {Team1Points, Team2Points};
-    return picks;
+    return {.Mission = HasMission() ? LoadedMission : std::string(),
+            .Team1 = Team1Players,
+            .Team2 = Team2Players,
+            .TechBases = {Team1TechBase, Team2TechBase},
+            .Points = {Team1Points, Team2Points}};
 }
 
-auto MCRoomModel::TakePicks(const MCRoomPicks& picks) -> void
+auto MCRoomModel::TakePicks(MCRoomPicks& picks) -> void
 {
     if (!picks.Mission.empty())
     {
         LoadMission(picks.Mission);
     }
 
-    PlaceByName(picks);
+    PlaceReturning(picks);
     SetTeamsAgain(picks.TechBases, picks.Points);
 }
 
-auto MCRoomModel::PlaceByName(const MCRoomPicks& picks, uint32_t only) -> void
+auto MCRoomModel::PlaceReturning(MCRoomPicks& picks) -> void
 {
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-
     for (int8_t team = Team1; team <= Team2; ++team)
     {
-        const std::array<std::string, TeamSlots>& names = team == Team1 ? picks.Team1 : picks.Team2;
+        std::array<uint32_t, TeamSlots>& starters = team == Team1 ? picks.Team1 : picks.Team2;
+        const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
 
         for (size_t slot = 0; slot < TeamSlots; ++slot)
         {
-            const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
+            const auto back = std::ranges::find_if(
+                Seats, [starter = starters[slot]](const MCSeat& seat)
+                { return starter != NoPlayer && seat.Id != NoPlayer && MCRematch::AtStart(seat.Id) == starter; });
 
-            if (names[slot].empty() || players[slot] != NoPlayer)
+            if (back == Seats.end())
             {
                 continue;
             }
 
-            // The player of that name in the room, on no team yet.
-            const auto& inRoom = manager.GetPlayers(nullptr);
-            const auto named = std::ranges::find_if(inRoom,
-                                                    [&](const std::shared_ptr<MCFidpPlayer>& player)
-                                                    {
-                                                        return player != nullptr && player->Name == names[slot] &&
-                                                               (only == NoPlayer || player->Id == only) &&
-                                                               SeatIndexOf(player->Id).has_value() &&
-                                                               FindSlot(Team1Players, player->Id) < 0 &&
-                                                               FindSlot(Team2Players, player->Id) < 0;
-                                                    });
+            starters[slot] = NoPlayer;
 
-            if (named != inRoom.end())
+            if (players[slot] == NoPlayer && FindSlot(Team1Players, back->Id) < 0 &&
+                FindSlot(Team2Players, back->Id) < 0)
             {
-                SDL_Log("Session screen: %s back in team %d's slot %zu", names[slot].c_str(), team, slot);
-                AssignPlayer((*named)->Id, team, static_cast<int8_t>(slot), false);
+                SDL_Log("Session screen: %s back in team %d's slot %zu", back->Name.c_str(), team, slot);
+                AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false);
             }
         }
     }
 }
 
-auto MCRoomModel::ShowPicks(const MCRoomPicks& picks) -> void
+auto MCRoomModel::ShowPicks(MCRoomPicks& picks) -> void
 {
     if (Hosting())
     {
@@ -1179,7 +1158,7 @@ auto MCRoomModel::ShowPicks(const MCRoomPicks& picks) -> void
         LoadMission(path);
     }
 
-    PlaceByName(picks);
+    PlaceReturning(picks);
 
     for (int8_t team = Team1; team <= Team2; ++team)
     {
@@ -1402,7 +1381,7 @@ auto MCRoomModel::SeatArrivals() -> void
         if (player != nullptr && player->HasPlayerNumber && !SeatIndexOf(player->Id).has_value() &&
             !MCRoomEnd::OnResults(player->Id) && SeatNewcomer(player->Id))
         {
-            MCRoomEnd::PlaceArrival(*this, player->Id);
+            MCRoomEnd::PlaceReturning(*this);
         }
     }
 }

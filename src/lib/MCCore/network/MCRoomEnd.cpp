@@ -245,7 +245,10 @@ namespace
     MCBackToGames ToGames;
     /// <summary>The host's internet game coming back to its place on the service, the room then opened.</summary>
     std::optional<MCMatchRoom> Reopening;
-    /// <summary>The host's rematch's picks, which each player takes again as it returns (until the next match).</summary>
+    /// <summary>
+    /// The match's picks, whose slots its players take again as they return to its rematch's room, each once (until the next
+    /// match): the host's, and a guest's, which shows the room by them and may be left it.
+    /// </summary>
     std::optional<MCRoomPicks> Returning;
     /// <summary>A guest's host said it hosts its room again: the guest leaves (its results closed) and joins it.</summary>
     std::optional<MCRejoin> Rejoin;
@@ -563,8 +566,9 @@ namespace
         MCMenuScreens::OpenRoom("room again");
         // Port-only (Redux HD): the match's map gave its starting values to the host's options already: loaded again
         // with the picks, it leaves them as the host changed them (MCMultiPlayer::TakeMapOptions).
-        game.MapOptionsFrom = room.Picks.Mission;
-        GlobalLog()->Room.TakePicks(room.Picks);
+        Returning = room.Picks;
+        game.MapOptionsFrom = Returning->Mission;
+        GlobalLog()->Room.TakePicks(*Returning);
         // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's room goes on to its
         // mission (the next after a win), every player seated by their key again.
         MCCoopSession::RoomReopened();
@@ -588,7 +592,6 @@ namespace
         MCSessionManager& manager = *game->SessionManager;
         SDL_Log("Room end: hosting \"%s\" again for the rematch", room.Name.c_str());
         LeaveRoomNow(*game);
-        Returning = room.Picks;
 
         if (room.From == MCRoomEnd::MCGames::Internet)
         {
@@ -785,7 +788,6 @@ namespace
     {
         SDL_Log("Room end: the room's next session couldn't be hosted under the results");
         Next.reset();
-        Returning.reset();
 
         if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
         {
@@ -859,7 +861,6 @@ namespace
             game->InMission = true;
         }
 
-        Returning = room.Picks;
         Next = MCNext{.Hosting = true, .From = room.From};
 
         if (room.From == MCRoomEnd::MCGames::Internet)
@@ -1183,7 +1184,7 @@ namespace
         game->TakeSessionHost();
         game->InMission = false;
 
-        if (game->IsHost && !Returning.has_value() && MatchRoom.has_value())
+        if (MatchRoom.has_value())
         {
             Returning = MatchRoom->Picks;
         }
@@ -1206,9 +1207,9 @@ namespace
 
         // A guest's drawn at once from the match, as its host's room places everyone (its word comes as it can: once
         // the host is back from its results, the mission once every game has checked its file).
-        if (!game->IsHost && MatchRoom.has_value() && GlobalLog()->Room.Made())
+        if (!game->IsHost && Returning.has_value() && GlobalLog()->Room.Made())
         {
-            GlobalLog()->Room.ShowPicks(MatchRoom->Picks);
+            GlobalLog()->Room.ShowPicks(*Returning);
         }
 
         // The host keeps the places of the guests it told who aren't in yet: an older build's (rejoining through its
@@ -1941,7 +1942,7 @@ auto MCRoomEnd::PlanningBackToRoom() -> bool
     }
 
     SDL_Log("Room end: nobody is left on one of the match's teams; back to the room");
-    const MCRoomPicks picks = GlobalLog()->Room.Picks();
+    MCRoomPicks picks = GlobalLog()->Room.Picks();
     MatchRoom.reset();
     MCRematch::Forget();
     MCMcoSeats::MatchOver();
@@ -1999,7 +2000,8 @@ auto MCRoomEnd::MatchStarts() -> void
                                                       .Me = me,
                                                       .Colour = MCChatView::ColourOf(player->PlayerNumber),
                                                       .Chooses = me || TakesRematchAll(*game, player->Id),
-                                                      .HeardFrom = player->Id});
+                                                      .HeardFrom = player->Id,
+                                                      .AtStart = player->Id});
             }
         }
     }
@@ -2167,12 +2169,12 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
 
         for (int8_t team = MCRoomModel::Team1; team <= MCRoomModel::Team2; ++team)
         {
-            const auto& names = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
+            const auto& starters = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
 
-            if (const auto slot = std::ranges::find(names, player.Name); slot != names.end())
+            if (const auto slot = std::ranges::find(starters, player.AtStart); slot != starters.end())
             {
                 place.Team = team;
-                place.Slot = static_cast<int32_t>(slot - names.begin());
+                place.Slot = static_cast<int32_t>(slot - starters.begin());
             }
         }
 
@@ -2185,16 +2187,6 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
 auto MCRoomEnd::OpensInPlace() -> bool
 {
     return OpeningInPlace;
-}
-
-auto MCRoomEnd::PlaceArrival(MCRoomModel& room, uint32_t playerId) -> void
-{
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-
-    if (game != nullptr && game->IsHost == 0 && Next.has_value() && Next->In && MatchRoom.has_value())
-    {
-        room.PlaceByName(MatchRoom->Picks, playerId);
-    }
 }
 
 auto MCRoomEnd::SeatArrivals() -> void
@@ -2531,7 +2523,7 @@ auto MCRoomEnd::PlaceReturning(MCRoomModel& room) -> void
 {
     if (Returning.has_value())
     {
-        room.PlaceByName(*Returning);
+        room.PlaceReturning(*Returning);
     }
 }
 

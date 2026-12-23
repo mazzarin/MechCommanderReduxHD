@@ -62,21 +62,22 @@ namespace
     /// The match's player session player <paramref name="playerId"/> is: the one it was in the battle or last heard for
     /// (MCRematch::MCPlayer::HeardFrom), else the first of its name whose player has left (it comes back with another
     /// id in the next session), else the first of its name (which SpeaksFor turns away). Two players of one name each
-    /// keep their own choice. The id counts only under its name (or for one gone, whose name the session no longer
-    /// knows): a battle's id given to another player in the next session isn't that player's.
+    /// keep their own choice, this game's own never another's. The id counts only under its name (or for one gone, whose
+    /// name the session no longer knows): a battle's id given to another player in the next session isn't that player's.
     /// </summary>
     MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
     {
-        if (const auto heard =
-                std::ranges::find_if(Match, [playerId, name](const MCRematch::MCPlayer& player)
-                                     { return player.HeardFrom == playerId && (name.empty() || player.Name == name); });
+        if (const auto heard = std::ranges::find_if(
+                Match, [playerId, name](const MCRematch::MCPlayer& player)
+                { return !player.Me && player.HeardFrom == playerId && (name.empty() || player.Name == name); });
             heard != Match.end())
         {
             return &*heard;
         }
 
-        const auto free = std::ranges::find_if(Match, [name](const MCRematch::MCPlayer& player)
-                                               { return player.Name == name && !InSession(player.HeardFrom); });
+        const auto free =
+            std::ranges::find_if(Match, [name](const MCRematch::MCPlayer& player)
+                                 { return !player.Me && player.Name == name && !InSession(player.HeardFrom); });
         return free != Match.end() ? &*free : PlayerNamed(name);
     }
 
@@ -279,6 +280,33 @@ auto MCRematch::OtherOf(uint32_t playerId) -> const MCPlayer*
 {
     const MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
     return player != nullptr && !player->Me ? player : nullptr;
+}
+
+auto MCRematch::AtStart(uint32_t playerId) -> uint32_t
+{
+    if (!Begun)
+    {
+        return playerId;
+    }
+
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game != nullptr && game->SessionManager != nullptr && playerId == game->SessionManager->MyPlayerID)
+    {
+        const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
+        return me != Match.end() ? me->AtStart : 0;
+    }
+
+    MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
+
+    // A newcomer of the name of one of the match's still here isn't that player.
+    if (player == nullptr || player->Me || (player->HeardFrom != playerId && InSession(player->HeardFrom)))
+    {
+        return 0;
+    }
+
+    player->HeardFrom = playerId;
+    return player->AtStart;
 }
 
 auto MCRematch::Players() -> std::span<const MCPlayer>
