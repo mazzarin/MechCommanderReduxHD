@@ -695,6 +695,8 @@ TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over
     Press(SDL_SCANCODE_F6);
     REQUIRE(WaitFor([] { return NoticeWords() == MCQuickSave::SavedText; }));
     const std::vector<uint8_t> good = BytesOf(QuickSaveFile());
+    REQUIRE(MCMissionSave::Take().Write(PathOf("named")));
+    const std::vector<uint8_t> goodNamed = BytesOf(PathOf("named"));
     static_cast<void>(Play(0, SavedAfter));
 
     // The value wrong only as it's saved, never as a frame draws.
@@ -708,7 +710,10 @@ TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over
     CHECK(named == MCSaves::MCWritten::Failed);
     CHECK(!saves.Writes());
     CHECK_EQ(NoticeWords(), std::string(MCSavesMenu::SaveFailedText));
+    // (One begun all the same is on the disk by now.)
+    saves.TakeLook();
     CHECK(BytesOf(QuickSaveFile()) == good);
+    CHECK(BytesOf(PathOf("named")) == goodNamed);
 
     // Right again, it saves.
     MCQuickSave::Save();

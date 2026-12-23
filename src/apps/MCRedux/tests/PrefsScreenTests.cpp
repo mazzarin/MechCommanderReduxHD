@@ -1128,7 +1128,7 @@ TEST_CASE_ISOLATED("game: the Pause key's box takes Enter and Escape for itself,
     MCQuickSave::Save();
     REQUIRE(MCQuickSave::Finish());
 
-    for (const MCKeyCommand bound : {MCKeyCommand::QuickLoad, MCKeyCommand::Stop})
+    for (const MCKeyCommand bound : {MCKeyCommand::Stop, MCKeyCommand::QuickLoad})
     {
         MCTest::Scope scope(bound == MCKeyCommand::Stop ? "STOP" : "QUICK LOAD");
         uint32_t& key = tactical->Keys[static_cast<size_t>(bound)];

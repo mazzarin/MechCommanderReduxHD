@@ -165,29 +165,9 @@ namespace
 
         return wrong;
     }
-}
 
-TEST_CASE("a battle's save: the names its values are saved under are the ones earlier saves have")
-{
-    std::map<std::string_view, std::string> now;
-#define MC_SAVE_NAMED(kind, name) now.emplace(#name, NamesNow<name>(#name));
-    MC_SAVE_CLASSES(MC_SAVE_NAMED)
-#undef MC_SAVE_NAMED
-
-    // A name gone or changed: an earlier save's value under it would be passed over without a word, and the battle play
-    // on with the mission's own. It needs a step from the older saves (SPEC-mission-save.md, "After a new release"),
-    // then the line above in MissionSaveNames.inc. A name that is only new needs the line alone.
-    CHECK_EQ(OtherThanInSaves(now), 0);
-}
-
-/// <summary>
-/// A save has an enum's value by its name in the code (MCEnumNames), so renaming one is a change to the saves: a battle
-/// that holds the old name is refused. Red before: nothing said so.
-/// </summary>
-TEST_CASE("a battle's save: the names its enums' values are saved as are the ones earlier saves have")
-{
-    std::map<std::string_view, std::string> now;
-    const auto add = [&now](const std::vector<MCFieldNote>& notes)
+    /// <summary>What a class's saved fields and its enums' values are named now, each by the class's or enum's name.</summary>
+    void AddEnums(std::map<std::string_view, std::string>& now, const std::vector<MCFieldNote>& notes)
     {
         for (const MCFieldNote& note : notes)
         {
@@ -199,15 +179,63 @@ TEST_CASE("a battle's save: the names its enums' values are saved as are the one
                 now.emplace(note.Enum, LineOf(names));
             }
         }
-    };
-#define MC_SAVE_ENUMS(kind, name) add(NotesOf<name>());
-    MC_SAVE_CLASSES(MC_SAVE_ENUMS)
+    }
+
+    std::map<std::string_view, std::string> ClassesNow()
+    {
+        std::map<std::string_view, std::string> now;
+#define MC_SAVE_NAMED(kind, name) now.emplace(#name, NamesNow<name>(#name));
+        MC_SAVE_CLASSES(MC_SAVE_NAMED)
+#undef MC_SAVE_NAMED
+        return now;
+    }
+
+    std::map<std::string_view, std::string> EnumsNow()
+    {
+        std::map<std::string_view, std::string> now;
+#define MC_SAVE_ENUMS(kind, name) AddEnums(now, NotesOf<name>());
+        MC_SAVE_CLASSES(MC_SAVE_ENUMS)
 #undef MC_SAVE_ENUMS
+        return now;
+    }
+}
+
+TEST_CASE("a battle's save: the names its values are saved under are the ones earlier saves have")
+{
+    // A name gone or changed: an earlier save's value under it would be passed over without a word, and the battle play
+    // on with the mission's own. It needs a step from the older saves (SPEC-mission-save.md, "After a new release"),
+    // then the line above in MissionSaveNames.inc. A name that is only new needs the line alone.
+    CHECK_EQ(OtherThanInSaves(ClassesNow()), 0);
+}
+
+/// <summary>
+/// A save has an enum's value by its name in the code (MCEnumNames), so renaming one is a change to the saves: a battle
+/// that holds the old name is refused. Red before: nothing said so.
+/// </summary>
+TEST_CASE("a battle's save: the names its enums' values are saved as are the ones earlier saves have")
+{
+    const std::map<std::string_view, std::string> now = EnumsNow();
 
     // As above: a name gone or changed needs a step from the older saves, one that is only new its line alone. The
     // numbers behind the names may change.
     CHECK(!now.empty());
     CHECK_EQ(OtherThanInSaves(now), 0);
+}
+
+/// <summary>
+/// Each class and enum MissionSaveNames.inc has is still in the save: one renamed or gone whole is a change to the saves
+/// as a field's is, and its line there showed nothing of it (green before with a line of a class there never was).
+/// </summary>
+TEST_CASE("a battle's save: every class and enum earlier saves have is still in it")
+{
+    std::map<std::string_view, std::string> now = ClassesNow();
+    now.merge(EnumsNow());
+
+    for (const SavedNames& listed : NamesInSaves)
+    {
+        MCTest::Scope scope(listed.Class);
+        CHECK(now.contains(listed.Class));
+    }
 }
 
 /// <summary>

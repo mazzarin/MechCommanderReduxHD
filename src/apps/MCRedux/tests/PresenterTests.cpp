@@ -3041,7 +3041,7 @@ TEST_CASE("presenter: frames shown at once with vsync on are held to most of a r
 
 /// <summary>
 /// A load's steps show a frame at most every 50 ms, timed from the last one's end, its first and last always. Red before:
-/// each step showed one, which waited for the screen.
+/// each step showed one, which waited for the screen. A whole mission's load goes by it, at the game's own 50 ms.
 /// </summary>
 TEST_CASE_ISOLATED("game: a mission's load shows its first and last frame, and one at most every 50 ms between")
 {
@@ -3050,9 +3050,34 @@ TEST_CASE_ISOLATED("game: a mission's load shows its first and last frame, and o
         return;
     }
 
-    REQUIRE(MCTestGame::StartMission(1));
-    REQUIRE_EQ(LoadFrameGapMs, 0u);
     constexpr uint32_t Gap = 50;
+    // The first, and the last of each of the load's two parts: they always show.
+    constexpr int32_t MostAtOnce = 3;
+    // The game's own, not the tests' boot's (none, its clock standing still), for the mission's load.
+    const uint32_t gamesGap = LoadFrameGapMs;
+    CHECK_EQ(gamesGap, Gap);
+    uint32_t at = 0;
+    int32_t atOnce = 0;
+    int32_t mostAtOnce = 0;
+    MCTestGame::BootOptions.Started = [gamesGap]
+    {
+        CHECK_EQ(LoadFrameGapMs, 0u);
+        LoadFrameGapMs = gamesGap;
+    };
+
+    // The load is one frame of the game's: the frames shown at one time are its own.
+    MCTestGame::OnPresent = [&]
+    {
+        const uint32_t now = MCPort::Milliseconds();
+        atOnce = now == at ? atOnce + 1 : 1;
+        at = now;
+        mostAtOnce = std::max(mostAtOnce, atOnce);
+    };
+
+    REQUIRE(MCTestGame::StartMission(1));
+    CHECK(mostAtOnce > 1);
+    CHECK(mostAtOnce <= MostAtOnce);
+
     constexpr int32_t NoiseChance = 30;
     LoadFrameGapMs = Gap;
     auto& clock = dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
