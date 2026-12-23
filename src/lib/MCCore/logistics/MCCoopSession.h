@@ -718,6 +718,11 @@ private:
     /// cref="NotSavedText"/>), a guest's copy (KeepHosts: <see cref="CopyNotSavedText"/>).
     /// </summary>
     void TellNotSaved();
+    /// <summary>
+    /// The room plays <paramref name="made"/>, its campaign saved and its mission chosen. Whether it could be: a room
+    /// where it couldn't goes on with the campaign it had, or none.
+    /// </summary>
+    static bool HostMade(const std::shared_ptr<MCCoopSession>& made);
     /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
     struct MCSeated
     {

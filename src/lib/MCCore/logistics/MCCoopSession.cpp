@@ -349,6 +349,23 @@ MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
     return MCOptionalOf(game->CoopSession);
 }
 
+bool MCCoopSession::HostMade(const std::shared_ptr<MCCoopSession>& made)
+{
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCCoopSession> before = std::exchange(game.CoopSession, made);
+
+    if (made->Commit() && made->ChooseMission())
+    {
+        return true;
+    }
+
+    // Port fix (Redux HD): the campaign the room plays (or none) stays. A CHANGE that failed left the new campaign over
+    // the old one's mission, which the room could then begin.
+    game.CoopSession = before;
+    SDL_Log("Co-op: campaign %s not hosted in the room, which stays as it was", made->Campaign.Id.c_str());
+    return false;
+}
+
 bool MCCoopSession::HostNew(std::string_view startFile, std::optional<bool> allTech)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -373,15 +390,15 @@ bool MCCoopSession::HostNew(std::string_view startFile, std::optional<bool> allT
     }
 
     // A new campaign: whatever the room hosted before goes.
-    game->CoopSession = std::make_shared<MCCoopSession>();
-    MCCoopSession& session = *game->CoopSession;
+    const auto made = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *made;
     session.Hosting = true;
     session._StartFile = startFile;
     session._Fresh = true;
     session.Campaign = std::move(campaign);
     SDL_Log("Co-op: new campaign %s hosted from %.*s", session.Campaign.Id.c_str(), static_cast<int>(startFile.size()),
             startFile.data());
-    return session.Commit() && session.ChooseMission();
+    return HostMade(made);
 }
 
 bool MCCoopSession::HostKept(std::string_view id)
@@ -410,8 +427,8 @@ bool MCCoopSession::HostKept(std::string_view id)
         return false;
     }
 
-    game->CoopSession = std::make_shared<MCCoopSession>();
-    MCCoopSession& session = *game->CoopSession;
+    const auto made = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *made;
     session.Hosting = true;
     session._Save = *kept;
     session.Campaign = std::move(*campaign);
@@ -424,7 +441,7 @@ bool MCCoopSession::HostKept(std::string_view id)
     }
 
     SDL_Log("Co-op: kept campaign %s hosted at serial %u", session.Campaign.Id.c_str(), session.Campaign.Serial);
-    return session.Commit() && session.ChooseMission();
+    return HostMade(made);
 }
 
 bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,

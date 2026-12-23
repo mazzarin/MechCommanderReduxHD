@@ -750,6 +750,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, another letter showed in their place.
 - **Redux HD.** A player whose HOST GAME failed can join another's game after it. Before, their game took itself for
   that room's host.
+- **Redux HD.** A co-op room whose CHANGE fails stays on the campaign it plays. Before, it took the other campaign with
+  the old one's mission, and could start it.
 
 ### Graphics and Text
 

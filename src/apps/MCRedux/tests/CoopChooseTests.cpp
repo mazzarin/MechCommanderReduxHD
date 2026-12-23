@@ -11,8 +11,10 @@
 #include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
 #include "lib/MCFile.h"
@@ -82,6 +84,7 @@ namespace
     constexpr std::string_view ChangePort = "29106";
     constexpr std::string_view OlderGamePort = "29107";
     constexpr std::string_view LongListPort = "29108";
+    constexpr std::string_view FailedChangePort = "29699";
     /// <summary>The room's places (room.rml's): CHOOSE MAP, CHOOSE CAMPAIGN, a co-op room's CHANGE; the well's words.</summary>
     constexpr const char* ChooseMapId = "choose-map";
     constexpr const char* ChangeMapId = "change-map";
@@ -664,6 +667,51 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
     CHECK(seen.Seats[IronsideSeat].starts_with(std::format("2 | {} |  | ", IronsideName)));
     CHECK(seen.Waiting.empty());
     CHECK(SettleUntil([&room] { return room.Seen().CanBegin; }));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a CHANGE that fails (the disk doesn't take the new mission's room packet) leaves the room on the
+/// campaign it plays, its mission, its players seated and its start as they were; the same campaign chosen again fails
+/// again. Red before: the room held the new campaign over the old one's mission, and the second CHOOSE said it was fine.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room's CHANGE that fails leaves the room on the campaign it plays")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const int32_t playedMission = MissionAt(NewerOperation, NewerOperationMission);
+    const int32_t otherMission = MissionAt(OlderOperation, OlderOperationMission);
+    const std::string played = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, playedMission);
+    const std::string other = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, otherMission);
+    MCTestGuest::OpenLan();
+    MCRoomScreen& room = HostRoom(FailedChangePort, RoomPlayers);
+    const std::unique_ptr<Guest> ironside = JoinRoom(FailedChangePort, IronsideName);
+    REQUIRE(MCChooseCampaignModel::Host(KeptChoice(played)));
+    AnswerAndAsk(*ironside, MCTestGuest::CoopSecretFor(IronsideSeat));
+    REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    REQUIRE(SettleUntil([&room] { return room.Seen().CanBegin; }));
+    const std::string packet = GlobalLog()->Room.MissionFile;
+
+    // A folder where the other mission's packet goes: it can't be written, as on a full disk.
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, otherMission);
+    REQUIRE(mission.Read);
+    REQUIRE(std::filesystem::create_directory(
+        MCFileSystem::ResolveWrite(GamePath(SavePath, MCCoopRoom::PacketName(mission.Scenario), MCMatchMapExtension))));
+
+    for (int32_t press = 0; press < 2; press++)
+    {
+        CHECK(!MCChooseCampaignModel::Host(KeptChoice(other)));
+        Settle();
+        CHECK_EQ(Session().Campaign.Id, played);
+        CHECK_EQ(GlobalLog()->Room.MissionFile, packet);
+        CHECK_EQ(room.Coop().Seen().Where, WhereOf(playedMission));
+        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+        CHECK(room.Seen().CanBegin);
+    }
 }
 
 /// <summary>
