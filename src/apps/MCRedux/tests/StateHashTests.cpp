@@ -26,6 +26,9 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
+#include "gui/MCGuiSystem.h"
+#include <chrono>
+#include <cstdlib>
 #include <functional>
 
 namespace
@@ -555,4 +558,26 @@ TEST_CASE_ISOLATED("game: an artillery strike from a commander with no team is l
     CallArtillery(commander->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
     CHECK_EQ(strikesInWorld(), before + 1);
     CHECK_EQ(commander->NumSmallStrikes, 0);
+}
+
+/// Probe, never merge: mission 1's staged battle for MC_LIGHT seconds in a shown window, each frame as long as the last took.
+TEST_CASE_ISOLATED("probe: mission 1's battle at the screen's pace")
+{
+    const char* seconds = std::getenv("MC_LIGHT");
+    if (seconds == nullptr || !MCTestGame::Available()) { return; }
+    MCTestGame::BootOptions.WindowWidth = 1600; MCTestGame::BootOptions.WindowHeight = 900;
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGame::OrderMissionOneAttack() != nullptr);
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point start = Clock::now();
+    Clock::time_point last = start;
+    int64_t frames = 0;
+    while (std::chrono::duration<double>(last - start).count() < std::atof(seconds))
+    {
+        const Clock::time_point now = Clock::now();
+        MCTestGame::RunFrame(std::clamp(std::chrono::duration<float>(now - last).count(), 0.001f, 0.1f));
+        last = now;
+        ++frames;
+    }
+    std::cout << std::format("  light: {} frames in {:.1f} s\n", frames, std::chrono::duration<double>(last - start).count());
 }
