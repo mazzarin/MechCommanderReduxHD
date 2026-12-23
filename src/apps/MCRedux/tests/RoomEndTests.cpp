@@ -4119,6 +4119,59 @@ TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION hosts the room again for a
 }
 
 /// <summary>
+/// Port fix (Redux HD): the same in an internet room, whose game comes back to its place on the service over the games:
+/// its host is on the team it started on. Red before: back at the games it had forgotten who the match's players were, and
+/// was on no team in its own room; the co-op room puts only the others on theirs.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's internet room, hosted again for a guest whose build can't stay in it, has its "
+                   "host on the team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:29985";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCSessionManager& manager = HostMatchRoom(address);
+    const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+    Guest ann("ANN", MCMatchRule::Supported);
+    ann.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::FromMenus);
+    REQUIRE(ann.Join(*manager.DirectPlay, address));
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann.Id()); }));
+    REQUIRE(manager.BeginInternet(true, {}, false));
+    REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+    REQUIRE(manager.LockSession());
+    MultiPlayer()->Played.Features = MCCoopNeeds;
+    MCRoomEnd::MatchStarts();
+    SeatAtStart({manager.MyPlayerID, ann.Id()}, {});
+    MultiPlayer()->InMission = true;
+    IsMPlayerGame = true;
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    results->Rematch();
+    REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
+    CHECK_EQ(ann.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    ann.Leave();
+
+    REQUIRE(SettleUntil(
+        [&session]
+        {
+            return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()) && InSession() &&
+                   MultiPlayer()->SessionManager->CurrentSession() != session;
+        }));
+    IsMPlayerGame = false;
+    Settle();
+    CHECK_EQ(GlobalLog()->Room.Team1Players[0], MultiPlayer()->SessionManager->MyPlayerID);
+}
+
+/// <summary>
 /// Port-only (the same): a match of MCO's taken over by a game from the menus has nothing to go on to (MCO's own games
 /// quit after theirs), its guests' games able to stay or not: DONE alone, as before the room could stay open.
 /// </summary>

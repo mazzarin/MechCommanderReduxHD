@@ -1440,8 +1440,14 @@ auto MCRoomEnd::GuestLine() -> std::string
 auto MCRoomEnd::ForgetRoom() -> void
 {
     std::apply([](auto&... field) { ((field = {}), ...); }, OfTheRoom());
-    MCRematch::Forget();
     MCLobbyUpdate::ForgetPlaces();
+
+    // Port fix (Redux HD): not with the host's own room on its way back over the games, which puts the match's players in
+    // their slots again by who they were at START (MCRematch::AtStart). Forgotten, its host was on no team in it.
+    if (!Reopening.has_value())
+    {
+        MCRematch::Forget();
+    }
 }
 
 auto MCRoomEnd::LeftBehind() -> bool
