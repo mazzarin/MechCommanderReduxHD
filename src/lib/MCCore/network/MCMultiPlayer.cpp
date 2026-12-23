@@ -2030,6 +2030,8 @@ void MCMultiPlayer::WatchHost(uint64_t now)
     if (!HostSilence.Said && now - HostSilence.Since >= HostSilentMs)
     {
         HostSilence.Said = true;
+        SDL_Log("MultiPlayer: nothing from player %u, whose game runs the battle, for %llu ms: the chat says it waits",
+                ServerID, static_cast<unsigned long long>(now - HostSilence.Since));
         ShowChat(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)), MCChatKind::Notice);
     }
 }
