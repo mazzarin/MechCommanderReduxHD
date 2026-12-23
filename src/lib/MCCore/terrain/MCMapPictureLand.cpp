@@ -71,9 +71,11 @@ namespace MCMapPictureParts
         constexpr double ContourSlopeFloor = 1e-4;
         constexpr double ContourSlopeLeast = 0.003;
         constexpr int32_t IndexEvery = 3;
-        /// <summary>render.FOREST_SOFTNESS, FOREST_EDGE and forest_screen's dots: their step, radius and edge.</summary>
+        /// <summary>render.FOREST_SOFTNESS, FOREST_EDGE and forest_screen's dots: their share of their colour
+        /// (FOREST_DOTS: the briefing map's and the minimap's alike), step, radius and edge.</summary>
         constexpr double ForestSoftness = 3.0;
         constexpr double ForestEdge = 0.18;
+        constexpr double ForestDotShare = 0.12;
         constexpr double DotStep = 6.0;
         constexpr double DotRadius = 1.15;
         constexpr double ForestRimWidth = 0.06;
@@ -1413,8 +1415,7 @@ namespace MCMapPictureParts
         return frame;
     }
 
-    MCImage Land(const MCMapData& map, const MCTileTable& tiles, const MCFrame& frame, const MCPalette& palette,
-                 double forestDots)
+    MCImage Land(const MCMapData& map, const MCTileTable& tiles, const MCFrame& frame, const MCPalette& palette)
     {
         const MCShades shades(palette, frame);
         const MCOverlays overlays(map, tiles);
@@ -1584,7 +1585,7 @@ namespace MCMapPictureParts
                                                      DotRadius);
                             const MCRgb colour = shades.At(MCKey::ForestDots, i);
                             PaintPixel(out, i * Channels, colour,
-                                       Clip01(dot * EdgeAtHalf(soft, ForestEdge) * forestDots));
+                                       Clip01(dot * EdgeAtHalf(soft, ForestEdge) * ForestDotShare));
                             PaintPixel(out, i * Channels, colour,
                                        Clip01(Clip01(1.0 - std::fabs(soft - 0.5) / ForestRimWidth) * ForestRimShare));
                         }

@@ -66,14 +66,9 @@ namespace MCMapPictureParts
     /// </summary>
     MCFrame Framed(const MCMapData& map, const MCRgbPicture& picture, const MCRgbPicture& tactical);
 
-    /// <summary>The forests' dot screen's share of its colour on the briefing map (render.FOREST_DOTS) and on the
-    /// minimap (minimap_maps.MINIMAP_FOREST_DOTS).</summary>
-    inline constexpr double BriefingForestDots = 0.55;
-    inline constexpr double MinimapForestDots = 0.12;
-
     /// <summary>The map drawn in a palette's colours without marks or vignette (render.combined_land).</summary>
     MCImage Land(const MCMapData& map, const MCTileTable& tiles, const MCFrame& frame,
-                 const MCMapPictureData::MCPalette& palette, double forestDots);
+                 const MCMapPictureData::MCPalette& palette);
 
     /// <summary>The briefing map's darkened corners (render.vignette).</summary>
     void Vignetted(MCImage& out, double strength);
