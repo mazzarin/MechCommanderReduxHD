@@ -54,6 +54,7 @@ using MCTestGuest::DialogText;
 using MCTestGuest::HostFrom;
 using MCTestGuest::InRoom;
 using MCTestGuest::OnInternet;
+using MCTestGuest::PressDialogCancel;
 using MCTestGuest::PressDialogOk;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
@@ -1808,6 +1809,40 @@ TEST_CASE_ISOLATED("game: a START in a Redux HD MechCommander Online room looks 
     CHECK_EQ(bobs.Game.Joined().size(), size_t{1});
     CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
     CHECK(MultiPlayer()->SessionManager->McoMatch);
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the code a launcher's host shows
+/// ("Friends can join with code K7QF."), typed on INTERNET: the host's game is looked for at the port MCO's launcher gave
+/// it, which the service says as the guest joins. Red before (a player's report, 23 Dec): it was looked for at the game's
+/// own port, where that host never listens, so the code let nobody in.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's host's code typed on INTERNET looks for its game at the launcher's port")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService games;
+    const MCInternetSpots::MCServicesScope scope{list, games};
+    MCInternetSpots::LinksOnLoopback();
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternet();
+    constexpr uint16_t LauncherPort = 28807;
+    MCInternetSpots::MCBobsGame bob(SessionKey, LauncherPort, false);
+    screen.SetPlayerName("Hawkeye");
+    screen.SetCode(std::string(MCFakeGames::GameCode));
+    Settle();
+    REQUIRE(screen.Seen().CanJoin);
+    screen.PressJoin();
+    CHECK(SettleUntil([&] { return bob.Reached(); }));
+    CHECK(bob.Searches > 0);
+    // Its match is MCO's, as a guest's from the room is: its end goes back to INTERNET.
+    CHECK(MCRoomEnd::GamesOf() == MCRoomEnd::MCGames::Mco);
+    PressDialogCancel();
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
 }
 
 namespace

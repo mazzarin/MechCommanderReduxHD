@@ -90,7 +90,9 @@ namespace
     constexpr std::string_view McoPath = "/mco/";
     /// <summary>Port-only (Redux HD): a host's MCO session, as its socket's URL says it.</summary>
     constexpr std::string_view McoSessionParam = "mco";
-    /// <summary>The port MCO's launcher gave the battle's host game: /host's parameter, and /mco/'s answer's field.</summary>
+    /// <summary>
+    /// The port MCO's launcher gave the battle's host game: /host's parameter, and /mco/'s and /join/'s answers' field.
+    /// </summary>
     constexpr std::string_view McoPortParam = "mcoPort";
     constexpr std::string_view McoPortField = "port";
     /// <summary>Port-only (Redux HD): the service's answer to an MCO session's lookup, the game's code with it.</summary>
@@ -226,6 +228,30 @@ namespace
         }
 
         return static_cast<uint32_t>(found->get<uint64_t>());
+    }
+
+    /// <summary>
+    /// The port MCO's launcher gave the host's game, as the service says it of <paramref name="game"/> (its name in the
+    /// log): 0, the game's own, when it says none, or one that's none.
+    /// </summary>
+    uint16_t LauncherPortIn(const Json& message, std::string_view game)
+    {
+        const auto port = message.find(McoPortField);
+
+        if (port == message.end())
+        {
+            return 0;
+        }
+
+        if (!port->is_number_unsigned() || port->get<uint64_t>() == 0 ||
+            port->get<uint64_t>() > std::numeric_limits<uint16_t>::max())
+        {
+            SDL_Log("MCServiceSignaling: %.*s named a port that isn't one; the game's own",
+                    static_cast<int>(game.size()), game.data());
+            return 0;
+        }
+
+        return static_cast<uint16_t>(port->get<uint64_t>());
     }
 
     /// <summary>A link's signal in a message from the service, or none when it isn't one.</summary>
@@ -779,6 +805,13 @@ bool MCServiceSignaling::GamePublic(std::string_view game)
     return _RelayOnly || found == _Games.end() || found->second.Public;
 }
 
+uint16_t MCServiceSignaling::GameHostPort(std::string_view game)
+{
+    const std::scoped_lock lock(_Lock);
+    const auto found = _Games.find(game);
+    return found != _Games.end() ? found->second.HostPort : uint16_t{0};
+}
+
 std::optional<std::string> MCServiceSignaling::WhyClosed(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
@@ -1117,19 +1150,8 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
 
             if (std::optional<std::string> code = TextField(parsed, "game", CodeLength); code && IsCode(*code))
             {
-                // The port MCO's launcher gave the host's game; none said, or one that's none, the game's own.
-                const auto port = parsed.find(McoPortField);
-                const bool hasPort = port != parsed.end() && port->is_number_unsigned() && port->get<uint64_t>() > 0 &&
-                                     port->get<uint64_t>() <= std::numeric_limits<uint16_t>::max();
-
-                if (port != parsed.end() && !hasPort)
-                {
-                    SDL_Log("MCServiceSignaling: MCO session %.*s's game named a port that isn't one; the game's own",
-                            static_cast<int>(mcoSession.size()), mcoSession.data());
-                }
-
-                return MCServiceMcoGame{.Code = std::move(*code),
-                                        .Port = hasPort ? static_cast<uint16_t>(port->get<uint64_t>()) : uint16_t{0}};
+                const uint16_t port = LauncherPortIn(parsed, std::format("MCO session {}'s game", mcoSession));
+                return MCServiceMcoGame{.Code = std::move(*code), .Port = port};
             }
 
             SDL_Log("MCServiceSignaling: MCO session %.*s's game named no code", static_cast<int>(mcoSession.size()),
@@ -1385,6 +1407,7 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
             const auto isPublic = parsed.find("public");
             const bool saidPublic = isPublic == parsed.end() || !isPublic->is_boolean() || isPublic->get<bool>();
             socket.Public = saidPublic || (wasIn && socket.Public);
+            socket.HostPort = LauncherPortIn(parsed, std::format("game \"{}\"", game));
             socket.In = true;
             SDL_Log("MCServiceSignaling: joined game \"%.*s\" (%zu relays, %s%s)", static_cast<int>(game.size()),
                     game.data(), socket.Settings->Relays.size(), saidPublic ? "public" : "private",

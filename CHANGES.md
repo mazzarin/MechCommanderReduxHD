@@ -705,6 +705,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op player who joined from the menus goes on with the others when the host's launcher started the
   host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
   also goes from the results once the host has left.
+- **Redux HD.** The code shown in a room hosted from MechCommander Online's launcher lets a friend in from
+  INTERNET. Before, their game couldn't connect. The friend needs this version, not the host.
+- **Redux HD.** A co-op mission's chat no longer says who called an artillery strike, a sensor probe or a camera drone.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while each team still has a player. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,

@@ -353,6 +353,11 @@ std::optional<std::chrono::seconds> MCInternetGame::KeptOut() const
     return !_Hosting && _Signaling != nullptr ? _Signaling->KeptOut(_Code) : std::nullopt;
 }
 
+uint16_t MCInternetGame::HostPort() const
+{
+    return !_Hosting && _Signaling != nullptr ? _Signaling->GameHostPort(_Code) : uint16_t{0};
+}
+
 bool MCInternetGame::TakeUnlistedNotice()
 {
     if (!_Hosting || _UnlistedTold || _Signaling == nullptr || !_Signaling->Unlisted())

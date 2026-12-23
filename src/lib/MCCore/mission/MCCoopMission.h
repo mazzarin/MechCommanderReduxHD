@@ -4,8 +4,8 @@
 // mission's players do together beside their units. The host's pause stops the mission on every game, refused until
 // every game has loaded it, and a guest's game shows a banner naming the host. The host ends the mission early for
 // everyone, after a confirmation that names it: single player's loss (3). Any seated player marks a spot, shown on every
-// minimap in their colour for a few seconds. A strike from the players' one pool is named in every game's chat with
-// whoever called it. Their state is the battle model's (iface/MCBattleModel.h), shown by both styles.
+// minimap in their colour for a few seconds. Their state is the battle model's (iface/MCBattleModel.h), shown by both
+// styles.
 
 #include "lib/MCVector3D.h"
 
@@ -88,17 +88,4 @@ namespace MCCoopMission
     /// in on the spot over its first moments, then held; none once it is gone.
     /// </summary>
     int32_t MarkRing(std::chrono::steady_clock::duration age);
-
-    /// <summary>
-    /// The chat's line for a strike of type <paramref name="strikeType"/> (CallArtillery's: small, large, sensor probe,
-    /// camera drone; 4-7 a match's same) called by <paramref name="name"/> (in the chat's 1998 bytes): "Talon called a
-    /// sensor probe."; empty for another type.
-    /// </summary>
-    std::string StrikeLine(std::string_view name, int32_t strikeType);
-
-    /// <summary>
-    /// A strike from the players' pool, of type <paramref name="strikeType"/>, called by commander
-    /// <paramref name="commanderId"/>: its line in this game's chat naming the player (CallArtillery runs on every game).
-    /// </summary>
-    void SayStrike(int32_t commanderId, int32_t strikeType);
 }
