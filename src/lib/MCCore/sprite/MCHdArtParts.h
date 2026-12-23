@@ -35,6 +35,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -107,6 +108,9 @@ namespace MCHdArtParts
     /// </summary>
     using PathKey = std::filesystem::path::string_type;
 
+    /// <summary>The 64-bit FNV-1a hash's start and prime (TerrainTileName, MCHdArt::PictureHash).</summary>
+    inline constexpr uint64_t FnvOffset = 0xcbf29ce484222325ull;
+    inline constexpr uint64_t FnvPrime = 0x100000001b3ull;
     /// <summary>Where a frame key's folder goes in its hash: above any frame number and in-between step.</summary>
     inline constexpr int FolderHashShift = 40;
     /// <summary>
@@ -1200,6 +1204,24 @@ namespace MCHdArtParts
         std::filesystem::path Pack;
     };
 
+    /// <summary>
+    /// A frame to read ahead (AskAhead): its folder (FolderIndex), its key there and its draw's size (0 x 0: any, as
+    /// DecodeHdf takes it); or (Steps) a numbered folder's frame with its in-betweens, from the first up to the first its
+    /// archive lacks (and with TurnMiddles its turn middles'), of any size (each checked at its first draw, as a
+    /// follow's is).
+    /// </summary>
+    struct FrameAsk
+    {
+        uint32_t Folder = 0;
+        uint64_t Name = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        bool Steps = false;
+        /// <summary>With Steps: the frame's turn middles too (a legs packet's: MCInBetween.h's TurnStep), each with its
+        /// in-betweens.</summary>
+        bool TurnMiddles = false;
+    };
+
     // MCHdArtPack.cpp: the pack
     std::string Upper(std::string_view text);
     PathKey KeyOfPath(const std::filesystem::path& path);
@@ -1258,10 +1280,19 @@ namespace MCHdArtParts
     std::pair<uint32_t, uint32_t> RunSpan(const std::vector<AheadRead>& run);
     bool HoldsArchive(const MCHdArchive& archive);
     void QueueHold(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
+    bool AheadHas(const ReadAhead& ahead, const FrameKey& key);
     void StartReaders(ReadAhead& ahead);
     void ForgetAhead();
+    std::shared_ptr<const MCHdArt::Frame> Cache(const FrameKey& key, int32_t width, int32_t height, int32_t frames = 0);
     bool PackReadable();
+    void AskAhead(std::span<const FrameAsk> asks, AheadKind kind, size_t room);
+    size_t RoomIn(size_t budget);
+    AheadKind KindOf(MCHdArt::ReadAs as);
+    size_t RoomFor(MCHdArt::ReadAs as);
     void ClearOpening(State& state);
+
+    // MCHdArtPictures.cpp: the menus' and maps' pictures
+    void KeepMapPicturesRead(bool wait = false);
 
     // MCHdArtDiagnostics.cpp: the trace
     /// <summary>The trace, one for the program, made the first time it's asked for (its static is there).</summary>
