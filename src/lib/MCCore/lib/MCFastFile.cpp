@@ -940,6 +940,33 @@ size_t MCFastFile::GiveBackHeld(size_t bytes)
     return freed;
 }
 
+size_t MCFastFile::LetGoOwnHeld() const
+{
+    // Freed outside the lock, as LetGoHeld's.
+    HeldRuns going;
+    size_t freed = 0;
+    HeldStreams& held = TheHeldStreams();
+    std::scoped_lock lock(held.Lock);
+    const auto runs = held.Runs.find(_Serial);
+
+    if (runs == held.Runs.end())
+    {
+        return freed;
+    }
+
+    going.swap(runs->second);
+    held.Runs.erase(runs);
+
+    for (const auto& [start, run] : going)
+    {
+        freed += run.Bytes->size();
+    }
+
+    held.Bytes -= freed;
+    held.Ledger.SetBytes(held.Bytes);
+    return freed;
+}
+
 void MCFastFile::LetGoHeld()
 {
     // Freed outside the lock: a mission's hold is up to a couple of GB in thousands of streams.

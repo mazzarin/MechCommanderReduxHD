@@ -5972,6 +5972,95 @@ TEST_CASE("hd art: a mech taken off at the briefing comes off the mission's size
 }
 
 /// <summary>
+/// Port-only (F066; SPEC-memory.md's "Between missions"): the mission plays again (a loss replayed, a rematch on the same
+/// map): the last play's mechs come off its size on the GPU at once, and the hold keeps their art, in case they're placed
+/// again, only until the next load begins. One placed again is counted once and read no more; one that isn't leaves its
+/// room to the mechs that play.
+/// </summary>
+TEST_CASE("hd art: a play over, its mechs are the mission's no more, and the next load lets go of those not placed")
+{
+    constexpr std::string_view Mission = "mis0101";
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces{{StreamKind::Heads}, {StreamKind::Packet}, {StreamKind::Packet, 1000}};
+    const HoldPack pack("play-again-mechs", pieces);
+    const FillSlotsScope slots;
+    // The other archive stands for a mech's folder of its own, as big as the mission's.
+    const std::array<std::filesystem::path, 1> mech{std::filesystem::path(HoldPack::MoreFolder)};
+
+    struct Sizes
+    {
+        uint64_t OnGpu = 0;
+        size_t Held = 0;
+        size_t Reads = 0;
+        double Share = 0.0;
+    };
+
+    const auto sizes = []
+    {
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::WaitForHold();
+        MCHdArt::NextFrame(false);
+        return Sizes{MCHdArt::GpuFillNow().MissionBytes, MCHdArt::HeldBytes(), MCHdArt::HeldReads(),
+                     MCHdArt::LoadFillShare()};
+    };
+
+    // A briefing, its mech placed or not, then its load and its play's end.
+    const auto play = [&](bool placed)
+    {
+        MCHdArt::StartBriefingHold(Mission, PacketFolders(pack), false);
+
+        if (placed)
+        {
+            MCHdArt::HoldMechAhead(mech);
+        }
+
+        sizes();
+        MCHdArt::StartLoadFill(Mission);
+        const Sizes loading = sizes();
+        FinishTakingEveryPicture();
+        MCHdArt::TakeMechsOff();
+        return loading;
+    };
+
+    const Sizes first = play(true);
+    CHECK_EQ(first.Held, 2 * pack.HeldBytes());
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), 0u);
+    const Sizes over = sizes();
+    CHECK_EQ(2 * over.OnGpu, first.OnGpu);
+    CHECK_EQ(over.Held, first.Held);
+
+    {
+        MCTest::Scope scope("the same mech placed again");
+        const Sizes again = play(true);
+        CHECK_EQ(again.OnGpu, first.OnGpu);
+        CHECK_EQ(again.Held, first.Held);
+        CHECK_EQ(again.Reads, first.Reads);
+    }
+
+    {
+        MCTest::Scope scope("another in its place");
+        const Sizes without = play(false);
+        CHECK_EQ(without.OnGpu, over.OnGpu);
+        CHECK_EQ(without.Held, pack.HeldBytes());
+        CHECK_EQ(without.Reads, first.Reads);
+        CHECK_EQ(without.Share, 1.0);
+    }
+
+    {
+        MCTest::Scope scope("and placed after that");
+        const Sizes back = play(true);
+        CHECK_EQ(back.OnGpu, first.OnGpu);
+        CHECK_EQ(back.Held, first.Held);
+        CHECK(back.Reads > first.Reads);
+    }
+
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's "When the system says memory is short", its first step): memory short, the fill on the GPU
 /// stops with the hold's, the rest of the mission asked for no more (21 Nov: it went on asking, the hold keeping no
 /// more), and the load's bar waits for nothing on the GPU.

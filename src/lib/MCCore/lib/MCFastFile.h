@@ -283,6 +283,10 @@ public:
     /// <summary>Port-only: lets go of everything held (<see cref="HoldPieces"/>), every archive's.</summary>
     static void LetGoHeld();
 
+    /// <summary>Port-only: lets go of what's held of this archive alone (<see cref="HoldPieces"/>).</summary>
+    /// <returns>The bytes let go of.</returns>
+    size_t LetGoOwnHeld() const;
+
     /// <summary>
     /// Port-only (SPEC-memory.md's give-back): lets go of the runs held whose entries were asked for least recently,
     /// every archive's, until <paramref name="bytes"/> have gone or none is left (a run whole, so a little more).

@@ -538,6 +538,19 @@ namespace
     /// <summary>The most frames a mission ended at once takes to bring its results up.</summary>
     constexpr int32_t MostFramesToResults = 300;
 
+    /// <summary>The game to boot with HD art on from <paramref name="folder"/>, its missions' art held.</summary>
+    void HoldHdFrom(const std::filesystem::path& folder)
+    {
+        MCTestGame::BootOptions.Started = [folder]
+        {
+            GHdArt = 1;
+            MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+            settings.Hold = true;
+            MCHdArt::SetReaderSettings(settings);
+            MCHdArt::SetPackFolder(folder);
+        };
+    }
+
     /// <summary>
     /// The campaign's first mission started (MCTestGame::StartCampaignMission), ended as <paramref name="result"/> (as a
     /// quick-start mission's when <paramref name="solo"/>), and its results closed: the way back done.
@@ -545,10 +558,10 @@ namespace
     void PlayToResultsAndBack(uint32_t result, bool solo);
 
     /// <summary>
-    /// The mission playing ended as <paramref name="result"/> (as a quick-start mission's when <paramref name="solo"/>),
-    /// and its results closed: the way back done.
+    /// The mission playing ended as <paramref name="result"/> (as a quick-start mission's when <paramref name="solo"/>):
+    /// its results up.
     /// </summary>
-    void EndToResultsAndBack(uint32_t result, bool solo)
+    void EndToResults(uint32_t result, bool solo)
     {
         Solo = solo;
         ScenarioResult = result;
@@ -560,6 +573,12 @@ namespace
         }
 
         REQUIRE(Mission()->State == MCMissionState::Results);
+    }
+
+    /// <summary><see cref="EndToResults"/>, and the results closed: the way back done.</summary>
+    void EndToResultsAndBack(uint32_t result, bool solo)
+    {
+        EndToResults(result, solo);
         Mission()->CloseResultsScreen();
         Settle();
     }
@@ -569,6 +588,61 @@ namespace
         REQUIRE(MCTestGame::StartCampaignMission());
         EndToResultsAndBack(result, solo);
     }
+}
+
+/// <summary>
+/// Port-only (F066; SPEC-memory.md's "Between missions"): a mission lost and replayed counts its lance's HD art for the
+/// play to come alone: the last play's mechs come off as it ends, and the lance is placed again at the briefing or by
+/// RETRY (each replay counted it once more, so its art never left the mission's size on the GPU).
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission lost and replayed counts its lance's HD art once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCScratchFolder pack("mc_briefing_tests", "replayed-lance");
+    HoldHdFrom(pack.Path());
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr uint32_t Lost = 0;
+
+    // The briefing's first ready mech placed in the first slot: the folders placed then.
+    const auto place = []
+    {
+        const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+        REQUIRE(!ready.empty());
+        REQUIRE_EQ(ready.front()->PartType, MechPartType);
+        REQUIRE(MCDeploy::Lift(*ready.front()) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Place(*ready.front(), 0) == MCDeploy::MCRefusal::None);
+        return MCHdArt::MechFoldersPlaced();
+    };
+
+    REQUIRE(MCTestGame::StartCampaignMission());
+    EndToResultsAndBack(Lost, false);
+    const std::string& mission = Mission()->Scenarios.front();
+    CHECK(MCHdArt::HoldsFor(mission));
+    const size_t lance = place();
+    REQUIRE(lance > 0);
+
+    Mission()->RequestScenario(mission);
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), lance);
+    EndToResultsAndBack(Lost, false);
+    CHECK(MCHdArt::HoldsFor(mission));
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), 0u);
+    CHECK_EQ(place(), lance);
+
+    // RETRY puts the same force back itself.
+    Mission()->RequestScenario(mission);
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    EndToResults(Lost, false);
+    Settle();
+    REQUIRE(Mission()->CanRetry());
+    Mission()->Retry();
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    CHECK(MCHdArt::HoldsFor(mission));
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), lance);
 }
 
 /// <summary>
@@ -584,15 +658,7 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     }
 
     const MCScratchFolder pack("mc_briefing_tests", "between-missions");
-    MCTestGame::BootOptions.Started = [folder = pack.Path()]
-    {
-        GHdArt = 1;
-        MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
-        settings.Hold = true;
-        MCHdArt::SetReaderSettings(settings);
-        MCHdArt::SetPackFolder(folder);
-    };
-
+    HoldHdFrom(pack.Path());
     REQUIRE(MCTestGame::StartLogistics());
     constexpr uint32_t Lost = 0;
     constexpr uint32_t Won = 4;

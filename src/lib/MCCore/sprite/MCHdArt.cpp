@@ -1870,24 +1870,14 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (MCHdArt::MechTakenOff): the bytes unpacked (UnpackedKept) of the archives handed the hold that only
-    /// mechs taken off need: an archive standing for a folder of theirs (the nearest of its folders that has one, as
-    /// OpenArchivesAhead finds it) that no folder of a mech placed or of the mission's own lies under. Counted again only
-    /// when the mechs placed or the archives handed change; a mech's archives found in a few lookups each, so swapping
-    /// mechs costs a frame little. The game's thread's; call with ReadAhead::Lock held.
+    /// Port-only (MCHdArt::MechTakenOff): the archives handed the hold that only mechs taken off need: an archive standing
+    /// for a folder of theirs (the nearest of its folders that has one, as OpenArchivesAhead finds it) that no folder of a
+    /// mech placed or of the mission's own lies under; a mech's archives found in a few lookups each. The game's thread's;
+    /// call with ReadAhead::Lock held.
     /// </summary>
-    uint64_t TakenOffBytes(State& state)
+    std::unordered_set<std::shared_ptr<MCHdArchive>> TakenOffArchives(const State& state)
     {
         const HoldQueue& holding = state.Ahead.Holding;
-
-        if (state.PlacedCounted == state.PlacedGeneration && state.PlacedHanded == holding.Handed.size())
-        {
-            return state.TakenOffGpuBytes;
-        }
-
-        state.PlacedCounted = state.PlacedGeneration;
-        state.PlacedHanded = holding.Handed.size();
-        state.TakenOffGpuBytes = 0;
         std::vector<const std::filesystem::path*> off;
         std::vector<std::string_view> needed(state.ManifestFolders.begin(), state.ManifestFolders.end());
 
@@ -1903,7 +1893,7 @@ namespace
             }
         }
 
-        std::unordered_set<const MCHdArchive*> counted;
+        std::unordered_set<std::shared_ptr<MCHdArchive>> archives;
 
         for (const std::filesystem::path* folder : off)
         {
@@ -1938,14 +1928,40 @@ namespace
 
                 const std::string name = at.lexically_relative(root).generic_string();
 
-                if (holding.Handed.contains(archive) && counted.insert(archive.get()).second &&
+                if (holding.Handed.contains(archive) && !archives.contains(archive) &&
                     std::ranges::none_of(needed, [&name](std::string_view listed) { return Under(listed, name); }))
                 {
-                    state.TakenOffGpuBytes += UnpackedKept(*archive->File);
+                    archives.insert(archive);
                 }
 
                 break;
             }
+        }
+
+        return archives;
+    }
+
+    /// <summary>
+    /// Port-only (MCHdArt::MechTakenOff): the bytes unpacked (UnpackedKept) of the archives handed the hold that only
+    /// mechs taken off need (TakenOffArchives). Counted again only when the mechs placed or the archives handed change, so
+    /// swapping mechs costs a frame little. The game's thread's; call with ReadAhead::Lock held.
+    /// </summary>
+    uint64_t TakenOffBytes(State& state)
+    {
+        const size_t handed = state.Ahead.Holding.Handed.size();
+
+        if (state.PlacedCounted == state.PlacedGeneration && state.PlacedHanded == handed)
+        {
+            return state.TakenOffGpuBytes;
+        }
+
+        state.PlacedCounted = state.PlacedGeneration;
+        state.PlacedHanded = handed;
+        state.TakenOffGpuBytes = 0;
+
+        for (const std::shared_ptr<MCHdArchive>& archive : TakenOffArchives(state))
+        {
+            state.TakenOffGpuBytes += UnpackedKept(*archive->File);
         }
 
         return state.TakenOffGpuBytes;
@@ -5144,6 +5160,58 @@ namespace
         holding.Full = false;
         ForgetHoldQueue(holding);
         holding.Began = std::chrono::steady_clock::now();
+    }
+
+    /// <summary>
+    /// Port-only (MCHdArt::StartLoadFill): the hold lets go of the archives that only mechs taken off need
+    /// (TakenOffArchives: a mech tried and taken off, the last play's), those read and those still to read, as if they'd
+    /// never been handed it: the mechs that play are known as the load begins, and theirs are handed it last. A run of
+    /// one being read meanwhile stays held. The game's thread's; call with ReadAhead::Lock held.
+    /// </summary>
+    void LetGoTakenOff(State& state)
+    {
+        HoldQueue& holding = state.Ahead.Holding;
+        const std::unordered_set<std::shared_ptr<MCHdArchive>> archives = TakenOffArchives(state);
+        uint64_t freed = 0;
+
+        for (const std::shared_ptr<MCHdArchive>& archive : archives)
+        {
+            const MCFastFile& file = *archive->File;
+            holding.Handed.erase(archive);
+            holding.HandedGpuBytes = Less(holding.HandedGpuBytes, UnpackedKept(file));
+
+            if (holding.Queued.erase(archive) > 0)
+            {
+                // The bar's share (FillShareOf) counts neither its bytes nor what was read of them.
+                const auto waiting = std::ranges::find(holding.Archives, archive, &HoldItem::Archive);
+                const bool first = waiting == holding.Archives.begin();
+                const uint64_t toRead = waiting == holding.Archives.end() ? 0
+                                        : first ? KeptBytes(file, holding.NextStream, file.HoldPieceCount())
+                                                : archive->HoldBytes;
+                holding.QueuedBytes = Less(holding.QueuedBytes, archive->HoldBytes);
+                holding.ReadBytes = Less(holding.ReadBytes, Less(archive->HoldBytes, toRead));
+                std::erase(holding.Taken, archive);
+
+                if (waiting != holding.Archives.end())
+                {
+                    holding.NextStream = first ? 0 : holding.NextStream;
+                    holding.Archives.erase(waiting);
+                }
+            }
+
+            freed += file.LetGoOwnHeld();
+        }
+
+        // None of them is handed the hold now (TakenOffBytes): as many handed it after them would look like no change.
+        state.PlacedCounted = state.PlacedGeneration;
+        state.PlacedHanded = holding.Handed.size();
+        state.TakenOffGpuBytes = 0;
+
+        if (freed > 0 && MCFrameLog::Enabled())
+        {
+            MCFrameLog::Note(std::format("HD hold: let go of {:.1f} MB of mechs that don't play",
+                                         static_cast<double>(freed) / BytesPerMb));
+        }
     }
 
     /// <summary>
@@ -10263,7 +10331,9 @@ void MCHdArt::StartLoadFill(std::string_view mission)
         HoldQueue& holding = ahead.Holding;
 
         // A hold already on (its briefing's, MCHdArt::StartBriefingHold; a load begun without the last mission's let go)
-        // holds what it holds and takes this load's too, its reads now as many at once as the readers are free.
+        // holds what it holds and takes this load's too, its reads now as many at once as the readers are free; the
+        // mechs that don't play let go of first, so one that met its room takes those that do.
+        LetGoTakenOff(state);
         BeginHolding(holding);
         holding.Loading = true;
         holding.Briefing = false;
@@ -11022,6 +11092,26 @@ void MCHdArt::MechTakenOff(std::span<const std::filesystem::path> folders)
             ++state.PlacedGeneration;
         }
     }
+}
+
+void MCHdArt::TakeMechsOff()
+{
+    State& state = TheState();
+
+    for (auto& [key, placed] : state.PlacedFolders)
+    {
+        placed.Mechs = 0;
+        state.BriefingFillKeys.erase(key);
+    }
+
+    ++state.PlacedGeneration;
+}
+
+size_t MCHdArt::MechFoldersPlaced()
+{
+    return std::ranges::fold_left(TheState().PlacedFolders | std::views::values |
+                                      std::views::transform(&State::PlacedFolder::Mechs),
+                                  size_t{0}, std::plus{});
 }
 
 MCHdArt::MissionManifest MCHdArt::Manifest()
