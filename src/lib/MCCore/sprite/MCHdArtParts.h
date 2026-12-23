@@ -80,6 +80,12 @@ namespace MCHdArtParts
 
     /// <summary>The most bytes of frames read ahead and not taken yet (the oldest dropped past it).</summary>
     inline constexpr size_t MaxAheadBytes = 32u * 1024u * 1024u;
+    /// <summary>
+    /// Port-only: the sets (a screen's pictures, MCHdArt::ReadPicturesAhead; a mech's packets near the view,
+    /// MCHdArt::ReadPacketAhead) are read ahead while they and the frames kept would take at most the cache's budget over
+    /// this: those read ahead are kept as drawn ones are, and mustn't push those out.
+    /// </summary>
+    inline constexpr size_t SetsAheadBudgetShare = 2;
 
     /// <summary>An open archive, and the first folders of its entries' names (upper-cased).</summary>
     struct MCHdArchive
@@ -1319,6 +1325,13 @@ namespace MCHdArtParts
     void KeepRead(State& state, const FrameKey& key, Cached& cached, std::shared_ptr<MCHdArt::Frame> frame);
     void Number(State& state, const FrameKey& key, Cached& cached);
     void Drop(State& state, const FrameKey& key, Cached& cached);
+    std::shared_ptr<const MCHdArt::Frame> Cache(const FrameKey& key, int32_t width, int32_t height, int32_t frames = 0);
+    bool PackReadable();
+
+    // MCHdArtPictures.cpp: the menus' and maps' pictures
+    void KeepMapPicturesRead(bool wait = false);
+
+    // MCHdArtReadAhead.cpp: reading ahead
     std::optional<ReaderHandle> BorrowHandle(ReadAhead& ahead, std::unique_lock<std::mutex>& lock,
                                              const std::shared_ptr<MCHdArchive>& archive);
     void GiveBack(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, std::optional<ReaderHandle>&& handle, bool keep,
@@ -1369,18 +1382,17 @@ namespace MCHdArtParts
         }
     }
 
+    void FollowAhead(const FrameKey& key, int32_t frames, bool itself = false);
+    void FollowNeighbours(const FrameKey& key, int32_t frames);
     void ForgetAhead();
-    std::shared_ptr<const MCHdArt::Frame> Cache(const FrameKey& key, int32_t width, int32_t height, int32_t frames = 0);
-    bool PackReadable();
+    std::expected<std::shared_ptr<MCHdArt::Frame>, std::string> ReadOrTake(const FrameKey& key, int32_t width,
+                                                                           int32_t height, uint64_t id);
     void AskIndexWaiting(State& state, bool wait);
     void AskAhead(std::span<const FrameAsk> asks, AheadKind kind, size_t room);
     size_t RoomIn(size_t budget);
     AheadKind KindOf(MCHdArt::ReadAs as);
     size_t RoomFor(MCHdArt::ReadAs as);
     std::vector<FrameAsk> PacketAsks(std::span<const MCHdArt::PacketAhead> packets);
-
-    // MCHdArtPictures.cpp: the menus' and maps' pictures
-    void KeepMapPicturesRead(bool wait = false);
 
     // MCHdArtHold.cpp: the mission held in memory
     void NoteLoadFolder(const std::filesystem::path& folder);

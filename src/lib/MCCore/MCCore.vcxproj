@@ -600,6 +600,7 @@
     <ClCompile Include="sprite\MCHdArtHold.cpp" />
     <ClCompile Include="sprite\MCHdArtPack.cpp" />
     <ClCompile Include="sprite\MCHdArtPictures.cpp" />
+    <ClCompile Include="sprite\MCHdArtReadAhead.cpp" />
     <ClCompile Include="sprite\MCHdMovie.cpp" />
     <ClCompile Include="sprite\MCMechActor.cpp" />
     <ClCompile Include="sprite\MCMechStops.cpp" />
