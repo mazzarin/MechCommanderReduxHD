@@ -18108,8 +18108,8 @@ TEST_CASE_ISOLATED("game: the battle's pictures with words painted in give the w
 
 /// <summary>
 /// On a sharp screen a whole number of times its size, words are 1998's own pixels: those a font writes, and those
-/// painted in a picture the HD pack has (FRONT's button), the rest of which is the pack's. At two and a half times the
-/// font's are its glyphs redrawn sharp and the picture is the pack's whole.
+/// painted in a picture the HD pack has (FRONT's button, copied whole, by its key and cut by a pane's side), the rest of
+/// which is the pack's. At two and a half times the font's are its glyphs redrawn sharp and the picture is the pack's.
 /// </summary>
 TEST_CASE_ISOLATED("game: words on a sharp screen are 1998's own pixels where it's a whole number of times its size")
 {
@@ -18133,9 +18133,12 @@ TEST_CASE_ISOLATED("game: words on a sharp screen are 1998's own pixels where it
     WritePackPicture(pack, *picture, colors);
     WritePaletteRgb(pack, colors);
 
-    // FRONT's button, and a line of the font's on a black box under it.
+    // FRONT's button three ways, and a line of the font's on a black box under the first.
     constexpr int32_t Left = 200;
     constexpr int32_t Top = 200;
+    constexpr int32_t KeyedLeft = Left + 100;
+    constexpr int32_t CutLeft = KeyedLeft + 100;
+    constexpr int32_t CutColumns = 12;
     constexpr int32_t BoxTop = Top + 40;
     constexpr int32_t BoxWidth = 80;
     constexpr int32_t BoxHeight = 12;
@@ -18153,7 +18156,11 @@ TEST_CASE_ISOLATED("game: words on a sharp screen are 1998's own pixels where it
         }
 
         MCPane& screen = ScreenPort()->Frame();
-        VfxPaneCopy(front.Frame(), 0, 0, screen, Left, Top, VfxNoColor);
+        front.CopyTo(screen, Left, Top, false);
+        front.CopyTo(screen, KeyedLeft, Top, true);
+        MCPane cut = screen;
+        cut.X0 = screen.X0 + CutLeft + CutColumns;
+        front.CopyTo(cut, -CutColumns, Top, false);
         MCPane box = screen;
         box.X0 = screen.X0 + Left;
         box.Y0 = screen.Y0 + BoxTop;
@@ -18195,17 +18202,25 @@ TEST_CASE_ISOLATED("game: words on a sharp screen are 1998's own pixels where it
         const MCRect& words = *texture->Words;
         const int32_t text =
             Compare(original, sharp, within(Left, BoxTop, Left + BoxWidth - 1, BoxTop + BoxHeight - 1)).Count;
-        const int32_t painted =
-            Compare(original, sharp, within(Left + words.X0, Top + words.Y0, Left + words.X1, Top + words.Y1)).Count;
+        const auto paintedAt = [&](int32_t left, int32_t from)
+        {
+            return Compare(original, sharp, within(left + from, Top + words.Y0, left + words.X1, Top + words.Y1)).Count;
+        };
+
+        const std::array<int32_t, 3> painted = {paintedAt(Left, words.X0), paintedAt(KeyedLeft, words.X0),
+                                                paintedAt(CutLeft, CutColumns)};
         // The button's top line, its frame.
         const int32_t frame = Compare(original, sharp, within(Left, Top, Left + picture->XMax, Top)).Count;
-        std::cout << std::format(
-            "  {}x{}: {} of the font's words' pixels, {} of the painted ones' and {} of the frame's "
-            "aren't 1998's\n",
-            each.Width, each.Height, text, painted, frame);
+        std::cout << std::format("  {}x{}: not 1998's: {} of the font's words' pixels, {}, {} and {} of the painted "
+                                 "ones', {} of the frame's\n",
+                                 each.Width, each.Height, text, painted[0], painted[1], painted[2], frame);
         CHECK(frame > 0);
         CHECK_EQ(text == 0, each.Whole);
-        CHECK_EQ(painted == 0, each.Whole);
+
+        for (const int32_t copied : painted)
+        {
+            CHECK_EQ(copied == 0, each.Whole);
+        }
     }
 
     std::filesystem::remove_all(scratch);

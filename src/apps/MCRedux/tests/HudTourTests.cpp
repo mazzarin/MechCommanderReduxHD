@@ -4,6 +4,7 @@
 #include "ScreenInput.h"
 #include "MCMenusPictures.h"
 #include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCMainWindow.h"
@@ -759,7 +760,8 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
 /// <summary>
 /// A tool: --battle-shots &lt;folder&gt; saves CLASSIC's battle interface, mission 1's pages, cards, support counts and
 /// salvage in turn, in a --window of WxH pixels (1920x1080 without), with --hd-pack's HD art (none without), at
-/// --interface-size's percent (AUTO without).
+/// --interface-size's percent (AUTO without); --campaign-pick &lt;id&gt; plays the first mission of the game folder's fan
+/// campaign &lt;id&gt; instead (no salvage).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page by page")
 {
@@ -797,10 +799,22 @@ TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page
 
         GHdArt = pack.has_value() ? 1 : 0;
         MCHdArt::SetPackFolder(packFolder);
-        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
     };
 
-    REQUIRE(MCTestGame::StartMission(1));
+    if (const std::optional<std::string_view> campaign = MCTest::Option("campaign-pick"); campaign.has_value())
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::NewFromCampaigns(*campaign, MCSaves::MCCampaign::Original);
+        REQUIRE(MCRemadeTest::CrewAndDeploy("the fan campaign's first mission") > 0);
+        REQUIRE(MCRemadeTest::Press(MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing), "begin"));
+        REQUIRE(MCTestGame::CampaignScenarioStarts());
+    }
+    else
+    {
+        REQUIRE(MCTestGame::StartMission(1));
+    }
+
+    TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
     REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), window.Width, window.Height));
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     MCTestGame::ParkCursor();
@@ -815,11 +829,19 @@ TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page
     };
 
     shoot("1 map");
-    ClickMiddle(Card(FirstMech));
+    const std::shared_ptr<MCFriendlyMechIcon> firstCard = iface->MechBar->GetButton(0);
+    REQUIRE(firstCard != nullptr);
+    ClickMiddle(*firstCard);
     PressCommandKey(MCKeyCommand::InfoPage);
     shoot("2 data");
     PressCommandKey(MCKeyCommand::MissionPage);
     shoot("3 mission");
+
+    if (MCTest::Option("campaign-pick").has_value())
+    {
+        return;
+    }
+
     const std::shared_ptr<MCMover> uller = GetMoverFromPartId(Uller);
     REQUIRE(uller != nullptr);
     // A roll of 0 blows an ejected 'Mech apart instead of leaving it as salvage.
