@@ -47,7 +47,7 @@
 
 // Port-only (Redux HD): offensive names in play (network/MCNameFilter.h): another game's (the tests' players, standing
 // for an earlier version's or a changed game's) in this game's room, battle and results as its host and as its guest,
-// and a launcher's words. MechCommander Online's are McoInternetTests.cpp's and
+// a launcher's words, and one typed on the games screens. MechCommander Online's are McoInternetTests.cpp's and
 // McoRoomsTests.cpp's, co-op's CoopRoomTests.cpp's and MainMenuTests.cpp's.
 
 using MCRefusedNames::Holding;
@@ -67,15 +67,20 @@ namespace
     constexpr std::string_view GuestsRoomPort = "29935";
     constexpr std::string_view LauncherHostPort = "29937";
     constexpr std::string_view LauncherGuestPort = "29939";
+    constexpr std::string_view TypedPort = "29941";
     constexpr int32_t RoomPlaces = 6;
     /// <summary>A match map the install has.</summary>
     constexpr std::string_view Map = "ARENA";
+    /// <summary>What the dialog says of a name typed.</summary>
+    constexpr std::string_view PlayerRefused = "That player name isn't allowed.";
+    constexpr std::string_view GameRefused = "That game name isn't allowed.";
     /// <summary>The game's "%s has left the game.", as an earlier build's game sends it: its player's line, unmarked.</summary>
     constexpr uint32_t LeftString = 0x382;
     constexpr int LeftLength = 0xfe;
 
     /// <summary>The window the pictures are drawn at, as a player's.</summary>
     constexpr MCMenusPictures::MCWindowSize ShotWindow{1920, 1080};
+    constexpr std::array<MCInterfaceStyle, 2> Looks = {MCInterfaceStyle::Classic, MCInterfaceStyle::Modern};
 
     std::string LookNow()
     {
@@ -231,6 +236,27 @@ namespace
         RoomScreen()->PressLeave();
         REQUIRE(SettleUntil([] { return !InSession() && MCTestGuest::OnLan(); }));
         Settle();
+    }
+
+    /// <summary>The name of the text box with the keys; empty with none.</summary>
+    std::string Focused(const MCRmlScreen& screen)
+    {
+        const Rml::Element* focused = screen.Layer().Context().GetFocusElement();
+        return focused != nullptr ? focused->GetId() : std::string();
+    }
+
+    /// <summary>
+    /// The dialog says <paramref name="text"/> headed <paramref name="heading"/>; its OK, and the keys in box
+    /// <paramref name="box"/> of <paramref name="screen"/>.
+    /// </summary>
+    void CheckRefusal(std::string_view heading, std::string_view text, const MCRmlScreen& screen, std::string_view box)
+    {
+        CHECK_EQ(DialogText(), text);
+        REQUIRE(MCRmlDialogs::Shown());
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, heading);
+        Shot(std::format("refusal {}", heading));
+        MCTestGuest::PressDialogOk();
+        CHECK_EQ(Focused(screen), box);
     }
 }
 
@@ -621,4 +647,80 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(Holding(host.Recorded(), refused[0]), size_t{0});
     CHECK_EQ(SavedPlayerName().value_or(std::string()), std::string("Falcon"));
     host.Close();
+}
+
+/// <summary>
+/// An offensive name typed on LAN, in both looks: JOIN GAME and HOST GAME say it isn't allowed and go back to its box, with nothing
+/// saved, joined or hosted; HOST GAME's window the same for the game's name (swearing passes: LAN is friends). One saved
+/// before is none: its box is empty and has the keys.
+/// </summary>
+TEST_CASE_ISOLATED("game: LAN says an offensive player's or game's name typed isn't allowed in both looks, saving and "
+                   "hosting nothing, "
+                   "and a saved one's box is empty")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string refused = MCRefusedNames::Slurs(1).front();
+    const MCTestGame::KeepPrefs kept;
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("Falcon");
+    MCTestGuest::OpenLan();
+    Host host;
+    host.RecordAll();
+    REQUIRE(host.Open(TypedPort, "BOB", "BOB'S GAME"));
+    MCGamesScreen& lan = MCTestGuest::ListOnLan(TypedPort, refused);
+    lan.PickRow(0);
+    REQUIRE(lan.Seen().CanJoin);
+
+    for (const MCInterfaceStyle look : Looks)
+    {
+        GMenusStyle = std::to_underlying(look);
+        const MCTest::Scope scope(LookNow());
+        lan.PressJoin();
+        CheckRefusal("Player name", PlayerRefused, lan, "name");
+    }
+
+    lan.PressHost();
+    CHECK(!lan.HostWindow());
+    CheckRefusal("Player name", PlayerRefused, lan, "name");
+    CHECK(!InSession());
+    CHECK(host.Joined().empty());
+    CHECK_EQ(SavedPlayerName().value_or(std::string()), std::string("Falcon"));
+
+    // The game's name.
+    lan.SetPlayerName("ANN");
+    lan.PressHost();
+    REQUIRE(lan.HostWindow());
+    MCHostWindow& window = *lan.HostWindow();
+    window.SetChoices({.GameName = std::format("{}'s game", refused), .MaxPlayers = RoomPlaces});
+
+    for (const MCInterfaceStyle look : Looks)
+    {
+        GMenusStyle = std::to_underlying(look);
+        const MCTest::Scope scope(LookNow());
+        window.PressHost();
+        CheckRefusal("Game name", GameRefused, window, "game-name");
+        CHECK(window.Shown());
+    }
+
+    CHECK(!InSession());
+    Manager().ConnectTcp(std::format(":{}", TypedPort));
+    host.Close();
+    const std::string swearing = MCRefusedNames::NameMarked(MCNameMark::Swearing);
+    window.SetChoices({.GameName = swearing, .MaxPlayers = RoomPlaces});
+    window.PressHost();
+    REQUIRE(SettleUntil([] { return OnScreen(MCMenuScreens::Room()) && InSession(); }));
+    CHECK(DialogText().empty());
+    CHECK_EQ(Manager().CurrentSession()->Name, swearing);
+    LeaveRoom();
+
+    // One saved before.
+    SaveUserName(refused);
+    CHECK(!SavedPlayerName().has_value());
+    MCTestGuest::OpenLan();
+    CHECK(lan.PlayerName().empty());
+    CHECK_EQ(Focused(lan), std::string("name"));
 }

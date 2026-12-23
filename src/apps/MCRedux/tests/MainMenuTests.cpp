@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCMenusPictures.h"
@@ -3259,6 +3260,7 @@ namespace
     /// <summary>The LAN room's port in the hosting test (the two-game tests' ports run to 29081).</summary>
     constexpr std::string_view CoopLanAddress = "127.0.0.1:29082";
     constexpr std::string_view CoopNameAddress = "127.0.0.1:29865";
+    constexpr std::string_view CoopRefusedAddress = "127.0.0.1:29945";
     constexpr std::string_view CoopGameName = "Co-op night";
 
     /// <summary>A room hosted on a test's own address, the LAN games' own again after.</summary>
@@ -3648,6 +3650,70 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME asks a player with no name for one
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
     REQUIRE(session.has_value());
     CHECK_EQ(session->get().Campaign.Seats[0].Name, "Fox");
+    CHECK_EQ(SavedPlayerName().value_or(std::string()), "Fox");
+}
+
+/// <summary>
+/// Port-only (Redux HD): an offensive player's or game's name typed in the co-op HOST GAME: it says the name isn't
+/// allowed and goes back to its box, with nothing saved or hosted; swearing passes on LAN, and not in a public internet
+/// game's name. A saved player's name that is one is none: its box is empty and has the keys.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the co-op HOST GAME says an offensive player's or game's name isn't allowed, saving and hosting "
+    "nothing, and a saved one's box is empty")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string refused = MCRefusedNames::Slurs(1).front();
+    const std::string swearing = MCRefusedNames::NameMarked(MCNameMark::Swearing);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    SaveUserName("Falcon");
+    const MCLanAddress lanAddress(CoopRefusedAddress);
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    const auto press = [&window](MCCoopHostWindow::MCChoices choices)
+    {
+        window.SetChoices(choices);
+        window.PressHost();
+        RunWhileChanging();
+    };
+
+    const auto refuses = [&window](std::string_view text, const char* box)
+    {
+        CHECK_EQ(MCTestGuest::DialogText(), text);
+        MCTestGuest::PressDialogOk();
+        CHECK(window.Shown());
+        CHECK(MCTestGuest::ElementOf(window, box) == Focused());
+        CHECK(!MCTestGuest::InSession());
+        CHECK_EQ(SavedPlayerName().value_or(std::string()), "Falcon");
+    };
+
+    press({.Where = MCGamesWhere::Lan, .PlayerName = refused, .GameName = "Night watch", .Public = false});
+    refuses("That player name isn't allowed.", "player-name");
+    press({.Where = MCGamesWhere::Lan, .PlayerName = "Fox", .GameName = refused + "'s game", .Public = false});
+    refuses("That game name isn't allowed.", "game-name");
+    press({.Where = MCGamesWhere::Internet, .PlayerName = "Fox", .GameName = swearing, .Public = true});
+    refuses("That game name isn't allowed.", "game-name");
+
+    // One saved before (an earlier version's).
+    window.PressCancel();
+    SettleWindow();
+    SaveUserName(refused);
+    ClickCampaigns("coop");
+    CHECK(window.Choices().PlayerName.empty());
+    CHECK(MCTestGuest::ElementOf(window, "player-name") == Focused());
+
+    // LAN is friends: swearing passes.
+    press({.Where = MCGamesWhere::Lan, .PlayerName = "Fox", .GameName = swearing, .Public = false});
+    REQUIRE(MCTestGuest::SettleUntil(MCTestGuest::InRoom));
+    CHECK_EQ(MultiPlayer()->SessionManager->CurrentSession()->Name, swearing);
     CHECK_EQ(SavedPlayerName().value_or(std::string()), "Fox");
 }
 

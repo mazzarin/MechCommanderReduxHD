@@ -278,6 +278,11 @@ protected:
     /// <summary>Port-only: box <paramref name="id"/>, if it shows, given the keys with the selection (or the caret at the end) of <paramref name="typing"/>.</summary>
     void TakeTyping(const std::string& id, const MCTyping& typing) const;
     /// <summary>
+    /// Port-only (Redux HD): what gives box <paramref name="id"/> the keys back, the caret at its words' end, while the
+    /// screen is there: the answer of a dialog about what was typed in it.
+    /// </summary>
+    std::function<void()> TypeAgainIn(std::string id) const;
+    /// <summary>
     /// Port-only: the screen about to change style (<see cref="Restyle"/>), its document still there: what only the
     /// document or its skin holds kept (a line typed), and its models let go, as <see cref="OnDestroy"/> does.
     /// </summary>

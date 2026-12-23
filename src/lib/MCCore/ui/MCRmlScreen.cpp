@@ -945,6 +945,24 @@ void MCRmlScreen::TakeTyping(const std::string& id, const MCTyping& typing) cons
     box->SetSelectionRange(typing.From, typing.To);
 }
 
+std::function<void()> MCRmlScreen::TypeAgainIn(std::string id) const
+{
+    return [self = weak_from_this(), id = std::move(id)]
+    {
+        const std::shared_ptr<const MCRmlScreen> screen = self.lock();
+
+        if (screen == nullptr)
+        {
+            return;
+        }
+
+        if (const MCOptionalRef<Rml::Element> box = screen->ElementById(id); box.has_value())
+        {
+            screen->TakeTyping(id, TypingOr({}, id, box->get().GetAttribute<Rml::String>("value", {})));
+        }
+    };
+}
+
 void MCRmlScreen::Restyle()
 {
     const std::string wanted = StyleDocument();
