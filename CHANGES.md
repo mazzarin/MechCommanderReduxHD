@@ -749,6 +749,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   a launcher's game showed it as said, and nobody got it.
 - **Redux HD.** A line of chat is one line in one colour, of at most the 255 characters a player can type, whatever a
   changed game sends as one. Before, it could colour its words, or add a line that read as another player's.
+- **Redux HD.** The chat's line telling a co-op host that a player is back and keeps their seat has the name as the seats
+  show it. Before, an accented letter in it was two others in CLASSIC, and a changed game's name could colour the line.
 - **Redux HD.** A match a launcher set up is played by the teams the launcher named. Before, a player the host had put on
   the other team while waiting in the room was on both: they got what that team said to its own, and that team's points
   were shared among one player more.

@@ -87,7 +87,7 @@ namespace
 
         if (back && chat.has_value())
         {
-            chat->get().AddLine(std::format(BackFormat, absent));
+            chat->get().AddLine(std::format(BackFormat, MCChatView::AsNameBytes(absent)));
         }
     }
 }

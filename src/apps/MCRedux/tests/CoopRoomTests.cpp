@@ -1163,8 +1163,10 @@ TEST_CASE_ISOLATED("game: a co-op room's host is asked before an absent player i
     CHECK(holdings() == before);
 
     // Asked again with Kestrel in the room, and she takes her seat before the host agrees: hers still, said in the host's
-    // chat. (A player joining now would end the question unanswered, the room's file check said in its place.)
+    // chat, under the name she had (its accent the chat's byte, its '%' a letter: a player's game gives any name). (A player
+    // joining now would end the question unanswered, the room's file check said in its place.)
     const std::unique_ptr<Guest> kestrel = JoinRoom(ReplacePort, KestrelName);
+    Session().Campaign.Seats[KestrelSeat].Name = "Zo\xc3\xab %fc2";
     Settle();
     REQUIRE(room.Coop().PressSeat(talon->Id(), SeatOfKestrel));
     Settle();
@@ -1177,7 +1179,7 @@ TEST_CASE_ISOLATED("game: a co-op room's host is asked before an absent player i
     CHECK(holdings() == back);
     CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Key, kestrelKey);
     CHECK(!Session().Campaign.SeatOf(talon->Id()).has_value());
-    constexpr std::string_view KestrelIsBack = "Kestrel is back and keeps their seat.";
+    constexpr std::string_view KestrelIsBack = "Zo\xeb %%fc2 is back and keeps their seat.";
     CHECK_EQ(TimesSaid(KestrelIsBack), 1);
 
     // Asked of Ironside's seat, which is then Kestrel's (the host moved her there, and she left): not the player the host
