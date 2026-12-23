@@ -7943,6 +7943,8 @@ namespace
             tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
             tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
             MCTwoGames::PacedFrame();
+            // (An answer that came at that frame's end replaced the lists: the lab finds its 'Mech again on the next.)
+            MCTwoGames::PlayTo("the lab's 'Mech found again", [&tabs] { return tabs.LabUnit() != nullptr; });
             const uint8_t weapon = LightestEnergyWeapon();
             const int32_t spares = SpareCount(weapon);
             REQUIRE(spares > 0);
