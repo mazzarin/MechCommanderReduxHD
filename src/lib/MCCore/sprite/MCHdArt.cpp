@@ -1181,6 +1181,8 @@ namespace
         uint64_t GpuMissionBytes = 0;
         std::optional<uint64_t> GpuCardRoom;
         std::unordered_set<uint32_t> GpuAsked;
+        /// <summary>Port-only: the fill was left, and a read of it in a reader's hands then may not have ended yet.</summary>
+        bool GpuLeaving = false;
         std::vector<MCHdArt::PacketAhead> GpuOrder;
         size_t GpuOrderAsked = 0;
         size_t LoadFoldersAsked = 0;
@@ -10008,9 +10010,24 @@ namespace
 
                 state.GpuAsked.clear();
                 RewindOpening(state);
+                state.GpuLeaving = true;
             }
 
             state.GpuFits = fits;
+        }
+
+        // Port-only: nothing asked for until the reads in hand as the fill was left have ended. Each is dropped then
+        // (ReadRun), and an ask of its frame before that finds it being read and leaves it out (AheadHas): neither would
+        // put it up.
+        if (state.GpuLeaving)
+        {
+            std::scoped_lock lock(ahead.Lock);
+            state.GpuLeaving = !ahead.GpuReading.empty();
+
+            if (state.GpuLeaving)
+            {
+                return;
+            }
         }
 
         enum class Next : uint8_t
