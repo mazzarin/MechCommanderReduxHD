@@ -51,7 +51,6 @@
 namespace
 {
     using MCMapPictureRaster::MCLayer;
-    using MCMapPictureRaster::MCPoint;
 
     constexpr uint64_t FnvOffset = 0xcbf29ce484222325ull;
     constexpr uint64_t FnvPrime = 0x100000001b3ull;
@@ -471,10 +470,10 @@ TEST_CASE("map pictures: shapes are rasterized as Pillow rasterizes them")
     constexpr int32_t Width = 32;
     constexpr int32_t Height = 24;
     constexpr int32_t Shrink = 4;
-    const std::array<MCPoint, 3> triangle = {{{2.3, 3.7}, {27.6, 5.2}, {14.8, 21.9}}};
-    const std::array<MCPoint, 3> bend = {{{1.2, 1.9}, {28.4, 13.1}, {6.7, 22.3}}};
-    const std::array<MCPoint, 3> vee = {{{3.4, 18.6}, {16.2, 4.1}, {29.5, 19.8}}};
-    const std::array<MCPoint, 2> diagonal = {{{0.5, 20.2}, {30.9, 2.4}}};
+    const std::array<MCMapPictureRaster::MCPoint, 3> triangle = {{{2.3, 3.7}, {27.6, 5.2}, {14.8, 21.9}}};
+    const std::array<MCMapPictureRaster::MCPoint, 3> bend = {{{1.2, 1.9}, {28.4, 13.1}, {6.7, 22.3}}};
+    const std::array<MCMapPictureRaster::MCPoint, 3> vee = {{{3.4, 18.6}, {16.2, 4.1}, {29.5, 19.8}}};
+    const std::array<MCMapPictureRaster::MCPoint, 2> diagonal = {{{0.5, 20.2}, {30.9, 2.4}}};
 
     struct MCShape
     {
