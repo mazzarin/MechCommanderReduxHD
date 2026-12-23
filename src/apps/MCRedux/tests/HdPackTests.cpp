@@ -4670,7 +4670,8 @@ namespace
     public:
         static constexpr size_t Slots = 64;
 
-        FillSlotsScope() : _Slots(MCUploadSlots::MakeWith(std::make_unique<FillSlotsBacking>(Slots)))
+        explicit FillSlotsScope(size_t slots = Slots)
+            : _Slots(MCUploadSlots::MakeWith(std::make_unique<FillSlotsBacking>(slots)))
         {
             MCHdArt::SetUploadSlots(_Slots, true);
         }
@@ -4725,6 +4726,24 @@ namespace
             MCHdArt::WaitForReadAhead();
             MCHdArt::WaitForGpuReads();
             TakeEveryPicture(up);
+        }
+    }
+
+    /// <summary>
+    /// Port-only: FramesUntilUp, the copies of each frame's pictures done by the next, as the renderer's are: their slots
+    /// go back to the fill, which holds only so many (a run of its reads takes several, for one picture too). For a test
+    /// that looks at no picture's bytes, which are in its slots.
+    /// </summary>
+    void FramesUntilUpAndCopied(uint64_t until, size_t most, std::vector<MCHdArt::StagedPicture>& up)
+    {
+        for (size_t frame = 0; frame < most && MCHdArt::GpuFillNow().Up < until; ++frame)
+        {
+            FramesUntilUp(until, 1, up);
+
+            for (MCHdArt::StagedPicture& picture : up)
+            {
+                picture.Lease.reset();
+            }
         }
     }
 
@@ -5008,12 +5027,18 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
     constexpr double ShortTenths = 9;
     constexpr double WholeTenths = 20;
     constexpr double Tenths = 10;
+    // Slots for one run of the fill's reads at a time (RunBytes, MCHdArt.cpp's FillLeaseBytes; the fill takes half of
+    // those past NearSlots), so it goes on only as its pictures' slots come back (23 Dec: with more, a slow machine's many
+    // small runs took them all, and the test failed there now and then).
+    constexpr size_t RunBytes = size_t{8} << 20;
+    constexpr size_t RunSlots = RunBytes / MCUploadSlots::SlotBytes;
+    constexpr size_t Slots = MCUploadSlots::NearSlots + RunSlots * MCUploadSlots::FillShareDenominator;
     const ReaderScope readers({.Readers = 2, .Hold = true});
     const int previous = GHdArt;
     GHdArt = 1;
     const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Packet});
     const HoldPack pack("gpu-opening", pieces);
-    const FillSlotsScope slots;
+    const FillSlotsScope slots(Slots);
     const uint64_t before = MCHdArt::GpuFillNow().Up;
     // The pack's folders backwards: the opening's order goes up, not the list's.
     std::vector<MCHdArt::OpeningPacket> opening;
@@ -5027,7 +5052,7 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
     MCHdArt::NoteGpuRoom(NoRoom);
     MCHdArt::StartBriefingHold(Mission, PacketFolders(pack), false);
     MCHdArt::SetOpening(opening);
-    FramesUntilUp(before + 1, Frames, up);
+    FramesUntilUpAndCopied(before + 1, Frames, up);
     const MCHdArt::GpuFill known = MCHdArt::GpuFillNow();
     REQUIRE(known.MissionBytes > 0);
     CHECK(!known.Fits);
@@ -5062,14 +5087,14 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
     {
         MCTest::Scope scope("a room it doesn't fit");
         MCHdArt::NoteGpuRoom(room(ShortTenths));
-        FramesUntilUp(before + Pieces, Frames, up);
+        FramesUntilUpAndCopied(before + Pieces, Frames, up);
         CHECK_EQ(up.size(), checkOpening(up.size()));
     }
 
     {
         MCTest::Scope scope("a room it fits whole");
         MCHdArt::NoteGpuRoom(room(WholeTenths));
-        FramesUntilUp(before + Pieces, Frames, up);
+        FramesUntilUpAndCopied(before + Pieces, Frames, up);
         const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
         CHECK(fill.Fits);
         CHECK(fill.OpeningDone);
@@ -5080,7 +5105,7 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
     {
         MCTest::Scope scope("left again");
         MCHdArt::NoteGpuRoom(room(ShortTenths));
-        FramesUntilUp(before + Pieces + 1, Frames, up);
+        FramesUntilUpAndCopied(before + Pieces + 1, Frames, up);
         checkOpening(Pieces);
         CHECK_EQ(up.size(), Pieces);
     }
