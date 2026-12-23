@@ -646,6 +646,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - An ammunition truck reloads its unit on the other players' games too, and doesn't repair it there.
 - **Redux HD.** A co-op player leaving in battle no longer earns the others a bigger bonus for dropping light. It's
   counted from the units that dropped.
+- **Redux HD.** What any co-op player captures is captured on every player's game. For everyone but the host it stayed
+  the enemy's and still to capture, and the next try was refused as if an enemy were too near. Only the host could use
+  a captured repair bay.
 - A mission that ends while a slower player's game is still starting it no longer freezes that game. Its results come up.
 - **Redux HD.** Your copy of a co-op campaign, played on apart from the host's, is always backed up before the host's
   takes its place, even when the host's has been saved more often.
