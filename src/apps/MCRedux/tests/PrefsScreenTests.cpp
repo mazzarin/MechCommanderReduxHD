@@ -1258,6 +1258,22 @@ TEST_CASE_ISOLATED("game: the Pause key's box has Enter and Escape before a supp
     PressEscape();
     CHECK(!battle.IsArmed(Sensor));
     CHECK(!GamePaused);
+
+    // With nothing aimed, a button held on the battlefield as Enter asks (units boxed) is let go: come up under the
+    // question, the battle would have it held until the next click.
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    MCScreenInput::RealButton(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(AbortQuestion() != nullptr);
+    RunFrames(SettleFrames);
+    MCScreenInput::RealButton(false);
+    PressEscape();
+    CHECK(AbortQuestion() == nullptr);
+    CHECK(MCInput::GetAsyncKeyState(VK_LBUTTON) >= 0);
+    CHECK(GuiSystem().GrabbedObject() == nullptr);
+    PressEscape();
+    CHECK(!GamePaused);
 }
 
 /// <summary>
