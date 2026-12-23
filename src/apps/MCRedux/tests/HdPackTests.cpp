@@ -5569,6 +5569,54 @@ TEST_CASE("hd art: a mission that no longer fits, then fits again, goes on the G
 }
 
 /// <summary>
+/// Port-only (MCHdArt::LetGoHold): another mission's briefing, begun while a reader has a frame of the last one's in hand
+/// for the GPU, puts that frame up when it draws it too: the read is dropped as it ends, and the frame asked for after it
+/// (23 Dec, Astra's review: asked for at once, it was found being read and left out).
+/// </summary>
+TEST_CASE("hd art: another mission's briefing puts its opening on the GPU, a read of the last one's dropped")
+{
+    constexpr size_t Pieces = 4;
+    constexpr size_t Frames = 16;
+    constexpr std::string_view Other = "mis0102";
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    // Streams the hold doesn't keep, so the second briefing's opening waits for none of its reads.
+    const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Tiles});
+    const HoldPack pack("gpu-fill-next-mission", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    // Both missions draw the same frames first.
+    const std::vector<MCHdArt::OpeningPacket> opening = OpeningBackwards(pack);
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
+
+    for (const std::string_view mission : {BriefedMission, Other})
+    {
+        MCHdArt::StartBriefingHold(mission, PacketFolders(pack), false);
+        MCHdArt::SetOpening(opening);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::NextFrame(false);
+        MCHdArt::WaitForHeldRun();
+    }
+
+    runs.Release();
+    std::vector<MCHdArt::StagedPicture> up;
+    FramesUntilUpAndCopied(before + Pieces, Frames, up);
+    CHECK_EQ(up.size(), Pieces);
+
+    for (size_t stream = 0; stream < Pieces; ++stream)
+    {
+        MCTest::Scope scope(std::format("stream {}", stream));
+        const std::shared_ptr<const MCHdArt::Frame> found = pack.FindStream(stream);
+        REQUIRE(found != nullptr);
+        CHECK(CameUp(up, *found));
+    }
+
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's plan, item 2): a mission up whole stays in once the load's fill is done, whatever its
 /// estimate (the bytes of its archives, some of which the GPU never takes): what's up is all of it (20 Nov, the A10's
 /// 4 GB card: whole missions ended 66-175 MB of the estimate over what went up, and 2x 21 and full 1 were counted out in

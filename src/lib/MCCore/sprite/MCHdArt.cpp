@@ -937,6 +937,11 @@ namespace
         /// </summary>
         uint64_t GpuLeaves = 0;
         /// <summary>
+        /// Port-only: a read of the fill in a reader's hands at its last leave (DropGpuReads) may not have ended yet: the
+        /// fill asks for nothing until it has (UpdateGpuFill).
+        /// </summary>
+        bool GpuLeaving = false;
+        /// <summary>
         /// Port-only: a fill reader's room, at least this (a frame that found the slots full needed it), and what stops
         /// its wait for it (StopGpuRoomWaits): the fill dropped, the read-ahead forgotten, or other work for the readers.
         /// </summary>
@@ -1186,8 +1191,6 @@ namespace
         uint64_t GpuMissionBytes = 0;
         std::optional<uint64_t> GpuCardRoom;
         std::unordered_set<uint32_t> GpuAsked;
-        /// <summary>Port-only: the fill was left, and a read of it in a reader's hands then may not have ended yet.</summary>
-        bool GpuLeaving = false;
         std::vector<MCHdArt::PacketAhead> GpuOrder;
         size_t GpuOrderAsked = 0;
         size_t LoadFoldersAsked = 0;
@@ -9537,6 +9540,7 @@ namespace
 
         queue.clear();
         ++ahead.GpuLeaves;
+        ahead.GpuLeaving = !ahead.GpuReading.empty();
         const size_t asks = static_cast<size_t>(
             std::erase_if(ahead.Asks, [](const AskBatch& batch) { return batch.Kind == AheadKind::Gpu; }));
         ahead.GpuAsks -= std::min(ahead.GpuAsks, asks);
@@ -10021,21 +10025,19 @@ namespace
                 state.BriefingFillAsked = 0;
                 state.LoadFoldersAsked = 0;
                 RewindOpening(state);
-                state.GpuLeaving = true;
             }
 
             state.GpuFits = fits;
         }
 
-        // Port-only: nothing asked for until the reads in hand as the fill was left have ended. Each is dropped then
-        // (ReadRun), and an ask of its frame before that finds it being read and leaves it out (AheadHas): neither would
-        // put it up.
-        if (state.GpuLeaving)
+        // Port-only: nothing asked for until the reads in hand as the fill was left (this mission's or the last one's:
+        // DropGpuReads) have ended. Each is dropped then (ReadRun), and an ask of its frame before that finds it being
+        // read and leaves it out (AheadHas): neither would put it up.
         {
             std::scoped_lock lock(ahead.Lock);
-            state.GpuLeaving = !ahead.GpuReading.empty();
+            ahead.GpuLeaving = ahead.GpuLeaving && !ahead.GpuReading.empty();
 
-            if (state.GpuLeaving)
+            if (ahead.GpuLeaving)
             {
                 return;
             }
