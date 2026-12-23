@@ -242,13 +242,21 @@ namespace
     constexpr std::string_view SavePlanetEntry = "Setting";
 
     /// <summary>
-    /// How many 'Mechs a save's campaign file names, in the bay and in the drop (each block's entry), and each one's own
-    /// block (this and its index) with the packet its profile is in, counted from the campaign file's next.
+    /// A save's units of one kind: how many its campaign file names, spare and in the force (each block's entry), and
+    /// each one's own block (this and its index, the force's numbered on from the spare ones').
     /// </summary>
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> SaveMechCounts{
-        {{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}};
-    constexpr std::string_view SaveMechBlock = "Mech";
-    constexpr std::string_view SaveMechPacketEntry = "PacketNum";
+    struct MCSaveUnits
+    {
+        std::string_view Block;
+        std::array<std::pair<std::string_view, std::string_view>, 2> Counts;
+    };
+
+    constexpr std::array<MCSaveUnits, 3> SaveUnits{
+        {{.Block = "Warrior", .Counts = {{{"Warriors", "NumWarriors"}, {"AssWarriors", "NumAssWarriors"}}}},
+         {.Block = "Mech", .Counts = {{{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}}},
+         {.Block = "Vehicle", .Counts = {{{"Vehicles", "NumVehicles"}, {"AssVehicles", "NumAssVehicles"}}}}}};
+    /// <summary>In a unit's block: the packet its profile is in, counted from the campaign file's next.</summary>
+    constexpr std::string_view SavePacketEntry = "PacketNum";
     constexpr std::string_view SaveProfileEntry = "Profile";
 
     /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
@@ -548,27 +556,26 @@ namespace
     };
 
     /// <summary>
-    /// Port fix (Redux HD): why the load of a seat's save would end the game at one of its 'Mechs (the entries of its
-    /// campaign file <paramref name="campaign"/>, each a packet of <paramref name="file"/>'s): MCLogMechList::AddMech
-    /// stops it at a profile with no [General] block. Single player's own saves have none such; a co-op save comes from
-    /// another game. None: each 'Mech reads.
+    /// Port fix (Redux HD): why the load of a seat's save would end the game at one of its units of the kind
+    /// <paramref name="units"/> (the entries of its campaign file <paramref name="campaign"/>, each a packet of
+    /// <paramref name="file"/>'s): AddWarrior, AddMech and AddVehicle stop it at a profile with no [General] block. Single
+    /// player's own saves have none such; a co-op save comes from another game. None: each reads.
     /// </summary>
-    std::optional<std::string> MechRefusal(MCPacketFile& file, MCFitIniFile& campaign)
+    std::optional<std::string> UnitRefusal(MCPacketFile& file, MCFitIniFile& campaign, const MCSaveUnits& units)
     {
-        size_t mechs = 0;
+        size_t entries = 0;
 
-        for (const auto& [block, count] : SaveMechCounts)
+        for (const auto& [block, count] : units.Counts)
         {
-            mechs += campaign.SeekBlock(block) == 0 ? campaign.Read<uint32_t>(count).value_or(0) : 0;
+            entries += campaign.SeekBlock(block) == 0 ? campaign.Read<uint32_t>(count).value_or(0) : 0;
         }
 
         const auto packets = static_cast<uint32_t>(file.GetNumPackets());
 
-        for (size_t index = 0; index < mechs; index++)
+        for (size_t index = 0; index < entries; index++)
         {
-            const std::string entry = IndexedBlock(SaveMechBlock, index);
-            const std::expected<uint32_t, std::string> number =
-                ReadEntry<uint32_t>(campaign, entry, SaveMechPacketEntry);
+            const std::string entry = IndexedBlock(units.Block, index);
+            const std::expected<uint32_t, std::string> number = ReadEntry<uint32_t>(campaign, entry, SavePacketEntry);
 
             if (!number.has_value())
             {
@@ -581,10 +588,10 @@ namespace
                 packet < packets && !campaign.Read<std::string>(SaveProfileEntry).has_value()
                     ? PacketBytes(file, static_cast<int32_t>(packet))
                     : std::nullopt;
-            MCFitIniFile mech;
+            MCFitIniFile unit;
 
-            if (!profile.has_value() || mech.OpenImage(SeatImageName, std::move(*profile)) != 0 ||
-                mech.SeekBlock(SaveGeneralBlock) != 0)
+            if (!profile.has_value() || unit.OpenImage(SeatImageName, std::move(*profile)) != 0 ||
+                unit.SeekBlock(SaveGeneralBlock) != 0)
             {
                 return std::format("its {} has no [{}]", entry, SaveGeneralBlock);
             }
@@ -646,9 +653,12 @@ namespace
             return std::unexpected(std::format("its campaign file: {}", *missing));
         }
 
-        if (std::optional<std::string> refused = MechRefusal(file, campaign); refused.has_value())
+        for (const MCSaveUnits& units : SaveUnits)
         {
-            return std::unexpected(std::move(*refused));
+            if (std::optional<std::string> refused = UnitRefusal(file, campaign, units); refused.has_value())
+            {
+                return std::unexpected(std::move(*refused));
+            }
         }
 
         return MCSeatFacts{.Mission = *mission, .Planet = *planet};

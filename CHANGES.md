@@ -744,8 +744,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
 - **Redux HD.** After a co-op game is left, the main menu no longer shows RETURN TO GAME and SAVE GAME for its campaign.
   Neither did anything.
-- **Redux HD.** A damaged co-op campaign with a 'Mech the game can't read is refused, and the last good copy stays.
-  Before, opening it, or getting it from a room's host, ended the game.
+- **Redux HD.** A damaged co-op campaign with a 'Mech, vehicle or MechWarrior the game can't read is refused, and the
+  last good copy stays. Before, opening it, or getting it from a room's host, ended the game.
 - **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.
   Before, another letter showed in their place.
 - **Redux HD.** A player whose HOST GAME failed can join another's game after it. Before, their game took itself for

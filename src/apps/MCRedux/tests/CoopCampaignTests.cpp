@@ -1468,10 +1468,10 @@ namespace
     }
 
     /// <summary>
-    /// Co-op save <paramref name="save"/>, the profile of the first 'Mech of each image that has one as
-    /// <paramref name="change"/> leaves it.
+    /// Co-op save <paramref name="save"/>, the first unit's profile with <paramref name="mark"/> in it (a kind's own) of
+    /// each image that has one as <paramref name="change"/> leaves it.
     /// </summary>
-    std::vector<uint8_t> WithFirstMechs(std::span<const uint8_t> save,
+    std::vector<uint8_t> WithFirstUnits(std::span<const uint8_t> save, std::string_view mark,
                                         const std::function<void(std::string& profile)>& change)
     {
         size_t changed = 0;
@@ -1482,7 +1482,7 @@ namespace
                                                    {
                                                        std::string text(part.begin(), part.end());
 
-                                                       if (text.contains("MechProfile"))
+                                                       if (text.contains(mark))
                                                        {
                                                            const std::string before = text;
                                                            change(text);
@@ -1519,26 +1519,36 @@ namespace
 }
 
 /// <summary>
-/// Port fix (Redux HD): a save another game sends, one of its 'Mechs without its [General] block or an engine, is
-/// refused: the guest leaves the room with a line. Red before: it ended the guest's game, each time it joined.
+/// Port fix (Redux HD): a save another game sends, one of its units without its [General] block or a 'Mech without an
+/// engine, is refused: the guest leaves the room with a line. Red before: it ended the guest's game, each time it joined.
 /// </summary>
-TEST_CASE_ISOLATED("game: co-op save: one with a 'Mech that would end the game is refused")
+TEST_CASE_ISOLATED("game: co-op save: one with a unit that would end the game is refused")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
+    // The expansion's start: it deals each seat a vehicle too.
     const StartedCampaign started;
-    MCCoopCampaign campaign = DealtCampaign(2);
+    MCCoopCampaign campaign;
+    REQUIRE(campaign.Seat(AnnKey, Ann, AnnPlayer).has_value());
+    REQUIRE(campaign.Seat(BobKey, Bob, BobPlayer).has_value());
+    REQUIRE(campaign.DealStart(ExpansionStartFile));
     const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
     REQUIRE(image.has_value());
 
     // Its block named another way: refused as the save is read, so it never takes the place of the copy kept.
-    const std::vector<uint8_t> noGeneral =
-        WithFirstMechs(*image, [](std::string& profile) { Replace(profile, "[General]", "[Generally]"); });
-    CHECK(!MCCoopCampaign::Facts(noGeneral).has_value());
-    CHECK(!MCCoopCampaign::FromImage(noGeneral).has_value());
+    constexpr std::string_view mechs = "\"MechProfile\"";
+
+    for (const std::string_view mark :
+         {mechs, std::string_view("\"GroundVehicleProfile\""), std::string_view("[PersonalityTraits]")})
+    {
+        const std::vector<uint8_t> noGeneral =
+            WithFirstUnits(*image, mark, [](std::string& profile) { Replace(profile, "[General]", "[Generally]"); });
+        CHECK(!MCCoopCampaign::Facts(noGeneral).has_value());
+        CHECK(!MCCoopCampaign::FromImage(noGeneral).has_value());
+    }
 
     // Its engine made another component.
     const auto lineOf = [](size_t component) { return std::format("MasterID={}\r\n", component); };
@@ -1546,7 +1556,7 @@ TEST_CASE_ISOLATED("game: co-op save: one with a 'Mech that would end the game i
     REQUIRE(sensor != MasterComponentList.end());
     const std::string sensorLine = lineOf(static_cast<size_t>(sensor - MasterComponentList.begin()));
     const std::vector<uint8_t> noEngine =
-        WithFirstMechs(*image,
+        WithFirstUnits(*image, mechs,
                        [&](std::string& profile)
                        {
                            for (size_t component = 0; component < MasterComponentList.size(); component++)
