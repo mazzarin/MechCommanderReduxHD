@@ -129,14 +129,14 @@ TEST_CASE("name filter: a slur's name gives way to PLAYER and its own two digits
     const std::string player = MCNameFilter::PlayerName(slur);
     REQUIRE(player.starts_with("PLAYER "));
     const int number = std::stoi(player.substr(std::string_view("PLAYER ").size()));
-    CHECK(number >= 10);
-    CHECK(number <= 99);
+    CHECK(number >= 20);
+    CHECK(number <= 87);
     CHECK_EQ(MCNameFilter::PlayerName(slur), player);
     CHECK_EQ(MCNameFilter::PlayerName("  " + slur + " "), player);
     // The number is the letters' alone: a game's name has the same one.
     CHECK_EQ(MCNameFilter::GameName(slur), std::format("GAME {}", number));
 
-    // Two such names have a number each (they share one about 1 time in 90).
+    // Two such names have a number each (they share one about 1 time in 68).
     std::set<std::string> numbers;
     size_t slurs = 0;
 
@@ -161,7 +161,12 @@ TEST_CASE("name filter: a slur's name gives way to PLAYER and its own two digits
         CHECK(!MCNameFilter::MarkOf(MCNameFilter::GameName(answer.Name)));
     }
 
-    CHECK(numbers.size() > slurs / 2);
+    // Spread over the 68 there are, whatever the file grows to.
+    CHECK(numbers.size() > std::min<size_t>(slurs, 68) / 2);
+    // Never one that some would read as a Nazi code.
+    CHECK(!numbers.contains("PLAYER 14"));
+    CHECK(!numbers.contains("PLAYER 18"));
+    CHECK(!numbers.contains("PLAYER 88"));
 }
 
 TEST_CASE("name filter: accents, letters no screen shows and other alphabets' are read as a player sees them")
