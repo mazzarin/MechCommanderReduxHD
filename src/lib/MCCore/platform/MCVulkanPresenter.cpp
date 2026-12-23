@@ -2,6 +2,7 @@
 #include "platform/MCVulkanPresenter.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCVulkanShaders.h"
 #include "platform/MCWindowShade.h"
 #include "shaders/channels.hlsli"
@@ -895,6 +896,8 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
     auto presenter = std::make_unique<MCVulkanPresenter>(Key{});
     presenter->_Window = std::move(window);
     presenter->_Presentation = presentation;
+    // Before SDL's device, never after: an instance of the game's own made after SDL's can crash the game as it closes.
+    MCGpuLimits::AskVulkanBeforeDevice(MCVulkanShaders::Driver);
     SDL_GPUDevice* device = SDL_CreateGPUDevice(MCVulkanShaders::Format, false, MCVulkanShaders::Driver);
 
     if (device == nullptr)
