@@ -2,7 +2,7 @@
 #include "MCTest.h"
 #include "fixtures/MCRegisteredData.h"
 #include "TestGame.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "MCTestShapes.h"
 #include "TestGame.h"
 #include "appear/MCAppearanceTypeList.h"

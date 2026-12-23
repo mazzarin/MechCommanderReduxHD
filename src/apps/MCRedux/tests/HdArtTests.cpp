@@ -4,7 +4,7 @@
 #include "MCHdMovieFixture.h"
 #include "MCInternetSpots.h"
 #include "RemadeScreens.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "MCTest.h"
 #include "MCTestArchive.h"

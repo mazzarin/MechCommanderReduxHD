@@ -3,7 +3,7 @@
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestFans.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "MCTestArchive.h"
 #include "RemadeScreens.h"
 #include "SavedPlay.h"

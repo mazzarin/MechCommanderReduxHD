@@ -4,7 +4,7 @@
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestFans.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"

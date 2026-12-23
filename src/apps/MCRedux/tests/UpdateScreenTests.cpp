@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "MCFakeUpdaterBackend.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"

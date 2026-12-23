@@ -3,7 +3,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCScratchFolder.h"
-#include "MCTestGuest.h"
+#include "MCTestMenus.h"
 #include "MCTwoGames.h"
 #include "TestGame.h"
 #include "gui/MCGuiStartup.h"

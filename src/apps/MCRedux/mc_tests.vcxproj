@@ -977,6 +977,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MCTestGuest.cpp" />
+    <ClCompile Include="tests\MCTestMenus.cpp" />
     <ClCompile Include="tests\MechHandoverTests.cpp" />
     <ClCompile Include="tests\MechStopsTests.cpp" />
     <ClCompile Include="tests\MechTests.cpp" />
@@ -1102,6 +1103,7 @@
     <ClInclude Include="tests\MCTestFans.h" />
     <ClInclude Include="tests\MCTestGuest.h" />
     <ClInclude Include="tests\MCTestHost.h" />
+    <ClInclude Include="tests\MCTestMenus.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />

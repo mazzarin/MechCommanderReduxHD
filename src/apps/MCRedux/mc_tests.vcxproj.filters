@@ -320,6 +320,9 @@
     <ClCompile Include="tests\MCTestGuest.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MCTestMenus.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MechHandoverTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -667,6 +670,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestHost.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestMenus.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestShapes.h">
