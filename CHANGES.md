@@ -186,6 +186,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   TIME OF DAY. UPDATE YOUR GAME TO JOIN."); the host's chat says so. A pick that plays the same in every version
   (dusk) lets older games in. Games from before this check say nothing at the door, so they join only a room whose
   host has picked no options.
+- **Redux HD.** The battle's latency line (Ctrl+Alt+P twice: a guest's to the host, the host's to each player) shows the mean
+  of the last few messages' round trips, a number that can be read; the original's was the last message's alone,
+  another with each one.
 - Zoom works in multiplayer. The original locked multiplayer games to the zoomed-out view and greyed out the zoom
   button. Zoom only changes what is drawn, so players zooming independently doesn't affect the game itself.
 - A launcher can premake a match: the host's command line (`-host`) can name the mission, each team's resource points

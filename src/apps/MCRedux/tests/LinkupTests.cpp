@@ -154,6 +154,7 @@ namespace
 /// <summary>
 /// A guaranteed message waits in the receiver's verify list until a verify names its number; the round trip of one
 /// sent once goes into the five-sample latency history, whose mean (500 ms with no samples) is the player's latency.
+/// Port-only (Redux HD): the latency a player reads is the mean of what was measured, none before, 0 ms measured too.
 /// </summary>
 TEST_CASE("linkup: a guaranteed message waits until it is verified by its number, and its round trip is averaged")
 {
@@ -162,6 +163,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     MCFidpPlayer player(7, Name("Guest"), 0);
     player.PlayerNumber = 2;
     CHECK_EQ(player.AverageLatency(), 500);
+    CHECK(!player.MeasuredLatency().has_value());
 
     std::vector<std::shared_ptr<MCFidpMessage>> sent;
 
@@ -184,6 +186,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     CHECK_EQ(player.VerifyList.size(), size_t{2});
     CHECK_EQ(player.LastLatency, 40u);
     CHECK_EQ(player.AverageLatency(), 40);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), 40);
 
     // A resent message's round trip is not measured.
     sent[0]->WasResent = true;
@@ -192,6 +195,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     CHECK_EQ(player.AverageLatency(), 40);
     CHECK(player.RemoveFromVerifyList(12) == sent[2]);
     CHECK_EQ(player.AverageLatency(), (40 + 140) / 2);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), (40 + 140) / 2);
     CHECK_EQ(player.VerifyCountDifference(), 0);
 
     // Five samples are kept: the sixth replaces the first.
@@ -204,6 +208,16 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     }
 
     CHECK_EQ(player.AverageLatency(), 10);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), 10);
+
+    // A round trip of 0 ms (two games on one computer) is one measured: the server switch still counts it as none.
+    MCFidpPlayer beside(8, Name("Beside"), 0);
+    beside.PlayerNumber = 2;
+    auto quick = Numbered(2, 30);
+    beside.AddToVerifyList(quick);
+    CHECK(beside.RemoveFromVerifyList(30) == quick);
+    CHECK_EQ(beside.AverageLatency(), 500);
+    CHECK_EQ(beside.MeasuredLatency().value_or(-1), 0);
 
     // 128 or more unverified messages fill the list (the receiver's window is 128).
     player.OutgoingSendCount = 0xff;

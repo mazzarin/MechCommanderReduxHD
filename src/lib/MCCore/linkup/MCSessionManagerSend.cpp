@@ -523,6 +523,20 @@ void MCSessionManager::SendMessageFromInfo(MCFidpMessage& msg)
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="player"/>'s latency as the latency line shows it: the mean of its last few
+    /// round trips, so that the number can be read (1998's was the last message's alone, another with each one), and
+    /// dashes before one is measured.
+    /// </summary>
+    std::string LatencyText(MCFidpPlayer& player)
+    {
+        const std::optional<int32_t> latency = player.MeasuredLatency();
+        return latency.has_value() ? std::to_string(*latency) : "--";
+    }
+}
+
 std::optional<std::string> MCSessionManager::GetStats()
 {
     if (CurrentSession() == nullptr)
@@ -540,7 +554,7 @@ std::optional<std::string> MCSessionManager::GetStats()
         }
 
         // Port fix: the names (UTF-8) in the font's characters, a ™ its 0x99, not "â„¢" (the user's 21 Dec).
-        return std::format("Latency to server ({}) = {}", MCFontGlyphs::TextOf(server->Name), server->LastLatency);
+        return std::format("Latency to server ({}) = {}", MCFontGlyphs::TextOf(server->Name), LatencyText(*server));
     }
 
     std::string stats = "Latencies -- ";
@@ -549,7 +563,7 @@ std::optional<std::string> MCSessionManager::GetStats()
     {
         if (!IsMyPlayer(*player))
         {
-            stats += std::format("<{}: {:4}> ", MCFontGlyphs::TextOf(player->Name), player->LastLatency);
+            stats += std::format("<{}: {:>4}> ", MCFontGlyphs::TextOf(player->Name), LatencyText(*player));
         }
     }
 
