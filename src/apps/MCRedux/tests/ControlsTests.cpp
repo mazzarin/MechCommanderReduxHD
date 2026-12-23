@@ -288,6 +288,28 @@ TEST_CASE("controls: a key event makes the binding the interface matches")
 }
 
 /// <summary>
+/// The Mac's Command is Ctrl to the game's keys (the user, 25 Nov: "Cmd as Ctrl on the Mac: yes"): Command and F1 is
+/// Ctrl and F1's binding, and Command alone is Ctrl alone (a forced order's key). Elsewhere the Windows key stays the
+/// system's.
+/// </summary>
+TEST_CASE("controls: the Mac's Command makes Ctrl's bindings")
+{
+#ifdef __APPLE__
+    constexpr uint32_t WithF1 = 0x3b | KeyCtrl;
+    constexpr uint32_t Alone = 0x1d | KeyCtrl;
+#else
+    constexpr uint32_t WithF1 = 0x3b;
+    constexpr uint32_t Alone = 0x15b;
+#endif
+    SDL_KeyboardEvent key{};
+    key.mod = SDL_KMOD_LGUI;
+    key.scancode = SDL_SCANCODE_F1;
+    CHECK_EQ(MCKeyBindings::FromKeyEvent(key), WithF1);
+    key.scancode = SDL_SCANCODE_LGUI;
+    CHECK_EQ(MCKeyBindings::FromKeyEvent(key), Alone);
+}
+
+/// <summary>
 /// Binding a key another listed command has moves it: that command is left without a key, and is the one returned; a
 /// free key moves nothing; a command can't be found by no key.
 /// </summary>

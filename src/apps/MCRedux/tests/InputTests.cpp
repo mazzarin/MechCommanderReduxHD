@@ -542,6 +542,56 @@ TEST_CASE("input: a posted WM_CLOSE destroys the window and quits, as DefWindowP
     MCInput::Reset();
 }
 
+/// <summary>
+/// The Mac's Command held is Ctrl held to the game (its key message is Ctrl's, which a forced order starts by), and
+/// let go with it; a letter pressed with it types nothing, where Ctrl's types a control character. Elsewhere the Windows
+/// key stays itself.
+/// </summary>
+TEST_CASE("input: the Mac's Command is Ctrl while it's held, and its letters type nothing")
+{
+#ifdef __APPLE__
+    constexpr bool IsCtrl = true;
+#else
+    constexpr bool IsCtrl = false;
+#endif
+    constexpr int CtrlScanCode = 0x1d;
+    MCInput::Reset();
+    std::vector<std::pair<uint32_t, uint32_t>> seen;
+    int scanCode = 0;
+    MCInput::SetWindowProc(
+        [&](uint32_t message, uint32_t wParam, int32_t lParam)
+        {
+            seen.emplace_back(message, wParam);
+            scanCode = (lParam >> 16) & 0x1ff;
+            return 0;
+        });
+
+    const auto key = [](SDL_Keycode code, SDL_Scancode scancode, bool down, SDL_Keymod mod)
+    {
+        SDL_Event made{};
+        made.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        made.key.key = code;
+        made.key.scancode = scancode;
+        made.key.mod = mod;
+        made.key.down = down;
+        MCInput::HandleEvent(made);
+    };
+
+    key(SDLK_LGUI, SDL_SCANCODE_LGUI, true, SDL_KMOD_LGUI);
+    CHECK_EQ(MCInput::IsKeyDown(VK_CONTROL), IsCtrl);
+    CHECK_EQ(MCInput::IsKeyDown(VK_LWIN), !IsCtrl);
+    CHECK_EQ(scanCode == CtrlScanCode, IsCtrl);
+    seen.clear();
+    key(SDLK_C, SDL_SCANCODE_C, true, SDL_KMOD_LGUI);
+    CHECK(seen == (std::vector<std::pair<uint32_t, uint32_t>>{{WM_KEYDOWN, 'C'}}));
+    key(SDLK_C, SDL_SCANCODE_C, false, SDL_KMOD_LGUI);
+    key(SDLK_LGUI, SDL_SCANCODE_LGUI, false, SDL_KMOD_NONE);
+    CHECK(!MCInput::IsKeyDown(VK_CONTROL));
+    CHECK(!MCInput::IsKeyDown(VK_LWIN));
+    MCInput::SetWindowProc({});
+    MCInput::Reset();
+}
+
 TEST_CASE("input: held, the mouse and keys reach nothing but Escape's own, and quitting still works")
 {
     MCInput::Reset();

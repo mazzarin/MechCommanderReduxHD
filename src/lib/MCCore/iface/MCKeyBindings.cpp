@@ -691,13 +691,14 @@ void MCKeyBindings::SetPlayer(const MCKeyTable& keys)
 
 uint32_t MCKeyBindings::FromKeyEvent(const SDL_KeyboardEvent& key)
 {
-    return FromKeyEvent(ScanCodeOf(key), (key.mod & SDL_KMOD_SHIFT) != 0, (key.mod & SDL_KMOD_CTRL) != 0,
-                        (key.mod & SDL_KMOD_ALT) != 0);
+    const SDL_Keymod held = MCInput::CommandAsCtrl(key).mod;
+    return FromKeyEvent(ScanCodeOf(key), (held & SDL_KMOD_SHIFT) != 0, (held & SDL_KMOD_CTRL) != 0,
+                        (held & SDL_KMOD_ALT) != 0);
 }
 
 int16_t MCKeyBindings::ScanCodeOf(const SDL_KeyboardEvent& key)
 {
-    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(key.scancode);
+    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(MCInput::CommandAsCtrl(key).scancode);
     return static_cast<int16_t>(scan.Code | (scan.Extended ? ExtendedScanCode : 0));
 }
 

@@ -296,6 +296,12 @@ namespace MCInput
     void LetGoOfKeys();
 
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="key"/> as the game's keys take it: on the Mac, Command is Ctrl, its key and
+    /// held with another (the user, 25 Nov: "Cmd as Ctrl on the Mac: yes"). Elsewhere the Windows key stays itself.
+    /// </summary>
+    SDL_KeyboardEvent CommandAsCtrl(SDL_KeyboardEvent key);
+
+    /// <summary>
     /// Port-only (Redux HD): the keyboard's keys down taken as let go, the mouse's buttons left as they are, before a
     /// question over the battle that may hand it back (F8's refusal): the battle took a button let go here as its click's
     /// end, under the question.

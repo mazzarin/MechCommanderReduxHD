@@ -610,9 +610,10 @@ namespace
         return keycodeCharacter(SDL_GetKeyFromScancode(key.scancode, key.mod, false));
     }
 
-    void handleKey(const SDL_KeyboardEvent& key, bool onlyState)
+    void handleKey(const SDL_KeyboardEvent& typed, bool onlyState)
     {
         MCInputState& input = state();
+        const SDL_KeyboardEvent key = MCInput::CommandAsCtrl(typed);
         bool numLock = (key.mod & SDL_KMOD_NUM) != 0;
         int vk = MCInput::VirtualKeyFromScancode(key.scancode, key.key, numLock);
 
@@ -648,11 +649,13 @@ namespace
 
         if (down && !system)
         {
-            int character = controlCharacter(vk, ctrlDown, altDown);
+            // Only Ctrl itself makes a letter a control character, which 1998's text fields take: the Mac's Command, Ctrl
+            // to the game's keys, types nothing.
+            int character = controlCharacter(vk, (typed.mod & SDL_KMOD_CTRL) != 0, altDown);
 
             // No text field has the keyboard: the key's own character (with it, SDL_EVENT_TEXT_INPUT brings the text).
             // Command (the Windows key) chords are the system's shortcuts, and type nothing.
-            if (character < 0 && !ctrlDown && (key.mod & SDL_KMOD_GUI) == 0 && !textInputActive())
+            if (character < 0 && !ctrlDown && (typed.mod & SDL_KMOD_GUI) == 0 && !textInputActive())
             {
                 character = typedCharacter(key, vk);
             }
@@ -1422,6 +1425,26 @@ namespace MCInput
         {
             down = false;
         }
+    }
+
+    SDL_KeyboardEvent CommandAsCtrl(SDL_KeyboardEvent key)
+    {
+#if defined(__APPLE__)
+        if ((key.mod & SDL_KMOD_GUI) != 0)
+        {
+            key.mod = static_cast<SDL_Keymod>((key.mod & ~SDL_KMOD_GUI) | SDL_KMOD_CTRL);
+        }
+
+        if (key.scancode == SDL_SCANCODE_LGUI)
+        {
+            key.scancode = SDL_SCANCODE_LCTRL;
+        }
+        else if (key.scancode == SDL_SCANCODE_RGUI)
+        {
+            key.scancode = SDL_SCANCODE_RCTRL;
+        }
+#endif
+        return key;
     }
 
     void LetGoOfKeyboard()
