@@ -179,8 +179,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
   the title bar long enough was dropped from the battle.
-- **Redux HD.** A game that crashes in a room or its battle closes at once, with no message box; its report is sent at
-  the next start as ever. Before, the others waited on it until its player closed the box.
+- **Redux HD.** A game that crashes in a room or its battle closes by itself, within 15 seconds and with no message box;
+  its report is sent at the next start as ever. Before, the others waited on it until its player closed the box.
 - **Redux HD.** A player whose game stops answering and is taken out of a multiplayer game leaves it in full: the others
   are asked again who is ready. Before, a room or a battle's start could go on waiting for them.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
