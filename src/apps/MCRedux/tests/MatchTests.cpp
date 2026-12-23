@@ -4,8 +4,11 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
+#include "MCVersion.h"
+#include "../MCWebSocketOpen.h"
 #include "RemadeScreens.h"
 #include "TestGame.h"
+#include "abl/MCAblEffects.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -23,6 +26,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
@@ -34,6 +38,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
+#include "network/MCInternetGame.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapSettings.h"
@@ -63,6 +68,8 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
+#include <atomic>
+#include <sstream>
 
 // A LAN match between two games, each a process of its own, on the loopback: the room, the load, a minute's battle, the
 // results and the way back. The other tests of a match have one game, and a guest of the tests' own that plays none.
@@ -3140,4 +3147,572 @@ TEST_CASE_ISOLATED("game: a match between two games ends, its host's game droppi
 TEST_CASE_ISOLATED("game: a match between two games ends, its guest's ABORT in the battle")
 {
     PlayEnding(MCEnding::GuestAborts, "29763");
+}
+
+// ---- Scratch: a room player for a trial on several machines (never merged) ----
+namespace
+{
+    /// <summary>
+    /// A game played by orders: <c>--room-player &lt;folder&gt;</c> with <c>--room-name &lt;player&gt;</c> reads
+    /// <c>order-001</c>, <c>order-002</c>... from the folder as they come, does each, and says in <c>said.txt</c> what it did
+    /// and every change of what this game shows (its screen, its room's players, its dialog, its internet game).
+    /// </summary>
+    constexpr std::string_view PlayerOption = "room-player";
+    constexpr std::string_view PlayerNameOption = "room-name";
+    std::ofstream PlayerSaid;
+    /// <summary>How many of the next sockets to the service fail (the order failsocket).</summary>
+    std::atomic<int32_t> PlayerSocketsToFail = 0;
+
+    void PlayerSay(std::string_view text)
+    {
+        const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+        const std::string line = std::format("{:%H:%M:%S} {}\n", now, text);
+        PlayerSaid << line << std::flush;
+        std::cout << line << std::flush;
+    }
+
+    MCSessionManager* PlayerManager()
+    {
+        return MultiPlayer() != nullptr ? MultiPlayer()->SessionManager.get() : nullptr;
+    }
+
+    std::string PlayerScreen()
+    {
+        if (Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Results)
+        {
+            return Mission()->ResultsUp() ? "results" : "battle over";
+        }
+
+        if (MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
+        {
+            return Scenario()->StartingUp ? "starting" : "battle";
+        }
+
+        if (GlobalLog() == nullptr)
+        {
+            return "between";
+        }
+
+        return MCCampaignMenu::Shown()         ? "planning"
+               : MCTestGuest::InRoom()         ? "room"
+               : MCTestGuest::OnInternet()     ? "internet"
+               : MCTestGuest::OnLan()          ? "lan"
+               : MCTestGuest::OnAccess()       ? "multiplayer"
+               : MCTestGuest::OnMainMenu()     ? "main menu"
+               : MCScreenChange::HoldsInput()  ? "changing"
+                                               : "another screen";
+    }
+
+    /// <summary>Whether the game is being taken over (0.9.4 on: none before says so).</summary>
+    std::string PlayerTakesOver(auto& internet)
+    {
+        if constexpr (requires { internet.TakingOver(); })
+        {
+            return std::format("{}", internet.TakingOver());
+        }
+        else
+        {
+            return "?";
+        }
+    }
+
+    /// <summary>What this game shows, a line; the same line while nothing changes.</summary>
+    std::string PlayerState()
+    {
+        std::string text = std::format("screen={}", PlayerScreen());
+        MCSessionManager* manager = PlayerManager();
+
+        if (manager != nullptr && manager->CurrentSession() != nullptr)
+        {
+            text += std::format(" session host={} me={}", manager->IsHost, manager->MyPlayerID);
+
+            for (const auto& player : manager->GetPlayers(nullptr))
+            {
+                if (player != nullptr)
+                {
+                    text += std::format(" [{} {}]", player->Name, player->Id);
+                }
+            }
+        }
+
+        if (manager != nullptr && manager->CurrentSession() != nullptr)
+        {
+            const MCMultiPlayer& game = *MultiPlayer();
+            text += std::format(" options own={:x} match={:x} played={:x} server={}", game.OwnOptions.Rules.value_or(0),
+                                game.MatchOptions.Rules.value_or(0), game.Played.Rules.value_or(0), game.IsServer);
+        }
+
+        if (const MCOptionalRef<MCCoopSession> coop = MCCoopSession::Current();
+            coop.has_value() && manager != nullptr && manager->CurrentSession() != nullptr)
+        {
+            const MCCoopCampaign& campaign = coop->get().Campaign;
+            text += std::format(" coop mission={} serial={} coophost={}", campaign.Mission, campaign.Serial, coop->get().Hosting);
+
+            for (const auto& player : manager->GetPlayers(nullptr))
+            {
+                if (player != nullptr && coop->get().Asked(player->Id))
+                {
+                    text += std::format(" ({} waits for a seat)", player->Name);
+                }
+            }
+
+            for (const auto& seat : campaign.Seats)
+            {
+                text += std::format(" <{}>", seat.Name);
+            }
+        }
+
+        if (GlobalLog() != nullptr && MCTestGuest::InRoom() && manager != nullptr && manager->CurrentSession() != nullptr)
+        {
+            const MCRoomModel& room = GlobalLog()->Room;
+            text += std::format(" room \"{}\" hosting={} hostname={} map={} canstart={} waits=\"{}\"", room.Name(),
+                                room.Hosting(), room.HostName(), room.MissionName, room.CanStart, room.StartWaits);
+
+            for (const MCRoomModel::MCPlayer& player : room.Players())
+            {
+                text += std::format(" ({}{}{} t{} s{})", player.Name, player.Host ? " host" : "", player.Me ? " me" : "",
+                                    player.Team, player.Slot);
+            }
+        }
+
+        if (manager != nullptr && manager->Internet != nullptr)
+        {
+            MCInternetGame& internet = *manager->Internet;
+            text += std::format(" internet code={} hosting={} takingover={}", internet.Code(), internet.Hosting(),
+                                PlayerTakesOver(internet));
+        }
+
+        if (MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+            results.has_value() && Scenario() != nullptr && Mission() != nullptr && Mission()->ResultsUp())
+        {
+            text += std::format(" rematch={} word=\"{}\" chosen={} choices=\"{}\"", results->get().RematchShown(),
+                                results->get().RematchWord(), results->get().RematchChosen(),
+                                results->get().ChoicesText());
+        }
+
+        if (const std::string dialog = MCTestGuest::DialogText(); !dialog.empty())
+        {
+            text += std::format(" dialog=\"{}\"", dialog);
+        }
+
+        return text;
+    }
+
+    /// <summary>Every few frames: this game's state said when it changed, and its room's new chat lines.</summary>
+    void PlayerLook()
+    {
+        constexpr auto Every = std::chrono::milliseconds(100);
+        static std::chrono::steady_clock::time_point looked;
+        static std::string last;
+        const auto now = std::chrono::steady_clock::now();
+
+        if (now - looked < Every)
+        {
+            return;
+        }
+
+        looked = now;
+        std::string state = PlayerState();
+
+        if (state != last)
+        {
+            PlayerSay(state);
+            last = std::move(state);
+        }
+    }
+
+    void PlayerFrame()
+    {
+        MCTwoGames::PacedFrame();
+        PlayerLook();
+    }
+
+    void PlayerPlayTo(std::string_view what, const std::function<bool()>& done)
+    {
+        const auto from = std::chrono::steady_clock::now();
+        MCTwoGames::PlayTo(what, done, PlayerFrame);
+        PlayerSay(std::format("  {} after {:.1f} s", what,
+                              std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count()));
+    }
+
+    void PlayerRun(float seconds)
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
+
+        while (std::chrono::steady_clock::now() < until)
+        {
+            PlayerFrame();
+        }
+    }
+
+    std::shared_ptr<MCFidpPlayer> PlayerCalled(const std::string& name)
+    {
+        std::shared_ptr<MCFidpPlayer> player = MCTestGuest::PlayerNamed(name);
+
+        if (player == nullptr)
+        {
+            FAIL(std::format("no player {} here", name));
+        }
+
+        return player;
+    }
+
+    void PlayerToInternet(const std::string& name)
+    {
+        if (!MCTestGuest::OnInternet())
+        {
+            MCMainMenuModel::SetNetworkForTests(true);
+            MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
+            PlayerPlayTo("MULTIPLAYER", MCTestGuest::OnAccess);
+            MCTestGuest::PressInternet();
+            PlayerPlayTo("INTERNET", MCTestGuest::OnInternet);
+            MCMainMenuModel::SetNetworkForTests(std::nullopt);
+        }
+
+        MCTestGuest::Games(MCGamesWhere::Internet)->SetPlayerName(name);
+    }
+
+    /// <summary>From the room's planning to the battle: two 'Mechs bought and dropped, BEGIN MISSION, the load.</summary>
+    void PlayerDeploys()
+    {
+        PlayerPlayTo("planning", [] { return MCCampaignMenu::Shown(); });
+        MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
+
+        // A co-op seat has its force from the campaign's deal; a match's player buys one.
+        if (!MCDeploy::CanBegin() && MCDeploy::ReadyUnits().empty())
+        {
+            MCRemadeTest::FieldMechs(screen, MechsFielded());
+        }
+
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        PlayerFrame();
+
+        for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
+        {
+            CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+            CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
+        }
+
+        PlayerFrame();
+        REQUIRE(MCDeploy::CanBegin());
+        screen.PressBegin();
+        PlayerPlayTo("the battle", [] {
+            return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1;
+        });
+    }
+
+    /// <summary>This player's units sent at the nearest enemy team's.</summary>
+    void PlayerAttacks()
+    {
+        const std::vector<std::shared_ptr<MCMover>> mine = Side(true);
+        REQUIRE(!mine.empty());
+        std::shared_ptr<MCMover> enemy;
+        float nearest = 0.0f;
+
+        for (const std::shared_ptr<MCMover>& unit : Side(false))
+        {
+            const MCVector3D to = unit->GetPosition() - mine.front()->GetPosition();
+            const float away = std::hypot(to.X, to.Y);
+
+            if (unit->GetTeam() != mine.front()->GetTeam() && unit->IsDisabled() == 0 &&
+                (enemy == nullptr || away < nearest))
+            {
+                enemy = unit;
+                nearest = away;
+            }
+        }
+
+        REQUIRE(enemy != nullptr);
+        MCTacticalOrder attack;
+        attack.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        attack.Target = enemy;
+        attack.AttackParams.Type = 1;
+        attack.AttackParams.Range = OptimalRange;
+        OrderMine(attack);
+        PlayerSay(std::format("  {} units sent at part {}", mine.size(), enemy->PartId));
+    }
+
+    /// <summary>Every unit as this game has it: its part, place, side and whether it stands.</summary>
+    void PlayerUnits()
+    {
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+        {
+            if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i); mover != nullptr)
+            {
+                const MCVector3D at = mover->GetPosition();
+                PlayerSay(std::format("  unit part {} commander {} at {:.0f},{:.0f}{}", mover->PartId,
+                                      mover->GetCommanderId(), at.X, at.Y, mover->IsDisabled() != 0 ? " down" : ""));
+            }
+        }
+    }
+
+    /// <summary>Does <paramref name="order"/>; false when it ends this player's game.</summary>
+    bool PlayerDoes(const std::string& order, const std::string& name)
+    {
+        std::istringstream words(order);
+        std::string verb;
+        words >> verb;
+        const auto word = [&words] {
+            std::string next;
+            words >> next;
+            return next;
+        };
+        const auto rest = [&words] {
+            std::string text;
+            std::getline(words >> std::ws, text);
+
+            while (!text.empty() && (text.back() == '\r' || text.back() == ' '))
+            {
+                text.pop_back();
+            }
+
+            return text;
+        };
+
+        if (verb == "host")
+        {
+            const int32_t players = std::stoi(word());
+            PlayerToInternet(name);
+            MCGamesScreen& screen = *MCTestGuest::Games(MCGamesWhere::Internet);
+            screen.PressHost();
+            REQUIRE(screen.HostWindow());
+            screen.HostWindow()->SetChoices({.GameName = rest(), .MaxPlayers = players, .Public = false});
+            screen.HostWindow()->PressHost();
+            PlayerPlayTo("the room", MCTestGuest::InRoom);
+            const std::optional<std::string> code = PlayerManager()->HostedInternetCode();
+            PlayerSay(std::format("CODE {}", code.value_or("none")));
+        }
+        else if (verb == "join")
+        {
+            const std::string code = word();
+            PlayerToInternet(name);
+            MCGamesScreen& screen = *MCTestGuest::Games(MCGamesWhere::Internet);
+            screen.SetCode(code);
+            screen.PressJoin();
+            PlayerPlayTo("the room, or a word why not", [] {
+                const std::string dialog = MCTestGuest::DialogText();
+                return (MCTestGuest::InRoom() && MCTestGuest::InSession()) ||
+                       (!dialog.empty() && !dialog.starts_with("Joining the game"));
+            });
+        }
+        else if (verb == "seat")
+        {
+            const uint32_t id = PlayerCalled(word())->Id;
+            const int team = std::stoi(word());
+            GlobalLog()->Room.Assign(id, static_cast<int8_t>(team), static_cast<int8_t>(std::stoi(word())));
+        }
+        else if (verb == "coop")
+        {
+            const MCSaves::MCCampaign campaign =
+                word() == "expansion" ? MCSaves::MCCampaign::Expansion : MCSaves::MCCampaign::Original;
+            REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(campaign), std::nullopt));
+        }
+        else if (verb == "seatcoop")
+        {
+            const uint32_t id = PlayerCalled(word())->Id;
+            REQUIRE(MCCoopSession::SeatPlayer(id, static_cast<size_t>(std::stoi(word()))));
+        }
+        else if (verb == "failsocket")
+        {
+            PlayerSocketsToFail = std::stoi(word());
+        }
+        else if (verb == "canstart")
+        {
+            PlayerPlayTo("the room's data check", [] { return GlobalLog()->Room.CanStart; });
+        }
+        else if (verb == "nosensors")
+        {
+            MCMultiPlayer& game = *MultiPlayer();
+            game.MatchOptions.Rules = game.WantedRules() | uint32_t{MCMatchRule::NoSensors};
+            game.OwnOptions = game.MatchOptions;
+            game.SendMatchOptions();
+        }
+        else if (verb == "map")
+        {
+            GlobalLog()->Room.ChooseMission(word());
+            PlayerPlayTo("the map's data check", [] { return GlobalLog()->Room.CanStart; });
+        }
+        else if (verb == "begin")
+        {
+            const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+            REQUIRE(screen);
+            PlayerPlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+            screen->PressBegin();
+        }
+        else if (verb == "deploy")
+        {
+            PlayerDeploys();
+        }
+        else if (verb == "attack")
+        {
+            PlayerAttacks();
+        }
+        else if (verb == "units")
+        {
+            PlayerUnits();
+        }
+        else if (verb == "play")
+        {
+            PlayerRun(std::stof(word()));
+        }
+        else if (verb == "end")
+        {
+            ScenarioResult = BothSidesLost;
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+        else if (verb == "win")
+        {
+            // The mission won, as a script's end sends it: every objective done.
+            for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+            {
+                static_cast<void>(MCAblEffects::Make(
+                    {.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                     .Integers = {i, static_cast<int32_t>(MCScenarioObjective::Succeeded)}}));
+            }
+
+            MultiPlayer()->SendCoopEffects();
+            constexpr uint32_t MissionWonBig = 5;
+            ScenarioResult = MissionWonBig;
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+        else if (verb == "abort")
+        {
+            Mission()->EndScenarioRequested = -1;
+            ScenarioResult = BothSidesLost;
+        }
+        else if (verb == "rematch" || verb == "done")
+        {
+            PlayerPlayTo("the results", [] { return Mission() != nullptr && Mission()->ResultsUp(); });
+            const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+            REQUIRE(results.has_value());
+
+            if (verb == "rematch")
+            {
+                PlayerPlayTo("REMATCH offered", [&results] { return results->get().RematchShown(); });
+                results->get().Rematch();
+            }
+            else
+            {
+                results->get().MoveOn();
+            }
+
+            PlayerPlayTo("the results gone", [] { return Scenario() == nullptr && GlobalLog() != nullptr; });
+        }
+        else if (verb == "chat")
+        {
+            MCRoomScreen::Say(rest(), false);
+        }
+        else if (verb == "remove")
+        {
+            RoomScreen()->PressRemove(PlayerCalled(word())->Id);
+        }
+        else if (verb == "ok")
+        {
+            MCTestGuest::PressDialogOk();
+        }
+        else if (verb == "cancel")
+        {
+            MCTestGuest::PressDialogCancel();
+        }
+        else if (verb == "leave")
+        {
+            RoomScreen()->PressLeave();
+        }
+        else if (verb == "state")
+        {
+            PlayerSay(PlayerState());
+        }
+        else if (verb == "crash")
+        {
+            PlayerSay("gone without a word");
+            std::_Exit(0);
+        }
+        else if (verb == "quit")
+        {
+            StopGame();
+            return false;
+        }
+        else
+        {
+            FAIL(std::format("no such order: {}", order));
+        }
+
+        return true;
+    }
+}
+
+TEST_CASE_ISOLATED("tool: --room-player plays a room by orders, on a machine of its own")
+{
+    const std::optional<std::string_view> given = MCTest::Option(PlayerOption);
+    const std::optional<std::string_view> named = MCTest::Option(PlayerNameOption);
+
+    if (!given.has_value() || !named.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path folder = MCFileSystem::FromUtf8(*given);
+    const std::string name(*named);
+    std::filesystem::create_directories(folder);
+    PlayerSaid.open(folder / "said.txt", std::ios::app);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    // The game's own pace, and a slow machine's load waited for.
+    MCTwoGames::MatchSpeed = 1.0f;
+    MCTwoGames::PeerWait = std::chrono::seconds(240);
+    MCInternetGame::Setup({.Open = [](const std::string& url) -> std::unique_ptr<MCWebSocket>
+                           {
+                               if (PlayerSocketsToFail > 0)
+                               {
+                                   --PlayerSocketsToFail;
+                                   PlayerSay("  a socket made to fail");
+                                   // Nothing listens there: refused at once.
+                                   return MCOpenWebSocket("wss://127.0.0.1:9/");
+                               }
+
+                               return MCOpenWebSocket(url);
+                           },
+                           .Version = MC_VERSION_SHOWN});
+    // Every link through the relays, the room still private.
+    MCTrialRelayOnly = MCTest::Option("room-relay").has_value();
+    PlayerSay(std::format("READY {} on {} commit {}", name, MC_VERSION_SHOWN, MC_VERSION_COMMIT));
+
+    for (int32_t next = 1;;)
+    {
+        PlayerFrame();
+        const std::filesystem::path order = folder / std::format("order-{:03}", next);
+
+        if (!std::filesystem::exists(order))
+        {
+            continue;
+        }
+
+        std::string text;
+        std::getline(std::ifstream(order), text);
+        ++next;
+        PlayerSay(std::format("ORDER {}: {}", next - 1, text));
+
+        try
+        {
+            const bool goesOn = PlayerDoes(text, name);
+            PlayerSay(std::format("DID {}: {}", next - 1, text));
+
+            if (!goesOn)
+            {
+                break;
+            }
+        }
+        catch (const MCTest::RequireFailed&)
+        {
+            PlayerSay(std::format("FAILED {}: {}; {}", next - 1, text, PlayerState()));
+        }
+    }
+
+    // As the game's end does: its leaving said to the session and the service.
+    if (MCSessionManager* manager = PlayerManager(); manager != nullptr)
+    {
+        manager->EndInternet(std::chrono::seconds(3));
+    }
+
+    PlayerSay("ENDED");
 }

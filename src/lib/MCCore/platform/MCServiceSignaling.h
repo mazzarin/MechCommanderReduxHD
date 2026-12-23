@@ -24,6 +24,9 @@
 #include <string_view>
 #include <vector>
 
+/// <summary>Scratch (the room trial): every link through the relays, a private game's too.</summary>
+inline bool MCTrialRelayOnly = false;
+
 /// <summary>Who this game's sockets say it is: its copy's ID (network/MCInternetCopy) and its version.</summary>
 struct MCServiceIdentity
 {

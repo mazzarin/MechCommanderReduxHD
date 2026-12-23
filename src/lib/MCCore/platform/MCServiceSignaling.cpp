@@ -814,7 +814,7 @@ void MCServiceSignaling::BindLinksTo(std::string address)
 
 MCIceLink::Settings MCServiceSignaling::WithPolicy(MCIceLink::Settings settings, bool relayOnly) const
 {
-    settings.RelayOnly = _RelayOnly || relayOnly;
+    settings.RelayOnly = _RelayOnly || relayOnly || MCTrialRelayOnly;
 
     if (!_BindAddress.empty())
     {
