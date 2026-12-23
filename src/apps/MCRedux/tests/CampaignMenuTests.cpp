@@ -8920,6 +8920,93 @@ TEST_CASE_ISOLATED("game: the remade menus walked from the start, through a camp
 namespace
 {
     /// <summary>
+    /// A campaign's screen under <paramref name="style"/> made and shown as a change makes it (MCCampaignMenu::ShowPieces,
+    /// a piece a dark frame): everything it displays is placed by the piece before it shows, so the frame it shows on
+    /// moves and sizes nothing.
+    /// </summary>
+    void LaidOutBeforeItShows(MCInterfaceStyle style)
+    {
+        constexpr std::string_view ShownPart = "change.campaign shown";
+        constexpr uint32_t LookEvery = 1;
+        MCTestGame::BootOptions.MenusStyle = style;
+        StartFirstBriefing();
+        Shown().Hide();
+        Shown().Close();
+
+        const auto places = []
+        {
+            Rml::ElementList elements;
+            MCCampaignMenu::Screen()->get().Document()->get().QuerySelectorAll(elements, "*");
+            std::vector<std::array<float, 4>> found;
+
+            for (Rml::Element* const element : elements)
+            {
+                const Rml::Vector2f at = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+                const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
+                found.push_back({at.x, at.y, size.x, size.y});
+            }
+
+            return found;
+        };
+        std::vector<std::array<float, 4>> before;
+
+        for (const MCScreenChange::MCPiece& piece : MCCampaignMenu::ShowPieces())
+        {
+            if (piece.Part == ShownPart)
+            {
+                before = places();
+            }
+
+            if (piece.Run)
+            {
+                piece.Run();
+            }
+
+            while (piece.Until && !piece.Until())
+            {
+                SDL_Delay(LookEvery);
+            }
+        }
+
+        REQUIRE(MCCampaignMenu::Shown());
+        REQUIRE(!before.empty());
+        const std::vector<std::array<float, 4>> after = places();
+        REQUIRE_EQ(after.size(), before.size());
+        size_t moved = 0;
+
+        for (size_t element = 0; element < after.size(); ++element)
+        {
+            moved += after[element] != before[element] ? 1 : 0;
+        }
+
+        CHECK_EQ(moved, size_t{0});
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no stutter): a mission's briefing is laid out in the dark, on a frame of its own, not on
+/// the frame it shows on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign's briefing is laid out before the frame it shows on, MODERN")
+{
+    if (MCTestGame::Available())
+    {
+        LaidOutBeforeItShows(MCInterfaceStyle::Modern);
+    }
+}
+
+/// <summary>The same in CLASSIC, its lists' rows made at its set-up.</summary>
+TEST_CASE_ISOLATED("game: a campaign's briefing is laid out before the frame it shows on, CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        LaidOutBeforeItShows(MCInterfaceStyle::Classic);
+    }
+}
+
+namespace
+{
+    /// <summary>
     /// A new campaign's BRIEFING, PURCHASING and MECH BAY under <paramref name="style"/> at the HP laptop's 1600x900
     /// window (CLASSIC's pages scaled by 1.875, its exact draws at fractions of a pixel), each screen's menus drawn by
     /// the graphics chip behind a hidden window's SDL renderer (MCUiSdl) and by the CPU (MCUiSoftware), compared.

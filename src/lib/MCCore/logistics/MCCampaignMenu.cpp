@@ -2743,10 +2743,19 @@ namespace
         return made;
     }
 
-    /// <summary>The rest: the screen set up laid out, then shown.</summary>
+    /// <summary>
+    /// The rest: the screen set up laid out, then shown. Its lists' rows made first, then the whole of it styled and
+    /// placed, still hidden (the layer's own update leaves a hidden document's layout, and what a screen doesn't
+    /// display, for when they show: MCRmlScreen::LayOut does the same as it's read).
+    /// </summary>
     void LayOut(MCCampaignScreen& screen)
     {
         screen.Layer().Context().Update();
+
+        if (const MCOptionalRef<Rml::ElementDocument> document = screen.Document(); document.has_value())
+        {
+            document->get().UpdateDocument();
+        }
     }
 }
 
