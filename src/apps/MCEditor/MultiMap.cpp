@@ -429,9 +429,10 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     mission.Close();
     const CString savePath = dataPath() + "\\Data\\Savegame\\" + name + ".mpk";
 
-    // The save's text, read as text lines from the start of the file (the header with them) up to FITend.
+    // The save's text, read as text lines from the start of the file (the header with them) up to FITend. Port: opened as
+    // binary, as opened as text a 0x1A in the header (its checksum or a packet's offset) ends the file there.
     {
-        std::ifstream save(static_cast<LPCTSTR>(savePath));
+        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
         char line[SAVE_LINE_SIZE];
 
         while (!save.fail() && !save.bad())
