@@ -2613,6 +2613,71 @@ TEST_CASE_ISOLATED("game: a game that runs an earlier build's host's match isn't
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// This game in <paramref name="bob"/>'s match on <paramref name="port"/> as ANN, in the battle, set up by him, CAT's
+    /// game (<paramref name="cat"/>, this build's) in it before hers: the next in line for his session.
+    /// </summary>
+    MCSessionManager& JoinBobsMatchAfter(Host& bob, Guest& cat, std::string_view port)
+    {
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
+        MCDirectPlay noHostHere;
+        REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", port)));
+        MCSessionManager& manager = JoinBobsMatch(bob, port);
+        MCMultiPlayer& game = *MultiPlayer();
+        game.LearnRules(cat.Id(), MCMatchRule::Supported, "the test");
+        game.LearnFeatures(cat.Id(), MCMatchFeature::Supported, "the test");
+        bob.SendNumbers(manager.MyPlayerID, {bob.Id(), cat.Id(), manager.MyPlayerID});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bob.Id() && manager.HasPlayerNumber; }));
+        bob.SendSetup(manager.MyPlayerID);
+        REQUIRE(SettleUntil([&] { return game.HostID == bob.Id(); }));
+        return manager;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): BOB's game gone from his match's results, his session CAT's, in it before ANN's: her
+/// REMATCH, pressed as he went, follows CAT's word to the room's next session, at CAT's address.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a guest left at the results by its host follows the next host's room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    Guest cat("CAT", MCMatchRule::Supported);
+    MCSessionManager& manager = JoinBobsMatchAfter(*bob, cat, "29979");
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    results->Rematch();
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return manager.HubPlayer() == cat.Id(); }));
+    Settle();
+    CHECK(InSession());
+    CHECK(results->RematchShown());
+    CHECK_EQ(game.HostID, cat.Id());
+
+    const std::string reached = manager.DirectPlay->JoinedAddress().value_or("");
+    cat.SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    cat.Leave();
+    Host catNext;
+    catNext.MakesGroups();
+    REQUIRE(catNext.Open(reached.substr(reached.find(':') + 1), "CAT", "BOB'S GAME", GameSessionFlags));
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+    CHECK(MCRoomEnd::InNextSession());
+    CHECK(!MultiPlayer()->IsHost);
+    IsMPlayerGame = false;
+}
+
 /// <summary>
 /// Port-only (Redux HD): that host's own game gone from those results: his session is CAT's, in it before ANN's, whose game
 /// runs the match: hers doesn't take itself for the host of a session it hasn't got. Seen failing with the server taken
@@ -2626,23 +2691,13 @@ TEST_CASE_ISOLATED("game: a game that runs an earlier build's host's match isn't
         return;
     }
 
-    constexpr std::string_view Port = "29949";
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
     auto bob = std::make_unique<Host>();
-    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
     Guest cat("CAT", MCMatchRule::Supported);
-    MCDirectPlay noHostHere;
-    REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port)));
-    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    MCSessionManager& manager = JoinBobsMatchAfter(*bob, cat, "29949");
     MCMultiPlayer& game = *MultiPlayer();
-    game.LearnRules(cat.Id(), MCMatchRule::Supported, "the test");
-    game.LearnFeatures(cat.Id(), MCMatchFeature::Supported, "the test");
-    bob->SendNumbers(manager.MyPlayerID, {bob->Id(), cat.Id(), manager.MyPlayerID});
-    REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
-    bob->SendSetup(manager.MyPlayerID);
-    REQUIRE(SettleUntil([&] { return game.HostID == bob->Id(); }));
     MoveServer(*bob, manager.MyPlayerID);
     REQUIRE(PlayToResults() != nullptr);
     bob.reset();
