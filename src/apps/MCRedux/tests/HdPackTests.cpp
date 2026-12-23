@@ -51,6 +51,7 @@
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUtf8Path.h"
+#include "platform/MCVulkanRenderer.h"
 #include "sound/MCHdAudio.h"
 #include "terrain/MCGroundMesh.h"
 #include "terrain/MCGroundNames.h"
@@ -4800,6 +4801,70 @@ TEST_CASE("hd art: a mission that fits goes on the GPU under the loading bar, th
     CHECK_EQ(MCHdArt::ColorsReadAgain(), again);
     MCHdArt::LetGoHold();
     CHECK(!MCHdArt::GpuFillNow().Fits);
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (the 16 Dec review's G23): the pack changed in play (a fan campaign gone into), the pictures of the pack
+/// before go from the GPU, and those of the new one its first mission's load puts up stay there until they're drawn,
+/// however many frames that takes. They went a frame after they came, counted as never drawn, so older than the change.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pictures a new pack's load puts on the GPU stay there until they're drawn")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto renderer = std::dynamic_pointer_cast<MCVulkanRenderer>(MCRenderer::Hardware());
+
+    if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
+    {
+        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        return;
+    }
+
+    constexpr float FrameSeconds = 1.0f / 30.0f;
+    constexpr int32_t UndrawnFrames = 4;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    // A load's fill of `pack`, the game's own frames taking its pictures up, then frames that draw none of them: how many
+    // are on the GPU.
+    const auto upAfter = [&](const HoldPack& pack)
+    {
+        MCHdArt::StartLoadFill();
+        pack.Open();
+        MCHdArt::FillGpu(pack.Packets());
+        MCHdArt::FinishLoadFill([] { MCTestGame::RunFrame(FrameSeconds); });
+
+        for (int32_t frame = 0; frame < UndrawnFrames; ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        const size_t up = renderer->HdPictureCount();
+        MCHdArt::LetGoHold();
+        return up;
+    };
+
+    const std::vector<HoldPiece> before{{StreamKind::Heads}, {StreamKind::Packet}, {StreamKind::Packet, 1000}};
+    const std::vector<HoldPiece> after{{StreamKind::Heads}, {StreamKind::Packet}};
+
+    {
+        MCTest::Scope scope("the first pack");
+        const HoldPack pack("gpu-fill-pack-before", before);
+        CHECK_EQ(upAfter(pack), before.size());
+    }
+
+    {
+        MCTest::Scope scope("the pack after it");
+        const HoldPack pack("gpu-fill-pack-after", after);
+        CHECK_EQ(upAfter(pack), after.size());
+    }
+
     GHdArt = previous;
 }
 

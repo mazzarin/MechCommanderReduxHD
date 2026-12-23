@@ -2270,6 +2270,11 @@ private:
         size_t Bytes = 0;
         Texture Texture;
         uint64_t LastFrame = 0;
+        /// <summary>
+        /// Port-only: the frame an HD art frame's was made in, drawn yet or not: it is of the pack since
+        /// (_HdPackChanged). Never when it was last used: past the budget, one never drawn still goes first.
+        /// </summary>
+        uint64_t Made = 0;
         /// <summary>Port-only: its place in _FramePictures when last used (UsePicture keeps it for the frame).</summary>
         uint32_t FrameIndex = UINT32_MAX;
         /// <summary>
@@ -2344,7 +2349,7 @@ private:
     uint64_t _HdPictureDrops = 0;
     /// <summary>
     /// Port-only: what the machine says the HD art frames may take (made with the device), the pack the HD pictures were
-    /// last made from (MCHdArt::PackVersion), and the frame it last changed in (those drawn before then go).
+    /// last made from (MCHdArt::PackVersion), and the frame it last changed in (those neither made nor drawn since go).
     /// </summary>
     std::optional<MCMemoryRoom::MCReader> _Room;
     uint64_t _HdPicturesPack = 0;

@@ -1975,8 +1975,8 @@ void MCVulkanRenderer::BeginRecording()
     TrimPictures(_SharpGlyphs, _SharpGlyphBytes, SharpGlyphBudget, HdRgbaBytes, true);
 
     // Port-only (HD art): the HD art frames go only past the room the machine gives them (and the frames kept in
-    // memory only while it's short of memory), or, once the pack changes, those of the old one (drawn before the
-    // change: no frame of the new pack has their numbers).
+    // memory only while it's short of memory), or, once the pack changes, those of the old one (made and last drawn
+    // before the change: no frame of the new pack has their numbers).
     if (const uint64_t pack = MCHdArt::PackVersion(); pack != _HdPicturesPack)
     {
         _HdPicturesPack = pack;
@@ -2142,8 +2142,10 @@ void MCVulkanRenderer::TrimHdPictures(size_t budget)
         }
 
         const uint64_t lastFrame = oldest->second.LastFrame;
+        // One put up ahead of need is of the new pack before anything draws it.
+        const bool ofThisPack = std::max(lastFrame, oldest->second.Made) >= _HdPackChanged;
 
-        if (lastFrame >= _HdPackChanged && (_HdPictureBytes <= budget || lastFrame + 1 >= _Frame))
+        if (ofThisPack && (_HdPictureBytes <= budget || lastFrame + 1 >= _Frame))
         {
             break;
         }
@@ -4388,6 +4390,7 @@ auto MCVulkanRenderer::KeepHdPicture(const MCHdArt::Frame& frame, Picture&& pict
     // Port-only (SPEC-memory.md's indices): a version 2 frame's index passes read this picture, not the CPU's copy.
     picture.HdMarks = frame.Marked;
     picture.DrawnColors = drawnColors;
+    picture.Made = _Frame;
     MCHdArt::ColorsUploaded(frame);
     const size_t bytes = picture.Bytes;
     const auto found = _HdPictures.emplace(frame.Id, std::move(picture)).first;
