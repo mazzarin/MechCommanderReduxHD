@@ -189,6 +189,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   are asked again who is ready. Before, a room or a battle's start could go on waiting for them.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
+- **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and
+  in the room again, until another room is joined or hosted. Before, the battle's chat started empty, and so did the
+  room after it. A line typed and not sent is dropped as the match starts, so it goes to nobody it wasn't typed for.
+- **Redux HD.** The battle's chat says an emoji as words, "(thumbs up)", as the room's does. Before, one typed there was
+  left out.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
   answer within a minute. Never in battle.
 - **Redux HD.** No ready room: hosting or joining a game, from the menu or a launcher's `-host` and `-join`, goes
@@ -320,7 +325,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   target, no longer reads its pictures from past the end of its art, which lists frames it doesn't hold. The part is
   drawn from the nearest art the mech has: the fall from standing, or the arm's next facing (OB-190).
 - A line said in the chat by a player the room hasn't numbered yet no longer reads past the players' colours. The name
-  shows in no player's colour (OB-271).
+  shows in grey (OB-271).
 - **Redux HD.** A match map whose ready-made force names a mech version the game doesn't have no longer ends the game
   as planning begins. The mech's standard version takes its place.
 - The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly
@@ -734,6 +739,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The code shown in a room hosted from MechCommander Online's launcher lets a friend in from
   INTERNET. Before, their game couldn't connect. The friend needs this version, not the host.
 - **Redux HD.** A co-op mission's chat no longer says who called an artillery strike, a sensor probe or a camera drone.
+- **Redux HD.** A player on no team who says something with TEAM on says it to everyone, and sees it so. Before, it showed
+  as said to the team, and not everyone got it.
+- **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
+  Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
+- **Redux HD.** CLASSIC's MULTIPLAYER CHAT tab no longer blinks, after F7 from MODERN with MATCH OPTIONS in front, for
+  lines MODERN's room has shown.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while each team still has a player. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,

@@ -105,6 +105,8 @@ public:
         std::string Help;
         bool TeamChat = false;
         int ChatOffset = 0;
+        /// <summary>The chat's tab lit behind MATCH OPTIONS' (it blinks for a line not seen).</summary>
+        bool ChatBlink = false;
         /// <summary>The times MATCH OPTIONS' rows were made.</summary>
         uint64_t OptionsMade = 0;
         /// <summary>The foot's box's lines, as drawn (UTF-8); none while it waits for nothing.</summary>
@@ -139,6 +141,8 @@ public:
     void Take(bool optionsFront, bool teamChat, const std::string& typed);
     /// <summary>As the room opens: on its chat, as release 12's did.</summary>
     void OnShow();
+    /// <summary>TEAM out: the next line typed goes to everyone.</summary>
+    void SayToAll();
     /// <summary>The values as the room stands, the model told of those that changed; a held spinner stepped.</summary>
     void Show(MCRmlModel& model, const MCFoot& foot);
 
@@ -236,9 +240,9 @@ private:
     /// <summary>Port-only: what a right-click does, on the ticker over its player while the mouse is on one to remove.</summary>
     std::string _Help;
     bool _ChatBlink = false;
-    size_t _ChatSeen = 0;
+    uint64_t _ChatSeen = 0;
     std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
-    std::optional<std::array<size_t, 3>> _ChatFrom;
+    std::optional<MCClassicMatch::MCHistoryFrom> _ChatFrom;
     MCClassicParts::MCScroll _ChatScroll;
     /// <summary>The mouse on the chat's scroll bar, in rows from its top.</summary>
     int _ChatMouse = 0;

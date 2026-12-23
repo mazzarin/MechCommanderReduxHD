@@ -285,16 +285,9 @@ auto MCLogistics::Start() -> void
     }
 
     LocalDropSlot.fill(false);
-    PlayerColors = {1, 3, 4, 2, 6, 5};
     MultiplayerInitialized = false;
     DefaultPlanningTime = 0xf0;
     PlanningTime = 0xf0;
-
-    if (InDemo == 0)
-    {
-        // The chat (the remade screens' chat views show it).
-        Chat = std::make_shared<MCLogChat>();
-    }
 
     // Port-only: the frame log's parts of the menus' start (the screens, then the art), as the way back times them.
     std::optional<MCFrameLog::Scope> part(std::in_place, "menus.screens");
@@ -748,7 +741,6 @@ MCLogistics::~MCLogistics()
 
     MCRenderer::UnregisterData(std::span(ShapeLookaside[0].data(), sizeof(ShapeLookaside)));
     ResetPlayerLights();
-    Chat.reset();
 
     if (MultiplayerInitialized)
     {
@@ -834,7 +826,6 @@ auto MCLogistics::SetUpMainScreen() -> int32_t
 
     ShowLogScreen(true, true);
     LeaveMatchAtMainMenu();
-    ClearChat();
     return 0;
 }
 
@@ -850,16 +841,6 @@ auto MCLogistics::LeaveMatchAtMainMenu() -> void
         MCGameContext::Current().SetMultiPlayer(nullptr);
         MCChatView::SetUnread(false);
     }
-}
-
-auto MCLogistics::ClearChat() -> void
-{
-    if (Chat == nullptr)
-    {
-        return;
-    }
-
-    Chat->Clear();
 }
 
 auto MCLogistics::MakePlayerLights() -> void
@@ -911,8 +892,7 @@ auto MCLogistics::SetUpSessionScreen(bool palette) -> int32_t
 
 auto MCLogistics::ReadySessionScreen() -> void
 {
-    // Before the room's set-up, as the original went: the last session's lists go, and the chat's handler is set again
-    // by the set-up.
+    // Before the room's set-up, as the original went: the last session's lists go.
     if (MultiplayerInitialized)
     {
         DestroyMultiplayer();
@@ -920,12 +900,19 @@ auto MCLogistics::ReadySessionScreen() -> void
 
     Room.Activate(false);
 
-    // Port (Redux HD): an internet game's host passes its code on to its players.
+    // Port (Redux HD): an internet game's host passes its code on to its players: once, the talk carrying on from one
+    // match of the room to the next, and again once so much was said that it's gone.
     if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
     {
         if (const std::optional<std::string> code = MultiPlayer()->SessionManager->HostedInternetCode())
         {
-            Chat->AddLine(std::format(InternetCodeFormat, *code));
+            MCLogChat& chat = MultiPlayer()->Chat;
+
+            if (const std::string line = std::format(InternetCodeFormat, *code);
+                !std::ranges::contains(chat.Lines, line, &MCLogChat::HistoryLine::Text))
+            {
+                chat.AddLine(line);
+            }
         }
     }
 }

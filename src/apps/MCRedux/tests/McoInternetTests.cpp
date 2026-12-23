@@ -21,6 +21,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
+#include "main/MCLogistics.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "network/MCMcoBridge.h"
@@ -222,6 +223,7 @@ namespace
         {
             const uint16_t port = MCMcoBridge::FreeGamePort();
             REQUIRE(port != 0);
+            Game.MakesGroups();
             REQUIRE(Game.Open(std::to_string(port), "BOB", "MCO 0123456789ab", 0, 3));
             auto bridge = MCMcoBridge::MCHost::Start(relay.Dial(), "host-ticket", port, {});
             REQUIRE(bridge.has_value());
@@ -522,7 +524,7 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     // own line the game's, BOB's line his, named (hotfix 0.8.1).
     Rows carried;
 
-    for (const MCChatView::MCLine& line : MCChatView::Read(*GlobalLog()->Chat))
+    for (const MCChatView::MCLine& line : MCChatView::Read(MultiPlayer()->Chat))
     {
         carried.push_back(line.Game ? line.Text : std::format("{} said {}", line.Name, line.Text));
     }
@@ -547,13 +549,21 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
             { return line.value("username", "") == screen.PlayerName() && line.value("message", "") == text; });
     };
 
+    // The player on a team (one on none says TEAM's line to all): numbered and set up by BOB's game, then seated.
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t me = game.SessionManager->MyPlayerID;
+    bobs.Game.SendNumbers(me, {bobs.Game.Id(), me});
+    REQUIRE(SettleUntil([&] { return game.SessionManager->HasPlayerNumber; }));
+    bobs.Game.SendSetup(me);
+    REQUIRE(SettleUntil([&] { return game.InnerSphereGroupID != 0; }));
+    GlobalLog()->Room.AssignPlayer(me, MCRoomModel::Team1, 0, false);
     MCChatView::Say("briefing stays native", false);
     MCRoomScreen::Say("to my team", true);
     MCRoomScreen::Say("on my way", false);
     CHECK(SettleUntil([&] { return inMco("on my way"); }));
     CHECK(!inMco("to my team"));
     CHECK(!inMco("briefing stays native"));
-    CHECK_EQ(std::ranges::count_if(MCChatView::Read(*GlobalLog()->Chat),
+    CHECK_EQ(std::ranges::count_if(MCChatView::Read(MultiPlayer()->Chat),
                                    [](const MCChatView::MCLine& line) { return line.Text == "on my way"; }),
              1);
     Shot("mco internet 7 match");
@@ -930,7 +940,7 @@ namespace
     size_t ChatLinesWith(std::string_view text)
     {
         return static_cast<size_t>(std::ranges::count_if(
-            GlobalLog()->Chat->Lines, [&](const MCLogChat::HistoryLine& line) { return line.Text.contains(text); }));
+            MultiPlayer()->Chat.Lines, [&](const MCLogChat::HistoryLine& line) { return line.Text.contains(text); }));
     }
 
     /// <summary>
@@ -1049,6 +1059,49 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     CHECK(SettleUntil([&] { return inMco("welcome"); }));
     CHECK(!inMco("anyone else"));
     CHECK_EQ(ChatLinesWith("anyone else"), size_t{1});
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "The chat": the host's lines from its MCO room are the room's and the planning's: one that comes
+/// in a battle isn't in the game's chat, which the battle shows.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line from MechCommander Online that comes in a battle isn't in its chat")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    HostFrom(OpenWithRooms(standIns.List, 4));
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    MCSessionManager& manager = *game->SessionManager;
+
+    // This game a guest's, the line its host's.
+    constexpr uint32_t Host = 0x1000;
+    const auto hostSays = [&](std::string_view line)
+    {
+        const bool wasHost = std::exchange(manager.IsHost, false);
+        const uint32_t wasServer = std::exchange(manager.ServerID, Host);
+        MCMPMcoChatMessage message = MCMcoSeats::ChatMessage(line);
+        MCMcoSeats::HostSaidChat(Host, LinkupBytes(message));
+        manager.IsHost = wasHost;
+        manager.ServerID = wasServer;
+    };
+
+    hostSays("KERENSKY: in the room");
+    CHECK_EQ(ChatLinesWith("KERENSKY: in the room"), size_t{1});
+
+    // The mission, the room's screens let go (a campaign's stands in for the match's).
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    const bool started = MCTestGame::StartCampaignMission();
+    MCGameContext::Current().SetMultiPlayer(game);
+    REQUIRE(started);
+    REQUIRE(GlobalLog() == nullptr);
+    hostSays("KERENSKY: in the battle");
+    CHECK_EQ(ChatLinesWith("KERENSKY: in the battle"), size_t{0});
 }
 
 /// <summary>

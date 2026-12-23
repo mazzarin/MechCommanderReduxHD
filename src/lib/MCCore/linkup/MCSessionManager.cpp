@@ -1146,9 +1146,9 @@ void MCSessionManager::TendInternet()
         return;
     }
 
-    if (Internet->TakeUnlistedNotice() && GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); Internet->TakeUnlistedNotice() && chat.has_value())
     {
-        GlobalLog()->Chat->AddLine(std::format(UnlistedFormat, MCServiceListedPerNetwork));
+        chat->get().AddLine(std::format(UnlistedFormat, MCServiceListedPerNetwork));
     }
 
     // The room as the service's list shows it, with the mission the host picked on its room's screen. Port-only (Redux

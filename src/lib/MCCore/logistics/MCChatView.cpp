@@ -5,7 +5,6 @@
 #include "logistics/MCLogChat.h"
 #include "logistics/MCRoomModel.h"
 #include "main/MCGameStrings.h"
-#include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
 #include "ui/MCRmlDialog.h"
@@ -24,14 +23,11 @@ namespace
     /// </summary>
     constexpr std::string_view McoColour = "white";
     /// <summary>The chat's colour codes (SMUTI's): "%fc" and a digit.</summary>
-    constexpr std::string_view ColourCode = "%fc";
+    constexpr std::string_view ColourCode = MCLogChat::ColourCode;
     /// <summary>Between a player's name and their text in a line (MCLogChat::ProcessChatString's).</summary>
     constexpr std::string_view NameEnd = ": ";
-    /// <summary>The text colour of a line to the sender's team (MCLogChatInput's).</summary>
-    constexpr char TeamTextColour = '4';
-    /// <summary>As the 1998 chat box sends it (MCLogChatInput): to all in colour 6, to the team in 4.</summary>
-    constexpr int32_t AllColour = 6;
-    constexpr int32_t TeamColour = 4;
+    /// <summary>The text colour's code of a line to the sender's team.</summary>
+    constexpr char TeamTextColour = '0' + MCLogChat::ToTeamColour;
 
     /// <summary>The characters the 1998 chat box takes (MCLogChatInput): printable ASCII, and 0xbf-0xfd.</summary>
     constexpr Uint32 FirstPrintable = 0x20;
@@ -404,16 +400,9 @@ namespace
     /// <summary>The player number whose chat colour is the code's digit <paramref name="digit"/>; none for another.</summary>
     std::optional<int32_t> NumberOfColour(char digit)
     {
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-
-        if (logistics == nullptr)
-        {
-            return std::nullopt;
-        }
-
-        const auto found = std::ranges::find(logistics->PlayerColors, digit - '0');
-        return found != logistics->PlayerColors.end()
-                   ? std::optional(static_cast<int32_t>(found - logistics->PlayerColors.begin()))
+        const auto found = std::ranges::find(MCLogChat::PlayerColours, digit - '0');
+        return found != MCLogChat::PlayerColours.end()
+                   ? std::optional(static_cast<int32_t>(found - MCLogChat::PlayerColours.begin()))
                    : std::nullopt;
     }
 
@@ -508,16 +497,15 @@ void MCChatView::BindLast(MCRmlModel& model, std::string name, size_t count)
 
 void MCChatView::Show(MCRmlModel& model)
 {
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-    if (chat == nullptr || chat->LinesAdded == _Seen)
+    if (!chat.has_value() || chat->get().Version == _Seen)
     {
         return;
     }
 
-    _Seen = chat->LinesAdded;
-    std::vector<MCLine> lines = Read(*chat);
+    _Seen = chat->get().Version;
+    std::vector<MCLine> lines = Read(chat->get());
 
     if (lines == _Lines)
     {
@@ -544,55 +532,40 @@ void MCChatView::Show(MCRmlModel& model)
 
 void MCChatView::Forget()
 {
-    _Seen = 0;
+    _Seen.reset();
 }
 
-bool MCChatView::NewRoom()
+bool MCChatView::NewMatch()
 {
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<const MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
-
-    if (chat == nullptr)
-    {
-        return false;
-    }
-
-    const bool same = _RoomOf.lock() == chat && _RoomClears == chat->Clears;
-    _RoomOf = chat;
-    _RoomClears = chat->Clears;
-    return !same;
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
+    return chat.has_value() && std::exchange(_Match, chat->get().Match) != chat->get().Match;
 }
 
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;
+    lines.reserve(chat.Lines.size());
+    std::ranges::transform(chat.Lines, std::back_inserter(lines), ReadLine);
+    return lines;
+}
+
+MCChatView::MCLine MCChatView::ReadLine(const MCLogChat::HistoryLine& line)
+{
+    const std::string_view text = line.Text;
+    const std::optional<std::string>& sender = line.Sender;
+
+    // Port-only (hotfix 0.8.1): a line of MCO's room, "name: text" (MCLogChat::AddMcoLine), its sayer's.
+    if (line.FromMco && sender.has_value())
+    {
+        const size_t said = text.find(NameEnd);
+        return MCLine{.Name = *sender,
+                      .Colour = McoNameColour(*sender),
+                      .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))};
+    }
 
     // A player's line is "%fc<their colour>name: %fc<text colour>text" (MCLogChat::ProcessChatString); the rest are the
     // game's own (who joined, who left, the code), as are the game's sentences sent as a player's line. Names, text and
     // the game's lines all in UTF-8: a name can hold the chat's accented bytes too (an MCO player's).
-    for (const MCLogChat::HistoryLine& history : chat.Lines)
-    {
-        const std::string_view text = history.Text;
-
-        // Port-only (hotfix 0.8.1): a line of MCO's room, "name: text" (MCLogChat::AddMcoLine), its sayer's.
-        if (history.FromMco && history.Sender.has_value())
-        {
-            const size_t said = text.find(NameEnd);
-            lines.push_back(MCLine{.Name = *history.Sender,
-                                   .Colour = McoNameColour(*history.Sender),
-                                   .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))});
-            continue;
-        }
-
-        lines.push_back(LineOf(text, history.Sender, history.Kind));
-    }
-
-    return lines;
-}
-
-MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional<std::string>& sender,
-                                      std::optional<MCChatKind> kind)
-{
     const std::optional<MCSaidLine> said = SaidLineOf(text, sender.has_value());
 
     if (!said.has_value())
@@ -607,7 +580,7 @@ MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional
 
     // The game's own sentence sent as its player's line: the game's. One that takes no name keeps its sayer's in front
     // ("FALCON is now the server."), its subject, as 1998's "FALCON: is now the server." did.
-    if (IsNotice(*said, kind))
+    if (IsNotice(*said, line.Kind))
     {
         const std::string sentence =
             IsSayersSentence(said->Text) ? std::format("{} {}", name, AsUtf8(said->Text)) : AsUtf8(said->Text);
@@ -636,10 +609,17 @@ std::optional<std::string> MCChatView::NoticeBytes(std::string_view text, const 
     return std::format("{} {}", sender.has_value() ? AsNameBytes(*sender) : said->Name, said->Text);
 }
 
-MCChatView::MCLine MCChatView::ReadLine(std::string_view text, const std::optional<std::string>& sender,
-                                        std::optional<MCChatKind> kind)
+std::string MCChatView::ClassicBytes(const MCLogChat::HistoryLine& line)
 {
-    return LineOf(text, sender, kind);
+    std::string text = NoticeBytes(line.Text, line.Sender, line.Kind).value_or(line.Text);
+
+    if (const std::string unnumbered = std::format("{}{}", ColourCode, MCLogChat::UnnumberedColour);
+        text.starts_with(unnumbered))
+    {
+        text.replace(0, unnumbered.size(), std::format("{}{}", ColourCode, MCLogChat::GreyColour));
+    }
+
+    return text;
 }
 
 std::string MCChatView::ColourOf(int32_t playerNumber)
@@ -649,23 +629,14 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
                : std::string(GameColour);
 }
 
-std::optional<std::string> MCChatView::Say(std::string_view text, bool toTeam)
+std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)
 {
+    using MCSent = MCMultiPlayer::MCSent;
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
     const std::string line = AsChatBytes(text);
-
-    if (game == nullptr || chat == nullptr || line.empty() || game->SessionManager == nullptr ||
-        game->SessionManager->MyPlayer() == nullptr)
-    {
-        return std::nullopt;
-    }
-
-    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line, MCChatKind::Said);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour,
-                            MCChatKind::Said);
-    return AsUtf8(line);
+    const MCSent sent = game != nullptr ? game->SayInChat(line, toTeam) : MCSent::Nobody;
+    return sent != MCSent::Nobody ? std::optional(MCSaid{.Text = AsUtf8(line), .ToTeam = sent == MCSent::Team})
+                                  : std::nullopt;
 }
 
 std::string MCChatView::AsChatBytes(std::string_view typed)

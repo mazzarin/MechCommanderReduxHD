@@ -1871,11 +1871,7 @@ bool MCCampaignClassic::ChatBlinkLit()
 void MCCampaignClassic::Said(const std::string& line) const
 {
     // TEAM pressed in, a player on a team says it to the team.
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::vector<MCRoomModel::MCPlayer> players =
-        logistics != nullptr ? logistics->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
-    const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-    MCChatView::Say(line, Open().ToTeam && me != players.end() && me->Team != MCRoomModel::NoTeam);
+    MCChatView::Say(line, Open().ToTeam);
 }
 
 void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
@@ -1890,14 +1886,14 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
     const bool open = ChatOpen();
     Keep(model, "c_chat_on", _ChatOn, open);
     Keep(model, "c_say_width", _SayWidth, MCClassicTokens::ChatBox::KeysWidth + _Extra);
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-    if (!open || logistics == nullptr || logistics->Chat == nullptr)
+    if (!open || !chat.has_value())
     {
         return;
     }
 
-    MCClassicMatch::FollowHistory(*logistics->Chat, ChatHistoryWidth + _Extra, _ChatFrom, _ChatRuns, _ChatScroll);
+    MCClassicMatch::FollowHistory(chat->get(), ChatHistoryWidth + _Extra, _ChatFrom, _ChatRuns, _ChatScroll);
 
     // The box: the line in the document's box and whether it has the keys.
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();

@@ -4427,7 +4427,7 @@ namespace
         MCTwoGames::PlayTo("the chat saying it",
                            []
                            {
-                               return std::ranges::any_of(GlobalLog()->Chat->Lines,
+                               return std::ranges::any_of(MultiPlayer()->Chat.Lines,
                                                           [](const MCLogChat::HistoryLine& line)
                                                           { return line.Text == MCCoopSession::HostNotSavedText; });
                            });
@@ -4500,7 +4500,7 @@ namespace
         MCTwoGames::PlayTo("the chat saying it",
                            []
                            {
-                               return std::ranges::any_of(GlobalLog()->Chat->Lines,
+                               return std::ranges::any_of(MultiPlayer()->Chat.Lines,
                                                           [](const MCLogChat::HistoryLine& line)
                                                           { return line.Text == MCCoopSession::NotSavedText; });
                            });
@@ -6703,8 +6703,8 @@ namespace
     /// <summary>Whether this game's chat has a line holding <paramref name="words"/>.</summary>
     bool ChatHas(std::string_view words)
     {
-        return std::ranges::any_of(TacticalInterface()->Battle().Chat,
-                                   [words](const MCBattleChatLine& line) { return line.Text.contains(words); });
+        return std::ranges::any_of(MultiPlayer()->Chat.Lines,
+                                   [words](const MCLogChat::HistoryLine& line) { return line.Text.contains(words); });
     }
 
     /// <summary>A pool's words in the test's files: its small strikes and sensor probes left.</summary>
@@ -7580,7 +7580,7 @@ namespace
         CHECK_EQ(session.Campaign.Seats.size(), ThreePlayers);
         CHECK(session.TableShown().Nonce != told.Nonce);
         CHECK(MCCoopListings::Hosted().has_value());
-        CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+        CHECK(std::ranges::any_of(MultiPlayer()->Chat.Lines, [](const MCLogChat::HistoryLine& line)
                                   { return line.Text.contains("BOB has left the game."); }));
         // The campaign still a new one, its save the same: nobody dealt again for coming back.
         CHECK(CoopSaveMade() == saved);
@@ -14001,7 +14001,7 @@ namespace
     /// <summary>Whether this game's room chat has <paramref name="name"/>'s line of the launcher guests' test.</summary>
     bool HeardLaunched(std::string_view name)
     {
-        return std::ranges::any_of(GlobalLog()->Chat->Lines,
+        return std::ranges::any_of(MultiPlayer()->Chat.Lines,
                                    [line = LaunchedLine(name)](const MCLogChat::HistoryLine& said)
                                    { return said.Text.contains(line); });
     }

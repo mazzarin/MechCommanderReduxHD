@@ -23,7 +23,6 @@
 class MCCoopSession;
 class MCFidpMessage;
 class MCFitIniFile;
-class MCLogChat;
 class MCMenuDialog;
 class MCPacketFile;
 struct MCPane;
@@ -372,9 +371,6 @@ public:
     /// <summary>Takes the ready lights down (the original deleted its lights object).</summary>
     void ResetPlayerLights();
 
-    /// <summary>Empties the multiplayer chat's history (a room left).</summary>
-    void ClearChat();
-
     /// <summary>Switches to the briefing's screens (the remade BRIEFING and DEPLOY).</summary>
     int32_t SetUpBriefingScreen();
 
@@ -617,8 +613,11 @@ public:
     /// <summary>Handles a multiplayer "remove force" message: empties the other player's drop slot.</summary>
     void HandleRemoveForceMessage(uint32_t playerID, std::span<const uint8_t> message);
 
-    /// <summary>Blinks the chat button and passes a chat message to the chat window.</summary>
-    void HandleChatMessage(uint32_t playerID, std::span<const uint8_t> message);
+    /// <summary>
+    /// A line came into the multiplayer game's chat with the menus up: the chat button blinks, and its sound, unless the
+    /// chat is on show.
+    /// </summary>
+    void NoteChatLine() const;
 
     void SendRemoveForceMessage(int lance, int slot) const;
 
@@ -908,17 +907,10 @@ public:
     /// 0 when it has none.
     /// </summary>
     int32_t Operation = 0;
-    /// <summary>The multiplayer chat (its history and the line being typed), or null in the demo.</summary>
-    std::shared_ptr<MCLogChat> Chat;
     /// <summary>Colour remap tables for drawing shapes (<c>VFX_shape_lookaside</c>).</summary>
     std::array<std::array<uint8_t, 256>, 10> ShapeLookaside{};
     /// <summary>Port-only: what the icon shapes' ties to the HD art pack last while it lives (AttachHdArt).</summary>
     std::shared_ptr<const int> HdArtOwner;
-    /// <summary>
-    /// The chat text colour of each player number (1, 3, 4, 2, 6, 5), used as <c>%fc</c> codes in the chat's lines
-    /// (MCLogChat).
-    /// </summary>
-    std::array<int32_t, 6> PlayerColors{};
     /// <summary>Each component's place in the logistics sort order (<c>objsort.rsp</c>; one per master id).</summary>
     std::array<int32_t, 256> ComponentSort{};
     /// <summary>The id the next <see cref="MCLogWarrior"/> gets.</summary>
@@ -1041,9 +1033,6 @@ void CancelBool(int32_t answer);
 
 /// <summary>The "player left" dialog's answer.</summary>
 void LostPlayerHandler(int32_t answer);
-
-/// <summary>The multiplayer chat handler while in logistics.</summary>
-void LogisticsChatCallback(MCFidpMessage& message);
 
 /// <summary>The logistics screens while they exist (a view: <c>Mission()-&gt;Logistics</c> owns them).</summary>
 /// <summary>

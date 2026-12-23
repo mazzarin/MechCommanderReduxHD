@@ -3,9 +3,14 @@
 #include "gui/MCGuiObject.h"
 #include "gui/MCGuiRef.h"
 
-class MCFidpMessage;
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
 class MCGuiFont;
 class MCGuiToolButton;
+class MCLogChat;
 
 /// <summary>The multiplayer chat entry line: a team toggle button and the text being typed (at most three lines).</summary>
 /// <remarks>Original source: <c>gui\atextbox.cpp</c> (<c>aChatInput</c>).</remarks>
@@ -28,6 +33,8 @@ public:
     bool DrawsLive() override { return true; }
     /// <summary>Typing, editing keys, and Enter (sends the line to the chat window).</summary>
     void HandleEvent(MCGuiEvent& event) override;
+    /// <summary>Port-only (Redux HD): an emoji typed, said as its words, as the other chat boxes say it.</summary>
+    bool TakeText(std::string_view text) override;
 
     /// <summary>
     /// With <paramref name="maxLines"/> 0, draws the text wrapped over lines (the first leaves room for the team
@@ -46,7 +53,7 @@ public:
 
     /// <summary>The "to team only" toggle.</summary>
     MCGuiHandle<MCGuiToolButton> TeamButton;
-    /// <summary>The text typed (the caret is at its end).</summary>
+    /// <summary>The text typed, as the line is sent (MCChatView::AsChatBytes); the caret is at its end.</summary>
     std::string Text;
     /// <summary>The caret's x (0x15 by init), set by <see cref="SetCursorPos"/>.</summary>
     int32_t CursorX = 0;
@@ -56,6 +63,20 @@ public:
     bool CursorVisible = false;
     /// <summary>The text's font (the white one).</summary>
     std::shared_ptr<MCGuiFont> InputFont;
+
+private:
+    /// <summary>
+    /// Adds <paramref name="text"/> (UTF-8) to the line's end, unless the chat takes none of it or a third row would
+    /// start.
+    /// </summary>
+    void Add(std::string_view text);
+    /// <summary>Takes the line's last character, or an emoji's words whole, back.</summary>
+    void TakeBack();
+    /// <summary>The caret at the line's end, shown.</summary>
+    void EndCaret();
+
+    /// <summary>Port-only (Redux HD): the line as it was typed (UTF-8), which <see cref="Text"/> is made from.</summary>
+    std::string _Typed;
 };
 
 /// <summary>The in-game chat window: the incoming lines and the <see cref="MCGuiChatInput"/> under them.</summary>
@@ -66,23 +87,10 @@ public:
     int32_t Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view name) override;
 
     /// <summary>
-    /// The line of a network chat message from player <paramref name="fromID"/>: byte 8 is the "to all" flag, the text
-    /// follows (the original's HandleNetworkMessage).
-    /// </summary>
-    static std::string NetworkLine(uint32_t fromID, std::span<const uint8_t> data);
-    /// <summary>
-    /// The line of <paramref name="text"/> from player <paramref name="playerId"/> (0: the game) in
-    /// <paramref name="color"/> (-1: 6), as the original's ProcessChatString formatted it.
-    /// </summary>
-    static std::string PlayerLine(uint32_t playerId, std::string_view text, int32_t color);
-    /// <summary>
     /// Port-only (Redux HD): the line of <paramref name="text"/> as the game's own, without a sender, in a message to
     /// all's colour (a mission script's print, which the original showed as from "?").
     /// </summary>
     static std::string NoticeLine(std::string_view text);
-
-    /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
-    void AddLine(std::string line);
 
     /// <summary>
     /// Port: draws the lines from the bottom up, each above the next. (The original scrolled its picture up by a
@@ -104,14 +112,22 @@ public:
         int32_t Height = 0;
     };
 
-    /// <summary>Port: the lines still (partly) on show, oldest first.</summary>
-    std::vector<ChatLine> ChatLines;
+    /// <summary>
+    /// Port: the last lines of <paramref name="chat"/> kept as the window shows them (<see cref="ShownLines"/>), read
+    /// again only once it has changed.
+    /// </summary>
+    void Read(const MCLogChat& chat);
+    /// <summary>
+    /// Port: the lines (partly) on show, oldest first: the multiplayer game's chat's last, as it stands now; the last read
+    /// (<see cref="Read"/>) without one.
+    /// </summary>
+    const std::vector<ChatLine>& ShownLines();
+
+private:
+    std::vector<ChatLine> _Lines;
+    /// <summary>The chat as last read (MCLogChat::Version); none before.</summary>
+    std::optional<uint64_t> _Seen;
 };
 
-/// <summary>The network callback for chat messages during a scenario.</summary>
-void ScenarioChatCallback(MCFidpMessage& message);
-
-/// <summary>The players' chat colours, by player number.</summary>
-inline constexpr std::array<int32_t, 6> PlayerColor = {1, 3, 4, 2, 6, 5};
 /// <summary>Set to swallow the next Enter in the chat line (by the interface, when Enter opens the chat).</summary>
 extern bool FirstReturn;

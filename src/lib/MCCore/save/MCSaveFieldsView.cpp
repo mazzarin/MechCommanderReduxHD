@@ -163,7 +163,6 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCBattleModel& o) -> void
     MC_SAVED(Page);
     MC_SAVED(DeckHidden);
     MC_SAVED(PaletteShown);
-    MC_NOT_NEEDED(Chat, Match);
     MC_NOT_NEEDED(ChatUnread, Match);
     MC_SAVED(DataObject);
     MC_NOT_NEEDED(Speaker, "the radio is quiet after a load");

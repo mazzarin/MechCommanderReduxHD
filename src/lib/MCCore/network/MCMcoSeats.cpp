@@ -710,15 +710,15 @@ namespace
     /// <summary><paramref name="line"/> (UTF-8) in the session's chat: the host's own, and each Redux HD guest's.</summary>
     void SayInSession(MCMultiPlayer& game, MCSessionManager& manager, std::string_view line)
     {
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const MCOptionalRef<MCLogChat> chat = MenusChat();
         const std::string bytes = MCChatView::AsChatBytes(line);
 
-        if (logistics == nullptr || logistics->Chat == nullptr || bytes.empty())
+        if (!chat.has_value() || bytes.empty())
         {
             return;
         }
 
-        logistics->Chat->AddMcoLine(bytes);
+        chat->get().AddMcoLine(bytes);
         MCMPMcoChatMessage message = MCMcoSeats::ChatMessage(bytes);
 
         for (const uint32_t guest : manager.OtherIds())
@@ -1887,17 +1887,17 @@ void MCMcoSeats::PlayerSaid(std::string_view text)
 void MCMcoSeats::HostSaidChat(uint32_t fromId, std::span<const uint8_t> bytes)
 {
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
     if (game == nullptr || game->SessionManager->IsHost || fromId != game->SessionManager->ServerID ||
-        logistics == nullptr || logistics->Chat == nullptr)
+        !chat.has_value())
     {
         return;
     }
 
     if (const std::optional<std::string> line = ChatSaidIn(bytes))
     {
-        logistics->Chat->AddMcoLine(*line);
+        chat->get().AddMcoLine(*line);
     }
     else
     {

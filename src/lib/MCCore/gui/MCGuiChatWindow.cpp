@@ -6,11 +6,9 @@
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
-#include "linkup/MCFidpMessage.h"
-#include "linkup/MCFidpPlayer.h"
-#include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCLogChat.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -18,7 +16,9 @@
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
+#include <algorithm>
 #include <optional>
+#include <ranges>
 
 bool FirstReturn = false;
 
@@ -35,21 +35,23 @@ namespace
     constexpr int32_t TextX = 0x14;
     /// <summary>The typed line's caret's colour, the palette's white.</summary>
     constexpr int32_t CaretColor = 0x1f;
-    /// <summary>The text colour (the chat formatter's %fc) of a message to all, and of the game's own lines.</summary>
-    constexpr int32_t ToAllColor = 6;
 
-    /// <summary>Whether <paramref name="key"/> can be typed into a chat line ('%' is the chat formatter's code character).</summary>
-    bool IsChatCharacter(uint8_t key)
+    /// <summary>Whether <paramref name="byte"/> goes on with a UTF-8 character begun before it.</summary>
+    bool ContinuesUtf8(char byte)
     {
-        return ((key > 0x1f && key < 0x7f) || (key > 0xbe && key < 0xfe)) && key != '%';
+        return (static_cast<uint8_t>(byte) & 0xc0) == 0x80;
     }
-}
 
-auto ScenarioChatCallback(MCFidpMessage& message) -> void
-{
-    if (BattleOpen())
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as the window draws it: a game's notice sent as
+    /// its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it. Port-only
+    /// (Redux HD): so is a line from the room without a colour ("Ann is back."), which the battle's chat never had: it
+    /// would take the colour of the line before it.
+    /// </summary>
+    std::string DrawnText(const MCLogChat::HistoryLine& line)
     {
-        TacticalInterface()->ReceiveChat(message.FromID, message.Bytes());
+        const std::string text = MCChatView::ClassicBytes(line);
+        return text.starts_with(MCLogChat::ColourCode) ? text : MCGuiChatWindow::NoticeLine(text);
     }
 }
 
@@ -81,6 +83,7 @@ auto MCGuiChatInput::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t hei
     if (!newText.empty())
     {
         Text = newText.substr(0, MaxLength);
+        _Typed = MCChatView::AsUtf8(Text);
     }
 
     InputFont = WhiteFont;
@@ -200,12 +203,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
 
             if (key == '\b')
             {
-                if (!Text.empty())
-                {
-                    Text.pop_back();
-                    SetCursorPos(static_cast<int32_t>(Text.size()));
-                    ShowCaret();
-                }
+                TakeBack();
             }
             else if (key == '\r')
             {
@@ -215,27 +213,21 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                     break;
                 }
 
-                TacticalInterface()->SayInChat(Text, TeamButton->Pushed);
+                if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+                {
+                    game->SayInChat(Text, TeamButton->Pushed);
+                }
 
                 Text.clear();
+                _Typed.clear();
                 SetCursorPos(0);
                 GuiSystem().ReleaseText();
                 CursorVisible = true;
             }
-            else if (Text.size() < MaxLength && IsChatCharacter(key))
+            else
             {
-                Text.push_back(static_cast<char>(key));
-
-                if (DrawAndCheck(2))
-                {
-                    SetCursorPos(static_cast<int32_t>(Text.size()));
-                    ShowCaret();
-                }
-                else
-                {
-                    // A third line: take it back.
-                    Text.pop_back();
-                }
+                const char character = static_cast<char>(key);
+                Add(MCChatView::AsUtf8({&character, 1}));
             }
             break;
         }
@@ -266,6 +258,86 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
     }
 
     MCGuiObject::HandleEvent(event);
+}
+
+auto MCGuiChatInput::TakeText(std::string_view text) -> bool
+{
+    if (EventsToMissionResultsScreen == 0)
+    {
+        Add(text);
+    }
+
+    return true;
+}
+
+auto MCGuiChatInput::Add(std::string_view text) -> void
+{
+    // Port-only (Redux HD): the whole line made again as every other chat box makes it, so an emoji's words stand apart
+    // from the words beside them as they do there.
+    std::string typed = _Typed;
+    typed += text;
+    std::string line = MCChatView::AsChatBytes(typed);
+
+    // Nothing of it shows: kept all the same, as the other boxes keep it. An emoji's joiner comes by itself on Windows,
+    // before the part it joins; a '%' (the chat formatter's code) goes with the letter before it (TakeBack).
+    if (line == Text)
+    {
+        _Typed = std::move(typed);
+        return;
+    }
+
+    // A full line, cut at its last word.
+    if (line.size() < Text.size())
+    {
+        return;
+    }
+
+    std::swap(Text, line);
+
+    if (!DrawAndCheck(2))
+    {
+        // A third line: take it back.
+        std::swap(Text, line);
+        return;
+    }
+
+    _Typed = std::move(typed);
+    EndCaret();
+}
+
+auto MCGuiChatInput::TakeBack() -> void
+{
+    if (Text.empty())
+    {
+        return;
+    }
+
+    // An emoji may be several characters, a skin tone the line doesn't say among them: taken until the line is another.
+    std::string line;
+
+    do
+    {
+        while (!_Typed.empty() && ContinuesUtf8(_Typed.back()))
+        {
+            _Typed.pop_back();
+        }
+
+        if (!_Typed.empty())
+        {
+            _Typed.pop_back();
+        }
+
+        line = MCChatView::AsChatBytes(_Typed);
+    } while (!_Typed.empty() && line == Text);
+
+    Text = std::move(line);
+    EndCaret();
+}
+
+auto MCGuiChatInput::EndCaret() -> void
+{
+    SetCursorPos(static_cast<int32_t>(Text.size()));
+    ShowCaret();
 }
 
 auto MCGuiChatInput::SetCursorPos(int32_t pos) -> void
@@ -317,62 +389,48 @@ auto MCGuiChatWindow::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t he
     return 0;
 }
 
-auto MCGuiChatWindow::NetworkLine(uint32_t fromID, std::span<const uint8_t> data) -> std::string
-{
-    // The message's team flag at byte 8, the text from byte 9 to its NUL.
-    const std::string_view text(reinterpret_cast<const char*>(data.data()) + 9, data.size() - 9);
-    return PlayerLine(fromID, text, data[8] != 0 ? 6 : 4);
-}
-
-auto MCGuiChatWindow::PlayerLine(uint32_t playerId, std::string_view text, int32_t color) -> std::string
-{
-    std::string name = "?";
-    int32_t playerNumber = 0;
-
-    // Port fix: a sender no longer in the session shows as "?" in player 0's colour, as OB-162 has it in the lobby's
-    // chat (the original read its name and number through null). Port-only (Redux HD): the name boxes take any letter
-    // (UTF-8); the name drawn in the 1998 font's bytes, as the lobby's chat holds it (MCChatView::AsNameBytes: its ™
-    // kept, the user's 21 Dec).
-    if (const auto player = playerId != 0 ? MultiPlayer()->SessionManager->GetPlayer(playerId) : nullptr;
-        player != nullptr)
-    {
-        name = MCChatView::AsNameBytes(player->Name);
-        playerNumber = player->PlayerNumber;
-    }
-
-    if (color == -1)
-    {
-        color = ToAllColor;
-    }
-
-    text = text.substr(0, text.find('\0'));
-    return std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text);
-}
-
 auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
 {
-    return std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0')));
+    return std::format("%fc{}{}", MCLogChat::ToAllColour, text.substr(0, text.find('\0')));
 }
 
-auto MCGuiChatWindow::AddLine(std::string line) -> void
+auto MCGuiChatWindow::Read(const MCLogChat& chat) -> void
 {
-    // The original scrolled its picture up by the new text's height, wiped the bottom and wrote the text there; the
-    // line is kept and Draw shows the lines that way. Lines scrolled wholly off the top are dropped.
-    MCSmuti& formatter = GuiSystem().TextFormatter;
-    const int32_t textHeight = formatter.Process(line, std::nullopt, Port().Width(), 0);
-    ChatLines.push_back(ChatLine{std::move(line), textHeight});
-    int32_t below = 0;
-
-    for (size_t i = ChatLines.size(); i > 0; i--)
+    if (chat.Version == _Seen)
     {
-        below += ChatLines[i - 1].Height;
+        return;
+    }
 
-        if (below > Port().Height())
+    // The original scrolled its picture up by a new text's height, wiped the bottom and wrote the text there; the lines
+    // are kept and Draw shows them that way: the last ones, up to the one across the window's top.
+    _Seen = chat.Version;
+    _Lines.clear();
+    int32_t height = 0;
+
+    for (const MCLogChat::HistoryLine& said : chat.Lines | std::views::reverse)
+    {
+        ChatLine line{.Text = DrawnText(said)};
+        line.Height = GuiSystem().TextFormatter.Process(line.Text, std::nullopt, Port().Width(), 0);
+        height += line.Height;
+        _Lines.push_back(std::move(line));
+
+        if (height > Port().Height())
         {
-            ChatLines.erase(ChatLines.begin(), ChatLines.begin() + static_cast<std::ptrdiff_t>(i - 1));
             break;
         }
     }
+
+    std::ranges::reverse(_Lines);
+}
+
+auto MCGuiChatWindow::ShownLines() -> const std::vector<ChatLine>&
+{
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+    {
+        Read(game->Chat);
+    }
+
+    return _Lines;
 }
 
 auto MCGuiChatWindow::Draw() -> void
@@ -380,17 +438,18 @@ auto MCGuiChatWindow::Draw() -> void
     // The picture was wiped to 0x10 at init, and every scroll wiped the rows it uncovered.
     VfxPaneWipe(Port().Frame(), 0x10);
     MCSmuti& formatter = GuiSystem().TextFormatter;
+    const std::vector<ChatLine>& lines = ShownLines();
     // Each line lies above the ones after it; the newest ends a row above the bottom.
     int32_t lineY = Port().Height() - 1;
 
-    for (const ChatLine& chatLine : ChatLines)
+    for (const ChatLine& chatLine : lines)
     {
         lineY -= chatLine.Height;
     }
 
     // The lines start at the window's left edge, as 1998's and 0.7.3's: 9 Dec's inset (the briefing chat's) left a
     // gap before each name.
-    for (const ChatLine& chatLine : ChatLines)
+    for (const ChatLine& chatLine : lines)
     {
         formatter.Process(chatLine.Text, Port(), 0, lineY);
         lineY += chatLine.Height;

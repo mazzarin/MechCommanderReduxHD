@@ -185,6 +185,11 @@ namespace
     constexpr const char* CardUnitAttribute = "unit";
     /// <summary>The CHAT page's line (battle_deck.rml).</summary>
     constexpr std::string_view ChatLineId = "chat-say";
+    /// <summary>
+    /// CHAT's lines, and the most of the match's talk they show, its last: the page is laid out whole for each.
+    /// </summary>
+    constexpr std::string_view ChatLinesId = "chat-lines";
+    constexpr size_t MostChatLines = 50;
     /// <summary>The live picture the speaking pilot's video draws (MCRmlRecorder::LiveScheme; battle_deck.rcss's #video).</summary>
     constexpr std::string_view RadioSource = "live:radio";
 
@@ -679,7 +684,7 @@ auto MCBattleDeck::OnLoaded(Rml::ElementDocument& /*document*/) -> void
     OnChatLine(std::string(ChatLineId),
                [this](const std::string& line)
                {
-                   TacticalInterface()->SayInChat(MCChatView::AsChatBytes(line), _ChatTeam);
+                   MCChatView::Say(line, _ChatTeam);
 
                    if (const MCOptionalRef<Rml::Element> box = ElementById(std::string(ChatLineId)); box.has_value())
                    {
@@ -1114,6 +1119,11 @@ auto MCBattleDeck::FillPages() -> void
 
     Keep(*_Model, "page", _Page, std::move(page));
 
+    if (battle.Page != MCTacmapPage::Salvage)
+    {
+        _ChatEnd.reset();
+    }
+
     // Only the open page's rows are made: RmlUi lays a document out whole for any word changed in it, a hidden page's
     // too (a timed objective's time left, each second, laid the whole deck out again).
     switch (battle.Page)
@@ -1226,15 +1236,34 @@ auto MCBattleDeck::FillSalvage(MCBattleModel& battle) -> void
 
 auto MCBattleDeck::FillChat(MCBattleModel& battle) -> void
 {
-    std::vector<MCChatLine> chat;
+    battle.ChatUnread = false;
 
-    for (const MCBattleChatLine& line : battle.Chat)
+    // On the newest line as the page opens and as lines come (laid out since the last frame).
+    if (const MCOptionalRef<Rml::Element> lines = ElementById(std::string(ChatLinesId)); lines.has_value())
     {
-        const MCChatView::MCLine read = MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
-        chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
+        const float end = lines->get().GetScrollHeight() - lines->get().GetClientHeight();
+
+        if (std::exchange(_ChatEnd, end) != end)
+        {
+            lines->get().SetScrollTop(end);
+        }
     }
 
-    battle.ChatUnread = false;
+    const MCLogChat& said = MultiPlayer()->Chat;
+
+    if (std::exchange(_ChatSeen, said.Version) == said.Version)
+    {
+        return;
+    }
+
+    std::vector<MCChatLine> chat;
+
+    for (const MCLogChat::HistoryLine& line :
+         said.Lines | std::views::drop(said.Lines.size() - std::min(said.Lines.size(), MostChatLines)))
+    {
+        const MCChatView::MCLine read = MCChatView::ReadLine(line);
+        chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
+    }
 
     Keep(*_Model, "chat", _Chat, std::move(chat));
 }

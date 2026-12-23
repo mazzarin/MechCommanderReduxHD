@@ -65,6 +65,7 @@
 #include "linkup/MCSessionManager.h"
 #include "main/MCMPPlayerLights.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "platform/MCDirectPlay.h"
@@ -3008,6 +3009,9 @@ namespace
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
+    /// <summary>The ports of the no-team player's match and of the one a launcher set up.</summary>
+    constexpr std::string_view NoTeamMatchPort = "29502";
+    constexpr std::string_view LaunchersMatchPort = "29508";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3026,6 +3030,7 @@ namespace
     /// <summary>A player's light once they've pressed BEGIN MISSION (MCMPPlayerLights' status 2).</summary>
     constexpr int32_t ReadyLight = 2;
     /// <summary>The chat's switch: TEAM, then ALL.</summary>
+    constexpr int TeamChoice = 0;
     constexpr int AllChoice = 1;
 
     /// <summary>
@@ -3034,7 +3039,8 @@ namespace
     /// COMMANDER's, its mission's file theirs too, and the room's BEGIN PLANNING pressed: the match's remade briefing.
     /// </summary>
     MCCampaignScreen& PlanMatch(MCTestGuest::Guest& ann, std::string_view port, int32_t myTeam = InnerSphereTeam,
-                                MCOptionalRef<MCTestGuest::Guest> mate = std::nullopt)
+                                MCOptionalRef<MCTestGuest::Guest> mate = std::nullopt,
+                                const std::function<void(MCRoomScreen&)>& inRoom = {})
     {
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
@@ -3081,6 +3087,12 @@ namespace
         const MCGuiHandle<MCRoomScreen> remade = RoomScreen();
         REQUIRE(remade);
         REQUIRE(remade->Seen().CanBegin);
+
+        if (inRoom)
+        {
+            inRoom(*remade);
+        }
+
         remade->PressBegin();
         REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
         RunWhileChanging();
@@ -3308,9 +3320,9 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK_EQ(screen.ReadyCount(), std::string("1"));
 
     // ANN's lines as the chat holds them (MCLogChat::ProcessChatString's): to all, then to her team.
-    const int32_t herChat = GlobalLog()->PlayerColors[static_cast<size_t>(her->PlayerNumber)];
-    GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc6Same map again?", herChat));
-    GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc4Jump jets on mine.", herChat));
+    const int32_t herChat = MCLogChat::PlayerColours[static_cast<size_t>(her->PlayerNumber)];
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}ANN: %fc6Same map again?", herChat));
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}ANN: %fc4Jump jets on mine.", herChat));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(screen.ChatLines().size() >= 2);
     const MCChatView::MCLine& toAll = screen.ChatLines()[screen.ChatLines().size() - 2];
@@ -3389,22 +3401,123 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
 
     // BRIEFING's ready line, which each game sends under its own player's name (MCDeploy): the game's line too.
     const std::string entered = MCFormatPrintf(LoadGameString(EnteredString, EnteredLength).c_str(), "COMMANDER");
-    GlobalLog()->Chat->ProcessChatString(MultiPlayer()->SessionManager->MyPlayer()->Id, entered, AllTextColour);
-    CHECK_EQ(MCChatView::Read(*GlobalLog()->Chat).back(),
+    MultiPlayer()->Chat.ProcessChatString(MultiPlayer()->SessionManager->MyPlayer()->Id, entered, AllTextColour);
+    CHECK_EQ(MCChatView::Read(MultiPlayer()->Chat).back(),
              (MCChatView::MCLine{.Game = true, .Colour = "grey", .Text = entered}));
     CHECK(MCCampaignMenu::Shown());
 
-    // Port-only (the WIP 15 review): a line typed and not sent stays in the boxes, and goes as the chat does when its
-    // room is left (MCLogistics::ClearChat), as the room's own box's does: the next match's start empty.
+    // Port-only (the WIP 15 review): a line typed and not sent stays in the boxes, and goes with its match, or its room
+    // for another (MCGameJoin::Begin), as the room's own box's does: the next match's start empty, and to the team again.
+    MCRmlKit::SetChoice(ElementOf(screen, "to-brief"), AllChoice);
+    REQUIRE(!screen.ToTeam());
     ElementOf(screen, "say-brief").Focus();
     MCTestGuest::RealType("Hold the ridge");
     MCTestGame::RunFrame(FlowFrame);
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", ""), std::string("Hold the ridge"));
-    GlobalLog()->ClearChat();
+    MultiPlayer()->Chat.Clear();
     MCTestGame::RunFrame(FlowFrame);
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", "unread"), std::string());
+    CHECK(screen.ToTeam());
+}
+
+/// <summary>
+/// Port fix (Redux HD): a player on no team (one an older build's room started so) who says a line on BRIEFING with TEAM
+/// on says it to all, and it shows so: MODERN's BRIEFING never asked, so it showed as their team's. The room and
+/// CLASSIC's BRIEFING asked already.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to all, and shows so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::Chat);
+    MCCampaignScreen& screen = PlanMatch(ann, NoTeamMatchPort);
+    CHECK(screen.ToTeam());
+    const auto lastSaid = [&screen](std::string_view line)
+    {
+        TypeLine(screen, "say-brief", line);
+        REQUIRE(!screen.ChatLines().empty());
+        CHECK_EQ(screen.ChatLines().back().Text, line);
+        return screen.ChatLines().back().Team;
+    };
+
+    CHECK(lastSaid("Lasers on mine."));
+    // The match's teams, without this player.
+    std::ranges::replace(MultiPlayer()->Match.Team1Players, MultiPlayer()->SessionManager->MyPlayerID,
+                         MPMatchState::NoPlayer);
+    CHECK(!lastSaid("Which team?"));
+    // ANN, on the other team, was sent the second alone, as a line to all.
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::Chat).empty(); }));
+    MCTestGuest::Settle();
+    const std::vector<std::vector<uint8_t>> sent = ann.Watched(MCMPMessageType::Chat);
+    REQUIRE_EQ(sent.size(), size_t{1});
+    CHECK_EQ(ReadLinkupMessage<MCMPChatMessage>(sent.front()).ToAll, uint8_t{1});
+}
+
+/// <summary>
+/// Port fix (Redux HD): a match its host's launcher set up (-matchmap, -slot) starts with nobody on the room's teams, for
+/// nobody picked them there: a line said on its BRIEFING with TEAM on, as MODERN's starts, goes to the player's team
+/// alone all the same. Red before: it went to everyone, the other team too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line to the team on a launcher's match's BRIEFING never reaches the other team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // After the boot, which takes a match without -host for no launcher's.
+    REQUIRE(MCTestGame::StartLogistics());
+    GameConfiguration.Active = true;
+    GameConfiguration.Mission = MatchMission;
+    GameConfiguration.Roster = {{.Name = "COMMANDER", .Team = InnerSphereTeam, .Slot = 0},
+                                {.Name = "BOB", .Team = InnerSphereTeam, .Slot = 1},
+                                {.Name = "ANN", .Team = ClanTeam, .Slot = 0}};
+    MCTestGuest::OpenLan();
+    const std::string address = std::format("127.0.0.1:{}", LaunchersMatchPort);
+    MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
+    MCTestGuest::Settle();
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(bob), std::ref(ann)})
+    {
+        guest.Watch(MCMPMessageType::Chat);
+        guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
+        REQUIRE(guest.Join(*manager.DirectPlay, address));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+    }
+
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    RunWhileChanging();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(screen.ToTeam());
+    TypeLine(screen, "say-brief", "Lasers on mine.");
+    REQUIRE(!screen.ChatLines().empty());
+    CHECK(screen.ChatLines().back().Team);
+    MCChatView::Say("Good luck.", false);
+
+    // BOB was sent both, ANN the one to all.
+    const auto heard = [](MCTestGuest::Guest& guest)
+    {
+        std::vector<std::string> lines;
+        std::ranges::transform(guest.Watched(MCMPMessageType::Chat), std::back_inserter(lines),
+                               [](const std::vector<uint8_t>& message)
+                               { return std::string(MessageText(message, sizeof(MCMPChatMessage))); });
+        return lines;
+    };
+
+    REQUIRE(MCTestGuest::SettleUntil([&] { return heard(bob).size() >= 2 && !heard(ann).empty(); }));
+    MCTestGuest::Settle();
+    CHECK_EQ(heard(bob), (std::vector<std::string>{"Lasers on mine.", "Good luck."}));
+    CHECK_EQ(heard(ann), std::vector<std::string>{"Good luck."});
 }
 
 namespace
@@ -3451,9 +3564,43 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows the player's share of the dro
     CHECK_EQ(screen.WeightFree(), std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(share)));
 }
 
+namespace
+{
+    /// <summary>Half a line, typed in a chat box and never sent.</summary>
+    constexpr std::string_view HalfLine = "Hold the";
+
+    /// <summary>What's typed in <paramref name="screen"/>'s chat box <paramref name="say"/>.</summary>
+    std::string TypedIn(const MCRmlScreen& screen, const char* say)
+    {
+        const Rml::Element* box = MCTestGuest::ElementOf(screen, say);
+        REQUIRE(box != nullptr);
+        return box->GetAttribute<Rml::String>("value", "");
+    }
+
+    /// <summary>
+    /// <see cref="HalfLine"/> typed in <paramref name="screen"/>'s chat box <paramref name="say"/>, for the readers
+    /// <paramref name="choice"/> picks at <paramref name="to"/>.
+    /// </summary>
+    void TypeHalf(const MCRmlScreen& screen, const char* say, const char* to, int choice)
+    {
+        Rml::Element* readers = MCTestGuest::ElementOf(screen, to);
+        Rml::Element* box = MCTestGuest::ElementOf(screen, say);
+        REQUIRE(readers != nullptr);
+        REQUIRE(box != nullptr);
+        MCRmlKit::SetChoice(*readers, choice);
+        box->Focus();
+        MCTestGuest::RealType(HalfLine);
+        MCTestGuest::Settle();
+        REQUIRE_EQ(TypedIn(screen, say), std::string(HalfLine));
+        REQUIRE_EQ(MCRmlKit::Choice(*readers), choice);
+    }
+}
+
 /// <summary>
 /// A match whose other team has left by the time everyone left presses BEGIN MISSION doesn't start: every game goes back
-/// to the room in the same session, with the host's picks (its map, its teams' slots), and the chat says why.
+/// to the room in the same session, with the host's picks (its map, its teams' slots), and the chat says why. Port-only
+/// (Redux HD): what was said carries on into the room and its next planning; a line half typed in either goes as the match
+/// starts, whomever it was for (red before: it stayed in the room's box, its TEAM on).
 /// </summary>
 TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes back to the room, not into battle")
 {
@@ -3465,7 +3612,19 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
     MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
     bob.Watch(MCMPMessageType::PrepareScenario);
-    MCCampaignScreen& screen = PlanMatch(ann, EmptyTeamMatchPort, InnerSphereTeam, bob);
+    bob.Watch(MCMPMessageType::Chat);
+    constexpr std::string_view RoomLine = "Lasers only.";
+    MCCampaignScreen& screen = PlanMatch(ann, EmptyTeamMatchPort, InnerSphereTeam, bob,
+                                         [RoomLine](MCRoomScreen& room)
+                                         {
+                                             room.Say(RoomLine, false);
+                                             TypeHalf(room, "say", "to", TeamChoice);
+                                         });
+    const auto said = [](std::string_view line)
+    { return std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), line, &MCChatView::MCLine::Text); };
+    CHECK(said(RoomLine));
+    CHECK(TypedIn(screen, "say-brief").empty());
+    TypeHalf(screen, "say-brief", "to-brief", AllChoice);
     const uint32_t bobId = bob.Id();
     const uint32_t myId = MultiPlayer()->SessionManager->MyPlayerID;
     ann.Leave();
@@ -3491,8 +3650,12 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     CHECK_EQ(picks.Team1[0], std::string("COMMANDER"));
     CHECK_EQ(picks.Team1[1], std::string("BOB"));
     CHECK(picks.Mission.contains(MatchMission));
-    CHECK(std::ranges::contains(MCChatView::Read(*GlobalLog()->Chat), std::string(MCRoomEnd::NoOpponentsText),
-                                &MCChatView::MCLine::Text));
+    CHECK(said(MCRoomEnd::NoOpponentsText));
+    CHECK(said(RoomLine));
+    const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+    REQUIRE(room);
+    CHECK(TypedIn(*room, "say").empty());
+    CHECK_EQ(MCRmlKit::Choice(*MCTestGuest::ElementOf(*room, "to")), AllChoice);
 
     // A new opponent joins the same session, and the match is planned and started from its room again.
     MCTestGuest::Guest eve("EVE", MCMatchRule::Supported);
@@ -3502,13 +3665,23 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, eve.Id()));
     eve.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
     GlobalLog()->Room.AssignPlayer(eve.Id(), ClanTeam, 0, false);
-    const MCGuiHandle<MCRoomScreen> room = RoomScreen();
-    REQUIRE(room);
     REQUIRE(MCTestGuest::SettleUntil([&room] { return room->Seen().CanBegin; }));
+    TypeHalf(*room, "say", "to", TeamChoice);
     room->PressBegin();
     REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
     RunWhileChanging();
     CHECK(MultiPlayer()->BothTeamsHavePlayers());
+
+    // The next planning: the talk still there, its box empty and to the team, as MODERN's starts; no half line ever sent.
+    CHECK(said(RoomLine));
+    CHECK(TypedIn(Shown(), "say-brief").empty());
+    CHECK(Shown().ToTeam());
+    CHECK(std::ranges::none_of(
+        bob.Watched(MCMPMessageType::Chat),
+        [](const std::vector<uint8_t>& message)
+        {
+            return std::string_view(reinterpret_cast<const char*>(message.data()), message.size()).contains(HalfLine);
+        }));
 }
 
 /// <summary>

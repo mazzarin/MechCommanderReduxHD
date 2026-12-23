@@ -6,7 +6,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "gui/MCGuiChatWindow.h"
+#include "gui/MCGuiGlobals.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -49,6 +49,7 @@
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <charconv>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -91,6 +92,7 @@ namespace
     constexpr std::string_view NoticesAddress = "127.0.0.1:29701";
     constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
     constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
+    constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -100,8 +102,8 @@ namespace
     constexpr size_t MostDigits = 7;
     constexpr int32_t TypedPoints = 5000;
     constexpr std::string_view ChatLine = "hello there";
-    /// <summary>ProcessChatString's place for a line to everyone.</summary>
-    constexpr int32_t ChatToAll = -1;
+    /// <summary>The text colour of a line to everyone.</summary>
+    constexpr int32_t ChatToAll = MCLogChat::ToAllColour;
     /// <summary>WEATHER's row of MATCH OPTIONS' (under its first heading, PLAY).</summary>
     constexpr int32_t WeatherRow = 1;
     constexpr std::string_view RemoveGuest = "Remove Guest from the game? They can't come back for 10 minutes.";
@@ -1007,7 +1009,8 @@ namespace
 /// modes"): the room's actions with the style switched after each one's press, at 4:3, 16:9 and 21:9: what each leaves is
 /// the same (a team, the points typed, the chat, MATCH OPTIONS' window or tab, CHOOSE MAP over the room); REMOVE's
 /// question holds the style until it's answered. Then a chat line switched away from as it's typed: its words, its caret,
-/// TEAM and the keys stay, and Enter sends it whole. The choice is kept in the settings; the battle's stays CLASSIC.
+/// TEAM and the keys stay, and Enter sends it whole; one not sent goes with its TEAM as the room's match starts. The
+/// choice is kept in the settings; the battle's stays CLASSIC.
 /// </summary>
 TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-way, everything in it as it stood")
 {
@@ -1098,6 +1101,18 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
     Settle();
     CHECK(Said("half a line"));
     CHECK_EQ(SayTyped(), std::string());
+
+    // Half a line to the team again, and the room's match starts (MCLogistics::InitializeMultiplayer): it goes with its
+    // TEAM, for the next match's teams may be others.
+    Click(ChatKeys());
+    MCTestGuest::RealType("half a ");
+    Settle();
+    REQUIRE_EQ(SayTyped(), std::string("half a "));
+    REQUIRE(Classic().TeamChat);
+    MultiPlayer()->Chat.StartMatch();
+    Settle();
+    CHECK_EQ(SayTyped(), std::string());
+    CHECK(!Classic().TeamChat);
 
     // CLASSIC's: the red help line says what it does, whole, while the mouse is on it; a click switches, and the line is
     // clear on the way back.
@@ -1271,6 +1286,59 @@ TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab 
     Settle();
     SwitchStyle();
     CHECK(Classic().OptionsFront);
+}
+
+/// <summary>
+/// Port-only (Redux HD): CLASSIC's room taken from MODERN with MATCH OPTIONS in front: MULTIPLAYER CHAT's tab is still, for
+/// MODERN's room showed all that was said, or nothing was; a line said since blinks it. Red before: it blinked in a room
+/// where nobody had said anything.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's chat tab blinks for a line said since F7, not for what MODERN showed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(ChatTabAddress, false);
+    // Seen lit over more than its blink's whole second (MCRoomClassic's half seconds).
+    const auto blinks = []
+    {
+        constexpr auto Watched = std::chrono::milliseconds(1200);
+        const auto until = std::chrono::steady_clock::now() + Watched;
+        bool lit = false;
+
+        while (!lit && std::chrono::steady_clock::now() < until)
+        {
+            MCTestGuest::Step();
+            lit = Classic().ChatBlink;
+        }
+
+        return lit;
+    };
+
+    const auto toClassic = []
+    {
+        Screen().PressOptions();
+        Settle();
+        REQUIRE(MatchOptionsWindowShown());
+        SwitchStyle();
+        REQUIRE(Classic().OptionsFront);
+    };
+
+    REQUIRE(MultiPlayer()->Chat.Lines.empty());
+    toClassic();
+    CHECK(!blinks());
+
+    // Said in MODERN's room, which shows it.
+    SwitchStyle();
+    MultiPlayer()->Chat.AddLine("Ann is back.");
+    Settle();
+    toClassic();
+    CHECK(!blinks());
+    MultiPlayer()->Chat.AddLine("Bob is back.");
+    CHECK(blinks());
 }
 
 /// <summary>
@@ -1848,7 +1916,7 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots a guest's CLASSIC room at 
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
     bob.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
     REQUIRE(SettleUntil([ann] { return Room().LoadedMission == "ARENA" && Room().Team2Players[0] == ann; }));
-    GlobalLog()->Chat->ProcessChatString(bob.Id(), "Evening all.", ChatToAll);
+    MultiPlayer()->Chat.ProcessChatString(bob.Id(), "Evening all.", ChatToAll);
     Settle();
     ShootAtEachShape("9 match guest");
     Click(OptionsTab());
@@ -1916,7 +1984,7 @@ TEST_CASE_ISOLATED(
 
     const MCTestGame::KeepPrefs kept;
     HostRoom(SayerNameAddress, true);
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
     const std::shared_ptr<MCFidpPlayer> player = MultiPlayer()->SessionManager->MyPlayer();
     REQUIRE(player != nullptr);
@@ -1930,7 +1998,7 @@ TEST_CASE_ISOLATED(
     CHECK(rows.back().starts_with(std::string(HostName) + "%\x99:"));
     CHECK(rows.back().ends_with(ChatLine));
 
-    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll);
+    const std::string battleLine = MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text;
     CHECK(battleLine.find(std::string(HostName) + "%%\x99: ") != std::string::npos);
 
     MCMcoSeats::SetWaitingForTests(std::vector{MCMcoSeats::MCWaiting{.Name = "Ac\xc3\xa9\xe2\x84\xa2", .Ready = true}});
@@ -1950,7 +2018,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
 
     const MCTestGame::KeepPrefs kept;
     HostRoom(NoticesAddress, true);
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
     const std::string entered =
         MCFormatPrintf(LoadGameString(EnteredString, EnteredLength).c_str(), std::string(HostName).c_str());
@@ -1969,11 +2037,20 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK(last[3].starts_with(std::format("{}:", HostName)));
     CHECK(last[3].ends_with(ChatLine));
 
-    // The match's chat box: the line as the battle has it (MCGuiChatWindow's), the game's own notice line.
-    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, "is now the server.", ChatToAll);
+    // Port fix (Redux HD): a sayer the room hasn't numbered yet: their name grey, as MODERN shows it, never the black
+    // letters it was in, on black.
+    MCLogChat unnumbered;
+    unnumbered.AddLine("%fc0Bob: %fc6Which team?");
+    const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(unnumbered, WideHistory, 0);
+    REQUIRE(!runs.empty());
+    CHECK(std::ranges::any_of(runs, [](const auto& piece) { return piece.Run.Font == GreyFont; }));
+    CHECK(std::ranges::none_of(runs, [](const auto& piece) { return piece.Run.Font == BlackFont; }));
+
+    // The match's chat box: the line as the battle has it, the game's own notice line.
+    const std::string battleLine = MCLogChat::PlayerLine(me, "is now the server.", ChatToAll).Text;
     CHECK_EQ(MCChatView::NoticeBytes(battleLine, std::string(HostName), MCChatKind::Notice),
              std::optional(std::format("{} is now the server.", HostName)));
-    CHECK(!MCChatView::NoticeBytes(MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll), std::string(HostName),
+    CHECK(!MCChatView::NoticeBytes(MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text, std::string(HostName),
                                    MCChatKind::Said)
                .has_value());
 }
@@ -1994,8 +2071,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat keeps its words apart in the frame its 
     HostRoom(ResizeAddress, true);
     GHdArt = 1;
     MCRmlFlow::Menus();
-    GlobalLog()->Chat->ProcessChatString(MultiPlayer()->SessionManager->MyPlayerID, std::string(ChatLine), ChatToAll,
-                                         MCChatKind::Said);
+    MultiPlayer()->Chat.ProcessChatString(MultiPlayer()->SessionManager->MyPlayerID, std::string(ChatLine), ChatToAll,
+                                          MCChatKind::Said);
     std::vector<float> shares;
 
     for (const auto& [width, height] : {std::pair{1920, 1080}, std::pair{2560, 1440}, std::pair{1920, 1080},

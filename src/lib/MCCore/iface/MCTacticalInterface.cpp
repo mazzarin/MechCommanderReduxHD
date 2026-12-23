@@ -99,16 +99,6 @@ namespace
             }
         }
     }
-
-    /// <summary>
-    /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as CLASSIC's chat box draws it: a game's notice
-    /// sent as its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it.
-    /// </summary>
-    std::string ClassicChatText(const MCBattleChatLine& line)
-    {
-        const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
-        return notice.has_value() ? MCGuiChatWindow::NoticeLine(*notice) : line.Text;
-    }
 }
 
 auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
@@ -363,8 +353,7 @@ auto MCTacticalInterface::MakeClassic() -> void
     bar->ShowGuiWindow(true);
     bar->InitLances();
 
-    // The map, then what it shows from the model: the chat's lines (the window keeps the last that fit), the salvage,
-    // the DATA unit.
+    // The map, then what it shows from the model: the salvage, the DATA unit (its chat window reads the chat itself).
     const std::expected<void, std::string> made = Terrain()->MakeTacticalMap();
     Assert(made.has_value(), 0, "the interface style's switch could not make the tactical map");
     const std::shared_ptr<MCTacticalMap> map = ::TacticalMap();
@@ -372,14 +361,6 @@ auto MCTacticalInterface::MakeClassic() -> void
     map->ShowGuiWindow(true);
     // The map's own making let go of them.
     MakeOwnPartDiagrams();
-
-    if (map->ChatWindow != nullptr)
-    {
-        for (const MCBattleChatLine& line : _Battle->Chat)
-        {
-            map->ChatWindow->AddLine(ClassicChatText(line));
-        }
-    }
 
     if (_Battle->ChatUnread)
     {
@@ -796,27 +777,17 @@ auto MCTacticalInterface::ActivateMech(int32_t partId) -> void
     bar->PlaceButtons(true);
 }
 
-auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message) -> void
-{
-    // The sayer as the session names them, and the kind their game said (none from 1998's): never read from the text,
-    // which its player typed (as the lobby's chat keeps them, MCLogChat::ProcessChatString).
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    const auto player = game != nullptr && fromID != 0 ? game->SessionManager->GetPlayer(fromID) : nullptr;
-    AddChatLine({.Text = MCGuiChatWindow::NetworkLine(fromID, message),
-                 .Sender = player != nullptr ? player->Name : std::string(MCChatView::UnknownSender),
-                 .Kind = MCChatKindOf(message)});
-    NoteChatLine();
-}
-
 auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
 {
     // The chat is a match's.
-    if (MultiPlayer() == nullptr)
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr)
     {
         return;
     }
 
-    AddChatLine({.Text = MCGuiChatWindow::NoticeLine(text), .Kind = MCChatKind::Notice});
+    game->Chat.AddLine(MCGuiChatWindow::NoticeLine(text), MCChatKind::Notice);
     NoteChatLine();
 }
 
@@ -842,33 +813,6 @@ auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
     }
 
     _Battle->RevealObjectives();
-}
-
-auto MCTacticalInterface::AddChatLine(MCBattleChatLine line) -> void
-{
-    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr && map->ChatWindow != nullptr)
-    {
-        map->ChatWindow->AddLine(ClassicChatText(line));
-    }
-
-    _Battle->Chat.push_back(std::move(line));
-}
-
-auto MCTacticalInterface::SayInChat(std::string_view text, bool toTeam) -> void
-{
-    if (MultiPlayer() == nullptr || text.empty())
-    {
-        return;
-    }
-
-    // 1998's colours: a line to all 6, to the team 4.
-    constexpr int32_t AllColour = 6;
-    constexpr int32_t TeamColour = 4;
-    MultiPlayer()->SendChat(toTeam ? MultiPlayer()->HomeTeamGroupID : 0, text);
-    const auto me = MultiPlayer()->SessionManager->MyPlayer();
-    AddChatLine({.Text = MCGuiChatWindow::PlayerLine(me->Id, text, toTeam ? TeamColour : AllColour),
-                 .Sender = me->Name,
-                 .Kind = MCChatKind::Said});
 }
 
 auto MCTacticalInterface::NoteChatLine() -> void

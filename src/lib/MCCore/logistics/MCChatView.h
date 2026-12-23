@@ -5,6 +5,8 @@
 // SMUTI colour codes read), the game's own lines (a join, a leave, the code, and its sentences a player's game sends) grey, a line to a team marked; what's typed
 // sent as the 1998 chat box (MCLogChatInput) sent it; whether a line came that the player hasn't seen.
 
+#include "logistics/MCLogChat.h"
+
 #include <cstdint>
 #include <optional>
 #include <memory>
@@ -12,7 +14,6 @@
 #include <string_view>
 #include <vector>
 
-class MCLogChat;
 enum class MCChatKind : uint8_t;
 class MCRmlModel;
 
@@ -54,11 +55,11 @@ public:
     void Forget();
 
     /// <summary>
-    /// Port-only (the WIP 15 review): whether the chat was cleared since this view last asked (its room left:
-    /// MCLogistics::ClearChat), or is another chat; true at the first ask. A screen's box for the chat's lines empties
-    /// then, not each time the screen shows, as the 1998 chat's typed line went with the chat (MCLogChat::Clear).
+    /// Port-only (the WIP 15 review): whether another match started since this view last asked, or another room was
+    /// joined or hosted (MCLogChat::Match); true at the first ask. A screen's box for the chat's lines empties then, its
+    /// TEAM with it (the line was for those players, its TEAM that match's), not each time the screen shows.
     /// </summary>
-    bool NewRoom();
+    bool NewMatch();
 
     const std::vector<MCLine>& Lines() const { return _Lines; }
 
@@ -66,33 +67,46 @@ public:
     static std::vector<MCLine> Read(const MCLogChat& chat);
 
     /// <summary>
-    /// Port-only (Redux HD): one chat line as the chat formatter wrote it (the battle model's, MCBattleModel::Chat), as
-    /// a remade screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own; its
-    /// sayer as the session names them (<paramref name="sender"/>) and the kind its sender's game said
-    /// (<paramref name="kind"/>; none: by its text), as <see cref="Read"/> takes a lobby line's.
+    /// Port-only (Redux HD): one line of the chat, as a remade screen shows it: a player's "%fc&lt;colour&gt;name:
+    /// %fc&lt;colour&gt;text", its sayer as the session names them, one of MCO's room's, or the game's own (by the kind
+    /// its sender's game marked it, else by its text).
     /// </summary>
-    static MCLine ReadLine(std::string_view text, const std::optional<std::string>& sender,
-                           std::optional<MCChatKind> kind);
+    static MCLine ReadLine(const MCLogChat::HistoryLine& line);
 
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest): a game's notice sent as its player's line, as the game's own sentence in
     /// the chat's 1998 bytes, as <see cref="ReadLine"/> shows it: "%fc1FALCON: %fc6is now the server." as "FALCON is now
-    /// the server.", "%fc1FALCON: %fc6ANN has left the game." as "ANN has left the game."; none for any other line. For
-    /// CLASSIC's chats, which draw the lines' bytes.
+    /// the server.", "%fc1FALCON: %fc6ANN has left the game." as "ANN has left the game."; none for any other line.
     /// </summary>
     static std::optional<std::string> NoticeBytes(std::string_view text, const std::optional<std::string>& sender,
                                                   std::optional<MCChatKind> kind);
 
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="line"/>'s bytes as CLASSIC's chats draw them: a game's notice as its own
+    /// sentence (<see cref="NoticeBytes"/>), the name of a sayer the room hasn't numbered in grey, as the remade chat's.
+    /// </summary>
+    static std::string ClassicBytes(const MCLogChat::HistoryLine& line);
+
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);
+
+    /// <summary>A line the player said (<see cref="Say"/>).</summary>
+    struct MCSaid
+    {
+        /// <summary>As the session got it, in UTF-8.</summary>
+        std::string Text;
+        /// <summary>It went to the player's team; to everyone otherwise.</summary>
+        bool ToTeam = false;
+    };
 
     /// <summary>
     /// What's typed (<paramref name="text"/>, UTF-8) said to all or to the player's team, as the 1998 chat box said it:
     /// sent to the room, and put in the chat. Nothing without a game, or when nothing typed is the box's. Port-only
-    /// (Redux HD): the line as the session got it (UTF-8), none when nothing was said. It stays in the session: only
-    /// the ready room's says it in an MCO room too (MCRoomScreen::Say).
+    /// (Redux HD): the line as it went, none when nothing was said. It stays in the session: only the ready room's says
+    /// it in an MCO room too (MCRoomScreen::Say). Port fix (Redux HD): a player on no team says it to all, and it shows
+    /// so, whatever <paramref name="toTeam"/> asks.
     /// </summary>
-    static std::optional<std::string> Say(std::string_view text, bool toTeam);
+    static std::optional<MCSaid> Say(std::string_view text, bool toTeam);
 
     /// <summary>
     /// What's typed (UTF-8) as the 1998 chat box sends it: its characters (printable ASCII, and 0xbf-0xfd: the code
@@ -133,14 +147,6 @@ public:
     static void SetUnread(bool unread);
 
 private:
-    /// <summary>
-    /// A line of a player's or the game's (<see cref="Read"/>'s, <see cref="ReadLine"/>'s): its sayer as the session
-    /// names them when known (<paramref name="sender"/>), and whether their game marked it a notice
-    /// (<paramref name="kind"/>; none: by its text).
-    /// </summary>
-    static MCLine LineOf(std::string_view text, const std::optional<std::string>& sender,
-                         std::optional<MCChatKind> kind);
-
     /// <summary><paramref name="typed"/> in the chat's 1998 bytes; a <paramref name="name"/>'s '%' kept as "%%".</summary>
     static std::string ChatBytesOf(std::string_view typed, bool name);
     std::string _Name;
@@ -149,9 +155,8 @@ private:
     std::string _LastName;
     std::vector<MCLine> _Last;
     size_t _LastCount = 0;
-    /// <summary>The chat's count of lines added when last read.</summary>
-    size_t _Seen = 0;
-    /// <summary>The chat <see cref="NewRoom"/> last asked of (none before the first ask), and its clears then.</summary>
-    std::weak_ptr<const MCLogChat> _RoomOf;
-    size_t _RoomClears = 0;
+    /// <summary>The chat as last read (MCLogChat::Version); none to read it afresh.</summary>
+    std::optional<uint64_t> _Seen;
+    /// <summary>The match when <see cref="NewMatch"/> last asked (MCLogChat::Match); none before.</summary>
+    std::optional<uint64_t> _Match;
 };

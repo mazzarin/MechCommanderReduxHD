@@ -1022,8 +1022,10 @@ TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page
         // A match's chat, made where the map makes it (MCTacticalMap::Init).
         PressCommandKey(MCKeyCommand::SalvagePage);
         const MCGuiHandle<MCGuiChatWindow> chat = MCGuiTree::MakeChild<MCGuiChatWindow>(*map, 6, 0x22, 0x82, 0x99);
-        chat->AddLine(MCGuiChatWindow::NoticeLine("Ann has joined the game."));
-        chat->AddLine(MCGuiChatWindow::NoticeLine("Hold the ridge, I am moving up on the left."));
+        MCLogChat lines;
+        lines.AddLine(MCGuiChatWindow::NoticeLine("Ann has joined the game."));
+        lines.AddLine(MCGuiChatWindow::NoticeLine("Hold the ridge, I am moving up on the left."));
+        chat->Read(lines);
         shoot("19 chat");
         MCGuiTree::Close(*chat);
         PressCommandKey(MCKeyCommand::MapPage);
@@ -1566,6 +1568,80 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
 }
 
 /// <summary>
+/// Port-only (Redux HD): CLASSIC's chat box in a battle takes what every other chat box does, and says it as they do: an
+/// accent as itself, no '%' (the chat formatter's code), an emoji as its words, which Backspace takes back whole. Red
+/// before: an emoji typed there was lost, and the room's box said it.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's battle chat says an accent, a '%' and an emoji as the room's does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29506";
+    constexpr int32_t Places = 2;
+    // A thumbs up with a skin tone, one emoji of two code points.
+    constexpr std::string_view ThumbsUp = "\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd";
+    constexpr std::string_view Before = "Ol\xc3\xa9, 50% ready";
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "BATTLECHAT", Places) != nullptr);
+    // CLASSIC's map made in the match, which gives it its chat.
+    TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    Frames(2);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    const MCGuiHandle<MCGuiChatInput> input = TacticalMap()->ChatWindow->ChatInput;
+    REQUIRE(GuiSystem().HasText(*input));
+
+    MCTestGuest::RealType(Before);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready"));
+    MCTestGuest::RealType(ThumbsUp);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready (thumbs up)"));
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready"));
+    MCTestGuest::RealType(ThumbsUp);
+    MCTestGuest::RealType("go");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    CHECK(input->Text.empty());
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    const std::string said = MultiPlayer()->Chat.Lines.back().Text;
+    CHECK(said.ends_with("Ol\xe9, 50 ready (thumbs up) go"));
+
+    // The same typed in the room's box, which says it so (MCRoomScreen::Say).
+    MCChatView::Say(std::string(Before) + std::string(ThumbsUp) + "go", false);
+    CHECK_EQ(MultiPlayer()->Chat.Lines.back().Text, said);
+
+    // Two emoji joined into one, each part by itself, as Windows sends them: one emoji still. Red before: two.
+    constexpr auto Family = std::to_array<std::string_view>({
+        "\xf0\x9f\x91\xa8",
+        "\xe2\x80\x8d",
+        "\xf0\x9f\x91\xa9",
+    });
+    std::string whole;
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    REQUIRE(GuiSystem().HasText(*input));
+
+    for (const std::string_view part : Family)
+    {
+        MCTestGuest::RealType(part);
+        whole += part;
+    }
+
+    CHECK_EQ(input->Text, MCChatView::AsChatBytes(whole));
+    // Backspace after a '%', which the line never shows, takes the letter before it.
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    MCTestGuest::RealType("50%");
+    const std::string shown = input->Text;
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK_EQ(input->Text, shown.substr(0, shown.size() - 1));
+}
+
+/// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
 /// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
 /// back with the battle; the game's own sentence typed is still the player's line; TEAM sends the next to the team;
@@ -1581,7 +1657,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     constexpr std::string_view Port = "28999";
     constexpr int32_t Places = 2;
     constexpr int32_t TypeFrames = 3;
-    // 1998's colours of a line to all and to the team (MCGuiChatWindow::PlayerLine's).
+    // 1998's colours of a line to all and to the team (MCLogChat::PlayerLine's).
     constexpr std::string_view ToAll = "%fc6";
     constexpr std::string_view ToTeam = "%fc4";
 
@@ -1589,6 +1665,8 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "DECKCHAT", Places);
     REQUIRE(game != nullptr);
+    // The player's team, as a match's start makes it.
+    game->SessionManager->CreateGroup(game->HomeTeamGroupID, "InnerSphereGroup", {}, 0);
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     Frames(2);
     std::shared_ptr<MCBattleDeck> deck = ShownDeck();
@@ -1608,9 +1686,9 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Moving up");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
-    REQUIRE(!iface->Battle().Chat.empty());
-    CHECK(iface->Battle().Chat.back().Text.contains("ANN"));
-    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Moving up", ToAll)));
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains("ANN"));
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains(std::format("{}Moving up", ToAll)));
     CHECK(!layer.Typing());
 
     // The game's own sentence typed: still the player's line, their name on it (its sayer and kind kept with it, never
@@ -1630,6 +1708,38 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     CHECK_EQ((*said)->GetChild(0)->GetInnerRML(), "ANN");
     CHECK((*said)->GetInnerRML().contains("Cal has left the game."));
 
+    // Port-only (Redux HD): the page on its newest line, however much was said before it, in the room too. Red before: it
+    // stood at the first, the newest past its foot.
+    constexpr int32_t EarlierLines = 60;
+
+    for (int32_t line = 1; line <= EarlierLines; line++)
+    {
+        MultiPlayer()->Chat.AddLine(std::format("%fc1BOB: {}Line {}.", ToAll, line));
+    }
+
+    Frames(3);
+    const std::vector<Rml::Element*> many = DeckElements(*deck, "line");
+    const auto newest =
+        std::ranges::find_if(many.rbegin(), many.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(newest != many.rend());
+    CHECK((*newest)->GetInnerRML().contains(std::format("Line {}.", EarlierLines)));
+    Rml::Element& page = *(*newest)->GetParentNode();
+    CHECK((*newest)->GetAbsoluteTop() + (*newest)->GetBox().GetSize(Rml::BoxArea::Border).y <=
+          page.GetAbsoluteTop() + page.GetClientHeight() + 1.0f);
+    CHECK((*newest)->GetAbsoluteTop() >= page.GetAbsoluteTop());
+
+    // A line said in MechCommander Online's room before the battle: its sayer's here too, as the room shows it. Red before:
+    // the whole line the game's, in grey.
+    MultiPlayer()->Chat.AddMcoLine("Clanner: Room for one more?");
+    Frames(2);
+    const std::vector<Rml::Element*> withMco = DeckElements(*deck, "line");
+    const auto clanner = std::ranges::find_if(withMco.rbegin(), withMco.rend(),
+                                              [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(clanner != withMco.rend());
+    REQUIRE((*clanner)->GetNumChildren() > 0);
+    CHECK_EQ((*clanner)->GetChild(0)->GetInnerRML(), "Clanner");
+    CHECK((*clanner)->GetChild(0)->IsClassSet("white"));
+
     // TEAM on: the next line to the team.
     const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
     REQUIRE(team.size() == 1u);
@@ -1642,10 +1752,10 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Flank left");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
-    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Flank left", ToTeam)));
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains(std::format("{}Flank left", ToTeam)));
 
     // Escape leaves the line unsent, the battle still in play (its press and release the deck's).
-    const size_t lines = iface->Battle().Chat.size();
+    const size_t lines = MultiPlayer()->Chat.Lines.size();
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(TypeFrames);
     REQUIRE(layer.Typing());
@@ -1653,7 +1763,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Frames(1);
     CHECK(!layer.Typing());
-    CHECK_EQ(iface->Battle().Chat.size(), lines);
+    CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines);
     CHECK(MCTestGuest::DialogText().empty());
 }
 
@@ -1865,7 +1975,9 @@ TEST_CASE_ISOLATED(
         MCGuiTree::MakeChild<MCGuiChatWindow>(*TacticalMap(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
     REQUIRE(MCGuiTree::Alive(chat));
     chat->ShowGuiWindow(true);
-    chat->AddLine(MCGuiChatWindow::NoticeLine("HHH"));
+    MCLogChat lines;
+    lines.AddLine(MCGuiChatWindow::NoticeLine("HHH"));
+    chat->Read(lines);
     MCGuiChatInput& input = *chat->ChatInput;
     GuiSystem().SetText(std::weak_ptr<MCGuiObject>(chat->ChatInput.Lock()));
     CHECK(!input.CursorVisible);
@@ -1875,6 +1987,17 @@ TEST_CASE_ISOLATED(
     REQUIRE(history.has_value());
     // At the window's left edge, as 1998's and 0.7.3's: 1998's glyphs leave their first column blank.
     CHECK_EQ(history->first, 1);
+
+    // Port fix (Redux HD): a sayer the room hasn't numbered yet: their name grey, as MODERN shows it. Red before: in the
+    // letters of no player's colour, black on the box's black.
+    constexpr uint8_t Grey = 0x15;
+    MCLogChat unnumbered;
+    unnumbered.AddLine("%fc0HHH: %fc6HHH");
+    chat->Read(unnumbered);
+    Frames(1);
+    const auto sayer = FirstDrawn(*chat, 0, Grey);
+    REQUIRE(sayer.has_value());
+    CHECK_EQ(sayer->first, 1);
 
     // The caret of an empty line, then the line's letters a pixel under it.
     const auto caret = FirstDrawn(input, TypedLeft, White);

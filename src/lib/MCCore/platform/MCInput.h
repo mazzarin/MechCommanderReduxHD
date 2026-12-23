@@ -69,7 +69,12 @@ namespace MCInput
     /// stops when the pump next finds no key waiting, not at once: SDL decides whether a key types text as it reads
     /// the key, so a change among keys already read would lose or double their characters.
     /// </summary>
-    void SetTextInput(bool on);
+    /// <param name="on">Whether one has.</param>
+    /// <param name="whole">
+    /// Port-only (Redux HD): the field's taker of typed text with a character Windows-1252 lacks (an emoji), given in
+    /// UTF-8 as it was typed; it says whether it took it. WM_CHAR can't carry one. The next call takes it away.
+    /// </param>
+    void SetTextInput(bool on, std::function<bool(std::string_view)> whole = {});
 
     /// <summary>
     /// Handles every pending event and posted message (the <c>PeekMessage</c> loop of <c>aSystem::run</c>).

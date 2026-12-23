@@ -443,14 +443,13 @@ namespace
         }
     }
 
-    /// <summary>The room's own, as its EXIT clears them: its timers, the players' lights, its chat.</summary>
+    /// <summary>The room's own, as its EXIT clears them: its timers and the players' lights.</summary>
     void ClearRoom(MCLogistics& logistics)
     {
         // Original behaviour (OB-167), as LeaveToGames: the same timer is removed twice.
         logistics.Room.StopBoxTimers();
         logistics.Room.StopTick();
         logistics.ResetPlayerLights();
-        logistics.ClearChat();
     }
 
     /// <summary>Leaves the room this game is in, its screens' own cleared, as its EXIT does.</summary>
@@ -1107,17 +1106,17 @@ namespace
         std::vector<std::string> away;
         std::ranges::transform(MCRoomEnd::AwayPlaces(), std::back_inserter(away), &MCRoomEnd::MCAway::Name);
         const auto& players = game.SessionManager->GetPlayers(nullptr);
-        const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat;
+        const MCOptionalRef<MCLogChat> chat = MenusChat();
 
         for (const std::string& name : AwayBefore)
         {
             const bool in = std::ranges::any_of(players, [&name](const std::shared_ptr<MCFidpPlayer>& player)
                                                 { return player != nullptr && player->Name == name; });
 
-            if (in && !std::ranges::contains(away, name) && chat != nullptr)
+            if (in && !std::ranges::contains(away, name) && chat.has_value())
             {
                 SDL_Log("Room end: %s is back in the room", name.c_str());
-                chat->AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
+                chat->get().AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
             }
         }
 
@@ -2404,11 +2403,10 @@ auto MCRoomEnd::LeaveToGames() -> void
 
     GlobalLog()->ResetPlayerLights();
 
-    // The room's own: its timer, and its chat (the next room's starts empty, as from the main menu).
+    // The room's own timer.
     if (fromRoom)
     {
         GlobalLog()->Room.StopTick();
-        GlobalLog()->ClearChat();
     }
 
     if (fromMcoGame && MCMcoRooms::Available())

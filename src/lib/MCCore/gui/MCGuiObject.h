@@ -194,6 +194,12 @@ public:
     /// </summary>
     virtual void HandleEvent(MCGuiEvent& event);
 
+    /// <summary>
+    /// Port-only (Redux HD): text typed with the keyboard here that no character event can carry (an emoji), in UTF-8:
+    /// whether this field took it (none but the chat's does).
+    /// </summary>
+    virtual bool TakeText(std::string_view) { return false; }
+
     /// <summary>Loads background picture <paramref name="artPacket"/> of the art file.</summary>
     virtual int32_t SetBackground(int32_t artPacket);
     /// <summary>Loads background picture <paramref name="fileName"/> (a TGA under <c>ArtPath</c>).</summary>

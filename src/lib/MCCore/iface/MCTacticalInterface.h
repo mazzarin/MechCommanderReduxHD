@@ -27,7 +27,6 @@ class MCMoverGroup;
 class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
-struct MCBattleChatLine;
 struct MCHdMovieHold;
 struct MCSmackTag;
 
@@ -183,21 +182,16 @@ public:
     /// <returns>Nonzero (-1) when it was listed.</returns>
     int RemoveSalvage(const MCGameObject& obj, int refresh);
 
-    /// <summary>A match's chat message arrived (the network message's buffer): kept, shown and announced.</summary>
-    void ReceiveChat(uint32_t fromID, std::span<const uint8_t> message);
     /// <summary>
     /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, kept and shown as the game's
     /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
     /// </summary>
     void ShowScriptLine(std::string_view text);
-    /// <summary>Keeps chat <paramref name="line"/> in the battle model and shows it on the chat page.</summary>
-    void AddChatLine(MCBattleChatLine line);
     /// <summary>
-    /// The player's chat line <paramref name="text"/> (the game's chat bytes) sent to all, or to their team
-    /// (<paramref name="toTeam"/>), and kept as their own line, as 1998's chat box sent it (CLASSIC's box, MODERN's
-    /// CHAT page); nothing outside a match or when empty.
+    /// A line came in the match's chat: while the chat page isn't on show it is unread (its tab blinks), and the chat
+    /// sound plays.
     /// </summary>
-    void SayInChat(std::string_view text, bool toTeam);
+    void NoteChatLine();
 
     /// <summary>
     /// Port-only (Redux HD): marks the objectives' areas in the fog (MCBattleModel::RevealObjectives) unless the
@@ -442,11 +436,6 @@ private:
     void DropClassic();
     /// <summary>Port-only: makes the force's units' part diagrams ahead as line art, for the DATA page.</summary>
     void MakeOwnPartDiagrams() const;
-    /// <summary>
-    /// A chat line arrived: while the chat page isn't on show it is unread (its tab blinks), and the chat sound plays.
-    /// </summary>
-    void NoteChatLine();
-
     /// <summary>Port-only (Redux HD): makes <see cref="_SupportAim"/>, hidden, on the screen window.</summary>
     void MakeSupportAim();
     /// <summary>Support <paramref name="commandId"/> takes the mouse until its target's click (1998's button took it).</summary>

@@ -186,8 +186,8 @@ TEST_CASE_ISOLATED(
     room.PickTechBase(MCRoomModel::Team2, MCRoomModel::Clan);
     room.Say("Evening all. Map in a minute.", false);
     // A guest's line as MCLogChat::ProcessChatString writes it: the name in the guest's colour, the text to all.
-    const char annColour = static_cast<char>('0' + GlobalLog()->PlayerColors[1]);
-    GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc6Clan for me, if nobody minds.", annColour));
+    const char annColour = static_cast<char>('0' + MCLogChat::PlayerColours[1]);
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}Ann: %fc6Clan for me, if nobody minds.", annColour));
     Settle();
     const MCRoomScreen::MCSeen teams = room.Seen();
     CHECK(teams.Team1.front() == "Bob (host)");
@@ -372,8 +372,8 @@ namespace
 {
     /// <summary>The guest's room test's host's port, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view GuestRoomHostPort = "28978";
-    /// <summary>MCLogChat::ProcessChatString's colour for a line to all (its default, 1998's white).</summary>
-    constexpr int32_t ChatToAll = -1;
+    /// <summary>The text colour of a line to everyone.</summary>
+    constexpr int32_t ChatToAll = MCLogChat::ToAllColour;
 
     /// <summary>
     /// The test's host <paramref name="host"/> names room packet <paramref name="mission"/> to player
@@ -473,7 +473,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
             return RoomShowsThat([](const MCRoomScreen::MCSeen& now)
                                  { return now.Tech2 == "Clan" && now.Pool.empty(); });
         }));
-    GlobalLog()->Chat->ProcessChatString(bob.Id(), "Evening all. Map in a minute.", ChatToAll);
+    MultiPlayer()->Chat.ProcessChatString(bob.Id(), "Evening all. Map in a minute.", ChatToAll);
     RoomScreen()->Say("Clan for me, if nobody minds.", false);
     Settle();
     seen = RoomSeen();
@@ -1523,15 +1523,14 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
     // "Olé" in UTF-8, a '%' and the euro sign, which the 1998 box hadn't.
     room.Say("Ol\xc3\xa9, 100% sure \xe2\x82\xac!", false);
     Settle();
-    REQUIRE(GlobalLog()->Chat != nullptr);
-    REQUIRE(!GlobalLog()->Chat->Lines.empty());
-    CHECK(GlobalLog()->Chat->Lines.back().Text.ends_with("Ol\xe9, 100 sure !"));
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.ends_with("Ol\xe9, 100 sure !"));
     const std::vector<std::string> chat = room.Seen().Chat;
     CHECK(std::ranges::find(chat, std::string("Bob: Ol\xc3\xa9, 100 sure !")) != chat.end());
 
     // A name with the chat's accented bytes (an MCO player's "René") and a game's line with one: shown in UTF-8 too.
-    GlobalLog()->Chat->AddLine(std::format("%fc{}", GlobalLog()->PlayerColors[0]) + "Ren\xe9: %fc6hi");
-    GlobalLog()->Chat->AddLine("Ren\xe9 joined.");
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}", MCLogChat::PlayerColours[0]) + "Ren\xe9: %fc6hi");
+    MultiPlayer()->Chat.AddLine("Ren\xe9 joined.");
     Settle();
     const std::vector<std::string> accented = room.Seen().Chat;
     CHECK(std::ranges::find(accented, std::string("Ren\xc3\xa9: hi")) != accented.end());
@@ -1601,8 +1600,8 @@ TEST_CASE_ISOLATED("game: the room's chat shows an accented name as the team car
     const std::vector<std::string> chat = room.Seen().Chat;
     CHECK(std::ranges::find(chat, std::format("{}: Ol\xc3\xa9", AccentedName)) != chat.end());
     // The line's bytes are the 1998 chat's: the name in them as those bytes hold it (the Ł they haven't left out).
-    REQUIRE(!GlobalLog()->Chat->Lines.empty());
-    CHECK(GlobalLog()->Chat->Lines.back().Text.contains("Jos\xe9 : "));
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains("Jos\xe9 : "));
 
     // A guest with an accent in their name leaves: the host's notice names them as they are ("AnÃ©" before).
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
@@ -3593,7 +3592,7 @@ TEST_CASE_ISOLATED("game: a LAN room refuses at the door a joiner whose game can
     MCTestGuest::HostOnLan("Commander", "Joiners' game", 6);
     Settle();
     REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t hostId = manager.MyPlayer()->Id;
     constexpr uint32_t WithoutArtillery = MCMatchRule::Supported & ~MCMatchRule::NoArtillery;
     // A game whose night is a version behind this build's: its sight, without the lights.
@@ -3854,7 +3853,7 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
     Settle();
     REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
     MCRoomModel& room = GlobalLog()->Room;
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t hostId = manager.MyPlayer()->Id;
     const auto squeezed = [](std::string text)
     {
@@ -3966,7 +3965,7 @@ TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an
     Settle();
     REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
     MCRoomModel& room = GlobalLog()->Room;
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     room.LoadMission(CoopDoorMission);
     CHECK_EQ(game.RoomNeeds.Features, MCCoopNeeds);
     const auto squeezed = [](std::string text)
@@ -4309,7 +4308,7 @@ TEST_CASE_ISOLATED("game: a room on a map with settings of its own starts MATCH 
     CHECK_EQ(game.RoomNeeds.Features, NightNeeds);
 
     // At the door: a game without the night lights is refused for the map's NIGHT.
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     Guest cal("CAL", MCMatchRule::Supported & ~MCMatchRule::NightLights);
     CHECK(!cal.Join(*manager.DirectPlay, SettingsHostAddress));
     CHECK_EQ(cal.Refusal(), std::string("NIGHT"));
@@ -4478,7 +4477,7 @@ namespace
     /// <summary>Whether the room's chat has a line holding <paramref name="text"/>.</summary>
     bool ChatSays(std::string_view text)
     {
-        return std::ranges::any_of(GlobalLog()->Chat->Lines, [&](const MCLogChat::HistoryLine& line)
+        return std::ranges::any_of(MultiPlayer()->Chat.Lines, [&](const MCLogChat::HistoryLine& line)
                                    { return line.Text.find(text) != std::string::npos; });
     }
 
@@ -4639,7 +4638,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(GlobalLog()->Room.MissionName, missionName);
     CHECK(ChatSays("BOB has left the game."));
     // The new server's line shown under its name, its subject ("is now the server." alone read as no one's).
-    CHECK(std::ranges::any_of(MCChatView::Read(*GlobalLog()->Chat),
+    CHECK(std::ranges::any_of(MCChatView::Read(MultiPlayer()->Chat),
                               [](const MCChatView::MCLine& line) { return line.Text == "ANN is now the server."; }));
 
     // ANN's controls are the host's: CAT to team 1, and START plays, closing the room at the session's new hub.
@@ -5008,9 +5007,9 @@ TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's tea
     room.Say("Flank left.", true);
     room.Say("Good luck.", false);
     constexpr int32_t AnnNumber = 1;
-    const int32_t annColour = GlobalLog()->PlayerColors[static_cast<size_t>(AnnNumber)];
-    GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}On it.", annColour, TeamTextCode));
-    GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}You too.", annColour, AllTextCode));
+    const int32_t annColour = MCLogChat::PlayerColours[static_cast<size_t>(AnnNumber)];
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}Ann: %fc{}On it.", annColour, TeamTextCode));
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}Ann: %fc{}You too.", annColour, AllTextCode));
     Settle();
 
     // The lines shown: RmlUi keeps the list's hidden template after them.
@@ -5250,7 +5249,8 @@ namespace
 /// <summary>
 /// Port-only (the WIP 14 review): a line typed in the room's chat and not sent stays in that room: left, the next
 /// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players. Port-only
-/// (the WIP 15 review): the room shown again (UPDATE opened over it and closed) keeps it.
+/// (the WIP 15 review): the room shown again (UPDATE opened over it and closed) keeps it, and that it's for the team. Nor
+/// is anything said in that room in the next one's chat.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays behind in that room")
 {
@@ -5272,6 +5272,13 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
         return say->GetAttribute<Rml::String>("value", "");
     };
 
+    const auto readers = [] { return MCRmlKit::Choice(*MCTestGuest::ElementOf(*RoomScreen(), "to")); };
+    RoomScreen()->Say("First room's.", false);
+    RoomScreen()->PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
+    Settle();
+    REQUIRE(!RoomScreen()->Seen().Chat.empty());
+    MCTestGuest::RealClickOn(*MCTestGuest::ElementOf(*RoomScreen(), "to")->GetChild(TeamChoice));
+    REQUIRE_EQ(readers(), TeamChoice);
     Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
     REQUIRE(say != nullptr);
     MCTestGuest::RealClickOn(*say);
@@ -5285,6 +5292,7 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     CHECK(MCScreenFlow::Back());
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK_EQ(typed(), std::string("Flank left."));
+    CHECK_EQ(readers(), TeamChoice);
 
     // Left unsent, and another room hosted: its box empty.
     MCTestGuest::PressInRoom("leave");
@@ -5292,6 +5300,45 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     MCTestGuest::HostFromLan(UnsentHostAddress, "Bob", "Second game", 6);
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK(typed().empty());
+    CHECK_EQ(readers(), AllChoice);
+    CHECK(RoomScreen()->Seen().Chat.empty());
+}
+
+namespace
+{
+    /// <summary>The fresh room's test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view FreshRoomHostAddress = "127.0.0.1:29500";
+}
+
+/// <summary>
+/// Port fix (Redux HD): MODERN's room shown over a chat with nothing said shows nothing, not the last chat's lines: the
+/// room after a battle, its chat a new one, showed the room before it until someone spoke.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's room with nothing said yet shows none of the last room's lines")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(FreshRoomHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Fresh room", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    RoomScreen()->Say("The last match's talk.", false);
+    Settle();
+    REQUIRE(!RoomScreen()->Seen().Chat.empty());
+
+    // UPDATE opened over it, another chat meanwhile, nothing said in it, and the room shown again.
+    MCUpdateScreen::Open();
+    REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
+    MultiPlayer()->Chat = MCLogChat();
+    CHECK(MCScreenFlow::Back());
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    Settle();
+    CHECK(RoomScreen()->Seen().Chat.empty());
 }
 
 namespace
@@ -5697,8 +5744,8 @@ namespace
     /// <summary>Ann's line to all, as a guest's comes into the chat.</summary>
     void AnnSays(std::string_view text)
     {
-        const int32_t annColour = GlobalLog()->PlayerColors[1];
-        GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}{}", annColour, AllTextCode, text));
+        const int32_t annColour = MCLogChat::PlayerColours[1];
+        MultiPlayer()->Chat.AddLine(std::format("%fc{}Ann: %fc{}{}", annColour, AllTextCode, text));
     }
 
     std::string EveningLine(int number)
@@ -5847,7 +5894,7 @@ TEST_CASE_ISOLATED("game: the room's chat scrolls back through its history and c
         AnnSays(EveningLine(++said));
     }
 
-    const MCLogChat& chat = *GlobalLog()->Chat;
+    const MCLogChat& chat = MultiPlayer()->Chat;
     REQUIRE_EQ(chat.Lines.size(), MCLogChat::MostLines);
     CHECK(chat.Lines.back().Text.ends_with(EveningLine(said)));
     CHECK(chat.Lines.front().Text.ends_with(EveningLine(said - more + 1)));
@@ -5879,7 +5926,7 @@ TEST_CASE_ISOLATED("game: the chat names MCO's sayers and a sayer the room hasn'
     room.PressJoin(host->Id, MCRoomModel::Team1);
     Settle();
     REQUIRE(host->PlayerNumber >= 0);
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const auto last = [&chat] { return MCChatView::Read(chat).back(); };
 
     chat.AddMcoLine(MCChatView::AsChatBytes("Bob: Ready when you are."));
@@ -5896,6 +5943,8 @@ TEST_CASE_ISOLATED("game: the chat names MCO's sayers and a sayer the room hasn'
     chat.ProcessChatString(host->Id, "Which team?", AllTextCode);
     host->PlayerNumber = number;
     CHECK_EQ(last(), (MCChatView::MCLine{.Name = "Bob", .Colour = "grey", .Text = "Which team?"}));
+    // As the battle's chat box takes it: its name in none of the players' colours.
+    CHECK_EQ(chat.Lines.back().Text, std::string("%fc0Bob: %fc6Which team?"));
 
     // Shown so: Clanner's name white, not the line grey.
     Settle();

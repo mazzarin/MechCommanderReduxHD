@@ -202,9 +202,9 @@ namespace
     /// <summary>The chat of the MCO match joined given its room's lines (<paramref name="seen"/>'s), as INTERNET showed them.</summary>
     void CarryRoomChat(const MCMcoSeen& seen)
     {
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-        if (!seen.Room.has_value() || logistics == nullptr || logistics->Chat == nullptr)
+        if (!seen.Room.has_value() || !chat.has_value())
         {
             return;
         }
@@ -213,7 +213,7 @@ namespace
         {
             if (const std::string bytes = MCChatView::AsChatBytes(line); !bytes.empty())
             {
-                logistics->Chat->AddMcoLine(bytes);
+                chat->get().AddMcoLine(bytes);
             }
         }
     }

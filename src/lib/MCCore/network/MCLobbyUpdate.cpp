@@ -736,9 +736,9 @@ namespace
             }
 
             // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
-            if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
+            if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
             {
-                chat->AddLine(std::format(NotBackFormat, MCChatView::AsUpperNameBytes(gone.Name)));
+                chat->get().AddLine(std::format(NotBackFormat, MCChatView::AsUpperNameBytes(gone.Name)));
             }
         }
     }
@@ -1188,9 +1188,9 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     PlacesChanged();
 
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
-    if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
     {
-        chat->AddLine(UpdatingBytes(player->Name));
+        chat->get().AddLine(UpdatingBytes(player->Name));
     }
 }
 
@@ -1216,9 +1216,9 @@ auto MCLobbyUpdate::RestartOff(uint32_t fromId) -> void
     PlacesChanged();
 
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
-    if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
     {
-        chat->AddLine(std::format(UpdateOffFormat, MCChatView::AsUpperNameBytes(name)));
+        chat->get().AddLine(std::format(UpdateOffFormat, MCChatView::AsUpperNameBytes(name)));
     }
 }
 

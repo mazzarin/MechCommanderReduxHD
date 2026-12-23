@@ -898,7 +898,12 @@ auto MCGuiSystem::SetText(std::weak_ptr<MCGuiObject> obj) -> void
     }
 
     TextFocus = obj;
-    MCInput::SetTextInput(!TextFocus.expired());
+    MCInput::SetTextInput(!TextFocus.expired(),
+                          [obj](std::string_view text)
+                          {
+                              const std::shared_ptr<MCGuiObject> field = obj.lock();
+                              return field != nullptr && field->TakeText(text);
+                          });
 
     if (const std::shared_ptr<MCGuiObject> holder = obj.lock(); holder != nullptr)
     {

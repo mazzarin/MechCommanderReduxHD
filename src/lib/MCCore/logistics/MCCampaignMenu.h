@@ -623,8 +623,11 @@ private:
     void EmptySay();
     /// <summary>CLASSIC's chat box given the line <see cref="_Say"/>, whole.</summary>
     void SetClassicSay();
-    /// <summary>The chat's boxes emptied of a line not sent once the chat's room was left (MCChatView::NewRoom).</summary>
-    void EmptySayInNewRoom();
+    /// <summary>
+    /// The chat's boxes emptied of a line not sent once another match starts (MCChatView::NewMatch), TEAM as each style
+    /// starts it.
+    /// </summary>
+    void EmptySayInNewMatch();
     /// <summary>A press, release or move of the mouse over the document.</summary>
     void OnMouse(Rml::Event& event);
 

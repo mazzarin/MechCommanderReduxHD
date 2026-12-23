@@ -165,6 +165,12 @@ std::shared_ptr<MCMultiPlayer> MultiPlayer()
     return MCGameContext::Current().MultiPlayer();
 }
 
+MCOptionalRef<MCLogChat> MenusChat()
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && GlobalLog() != nullptr ? MCOptionalRef<MCLogChat>(game->Chat) : std::nullopt;
+}
+
 // ---- lifetime ------------------------------------------------------------------------------------------------------
 
 MCMultiPlayer::MCMultiPlayer()
@@ -175,7 +181,6 @@ MCMultiPlayer::MCMultiPlayer()
     }
 
     BadSessionCounter = 0;
-    ChatCallback = HandleAppChat;
     InitStartupParameters();
     IsMPlayerGame = false;
 }
@@ -1582,13 +1587,13 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
     SDL_Log("MultiPlayer: refused %s at the door: its game (rules 0x%x, features 0x%x%s) lacks the match's %s",
             player.c_str(), rules.value_or(0), features, rules.has_value() ? "" : ", no card", refusal->c_str());
 
-    if (GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
     {
         // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
         // Port-only (hotfix 0.8.1): the line MCO's room is told (RefusedLine), the name as its player wrote it; not in
         // capitals, which the menus' chat shows as a sentence (MCRmlDialogs::AsSentence), its names and "Redux HD" in
         // small letters.
-        GlobalLog()->Chat->AddLine(
+        chat->get().AddLine(
             RefusedLine(MCChatView::AsNameBytes(name), RowsRefusing(rules.value_or(0), features), rules));
     }
 

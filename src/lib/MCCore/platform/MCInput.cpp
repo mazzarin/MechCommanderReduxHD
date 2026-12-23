@@ -50,6 +50,8 @@ namespace
         bool Active = false;
         /// <summary>Whether a text field has the keyboard (<see cref="MCInput::SetTextInput"/>).</summary>
         bool TextInput = false;
+        /// <summary>Port-only (Redux HD): the field's taker of text past Windows-1252 (SetTextInput).</summary>
+        std::function<bool(std::string_view)> WholeText;
 
         /// <summary>The last button press, for double clicks.</summary>
         int LastClickButton = -1;
@@ -889,9 +891,10 @@ namespace MCInput
         state().Proc = std::move(proc);
     }
 
-    void SetTextInput(bool on)
+    void SetTextInput(bool on, std::function<bool(std::string_view)> whole)
     {
         state().TextInput = on;
+        state().WholeText = std::move(whole);
     }
 
     bool PumpMessages(const std::function<void()>& held)
@@ -1336,7 +1339,16 @@ namespace MCInput
                 break;
             case SDL_EVENT_TEXT_INPUT:
             {
-                for (uint32_t codePoint : decodeUtf8(event.text.text))
+                const std::vector<uint32_t> codePoints = decodeUtf8(event.text.text);
+                const bool past = std::ranges::any_of(codePoints, [](uint32_t codePoint)
+                                                      { return CodePointToWindows1252(codePoint) < 0; });
+
+                if (past && input.WholeText && input.WholeText(event.text.text))
+                {
+                    break;
+                }
+
+                for (uint32_t codePoint : codePoints)
                 {
                     int character = CodePointToWindows1252(codePoint);
 

@@ -8,7 +8,9 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "iface/MCTacticalInterface.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCRoomModel.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
@@ -29,6 +31,7 @@
 #include "object/MCTurret.h"
 #include "sprite/MCMechStops.h"
 
+#include <algorithm>
 #include <bit>
 #include <numeric>
 #include <utility>
@@ -60,6 +63,31 @@ namespace
         const float desired = state.Place[static_cast<size_t>(MCCoopPlace::DesiredSpeed)];
         return state.DamageStates.front() | (speed == 0.0f ? CarStandsBit : 0) |
                static_cast<uint64_t>(std::bit_cast<uint32_t>(desired)) << CarDesiredSpeedShift;
+    }
+
+    /// <summary>
+    /// Whether the player can say something to a team: one on it by the room's seats, or by the match's teams in its
+    /// planning (a launcher's match starts with nobody on the room's), never by the session's group alone, whose number a
+    /// player taken off a team still has. In a battle the group says it.
+    /// </summary>
+    bool OnTeam(const MCMultiPlayer& game)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+        if (logistics == nullptr)
+        {
+            return true;
+        }
+
+        if (logistics->MultiplayerInitialized)
+        {
+            const uint32_t myId = game.SessionManager->MyPlayerID;
+            return std::ranges::contains(game.Match.TeamPlayerIds(true, myId), myId);
+        }
+
+        const std::vector<MCRoomModel::MCPlayer> players = logistics->Room.Players();
+        const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
+        return me != players.end() && me->Team != MCRoomModel::NoTeam;
     }
 
     /// <summary>scenarioTime of a client's next player update to the server.</summary>
@@ -226,11 +254,36 @@ uint32_t MCMultiPlayer::BuildChat(uint32_t toID, std::string_view text, MCChatKi
 
 void MCMultiPlayer::ShowBuiltChat(uint32_t size)
 {
-    const uint32_t myID = SessionManager->MyPlayer()->Id;
-    MCFidpMessage message(myID, 0x200);
-    message.FromID = myID;
-    message.SetMessageBuffer(Built(size));
-    ChatCallback(message);
+    ReceiveChat(SessionManager->MyPlayer()->Id, Built(size));
+}
+
+void MCMultiPlayer::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message)
+{
+    Chat.HandleNetworkMessage(fromID, message);
+
+    if (BattleOpen())
+    {
+        TacticalInterface()->NoteChatLine();
+    }
+    else if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        logistics->NoteChatLine();
+    }
+}
+
+MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTeam)
+{
+    if (line.empty() || SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
+    {
+        return MCSent::Nobody;
+    }
+
+    // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
+    const uint32_t team = toTeam && OnTeam(*this) ? HomeTeamGroupID : 0;
+    SendChat(team, line, MCChatKind::Said);
+    Chat.ProcessChatString(SessionManager->MyPlayer()->Id, line,
+                           team != 0 ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said);
+    return team != 0 ? MCSent::Team : MCSent::Everyone;
 }
 
 int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)

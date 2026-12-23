@@ -1,14 +1,14 @@
 #pragma once
 
 /// <summary>
-/// The multiplayer chat of the logistics screens: the history, the line being typed and the team/all choice. Each
-/// screen that shows the chat has its own window of it (<see cref="MCLogChatWindow"/>); they all show this, so the
-/// history and a half-typed line stay the same from one screen to the next.
+/// The multiplayer game's chat (<see cref="MCMultiPlayer::Chat"/>): the history, from the room through its planning and
+/// battle and back, until another room is joined or hosted (MCGameJoin::Begin). Each screen that shows it has its own
+/// view of it (MCChatView's, CLASSIC's MCClassicMatch and MCGuiChatWindow), at its own size and in its own letters. Its
+/// lines, a player's or the game's, are made here alone.
 /// </summary>
 /// <remarks>
-/// Original source: <c>logistics\logscrn.cpp</c> (<c>LogChatWindow</c>) and <c>logistics\logsession.cpp</c>
-/// (<c>lChatInput</c>). The original's chat was one window that the logistics screens moved from screen to screen; its
-/// state is this model, owned by the logistics screen (<c>MCLogistics::Chat</c>).
+/// Original source: <c>logistics\logscrn.cpp</c> (<c>LogChatWindow</c>) and <c>gui\atextbox.cpp</c>
+/// (<c>aChatWindow</c>), each of which kept its own lines.
 /// </remarks>
 enum class MCChatKind : uint8_t;
 
@@ -48,22 +48,43 @@ public:
     /// </summary>
     static constexpr size_t MostLines = 250;
 
+    /// <summary>What a colour follows in a line, as a digit: the text formatter's code (MCSmuti).</summary>
+    static constexpr std::string_view ColourCode = "%fc";
+    /// <summary>The colour of each player number's name in the chat's lines (1998's).</summary>
+    static constexpr std::array<int32_t, 6> PlayerColours = {1, 3, 4, 2, 6, 5};
     /// <summary>
-    /// A chat message from the network: the team flag at +8 of <paramref name="message"/>, the text at +9. Port-only
-    /// (Redux HD): its kind, when its sender's game said it after the text's NUL (MCChatKindOf).
+    /// OB-271 (fixed): the name's colour of a sayer the room hasn't numbered yet: none of the players', so each chat shows
+    /// the name as no player's, in <see cref="GreyColour"/> (its own letters are black, as CLASSIC's boxes are).
     /// </summary>
-    void HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message);
+    static constexpr int32_t UnnumberedColour = 0;
+    static constexpr int32_t GreyColour = 5;
+    /// <summary>The colour of a line's text: to everyone, and to the sender's team.</summary>
+    static constexpr int32_t ToAllColour = 6;
+    static constexpr int32_t ToTeamColour = 4;
 
     /// <summary>
-    /// Adds "<c>name: text</c>" to the history in the sender's colour and <paramref name="textColor"/> (-1 = 6),
-    /// scrolling the old lines up; the line marked <paramref name="kind"/> (none: unmarked).
+    /// The line of a chat message from the network: whether it's to everyone at +8 of <paramref name="message"/>, the
+    /// text at +9. Port-only (Redux HD): its kind, when its sender's game said it after the text's NUL (MCChatKindOf).
     /// </summary>
-    void ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor,
+    static HistoryLine NetworkLine(uint32_t fromPlayerId, std::span<const uint8_t> message);
+
+    /// <summary>
+    /// The line "<c>name: text</c>" in the sender's colour and <paramref name="textColour"/>, marked
+    /// <paramref name="kind"/> (none: unmarked).
+    /// </summary>
+    static HistoryLine PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
+                                  std::optional<MCChatKind> kind = std::nullopt);
+
+    /// <summary>Adds the message's line (<see cref="NetworkLine"/>) to the history.</summary>
+    void HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message);
+
+    /// <summary>Adds the player's line (<see cref="PlayerLine"/>) to the history, the older ones above it.</summary>
+    void ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
                            std::optional<MCChatKind> kind = std::nullopt);
 
     /// <summary>
     /// Port: adds <paramref name="line"/> (text with <c>SMUTI</c> codes) to the bottom of the history, after the older
-    /// lines (the second half of <see cref="ProcessChatString"/>), marked <paramref name="kind"/>.
+    /// lines, marked <paramref name="kind"/>.
     /// </summary>
     void AddLine(std::string_view line, std::optional<MCChatKind> kind = std::nullopt);
 
@@ -74,47 +95,33 @@ public:
     /// </summary>
     void AddMcoLine(std::string_view line);
 
-    /// <summary>Clears the history, and empties the line being typed as shown (<see cref="HideText"/>).</summary>
+    /// <summary>Clears the history: another room, its lines and its players its own.</summary>
     void Clear();
 
-    /// <summary>What the input line shows: <see cref="Text"/> up to its first NUL.</summary>
-    std::string_view ShownText() const { return std::string_view(Text.c_str()); }
-
-    /// <summary>
-    /// Empties the input line as the chat window's reset does: the text shown ends at once, but what was typed stays
-    /// behind it (OB-164).
-    /// </summary>
-    void HideText() { Text[0] = 0; }
+    /// <summary>A match of the room's starts, its teams set (<see cref="Match"/>).</summary>
+    void StartMatch();
 
     /// <summary>
     /// Port: the history, oldest first (the original kept it as the pixels of the pane's picture), at most
     /// <see cref="MostLines"/>.
     /// </summary>
     std::vector<HistoryLine> Lines;
-    /// <summary>Port: the lines added since the chat was made (the session screen's MATCH OPTIONS tab watches it).</summary>
-    size_t LinesAdded = 0;
     /// <summary>
-    /// Port-only (the WIP 15 review): the times the chat was cleared (<see cref="Clear"/>: its room left), which the
-    /// remade screens' chat boxes empty with, as its input line does (MCChatView::NewRoom).
+    /// Port: which state of the chat this is, higher with each line, each clear and each chat made, and never one another
+    /// chat has had: what a view compares to know there's something new to read.
     /// </summary>
-    size_t Clears = 0;
+    uint64_t Version = NextVersion();
     /// <summary>
-    /// The characters typed (<see cref="TextLength"/> of them), NUL-filled to <see cref="MaxLength"/> + 1. What is
-    /// shown and sent ends at the first NUL (see <see cref="HideText"/>).
+    /// Port-only (the WIP 15 review): which match of which room the chat is at, higher with each match started and each
+    /// clear: a line typed and not sent was for that one's players, and the screens' boxes empty as it changes
+    /// (MCChatView::NewMatch).
     /// </summary>
-    std::string Text = std::string(MaxLength + 1, '\0');
-    /// <summary>The number of characters typed.</summary>
-    int32_t TextLength = 0;
-    /// <summary>The caret's x in the input line.</summary>
-    int32_t CursorX = 0;
-    /// <summary>The caret's y in the input line.</summary>
-    int32_t CursorY = 0;
-    /// <summary>The caret's blink phase.</summary>
-    bool CursorOn = false;
-    /// <summary>The team button is down: a line goes to the team only.</summary>
-    bool TeamOnly = false;
+    uint64_t Match = Version;
 
 private:
+    /// <summary>The next <see cref="Version"/>, one count for every chat.</summary>
+    static uint64_t NextVersion();
+
     /// <summary><paramref name="line"/> at the bottom of the history, the oldest past <see cref="MostLines"/> dropped.</summary>
     void Append(HistoryLine line);
 };

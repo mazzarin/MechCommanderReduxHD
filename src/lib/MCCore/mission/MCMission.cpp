@@ -2648,7 +2648,6 @@ auto MCMission::BackToRoom() -> void
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign takes its mission's
     // results (the host's), its session ready for the next room.
     MCCoopSession::ApplyResults();
-    MultiPlayer()->ChatCallback = LogisticsChatCallback;
     State = MCMissionState::Logistics;
     MCMenuScreens::ShowBack(MCMenuScreens::Main(), MCMenuScreens::MCBackWay::InPlace);
     MCScreenFlow::Land({MCMenuScreens::Main()});

@@ -428,18 +428,17 @@ namespace
     /// <summary>How often the chat has said <paramref name="text"/>.</summary>
     ptrdiff_t TimesSaid(std::string_view text)
     {
-        return std::ranges::count_if(GlobalLog()->Chat->Lines,
+        return std::ranges::count_if(MultiPlayer()->Chat.Lines,
                                      [text](const MCLogChat::HistoryLine& line) { return line.Text == text; });
     }
 
     /// <summary>How many of the chat's lines it shows as the game's own sentence <paramref name="text"/>, whoever sent it.</summary>
     ptrdiff_t TimesNoticed(std::string_view text)
     {
-        return std::ranges::count_if(GlobalLog()->Chat->Lines,
+        return std::ranges::count_if(MultiPlayer()->Chat.Lines,
                                      [text](const MCLogChat::HistoryLine& line)
                                      {
-                                         const MCChatView::MCLine read =
-                                             MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
+                                         const MCChatView::MCLine read = MCChatView::ReadLine(line);
                                          return read.Game && read.Text == text;
                                      });
     }
@@ -2714,7 +2713,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     const std::expected<std::vector<uint8_t>, std::string> held =
         Session().Campaign.Seats[IronsideSeat].Company.Image();
     CHECK((held.has_value() && *held == image));
-    CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+    CHECK(std::ranges::any_of(MultiPlayer()->Chat.Lines, [](const MCLogChat::HistoryLine& line)
                               { return line.Text == MCCoopSession::NotSavedText; }));
     blocked.reset();
     MCTestGuest::UnblockCoopCopy(id);
@@ -2747,7 +2746,7 @@ TEST_CASE_ISOLATED("game: a co-op host's seat change and buy its disk can't save
     const std::vector<std::string> seats = room.Coop().Seen().Seats;
     const auto told = []
     {
-        return std::ranges::count_if(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+        return std::ranges::count_if(MultiPlayer()->Chat.Lines, [](const MCLogChat::HistoryLine& line)
                                      { return line.Text == MCCoopSession::NotSavedText; });
     };
 

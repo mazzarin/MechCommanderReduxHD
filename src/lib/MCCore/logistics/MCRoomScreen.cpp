@@ -532,7 +532,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
                [this](const std::string& line)
                {
                    Rml::Element* to = _ToSwitch.get();
-                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
+                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice);
                });
 }
 
@@ -1166,11 +1166,24 @@ void MCRoomScreen::ShowMatch()
 void MCRoomScreen::ShowChat()
 {
     // Port-only (the WIP 14 and 15 reviews): a line typed and not sent stays in the room it was typed in (this screen is
-    // kept for the whole run), whatever shows over the room meanwhile (UPDATE): the box empties as the room's chat does
-    // (its room left), so the next room's starts empty and Enter there can't send it to other players.
-    if (Rml::Element* say = _SayBox.get(); _Chat.NewRoom() && say != nullptr)
+    // kept for the whole run), whatever shows over the room meanwhile (UPDATE), until its match starts: the box empties
+    // then, and in another room, so Enter can't send it to other players. Its TEAM goes with it, to other teammates.
+    if (_Chat.NewMatch())
     {
-        EmptyChatBox(*say);
+        if (Rml::Element* say = _SayBox.get(); say != nullptr)
+        {
+            EmptyChatBox(*say);
+        }
+
+        if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
+        {
+            MCRmlKit::SetChoice(*to, AllChoice);
+        }
+
+        if (_Classic != nullptr)
+        {
+            _Classic->SayToAll();
+        }
     }
 
     if (_Model != nullptr)
@@ -1455,14 +1468,14 @@ void MCRoomScreen::PickTechBase(int8_t team, int8_t techBase)
 
 void MCRoomScreen::Say(std::string_view text, bool toTeam)
 {
-    const std::optional<std::string> said = MCChatView::Say(text, toTeam);
+    const std::optional<MCChatView::MCSaid> said = MCChatView::Say(text, toTeam);
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): only the ready room's line to all is said in its MCO room
     // too, from this game's seat there, as the session got it. A team's line, and every other screen's (the briefing's,
     // the campaign's), stay in the session.
-    if (said.has_value() && !toTeam)
+    if (said.has_value() && !said->ToTeam)
     {
-        MCMcoSeats::PlayerSaid(*said);
+        MCMcoSeats::PlayerSaid(said->Text);
     }
 }
 

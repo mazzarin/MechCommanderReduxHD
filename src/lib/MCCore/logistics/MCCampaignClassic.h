@@ -420,7 +420,7 @@ private:
     /// </summary>
     MCClassicParts::MCScroll _ChatScroll;
     std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
-    std::optional<std::array<size_t, 3>> _ChatFrom;
+    std::optional<MCClassicMatch::MCHistoryFrom> _ChatFrom;
     MCClassicMatch::MCChatBox _Box;
     bool _TeamLit = false;
     bool _ChatOn = false;

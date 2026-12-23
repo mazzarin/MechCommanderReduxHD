@@ -53,7 +53,7 @@ std::vector<MCClassicMatch::MCHistoryRun> MCClassicMatch::HistoryRuns(const MCLo
         // Port-only (the 0.8.6 trial's playtest): a game's notice sent as its player's line ("MAZZARIN2: is now the
         // server.") drawn as the game's own lines are, no sayer in front, as the remade chat shows it.
         const MCLogChat::HistoryLine& line = chat.Lines[at];
-        const std::string text = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind).value_or(line.Text);
+        const std::string text = MCChatView::ClassicBytes(line);
         const int32_t used = formatter.Process(text, std::nullopt, width, 0);
         const int32_t bottom = height - 1 - moved;
         const int32_t top = bottom - used;
@@ -306,17 +306,17 @@ void MCClassicMatch::MCChatBox::Layout()
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }
 
-void MCClassicMatch::FollowHistory(const MCLogChat& chat, int32_t width, std::optional<std::array<size_t, 3>>& from,
+void MCClassicMatch::FollowHistory(const MCLogChat& chat, int32_t width, std::optional<MCHistoryFrom>& from,
                                    std::vector<MCHistoryRun>& runs, MCClassicParts::MCScroll& scroll)
 {
-    const std::array<size_t, 3> now = {chat.LinesAdded, chat.Clears, static_cast<size_t>(width)};
+    const MCHistoryFrom now{.Version = chat.Version, .Width = width};
 
     if (from == now)
     {
         return;
     }
 
-    const bool fresh = !from.has_value() || (*from)[2] != now[2];
+    const bool fresh = !from.has_value() || from->Width != now.Width;
     from = now;
     runs = HistoryRuns(chat, width, 0);
 

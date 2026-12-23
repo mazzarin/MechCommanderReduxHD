@@ -580,7 +580,7 @@ namespace
     /// <summary>Whether the chat's last line holds <paramref name="words"/>.</summary>
     bool ChatEndsWith(std::string_view words)
     {
-        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(*GlobalLog()->Chat);
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(MultiPlayer()->Chat);
         return !lines.empty() && lines.back().Text.find(words) != std::string::npos;
     }
 
@@ -4538,8 +4538,8 @@ TEST_CASE_ISOLATED("game: a refused unit's words on BRIEFING go with it when the
 
 /// <summary>
 /// Port-only (Redux HD; the WIP 15 review): a line typed in CLASSIC's BRIEFING's chat box and left unsent goes with its
-/// room, as the remade pages' does: the next match's box is empty. It stood there, a keypress from being sent to other
-/// players.
+/// room, as the remade pages' does: the next match's box is empty, its TEAM out as CLASSIC's starts. It stood there, a
+/// keypress from being sent to other players.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the next match's box")
 {
@@ -4564,10 +4564,18 @@ TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the 
     };
 
     REQUIRE_EQ(typed(), std::string("Meet at the bridge"));
-    // The room left (MCSessionManager's), the page still up.
-    GlobalLog()->ClearChat();
+    constexpr int32_t TeamX = 13;
+    constexpr int32_t TeamY = 310;
+    StageClick(TeamX, TeamY);
+    Settle();
+    REQUIRE(SwitchScreen().ToTeam());
+    // Another room's (MCGameJoin::Begin's), the page still up.
+    MultiPlayer()->Chat.Clear();
     Settle();
     CHECK(typed().empty());
+    CHECK(!SwitchScreen().ToTeam());
+    StageClick(SayX, SayY);
+    Settle();
 
     // What's typed next is its own line, sent whole.
     MCTestGuest::RealType("Hello");
