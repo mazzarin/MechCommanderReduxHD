@@ -3502,8 +3502,9 @@ TEST_CASE_ISOLATED("game: a match whose host leaves its planning, not ready, sta
 /// The guest's side of it: its host's word to show the room (SwitchScreen, as the host's game sends it going back) takes
 /// it there from the planning, the match's state gone; an earlier build's host's start with nobody on the other team
 /// makes it leave the match, saying why, rather than load a battle against no one. BOB's session has no team groups, as
-/// an earlier build's guest on no team had none of its own: the drop's limit is then this player's alone. Red before: it
-/// was shared among the size of a list that isn't there (the memory checker stops the game at it).
+/// an earlier build's guest on no team had none of its own: the drop's limit and the team's points are then this
+/// player's alone. Red before: they were shared among the size of a list that isn't there (the memory checker stops the
+/// game at it).
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: a guest's planning goes back to its room with its host's, and never loads a match against no one")
@@ -3533,6 +3534,8 @@ TEST_CASE_ISOLATED(
     plan();
     CHECK(!MultiPlayer()->PlayersOnHomeTeam().has_value());
     CHECK_EQ(MaxDeployTonnage, MatchMissionTons());
+    CHECK(ResourcePoints > 0);
+    CHECK_EQ(ResourcePoints, MultiPlayer()->Match.Team1Points);
     bob.SendRoomAgain(ann);
     REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
     MCTestGuest::Settle();
