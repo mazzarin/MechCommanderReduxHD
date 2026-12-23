@@ -588,10 +588,7 @@ auto MCSpriteManager::TieShape(const std::shared_ptr<MCShape>& shape, uint32_t a
         shape->HdFolder = MCHdArt::FolderOf(key);
     }
 
-    if (MCHdArt::Active())
-    {
-        MCHdArt::Attach(shape, key);
-    }
+    MCHdArt::Attach(shape, key);
 }
 
 auto MCSpriteManager::MechFile(uint32_t mechNum, MCMechPart part, bool zoomedOut) -> MCOptionalRef<MCPacketFile>

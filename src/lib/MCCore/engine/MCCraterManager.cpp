@@ -120,7 +120,7 @@ auto MCCraterManager::Create(int32_t numCraters, std::string_view craterFileName
 
 void MCCraterManager::AttachHdArt() const
 {
-    if (!MCHdArt::Active())
+    if (!MCHdArt::BattlefieldDrawn())
     {
         return;
     }
@@ -145,7 +145,7 @@ void MCCraterManager::AttachHdArt() const
 
 void MCCraterManager::KeepHdArtForMission() const
 {
-    if (!MCHdArt::Active())
+    if (!MCHdArt::BattlefieldDrawn())
     {
         return;
     }

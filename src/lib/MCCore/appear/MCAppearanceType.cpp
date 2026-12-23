@@ -78,7 +78,7 @@ auto MCAppearanceType::MakeShapeList(std::vector<std::weak_ptr<MCShape>>& shapes
 
     // Port-only (SPEC-first-use.md: a load): the HD archive holding the type's frames opened by HD art's readers now,
     // its directory not read by the game's thread at the type's first draw or ask.
-    if (MCHdArt::NumberedFolders())
+    if (MCHdArt::BattlefieldDrawn())
     {
         if (const std::string shapeFile = SpriteManager()->ShapeFileName(ShapeFileNum()); !shapeFile.empty())
         {

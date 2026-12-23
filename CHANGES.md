@@ -88,7 +88,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
-  says VULKAN (FAILED), and HD OPTIONS shows the options only the GPU draws dimmed, each saying it needs VULKAN.
+  says VULKAN (FAILED), and HD OPTIONS shows the options only the GPU draws dimmed, each saying it needs VULKAN. The
+  HD pack's battlefield art, which the CPU doesn't draw, is then neither loaded nor kept in memory.
 - Palette changes appear on the next frame drawn instead of instantly.
 - **Redux HD.** Hold V in a mission to see how far the selected units' weapons reach: a thin ring on the ground for
   each range the payload screen lists their weapons under (short, medium and long, in the colours of the command
