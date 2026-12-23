@@ -261,22 +261,6 @@ namespace
                    : nullptr;
     }
 
-    /// <summary>The host's guests in the session (not itself).</summary>
-    std::vector<uint32_t> GuestsOf(MCSessionManager& manager)
-    {
-        std::vector<uint32_t> guests;
-
-        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->Id != manager.MyPlayerID)
-            {
-                guests.push_back(player->Id);
-            }
-        }
-
-        return guests;
-    }
-
     /// <summary>The internet game hosted on MCO too, once its code is known and the session is up.</summary>
     void AskHost(MCSessionManager& manager, const MCFidpSession& session)
     {
@@ -446,7 +430,7 @@ namespace
             return;
         }
 
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             const auto rules = game.PlayerRules.find(guest);
             const auto told = Host.Told.find(guest);
@@ -554,7 +538,7 @@ namespace
     {
         std::map<uint32_t, std::string> seats;
 
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             if (std::optional<std::string> seat = SeatOfGuest(guest))
             {
@@ -628,7 +612,7 @@ namespace
     /// </summary>
     void NoteArrivals(MCSessionManager& manager, MCKnownSeats& known)
     {
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(guest);
 
@@ -694,7 +678,7 @@ namespace
     {
         const Clock::time_point now = Clock::now();
         return static_cast<size_t>(std::ranges::count_if(
-            GuestsOf(manager),
+            manager.OtherIds(),
             [&](uint32_t guest)
             {
                 if (FromMco(manager, guest))
@@ -737,7 +721,7 @@ namespace
         logistics->Chat->AddMcoLine(bytes);
         MCMPMcoChatMessage message = MCMcoSeats::ChatMessage(bytes);
 
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             if (const auto rules = game.PlayerRules.find(guest);
                 rules != game.PlayerRules.end() && ReduxHd(rules->second))
@@ -905,7 +889,7 @@ namespace
         const MCMcoHandedOn handed = *std::exchange(HandingTo, std::nullopt);
         MCMPMcoHandedOnMessage message = MCMcoSeats::HandedOnMessage(handed);
 
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             if (const auto rules = game.PlayerRules.find(guest);
                 rules != game.PlayerRules.end() && ReduxHd(rules->second))
@@ -1027,7 +1011,7 @@ namespace
         std::set<std::string> joining;
         const Clock::time_point heardAt = Clock::now();
 
-        for (const uint32_t guest : GuestsOf(manager))
+        for (const uint32_t guest : manager.OtherIds())
         {
             const auto arrived = Host.Arrived.find(guest);
 
@@ -1126,7 +1110,7 @@ namespace
         // a whole mission later. (A match on only to show the room In Progress had none: it stays. The planning is the
         // match, where nobody can be let in: MCO's goes on with it.)
         if (Host.Live &&
-            std::ranges::any_of(GuestsOf(manager), [&](uint32_t guest) { return CameByRelay(manager, guest); }))
+            std::ranges::any_of(manager.OtherIds(), [&](uint32_t guest) { return CameByRelay(manager, guest); }))
         {
             Host.PlayersCame = true;
         }
@@ -1894,7 +1878,7 @@ void MCMcoSeats::PlayerSaid(std::string_view text)
         return rules != game->PlayerRules.end() && ReduxHd(rules->second);
     };
 
-    if (!Waiting().empty() || !std::ranges::all_of(GuestsOf(*game->SessionManager), readsSession))
+    if (!Waiting().empty() || !std::ranges::all_of(game->SessionManager->OtherIds(), readsSession))
     {
         Said(text);
     }

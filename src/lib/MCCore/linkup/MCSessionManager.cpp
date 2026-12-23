@@ -1782,6 +1782,22 @@ const std::vector<std::shared_ptr<MCFidpPlayer>>& MCSessionManager::GetPlayers(s
     return Players;
 }
 
+std::vector<std::shared_ptr<MCFidpPlayer>> MCSessionManager::OtherPlayers()
+{
+    std::vector<std::shared_ptr<MCFidpPlayer>> others;
+    std::ranges::copy_if(GetPlayers(nullptr), std::back_inserter(others),
+                         [this](const std::shared_ptr<MCFidpPlayer>& player)
+                         { return player != nullptr && player->Id != MyPlayerID; });
+    return others;
+}
+
+std::vector<uint32_t> MCSessionManager::OtherIds()
+{
+    std::vector<uint32_t> ids;
+    std::ranges::transform(OtherPlayers(), std::back_inserter(ids), &MCFidpPlayer::Id);
+    return ids;
+}
+
 void MCSessionManager::EnumeratePlayers(std::shared_ptr<MCFidpSession> session)
 {
     // A list made again drops this machine's player too: the enumeration finds it again.

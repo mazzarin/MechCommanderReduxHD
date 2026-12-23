@@ -140,15 +140,17 @@ namespace
         }
     }
 
-    /// <summary>The session's players with a number, but for this machine's.</summary>
+    /// <summary>
+    /// The session's players with a number, but for this machine's: those the match's rules go by (one without a number
+    /// isn't in the room yet).
+    /// </summary>
     std::vector<uint32_t> OtherPlayers(MCSessionManager& manager)
     {
-        const std::shared_ptr<MCFidpPlayer> me = manager.MyPlayer();
         std::vector<uint32_t> players;
 
-        for (const auto& player : manager.GetPlayers(nullptr))
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.OtherPlayers())
         {
-            if (player->HasPlayerNumber && player != me)
+            if (player->HasPlayerNumber)
             {
                 players.push_back(player->Id);
             }

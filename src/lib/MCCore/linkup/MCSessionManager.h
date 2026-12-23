@@ -390,6 +390,12 @@ public:
     /// </summary>
     const std::vector<std::shared_ptr<MCFidpPlayer>>& GetPlayers(std::shared_ptr<MCFidpSession> session);
     /// <summary>
+    /// Port-only (Redux HD): the session's players but this machine's, with a number or not yet (each caller asks more of
+    /// them as it needs); and their ids.
+    /// </summary>
+    std::vector<std::shared_ptr<MCFidpPlayer>> OtherPlayers();
+    std::vector<uint32_t> OtherIds();
+    /// <summary>
     /// The groups of the current session (enumerated first: those of the listed <paramref name="session"/>, or of the
     /// session joined when null).
     /// </summary>

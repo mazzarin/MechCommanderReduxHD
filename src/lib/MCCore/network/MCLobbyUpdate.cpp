@@ -280,17 +280,6 @@ namespace
         PlacesChanged();
     }
 
-    /// <summary>The players in the room other than this game's.</summary>
-    std::vector<std::shared_ptr<MCFidpPlayer>> Others()
-    {
-        MCSessionManager& manager = *MultiPlayer()->SessionManager;
-        std::vector<std::shared_ptr<MCFidpPlayer>> others;
-        std::ranges::copy_if(manager.GetPlayers(nullptr), std::back_inserter(others),
-                             [&](const std::shared_ptr<MCFidpPlayer>& player)
-                             { return player != nullptr && player->Id != manager.MyPlayerID; });
-        return others;
-    }
-
     /// <summary>
     /// Whether <paramref name="player"/>'s build can rejoin around a restart into an update: it keeps a restarting
     /// guest's place, and waits for its restarting host.
@@ -308,8 +297,9 @@ namespace
     /// </summary>
     bool GuestsUp()
     {
-        return !MultiPlayer()->IsHost || std::ranges::all_of(Others(), [](const std::shared_ptr<MCFidpPlayer>& player)
-                                                             { return player->HeardPing; });
+        return !MultiPlayer()->IsHost ||
+               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
+                                   [](const std::shared_ptr<MCFidpPlayer>& player) { return player->HeardPing; });
     }
 
     /// <summary>Whether this game is a guest whose room has kept its place once already (OwnPlaceKept).</summary>
@@ -808,7 +798,8 @@ namespace
     {
         return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() && !MCLobbyUpdate::MatchUnderWay() &&
                Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() && MCUpdater::ExpectedBuild().has_value() &&
-               std::ranges::all_of(Others(), [](const auto& player) { return Rejoins(*player); });
+               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
+                                   [](const auto& player) { return Rejoins(*player); });
     }
 }
 
@@ -848,7 +839,7 @@ auto MCLobbyUpdate::ReadyText() -> std::string
         return std::string(GuestRestartText);
     }
 
-    return std::string(Others().empty() ? HostAloneRestartText : HostRestartText);
+    return std::string(MultiPlayer()->SessionManager->OtherPlayers().empty() ? HostAloneRestartText : HostRestartText);
 }
 
 auto MCLobbyUpdate::JoinAfterLine() -> std::string
@@ -1047,7 +1038,7 @@ auto MCLobbyUpdate::Restart() -> bool
 
     if (MultiPlayer()->IsHost)
     {
-        for (const std::shared_ptr<MCFidpPlayer>& guest : Others())
+        for (const std::shared_ptr<MCFidpPlayer>& guest : MultiPlayer()->SessionManager->OtherPlayers())
         {
             RoomAtRestart.push_back({.Id = guest->Id, .Name = guest->Name});
         }

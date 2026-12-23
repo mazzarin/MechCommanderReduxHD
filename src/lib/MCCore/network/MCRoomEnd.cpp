@@ -468,9 +468,9 @@ namespace
     {
         std::vector<MCLobbyUpdate::MCPlace> guests;
 
-        for (const std::shared_ptr<MCFidpPlayer>& player : game.SessionManager->GetPlayers(nullptr))
+        for (const std::shared_ptr<MCFidpPlayer>& player : game.SessionManager->OtherPlayers())
         {
-            if (player != nullptr && player->Id != game.SessionManager->MyPlayerID && HearsRoomEnds(game, player->Id))
+            if (HearsRoomEnds(game, player->Id))
             {
                 guests.push_back({.Id = player->Id, .Name = player->Name});
             }
@@ -1222,22 +1222,6 @@ namespace
         return LaunchedFromLobby && MCCoopIds::Played();
     }
 
-    /// <summary>Port-only (the same): the session's players but this game's.</summary>
-    std::vector<uint32_t> OtherIds(MCSessionManager& manager)
-    {
-        std::vector<uint32_t> ids;
-
-        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->Id != manager.MyPlayerID)
-            {
-                ids.push_back(player->Id);
-            }
-        }
-
-        return ids;
-    }
-
     /// <summary>
     /// Port-only (the same): whether this co-op host's NEXT MISSION goes on in its session: a launcher's always, and one's
     /// from the menus if every guest's game follows there: one from the menus says so (MCMatchFeature::FromMenus), and an
@@ -1257,7 +1241,7 @@ namespace
         }
 
         return std::ranges::all_of(
-            OtherIds(*game.SessionManager), [&game](uint32_t id)
+            game.SessionManager->OtherIds(), [&game](uint32_t id)
             { return MCMcoSeats::CameByRelay(id) || (game.FeaturesOf(id) & MCMatchFeature::FromMenus) != 0; });
     }
 
@@ -1618,16 +1602,7 @@ auto MCRoomEnd::EndMcoBattle() -> void
     }
 
     MCSessionManager& manager = *game->SessionManager;
-    std::vector<uint32_t> told;
-
-    for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-    {
-        if (player != nullptr && player->Id != manager.MyPlayerID)
-        {
-            told.push_back(player->Id);
-        }
-    }
-
+    std::vector<uint32_t> told = manager.OtherIds();
     SDL_Log("Room end: MechCommander Online's battle over; its session ends with a goodbye to its %zu guests",
             told.size());
     manager.LeaveAfterGoodbye(std::move(told), LeaveWait);
@@ -2266,7 +2241,7 @@ auto MCRoomEnd::KeepsMcoMatch() -> bool
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return Way == MCRoomWay::SameSession && game != nullptr && game->SessionManager != nullptr &&
            game->SessionManager->CurrentSession() != nullptr &&
-           std::ranges::any_of(OtherIds(*game->SessionManager), MCMcoSeats::CameByRelay);
+           std::ranges::any_of(game->SessionManager->OtherIds(), MCMcoSeats::CameByRelay);
 }
 
 auto MCRoomEnd::WaitedHostName() -> std::string
