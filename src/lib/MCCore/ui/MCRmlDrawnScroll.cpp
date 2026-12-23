@@ -98,6 +98,11 @@ Rml::Vector2f MCRmlDrawnScroll::WheelAway(Rml::Vector2i mouse)
     return away;
 }
 
+float MCRmlDrawnScroll::PressedWheelSpeed(float away)
+{
+    return std::abs(away) < WheelRest ? 0.0f : WheelSpeed * away * std::abs(away);
+}
+
 bool MCRmlDrawnScroll::ButtonUp(bool wheel, Rml::Vector2i point)
 {
     if (wheel && _Wheel.has_value())
@@ -309,10 +314,7 @@ void MCRmlDrawnScroll::Update(Rml::Vector2i mouse)
 
     if (_Wheel.has_value())
     {
-        const float away = WheelAway(mouse).y;
-        const float speed = std::abs(away) < WheelRest ? 0.0f : WheelSpeed * away * std::abs(away);
-
-        if (!Scroll(_Wheel->List, speed * seconds))
+        if (!Scroll(_Wheel->List, PressedWheelSpeed(WheelAway(mouse).y) * seconds))
         {
             _Wheel.reset();
         }

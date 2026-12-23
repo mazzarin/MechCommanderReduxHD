@@ -8,15 +8,19 @@
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiChatWindow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCLogChat.h"
+#include "network/MCMultiPlayer.h"
 #include "gui/MCFloatHelp.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCUpdateDisplay.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCHardwareCursor.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCBattleNotice.h"
@@ -1639,6 +1643,155 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle chat says an accent, a '%' and an emo
     const std::string shown = input->Text;
     MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
     CHECK_EQ(input->Text, shown.substr(0, shown.size() - 1));
+}
+
+/// <summary>
+/// Port-only (Redux HD; a player's report, 23 Dec): CLASSIC's CHAT in a match scrolls through the match's lines by the
+/// wheel, a finger, the wheel pressed and, while a line is typed, Page Up and Page Down, the map's zoom left alone; a new
+/// line leaves the reader where they are; saying one, scrolling to the end and opening the page show the newest. The
+/// pointer over it is the arrow. Red before: the wheel over it did nothing, and only the last lines were ever shown.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: CLASSIC's battle chat scrolls back through the match's lines, and stays there as new ones come")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29507";
+    constexpr int32_t Places = 2;
+    constexpr int32_t Said = 60;
+    constexpr int32_t Settle = 2;
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "CHATSCROLL", Places) != nullptr);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    iface->SetStyle(MCInterfaceStyle::Classic);
+    Frames(Settle);
+
+    const auto name = [](int32_t line) { return std::format("Line {}.", line); };
+    const auto say = [&name](int32_t line) { MultiPlayer()->Chat.AddLine(MCGuiChatWindow::NoticeLine(name(line))); };
+
+    for (int32_t line = 1; line <= Said; line++)
+    {
+        say(line);
+    }
+
+    iface->ShowPage(MCTacmapPage::Salvage);
+    Frames(Settle);
+    const std::shared_ptr<MCGuiChatWindow> chat = TacticalMap()->ChatWindow.Lock();
+    REQUIRE(chat != nullptr);
+    const auto top = [&chat] { return chat->ShownLines().front().Text; };
+    const auto bottom = [&chat] { return chat->ShownLines().back().Text; };
+    const std::string newest = bottom();
+    CHECK(newest.ends_with(name(Said)));
+
+    // Off the battlefield, onto the chat: the arrow.
+    const int32_t x = chat->GlobalX() + chat->Width() / 2;
+    const int32_t y = chat->GlobalY() + chat->Height() / 2;
+    MCScreenInput::RealMove(x, y);
+    CHECK_EQ(MCCursorShapeShown(), std::to_underlying(MCInterfaceCursor::Normal));
+
+    // The wheel: back a little and forward again, the view's zoom as it was.
+    const float zoom = MCMainView()->ZoomTarget;
+    MCScreenInput::RealWheel(3);
+    CHECK(bottom() != newest);
+    MCScreenInput::RealWheel(-3);
+    CHECK_EQ(bottom(), newest);
+    CHECK_EQ(MCMainView()->ZoomTarget, zoom);
+
+    // Read back, new lines come below and what's read stays.
+    MCScreenInput::RealWheel(10);
+    const std::string reading = top();
+    const std::string readingLast = bottom();
+    say(Said + 1);
+    say(Said + 2);
+    Frames(Settle);
+    CHECK_EQ(top(), reading);
+    CHECK_EQ(bottom(), readingLast);
+
+    // More lines than the chat keeps: the oldest go, and what's read still stays.
+    MCScreenInput::RealWheel(-6);
+    const std::string kept = top();
+    int32_t line = Said + 2;
+
+    while (std::cmp_less(MultiPlayer()->Chat.Lines.size(), MCLogChat::MostLines))
+    {
+        say(++line);
+    }
+
+    Frames(Settle);
+    CHECK_EQ(top(), kept);
+    say(++line);
+    say(++line);
+    Frames(Settle);
+    CHECK_EQ(top(), kept);
+
+    // As far back as it goes, and to the end, which follows the newest again.
+    const auto turnFar = [](int32_t way)
+    {
+        for (int32_t turn = 0; turn < 2; turn++)
+        {
+            MCScreenInput::RealWheel(way * static_cast<int32_t>(MCLogChat::MostLines));
+        }
+    };
+
+    turnFar(1);
+    CHECK_EQ(top(), MultiPlayer()->Chat.Lines.front().Text);
+    turnFar(-1);
+    CHECK(bottom().ends_with(name(line)));
+    say(++line);
+    Frames(Settle);
+    CHECK(bottom().ends_with(name(line)));
+
+    // While a line is typed: Page Up and Page Down. Said, it's followed.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(GuiSystem().HasText(*chat->ChatInput));
+    MCScreenInput::RealKey(SDL_SCANCODE_PAGEUP);
+    CHECK(!bottom().ends_with(name(line)));
+    MCScreenInput::RealKey(SDL_SCANCODE_PAGEDOWN);
+    CHECK(bottom().ends_with(name(line)));
+    MCScreenInput::RealKey(SDL_SCANCODE_PAGEUP);
+    MCTestGuest::RealType("On my way");
+    CHECK(!bottom().ends_with(name(line)));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(Settle);
+    CHECK(bottom().ends_with("On my way"));
+
+    // A finger (the battle's mouse) drags the lines down with it, and up again.
+    constexpr int32_t Pulled = 40;
+    MCScreenInput::RealMove(x, y);
+    MCScreenInput::RealButton(true);
+    MCScreenInput::RealMove(x, y + Pulled);
+    CHECK(!bottom().ends_with("On my way"));
+    MCScreenInput::RealMove(x, y - Pulled);
+    MCScreenInput::RealButton(false);
+    CHECK(bottom().ends_with("On my way"));
+
+    // The wheel pressed and the mouse moved up scrolls on up, until it's let go.
+    const auto px = static_cast<float>(x);
+    const auto py = static_cast<float>(y);
+    MCScreenInput::PixelMove(px, py, FrameSeconds);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, true, px, py, FrameSeconds);
+    MCScreenInput::PixelMove(px, py - static_cast<float>(Pulled), FrameSeconds);
+    Frames(Settle);
+    const std::string first = top();
+    Frames(Said);
+    CHECK(top() != first);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, false, px, py - static_cast<float>(Pulled), FrameSeconds);
+    const std::string letGo = top();
+    Frames(Said);
+    CHECK_EQ(top(), letGo);
+    CHECK(!bottom().ends_with("On my way"));
+
+    // Opened again, it shows the newest.
+    iface->ShowPage(MCTacmapPage::Map);
+    Frames(Settle);
+    iface->ShowPage(MCTacmapPage::Salvage);
+    Frames(Settle);
+    CHECK(bottom().ends_with("On my way"));
 }
 
 /// <summary>

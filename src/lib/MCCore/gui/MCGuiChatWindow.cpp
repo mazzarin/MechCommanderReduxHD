@@ -12,11 +12,15 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCInput.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlDrawnScroll.h"
 #include "vfx/MCVfxFunctions.h"
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <optional>
 #include <ranges>
 
@@ -31,6 +35,9 @@ namespace
     constexpr int32_t FocusLost = 8;
     /// <summary>The scan code of Alt.</summary>
     constexpr int16_t AltScanCode = 0x38;
+    /// <summary>The scan codes of Page Up and Page Down (not the number pad's, which type digits).</summary>
+    constexpr int16_t PageUpScanCode = 0x149;
+    constexpr int16_t PageDownScanCode = 0x151;
     /// <summary>Where the text starts, past the team button.</summary>
     constexpr int32_t TextX = 0x14;
     /// <summary>The typed line's caret's colour, the palette's white.</summary>
@@ -52,6 +59,12 @@ namespace
     {
         const std::string text = MCChatView::ClassicBytes(line);
         return text.starts_with(MCLogChat::ColourCode) ? text : MCGuiChatWindow::NoticeLine(text);
+    }
+
+    /// <summary>The window <paramref name="input"/> is the typed line of.</summary>
+    MCGuiChatWindow& ChatOf(MCGuiChatInput& input)
+    {
+        return static_cast<MCGuiChatWindow&>(*input.ParentObject());
     }
 }
 
@@ -190,6 +203,13 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
             {
                 TacticalInterface()->HandleEvent(event);
             }
+
+            // Port-only (Redux HD): the battle's POWER UP and POWER DOWN, which it doesn't hear while a line is typed.
+            else if (event.Type == MCGuiEventType::KeyDown &&
+                     (event.ScanCode == PageUpScanCode || event.ScanCode == PageDownScanCode))
+            {
+                ChatOf(*this).PageBack(event.ScanCode == PageUpScanCode ? 1 : -1);
+            }
             break;
         }
         case MCGuiEventType::Character:
@@ -216,6 +236,12 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                 if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
                 {
                     game->SayInChat(Text, TeamButton->Pushed);
+                }
+
+                // Port-only (Redux HD): a line said shows, wherever the player had scrolled to.
+                if (!Text.empty())
+                {
+                    ChatOf(*this).ShowNewest();
                 }
 
                 Text.clear();
@@ -404,23 +430,137 @@ auto MCGuiChatWindow::Read(const MCLogChat& chat) -> void
     // The original scrolled its picture up by a new text's height, wiped the bottom and wrote the text there; the lines
     // are kept and Draw shows them that way: the last ones, up to the one across the window's top.
     _Seen = chat.Version;
-    _Lines.clear();
-    int32_t height = 0;
 
-    for (const MCLogChat::HistoryLine& said : chat.Lines | std::views::reverse)
+    // Another match's (or another chat): read afresh.
+    if (chat.Match != _Match)
+    {
+        _Match = chat.Match;
+        _Dropped = chat.Dropped;
+        _Lines.clear();
+        _Back = 0;
+    }
+
+    const auto gone = static_cast<std::ptrdiff_t>(std::min<uint64_t>(chat.Dropped - _Dropped, _Lines.size()));
+    _Dropped = chat.Dropped;
+    _Lines.erase(_Lines.begin(), _Lines.begin() + gone);
+    int32_t added = 0;
+
+    for (const MCLogChat::HistoryLine& said : chat.Lines | std::views::drop(_Lines.size()))
     {
         ChatLine line{.Text = DrawnText(said)};
         line.Height = GuiSystem().TextFormatter.Process(line.Text, std::nullopt, Port().Width(), 0);
-        height += line.Height;
+        added += line.Height;
         _Lines.push_back(std::move(line));
+    }
 
-        if (height > Port().Height())
+    ScrollBack(_Back > 0 ? added : 0);
+}
+
+auto MCGuiChatWindow::PlaceLines() -> void
+{
+    // Each line lies above the ones after it; the newest ends a row above the bottom, scrolled back as far below it.
+    const int32_t bottom = Port().Height() - 1;
+    auto first = _Lines.end();
+    auto end = _Lines.end();
+    _ShownTop = bottom + _Back;
+
+    while (first != _Lines.begin() && bottom - _ShownTop <= Port().Height())
+    {
+        --first;
+        _ShownTop -= first->Height;
+
+        if (_ShownTop >= bottom)
         {
-            break;
+            end = first;
         }
     }
 
-    std::ranges::reverse(_Lines);
+    _Shown.assign(first, end);
+}
+
+auto MCGuiChatWindow::ScrollBack(int32_t rows) -> void
+{
+    const int32_t height = std::ranges::fold_left(_Lines | std::views::transform(&ChatLine::Height), 0, std::plus{});
+    _Back = std::clamp(_Back + rows, 0, std::max(height - (Port().Height() - 1), 0));
+    PlaceLines();
+}
+
+auto MCGuiChatWindow::PageBack(int32_t pages) -> void
+{
+    ScrollBack(pages * (Port().Height() - BlackFont->Height()));
+}
+
+auto MCGuiChatWindow::ShowNewest() -> void
+{
+    ScrollBack(-_Back);
+}
+
+auto MCGuiChatWindow::MouseWheel(int32_t steps, int32_t /*xPos*/, int32_t /*yPos*/) -> bool
+{
+    ScrollBack(-steps * BlackFont->Height());
+    return true;
+}
+
+auto MCGuiChatWindow::HandleEvent(MCGuiEvent& event) -> void
+{
+    MCGuiSystem& gui = GuiSystem();
+
+    switch (event.Type)
+    {
+        case MCGuiEventType::LeftButtonDown:
+        {
+            gui.Grab(weak_from_this());
+            _FingerY = event.Y;
+            break;
+        }
+        case MCGuiEventType::MouseMove:
+        {
+            if (gui.Grabs(*this))
+            {
+                ScrollBack(event.Y - std::exchange(_FingerY, event.Y));
+            }
+            break;
+        }
+        case MCGuiEventType::LeftButtonUp:
+        {
+            if (gui.Grabs(*this))
+            {
+                gui.Release();
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
+    MCGuiObject::HandleEvent(event);
+}
+
+auto MCGuiChatWindow::FollowPressedWheel() -> void
+{
+    const bool wasDown = std::exchange(_WheelDown, MCInput::GetAsyncKeyState(VK_MBUTTON) < 0);
+
+    if (!_WheelDown || MCInput::LayerShowsScreen())
+    {
+        _WheelFrom.reset();
+        return;
+    }
+
+    const MCPoint mouse = MCInput::GetCursorPos();
+
+    if (!wasDown && ScreenWindow()->FindObject(mouse.x, mouse.y).get() == this)
+    {
+        _WheelFrom = mouse.y;
+        _WheelRows = 0.0f;
+    }
+
+    if (_WheelFrom.has_value())
+    {
+        _WheelRows += MCRmlDrawnScroll::PressedWheelSpeed(static_cast<float>(mouse.y - *_WheelFrom)) * FrameLength;
+        const float whole = std::trunc(_WheelRows);
+        _WheelRows -= whole;
+        ScrollBack(-static_cast<int32_t>(whole));
+    }
 }
 
 auto MCGuiChatWindow::ShownLines() -> const std::vector<ChatLine>&
@@ -430,7 +570,7 @@ auto MCGuiChatWindow::ShownLines() -> const std::vector<ChatLine>&
         Read(game->Chat);
     }
 
-    return _Lines;
+    return _Shown;
 }
 
 auto MCGuiChatWindow::Draw() -> void
@@ -438,14 +578,9 @@ auto MCGuiChatWindow::Draw() -> void
     // The picture was wiped to 0x10 at init, and every scroll wiped the rows it uncovered.
     VfxPaneWipe(Port().Frame(), 0x10);
     MCSmuti& formatter = GuiSystem().TextFormatter;
+    FollowPressedWheel();
     const std::vector<ChatLine>& lines = ShownLines();
-    // Each line lies above the ones after it; the newest ends a row above the bottom.
-    int32_t lineY = Port().Height() - 1;
-
-    for (const ChatLine& chatLine : lines)
-    {
-        lineY -= chatLine.Height;
-    }
+    int32_t lineY = _ShownTop;
 
     // The lines start at the window's left edge, as 1998's and 0.7.3's: 9 Dec's inset (the briefing chat's) left a
     // gap before each name.

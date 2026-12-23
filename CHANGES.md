@@ -199,6 +199,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   room after it. A line typed and not sent is dropped as the match starts, so it goes to nobody it wasn't typed for.
 - **Redux HD.** The battle's chat says an emoji as words, "(thumbs up)", as the room's does. Before, one typed there was
   left out.
+- **Redux HD.** The battle's CHAT scrolls back through the match's chat, its last 250 lines: with the wheel over it, by
+  pressing the wheel and moving the mouse, by dragging the lines, and with Page Up and Page Down while you type. It stays
+  where you're reading as new lines come, and follows them again from the end or once you say something. Before, it
+  showed only the last lines.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
   answer within a minute. Never in battle.
 - **Redux HD.** No ready room: hosting or joining a game, from the menu or a launcher's `-host` and `-join`, goes

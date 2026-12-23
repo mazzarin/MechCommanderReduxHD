@@ -108,6 +108,11 @@ public:
     /// </summary>
     std::vector<HistoryLine> Lines;
     /// <summary>
+    /// Port-only (Redux HD): how many lines have gone, past <see cref="MostLines"/> or cleared, so a view that keeps its
+    /// place among them knows which of its own have.
+    /// </summary>
+    uint64_t Dropped = 0;
+    /// <summary>
     /// Port: which state of the chat this is, higher with each line, each clear and each chat made, and never one another
     /// chat has had: what a view compares to know there's something new to read.
     /// </summary>

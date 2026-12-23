@@ -57,6 +57,12 @@ public:
     /// <summary>The layer's frame: the list moved on, the mouse at the window's pixel <paramref name="mouse"/>.</summary>
     void Update(Rml::Vector2i mouse);
 
+    /// <summary>
+    /// How fast the pressed wheel scrolls (pixels a second, down positive), the mouse <paramref name="away"/> below where
+    /// it was pressed: the battle's CHAT's too (gui/MCGuiChatWindow.h), which no layer shows.
+    /// </summary>
+    static float PressedWheelSpeed(float away);
+
 private:
     /// <summary>A list being scrolled: its screen, and the list as it was found.</summary>
     struct MCHeldList
