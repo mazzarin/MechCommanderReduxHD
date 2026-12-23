@@ -3498,10 +3498,16 @@ TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pix
 /// </summary>
 TEST_CASE_ISOLATED("game: CLASSIC's wide pieces are cut from the HD pack's own copies of retail's pages")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     const std::optional<std::string_view> pack = MCTest::Option("hd-pack");
 
-    if (!pack.has_value() || !MCTestGame::Available())
+    if (!pack.has_value())
     {
+        MCTest::ReportSkip("pass --hd-pack <the HD pack>");
         return;
     }
 

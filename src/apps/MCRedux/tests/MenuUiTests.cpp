@@ -2645,6 +2645,10 @@ TEST_CASE_ISOLATED("menus: the GPU's largest texture is the device's own, and a 
         const size_t middle = (static_cast<size_t>(Target / 2) * Target + Target / 2) * PixelBytes;
         CHECK(std::equal(Blue.begin(), Blue.end(), drawn->begin() + static_cast<ptrdiff_t>(middle)));
     }
+    else
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+    }
 
     if (const std::shared_ptr<SDL_GPUDevice> vulkan = GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, "vulkan"))
     {
@@ -2742,6 +2746,10 @@ TEST_CASE_ISOLATED("menus: the GPU draws the same menus again from the vertices 
         CHECK(std::abs(static_cast<int>(faded[red]) - HalfRed) <= Rounding);
         CHECK_EQ(static_cast<int>(faded[red + 3]), static_cast<int>(Opaque));
     }
+    else
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+    }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
@@ -2820,6 +2828,10 @@ TEST_CASE_ISOLATED("menus: the GPU writes a live picture's next frame over its l
         // One of another size: a texture of its own.
         CHECK(drawn(frame(Target / 2, Blue)) == as(Blue));
         CHECK_EQ(ui.TexturesMade(), textures + 1);
+    }
+    else
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -2948,6 +2960,10 @@ TEST_CASE_ISOLATED("menus: the GPU makes the operation video's HD frames' colour
                         { return ui.DrawKept(commands, target, GpuFormat, Width + 1, Height + 1, draws, true); });
         CHECK_EQ(WhyNot(again), "");
         CHECK_EQ(ui.MoviesMade(), frames + 1);
+    }
+    else
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
