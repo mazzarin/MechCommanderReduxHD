@@ -91,8 +91,7 @@ namespace
     /// say of the save's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
-    const char* const HD_PICTURES_FAILED =
-        "The Redux HD briefing map and minimap weren't drawn: %s. Redux HD shows the 1998 pictures for this map.";
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap weren't drawn: %s";
     const char* const HD_MARKS_LEFT_OUT =
         "The Redux HD briefing map was saved without these marks. Marks that overlap can't be drawn.\n%s";
 

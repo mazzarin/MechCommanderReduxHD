@@ -48,7 +48,29 @@ namespace
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
+        file.close();
         return file.good();
+    }
+
+    /// <summary>
+    /// Deletes an earlier save's pictures <paramref name="files"/>, which would show a map that has changed since, and says
+    /// what Redux HD shows for the map now: the 1998 pictures, or those of the files that couldn't be deleted.
+    /// </summary>
+    std::string withoutOldPictures(std::span<const std::string> files)
+    {
+        std::string left;
+
+        for (const std::string& file : files)
+        {
+            if (DeleteFileA(file.c_str()) == FALSE && GetLastError() != ERROR_FILE_NOT_FOUND)
+            {
+                left += (left.empty() ? "" : " and ") + file;
+            }
+        }
+
+        return left.empty() ? "Redux HD shows the 1998 pictures for this map."
+                            : std::format("Redux HD still shows an earlier save's, as {} can't be deleted.", left);
     }
 
     /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>
@@ -143,8 +165,9 @@ std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char
                                                                       const char* tilesFile, bool gTiles)
 {
     const std::string path = base;
-    const std::string briefingName = MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION);
-    const std::string minimapName = MCMapPictures::OwnPictureFile(path + TGA_EXTENSION);
+    // The briefing map, then the minimap.
+    const std::array<std::string, 2> names = {MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION),
+                                              MCMapPictures::OwnPictureFile(path + TGA_EXTENSION)};
     const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
         drawnPictures(path, objectFile, tilesFile, gTiles);
     std::string problem;
@@ -153,17 +176,14 @@ std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char
     {
         problem = pictures.error();
     }
-    else if (!writeBytes(briefingName, pictures->BriefingMap) || !writeBytes(minimapName, pictures->Minimap))
+    else if (!writeBytes(names[0], pictures->BriefingMap) || !writeBytes(names[1], pictures->Minimap))
     {
-        problem = std::format("{} or {} can't be written", briefingName, minimapName);
+        problem = std::format("{} or {} can't be written", names[0], names[1]);
     }
 
     if (!problem.empty())
     {
-        // An earlier save's pictures would show a map that has changed since: the 1998 pictures show instead.
-        DeleteFileA(briefingName.c_str());
-        DeleteFileA(minimapName.c_str());
-        return std::unexpected(problem);
+        return std::unexpected(std::format("{}. {}", problem, withoutOldPictures(names)));
     }
 
     return pictures->Notes;
