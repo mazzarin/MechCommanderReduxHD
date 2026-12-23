@@ -297,6 +297,14 @@ namespace MCRoomEnd
     bool PlayedCoop();
 
     /// <summary>
+    /// Port-only (Redux HD): whether the room of the match last started stays open after it, its players in it: a LAN or
+    /// internet room of the menus, no co-op, every game in it at START saying it keeps its room
+    /// (MCMatchFeature::KeepsRoom). Every game answers alike, by the host's word just before START, until the next START,
+    /// whoever leaves or takes the room over meanwhile. Nothing goes by it yet.
+    /// </summary>
+    bool KeepsRoom();
+
+    /// <summary>
     /// Port fix (Redux HD): DONE pressed on a match's results, which may wait a moment before they close (a co-op guest's,
     /// for its host's save). A co-op guest's, or a launcher's co-op game's, stands from then: its host's NEXT MISSION
     /// (<see cref="MCHow::GoesOn"/>, or <see cref="MCHow::Rematch"/> with an older guest in the room) no longer takes it

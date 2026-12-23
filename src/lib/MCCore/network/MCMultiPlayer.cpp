@@ -1285,9 +1285,27 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
     return card;
 }
 
+namespace
+{
+    /// <summary>Whether this game says it keeps its room (MCSayKeepsRoomForTests).</summary>
+    bool SaysKeepsRoom = false;
+}
+
+void MCSayKeepsRoomForTests(bool says)
+{
+    SaysKeepsRoom = says;
+}
+
 uint32_t MCOwnFeatures()
 {
-    return LaunchedFromLobby ? MCMatchFeature::Supported & ~MCMatchFeature::FromMenus : MCMatchFeature::Supported;
+    if (LaunchedFromLobby)
+    {
+        return MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
+    }
+
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const bool mcoMatch = game != nullptr && game->SessionManager != nullptr && game->SessionManager->McoMatch;
+    return MCMatchFeature::Supported | (SaysKeepsRoom && !mcoMatch ? MCMatchFeature::KeepsRoom : 0);
 }
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)

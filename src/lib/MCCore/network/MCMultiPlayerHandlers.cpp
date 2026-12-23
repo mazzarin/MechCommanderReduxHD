@@ -308,7 +308,7 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
             game.LearnRules(msg.dpId, *rules & MCMatchRule::Supported, source,
                             MCDirectPlayMessageName(message, msg.dpnName).ShortName.value_or(""));
             // Port-only (Redux HD): and its features (none on an earlier build's card).
-            game.LearnFeatures(msg.dpId, MCJoinCardFeatures(card) & MCMatchFeature::Supported, source);
+            game.LearnFeatures(msg.dpId, MCJoinCardFeatures(card) & MCMatchFeature::Known, source);
             game.SendPlayersRules();
         }
     }
@@ -541,7 +541,7 @@ void HandleAppPlayersRules(uint32_t fromID, std::span<const uint8_t> msg)
         const uint32_t playerId = said.Players[at].PlayerId;
         game.LearnRules(playerId, said.Players[at].Rules & MCMatchRule::Supported, source, before);
         const uint32_t features = withFeatures.has_value() ? withFeatures->Features[at] : 0;
-        game.LearnFeatures(playerId, features & MCMatchFeature::Supported, source, featuresBefore);
+        game.LearnFeatures(playerId, features & MCMatchFeature::Known, source, featuresBefore);
     }
 }
 
@@ -2823,7 +2823,7 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
                 game.LearnFeatures(fromID,
                                    bytes.size() >= sizeof(MCMPPlayerRulesMessage)
                                        ? ReadLinkupMessage<MCMPPlayerRulesMessage>(bytes).Features &
-                                             MCMatchFeature::Supported
+                                             MCMatchFeature::Known
                                        : 0,
                                    source);
 

@@ -286,6 +286,8 @@ namespace
         // Port-only (Redux HD): the room starts from where its points are typed: a change the tick hasn't sent yet goes
         // first, so every game starts with the host's points.
         Room().SendChangedPoints();
+        // Port-only (Redux HD): what every starter's game has, so all agree on what they start (MCRoomEnd::KeepsRoom).
+        MultiPlayer()->SendPlayersRules(true);
         SendFileName(GuaranteedHeader(MCMPMessageType::Start), missionName);
         Room().StopTick();
         MultiPlayer()->SessionManager->SendLatencyInfo();

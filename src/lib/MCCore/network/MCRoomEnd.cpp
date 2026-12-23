@@ -284,6 +284,8 @@ namespace
     bool DoneChosen = false;
     /// <summary>Port-only (Redux HD): the match last started is a co-op mission (MCRoomEnd::PlayedCoop).</summary>
     bool CoopMatch = false;
+    /// <summary>Port-only (Redux HD): the room of the match last started stays open after it (MCRoomEnd::KeepsRoom).</summary>
+    bool RoomKept = false;
     std::function<Clock::time_point()> TestClock;
 
     /// <summary>
@@ -294,7 +296,7 @@ namespace
     {
         return std::tie(Ending, Next, FollowHeard, RematchWanted, NextLine, NextRoomOpened, AwayBefore, DoneWanted,
                         ClosedBy, GoneHost, RemovedBy, HandedToMco, MatchRoom, Way, Returning, Rejoin, RejoinHeard,
-                        GoingOn, LateBack, GoOnHeard, DoneChosen, CoopMatch);
+                        GoingOn, LateBack, GoOnHeard, DoneChosen, CoopMatch, RoomKept);
     }
 
     /// <summary>Whether <paramref name="field"/>, one of those, holds anything.</summary>
@@ -675,6 +677,18 @@ namespace
     bool TakesRematchAll(const MCMultiPlayer& game, uint32_t id)
     {
         return PlayerHas(game, id, MCMatchFeature::RematchAll);
+    }
+
+    /// <summary>
+    /// Whether everyone who starts <paramref name="game"/>'s match keeps its room, as the host said just before START: who
+    /// starts is that list's, not the session's, a leave that came before it being read first here and after it elsewhere.
+    /// None from an older host, whose list leaves the feature out, or one that sends no list.
+    /// </summary>
+    bool AllKeepRoom(const MCMultiPlayer& game)
+    {
+        return game.PlayerFeatures.contains(game.SessionManager->MyPlayerID) &&
+               std::ranges::all_of(game.PlayerFeatures | std::views::values,
+                                   [](uint32_t features) { return (features & MCMatchFeature::KeepsRoom) != 0; });
     }
 
     /// <summary>Port-only (SPEC-rematch.md): whether this game's host's build takes REMATCH for every player.</summary>
@@ -1955,6 +1969,8 @@ auto MCRoomEnd::MatchStarts() -> void
 {
     MatchRoom = RoomNow();
     CoopMatch = MCCoopIds::Played();
+    RoomKept = MatchRoom.has_value() && !CoopMatch &&
+               (MatchRoom->From == MCGames::Lan || MatchRoom->From == MCGames::Internet) && AllKeepRoom(*MultiPlayer());
     Returning.reset();
     // A rematch's hosting is the last match's way back, never this one's; port-only (the workspace's SPEC-coop.md, "After
     // the mission"): nor a launcher's co-op NEXT MISSION or DONE.
@@ -2029,6 +2045,11 @@ auto MCRoomEnd::OffersRematchAll() -> bool
 auto MCRoomEnd::PlayedCoop() -> bool
 {
     return CoopMatch;
+}
+
+auto MCRoomEnd::KeepsRoom() -> bool
+{
+    return RoomKept;
 }
 
 auto MCRoomEnd::DonePressed() -> void

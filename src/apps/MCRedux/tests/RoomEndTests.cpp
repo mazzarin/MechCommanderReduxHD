@@ -2583,6 +2583,228 @@ TEST_CASE_ISOLATED("game: a launcher's game left its match's results by the host
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>This game says its room stays open from one match to the next, which no game does yet.</summary>
+    class SaysKeepsRoom
+    {
+    public:
+        SaysKeepsRoom() { MCSayKeepsRoomForTests(true); }
+        ~SaysKeepsRoom() { MCSayKeepsRoomForTests(false); }
+
+        SaysKeepsRoom(const SaysKeepsRoom&) = delete;
+        SaysKeepsRoom& operator=(const SaysKeepsRoom&) = delete;
+    };
+
+    /// <summary>What a game that keeps its room says it has.</summary>
+    constexpr uint32_t WithRoomKept = MCMatchFeature::Supported | MCMatchFeature::KeepsRoom;
+
+    /// <summary>START, as the room's host presses it: its word on who starts, then the match.</summary>
+    void HostStarts()
+    {
+        MultiPlayer()->SendPlayersRules(true);
+        MCRoomEnd::MatchStarts();
+    }
+
+    /// <summary>
+    /// What a guest told <paramref name="message"/> (the host's word just before START) makes of the room: kept if every
+    /// game named keeps it.
+    /// </summary>
+    bool SaysRoomKept(const std::vector<uint8_t>& message)
+    {
+        const auto said = ReadLinkupMessage<MCMPPlayersFeaturesMessage>(message);
+        return std::ranges::all_of(std::span(said.Features).first(said.Count),
+                                   [](uint32_t features) { return (features & MCMatchFeature::KeepsRoom) != 0; });
+    }
+
+    /// <summary>BOB's word to this game, just before his START, on what each of <paramref name="starters"/> has.</summary>
+    void SendStarters(Host& bob, std::initializer_list<std::pair<uint32_t, uint32_t>> starters)
+    {
+        MCMPPlayersFeaturesMessage said{};
+        said.Header = PlainHeader(MCMPMessageType::PlayersRules);
+
+        for (const auto& [id, features] : starters)
+        {
+            said.Features[said.Count] = features;
+            said.Players[said.Count++] = {.PlayerId = id, .Rules = MCMatchRule::Supported};
+        }
+
+        MCMultiPlayer& game = *MultiPlayer();
+        game.PlayerFeatures.clear();
+        bob.SendTo(game.SessionManager->MyPlayerID, said);
+        REQUIRE(SettleUntil([&] { return game.PlayerFeatures.size() == starters.size(); }));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match's room stays open after it only with every game that starts in it keeping its room. The
+/// host says who starts and what each has just before START, and every game goes by that: one game of an older build, a
+/// launcher's, MCO's player's, base Redux's or 1998's (the last three say nothing) and nobody keeps it, nor in a co-op
+/// campaign or in MCO's match. No game says it keeps its room yet, so none does.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's room is kept after it only with every game that starts in it keeping its room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct MCStarter
+    {
+        std::string_view Whose;
+        std::optional<uint32_t> Rules;
+        uint32_t Features = 0;
+    };
+
+    constexpr uint32_t Of092 = MCMatchFeature::Supported & ~(MCMatchFeature::FromMenus | MCMatchFeature::McoHandOn);
+    constexpr std::array starters = {
+        MCStarter{"this build's", MCMatchRule::Supported, WithRoomKept},
+        MCStarter{"0.9.2's", MCMatchRule::Supported, Of092},
+        MCStarter{"0.9.3's or 0.9.4's", MCMatchRule::Supported, MCMatchFeature::Supported},
+        MCStarter{"a launcher's", MCMatchRule::Supported, MCMatchFeature::Supported & ~MCMatchFeature::FromMenus},
+        MCStarter{"MCO's, base Redux's or 1998's", std::nullopt},
+    };
+
+    const std::string address = "127.0.0.1:29611";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCSessionManager& manager = HostMatchRoom(address);
+    MCMultiPlayer& game = *MultiPlayer();
+    Guest ann("ANN", MCMatchRule::Supported);
+    ann.SayItHas(WithRoomKept);
+    REQUIRE(ann.Join(*manager.DirectPlay, address));
+    REQUIRE(SettleUntil([&] { return game.PlayerFeatures.contains(ann.Id()); }));
+    HostStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+
+    const SaysKeepsRoom says;
+    ann.Watch(MCMPMessageType::PlayersRules);
+    std::vector<std::string_view> kept;
+    std::vector<std::string_view> keptByAnn;
+
+    for (const MCStarter& starter : starters)
+    {
+        Guest cal("CAL", starter.Rules);
+        cal.SayItHas(starter.Features);
+        REQUIRE(cal.Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([&] { return manager.GetPlayer(cal.Id()) != nullptr; }));
+        Settle();
+        const size_t before = ann.Watched(MCMPMessageType::PlayersRules).size();
+        HostStarts();
+        REQUIRE(SettleUntil([&] { return ann.Watched(MCMPMessageType::PlayersRules).size() > before; }));
+
+        if (MCRoomEnd::KeepsRoom())
+        {
+            kept.push_back(starter.Whose);
+        }
+
+        if (SaysRoomKept(ann.Watched(MCMPMessageType::PlayersRules).back()))
+        {
+            keptByAnn.push_back(starter.Whose);
+        }
+
+        LeaveSession(cal);
+    }
+
+    CHECK(kept == std::vector{starters.front().Whose});
+    CHECK(keptByAnn == kept);
+
+    // ANN's alone: kept again, but not a co-op campaign's room, nor MCO's match's, whose game doesn't say it.
+    HostStarts();
+    CHECK(MCRoomEnd::KeepsRoom());
+    game.Played.Features = MCCoopNeeds;
+    HostStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+    game.Played.Features = 0;
+    manager.McoMatch = true;
+    HostStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+    CHECK_EQ(MCOwnFeatures(), MCMatchFeature::Supported);
+}
+
+/// <summary>
+/// Port-only (Redux HD): DAN's older game leaves BOB's room as he presses START. BOB's game counts him; ANN's reads his
+/// leave first, and still answers as BOB's: nobody keeps the room. Kept or not then stands until the next START, whoever
+/// takes the match over and whatever its new host says.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's room is kept or not as its host said at START, a leave read first or a new host "
+                   "after it aside")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const SaysKeepsRoom says;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(bob, "29613", {"CAL", "DAN"});
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    const uint32_t cal = others.front()->Id();
+    const uint32_t dan = others.back()->Id();
+    LeaveSession(*others.back());
+    SendStarters(
+        bob, {{bob.Id(), WithRoomKept}, {ann, WithRoomKept}, {cal, WithRoomKept}, {dan, MCMatchFeature::Supported}});
+    MCRoomEnd::MatchStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+
+    // The next START, DAN gone for all: kept, an older game's word as the match's new host changing nothing in it.
+    SendStarters(bob, {{bob.Id(), WithRoomKept}, {ann, WithRoomKept}, {cal, WithRoomKept}});
+    MCRoomEnd::MatchStarts();
+    CHECK(MCRoomEnd::KeepsRoom());
+    SendStarters(bob, {{ann, MCMatchFeature::Supported}, {cal, MCMatchFeature::Supported}});
+    CHECK(MCRoomEnd::KeepsRoom());
+
+    // That game's START, whose list leaves out what it doesn't know: not kept. Nor under a host that sends no list.
+    MCRoomEnd::MatchStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+    MultiPlayer()->ForgetPlayersRules();
+    MCRoomEnd::MatchStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): an older game hosts the room, then leaves it to this one. What it said of CAL's game leaves out
+/// that it keeps its room, so this game's START doesn't count CAL's until CAL's own says it again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room an older game left to this one is kept once each game has said again that it keeps it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const SaysKeepsRoom says;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "29615", {"CAL"});
+    Guest& cal = *others.front();
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t ann = game.SessionManager->MyPlayerID;
+    SendStarters(*bob, {{bob->Id(), MCMatchFeature::Supported},
+                        {ann, MCMatchFeature::Supported},
+                        {cal.Id(), MCMatchFeature::Supported}});
+    // As its room counted them: the battle goes on without BOB.
+    NumLanPlayers = static_cast<int32_t>(game.SessionManager->GetPlayers(nullptr).size());
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0; }));
+    HostStarts();
+    CHECK(!MCRoomEnd::KeepsRoom());
+
+    cal.SendRules(ann, MCMatchRule::Supported, WithRoomKept);
+    REQUIRE(SettleUntil([&] { return (game.PlayerFeatures[cal.Id()] & MCMatchFeature::KeepsRoom) != 0; }));
+    HostStarts();
+    CHECK(MCRoomEnd::KeepsRoom());
+    IsMPlayerGame = false;
+}
+
 /// <summary>
 /// Port-only (Redux HD): the match's server moved to ANN's game, as a 0.9.3 host moves it to the machine with the most
 /// memory, and DAN, no host, leaves on the results: the room is BOB's still, its one host. Seen failing with every leave

@@ -3478,11 +3478,12 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0xbf7b784d48a2aaf9; with 0x7fff, before McoHandOn, Ann's 0x19bd9fee76b2d2a9 and Cal's 0x83ea353bd409297e; with
     // 0xffff, before FromMenus, Ann's 0x6a15700cdae52f95 and Cal's 0xc15814a5e50dc9d9: the same messages but for those
     // bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started
-    // its game (before, Ann's 0x4e29914d75c46e6f without them).
-    constexpr std::array<uint16_t, 48> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,  41,  43,
-                                                   43, 37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7,  42, 49, 41,  41,
-                                                   44, 44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x324714efdeea7f3dull;
+    // its game (before, Ann's 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players' rules (50) once more
+    // just before START (40), for every game to start by the same (before, Ann's 0x324714efdeea7f3d without them).
+    constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
+                                                   37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
+                                                   43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
+    constexpr uint64_t AnnDigest = 0xf5cab477b61f831cull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
     constexpr uint64_t CalDigest = 0x28b33c37772dc302ull;
@@ -4657,20 +4658,21 @@ TEST_CASE_ISOLATED(
     // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
     // (MCChatKind's "c7 4e"); the mission's file asked (37) once the host's own hash of it is worked out, after the
     // tech bases sent in the pick's frame. Port-only (Redux HD): the match options' (49) features after the rules (before
-    // them, 0x8796541d0b17ddb4, and shown twice 0x5825698a105ce69b).
+    // them, 0x8796541d0b17ddb4, and shown twice 0x5825698a105ce69b), and the players' rules (50) just before START (40)
+    // (before, 0x490a2674ca104ac4, and shown twice 0x9e5fea193f2a1c6b, without them).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
-    constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0x490a2674ca104ac4ull;
+    constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
+    constexpr uint64_t CatDigest = 0xd25016aaff00f657ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
     // is the network's: 2 runs of 6 on one build (24 Nov), both recording this.
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
-    constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43,
-                                                             42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x9e5fea193f2a1c6bull;
+    constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
+                                                             49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
+    constexpr uint64_t CatDigestShownTwice = 0xf40d0b542cd2e8a2ull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

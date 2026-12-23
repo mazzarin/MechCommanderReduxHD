@@ -383,6 +383,9 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t featu
 /// </summary>
 uint32_t MCOwnFeatures();
 
+/// <summary>Tests' hook: whether this game says it keeps its room (MCMatchFeature::KeepsRoom), which no game does yet.</summary>
+void MCSayKeepsRoomForTests(bool says);
+
 /// <summary>
 /// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
 /// was in the room it joins again (<paramref name="was"/>; 0 none).
@@ -842,9 +845,11 @@ public:
     /// <summary>
     /// Port, the host: sends everyone the rules each player's build plays by as it heard them (<see cref="PlayerRules"/>,
     /// its own with them), as one comes: a guest's MATCH OPTIONS then names whose game lacks an option as the host's
-    /// does.
+    /// does. Port-only (Redux HD): once more just before START (<paramref name="starting"/>), so every game, this one
+    /// too, goes by the same list of who starts, whatever leave it reads first. A starter whose game said nothing (1998's,
+    /// base Redux) isn't in it: the host leaves MCMatchFeature::KeepsRoom out of its own features there instead.
     /// </summary>
-    void SendPlayersRules();
+    void SendPlayersRules(bool starting = false);
 
     /// <summary>
     /// Port: keeps <paramref name="rules"/> as <paramref name="playerId"/>'s (<see cref="PlayerRules"/>), heard by way
