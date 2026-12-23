@@ -7023,7 +7023,7 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     REQUIRE(MCRmlDialogs::Shown());
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, std::string("Refit the force"));
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text,
-             std::format("Buy 1 part for {} RP.\nNot in the store, so these come off:\n{}: {}", priced,
+             std::format("Buy 1 part for {} RP?\nNot in the store, so these come off:\n{}: {}", priced,
                          CardName(screen, *mechs[1]), dropped->Name));
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, std::string("Refit"));
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Other, std::string("Cancel"));

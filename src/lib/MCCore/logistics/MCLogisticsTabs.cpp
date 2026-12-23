@@ -221,7 +221,7 @@ namespace
     /// <summary>The refit window's title (REFIT ALL's names its 'Mech), its price line and the head of what comes off.</summary>
     constexpr std::string_view RefitMechHeadingFormat = "Refit {}";
     constexpr std::string_view RefitForceHeading = "Refit the force";
-    constexpr std::string_view RefitBuyFormat = "Buy {} for {} RP.";
+    constexpr std::string_view RefitBuyFormat = "Buy {} for {} RP?";
     constexpr std::string_view RefitDropsHead = "Not in the store, so these come off:";
     constexpr std::string_view RefitDropFormat = "{}: {}";
     /// <summary>Short of the price: what the store's parts would have cost, over 1998's question.</summary>

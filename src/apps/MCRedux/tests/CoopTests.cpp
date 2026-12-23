@@ -6387,7 +6387,7 @@ namespace
             return CampaignScreenHeld().Classic()->get().MessageWords();
         };
 
-        const std::string offer = std::format("Buy 1 part for {} RP.", MCGroupedPoints(price));
+        const std::string offer = std::format("Buy 1 part for {} RP?", MCGroupedPoints(price));
         CHECK_EQ(ask(), offer);
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         MCTwoGames::PacedFrame();

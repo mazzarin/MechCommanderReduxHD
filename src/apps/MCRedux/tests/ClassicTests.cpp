@@ -3473,7 +3473,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's REFIT ALL asks again once another player has
     const auto words = [] { return ClassicPages().MessageWords(); };
     const auto offers = [each](size_t parts)
     {
-        return std::format("Buy {} part{} for {} RP.", parts, parts == 1 ? "" : "s",
+        return std::format("Buy {} part{} for {} RP?", parts, parts == 1 ? "" : "s",
                            MCGroupedPoints(static_cast<int32_t>(parts) * each));
     };
 
