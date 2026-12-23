@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCCampaignClassic.h"
 #include "MCPort.h"
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
@@ -745,7 +746,7 @@ bool MCCampaignClassic::BarHover(int x, int y)
 
         if (static_cast<size_t>(light) <= players.size())
         {
-            _Ticker = players[static_cast<size_t>(light) - 1].Name;
+            _Ticker = MCFontGlyphs::TextOf(players[static_cast<size_t>(light) - 1].Name);
         }
 
         return true;

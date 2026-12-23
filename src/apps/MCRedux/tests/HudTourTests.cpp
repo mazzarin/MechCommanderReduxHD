@@ -9,7 +9,9 @@
 #include "camera/MCMainWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiChatWindow.h"
+#include "gui/MCUpdateDisplay.h"
 #include "logistics/MCClassicTokens.h"
+#include "gui/MCFloatHelp.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
@@ -38,7 +40,9 @@
 #include "object/MCMoverGroup.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
+#include "platform/MCPresenter.h"
 #include "platform/MCSmacker.h"
+#include "sprite/MCHdArt.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
 #include "ui/MCRmlArt.h"
@@ -49,6 +53,9 @@
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <map>
+#include <typeinfo>
 
 // The HUD tour: 1998's battle interface (the tactical interface, the mech bar and its cards, the tactical map and its
 // pages, palette and supports) driven through its states on mission 1, and what it leaves recorded as constants. It is
@@ -1753,4 +1760,209 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle cards at AUTO in a 1440-line window s
     }
 
     MCScreenInput::SaveWindowShot("classic_cards_whole");
+}
+
+namespace
+{
+    /// <summary>A visible piece of the interface: where it is on the screen, in the screen's pixels.</summary>
+    struct MCShownPiece
+    {
+        int32_t X = 0;
+        int32_t Y = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        /// <summary>Whether none of its children show (a window's own box may pass the screen's edge).</summary>
+        bool Leaf = true;
+        /// <summary>Whether it follows a unit on the battlefield instead of keeping to the screen (a hover tag).</summary>
+        bool OnTheField = false;
+    };
+
+    /// <summary>
+    /// Adds <paramref name="object"/>'s visible children, and theirs, to <paramref name="pieces"/>, each by its class and
+    /// its place among its parent's children under <paramref name="path"/>; whether there were any.
+    /// </summary>
+    bool AddShownPieces(MCGuiObject& object, const std::string& path, std::map<std::string, MCShownPiece>& pieces)
+    {
+        size_t place = 0;
+        bool any = false;
+
+        for (const std::shared_ptr<MCGuiObject>& child : object.Children())
+        {
+            const size_t at = place++;
+
+            if (child == nullptr || child->IsHidden())
+            {
+                continue;
+            }
+
+            any = true;
+            MCGuiObject& piece = *child;
+            const std::string name = std::format("{}/{}#{}", path, typeid(piece).name(), at);
+            const bool leaf = !AddShownPieces(piece, name, pieces);
+            pieces[name] = {.X = piece.GlobalX(),
+                            .Y = piece.GlobalY(),
+                            .Width = piece.Width(),
+                            .Height = piece.Height(),
+                            .Leaf = leaf,
+                            .OnTheField = dynamic_cast<MCFloatHelp*>(&piece) != nullptr};
+        }
+
+        return any;
+    }
+
+    /// <summary>The interface's visible pieces (<see cref="AddShownPieces"/>).</summary>
+    std::map<std::string, MCShownPiece> ShownPieces()
+    {
+        std::map<std::string, MCShownPiece> pieces;
+        AddShownPieces(*ScreenWindow(), "", pieces);
+        return pieces;
+    }
+
+    /// <summary>
+    /// The window's pixels, from corner to corner, moved over as play does: how many sampled ones put the game's cursor
+    /// on another screen pixel than the one shown there (MCPresentViewport's place for the screen, each way on its own).
+    /// Over the map the picture is moved by up to half a window's pixel to its drawn grid (pixels.hlsli's WindowPixel), the
+    /// mouse with it: either side of that is the pixel shown.
+    /// </summary>
+    int32_t MovesOffTheirPixel(const MCMenusPictures::MCWindowSize& window)
+    {
+        constexpr int32_t Samples = 41;
+        constexpr int32_t RowStep = 7;
+        const int32_t columns = ScreenWindow()->Width();
+        const int32_t rows = ScreenWindow()->Height();
+        // The window as it is: an odd size on a screen of two pixels a point is a pixel more.
+        int width = window.Width;
+        int height = window.Height;
+        CHECK(SDL_GetWindowSizeInPixels(&MCInput::Display()->Window(), &width, &height));
+        const MCViewport shown = MCPresentViewport(width, height, columns, rows, {});
+        const double halfAcross = 0.5 * columns / shown.W;
+        const double halfDown = 0.5 * rows / shown.H;
+        const auto holds = [](int32_t cursor, double at, double half)
+        { return cursor >= static_cast<int32_t>(at - half) && cursor <= static_cast<int32_t>(at + half); };
+        int32_t off = 0;
+
+        for (int32_t i = 0; i < Samples; i++)
+        {
+            const int32_t x = (window.Width - 1) * i / (Samples - 1);
+            const int32_t y = (window.Height - 1) * ((i * RowStep) % Samples) / (Samples - 1);
+            const double across = (x + 0.5 - shown.X) * columns / shown.W;
+            const double down = (y + 0.5 - shown.Y) * rows / shown.H;
+
+            // The bars beside a screen the window can't hold whole take the mouse to its edge, which edge scrolling reads.
+            if (across < 0.0 || down < 0.0 || across >= columns || down >= rows)
+            {
+                continue;
+            }
+
+            PixelMove(static_cast<float>(x), static_cast<float>(y), FrameSeconds);
+            MCTestGame::RunFrame(FrameSeconds);
+
+            if (!holds(MouseScreenX, across, halfAcross) || !holds(MouseScreenY, down, halfDown))
+            {
+                std::cout << std::format("  window {},{}: cursor {},{}, shown {:.2f},{:.2f}\n", x, y, MouseScreenX,
+                                         MouseScreenY, across, down);
+                off++;
+            }
+        }
+
+        return off;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): CLASSIC's battle at AUTO's interface size, which shows it a whole number of times its size (a
+/// 1440-line window's an eighth bigger than 200%), on each page: every piece is as big as at 200% in the interface's own
+/// pixels, keeps its distance from the edges it kept it from and lies on the screen, and the mouse is over the pixel
+/// shown under it.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: every piece of CLASSIC's battle keeps its size and its edge at AUTO, and the mouse is over it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t DoubleSize = 200;
+    constexpr int32_t LeastPieces = 20;
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    ClickMiddle(Card(FirstMech));
+
+    /// <summary>A window, and whether HD art is on (its screen then drawn at the size it is shown, on a GPU).</summary>
+    struct MCWholeWindow
+    {
+        MCMenusPictures::MCWindowSize Size;
+        bool Hd = false;
+    };
+
+    constexpr MCWholeWindow Windows[] = {
+        {{2560, 1440}, true}, {{3440, 1440}, true}, {{1920, 1440}, false}, {{1920, 1200}, false}};
+    constexpr MCKeyCommand Pages[] = {MCKeyCommand::MapPage, MCKeyCommand::InfoPage, MCKeyCommand::MissionPage,
+                                      MCKeyCommand::SalvagePage};
+
+    for (const auto& [window, hd] : Windows)
+    {
+        MCTest::Scope scope(std::format("{}x{}, HD art {}", window.Width, window.Height, hd));
+        GHdArt = hd ? 1 : 0;
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+
+        for (const MCKeyCommand page : Pages)
+        {
+            PressCommandKey(page);
+            GInterfaceSize = DoubleSize;
+            Frames(2);
+            const std::map<std::string, MCShownPiece> before = ShownPieces();
+            const int32_t oldWidth = ScreenWindow()->Width();
+            const int32_t oldHeight = ScreenWindow()->Height();
+            GInterfaceSize = AutoInterfaceSize;
+            Frames(2);
+            const std::map<std::string, MCShownPiece> after = ShownPieces();
+            const int32_t width = ScreenWindow()->Width();
+            const int32_t height = ScreenWindow()->Height();
+            CHECK(height != oldHeight);
+            CHECK(std::cmp_greater(after.size(), LeastPieces));
+
+            for (const auto& [name, was] : before)
+            {
+                const auto found = after.find(name);
+                MCTest::Scope pieceScope(name);
+                REQUIRE(found != after.end());
+                const MCShownPiece& now = found->second;
+
+                // The battlefield, as big as the screen.
+                if (was.Width == oldWidth && was.Height == oldHeight)
+                {
+                    CHECK_EQ(now.Width, width);
+                    CHECK_EQ(now.Height, height);
+                    continue;
+                }
+
+                CHECK_EQ(now.Width, was.Width);
+                CHECK_EQ(now.Height, was.Height);
+
+                if (was.OnTheField)
+                {
+                    continue;
+                }
+
+                CHECK((now.X == was.X || now.X - width == was.X - oldWidth));
+                CHECK((now.Y == was.Y || now.Y - height == was.Y - oldHeight));
+
+                if (now.Leaf && was.X >= 0 && was.Y >= 0)
+                {
+                    CHECK((now.X >= 0 && now.X + now.Width <= width));
+                    CHECK((now.Y >= 0 && now.Y + now.Height <= height));
+                }
+            }
+        }
+
+        CHECK_EQ(MovesOffTheirPixel(window), 0);
+        MCTestGame::ParkCursor();
+        MCScreenInput::SaveWindowShot(std::format("classic_battle_{}x{}", window.Width, window.Height));
+    }
+
+    GHdArt = 0;
 }

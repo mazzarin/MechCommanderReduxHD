@@ -164,6 +164,7 @@ namespace
     constexpr std::string_view LoneDifficultyPort = "29670";
     constexpr std::string_view VariantKeptPort = "29671";
     constexpr std::string_view ReadyMendPort = "29672";
+    constexpr std::string_view NameOnTickerPort = "29673";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -4456,6 +4457,44 @@ TEST_CASE_ISOLATED(
     MCTestGuest::UnblockCoopCopy(Session().Campaign.Id);
     REQUIRE(MCCoopCompany::ImagesRead() != read);
     CHECK(variants() == picked);
+}
+
+/// <summary>
+/// Port fix: a player's light on CLASSIC's PURCHASING names them on the ticker with their name's ™ (the 1998 fonts' 0x99);
+/// it showed the sign's three UTF-8 bytes ("â„¢").
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING names a player by their light with the name's trade mark sign")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(NameOnTickerPort, TwoSeats);
+    const MCCampaignClassic& shop = ClassicPage(MCCampaignScreen::MCTab::Purchasing);
+    const std::shared_ptr<MCFidpPlayer> player = MultiPlayer()->SessionManager->MyPlayer();
+    REQUIRE(player != nullptr);
+    player->Name = "Ann\xe2\x84\xa2";
+    Settle();
+
+    // The mouse over each light in turn: this player's is one of them.
+    std::vector<std::string> named;
+
+    for (size_t light = 0; light < GlobalLog()->Room.Players().size(); light++)
+    {
+        MCClassicStage::StageMove(MCClassicTokens::Lights::LightsLeft + MCClassicStage::StageExtra() +
+                                      static_cast<int32_t>(light) * MCClassicTokens::Lights::LightWidth +
+                                      MCClassicTokens::Lights::LightWidth / 2,
+                                  MCClassicTokens::Lights::LightHeight / 2);
+        Settle();
+        named.push_back(shop.HelpLine());
+    }
+
+    CHECK_EQ(std::ranges::count(named, "Ann\x99"), 1);
 }
 
 /// <summary>
