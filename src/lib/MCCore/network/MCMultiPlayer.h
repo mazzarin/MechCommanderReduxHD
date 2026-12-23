@@ -1287,13 +1287,14 @@ public:
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
     /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h); a co-op
     /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
+    /// Whether the player's machine held the session (<paramref name="heldSession"/>), which was the room's host then.
     /// </summary>
-    void PlayerLeftGame(uint32_t playerID);
+    void PlayerLeftGame(uint32_t playerID, bool heldSession);
 
     /// <summary>
-    /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
-    /// a room's next session handed on while its games are on their results, where a leave moves nothing else. Hosting it,
-    /// this game sets itself up when the old host's set-up never came.
+    /// Port-only (SPEC-rematch.md): the room's host gone, at any stage: the session's host and server as the transport has
+    /// them, this game's part with them. Hosting it now, this game has the match options it played by
+    /// (<see cref="TakeRoomOptions"/>), and sets itself up when the old host's set-up never came.
     /// </summary>
     void TakeSessionHost();
 
@@ -1405,7 +1406,9 @@ public:
     bool IsServer = false;
     /// <summary>Whether this machine hosted the session.</summary>
     bool IsHost = false;
-    /// <summary>Set when the host left and the server took over.</summary>
+    /// <summary>
+    /// Set when the host left and the server took over; port-only (Redux HD): of this match, forgotten as the next starts.
+    /// </summary>
     bool HostLeft = false;
     /// <summary>This machine's check-in id (player slot; -1 until known, 0 on a scripted server).</summary>
     int32_t CheckInId = -1;

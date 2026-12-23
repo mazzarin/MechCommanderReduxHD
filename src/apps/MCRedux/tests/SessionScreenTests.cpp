@@ -4368,6 +4368,7 @@ TEST_CASE_ISOLATED("game: a room on a map with settings of its own starts MATCH 
 
     // The room rolled over to it: what the room played is its own, the map's values not taken again as it reloads.
     game.IsHost = true;
+    game.TakeRoomOptions();
     room.TakeOverRoom("BOB");
     CHECK(game.MatchOptions == played);
     Settle();

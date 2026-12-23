@@ -1602,6 +1602,7 @@ namespace
     void HostGone()
     {
         MultiPlayer()->IsHost = 1;
+        MultiPlayer()->TakeRoomOptions();
         GlobalLog()->Room.TakeOverRoom(IronsideName);
     }
 

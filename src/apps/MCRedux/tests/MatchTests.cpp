@@ -3538,6 +3538,8 @@ namespace
     /// <summary>The teams' points the host of three sets, neither the map's own.</summary>
     constexpr std::string_view ThreePoints1 = "250,000";
     constexpr std::string_view ThreePoints2 = "350,000";
+    /// <summary>The match option the host of three picks (ARTILLERY off), which no other game has as its own.</summary>
+    constexpr uint32_t ThreeRule = MCMatchRule::NoArtillery;
 
     /// <summary>The file with <paramref name="name"/>'s game's <paramref name="word"/>.</summary>
     std::filesystem::path WordOf(const std::filesystem::path& folder, std::string_view word, std::string_view name)
@@ -3635,6 +3637,8 @@ namespace
         Say(folder / AnnInRoomSignal, "1");
         WaitForGuest(ThirdName, [&ended] { return ended(ThirdName); });
         PutInPlaces(places);
+        // Picked as MATCH OPTIONS picks it: this host's own, over which the map's come.
+        MultiPlayer()->OwnOptions.Rules = MultiPlayer()->WantedRules() | ThreeRule;
         GlobalLog()->Room.ChooseMission(DefaultMap);
         WaitForDataCheck();
         MCRoomScreen::TypePoints(MCRoomModel::Team1, ThreePoints1);
@@ -3797,6 +3801,14 @@ namespace
         const bool hosts = name == ThirdName;
         PlayTo("CAT the host", [hosts] { return (MultiPlayer()->IsHost != 0) == hosts; });
         CHECK(MCCampaignMenu::Shown());
+
+        // BOB's match option, through ANN's room and her planning: CAT's now, for the room her match goes back to.
+        if (hosts)
+        {
+            CHECK((MultiPlayer()->MatchOptions.Rules.value_or(0) & ThreeRule) != 0);
+        }
+
+        CHECK((MultiPlayer()->Played.Rules.value_or(0) & ThreeRule) != 0);
         IntoTheBattle();
         CHECK_EQ(Side(true).size(), MechsFielded());
         CHECK_EQ(Side(false).size(), MechsFielded());

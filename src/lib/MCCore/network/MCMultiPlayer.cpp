@@ -2008,11 +2008,14 @@ bool MCMultiPlayer::MatchPlansOn(uint32_t leaving) const
                                  { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; })));
 }
 
-void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
+void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
 {
     // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
     const uint32_t hostId = HostID;
     const uint32_t serverId = ServerID;
+    // Port-only (Redux HD): the room's host gone: the player its set-up named, or the one whose machine held the session (a
+    // set-up that never came names nobody). Never by the server's number alone, which 0.9.3's host moves at START.
+    const bool hostGone = playerID == hostId || heldSession;
 
     // Port (personal): the match's report counts the players lost (main/MCTelemetry.h).
     MCTelemetry::PlayerLost();
@@ -2024,11 +2027,18 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (EventsToMissionResultsScreen != 0)
     {
-        // Port-only (SPEC-rematch.md): the room's next session, its host gone: this game may host it now, still on its
-        // results, and a player who joins before its room opens is set up by it as by any host (HandleSysCreatePlayer).
-        if (MCRoomEnd::InNextSession())
+        // Port-only (SPEC-rematch.md): the room's host gone, from the match's session or the room's next: this game may
+        // host it now, still on its results, and a player who joins before its room opens is set up by it as by any host
+        // (HandleSysCreatePlayer). Not in a session whose server an earlier build's host moved: it has gone to one game,
+        // the match to another, and neither can host the room alone.
+        if (hostGone)
         {
-            TakeSessionHost();
+            HostLeft = true;
+
+            if (SessionManager->HubPlayer() == SessionManager->ServerID)
+            {
+                TakeSessionHost();
+            }
         }
 
         return;
@@ -2083,11 +2093,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         return;
     }
 
-    if (playerID == HostID)
+    if (hostGone)
     {
-        HostID = SessionManager->ServerID;
         HostLeft = true;
-        IsHost = SessionManager->IsHost;
+        TakeSessionHost();
     }
 
     if (SessionManager->IsHost)
@@ -2117,14 +2126,7 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         }
     }
 
-    // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every player
-    // (SendPlayersRules): as a guest it said it does.
-    if (IsHost && !wasHost && LaunchedFromLobby)
-    {
-        SendPlayersRules();
-    }
-
-    if (playerID == ServerID && InLogistics && PrepareScenarioReceived)
+    if (playerID == serverId && InLogistics && PrepareScenarioReceived)
     {
         SendPlayerCheckIn();
     }
@@ -2143,13 +2145,6 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (InMission)
     {
-        // Port-only (Redux HD): the match's host gone, its match options are this game's as it becomes the host, for the
-        // room its REMATCH opens, as for a room left to it (MCRoomModel::TakeOverRoom).
-        if (IsHost && !wasHost)
-        {
-            TakeRoomOptions();
-        }
-
         if (IsServer && !wasServer)
         {
             TakeOverMovers(*this);
@@ -2227,6 +2222,11 @@ void MCMultiPlayer::TakeRoomOptions()
         OptionsBeforeTakeOver = OwnOptions;
     }
 
+    // The host's choices were what the room played, as far as every game in it plays them; this game's own (its command
+    // line's) are no longer the room's, and what the room played is this host's own now, the rows another map leaves out
+    // starting at it (the room's map gave its starting values already, its host's taking them, and loads again once the
+    // room is this game's). Taken at once: the next frame's tend sends the match options of a game that hosts
+    // (UpdateMatchOptions), which would send this game's own as the room's.
     MatchOptions = Played;
     OwnOptions = Played;
     MapOptionsFrom = RoomMap.Packet;
@@ -2243,6 +2243,13 @@ void MCMultiPlayer::TakeSessionHost()
     if (IsHost && !wasHost)
     {
         TakeRoomOptions();
+
+        // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every
+        // player (SendPlayersRules): as a guest it said it does.
+        if (LaunchedFromLobby)
+        {
+            SendPlayersRules();
+        }
     }
 
     if (!IsHost || AllPlayerGroupID != 0)

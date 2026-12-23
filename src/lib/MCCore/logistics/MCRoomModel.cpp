@@ -1824,16 +1824,6 @@ auto MCRoomModel::PlaceBackInSlots() -> void
 
 auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
 {
-    // Port-only (Redux HD): the host's choices were what the room played, as far as every game in it plays them; this
-    // game's own (its command line's) are no longer the room's, and what the room played is this host's own now, the
-    // rows another map leaves out starting at it (the room's map gave its starting values already, its host's taking
-    // them, and loads again below). Taken at once: the next frame's tend sends the match options of a game that hosts
-    // (MCMultiPlayer::UpdateMatchOptions), which would send this game's own as the room's before the look below.
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
-    {
-        game->TakeRoomOptions();
-    }
-
     // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room's campaign with it, from the save this game was
     // sent. A co-op room by its mission, or by its host's word while this game hasn't loaded that yet.
     const bool coop = MCCoopRoom::MissionOf(LoadedMission).has_value() || MCCoopSession::RoomTold();
@@ -1852,11 +1842,7 @@ auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
 
 auto MCRoomModel::LeaveCoopRoom() -> void
 {
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-
-    if (manager.DirectPlay != nullptr &&
-        std::ranges::any_of(manager.GetPlayers(nullptr), [&manager](const auto& player)
-                            { return player != nullptr && manager.DirectPlay->ComingBack(player->Id); }))
+    if (MultiPlayer()->SessionManager->AnyComingBack())
     {
         return;
     }

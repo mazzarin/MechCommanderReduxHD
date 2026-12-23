@@ -396,8 +396,11 @@ void HandleAppPlayerSetup(uint32_t, std::span<const uint8_t> msg)
     }
 
     game.InitUpdateFrequencies();
-    game.HostID = sessionManager.ServerID;
-    game.ServerID = game.HostID;
+    // Port fix (Redux HD): the host is the player whose machine holds the session. The server, which 0.9.3's host moves to
+    // the machine with the most memory at START, was taken for it by a guest set up after that.
+    const uint32_t hub = sessionManager.HubPlayer();
+    game.HostID = hub != 0 ? hub : sessionManager.ServerID;
+    game.ServerID = sessionManager.ServerID;
     game.AllPlayerGroupID = setup.AllPlayerGroupID;
     game.ClanGroupID = setup.ClanGroupID;
     game.InnerSphereGroupID = setup.InnerSphereGroupID;
@@ -2288,7 +2291,7 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
             {
                 // Port-only (Redux HD; SPEC-rematch.md): one of the match's players gone without REMATCH chose DONE.
                 MCRoomEnd::PlayerLeft(destroy.dpId);
-                Game().PlayerLeftGame(destroy.dpId);
+                Game().PlayerLeftGame(destroy.dpId, (destroy.dwFlags & DPPLAYER_SERVERPLAYER) != 0);
             }
 
             break;

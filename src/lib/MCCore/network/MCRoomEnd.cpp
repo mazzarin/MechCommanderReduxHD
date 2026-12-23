@@ -871,6 +871,12 @@ namespace
             return;
         }
 
+        // Taken over from a host just gone, and a guest's game hasn't come back to this one yet: told once it has (NextDue).
+        if (game->SessionManager->AnyComingBack())
+        {
+            return;
+        }
+
         MatchRoom->Guests = TakingGuests(*game);
 
         // An internet game keeps its place on the service through the leave, to come back to with the same code.
@@ -1226,14 +1232,18 @@ namespace
 
     /// <summary>
     /// Port-only (the same): whether this game's results offer its host NEXT MISSION in the session (GoesOnInSession): a
-    /// launcher's, or one's from the menus who hosted the mission from its start. A match of MCO's it took over has none.
+    /// launcher's, or one's from the menus who hosted the mission from its start. A match of MCO's it took over has none,
+    /// nor has a game whose session came to it at the results: the campaign is its first host's to go on with.
     /// </summary>
     bool OffersGoingOn()
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        const MCOptionalRef<MCCoopSession> coop = MCCoopSession::Current();
+        const bool hosted =
+            LauncherCoop() ? coop.has_value() && coop->get().Hosting
+                           : MatchRoom.has_value() && MatchRoom->Hosting && MatchRoom->From != MCRoomEnd::MCGames::Mco;
 
-        if (!LauncherCoop() &&
-            (!MatchRoom.has_value() || !MatchRoom->Hosting || MatchRoom->From == MCRoomEnd::MCGames::Mco))
+        if (!hosted)
         {
             return false;
         }
@@ -1923,6 +1933,8 @@ auto MCRoomEnd::MatchStarts() -> void
 
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
     {
+        // Port fix (Redux HD): the host this match loses, not one lost before it (its room's, or an earlier match's).
+        game->HostLeft = false;
         game->NamesAtStart.clear();
 
         for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
@@ -2211,8 +2223,8 @@ auto MCRoomEnd::WaitsForHost() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     // A launcher's co-op guest too: it had DONE alone, which ends its game, and the host's NEXT MISSION takes it along.
-    return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->CoopHostGone &&
-           MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
+    return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->HostLeft &&
+           !game->CoopHostGone && MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
            game->SessionManager->CurrentSession() != nullptr && !WaitedHostName().empty();
 }
 

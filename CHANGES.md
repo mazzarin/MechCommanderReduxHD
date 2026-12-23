@@ -810,6 +810,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
   again in the rematch's room and in the next one they join. Before, they had none until they closed the game.
 - **Redux HD.** A co-op host's RESTART waits for a player still on the last mission's results. Before, that player could
   be told that the connection was lost.
+- **Redux HD.** When the host's game crashes on a match's results, the next player hosts the rematch, with the host's
+  match options. Before, REMATCH waited half a minute for the host, then gave up.
+- **Redux HD.** When the host leaves during a match's planning, or as its battle loads, the host's match options stay in
+  force after it, as they do when the host leaves the battle. Before, the next host's own came back.
+- **Redux HD.** A co-op player's results have only DONE once the host's game has crashed. Before, NEXT MISSION went on
+  waiting, with nobody left to go on with the campaign.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 
 ### Graphics and Text

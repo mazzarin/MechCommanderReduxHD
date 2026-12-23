@@ -261,6 +261,11 @@ public:
     /// START).
     /// </summary>
     uint32_t HubPlayer() const;
+    /// <summary>
+    /// Port-only (Redux HD), a new host: whether a player's machine is yet to come back to it after the rollover
+    /// (MCDirectPlay::ComingBack): left meanwhile, the session is lost to that player.
+    /// </summary>
+    bool AnyComingBack() const;
     /// <summary>The host closes the session to new players.</summary>
     /// <returns>Whether it was locked (false when not hosting, or the session is another machine's).</returns>
     bool LockSession();

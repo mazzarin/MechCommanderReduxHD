@@ -696,7 +696,7 @@ namespace MCTestGuest
         Send(to, message);
     }
 
-    void Host::SendNumbers(uint32_t to, std::initializer_list<uint32_t> players)
+    void Host::SendNumbers(uint32_t to, std::span<const uint32_t> players)
     {
         MCFIPlayerNumbersMessage message{};
         message.Header = LinkupHeader(MCLinkupMessageType::PlayerNumbers, FIMSG_GUARANTEED);

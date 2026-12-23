@@ -33,6 +33,12 @@ uint32_t MCSessionManager::HubPlayer() const
     return hub != Players.end() ? (*hub)->Id : 0;
 }
 
+bool MCSessionManager::AnyComingBack() const
+{
+    return DirectPlay != nullptr && std::ranges::any_of(Players, [this](const std::shared_ptr<MCFidpPlayer>& player)
+                                                        { return DirectPlay->ComingBack(player->Id); });
+}
+
 bool MCSessionManager::MaySend(MCLinkupMessageType type, uint32_t fromID) const
 {
     switch (type)
