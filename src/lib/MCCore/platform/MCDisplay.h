@@ -86,7 +86,7 @@ struct MCScreenFit
     bool OwnPixels = false;
     /// <summary>
     /// Port-only: the fewest window pixels AUTO's whole number gives each of the screen's; short of it, AUTO's lines are
-    /// kept (<see cref="MCDisplay::SharpScreen"/>: two).
+    /// kept (<see cref="MCDisplay::SharpScreen"/>: two), unless the window is too narrow for them.
     /// </summary>
     int LeastStretch = 1;
     /// <summary>

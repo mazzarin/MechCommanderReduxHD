@@ -242,6 +242,13 @@ namespace
     constexpr double AutoScaleStep = 0.25;
     constexpr double AutoScaleMost = 2.0;
 
+    /// <summary>How wide a screen of <paramref name="lines"/> lines is at a window's aspect.</summary>
+    int WidthAtAspect(int pixelWidth, int pixelHeight, int lines)
+    {
+        return static_cast<int>(
+            std::lround(static_cast<double>(pixelWidth) * lines / static_cast<double>(pixelHeight)));
+    }
+
     /// <summary>
     /// Port fix: how many of a window's lines, <paramref name="pixelHeight"/> of them, each of AUTO's screen lines takes:
     /// the whole number nearest its stretch over <paramref name="autoLines"/>, its screen (the window's lines over it)
@@ -250,7 +257,9 @@ namespace
     /// <paramref name="pixelWidth"/> pixels wide, under its narrowest. Shown at a fraction (540 lines in 1440, 2.67
     /// each), the 1998 art's pixels took 2 or 3 of the window's: the battle cards' health pips 5 or 6 pixels wide,
     /// letters' strokes thick and thin. A screen drawn at the size it is shown (not
-    /// <see cref="MCScreenFit::OwnPixels"/>) is only softer at a fraction, so there it is never made smaller for it.
+    /// <see cref="MCScreenFit::OwnPixels"/>) is only softer at a fraction, so there it is never made smaller for it. <see cref="MCScreenFit::LeastStretch"/> and
+    /// <see cref="MCScreenFit::FillsWindow"/> don't hold in a window too narrow for AUTO's own lines (640x719: 480 of them
+    /// are 427 columns at its aspect, under the narrowest screen's): the player would see less with nothing larger.
     /// </summary>
     int WholeStretch(int pixelWidth, int pixelHeight, int autoLines, int most, const MCScreenFit& fit)
     {
@@ -261,9 +270,10 @@ namespace
 
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
+        const bool narrow = WidthAtAspect(pixelWidth, pixelHeight, autoLines) < fit.MinWidth;
         const bool even = !fit.FillsWindow || (pixelWidth % whole == 0 && pixelHeight % whole == 0);
-        const int tallest = fit.OwnPixels && even ? most : std::min(most, autoLines);
-        return whole >= fit.LeastStretch && lines >= fit.MinHeight && lines <= tallest &&
+        const int tallest = fit.OwnPixels && (even || narrow) ? most : std::min(most, autoLines);
+        return (whole >= fit.LeastStretch || narrow) && lines >= fit.MinHeight && lines <= tallest &&
                        pixelWidth / whole >= fit.MinWidth
                    ? whole
                    : 0;
@@ -376,8 +386,7 @@ SDL_Point MCDisplay::FollowingScreenSize(int pixelWidth, int pixelHeight, float 
     // A window taller than the most: that many lines, as wide as the window's aspect makes them.
     if (maxHeight > 0 && pixelHeight > maxHeight)
     {
-        pixelWidth = static_cast<int>(
-            std::lround(static_cast<double>(pixelWidth) * maxHeight / static_cast<double>(pixelHeight)));
+        pixelWidth = WidthAtAspect(pixelWidth, pixelHeight, maxHeight);
         pixelHeight = maxHeight;
     }
 
