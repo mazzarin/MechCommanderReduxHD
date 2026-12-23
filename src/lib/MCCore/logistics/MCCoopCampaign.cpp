@@ -1286,6 +1286,12 @@ std::optional<size_t> MCCoopCampaign::Seat(std::string_view key, std::string_vie
         {
             return sitDown(static_cast<size_t>(kept - Seats.begin()));
         }
+
+        // Port fix (Redux HD): another player sits in the key's seat: no second one is given it.
+        if (HasOtherSeat(key, Seats.size()))
+        {
+            return std::nullopt;
+        }
     }
 
     // A newcomer: the first seat whose player is away.
@@ -1310,11 +1316,17 @@ bool MCCoopCampaign::KeptFor(std::string_view key, uint32_t player) const
                                                { return seat.Key == key && (!seat.Present || seat.Player == player); });
 }
 
+bool MCCoopCampaign::HasOtherSeat(std::string_view key, size_t seat) const
+{
+    return !key.empty() && std::ranges::any_of(std::views::iota(size_t{0}, Seats.size()),
+                                               [&](size_t at) { return at != seat && Seats[at].Key == key; });
+}
+
 bool MCCoopCampaign::SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat)
 {
     const bool opens = seat == Seats.size() && Seats.size() < MostSeats;
 
-    if (!opens && (seat >= Seats.size() || Seats[seat].Present))
+    if ((!opens && (seat >= Seats.size() || Seats[seat].Present)) || HasOtherSeat(key, seat))
     {
         return false;
     }

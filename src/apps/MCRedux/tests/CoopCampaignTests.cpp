@@ -306,7 +306,8 @@ TEST_CASE("co-op seats: a player comes back to the seat kept for their key, what
 
 /// <summary>
 /// A newcomer takes the first seat whose player is away (its key and name become theirs), not the seat of a player
-/// with their name; a key whose seat another player sits in now (a copied user folder) is a newcomer's.
+/// with their name. Port fix (Redux HD): a key whose seat another player sits in now (a copied user folder, a player's
+/// old connection) is given no second seat; red before, it was a newcomer's.
 /// </summary>
 TEST_CASE("co-op seats: a newcomer takes the first seat whose player is away, never one by name")
 {
@@ -323,12 +324,20 @@ TEST_CASE("co-op seats: a newcomer takes the first seat whose player is away, ne
     CHECK_EQ(campaign.Seats[0].Company.ResourcePoints, OpeningMark);
     CHECK_EQ(campaign.Seats[1].Key, std::string(BobKey));
 
-    // A second game with Cy's key while Cy sits: Bob's seat, away, as a newcomer.
-    CHECK_EQ(campaign.Seat(CyKey, Dee, DeePlayer), std::optional<size_t>(1));
-    CHECK_EQ(campaign.Seats[1].Name, std::string(Dee));
+    // A second game with Cy's key while Cy sits: neither Bob's seat, away, nor a new one.
+    CHECK(!campaign.Seat(CyKey, Dee, DeePlayer).has_value());
+    CHECK(!campaign.SeatAt(CyKey, Dee, DeePlayer, 1));
+    CHECK(!campaign.SeatAt(CyKey, Dee, DeePlayer, campaign.Seats.size()));
+    CHECK_EQ(campaign.Seats.size(), size_t{2});
+    CHECK_EQ(campaign.Seats[1].Key, std::string(BobKey));
+
+    // Cy away: their own seat is theirs again, no other.
+    CHECK(campaign.Leave(CyPlayer));
+    CHECK(!campaign.SeatAt(CyKey, Cy, LaterPlayer, 1));
+    CHECK(campaign.SeatAt(CyKey, Cy, LaterPlayer, 0));
+    CHECK_EQ(campaign.SeatOf(LaterPlayer), std::optional<size_t>(0));
 
     // An empty key is never a seat's.
-    CHECK(campaign.Leave(DeePlayer));
     campaign.Seats[1].Key.clear();
     CHECK_EQ(campaign.Seat({}, Ann, AnnPlayer), std::optional<size_t>(1));
     // Asked again, still the one seat: never a second as a newcomer's.

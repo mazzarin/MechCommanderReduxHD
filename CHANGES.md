@@ -780,6 +780,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for it. Before, it came back as another room, which they couldn't find.
 - **Redux HD.** A launcher's match on a fan map starts with the points the map's room would. Before, a map whose file
   gives a team none left that team nothing to buy with.
+- **Redux HD.** A player has one seat in a co-op campaign. Before, the host could give another to a connection its player
+  had lost, or to another computer with a copy of the same user folder.
 
 ### Graphics and Text
 

@@ -247,12 +247,19 @@ void MCCoopRoomModel::Read()
             continue;
         }
 
-        waiting.push_back(
-            MCCoopRoomWaiter{.Player = player.Id,
-                             .Name = player.Name,
-                             .Colour = MCChatView::ColourOf(player.Number),
-                             .Me = player.Me,
-                             .Seats = _Hosting && session->get().Asked(player.Id) ? open : std::vector<int>()});
+        std::vector<int> offered;
+
+        if (_Hosting)
+        {
+            std::ranges::copy_if(open, std::back_inserter(offered), [&](int number)
+                                 { return session->get().CanSeat(player.Id, static_cast<size_t>(number - 1)); });
+        }
+
+        waiting.push_back(MCCoopRoomWaiter{.Player = player.Id,
+                                           .Name = player.Name,
+                                           .Colour = MCChatView::ColourOf(player.Number),
+                                           .Me = player.Me,
+                                           .Seats = std::move(offered)});
     }
 
     _Waiting = std::move(waiting);

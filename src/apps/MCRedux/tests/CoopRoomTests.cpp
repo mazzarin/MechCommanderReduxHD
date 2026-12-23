@@ -2031,8 +2031,11 @@ TEST_CASE_ISOLATED("game: a new co-op campaign keeps a player's seat when they l
 
 /// <summary>
 /// Port fix (Redux HD): a co-op player who lost the connection and joined again before the room knew the old one was gone
-/// has their own seat back at once; the old one gone after takes nothing with it. Red before: a new campaign gave them a
-/// second seat, its start dealt among the two of them, and a kept one left them waiting for the host.
+/// has their own seat back at once; the old one, still in the room, can be put in no other, and gone after takes nothing
+/// with it. Nor does a game with the host's own key (a copy of its user folder) get a seat. Red before: a new campaign
+/// gave them a second seat, its start dealt among the two of them, and a kept one left them waiting for the host; then
+/// the host's button gave the old connection a second seat under the same key, saved, and a new campaign dealt the
+/// host's key one.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op player back before their old connection is gone sits in their own seat")
 {
@@ -2070,15 +2073,48 @@ TEST_CASE_ISOLATED("game: a co-op player back before their old connection is gon
         CHECK(!Session().Campaign.SeatOf(lost->Id()).has_value());
         CHECK_EQ(Session().Campaign.Seats.size(), TwoSeats.size());
 
-        // This game's own seat is never another's to take, whatever key it asks with.
-        CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+        // The old connection waits with no seat button (the third seat is open), and isn't seated if it's pressed.
+        const auto offered = [](std::string_view name)
+        {
+            return std::ranges::contains(RoomShown().Coop().Seen().Buttons,
+                                         std::format("{}: Seat {}", name, KestrelSeat + 1));
+        };
 
-        const uint32_t gone = lost->Id();
-        lost->Leave();
-        REQUIRE(SettleUntil([gone] { return !MCTestGuest::RoomShows(gone); }));
-        Settle();
+        CHECK_EQ(RoomShown().Coop().Seen().Waiting, std::vector<std::string>{std::string(IronsideName)});
+        CHECK(!offered(IronsideName));
+        CHECK(!RoomShown().Coop().PressSeat(lost->Id(), static_cast<int>(KestrelSeat + 1)));
+        CHECK(!MCCoopSession::SeatPlayer(lost->Id(), KestrelSeat));
+        CHECK(!Session().Campaign.SeatOf(lost->Id()).has_value());
+
+        const auto leaves = [](const std::unique_ptr<Guest>& guest)
+        {
+            const uint32_t gone = guest->Id();
+            guest->Leave();
+            REQUIRE(SettleUntil([gone] { return !MCTestGuest::RoomShows(gone); }));
+            Settle();
+        };
+
+        leaves(lost);
         CHECK_EQ(Session().Campaign.SeatOf(back->Id()), std::optional(IronsideSeat));
+
+        // A game with this one's key: this game's seat stays its own, and the other is given none.
+        const std::unique_ptr<Guest> twin = JoinAndAsk(port, TalonName, MCCoopSeatSecret());
+        CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+        CHECK(!Session().Campaign.SeatOf(twin->Id()).has_value());
+        CHECK(!offered(TalonName));
+        CHECK(!MCCoopSession::SeatPlayer(twin->Id(), KestrelSeat));
+        leaves(twin);
         CHECK(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+
+        // The campaign as saved, read again: each key's one seat.
+        const std::expected<MCCoopCampaign, std::string> saved =
+            MCCoopCampaign::ReadCopy(Session().Campaign.Id)
+                .and_then([](const std::vector<uint8_t>& copy) { return MCCoopCampaign::FromImage(copy); });
+        REQUIRE(saved.has_value());
+        CHECK_EQ(saved->Seats.size(), TwoSeats.size());
+        std::set<std::string> keys;
+        std::ranges::transform(saved->Seats, std::inserter(keys, keys.end()), &MCCoopSeat::Key);
+        CHECK_EQ(keys.size(), saved->Seats.size());
         MCRoomEnd::Leave();
         REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
     }

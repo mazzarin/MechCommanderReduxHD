@@ -714,6 +714,12 @@ bool MCCoopSession::StepDifficulty(int32_t steps)
     return SetDifficulty(((OwnDifficulty() + steps) % MCCoopDifficulties + MCCoopDifficulties) % MCCoopDifficulties);
 }
 
+bool MCCoopSession::CanSeat(uint32_t player, size_t seat) const
+{
+    const auto guest = _Guests.find(player);
+    return guest != _Guests.end() && !Campaign.HasOtherSeat(guest->second.Key, seat);
+}
+
 bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -1258,14 +1264,17 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
     // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
     // until its first planning: in a seat of their own, an absent player's kept for them as ever (the host replaces one).
+    // Port fix (Redux HD): with this game's own key (a copy of its user folder), it waits: a new campaign dealt it a
+    // second seat under the key.
     const size_t seats = session.Campaign.Seats.size();
     const bool kept = session.Campaign.KeptFor(guest.Key, from);
+    const bool taken = !kept && session.Campaign.HasOtherSeat(guest.Key, seats);
 
-    if (!kept && (!session._Fresh || seats >= MCCoopCampaign::MostSeats))
+    if (!kept && (taken || !session._Fresh || seats >= MCCoopCampaign::MostSeats))
     {
-        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key "
-                "(%.*s...)",
-                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), guest.Key.c_str());
+        SDL_Log("Co-op: player %u (%s) waits, not in a seat: campaign %s's seat for its key (%.*s...) is %s", from,
+                ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), guest.Key.c_str(),
+                taken ? "another player's now" : "none: the host's to seat");
         session.SendTable();
         CheckRoom();
         return;

@@ -593,6 +593,13 @@ public:
     bool Asked(uint32_t player) const { return _Guests.contains(player); }
 
     /// <summary>
+    /// Port fix (Redux HD): the host's: whether player <paramref name="player"/>, who asked for a seat, may be given seat
+    /// <paramref name="seat"/>: not while its key's is another (MCCoopCampaign::HasOtherSeat): a player's old connection,
+    /// once they're back in their seat, or a game with another's key.
+    /// </summary>
+    bool CanSeat(uint32_t player, size_t seat) const;
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the host's: whether guest
     /// <paramref name="player"/> said its disk didn't take the last save it has taken (MCCoopCopyKept::NotKept): it plays
     /// on, but its copy of the campaign isn't that save.
