@@ -2313,6 +2313,56 @@ TEST_CASE_ISOLATED(
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a LAN host's DONE on <paramref name="port"/>, as its results show or
+    /// (<paramref name="told"/>) once ANN's game is told of the room's next session: its results stay until the step to
+    /// it is over and her game is in it, then close, handing the room on.
+    /// </summary>
+    void CheckDoneHandsOn(std::string_view port, bool told)
+    {
+        const std::string address = std::format("127.0.0.1:{}", port);
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        ManualClock clock;
+        MCSessionManager& manager = HostMatchRoom(address);
+        Guest ann("ANN", MCMatchRule::Supported);
+        ann.SayItHas(MCMatchFeature::Supported);
+        REQUIRE(ann.Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann.Id()); }));
+        MCRoomEnd::MatchStarts();
+        MultiPlayer()->InMission = true;
+        IsMPlayerGame = true;
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+
+        if (told)
+        {
+            REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
+        }
+
+        // DONE: the results stay, REMATCH gone, through the step and the next session's first moments.
+        results->MoveOn();
+        Settle();
+        CHECK(Mission()->State == MCMissionState::Results);
+        CHECK(!results->RematchShown());
+        REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
+        ann.Leave();
+        REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+        Settle();
+        CHECK(Mission()->State == MCMissionState::Results);
+
+        // ANN's game in: the results close onto the games, the room handed on.
+        Guest annNext("ANN", MCMatchRule::Supported);
+        annNext.SayItHas(MCMatchFeature::Supported);
+        REQUIRE(annNext.Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+        IsMPlayerGame = false;
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): the host's DONE as its results show, its step to the room's next session under way:
 /// its results stay until the step is over and ANN's game is in the next session, then close, handing the room on.
@@ -2320,45 +2370,23 @@ TEST_CASE_ISOLATED(
 TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN host's DONE during its step to the next session waits to "
                    "hand the room on")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        CheckDoneHandsOn("28930", true);
     }
+}
 
-    constexpr std::string_view Port = "28930";
-    const std::string address = std::format("127.0.0.1:{}", Port);
-    const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::StartLogistics());
-    REQUIRE(MCTestGame::StartCampaignMission());
-    ManualClock clock;
-    MCSessionManager& manager = HostMatchRoom(address);
-    Guest ann("ANN", MCMatchRule::Supported);
-    ann.SayItHas(MCMatchFeature::Supported);
-    REQUIRE(ann.Join(*manager.DirectPlay, address));
-    REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann.Id()); }));
-    MCRoomEnd::MatchStarts();
-    MultiPlayer()->InMission = true;
-    IsMPlayerGame = true;
-
-    // DONE as ANN is told: the results stay, REMATCH gone, through the step and the next session's first moments.
-    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
-    REQUIRE(results != nullptr);
-    REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
-    results->MoveOn();
-    Settle();
-    CHECK(Mission()->State == MCMissionState::Results);
-    CHECK(!results->RematchShown());
-    ann.Leave();
-    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
-    Settle();
-    CHECK(Mission()->State == MCMissionState::Results);
-
-    // ANN's game in: the results close onto the games, the room handed on.
-    Guest annNext("ANN", MCMatchRule::Supported);
-    annNext.SayItHas(MCMatchFeature::Supported);
-    REQUIRE(annNext.Join(*manager.DirectPlay, address));
-    REQUIRE(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
-    IsMPlayerGame = false;
+/// <summary>
+/// Port fix (Redux HD; SPEC-rematch.md): the host's DONE in the instant its results show, before its room's next session
+/// is begun, hands the room on too. Red before: its game left at once, and the room ended for everyone in it.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN host's DONE before its room's next session begins hands the "
+                   "room on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneHandsOn("29695", false);
+    }
 }
 
 namespace
