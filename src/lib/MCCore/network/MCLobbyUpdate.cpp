@@ -533,6 +533,7 @@ namespace
     void GiveUpHostWait(std::string_view text)
     {
         EndHostWait();
+        MCRoomEnd::ForgetRoom();
         MCHdArt::LetGoHold();
         MCCoopSession::LetGo();
         ShowJoinFailed(text);
@@ -641,7 +642,7 @@ namespace
 
             if (!sameRoom)
             {
-                KeptOnce.clear();
+                MCRoomEnd::ForgetRoom();
             }
 
             RoomLeft.reset();
@@ -1426,6 +1427,13 @@ auto MCLobbyUpdate::BackInRoom() -> void
 auto MCLobbyUpdate::ForgetPlaces() -> void
 {
     Coming.clear();
+    KeptOnce.clear();
+    RoomLeft.reset();
+}
+
+auto MCLobbyUpdate::KeepsPlaces() -> bool
+{
+    return !Coming.empty() || !KeptOnce.empty() || RoomLeft.has_value();
 }
 
 auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
@@ -1433,9 +1441,7 @@ auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     SDL_Log("Lobby updates: joining the host's room at %s again", room.Address.c_str());
     // A new room, which has kept no one's place.
-    RoomLeft.reset();
-    Coming.clear();
-    KeptOnce.clear();
+    ForgetPlaces();
     manager.ConnectTcp(room.Address);
     ShowWaitingDialog(room.Text);
     const Clock::time_point now = Now();

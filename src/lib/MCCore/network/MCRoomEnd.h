@@ -106,6 +106,19 @@ namespace MCRoomEnd
     /// </summary>
     inline constexpr std::chrono::seconds ReturnWait{15};
 
+    /// <summary>
+    /// Port-only (Redux HD): a room left for good: its match, its next session, its choices, what its host said and the
+    /// places it kept are forgotten together. Not one whose host restarts, until it's known not to come back
+    /// (network/MCLobbyUpdate.h).
+    /// </summary>
+    void ForgetRoom();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a room before left anything of itself here, which the next would take for its own:
+    /// asked at its door (MCGameJoin::Begin).
+    /// </summary>
+    bool LeftBehind();
+
     /// <summary>The games screen this game's room was reached from, as the room stands now.</summary>
     MCGames GamesOf();
 

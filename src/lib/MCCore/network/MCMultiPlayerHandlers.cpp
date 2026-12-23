@@ -2196,6 +2196,7 @@ namespace
         MCScreenFlow::Change("main menu",
                              [] { MCMenuScreens::ShowBack(MCMenuScreens::Main(), MCMenuScreens::MCBackWay::InPlace); });
         game.LeaveSession();
+        MCRoomEnd::ForgetRoom();
     }
 }
 

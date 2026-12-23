@@ -820,6 +820,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   their game could follow the host into the next mission's room.
 - **Redux HD.** A match's results keep REMATCH when the host, back in the room first, picks a co-op campaign there.
   Before, it became NEXT MISSION, and waited for the host.
+- **Redux HD.** When the host of a rematch's room restarts into an update and opens it again, the room starts afresh.
+  Before, the players back in it saw the host as still on the last match's results.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 
 ### Graphics and Text

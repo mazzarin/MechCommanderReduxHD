@@ -3,6 +3,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "lib/MCFatal.h"
 #include "logistics/MCCoopSession.h"
 #include "main/MCUpdater.h"
 #include "network/MCCoopListing.h"
@@ -11,6 +12,7 @@
 #include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRemove.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
 
 #include <charconv>
@@ -637,6 +639,9 @@ bool MCGameJoin::Begin(MCAsk ask)
         Refuse(_Ask->Hosting ? std::string(NotHostedText) : std::format(UnreachableFormat, _Ask->Shown), true);
         return false;
     }
+
+    // Port-only (Redux HD): the room before was forgotten as it was left (MCRoomEnd::ForgetRoom).
+    Assert(!MCRoomEnd::LeftBehind(), 0, "A room left something behind for the next");
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md): a new game plays what its host says, nothing of the last room's
     // (a co-op mission's kind among it): none until its match options come. A host that never sends them (1998's, base

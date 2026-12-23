@@ -238,8 +238,14 @@ namespace MCLobbyUpdate
     /// </summary>
     void KeepPlacesFor(std::span<const MCPlace> guests);
 
-    /// <summary>Port-only (Redux HD): the room is left for the games: the places it kept go with it.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): the room is left (MCRoomEnd::ForgetRoom): the places it kept go with it, and whose it has
+    /// kept once.
+    /// </summary>
     void ForgetPlaces();
+
+    /// <summary>Port-only (Redux HD): whether a room's places are kept here still (<see cref="ForgetPlaces"/>).</summary>
+    bool KeepsPlaces();
 
     /// <summary>Port-only (SPEC-rematch.md): whether the room keeps a rematch's place for the player named <paramref name="name"/>.</summary>
     bool KeepsPlaceOf(std::string_view name);

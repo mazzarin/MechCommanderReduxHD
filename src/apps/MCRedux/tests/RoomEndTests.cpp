@@ -2022,6 +2022,89 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a match's results stay its o
     CHECK(MCRoomEnd::InNextSession());
 }
 
+namespace
+{
+    /// <summary>
+    /// BOB's game (<paramref name="bob"/>) leaves the rematch's room this game is in to restart into an update: this game
+    /// waits for him.
+    /// </summary>
+    void WaitForBobsUpdate(Host& bob)
+    {
+        bob.Lock();
+        bob.SendUpdating(MultiPlayer()->SessionManager->MyPlayerID);
+        REQUIRE(SettleUntil([] { return !InSession(); }));
+        bob.Close();
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): BOB's new version hosts a new room: ANN's game, back with him there, has nothing of the rematch
+/// left. Red before: her room took itself for the rematch's still, and showed BOB on his results. The wait here is a
+/// launcher's guest's, which looks for him on the network (the stand-in service carries no session): an internet guest's
+/// is the same once its link is open.
+/// </summary>
+TEST_CASE_ISOLATED("game: a rematch's room hosted anew by its host's update keeps nothing of the match before")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29953";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    std::unique_ptr<Host> bob = FollowBobsNextSession(Port, [](Host& /*bob*/) {});
+    OpenRematchRoom();
+    REQUIRE(MCRoomEnd::InNextSession());
+    LobbyLaunchArgs.Active = true;
+    LobbyLaunchArgs.PlayerName = "ANN";
+    LobbyLaunchArgs.SessionName = "BOB'S GAME";
+    WaitForBobsUpdate(*bob);
+    bob.reset();
+    Host again;
+    again.MakesGroups();
+    REQUIRE(again.Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    REQUIRE(SettleUntil([] { return InSession() && OnScreen(MCMenuScreens::Room()); }));
+    Settle();
+    CHECK(!MCRoomEnd::InNextSession());
+    CHECK(!MCRoomEnd::OnResults(again.Id()));
+    CHECK(!MCRoomEnd::LeftBehind());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same, BOB never back: the wait over, his room is forgotten as any room left is. Red before:
+/// the next room ANN's game was in took itself for his rematch's. His room is on the loopback, this game's internet game
+/// a join of Bob's on the stand-in service, as an update's rejoin is an internet room's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a rematch's room whose host never comes back from its update is forgotten")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    std::unique_ptr<Host> bob = FollowBobsNextSession("29955", [](Host& /*bob*/) {});
+    OpenRematchRoom();
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(*MultiPlayer()->SessionManager, bobsGame);
+    WaitForBobsUpdate(*bob);
+    bob.reset();
+    CHECK_EQ(DialogText(), std::string("BOB is updating."));
+    ManualClock clock;
+    clock.Advance(MCLobbyUpdate::RejoinWait);
+    REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: it has closed."; }));
+    CHECK(!MCRoomEnd::InNextSession());
+    CHECK(!MCRoomEnd::LeftBehind());
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): BOB hosts the rematch's room and leaves it (his DONE) to this game, ANN's, still on its
 /// results. DAN joins before ANN's REMATCH: he's set up as in any room (his number and the team groups, his build's
