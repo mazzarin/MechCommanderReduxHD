@@ -1088,7 +1088,6 @@ namespace
     {
         HostGame()
         {
-            constexpr uint32_t HostPlayer = 1;
             constexpr uint32_t GuestPlayer = 2;
             constexpr float NeverSeconds = 1.0e6f;
             constexpr float WorldStateSeconds = 0.33f;
@@ -1100,16 +1099,11 @@ namespace
             game.WorldStateUpdateFrequency = WorldStateSeconds;
             MCSessionManager& session = *game.SessionManager;
             session.HasPlayerNumber = true;
-            session.MyPlayerID = HostPlayer;
 
-            for (const uint32_t id : {HostPlayer, GuestPlayer})
-            {
-                session.Players.push_back(
-                    std::make_shared<MCFidpPlayer>(id, DPNAME{std::format("Player {}", id), std::nullopt}, 0));
-                session.Players.back()->PlayerNumber = static_cast<int32_t>(id - HostPlayer);
-            }
-
-            Guest = session.Players.back();
+            // The guest alone: the session's own player isn't made here, so it isn't listed.
+            Guest = std::make_shared<MCFidpPlayer>(GuestPlayer, DPNAME{std::string("Guest"), std::nullopt}, 0);
+            Guest->PlayerNumber = 1;
+            session.Players.push_back(Guest);
             session.SendFault = [this](uint32_t, std::span<const uint8_t> message)
             {
                 Sent.push_back(static_cast<MCMPMessageType>(message[0]));
