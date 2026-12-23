@@ -170,6 +170,7 @@ namespace
     constexpr std::string_view ReadyMendPort = "29672";
     constexpr std::string_view NameOnTickerPort = "29673";
     constexpr std::string_view SmoothFontPort = "29674";
+    constexpr std::string_view HostsFirstPort = "29675";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -507,6 +508,25 @@ namespace
 
             REQUIRE(SettleUntil(answered));
             return *answer;
+        }
+
+        /// <summary>The seat states the host has sent, oldest first, by their heads.</summary>
+        std::vector<MCCoopImageHead> StatesSent() const
+        {
+            std::vector<MCCoopImageHead> heads;
+
+            for (const std::vector<uint8_t>& message : _Guests.front()->Watched(MCMPMessageType::CoopSeatState))
+            {
+                const std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+                REQUIRE(piece.has_value());
+
+                if (heads.empty() || heads.back().Revision != piece->Head.Revision)
+                {
+                    heads.push_back(piece->Head);
+                }
+            }
+
+            return heads;
         }
 
         /// <summary>
@@ -3211,6 +3231,45 @@ TEST_CASE_ISOLATED("game: a co-op host switches looks as a guest's buys come, th
             CHECK(screen.Logistics().StoreGoods().front().Avail.contains(std::to_string(inStore().Count)));
         }
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host buys, and a guest's order comes in the
+/// same frame. Each seat's state holds the shop, so the host's own goes out first, in a save before the one that answers
+/// the guest: the answer held a shop without what the host bought, and the guest kept a copy with it in no one's hands.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's buy is told before a guest's order of the same frame is answered")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(HostsFirstPort, TwoSeats);
+    const std::optional<size_t> hosts = Session().OwnSeatIn;
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    ResourcePoints = PlentyOfPoints;
+    Settle();
+    const size_t before = room.StatesSent().size();
+    const std::shared_ptr<MCLogInventoryItem> part = MCStore::ListedParts().front();
+    std::shared_ptr<MCLogInventoryItem> spare;
+
+    // As the host's screens buy: its seat goes out at a frame's end.
+    REQUIRE(
+        MCPlanningActions::BuyParts(*part, 1, MasterComponentList[part->MasterID].ResourcePoints, spare).has_value());
+    const MCCoopImageHead answer = room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = part->MasterID});
+    CHECK_EQ(answer.Answer, MCCoopAnswer::Done);
+    Settle();
+    const std::vector<MCCoopImageHead> sent = room.StatesSent();
+    REQUIRE_EQ(sent.size(), before + 2);
+    CHECK_EQ(std::optional<size_t>(sent[before].Seat), hosts);
+    CHECK_EQ(sent[before].Order, uint16_t{0});
+    CHECK_EQ(size_t{sent.back().Seat}, IronsideSeat);
+    CHECK_EQ(sent.back().Order, answer.Order);
+    CHECK_EQ(sent[before].Serial + 1, answer.Serial);
 }
 
 namespace

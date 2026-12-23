@@ -1660,6 +1660,11 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
     }
     else
     {
+        // Port-only: a change of the host's own not yet sent (MCPlanningActions::Tend sends it at most every quarter
+        // second) goes first, in a save of its own. Saved with this order instead, the shop it changed reached the guests
+        // in this seat's state, before the host's seat did.
+        MCPlanningActions::SendOwnSeat();
+
         {
             MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
             const MCCoopSeatInUse inUse(company);
