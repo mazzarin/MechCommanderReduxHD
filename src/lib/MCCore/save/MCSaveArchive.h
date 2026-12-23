@@ -35,6 +35,9 @@ struct MCFieldNote
     MCFieldMark Mark = MCFieldMark::Saved;
     /// <summary>Why it isn't saved.</summary>
     std::string_view Why;
+    /// <summary>The enum whose values a saved field holds, and its values' names: what a save has for them.</summary>
+    std::string_view Enum = {};
+    std::span<const std::string_view> EnumNames = {};
 };
 
 /// <summary>
@@ -100,7 +103,7 @@ public:
     {
         if (Noting())
         {
-            _Notes->push_back({.Class = _Class, .Field = name, .Mark = MCFieldMark::Saved, .Why = {}});
+            NoteSaved<T>(name);
             return;
         }
 
@@ -236,6 +239,7 @@ private:
         std::string_view _Class;
     };
 
+    template <typename T> void NoteSaved(std::string_view name);
     template <typename T> void Put(std::string& text, const T& value) const;
     template <typename T> bool Take(std::string_view& text, T& value) const;
 
@@ -295,6 +299,25 @@ namespace MCSaveTypes
     template <typename T>
     concept Resized = Several<T> && requires(T& values) { values.resize(size_t{}); };
 
+    template <typename T> consteval auto InnermostOf()
+    {
+        if constexpr (Several<T>)
+        {
+            return InnermostOf<std::remove_cvref_t<decltype(*std::begin(std::declval<T&>()))>>();
+        }
+        else if constexpr (IsOptional<T>)
+        {
+            return InnermostOf<typename T::value_type>();
+        }
+        else
+        {
+            return std::type_identity<T>{};
+        }
+    }
+
+    /// <summary>What a value holds one or several of, or may hold: a list's or an optional's own value.</summary>
+    template <typename T> using Innermost = typename decltype(InnermostOf<T>())::type;
+
     template <typename T> consteval bool OnOneLine()
     {
         if constexpr (Several<T>)
@@ -314,6 +337,19 @@ namespace MCSaveTypes
             return !MCHasSaveFields<T>;
         }
     }
+}
+
+template <typename T> void MCSaveArchive::NoteSaved(std::string_view name)
+{
+    MCFieldNote note{.Class = _Class, .Field = name, .Mark = MCFieldMark::Saved, .Why = {}};
+
+    if constexpr (using Held = MCSaveTypes::Innermost<T>; std::is_enum_v<Held>)
+    {
+        note.Enum = MCEnumNames::TypeName<Held>();
+        note.EnumNames = MCEnumNames::Table<Held>;
+    }
+
+    _Notes->push_back(note);
 }
 
 template <typename T> void MCSaveArchive::Put(std::string& text, const T& value) const
