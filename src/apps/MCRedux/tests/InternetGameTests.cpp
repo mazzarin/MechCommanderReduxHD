@@ -788,9 +788,9 @@ TEST_CASE("internet game: the tests' service takes and refuses what the real one
     CHECK_EQ(again.value("guest", std::string()), places[0].at("guest").get<std::string>());
     CHECK_EQ(TypeOf(Heard(*LineAt(service, returnPath(places[1])))), "expired");
 
-    // The host gone: only a guest that has said something to it takes the game over.
+    // A guest that has said something to its host is one that takes its game over once it's gone; not while a host that
+    // said it hosts again at once is on its way back.
     back->SendText(Json{{"t", "signal"}, {"link", 1}, {"kind", "offer"}, {"text", "hello"}, {"mid", ""}}.dump());
-    host->CloseAway();
     const auto takes = [&](const Json& place)
     {
         const std::unique_ptr<MCWebSocket> taker =
@@ -799,6 +799,12 @@ TEST_CASE("internet game: the tests' service takes and refuses what the real one
         return TypeOf(Heard(*taker));
     };
 
+    host->CloseAway();
+    CHECK_EQ(takes(places[0]), "hostin");
+    const std::unique_ptr<MCWebSocket> hostsAgain =
+        LineAt(service, returnPath(Json{{"token", std::string(MCFakeGames::GameToken)}}));
+    CHECK_EQ(TypeOf(Heard(*hostsAgain)), "back");
+    service.LoseHost();
     CHECK_EQ(takes(places[2]), "expired");
     CHECK_EQ(takes(Json{{"token", token + "0"}}), "expired");
     CHECK_EQ(takes(places[0]), "hosted");

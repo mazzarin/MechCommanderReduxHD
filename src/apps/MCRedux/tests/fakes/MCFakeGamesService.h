@@ -736,6 +736,9 @@ namespace MCFakeGames
                 taker->get().Open = false;
                 line.Host = true;
                 _HostsAgainBy.reset();
+                // How the old host went is not the new one's.
+                HostSilent = false;
+                HostCrashed = false;
                 Say(line, Json{{"t", "hosted"}, {"game", GameCode}, {"token", line.Token}, {"ice", NoRelays()}}.dump());
 
                 for (auto& [other, guest] : _Lines)
