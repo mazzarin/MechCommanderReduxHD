@@ -310,6 +310,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly
   train is clicked while it shows a 'Mech.
 - A pilot's video no longer crashes when the mission takes the pilot's unit away as it plays.
+- **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
 
 ### Combat
 

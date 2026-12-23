@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCGpuLimits.h"
+#include "platform/MCSdlHandle.h"
 
 // Vulkan's types alone (SDL's copy of Khronos' headers), its functions looked up from the loader SDL's GPU uses.
 #define VK_NO_PROTOTYPES
@@ -13,6 +14,7 @@ namespace
     constexpr std::string_view Direct3D12Driver = "direct3d12";
     constexpr std::string_view VulkanDriver = "vulkan";
     constexpr std::string_view NotListed = "Vulkan's devices can't be listed";
+    constexpr std::string_view NotAsked = "Vulkan wasn't asked before SDL's device";
     constexpr double MsPerSecond = 1000.0;
 
     /// <summary>SDL's Vulkan loader held (SDL_Vulkan_LoadLibrary, which SDL's GPU holds too) until this goes.</summary>
@@ -77,6 +79,7 @@ namespace
     using MCVulkanDevices = std::expected<std::vector<MCGpuLimits::MCVulkanDevice>, std::string>;
 
     std::atomic<int32_t> InstancesMade = 0;
+    std::atomic<int32_t> InstancesBeforeDevice = 0;
 
     /// <summary>
     /// The devices Vulkan lists, read through an instance of the game's own on SDL's loader, with portability drivers
@@ -99,8 +102,8 @@ namespace
             return std::unexpected("the Vulkan loader has no vkCreateInstance");
         }
 
-        // The LUIDs need Vulkan 1.1's properties: a loader from before it has no vkEnumerateInstanceVersion, and refuses
-        // an instance of 1.1.
+        // The LUIDs need Vulkan 1.1's properties: a loader from before it has no vkEnumerateInstanceVersion, and
+        // refuses an instance of 1.1.
         const bool saysLuids =
             Lookup<PFN_vkEnumerateInstanceVersion>(getProc, VK_NULL_HANDLE, "vkEnumerateInstanceVersion") != nullptr;
         const bool portability = HasInstanceExtension(getProc, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
@@ -141,15 +144,23 @@ namespace
             return std::unexpected(std::string(NotListed));
         }
 
+        std::vector<MCGpuLimits::MCVulkanDevice> devices;
+
+        // Asked again with no room, Vulkan would count them again.
+        if (count == 0)
+        {
+            return devices;
+        }
+
         std::vector<VkPhysicalDevice> listed(count);
 
-        if (enumerate(instance, &count, listed.data()) < VK_SUCCESS)
+        // A part of them (VK_INCOMPLETE: one more since the count) is no answer: the one left out may hold less.
+        if (enumerate(instance, &count, listed.data()) != VK_SUCCESS)
         {
             return std::unexpected(std::string(NotListed));
         }
 
         listed.resize(count);
-        std::vector<MCGpuLimits::MCVulkanDevice> devices;
 
         for (VkPhysicalDevice device : listed)
         {
@@ -160,7 +171,8 @@ namespace
                                                                  .Type = static_cast<uint32_t>(described.deviceType),
                                                                  .LargestSide = described.limits.maxImageDimension2D});
 
-            if (properties2 == nullptr)
+            // The device has to be of Vulkan 1.1 too, not the loader alone.
+            if (properties2 == nullptr || described.apiVersion < VK_API_VERSION_1_1)
             {
                 continue;
             }
@@ -182,43 +194,72 @@ namespace
         return devices;
     }
 
-    /// <summary>
-    /// <see cref="ListVulkanDevices"/>, asked at the first call and kept, why not among it: never asked again, as SDL's
-    /// device may be there by then (<see cref="MCGpuLimits::AskVulkanBeforeDevice"/>).
-    /// </summary>
-    const MCVulkanDevices& VulkanDevices()
+    /// <summary>What Vulkan answered, kept for the game's life; before it's asked, that it wasn't.</summary>
+    struct MCVulkanAnswer
     {
-        static const MCVulkanDevices Devices = []
+        std::mutex Lock;
+        bool Asked = false;
+        MCVulkanDevices Devices = std::unexpected(std::string(NotAsked));
+    };
+
+    MCVulkanAnswer Answer;
+
+    /// <summary>
+    /// Whether SDL will try Vulkan for a device of <paramref name="driver"/>: the driver its hint names (the
+    /// environment's SDL_GPU_DRIVER) comes before the one asked for, in any case of letters (SDL_gpu.c's
+    /// SDL_GPUSelectBackend). A player who names another to get round a broken Vulkan driver isn't given Vulkan's all
+    /// the same.
+    /// </summary>
+    bool SdlTriesVulkan(const char* driver)
+    {
+        const char* const hint = SDL_GetHint(SDL_HINT_GPU_DRIVER);
+        return SDL_strcasecmp(hint != nullptr ? hint : driver, VulkanDriver.data()) == 0;
+    }
+
+    /// <summary>
+    /// Asks Vulkan for its devices, the first time SDL is about to try it: the only place the game makes a Vulkan
+    /// instance (<see cref="MCGpuLimits::MakeDevice"/> says why it's before SDL's device). Never asked again, whatever
+    /// it answered.
+    /// </summary>
+    void AskVulkanBeforeDevice(const char* driver)
+    {
+        const std::scoped_lock lock(Answer.Lock);
+
+        if (Answer.Asked || !SdlTriesVulkan(driver))
         {
-            const uint64_t start = SDL_GetPerformanceCounter();
-            MCVulkanDevices listed = ListVulkanDevices();
+            return;
+        }
 
-            if (listed)
-            {
-                const double ms = static_cast<double>(SDL_GetPerformanceCounter() - start) * MsPerSecond /
-                                  static_cast<double>(SDL_GetPerformanceFrequency());
-                SDL_Log("GPU: Vulkan lists %zu devices (asked in %.1f ms)", listed->size(), ms);
-            }
+        const uint64_t start = SDL_GetPerformanceCounter();
+        Answer.Asked = true;
+        Answer.Devices = ListVulkanDevices();
 
-            return listed;
-        }();
-        return Devices;
+        if (Answer.Devices)
+        {
+            const double ms = static_cast<double>(SDL_GetPerformanceCounter() - start) * MsPerSecond /
+                              static_cast<double>(SDL_GetPerformanceFrequency());
+            SDL_Log("GPU: Vulkan lists %zu devices (asked in %.1f ms)", Answer.Devices->size(), ms);
+        }
     }
 }
 
 namespace MCGpuLimits
 {
-    void AskVulkanBeforeDevice(std::string_view driver)
+    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver)
     {
-        if (driver == VulkanDriver)
-        {
-            static_cast<void>(VulkanDevices());
-        }
+        AskVulkanBeforeDevice(driver);
+        InstancesBeforeDevice = InstancesMade.load();
+        return {SDL_CreateGPUDevice(format, false, driver), MCSdlDeleter{}};
     }
 
     int32_t VulkanInstancesMade()
     {
         return InstancesMade;
+    }
+
+    int32_t VulkanInstancesBeforeDevice()
+    {
+        return InstancesBeforeDevice;
     }
 
     std::expected<int32_t, std::string> LargestSideAmong(std::span<const MCVulkanDevice> devices, std::string_view name)
@@ -272,14 +313,16 @@ namespace MCGpuLimits
 
     std::expected<int32_t, std::string> VulkanLargestSide(std::string_view name)
     {
-        return VulkanDevices().and_then([&](const std::vector<MCVulkanDevice>& devices)
-                                        { return LargestSideAmong(devices, name); });
+        const std::scoped_lock lock(Answer.Lock);
+        return Answer.Devices.and_then([&](const std::vector<MCVulkanDevice>& devices)
+                                       { return LargestSideAmong(devices, name); });
     }
 
     std::expected<MCLuid, std::string> VulkanLuid(std::string_view name)
     {
-        return VulkanDevices().and_then([&](const std::vector<MCVulkanDevice>& devices)
-                                        { return LuidAmong(devices, name); });
+        const std::scoped_lock lock(Answer.Lock);
+        return Answer.Devices.and_then([&](const std::vector<MCVulkanDevice>& devices)
+                                       { return LuidAmong(devices, name); });
     }
 
     int32_t LargestTextureSide(SDL_GPUDevice& device)

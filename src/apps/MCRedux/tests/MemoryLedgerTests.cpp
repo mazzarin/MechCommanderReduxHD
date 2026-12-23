@@ -5,6 +5,7 @@
 #include "fakes/MCFakeMemorySystem.h"
 #include "lib/MCFastFile.h"
 #include "platform/MCGpuCounted.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCMemoryLedger.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCVulkanShaders.h"
@@ -286,8 +287,7 @@ TEST_CASE_ISOLATED("memory ledger: a GPU object counts from its making to its re
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device(SDL_CreateGPUDevice(MCVulkanShaders::Format, false, MCVulkanShaders::Driver),
-                                          MCSdlDeleter{});
+    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
 
     if (device == nullptr)
     {

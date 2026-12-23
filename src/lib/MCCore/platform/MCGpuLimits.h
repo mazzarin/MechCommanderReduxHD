@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,7 +16,7 @@
 /// Port-only (SPEC-menus.md, "How it's built"): what SDL's GPU device can hold that SDL's GPU API doesn't say, for the
 /// pictures the game makes at sizes of its own (the remade menus' art, ui/MCRmlArt), and which of the machine's cards
 /// it is (MCRedux's MCMemorySystemWin). SDL doesn't hand out its Vulkan device, so it's found again by its name among
-/// those Vulkan lists.
+/// those Vulkan lists, asked for as the device is made (<see cref="MakeDevice"/>).
 /// </summary>
 namespace MCGpuLimits
 {
@@ -44,15 +45,18 @@ namespace MCGpuLimits
     };
 
     /// <summary>
-    /// Port fix (crashes as the game closed, reported from 0.9.2 on): asks Vulkan for its devices, once for the game's
-    /// life, for all that's asked below. Called before SDL makes a device of <paramref name="driver"/> (nothing to do
-    /// unless that's Vulkan): the answer needs a Vulkan instance of the game's own, and one made after SDL's can crash
-    /// the game. Where an overlay's Vulkan layer keeps vkDestroyInstance from Vulkan's loader, the loader frees the
-    /// instance but leaves it first in its list, and reads it at the next vkDestroySurfaceKHR (the game closing) or
-    /// vkCreateSwapchainKHR (a new window size). One made before SDL's is behind SDL's in that list, where the loader's
-    /// search doesn't get to, as is the instance SDL itself makes and drops first.
+    /// SDL's GPU device of <paramref name="driver"/>, drawing with shaders of <paramref name="format"/>; none when it
+    /// can't be made (SDL_GetError says why). The game makes its device here alone.
+    ///
+    /// Port fix (crashes as the game closed, reported from 0.9.2 on): Vulkan is asked for its devices first, once for
+    /// the game's life, when it's the driver SDL will try. The answer needs a Vulkan instance of the game's own, and
+    /// one made after SDL's can crash the game. Where an overlay's Vulkan layer keeps vkDestroyInstance from Vulkan's
+    /// loader, the loader frees the instance but leaves it first in its list, and reads it at the next
+    /// vkDestroySurfaceKHR (the game closing) or vkCreateSwapchainKHR (a new window size). One made before SDL's is
+    /// behind SDL's in that list, where the loader's search doesn't get to, as is the instance SDL itself makes and
+    /// drops first.
     /// </summary>
-    void AskVulkanBeforeDevice(std::string_view driver);
+    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver);
 
     /// <summary>
     /// The longest side of a 2D texture <paramref name="device"/> holds: its driver's least for Metal and Direct3D 12;
@@ -62,23 +66,30 @@ namespace MCGpuLimits
 
     /// <summary>
     /// The longest side of a 2D texture of the Vulkan device <paramref name="name"/> (as SDL's GPU names its device),
-    /// the least when several have the name. Why not when Vulkan can't say.
+    /// the least when several have the name. Why not when Vulkan couldn't say as the device was made, or wasn't asked:
+    /// it's never asked here (<see cref="MakeDevice"/>).
     /// </summary>
     std::expected<int32_t, std::string> VulkanLargestSide(std::string_view name);
 
     /// <summary>
-    /// The LUID of the Vulkan device SDL's GPU device named <paramref name="name"/> runs on: of the devices of that name
-    /// with one, the first of the best type, as SDL picks among devices it can use (VULKAN_INTERNAL_GetDeviceRank: a
-    /// later device of a type ranks below the first's type and memory). Two devices of one name SDL can't both use would
-    /// be told apart wrongly. Why not when Vulkan can't say.
+    /// The LUID of the Vulkan device SDL's GPU device named <paramref name="name"/> runs on: of the devices of that
+    /// name with one, the first of the best type, as SDL picks among devices it can use (VULKAN_INTERNAL_GetDeviceRank:
+    /// a later device of a type ranks below the first's type and memory). Two devices of one name SDL can't both use
+    /// would be told apart wrongly. Why not as <see cref="VulkanLargestSide"/>.
     /// </summary>
     std::expected<MCLuid, std::string> VulkanLuid(std::string_view name);
 
-    /// <summary><see cref="VulkanLargestSide"/> and <see cref="VulkanLuid"/> among <paramref name="devices"/>.</summary>
+    /// <summary>
+    /// <see cref="VulkanLargestSide"/> and <see cref="VulkanLuid"/> among <paramref name="devices"/>.
+    /// </summary>
     std::expected<int32_t, std::string> LargestSideAmong(std::span<const MCVulkanDevice> devices,
                                                          std::string_view name);
     std::expected<MCLuid, std::string> LuidAmong(std::span<const MCVulkanDevice> devices, std::string_view name);
 
-    /// <summary>How many Vulkan instances the game has made itself, for the tests: one at most.</summary>
+    /// <summary>
+    /// How many Vulkan instances the game has made itself, for the tests: in all, and by the moment SDL was last asked
+    /// for a device (<see cref="MakeDevice"/>). One made after that moment is the crash's.
+    /// </summary>
     int32_t VulkanInstancesMade();
+    int32_t VulkanInstancesBeforeDevice();
 }

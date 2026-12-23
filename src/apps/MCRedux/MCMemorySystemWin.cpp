@@ -249,7 +249,7 @@ namespace
 
         /// <summary>
         /// The adapter SDL's Vulkan device named <paramref name="name"/> runs on: the one of its LUID
-        /// (MCGpuLimits::VulkanLuid: Vulkan is asked before SDL makes the device, never here); else the hardware adapter
+        /// (MCGpuLimits::VulkanLuid: Vulkan was asked before SDL's device, never here); else the hardware adapter
         /// DXGI names so (Vulkan's device name and DXGI's description are usually the driver's one name; of two the
         /// same, the one with more memory of its own), else the one SDL's driver picks first, a card with memory of its
         /// own before one sharing the machine's, the one with the most; none without DXGI 1.4 (Windows 10's).
