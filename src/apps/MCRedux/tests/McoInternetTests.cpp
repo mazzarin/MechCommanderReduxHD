@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
@@ -426,6 +427,105 @@ TEST_CASE_ISOLATED("game: INTERNET lists MechCommander Online's rooms with the s
     CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
     CHECK_EQ(screen.Seen().Rows.size(), size_t{4});
     CHECK(OnInternet());
+}
+
+/// <summary>
+/// Port-only (Redux HD): offensive names on INTERNET: MCO's room's, its players' and one in MCO's own sentence, and a game
+/// the service listed under one (its words an earlier list's). Each is GAME or PLAYER and its number, on the list, its
+/// page, in the room and its chat and as it's left; joining asks MCO for the room under the name MCO has for it, and the
+/// service's own game's MCO room, found by its name there, stays hidden.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: INTERNET shows offensive room and player names as GAME and PLAYER with their numbers, and joins "
+    "MechCommander Online's room under the name it has there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::vector<std::string> refused = MCRefusedNames::Slurs(3);
+    const std::string rawRoom = std::format("{}'s room", refused[0]);
+    const std::string rawGame = std::format("{}'s game", refused[1]);
+    const std::string roomName = MCNameFilter::GameName(rawRoom);
+    const std::string gameName = MCNameFilter::GameName(rawGame);
+    const std::string host = MCNameFilter::PlayerName(refused[1]);
+    const std::string other = MCNameFilter::PlayerName(refused[2]);
+    const std::string theirsId(MCMcoApi::ClientIdDigits, '4');
+    const std::string oursId(MCMcoApi::ClientIdDigits, '5');
+    MCServiceScript::ListScript list;
+    std::string asked;
+    MCServiceScript::SetupScope scope(MCServiceScript::ListOpener(list),
+                                      MCServiceScript::Answering(R"({"online":3})", asked), Service,
+                                      MCInternetSpots::Version);
+    MCFakeMcoService::MCService mco;
+    mco.AddRoom(MCFakeMcoService::OthersRoom(theirsId, rawRoom));
+    mco.AddPlayer(theirsId, refused[1], true, true);
+    mco.AddPlayer(theirsId, refused[2], false);
+    mco.AddRoom(MCFakeMcoService::OthersRoom(oursId, rawGame));
+    mco.AddPlayer(oursId, refused[1], true, true);
+    const MCMcoScope mcoScope(MCFakeMcoService::Setup(mco, std::make_shared<MCFakeMcoService::MCMemoryKeys>(), {},
+                                                      MCFakeMcoService::Content, PollLeast, PollMost));
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("Commander");
+    MCGamesScreen& screen = OpenInternet();
+    Json listing =
+        MCInternetSpots::Listing(Json::array({MCServiceScript::ListedGame("K7QF", rawGame, {refused[1], "Ann"}, 6,
+                                                                          nullptr, MCInternetSpots::Version)}),
+                                 3, 0);
+    listing["mcoRooms"] = Json::array({Json{{"id", oursId}, {"name", rawGame}, {"code", "K7QF"}}});
+    list.Send(listing);
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 2; }));
+    Settle();
+    const auto clean = [&]
+    {
+        REQUIRE(screen.Document().has_value());
+        const std::string words = screen.Document()->get().GetInnerRML() + DialogText();
+        return std::ranges::none_of(refused,
+                                    [&](const std::string& name) { return MCRefusedNames::Holds(words, name); });
+    };
+
+    CHECK((screen.Seen().Rows ==
+           Rows{std::format("{} | 2/6 | Europe | Open", gameName), std::format("{} | 2/6 |  | Open", roomName)}));
+    PickNamed(screen, gameName);
+    CHECK((screen.Seen().PickPlayers == Rows{host, "Ann"}));
+    CHECK(clean());
+    PickNamed(screen, roomName);
+    CHECK((screen.Seen().PickPlayers == Rows{host}));
+    CHECK(clean());
+
+    // JOIN GAME: MCO's room by its own name.
+    screen.PressJoin();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom && screen.Seen().RoomPlayers.size() == 3; }));
+    CHECK_EQ(mco.LastFields("register_peer")["room"], rawRoom);
+    CHECK_EQ(screen.Seen().RoomName, roomName);
+    CHECK_EQ(screen.Seen().RoomLine, std::format("Waiting for {} to start.", host));
+    CHECK((screen.Seen().RoomPlayers ==
+           Rows{std::format("{} | HOST | Ready", host), std::format("{} | Not ready", other), "Commander | Ready"}));
+
+    // Its chat: a player's line, MCO's word of one joining, and a sentence of MCO's own with a name in it.
+    mco.Say(theirsId, refused[1], "gl hf");
+    mco.AddLine(theirsId, {{"sender_client_id", ""},
+                           {"username", "System"},
+                           {"message", ""},
+                           {"room_event", "joined"},
+                           {"event_player", refused[2]}});
+    mco.AddLine(theirsId, {{"sender_client_id", ""},
+                           {"username", "System"},
+                           {"message", std::format("{} changed the map.", refused[2])}});
+    const std::string starred = MCNameFilter::Starred(std::format("{} changed the map.", refused[2]));
+    REQUIRE(starred.starts_with("***"));
+    REQUIRE(SettleUntil([&] { return Has(screen.Seen().RoomChat, starred); }));
+    CHECK(Has(screen.Seen().RoomChat, std::format("{}: gl hf", host)));
+    CHECK(Has(screen.Seen().RoomChat, std::format("{} joined the room.", other)));
+    Settle();
+    CHECK(clean());
+
+    // Its host takes the player out.
+    mco.Kick(theirsId, "Commander", refused[1]);
+    REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
+    CHECK_EQ(DialogText(), std::format("{} removed you from the room.", host));
+    CHECK(clean());
 }
 
 TEST_CASE_ISOLATED("game: a locked MechCommander Online room asks for its password, a wrong one is refused, and the "

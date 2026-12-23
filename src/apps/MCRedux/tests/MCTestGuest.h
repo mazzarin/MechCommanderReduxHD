@@ -116,6 +116,17 @@ namespace MCTestGuest
         /// <summary>What each host's word that its room ends said (an MCRoomEnd::MCHow's value), so far.</summary>
         std::vector<int32_t> RoomEnds();
 
+        /// <summary>
+        /// Keeps every message sent to this player from now on (or player <paramref name="from"/>'s alone, as the game's a
+        /// room rolls over to), of every type but the link's own (acknowledgements, pings, latencies), in the order they
+        /// come, each once (a guaranteed message is sent again, byte for byte, until it is acknowledged):
+        /// <see cref="Recorded"/>.
+        /// </summary>
+        void RecordAll(std::optional<uint32_t> from = std::nullopt);
+
+        /// <summary>What <see cref="RecordAll"/> kept, whole (headers and send counters too), in the order it came.</summary>
+        std::vector<std::vector<uint8_t>> Recorded();
+
         /// <summary>Whether this player's session was lost under it (DPSYS_SESSIONLOST: its host gone or ended it).</summary>
         bool Lost() const { return _Lost; }
 
@@ -182,6 +193,12 @@ namespace MCTestGuest
         /// </summary>
         void NoteSession(uint32_t from, std::span<const uint8_t> message);
 
+        /// <summary>
+        /// Keeps <paramref name="message"/> from player <paramref name="from"/> while recording (<see cref="RecordAll"/>),
+        /// the first time it comes.
+        /// </summary>
+        void KeepRecorded(uint32_t from, std::span<const uint8_t> message);
+
         /// <summary>Whether messages wait to be sent.</summary>
         bool Sending();
 
@@ -201,6 +218,14 @@ namespace MCTestGuest
         std::atomic<bool> _Held = false;
         /// <summary>What each RoomEnds said (guarded by <see cref="_Mutex"/>).</summary>
         std::vector<int32_t> _RoomEnds;
+        /// <summary>
+        /// Whether every message is kept (<see cref="RecordAll"/>) and from whom (0: anyone), the ones taken, and them in
+        /// order.
+        /// </summary>
+        std::atomic<bool> _Recording = false;
+        std::atomic<uint32_t> _RecordedFrom = 0;
+        std::set<std::vector<uint8_t>> _RecordedTaken;
+        std::vector<std::vector<uint8_t>> _Recorded;
     };
 
     /// <summary>
@@ -345,16 +370,6 @@ namespace MCTestGuest
         std::vector<std::string> ChatHeard();
 
         /// <summary>
-        /// Keeps every message the host sends from now on (or player <paramref name="from"/> alone, as the game a room
-        /// rolls over to), of every type but the link's own (acknowledgements, pings, latencies), in the order they
-        /// come, each once (as <see cref="Watch"/>): <see cref="Recorded"/>.
-        /// </summary>
-        void RecordAll(std::optional<uint32_t> from = std::nullopt);
-
-        /// <summary>What <see cref="RecordAll"/> kept, whole (headers and send counters too), in the order it came.</summary>
-        std::vector<std::vector<uint8_t>> Recorded();
-
-        /// <summary>
         /// Sends <paramref name="message"/> to player <paramref name="to"/> as a game's would (from the listener, which
         /// owns the connection).
         /// </summary>
@@ -403,12 +418,6 @@ namespace MCTestGuest
         static constexpr std::chrono::milliseconds PingEvery{5};
 
         void Take(uint32_t from, std::span<const uint8_t> message) override;
-
-        /// <summary>
-        /// Keeps <paramref name="message"/> from player <paramref name="from"/> while recording (<see cref="RecordAll"/>),
-        /// the first time it comes.
-        /// </summary>
-        void KeepRecorded(uint32_t from, std::span<const uint8_t> message);
 
         /// <summary>Keeps <paramref name="message"/> if it is of a watched type, the first time it comes.</summary>
         void KeepWatched(std::span<const uint8_t> message);
@@ -477,14 +486,6 @@ namespace MCTestGuest
         /// <summary>The messages of the watched types taken, and kept by type.</summary>
         std::set<std::vector<uint8_t>> _WatchedTaken;
         std::map<uint16_t, std::vector<std::vector<uint8_t>>> _WatchedMessages;
-        /// <summary>
-        /// Whether every message is kept (<see cref="RecordAll"/>) and from whom (0: anyone), the ones taken, and them in
-        /// order.
-        /// </summary>
-        std::atomic<bool> _Recording = false;
-        std::atomic<uint32_t> _RecordedFrom = 0;
-        std::set<std::vector<uint8_t>> _RecordedTaken;
-        std::vector<std::vector<uint8_t>> _Recorded;
         /// <summary>Until when the guest pings (<see cref="Ping"/>), and its next ping (the listener's own).</summary>
         std::atomic<std::chrono::steady_clock::time_point> _PingUntil{};
         std::chrono::steady_clock::time_point _NextPing{};
@@ -699,7 +700,7 @@ namespace MCTestGuest
     constexpr uint16_t RecordedIdsHighWord = 0x0cc6;
 
     /// <summary>
-    /// The messages a guest recorded (<see cref="Guest::RecordAll"/>), a line each: its type, then its bytes in hex, as
+    /// The messages a guest recorded (<see cref="Peer::RecordAll"/>), a line each: its type, then its bytes in hex, as
     /// the session's ids differ from run to run (platform/MCDirectPlay.cpp: they start at a high word, the session's
     /// <paramref name="idBase"/>, the host's id's: random, unless the test fixed it at <see cref="RecordedIdsHighWord"/>):
     /// each of <paramref name="ids"/> in them (4 bytes, as the wire has it) written as its name in braces, and any other
@@ -709,7 +710,7 @@ namespace MCTestGuest
     std::vector<std::string> DescribedMessages(const std::vector<std::vector<uint8_t>>& messages,
                                                std::span<const MCNamedId> ids, uint32_t idBase, const _GUID& instance);
 
-    /// <summary>The messages' types, in order (<see cref="Guest::Recorded"/>).</summary>
+    /// <summary>The messages' types, in order (<see cref="Peer::Recorded"/>).</summary>
     std::vector<uint16_t> RecordedTypes(const std::vector<std::vector<uint8_t>>& messages);
 
     /// <summary>A 64-bit FNV-1a of <paramref name="lines"/>, each ended by a line break.</summary>

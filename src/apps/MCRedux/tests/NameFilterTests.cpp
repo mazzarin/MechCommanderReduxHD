@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "TestGame.h"
 #include "lib/MCFastFileSet.h"
@@ -21,31 +22,15 @@
 
 // Port-only (Redux HD): offensive names (network/MCNameFilter.h).
 
+using MCRefusedNames::MCNameAnswer;
+using MCRefusedNames::NameAnswers;
+using MCRefusedNames::NameMarked;
+
 namespace
 {
-    /// <summary>A name and its answer: its mark, or none when any name may be this one.</summary>
-    struct MCNameAnswer
-    {
-        std::string_view Name;
-        std::optional<MCNameMark> Mark;
-    };
-
-    /// <summary>The games service's own tests' names, so the game and the service answer alike.</summary>
-    constexpr MCNameAnswer NameAnswers[] = {
-#include "MCNameAnswers.inc"
-    };
-
     std::string_view Said(std::optional<MCNameMark> mark)
     {
         return !mark ? "shown" : *mark == MCNameMark::Slur ? "slur" : "swearing";
-    }
-
-    /// <summary>The first name of the service's tests with <paramref name="mark"/>: these tests spell none out.</summary>
-    std::string NameMarked(MCNameMark mark)
-    {
-        const auto name = std::ranges::find(NameAnswers, std::optional(mark), &MCNameAnswer::Mark);
-        REQUIRE(name != std::end(NameAnswers));
-        return std::string(name->Name);
     }
 
     /// <summary>The texts the FIT file <paramref name="path"/> gives as a name or a callsign.</summary>

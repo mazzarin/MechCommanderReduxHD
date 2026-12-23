@@ -150,6 +150,14 @@ public:
     static std::string AsUtf8(std::string_view bytes);
 
     /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="text"/> (the chat's bytes, no colour codes) said as a player's line is
+    /// the game's own sentence ("FALCON: Falcon has entered the mission."): as its sender's game marked it
+    /// (<paramref name="kind"/>), so a player who types one is shown saying it; a line unmarked (an earlier build's,
+    /// 1998's) by its text.
+    /// </summary>
+    static bool IsNotice(std::string_view text, std::optional<MCChatKind> kind);
+
+    /// <summary>
     /// Whether a match's chat has a line the player hasn't seen: one came while the chat wasn't open, and it hasn't been
     /// opened since (1998's CHAT button blinked on the briefing, PURCHASING and the 'MECH BAY while it had).
     /// </summary>

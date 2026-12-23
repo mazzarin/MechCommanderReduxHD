@@ -15,6 +15,7 @@
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
 #include "platform/MCNetSwitch.h"
@@ -736,7 +737,8 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
     std::string playerName = LaunchPlayerName();
 
     // A launcher's name is kept as the one entered (the original's); a start without one keeps what was entered.
-    if (!LobbyLaunchArgs.PlayerName.empty())
+    // Port-only (Redux HD): so does an offensive one, played under its stand-in.
+    if (playerName == LobbyLaunchArgs.PlayerName)
     {
         SaveUserName(playerName);
     }
@@ -1085,6 +1087,15 @@ std::optional<std::string> MCSessionManager::HostedInternetCode() const
 namespace
 {
     /// <summary>
+    /// Port-only (Redux HD): this machine's player's name <paramref name="playerName"/> as it goes to a match: never an
+    /// offensive one, wherever it came from.
+    /// </summary>
+    DPNAME OwnName(std::string_view playerName)
+    {
+        return {MCNameFilter::PlayerName(playerName), std::nullopt};
+    }
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the host's session says its co-op room
     /// <paramref name="coop"/> (none: a match's, as before co-op) in the words LAN's search lists it by, its description
     /// sent again as they change (CHANGE, NEXT MISSION).
@@ -1266,7 +1277,8 @@ MCRoomRefusal MCSessionManager::LobbyRoomRefusal(bool waitForAnswers)
                 return false;
             }
 
-            if (LobbyLaunchArgs.SessionName.empty() || session.SessionName == LobbyLaunchArgs.SessionName)
+            if (LobbyLaunchArgs.SessionName.empty() ||
+                MCFidpSession::CheckedName(session.SessionName.value_or(std::string())) == LobbyLaunchArgs.SessionName)
             {
                 room = session;
                 return false;
@@ -1523,7 +1535,7 @@ int32_t MCSessionManager::TendJoin()
             join.Opened = true;
             _SessionLocked = false;
             _NewPlayerNumbers.fill(0);
-            result = DirectPlay->BeginCreatePlayer(playerID, DPNAME{join.PlayerName, std::nullopt}, PlayerData, 0);
+            result = DirectPlay->BeginCreatePlayer(playerID, OwnName(join.PlayerName), PlayerData, 0);
         }
     }
 
@@ -1713,7 +1725,7 @@ int32_t MCSessionManager::CreatePlayer(std::string_view playerName)
 {
     _SessionLocked = false;
     _NewPlayerNumbers.fill(0);
-    const DPNAME dpName{std::string(playerName), std::nullopt};
+    const DPNAME dpName = OwnName(playerName);
     // Port: the original made two Win32 events here (DirectPlay signalled one on every arrival; nothing waited on
     // either).
     const uint32_t result = DirectPlay->CreatePlayer(MyPlayerID, dpName, PlayerData, 0);

@@ -463,16 +463,6 @@ namespace
     }
 
     /// <summary>
-    /// Whether <paramref name="said"/> is the game's own sentence sent as its player's line ("FALCON: Falcon has entered
-    /// the mission."). Port-only (Redux HD): as its sender's game marked it (<paramref name="kind"/>), so a player who
-    /// types one is shown saying it; a line unmarked (an earlier build's, 1998's) by its text.
-    /// </summary>
-    bool IsNotice(const MCSaidLine& said, std::optional<MCChatKind> kind)
-    {
-        return kind.has_value() ? *kind == MCChatKind::Notice : IsGameSentence(said.Text);
-    }
-
-    /// <summary>
     /// Port-only (hotfix 0.8.1): the colour of <paramref name="name"/>, a sayer in MCO's room: the session's player of
     /// that name's, when they're in the match; MCO's own otherwise.
     /// </summary>
@@ -493,6 +483,11 @@ namespace
 
         return std::string(McoColour);
     }
+}
+
+bool MCChatView::IsNotice(std::string_view text, std::optional<MCChatKind> kind)
+{
+    return kind.has_value() ? *kind == MCChatKind::Notice : IsGameSentence(text);
 }
 
 void MCChatView::Bind(MCRmlModel& model, std::string name)
@@ -611,7 +606,7 @@ MCChatView::MCLine MCChatView::ReadLine(const MCLogChat::HistoryLine& line)
 
     // The game's own sentence sent as its player's line: the game's. One that takes no name keeps its sayer's in front
     // ("FALCON is now the server."), its subject, as 1998's "FALCON: is now the server." did.
-    if (IsNotice(*said, line.Kind))
+    if (IsNotice(said->Text, line.Kind))
     {
         const std::string sentence = IsSayersSentence(said->Text) ? std::format("{} {}", name, words) : words;
         return MCLine{.Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(sentence)};
@@ -625,7 +620,7 @@ std::optional<std::string> MCChatView::NoticeBytes(std::string_view text, const 
 {
     const std::optional<MCSaidLine> said = SaidLineOf(text, sender.has_value());
 
-    if (!said.has_value() || !IsNotice(*said, kind))
+    if (!said.has_value() || !IsNotice(said->Text, kind))
     {
         return std::nullopt;
     }

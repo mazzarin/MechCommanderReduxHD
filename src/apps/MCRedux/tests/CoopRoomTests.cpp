@@ -3,6 +3,7 @@
 #include "MCCoopHostSide.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
@@ -196,6 +197,7 @@ namespace
     constexpr std::string_view ReturnedPort = "29692";
     constexpr std::string_view ReturnedNewPort = "29693";
     constexpr std::string_view SharedKeyPort = "29875";
+    constexpr std::string_view RefusedNamePort = "29943";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -1011,6 +1013,58 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
     CHECK_EQ(Session().Table().Difficulty, MCPrefsDefaults::Difficulty);
     CHECK_EQ(MCRmlKit::Choice(*difficulty), MCPrefsDefaults::Difficulty);
     CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Regular"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op save with an offensive seat's name, kept by an earlier version, loads: the seat is
+/// PLAYER's and its number's on the copy's row, in the room and in every message sent to the other guest, and its player,
+/// joining under the same name, sits in it by its key.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op save with an offensive seat's name loads with PLAYER and its number there, and its player "
+    "sits in it by its key")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string refused = MCRefusedNames::Slurs(1).front();
+    const std::string shown = MCNameFilter::PlayerName(refused);
+    const std::array<std::string_view, 3> seats = {HostName, refused, KestrelName};
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(RefusedNamePort, seats);
+    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+    REQUIRE_EQ(copies.size(), size_t{1});
+    CHECK((copies.front().Names == std::vector<std::string>{std::string(HostName), shown, std::string(KestrelName)}));
+    MCRoomScreen& room = RoomShown();
+    REQUIRE_EQ(room.Coop().Seen().Seats.size(), seats.size());
+    CHECK(room.Coop().Seen().Seats[IronsideSeat].starts_with(
+        SeatStart(IronsideSeat, std::format("{}'s seat", shown), "Open")));
+
+    const std::unique_ptr<Guest> kestrel = JoinRoom(RefusedNamePort, KestrelName);
+    kestrel->RecordAll(MultiPlayer()->SessionManager->MyPlayerID);
+    kestrel->AskSeat(MultiPlayer()->SessionManager->MyPlayerID, MCTestGuest::CoopSecretFor(KestrelSeat));
+    REQUIRE(SettleUntil([&kestrel] { return Session().Asked(kestrel->Id()); }));
+    const std::unique_ptr<Guest> back = JoinAndAsk(RefusedNamePort, refused, MCTestGuest::CoopSecretFor(IronsideSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(back->Id()), std::optional(IronsideSeat));
+    CHECK_EQ(Session().Campaign.Seats[IronsideSeat].Name, shown);
+    CHECK(room.Coop().Seen().Seats[IronsideSeat].starts_with(SeatStart(IronsideSeat, shown)));
+    CHECK(!MCRefusedNames::Holds(room.Document()->get().GetInnerRML(), refused));
+    Settle();
+    const std::vector<std::vector<uint8_t>> sent = kestrel->Recorded();
+    CHECK(MCRefusedNames::Holding(sent, shown) > 0);
+    CHECK_EQ(MCRefusedNames::Holding(sent, refused), size_t{0});
+
+    // What a guest reads in an earlier version's host's messages: its table's rows, and an ask's name.
+    MCCoopSeatTable table = Session().TableShown();
+    table.Rows[IronsideSeat].Name = refused;
+    const std::optional<MCCoopSeatTable> read = MCReadCoopSeats(MCCoopSeatsMessage(table));
+    REQUIRE(read.has_value());
+    CHECK_EQ(read->Rows[IronsideSeat].Name, shown);
+    CHECK_EQ(read->Rows[KestrelSeat].Name, KestrelName);
 }
 
 /// <summary>

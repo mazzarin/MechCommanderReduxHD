@@ -8,6 +8,7 @@
 #include "network/MCMechHandover.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCNameFilter.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCRemove.h"
 #include "gui/MCUpdateDisplay.h"
@@ -208,7 +209,7 @@ int32_t MCMultiPlayer::Start()
     SessionManager->SystemCallback = MultiPlayerSystemCallback;
     // Port: this game's rules go with its player as it joins, and as host it checks a joiner's at the door.
     SessionManager->PlayerData = MCOwnJoinCard();
-    SessionManager->Admission = [](std::string_view name, std::span<const uint8_t> data,
+    SessionManager->Admission = [](std::string_view joiner, std::span<const uint8_t> data,
                                    uint32_t ip) -> std::optional<std::string>
     {
         // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): a removed player's computer kept out a while.
@@ -217,6 +218,9 @@ int32_t MCMultiPlayer::Start()
             return keptOut;
         }
 
+        // Port-only (Redux HD): one refused is named in the chat, though never a player of the session (whose names
+        // MCFidpPlayer checks).
+        const std::string name = MCNameFilter::PlayerName(joiner);
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
         std::optional<std::string> refusal = game != nullptr ? game->AdmitJoiner(name, data) : std::nullopt;
 

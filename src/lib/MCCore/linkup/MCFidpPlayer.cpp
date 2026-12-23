@@ -3,9 +3,15 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCSessionManager.h"
 #include "lib/MCFatal.h"
+#include "network/MCNameFilter.h"
 
 MCFidpPlayer::MCFidpPlayer(uint32_t id, const DPNAME& name, uint32_t flags)
-    : Name(LinkupName(name.ShortName, 0x7f)), LongName(LinkupName(name.LongName, 0xff)), Id(id), Flags(flags)
+    // Port-only (Redux HD): checked here (an offensive name is PLAYER and its number), so every use of a player's name
+    // after this (the screens, the chat, what finds a player by name, the service's list) has the one name.
+    : Name(MCNameFilter::PlayerName(LinkupName(name.ShortName, 0x7f)))
+    , LongName(MCNameFilter::PlayerName(LinkupName(name.LongName, 0xff)))
+    , Id(id)
+    , Flags(flags)
 {
 }
 

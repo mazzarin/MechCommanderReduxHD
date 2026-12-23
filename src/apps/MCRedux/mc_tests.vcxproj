@@ -1001,6 +1001,7 @@
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />
     <ClCompile Include="tests\NameFilterTests.cpp" />
+    <ClCompile Include="tests\NamesInPlayTests.cpp" />
     <ClCompile Include="tests\NightLightsTests.cpp" />
     <ClCompile Include="tests\ObjectCoreTests.cpp" />
     <ClCompile Include="tests\ObjectQueueTests.cpp" />
@@ -1109,6 +1110,7 @@
     <ClInclude Include="tests\MCMissionModules.h" />
     <ClInclude Include="tests\MCMock.h" />
     <ClInclude Include="tests\MCProcessLimit.h" />
+    <ClInclude Include="tests\MCRefusedNames.h" />
     <ClInclude Include="tests\MCScratchFolder.h" />
     <ClInclude Include="tests\MCTest.h" />
     <ClInclude Include="tests\MCTestArchive.h" />

@@ -3,6 +3,7 @@
 
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
@@ -239,6 +240,15 @@ namespace
                 .Status = status};
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): the player's name in <paramref name="object"/>'s <paramref name="key"/>, checked
+    /// (MCNameFilter::PlayerName), as every name MCO sends is read.
+    /// </summary>
+    std::string NameOf(const Json& object, std::string_view key, std::string_view otherwise = {})
+    {
+        return MCNameFilter::PlayerName(TextOf(object, key, otherwise));
+    }
+
     /// <summary>Overwrites <paramref name="text"/> (a body that held a password or token) before it's freed.</summary>
     void Wipe(std::string& text)
     {
@@ -274,7 +284,7 @@ namespace
 
         if (const auto profile = answer.find("profile"); profile != answer.end() && profile->is_object())
         {
-            signIn.Username = TextOf(*profile, "username", DefaultUsername);
+            signIn.Username = NameOf(*profile, "username", DefaultUsername);
             signIn.PlayerId = NumberOf(*profile, "player_id", 0);
         }
 
@@ -287,6 +297,15 @@ namespace
         return std::string(MCFileSystem::WholeCharacters(TextOf(object, key), most));
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="NameOf"/>, cut to MCMcoApi::MessageFieldMost once checked: a cut name's stand-in
+    /// would be another's.
+    /// </summary>
+    std::string NameCut(const Json& object, std::string_view key)
+    {
+        return std::string(MCFileSystem::WholeCharacters(NameOf(object, key), MCMcoApi::MessageFieldMost));
+    }
+
     /// <summary>A room of a lobby's "rooms".</summary>
     MCMcoApi::MCRoom RoomFrom(const Json& room)
     {
@@ -294,7 +313,7 @@ namespace
         const int64_t listed = players != room.end() && players->is_array() ? static_cast<int64_t>(players->size()) : 0;
         return {.RoomId = TextOf(room, "room_id"),
                 .Name = TextOf(room, "name"),
-                .Host = TextOf(room, "host"),
+                .Host = NameOf(room, "host"),
                 .Engine = TextOf(room, "engine", GoldEngine),
                 .EngineBuild = TextOf(room, "engine_build"),
                 .EngineContent = TextOf(room, "engine_content"),
@@ -416,7 +435,7 @@ namespace
             if (peer.is_object())
             {
                 players.push_back({.ClientId = TextCut(peer, "client_id", MCMcoApi::MessageFieldMost),
-                                   .Username = TextCut(peer, "username", MCMcoApi::MessageFieldMost),
+                                   .Username = NameCut(peer, "username"),
                                    .Ready = FlagOf(peer, "is_ready"),
                                    .Host = FlagOf(peer, "is_host")});
             }
@@ -511,15 +530,15 @@ namespace
         MCMcoApi::MCHostRequest read{.Id = TextCut(*request, RequestIdField, MCMcoApi::MessageFieldMost),
                                      .Status = TextCut(*request, "status", MCMcoApi::MessageFieldMost),
                                      .Incoming = FlagOf(*request, "incoming"),
-                                     .Name = TextCut(*request, "name", MCMcoApi::MessageFieldMost),
+                                     .Name = NameCut(*request, "name"),
                                      .ExpiresIn = DeadlineIn(*request, ExpiresField),
                                      .CooldownIn = DeadlineIn(*request, CooldownField),
-                                     .HostName = TextCut(*request, HostNameField, MCMcoApi::MessageFieldMost)};
+                                     .HostName = NameCut(*request, HostNameField)};
 
         if (const auto rejection = request->find("rejection"); rejection != request->end() && rejection->is_object())
         {
             read.RejectionId = TextCut(*rejection, RequestIdField, MCMcoApi::MessageFieldMost);
-            read.RejectedBy = TextCut(*rejection, HostNameField, MCMcoApi::MessageFieldMost);
+            read.RejectedBy = NameCut(*rejection, HostNameField);
         }
 
         return read;
@@ -560,18 +579,17 @@ namespace
         for (const auto& [id, message] : ids)
         {
             const std::string sender = TextCut(*message, "sender_client_id", MCMcoApi::MessageFieldMost);
-            const std::string username = TextCut(*message, "username", MCMcoApi::MessageFieldMost);
-            messages.push_back(
-                MCRoomMessage{.Id = id,
-                              .SenderId = sender,
-                              .Username = username,
-                              .Text = TextCut(*message, "message", MCMcoApi::MessageTextMost),
-                              .System = sender.empty() && username == SystemName,
-                              .Event = TextCut(*message, "room_event", MCMcoApi::MessageFieldMost),
-                              .EventKind = TextCut(*message, "event_kind", MCMcoApi::MessageFieldMost),
-                              .EventPlayer = TextCut(*message, "event_player", MCMcoApi::MessageFieldMost),
-                              .Kind = TextCut(*message, "type", MCMcoApi::MessageFieldMost),
-                              .RequestId = TextCut(*message, "request_id", MCMcoApi::MessageFieldMost)});
+            const std::string username = NameCut(*message, "username");
+            messages.push_back(MCRoomMessage{.Id = id,
+                                             .SenderId = sender,
+                                             .Username = username,
+                                             .Text = TextCut(*message, "message", MCMcoApi::MessageTextMost),
+                                             .System = sender.empty() && username == SystemName,
+                                             .Event = TextCut(*message, "room_event", MCMcoApi::MessageFieldMost),
+                                             .EventKind = TextCut(*message, "event_kind", MCMcoApi::MessageFieldMost),
+                                             .EventPlayer = NameCut(*message, "event_player"),
+                                             .Kind = TextCut(*message, "type", MCMcoApi::MessageFieldMost),
+                                             .RequestId = TextCut(*message, "request_id", MCMcoApi::MessageFieldMost)});
         }
 
         return messages;
@@ -728,6 +746,12 @@ namespace MCMcoApi
             return std::unexpected(std::format("Player name must be {} characters or fewer.", NameMost));
         }
 
+        // Port-only (Redux HD): the one way our own name goes to MCO.
+        if (MCNameFilter::HoldsSlur(trimmed))
+        {
+            return std::unexpected(std::string(MCNameFilter::PlayerRefusedText));
+        }
+
         return std::string(trimmed);
     }
 
@@ -815,6 +839,11 @@ namespace MCMcoApi
         }
 
         return shown;
+    }
+
+    std::string RoomShown(std::string_view name)
+    {
+        return Printable(MCNameFilter::GameName(name));
     }
 
     std::string Describe(const MCError& error)
@@ -991,7 +1020,7 @@ namespace MCMcoApi
         if (const auto profile = answer->Object.find("profile");
             profile != answer->Object.end() && profile->is_object())
         {
-            signIn.Username = TextOf(*profile, "username", DefaultUsername);
+            signIn.Username = NameOf(*profile, "username", DefaultUsername);
             signIn.PlayerId = NumberOf(*profile, "player_id", 0);
         }
 
@@ -1280,7 +1309,7 @@ namespace MCMcoApi
             if (const auto reason = object.find("exit_reason"); reason != object.end() && reason->is_object())
             {
                 state.GoneWhy = TextOf(*reason, "kind");
-                state.GoneBy = TextOf(*reason, "by");
+                state.GoneBy = NameOf(*reason, "by");
             }
         }
 

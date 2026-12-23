@@ -5,6 +5,7 @@
 #include "logistics/MCChatView.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCNameFilter.h"
 
 namespace
 {
@@ -48,6 +49,17 @@ namespace
 
         return plain;
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): the chat's bytes <paramref name="text"/>, a sentence of the game's or of MCO's own with a name
+    /// already in it (an earlier version's), a slur in it starred out; a player's own words are left alone. The starred
+    /// line is the chat's bytes again (a '%' in it left out, as in one typed).
+    /// </summary>
+    std::string NameStarred(std::string text)
+    {
+        const std::string starred = MCNameFilter::Starred(text);
+        return starred == text ? std::move(text) : MCChatView::AsChatBytes(starred);
+    }
 }
 
 auto MCLogChat::NetworkLine(uint32_t fromPlayerId, std::span<const uint8_t> message) -> HistoryLine
@@ -76,8 +88,14 @@ auto MCLogChat::PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t
     const int32_t nameColour = playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColours.size()
                                    ? PlayerColours[static_cast<size_t>(playerNumber)]
                                    : UnnumberedColour;
-    return {.Text =
-                std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColour, AsTyped(text)),
+    std::string words = AsTyped(text);
+
+    if (MCChatView::IsNotice(words, kind))
+    {
+        words = NameStarred(std::move(words));
+    }
+
+    return {.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsNameBytes(name), textColour, words),
             .Kind = kind,
             .Sender = std::move(name)};
 }
@@ -105,12 +123,15 @@ auto MCLogChat::AddMcoLine(std::string_view line) -> void
 
     if (nameEnd == 0 || nameEnd == plain.npos || nameEnd + McoNameEnd.size() >= plain.size())
     {
-        AddLine(plain);
+        AddLine(NameStarred(plain));
         return;
     }
 
-    Append(HistoryLine{
-        .Text = plain, .Sender = MCChatView::AsUtf8(std::string_view(plain).substr(0, nameEnd)), .FromMco = true});
+    // Port-only (Redux HD): the sayer's name checked: an earlier version's host sends MCO's as it had it.
+    const std::string said = MCChatView::AsUtf8(std::string_view(plain).substr(0, nameEnd));
+    std::string sayer = MCNameFilter::PlayerName(said);
+    std::string text = sayer == said ? plain : sayer + plain.substr(nameEnd);
+    Append(HistoryLine{.Text = std::move(text), .Sender = std::move(sayer), .FromMco = true});
 }
 
 auto MCLogChat::Append(HistoryLine line) -> void

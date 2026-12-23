@@ -368,6 +368,9 @@
     <ClCompile Include="tests\NameFilterTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\NamesInPlayTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\NightLightsTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -664,6 +667,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCProcessLimit.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCRefusedNames.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCScratchFolder.h">

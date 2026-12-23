@@ -25,6 +25,10 @@ enum class MCNameMark : uint8_t
 
 namespace MCNameFilter
 {
+    /// <summary>What's said of a name typed that is refused: a player's, and a game's.</summary>
+    constexpr std::string_view PlayerRefusedText = "That player name isn't allowed.";
+    constexpr std::string_view GameRefusedText = "That game name isn't allowed.";
+
     /// <summary>
     /// The mark of <paramref name="name"/> (UTF-8, or the game's Windows-1252), a slur's before swearing's; none when it's
     /// fine.

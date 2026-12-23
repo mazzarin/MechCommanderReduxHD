@@ -387,6 +387,12 @@ namespace MCMcoApi
     std::string Printable(std::string_view text);
 
     /// <summary>
+    /// Port-only (Redux HD): an MCO room's name as it's drawn: <see cref="Printable"/>, an offensive one GAME and its
+    /// number (MCNameFilter::GameName). The room itself keeps MCO's, which MCO is asked for it by.
+    /// </summary>
+    std::string RoomShown(std::string_view name);
+
+    /// <summary>
     /// <paramref name="error"/> as a line for the player: MCO's text, then its code, the HTTP status and how long to
     /// wait when there are ones (each <see cref="Printable"/>).
     /// </summary>

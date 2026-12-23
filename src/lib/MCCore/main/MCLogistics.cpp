@@ -42,6 +42,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 #include "main/MCGameContext.h"
 #include "main/MCTelemetry.h"
 #include "main/MCUpdater.h"
@@ -981,10 +982,11 @@ auto KeepsPlayerName(std::string_view name) -> bool
 auto SavedPlayerName() -> std::optional<std::string>
 {
     // The name last entered on the multiplayer screens (HKLM\Software\FASA Interactive\MechCommander Expansion,
-    // "Player Name"; the port's registry file).
+    // "Player Name"; the port's registry file). Port-only (Redux HD): an offensive one, kept by an earlier version, is
+    // none: its box is empty, as on a first visit.
     if (std::optional<std::string> saved =
             MCRegistry::Read("Software\\FASA Interactive\\MechCommander Expansion", "Player Name");
-        saved.has_value() && KeepsPlayerName(*saved))
+        saved.has_value() && KeepsPlayerName(*saved) && !MCNameFilter::HoldsSlur(*saved))
     {
         return saved;
     }
@@ -998,7 +1000,7 @@ auto LaunchPlayerName() -> std::string
     // the computer's account name and was kept as the name entered.
     if (!LobbyLaunchArgs.PlayerName.empty())
     {
-        return LobbyLaunchArgs.PlayerName;
+        return MCNameFilter::PlayerName(LobbyLaunchArgs.PlayerName);
     }
 
     // One entered before that is a name (a LAN box left blank kept none, or spaces).

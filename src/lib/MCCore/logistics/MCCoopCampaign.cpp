@@ -23,6 +23,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCWeaponBans.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
@@ -840,7 +841,8 @@ namespace
             }
 
             read.Keys.push_back(std::move(*key));
-            read.Facts.Names.push_back(std::move(*name));
+            // Port-only (Redux HD): an offensive name an earlier version saved; the seat goes by its key.
+            read.Facts.Names.push_back(MCNameFilter::PlayerName(*name));
             read.Seats.push_back(std::move(*company));
         }
 

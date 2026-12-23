@@ -1922,7 +1922,7 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
             chat.push_back(MCRoomChatLine{.Name = said.Name, .Text = said.Text, .Event = said.Name.empty()});
         }
 
-        name = MCMcoApi::Printable(seen.Room->Name);
+        name = MCMcoApi::RoomShown(seen.Room->Name);
         const std::string host = MCMcoApi::Printable(seen.Room->Host);
         line = std::format(WaitingFormat, host.empty() ? SomeHost : std::string_view(host));
 
@@ -2097,7 +2097,7 @@ void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
     SDL_Log("%s: MechCommander Online made this game the host of room %s: hosting it as an internet game",
             Place().c_str(), seen.Reclaim->RoomId.c_str());
     BeginHost(MCHostWindow::MCHost{
-        .GameName = MCMcoApi::Printable(seen.Reclaim->Name),
+        .GameName = MCMcoApi::RoomShown(seen.Reclaim->Name),
         .MaxPlayers = std::clamp(seen.Reclaim->MaxPlayers, MCHostWindow::FewestPlayers, MCHostWindow::MostPlayers),
         .Public = !seen.Reclaim->Locked});
 }
@@ -2248,7 +2248,7 @@ void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
             }
 
             Begin(MCGameJoin::MCAsk{.Where = MCGamesWhere::Mco,
-                                    .Shown = MCMcoApi::Printable(seen.Room->Name),
+                                    .Shown = MCMcoApi::RoomShown(seen.Room->Name),
                                     .PlayerName = seen.MatchName,
                                     .Port = seen.GamePort,
                                     .Code = seen.GameCode,

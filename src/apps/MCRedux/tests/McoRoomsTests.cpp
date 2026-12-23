@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCScratchFolder.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeMcoService.h"
@@ -236,6 +237,78 @@ TEST_CASE("mco rooms: a later start resumes the kept sign-in, an account's throu
     named.PlayAsGuest(std::string(MCMcoApi::NameMost + 1, 'X'));
     REQUIRE(Within(HeardMs, [&] { return !named.Seen().Refusal.empty(); }));
     CHECK_EQ(named.Seen().Account, MCMcoAccount::SignedOut);
+}
+
+TEST_CASE(
+    "mco rooms: an offensive name never goes out as MCO's guest: one kept by an earlier version is Player, and one "
+    "asked for is refused")
+{
+    const std::string refused = MCRefusedNames::Slurs(1).front();
+    MCService mco;
+    const auto keys = std::make_shared<MCMemoryKeys>();
+
+    {
+        MCMcoRooms first(TestSetup(mco, keys));
+        first.OpenLobby("HAWKEYE");
+        REQUIRE(Within(HeardMs, [&] { return first.Seen().Account == MCMcoAccount::Guest; }));
+    }
+
+    REQUIRE(keys->Now().has_value());
+    MCMcoKept earlier = *keys->Now();
+    earlier.Username = refused;
+    keys->Save(earlier);
+
+    // Back as it was kept, then in the lobby: the same guest, as Player.
+    MCMcoRooms again(TestSetup(mco, keys));
+    const size_t registered = mco.Asked("register_peer");
+    again.OpenLobby();
+    REQUIRE(Within(HeardMs, [&] { return again.Seen().Account == MCMcoAccount::Guest && again.Seen().Listed; }));
+    CHECK_EQ(again.Seen().Username, std::string(MCMcoRooms::GuestNameNone));
+    CHECK_EQ(mco.LastFields("register_peer")["client_id"], earlier.ClientId);
+
+    if (mco.Asked("register_peer") > registered)
+    {
+        CHECK_EQ(mco.LastFields("register_peer")["username"], std::string(MCMcoRooms::GuestNameNone));
+    }
+
+    // INTERNET's name, were it one: the guest is Player too.
+    MCMcoRooms named(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    named.OpenLobby(refused);
+    REQUIRE(Within(HeardMs, [&] { return named.Seen().Account == MCMcoAccount::Guest; }));
+    CHECK_EQ(named.Seen().Username, std::string(MCMcoRooms::GuestNameNone));
+    CHECK_EQ(mco.LastFields("register_peer")["username"], std::string(MCMcoRooms::GuestNameNone));
+
+    // Asked for by itself: refused with the games screens' sentence, and nothing asked of MCO.
+    MCMcoRooms asked(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    asked.PlayAsGuest(refused);
+    REQUIRE(Within(HeardMs, [&] { return !asked.Seen().Refusal.empty(); }));
+    CHECK_EQ(asked.Seen().Refusal, std::string("That player name isn't allowed."));
+    CHECK_EQ(asked.Seen().Account, MCMcoAccount::SignedOut);
+}
+
+TEST_CASE("mco rooms: joining a room with an offensive name, and being told it's full, say GAME and its number")
+{
+    const std::string raw = std::format("{}'s room", MCRefusedNames::Slurs(1).front());
+    const std::string shown = MCNameFilter::GameName(raw);
+    const std::string roomId(MCMcoApi::ClientIdDigits, '1');
+    MCService mco;
+    MCService::MCRoom room = OthersRoom(roomId, raw);
+    room.MaxPlayers = 1;
+    mco.AddRoom(std::move(room));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 1; }));
+    // The room itself keeps the name MCO knows it by.
+    CHECK_EQ(rooms.Seen().Rooms.front().Name, raw);
+
+    // Said as it's asked for (the refusal, the worker's, may be there already).
+    rooms.Join(roomId, "");
+    const MCMcoSeen seen = rooms.Seen();
+    CHECK(
+        (seen.Doing == std::vformat(MCMcoRooms::JoiningFormat, std::make_format_args(shown)) || !seen.Refusal.empty()));
+    REQUIRE(Within(HeardMs, [&] { return !rooms.Seen().Refusal.empty(); }));
+    CHECK_EQ(rooms.Seen().Refusal, std::vformat(MCMcoRooms::FullFormat, std::make_format_args(shown)));
 }
 
 /// <summary>
