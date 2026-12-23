@@ -73,6 +73,8 @@ namespace
     const char* const NULL_ENTRY = "<NULL>";
     /// <summary>The longest line of the response file.</summary>
     inline constexpr int32_t RESPONSE_LINE_SIZE = 0xfe;
+    /// <summary>A save game's packets: its text, then the player's inventory.</summary>
+    inline constexpr size_t SAVE_PACKETS = 2;
 
     /// <summary>The game folder the editor works in (the original's Paths\DataPath).</summary>
     CString dataPath()
@@ -203,9 +205,8 @@ namespace
         for (size_t i = 0; i < packets.size(); i++)
         {
             // The bytes written: none when the packet couldn't be.
-            whole = (packets[i].empty() ||
-                     file.writePacket(static_cast<int32_t>(i), packets[i].data(),
-                                      static_cast<int32_t>(packets[i].size()), STORAGE_TYPE_LZD) > 0) &&
+            whole = file.writePacket(static_cast<int32_t>(i), packets[i].data(),
+                                     static_cast<int32_t>(packets[i].size()), STORAGE_TYPE_LZD) > 0 &&
                     whole;
         }
 
@@ -237,19 +238,26 @@ namespace
     }
 
     /// <summary>
-    /// Builds packet file <paramref name="packetName"/> from the files <paramref name="responseName"/> lists, a line
-    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line; a blank line or "<NULL>"
-    /// leaves its packet empty.
+    /// Builds save game <paramref name="packetName"/> from the two files <paramref name="responseName"/> lists, a line
+    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line.
     /// </summary>
     /// <remarks>
     /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
     /// fatal error to the (missing) console and exits the editor; the port throws, naming the file. Port: the files are
     /// all read first, and the packet file is written beside the old one, which it replaces once it's whole; the original
-    /// emptied the old one first, and left out a file it couldn't read, or that was empty, without a word.
+    /// emptied the old one first, and left out a file it couldn't read, or that was empty, without a word. A list without
+    /// both files, as one cut short by a read that failed, stops the save too.
     /// </remarks>
     void buildPacketFile(const char* responseName, const CString& packetName)
     {
         std::vector<std::vector<uint8_t>> packets = listedFiles(responseName);
+
+        if (packets.size() != SAVE_PACKETS ||
+            std::ranges::any_of(packets, [](const auto& bytes) { return bytes.empty(); }))
+        {
+            ThrowCannotRead(responseName);
+        }
+
         const CString newName = packetName + NEW_FILE_SUFFIX;
 
         if (!writePackets(newName, packets) || !holdsPackets(newName, packets) ||
