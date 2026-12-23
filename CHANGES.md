@@ -766,6 +766,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, it was an ordinary match's room.
 - **Redux HD.** A player left hosting a MechCommander Online room comes back to it from an update where the others look
   for it. Before, it came back as another room, which they couldn't find.
+- **Redux HD.** A launcher's match on a fan map starts with the points the map's room would. Before, a map whose file
+  gives a team none left that team nothing to buy with.
 
 ### Graphics and Text
 

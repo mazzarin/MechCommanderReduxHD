@@ -2310,47 +2310,9 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
 
     if (result == 0)
     {
-        const bool team1Missing = iniFile.ReadIdULong("Team1Points", value) != 0;
-
-        if (!team1Missing)
-        {
-            SetTeam1RP(static_cast<int32_t>(value));
-        }
-
-        const bool team2Missing = iniFile.ReadIdULong("Team2Points", value) != 0;
-
-        if (!team2Missing)
-        {
-            SetTeam2RP(static_cast<int32_t>(value));
-        }
-
-        if (team1Missing || team2Missing)
-        {
-            // An older file: one figure for both teams.
-            if (iniFile.ReadIdULong("numPoints", value) != 0)
-            {
-                value = 0;
-            }
-
-            if (team1Missing)
-            {
-                SetTeam1RP(static_cast<int32_t>(value));
-            }
-
-            if (team2Missing)
-            {
-                SetTeam2RP(static_cast<int32_t>(value));
-            }
-        }
-
-        // Port-only (Redux HD, the fan maps): a fan map whose file's points are a slip (a team with none to buy with)
-        // starts with the fan maps' table's; its file stays as its author made it.
-        if (const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(fileName);
-            fan.has_value() && fan->get().Points.has_value())
-        {
-            SetTeam1RP((*fan->get().Points)[0]);
-            SetTeam2RP((*fan->get().Points)[1]);
-        }
+        const std::array<int32_t, 2> points = MCMapStartPoints(fileName, MCReadMapPoints(iniFile));
+        SetTeam1RP(points[0]);
+        SetTeam2RP(points[1]);
     }
 
     if (MultiPlayer()->IsHost != 0)

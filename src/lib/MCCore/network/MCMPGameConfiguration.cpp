@@ -11,6 +11,7 @@
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCMatchMaps.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
@@ -52,10 +53,11 @@ namespace
     };
 
     /// <summary>
-    /// Reads the settings the session screen's <c>LoadMission</c> reads from a mission file, without the screen and
-    /// without asserting: a file that can't be read is the caller's to report.
+    /// Reads the settings the session screen's <c>LoadMission</c> reads from a mission file (<paramref name="map"/>'s, at
+    /// <paramref name="path"/>), without the screen and without asserting: a file that can't be read is the caller's to
+    /// report.
     /// </summary>
-    std::optional<MissionInfo> ReadMissionInfo(const std::string& path)
+    std::optional<MissionInfo> ReadMissionInfo(std::string_view map, const std::string& path)
     {
         MCPacketFile packetFile;
         MCFitIniFile iniFile;
@@ -83,34 +85,11 @@ namespace
             return std::nullopt;
         }
 
-        uint32_t value = 0;
-        const bool team1Missing = iniFile.ReadIdULong("Team1Points", value) != 0;
-
-        if (!team1Missing)
-        {
-            info.Team1Points = static_cast<int32_t>(value);
-        }
-
-        const bool team2Missing = iniFile.ReadIdULong("Team2Points", value) != 0;
-
-        if (!team2Missing)
-        {
-            info.Team2Points = static_cast<int32_t>(value);
-        }
-
-        if (team1Missing || team2Missing)
-        {
-            // An older file: one figure for both teams.
-            uint32_t both = 0;
-
-            if (iniFile.ReadIdULong("numPoints", both) != 0)
-            {
-                both = 0;
-            }
-
-            info.Team1Points = team1Missing ? static_cast<int32_t>(both) : info.Team1Points;
-            info.Team2Points = team2Missing ? static_cast<int32_t>(both) : info.Team2Points;
-        }
+        // Port fix (Redux HD): as its room starts with them: a launcher's match on a fan map whose file gives a team
+        // nothing to buy with had that team buy nothing.
+        const std::array<int32_t, 2> points = MCMapStartPoints(map, MCReadMapPoints(iniFile));
+        info.Team1Points = points[0];
+        info.Team2Points = points[1];
 
         info.Locked = iniFile.SeekBlock("Lock") == 0;
         info.Options = MCReadMapOptions(iniFile, path);
@@ -511,7 +490,7 @@ void MPBeginConfiguredMatch()
         return;
     }
 
-    const std::optional<MissionInfo> info = ReadMissionInfo(Pending.Path);
+    const std::optional<MissionInfo> info = ReadMissionInfo(GameConfiguration.Mission, Pending.Path);
 
     if (!info.has_value())
     {

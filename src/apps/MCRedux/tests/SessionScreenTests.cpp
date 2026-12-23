@@ -4328,6 +4328,28 @@ TEST_CASE_ISOLATED("game: a room on a map with settings of its own starts MATCH 
     Settle();
 }
 
+namespace
+{
+    /// <summary>
+    /// This game hosts, on <paramref name="address"/>, the match a launcher's command line set up on
+    /// <paramref name="mission"/> (Commander against ANN), begun once ANN is in.
+    /// </summary>
+    MCMultiPlayer& HostLaunchersMatch(std::string_view mission, std::string_view address)
+    {
+        GameConfiguration.Active = true;
+        GameConfiguration.Mission = mission;
+        GameConfiguration.Roster = {{.Name = "Commander", .Team = 1, .Slot = 0}, {.Name = "ANN", .Team = 2, .Slot = 0}};
+        std::string why;
+        REQUIRE(GameConfiguration.Validate(why));
+        MCTestGuest::OpenLan();
+        REQUIRE(MultiPlayer() != nullptr);
+        MultiPlayer()->SessionManager->ConnectTcp(address);
+        MCTestGuest::HostOnLan("Commander", "Launcher game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+        Settle();
+        return *MultiPlayer();
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): a launcher's match on a map with settings of its own (-matchmap): the room's needs are its
 /// mission's, and the match's options its starting values, a flag given winning (-matchsensors on over the map's
@@ -4347,19 +4369,8 @@ TEST_CASE_ISOLATED("game: a launcher's match on a map with settings of its own p
     ParseCommandLine(
         std::format("-matchmap {} -slot Commander 1 0 -slot ANN 2 0 -matchsensors on -matchprobes off", NightMap));
     CHECK_EQ(GameConfiguration.OptionsGiven, MCMatchRule::NoSensors | MCMatchRule::NoProbes);
-    GameConfiguration.Active = true;
-    GameConfiguration.Mission = NightMap;
-    GameConfiguration.Roster = {{.Name = "Commander", .Team = 1, .Slot = 0}, {.Name = "ANN", .Team = 2, .Slot = 0}};
-    std::string why;
-    REQUIRE(GameConfiguration.Validate(why));
-
-    MCTestGuest::OpenLan();
-    REQUIRE(MultiPlayer() != nullptr);
-    MCMultiPlayer& game = *MultiPlayer();
+    MCMultiPlayer& game = HostLaunchersMatch(NightMap, LauncherHostAddress);
     MCSessionManager& manager = *game.SessionManager;
-    manager.ConnectTcp(LauncherHostAddress);
-    MCTestGuest::HostOnLan("Commander", "Launcher game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
-    Settle();
 
     // ANN's game (this build's) joins: the match begins with the map's needs, and its options.
     Guest ann("ANN", MCMatchRule::Supported);
@@ -5541,6 +5552,47 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, cre
     CHECK_EQ(room.MissionName, std::string("Capture Base"));
     CHECK_EQ(room.Team1Points, 600'000);
     CHECK_EQ(room.Team2Points, 600'000);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a launcher's match on a fan map whose file gives a team no points starts with the fan maps'
+/// table's, as its room does; the command line's own a player still win. Red before: the file's, so that team had nothing
+/// to buy with.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match on a fan map starts with the points its room would")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29694";
+    constexpr std::string_view FanMap = "GSKothDM";
+    constexpr int32_t GivenPoints = 250'000;
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCScratchFolder folder("fanmaps", "launcher");
+    const MCScratchFanMaps table(folder.Path() / "fan_maps.json",
+                                 R"json({"original": ["arena.mpk"], "maps": {"gskothdm.mpk": {
+                                     "name": "King of the Hill Deathmatch", "points": [600000, 600000]}}})json");
+    REQUIRE(table.Read.has_value());
+    MCCopiedMaps copied;
+    REQUIRE(copied.Copy(FanMapsCopied, FanMap));
+    GameConfiguration.Team2RpPerPlayer = GivenPoints;
+    const MCMultiPlayer& game = HostLaunchersMatch(FanMap, Address);
+
+    Guest ann("ANN", MCMatchRule::Supported);
+    ann.SayItHas(MCMatchFeature::Supported);
+    ann.Watch(MCMPMessageType::StartMatch);
+    ann.AnswerFiles(MCMissionDataHash(GamePath(SavePath, FanMap, MCMatchMapExtension)));
+    REQUIRE(ann.Join(*game.SessionManager->DirectPlay, Address));
+    REQUIRE(SettleUntil([&] { return game.SessionManager->GetPlayer(ann.Id()) != nullptr; }));
+    REQUIRE(game.SessionManager->AddPlayerToGroup(game.AllPlayerGroupID, ann.Id()));
+    REQUIRE(SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::StartMatch).empty(); }));
+    const auto start = ReadLinkupMessage<MCMPStartMatchMessage>(ann.Watched(MCMPMessageType::StartMatch).front());
+    CHECK_EQ(start.Team1Points, 600'000);
+    CHECK_EQ(start.Team2Points, GivenPoints);
+    ann.Leave();
+    Settle();
 }
 
 namespace
