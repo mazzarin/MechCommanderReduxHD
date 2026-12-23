@@ -5632,7 +5632,10 @@ TEST_CASE_ISOLATED("game: a launcher's match on a fan map starts with the points
     MCCopiedMaps copied;
     REQUIRE(copied.Copy(FanMapsCopied, FanMap));
     GameConfiguration.Team2RpPerPlayer = GivenPoints;
-    const MCMultiPlayer& game = HostLaunchersMatch(FanMap, Address);
+    MCMultiPlayer& game = HostLaunchersMatch(FanMap, Address);
+    // The host's own files are hashed before it waits for ANN's word on hers: that wait is by the game's clock, which
+    // runs fast here, and on a slower disk the hashing outlasted it.
+    game.HashSharedDataNow();
 
     Guest ann("ANN", MCMatchRule::Supported);
     ann.SayItHas(MCMatchFeature::Supported);

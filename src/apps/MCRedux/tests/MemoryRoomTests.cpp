@@ -365,13 +365,17 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
     info.height = Side;
     info.layer_count_or_depth = 1;
     info.num_levels = 1;
-    MCGpuHandle<SDL_GPUTexture> texture(SDL_CreateGPUTexture(device.get(), &info), MCGpuRelease{device});
-    REQUIRE(texture != nullptr);
-    const std::optional<MCMemoryRoom::MCCard> after = system->Card(name);
-    REQUIRE(after.has_value());
-    std::cout << std::format("  with a {} MB texture: used {} MB\n", TextureBytes / MB, after->Used / MB);
-    CHECK(after->Used >= before->Used + TextureBytes);
-    texture.reset();
+
+    {
+        // The texture's handle keeps the device: gone before SDL's video is, which takes Vulkan's library with it.
+        const MCGpuHandle<SDL_GPUTexture> texture(SDL_CreateGPUTexture(device.get(), &info), MCGpuRelease{device});
+        REQUIRE(texture != nullptr);
+        const std::optional<MCMemoryRoom::MCCard> after = system->Card(name);
+        REQUIRE(after.has_value());
+        std::cout << std::format("  with a {} MB texture: used {} MB\n", TextureBytes / MB, after->Used / MB);
+        CHECK(after->Used >= before->Used + TextureBytes);
+    }
+
     device.reset();
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }

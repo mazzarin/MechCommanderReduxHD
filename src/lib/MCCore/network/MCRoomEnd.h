@@ -189,6 +189,12 @@ namespace MCRoomEnd
     std::string GuestLine();
 
     /// <summary>
+    /// Port-only (Redux HD): what a host says over its games as it leaves a room whose place on the games service has gone
+    /// while its connection was away: to another player's game, or for good (it can't tell which).
+    /// </summary>
+    inline constexpr std::string_view RoomTakenText = "The connection was lost for too long, so your room closed.";
+
+    /// <summary>
     /// Leaves the room this game is in as its EXIT does, its screens' own cleared, and shows the games screen it came
     /// from, saying <paramref name="line"/> (a match's mission that wouldn't load: MCMultiPlayerHandlers' LeaveUnloadedMatch).
     /// </summary>
