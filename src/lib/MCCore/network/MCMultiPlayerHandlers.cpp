@@ -2324,7 +2324,11 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
 
         case DPSYS_SESSIONLOST:
         {
-            if (Scenario() == nullptr || Scenario()->StartingUp == 0)
+            // Port-only (Redux HD): with the battle's start read and its load to come, the loss waits for the scenario too, as
+            // its host's leaving does (PlayerLeftGame): the planning's way out crashed there.
+            const bool loads = Game().PrepareScenarioReceived && !Game().InMission;
+
+            if (!loads && (Scenario() == nullptr || Scenario()->StartingUp == 0))
             {
                 HandleLocalPlayerRemoved();
             }

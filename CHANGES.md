@@ -797,6 +797,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   service was down just then. Before, they could join again as soon as it was back.
 - **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
   the new host. Before, they could wait for it for good.
+- **Redux HD.** A match whose host leaves just as the battle starts to load takes its players back to the list of games.
+  Before, their games could crash.
 
 ### Graphics and Text
 

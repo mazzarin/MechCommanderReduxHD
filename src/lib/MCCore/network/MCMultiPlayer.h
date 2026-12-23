@@ -1524,7 +1524,7 @@ public:
     /// </summary>
     bool PrepareScenarioReceived = false;
     /// <summary>
-    /// Port-only (Redux HD): the session was lost while the scenario started up, when the original only counted the
+    /// Port-only (Redux HD): the session was lost while the scenario loaded or started up, when the original only counted the
     /// word (DPSYS_SESSIONLOST), which the port's DirectPlay gives once: the scenario takes it as it waits for the host's
     /// start, or once its start-up turns have ended (TakeHeldSessionLoss). A co-op mission's host leaving as it loads too
     /// (<see cref="PlayerLeftGame"/>).
