@@ -1625,11 +1625,11 @@ MCPlanningActions::MCOpenUnit::MCOpenUnit(const std::shared_ptr<MCLogPart>& unit
 {
 }
 
-void MCPlanningActions::MCOpenUnit::Follow()
+void MCPlanningActions::MCOpenUnit::Follow(bool nearest)
 {
     if (const uint64_t replaced = MCPlanningActions::Replaced(); std::exchange(_Replaced, replaced) != replaced)
     {
-        if (const std::shared_ptr<MCLogPart> unit = _Key.has_value() ? Find(*_Key) : nullptr; unit != nullptr)
+        if (const std::shared_ptr<MCLogPart> unit = _Key.has_value() ? Find(*_Key, nearest) : nullptr; unit != nullptr)
         {
             _Unit = unit;
         }
