@@ -492,13 +492,15 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
     const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
     const std::string after = MCFormatPrintf(LoadGameString(PortArthurAfter, SaveNameLength).c_str(), 1, 1);
 
-    // The game's own names, whatever their letters' case, as their files are (the campaign's next save would take a
-    // battle's of that name): red before for the lower-case ones.
+    // The game's own names, whatever their letters' case, as their files are (the campaign's next save would take the
+    // player's of that name), in a battle's SAVE GAME and between missions: red before for the lower-case ones, and for
+    // all of them between missions.
     for (const std::string& name : {before, after, MCMissionNames::Lowered(before), MCMissionNames::Lowered(after)})
     {
         MCTest::Scope scope(name);
-        CHECK(MCSaves::IsGamesName(name, true));
-        CHECK(!MCSaves::IsGamesName(name + " mine", true));
+        CHECK(MCSaves::IsGamesName(name));
+        CHECK(MCSaves::IsGamesName(name + " 2"));
+        CHECK(!MCSaves::IsGamesName(name + " mine"));
     }
 
     REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);

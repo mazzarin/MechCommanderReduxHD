@@ -24,6 +24,7 @@
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCPauseScreen.h"
 #include "iface/MCTacticalInterface.h"
 #include "logistics/MCSaves.h"
@@ -32,6 +33,7 @@
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
@@ -446,14 +448,13 @@ TEST_CASE("mission save: a battle's name never cuts a letter, and is never one t
          {"Quick save", "quick save", "Quick save 2", "Quick save (Expansion)", "Quick save (Ace Hunt) 3"})
     {
         MCTest::Scope scope(name);
-        CHECK(MCSaves::IsGamesName(name, false));
-        CHECK(MCSaves::IsGamesName(name, true));
+        CHECK(MCSaves::IsGamesName(name));
     }
 
     for (const std::string_view name : {"Quick saves", "Quick save before the base", "M1 Quick save 12.40", "Quick"})
     {
         MCTest::Scope scope(name);
-        CHECK(!MCSaves::IsGamesName(name, true));
+        CHECK(!MCSaves::IsGamesName(name));
     }
 
     MCMissionLaunch launch;
@@ -1261,6 +1262,50 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         MCMenuScreens::LeaveCampaign();
         FinishChange();
     }
+}
+
+/// <summary>
+/// The game's own save before a mission never takes the place of a battle's save: one a player named so (0.9.4 let them,
+/// in small letters) stays as it is, and the game's goes under the next number, listed as before the mission; the next
+/// launch writes that one again. Red before: the battle's save written over.
+/// </summary>
+TEST_CASE_ISOLATED("game: the save before a mission never writes over a battle's save that has its name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t PortArthurBefore = 0x37b;
+    constexpr uint32_t SaveNameLength = 199;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const MCMissionSaveFile battle = MCMissionSave::Take();
+    const std::string name = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    REQUIRE(std::filesystem::remove(PathOf(name)));
+    const std::filesystem::path players = PathOf(MCMissionNames::Lowered(name));
+    REQUIRE(battle.Write(players));
+    const std::vector<uint8_t> bytes = BytesOf(players);
+    ToMainMenuFromTheBattle();
+
+    for (int32_t launch = 0; launch < 2; launch++)
+    {
+        MCTest::Scope scope(std::format("launch {}", launch));
+        REQUIRE(MCTestGame::StartCampaignMission());
+        CHECK(BytesOf(players) == bytes);
+        CHECK(std::filesystem::exists(PathOf(name + " 2")));
+        CHECK(!std::filesystem::exists(PathOf(name + " 3")));
+        ToMainMenuFromTheBattle();
+    }
+
+    MCSaves::Game().Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> listed = MCSaves::Game().Find(name + " 2");
+    REQUIRE(listed.has_value());
+    CHECK(listed->get().When == MCSaves::MCWhen::Before);
+    CHECK_EQ(listed->get().Mission, 1);
+    CHECK(MCSaves::IsGamesName(name + " 2"));
 }
 
 /// <summary>

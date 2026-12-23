@@ -199,10 +199,16 @@ public:
 
     /// <summary>
     /// Port-only (the same): whether <paramref name="name"/> is one the game gives its own saves, which a player's would
-    /// be written over by: a quick slot's, and for a battle's save (<paramref name="battle"/>) those before and after a
-    /// mission.
+    /// be written over by: a quick slot's, and those before and after a mission, each with a number or none.
     /// </summary>
-    static bool IsGamesName(std::string_view name, bool battle);
+    static bool IsGamesName(std::string_view name);
+
+    /// <summary>
+    /// Port-only (Redux HD): the name the game's own save before or after a mission goes under: <paramref name="name"/>,
+    /// or with the first number where no battle's save has it ("... 2"): 0.9.4 let a player give a battle's save that
+    /// name, and it's never written over.
+    /// </summary>
+    static std::string GamesOwnName(const std::string& name);
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
     enum class MCWritten : uint8_t

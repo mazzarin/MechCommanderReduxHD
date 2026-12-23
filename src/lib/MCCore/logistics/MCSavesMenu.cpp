@@ -1093,7 +1093,7 @@ void MCSavesScreen::PressMain()
         name = UnusedName();
     }
 
-    if (MCSaves::IsGamesName(name, InBattle()))
+    if (MCSaves::IsGamesName(name))
     {
         Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::GamesNameText), .Answer = "OK"});
         return;
@@ -1274,7 +1274,7 @@ std::string MCSavesScreen::UnusedName() const
 
 std::string MCSavesScreen::NameFor(const std::optional<std::string>& picked) const
 {
-    return picked.has_value() && !MCSaves::IsGamesName(*picked, InBattle()) ? *picked : UnusedName();
+    return picked.has_value() && !MCSaves::IsGamesName(*picked) ? *picked : UnusedName();
 }
 
 MCSavesDialog& MCSavesScreen::TheDialog()
