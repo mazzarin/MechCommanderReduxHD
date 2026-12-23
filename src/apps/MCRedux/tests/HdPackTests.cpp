@@ -4452,6 +4452,14 @@ TEST_CASE_ISOLATED("hd art: a battle drawn in software reads and holds none of t
     CHECK(MCHdArt::HoldWanted());
     CHECK(MCHdArt::Attached(shape()->FrameList()));
 
+#if defined(__linux__)
+    // A machine with no display (a build server): the hidden window is SDL's dummy video driver's.
+    if (SDL_getenv("DISPLAY") == nullptr && SDL_getenv("WAYLAND_DISPLAY") == nullptr)
+    {
+        REQUIRE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
+    }
+#endif
+
     {
         MCDisplayOptions options;
         options.Renderer = MCRendererKind::Software;
