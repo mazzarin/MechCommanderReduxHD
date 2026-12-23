@@ -65,6 +65,8 @@ namespace
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
     const char* const HD_PICTURES_FAILED =
         "The Redux HD briefing map and minimap weren't drawn: %s. Redux HD shows the 1998 pictures for this map.";
+    const char* const HD_MARKS_LEFT_OUT =
+        "The Redux HD briefing map was saved without these marks. Marks that overlap can't be drawn.\n%s";
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -415,18 +417,35 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::string problem = writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
-                                                 tileSetStringOffset == GTILES_OFFSET);
+    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
+        base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE, tileSetStringOffset == GTILES_OFFSET);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {
         frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
     }
 
-    if (!problem.empty())
+    CString message;
+
+    if (!leftOut)
     {
-        CString message;
-        message.Format(HD_PICTURES_FAILED, problem.c_str());
+        message.Format(HD_PICTURES_FAILED, leftOut.error().c_str());
+    }
+    else if (!leftOut->empty())
+    {
+        CString marks;
+
+        for (const std::string& mark : *leftOut)
+        {
+            marks += "\n";
+            marks += mark.c_str();
+        }
+
+        message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(marks));
+    }
+
+    if (!message.IsEmpty())
+    {
         AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
     }
 }

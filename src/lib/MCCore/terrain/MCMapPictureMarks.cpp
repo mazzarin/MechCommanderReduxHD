@@ -10,6 +10,7 @@
 #include <format>
 #include <map>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <queue>
 #include <tuple>
@@ -38,6 +39,23 @@ namespace MCMapPictureParts
         constexpr MCByteRgb Gold = {244, 188, 100};
         constexpr std::array<MCByteRgb, 2> Reds = {{{204, 0, 0}, {168, 0, 0}}};
         constexpr MCByteRgb Black = {0, 0, 0};
+        // The map editor's marks have no pure black: their outline is (8, 4, 4), their picture's darkest colour, which
+        // stands for black when it is this near it (the channels' sum; render.NEAR_BLACK).
+        constexpr int32_t NearBlack = 24;
+        // A tag no known letters read exactly is read by the nearest that differ by at most this (the mean of every
+        // channel of every pixel; map_marks.TAG_NEAR_MOST): an editor's picture has (48, 44, 44) for (48, 48, 48).
+        constexpr double TagNearMost = 3.0;
+        // The map editor's own pin 6 (its bitmap 204), drawn a little unlike the 1998 pictures', as KnownMarks has a pin:
+        // its number's white pixels, their height and width first.
+        constexpr std::array<uint8_t, 42> EditorSix = {8, 5,          //
+                                                       0, 0, 0, 1, 1, //
+                                                       0, 0, 1, 0, 1, //
+                                                       0, 1, 0, 0, 0, //
+                                                       0, 1, 1, 1, 1, //
+                                                       0, 1, 0, 1, 1, //
+                                                       1, 1, 0, 1, 0, //
+                                                       1, 0, 0, 1, 0, //
+                                                       0, 1, 1, 0, 0};
         // map_lines.py's: the route arrows' yellow, the objective zone's red dots.
         constexpr MCByteRgb RouteYellow = {228, 244, 0};
         constexpr MCByteRgb ScreenRed = {168, 0, 0};
@@ -2079,6 +2097,98 @@ namespace MCMapPictureParts
             return true;
         }
 
+        /// <summary>
+        /// <paramref name="picture"/> with its darkest colour black where it has no pure black and that is near it (a map
+        /// editor's; render.with_stamp_black): the marks' outline is read by its colour.
+        /// </summary>
+        MCRgbPicture WithStampBlack(MCRgbPicture picture)
+        {
+            const auto colourAt = [&picture](size_t i)
+            { return MCByteRgb{picture.Rgb[i], picture.Rgb[i + 1], picture.Rgb[i + 2]}; };
+            MCByteRgb darkest = {UINT8_MAX, UINT8_MAX, UINT8_MAX};
+            int32_t least = std::accumulate(darkest.begin(), darkest.end(), 0);
+
+            for (size_t i = 0; i + Channels <= picture.Rgb.size(); i += Channels)
+            {
+                const MCByteRgb colour = colourAt(i);
+
+                if (const int32_t sum = std::accumulate(colour.begin(), colour.end(), 0); sum < least)
+                {
+                    least = sum;
+                    darkest = colour;
+                }
+            }
+
+            if (least == 0 || least > NearBlack)
+            {
+                return picture;
+            }
+
+            for (size_t i = 0; i + Channels <= picture.Rgb.size(); i += Channels)
+            {
+                if (colourAt(i) == darkest)
+                {
+                    std::ranges::copy(Black, picture.Rgb.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
+
+            return picture;
+        }
+
+        /// <summary>How far two marks' letters differ, the mean of their bytes' (map_marks.nearest_tag).</summary>
+        double LettersApart(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
+        {
+            int64_t sum = 0;
+
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                sum += std::abs(a[i] - b[i]);
+            }
+
+            return static_cast<double>(sum) / static_cast<double>(a.size());
+        }
+
+        /// <summary>
+        /// What <paramref name="mark"/> says: by the 1998 marks' pixels, a tag's letters by the nearest of them
+        /// (TagNearMost), a pin's number by the map editor's own 6 too; none when it reads as none of them.
+        /// </summary>
+        std::optional<std::string_view> TextOf(const MCMark& mark)
+        {
+            double nearest = TagNearMost;
+            std::optional<std::string_view> text;
+
+            for (const MCMapPictureData::MCKnownMark& known : MCMapPictureData::KnownMarks)
+            {
+                if (known.Kind != mark.Kind || known.Key.size() != mark.Key.size())
+                {
+                    continue;
+                }
+
+                if (known.Key == mark.Key)
+                {
+                    return known.Text;
+                }
+
+                if (mark.Kind != MCMarkKind::Tag)
+                {
+                    continue;
+                }
+
+                if (const double apart = LettersApart(known.Key, mark.Key); apart <= nearest)
+                {
+                    nearest = apart;
+                    text = known.Text;
+                }
+            }
+
+            if (mark.Kind == MCMarkKind::Pin && std::ranges::equal(mark.Key, EditorSix))
+            {
+                return "6";
+            }
+
+            return text;
+        }
+
         std::string_view KindName(MCMarkKind kind)
         {
             return kind == MCMarkKind::Tag ? "tag" : "pin";
@@ -2087,24 +2197,23 @@ namespace MCMapPictureParts
 
     void Marked(MCImage& out, const MCRgbPicture& briefing, std::vector<std::string>& notes)
     {
-        const MCArt art(briefing);
+        const MCRgbPicture stamped = WithStampBlack(briefing);
+        const MCArt art(stamped);
         std::vector<MCFitted> fits;
         MCMask stamps(art.Width(), art.Height());
 
         for (MCMark& mark : Found(art))
         {
-            const auto known =
-                std::ranges::find_if(MCMapPictureData::KnownMarks, [&](const MCMapPictureData::MCKnownMark& entry)
-                                     { return entry.Kind == mark.Kind && entry.Key == mark.Key; });
+            const std::optional<std::string_view> text = TextOf(mark);
 
-            if (known == MCMapPictureData::KnownMarks.end())
+            if (!text.has_value())
             {
                 notes.push_back(std::format("a {} at {}, {} reads as none of the 1998 marks: left out",
                                             KindName(mark.Kind), mark.Letters[0], mark.Letters[1]));
                 continue;
             }
 
-            mark.Text = known->Text;
+            mark.Text = *text;
             std::optional<MCFitted> fitted = Outline(art, mark);
 
             if (!fitted.has_value())

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCEditorMarks.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestArchive.h"
@@ -23,6 +24,7 @@
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
 #include "terrain/MCMapBlockManager.h"
+#include "terrain/MCMapPictureParts.h"
 #include "terrain/MCMapPictureRaster.h"
 #include "terrain/MCMapPictures.h"
 #include "terrain/MCTerrain.h"
@@ -1217,6 +1219,97 @@ TEST_CASE_ISOLATED("game: mission 9's map pictures, with a route arrow, are draw
     }
 
     CheckDrawnAsTheTools(RouteMission);
+}
+
+namespace
+{
+    /// <summary>The map editor's versions of a mark: one a side of its point.</summary>
+    constexpr int32_t EditorMarkSides = 4;
+    /// <summary>A small map's 1998 briefing picture, a mark's place on it, and its ground's colour.</summary>
+    constexpr int32_t MarkedSize = 90;
+    constexpr int32_t MarkedAt = 28;
+    constexpr std::array<uint8_t, RgbBytes> MarkedGround = {60, 80, 40};
+
+    /// <summary>
+    /// A 1998 briefing picture of bare ground with one of the map editor's marks (<paramref name="marks"/>:
+    /// MCEditorMarks.h's) as a save places it: mark <paramref name="number"/> from 0, its version for side
+    /// <paramref name="side"/>.
+    /// </summary>
+    MCMapPictures::MCRgbPicture EditorMarked(std::span<const std::string_view> marks, int32_t width, int32_t height,
+                                             int32_t number, int32_t side)
+    {
+        MCMapPictures::MCRgbPicture picture{MarkedSize, MarkedSize, {}};
+
+        for (int32_t i = 0; i < MarkedSize * MarkedSize; ++i)
+        {
+            picture.Rgb.insert(picture.Rgb.end(), MarkedGround.begin(), MarkedGround.end());
+        }
+
+        for (int32_t y = 0; y < height; ++y)
+        {
+            for (int32_t x = 0; x < width; ++x)
+            {
+                const char letter =
+                    marks[static_cast<size_t>(number) * height + y][static_cast<size_t>(side) * width + x];
+                const auto colour = std::ranges::find(MCEditorMarkColours, letter, &MCEditorMarkColour::Letter);
+
+                if (colour != MCEditorMarkColours.end())
+                {
+                    std::ranges::copy(colour->Rgb,
+                                      picture.Rgb.begin() +
+                                          (static_cast<std::ptrdiff_t>(MarkedAt + y) * MarkedSize + MarkedAt + x) *
+                                              RgbBytes);
+                }
+            }
+        }
+
+        return picture;
+    }
+
+    /// <summary>
+    /// Each of the map editor's <paramref name="numbers"/> marks of a kind is read and drawn again on the HD briefing
+    /// map, on every side of its point: nothing is left out, and no two read as the same mark, whose drawings on the
+    /// first side would be alike.
+    /// </summary>
+    void CheckEditorMarks(std::span<const std::string_view> marks, int32_t width, int32_t height, int32_t numbers)
+    {
+        std::vector<std::vector<double>> firstSides;
+
+        for (int32_t number = 0; number < numbers; ++number)
+        {
+            for (int32_t side = 0; side < EditorMarkSides; ++side)
+            {
+                MCTest::Scope scope(std::format("mark {}, side {}", number + 1, side));
+                MCMapPictureRaster::MCImage out(MarkedSize * MCMapPictures::Scale, MarkedSize * MCMapPictures::Scale);
+                std::vector<std::string> notes;
+                MCMapPictureParts::Marked(out, EditorMarked(marks, width, height, number, side), notes);
+
+                for (const std::string& note : notes)
+                {
+                    FAIL_CHECK(note);
+                }
+
+                if (side == 0)
+                {
+                    CHECK(!std::ranges::contains(firstSides, out.Rgb));
+                    firstSides.push_back(std::move(out.Rgb));
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// F070: a mission saved in the map editor has the editor's own marks on its 1998 briefing picture (its bitmaps, outlined
+/// in (8, 4, 4) where the 1998 pictures' are black, their letters' greys a little off, its 6 drawn another way): each is
+/// drawn again on the mission's HD briefing map, and reads as itself. They were all left out.
+/// </summary>
+TEST_CASE("map pictures: the map editor's own drop zone tags and objective pins are drawn again on the HD briefing map")
+{
+    constexpr int32_t Tags = 3;
+    constexpr int32_t Pins = 6;
+    CheckEditorMarks(MCEditorZoneMarks, MCEditorZoneMarkWidth, MCEditorZoneMarkHeight, Tags);
+    CheckEditorMarks(MCEditorObjectiveMarks, MCEditorObjectiveMarkWidth, MCEditorObjectiveMarkHeight, Pins);
 }
 
 /// <summary>
