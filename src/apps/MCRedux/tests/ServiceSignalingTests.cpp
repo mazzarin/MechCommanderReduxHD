@@ -619,6 +619,40 @@ TEST_CASE("service signaling: a dropped socket that can't come back while its pl
 }
 
 /// <summary>
+/// Port-only (Redux HD): a host that was in, and couldn't come back within the time its place waits, has lost its room with
+/// its place, as if the service had said so (MCSessionManager::RoomTaken leaves it). One that never got in has only not
+/// reached the service. Red before: it was taken for unreached too, and its game hosted a room nobody could come to.
+/// </summary>
+TEST_CASE("service signaling: a host that can't come back while its place waits has lost it, unless it was never in")
+{
+    for (const bool wasIn : {true, false})
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false,
+                                     {.PlaceKept = std::chrono::milliseconds(0)});
+
+        if (wasIn)
+        {
+            signaling.Host();
+            service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
+            CHECK(signaling.Take().empty());
+            CHECK(signaling.HostedCode().has_value());
+            service.At(HostUrl).Now = MCWebSocket::State::Closed;
+        }
+        else
+        {
+            signaling.HostAgain(GameCode, Token);
+            service.At(BackUrl).Now = MCWebSocket::State::Closed;
+        }
+
+        CHECK(signaling.Take().empty());
+        CHECK(signaling.Take().empty());
+        CHECK(signaling.Refusal() ==
+              std::optional(wasIn ? MCServiceRefusal::PlaceGone : MCServiceRefusal::Unreachable));
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): asking for a game (AskToTakeOver) keeps this game's socket to it open while the service hasn't
 /// made it the host (that socket's own close would be its leaving), and is one question however often it's asked while
 /// it's out, for as long as its socket is open. What the service says is told apart: this game's, not while its host is

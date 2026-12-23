@@ -95,7 +95,10 @@ enum class MCServiceRefusal
     HostAway,
     InBattle,
     Full,
-    /// <summary>A dropped socket came back after its place was freed.</summary>
+    /// <summary>
+    /// A dropped socket came back after its place was freed. Port-only (Redux HD): or a host's, which had been in, couldn't
+    /// come back for as long as its place waits.
+    /// </summary>
     PlaceGone,
     /// <summary>The game ended (its host left).</summary>
     GameOver,
@@ -112,7 +115,9 @@ enum class MCServiceRefusal
     Removed,
     /// <summary>Anything else the service refused.</summary>
     Refused,
-    /// <summary>The service couldn't be reached, or a dropped socket couldn't come back while its place waited.</summary>
+    /// <summary>
+    /// The service couldn't be reached, or a guest's dropped socket couldn't come back while its place waited.
+    /// </summary>
     Unreachable,
 };
 
