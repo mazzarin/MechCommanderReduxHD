@@ -2,6 +2,13 @@
 
 // Original source: mcx\lib\aerror.cpp. The game's error reports.
 
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <source_location>
+#include <string>
+#include <string_view>
+
 /// <summary>
 /// Stops the game with an error: <paramref name="errCode"/> and the message(s), shown to the player. The original
 /// raised its crash reporter (AssertTest and a breakpoint); the port logs, shows a message box and exits.
@@ -22,7 +29,7 @@ inline constexpr std::string_view MCFatalTitle = "MechCommander";
 
 /// <summary>
 /// Says <paramref name="report"/> as Fatal does (logged, the tests' hook told, a message box titled
-/// <paramref name="title"/>) without ending the process: for a failure the game then quits on normally.
+/// <paramref name="title"/> if <see cref="MCShowsStopBox"/>) without ending the process: for a failure the game then quits on normally.
 /// </summary>
 void MCSayFatal(const std::string& report, std::string_view title = MCFatalTitle,
                 const std::source_location& where = std::source_location::current());
@@ -73,6 +80,22 @@ extern std::function<void(std::string_view report, const std::source_location& w
 /// Port-only: when set (by mc_tests), <see cref="Fatal"/> only logs, with no message box to block an unattended run.
 /// </summary>
 extern bool MCNoMessageBoxes;
+
+/// <summary>
+/// Port-only (Redux HD): whether this game is in a multiplayer session, a room or its battle (MCSessionManager's
+/// ForgetSession and PlayerCreated). Atomic, as the crash handler's own thread reads it (MCRedux's MCCrashTrace.cpp).
+/// </summary>
+extern std::atomic<bool> MCInSession;
+
+/// <summary>
+/// Port-only (Redux HD): whether a message box says what stopped the game. Not in a multiplayer session: the stopped
+/// game's process, and its links to the others, would stay until its player answered the box, all of them waiting on it.
+/// Its report is written as ever, and sent at the next start. A crash handler may call it.
+/// </summary>
+inline bool MCShowsStopBox()
+{
+    return !MCNoMessageBoxes && !MCInSession.load();
+}
 
 /// <summary>
 /// Port-only: when set (by a test that stops the game on purpose), called with the report of every error that stops the

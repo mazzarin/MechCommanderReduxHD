@@ -9,8 +9,8 @@
 /// it in Visual Studio with the PDB beside it) before the process dies. The CRT's own failures (a Debug assertion such
 /// as a checked iterator's, abort(), an invalid parameter, a pure virtual call) are reported the same way, with no
 /// dialog. Without a terminal, the report goes to MCRedux.crash.txt
-/// beside the executable instead, and a message box says where. Windows only (DbgHelp and the build's PDB); elsewhere
-/// <see cref="Install"/> does nothing.
+/// beside the executable instead, and a message box says where (unless <see cref="SetBoxAsk"/> says not). Windows only
+/// (DbgHelp and the build's PDB); elsewhere <see cref="Install"/> does nothing.
 /// </summary>
 namespace MCCrashTrace
 {
@@ -19,6 +19,13 @@ namespace MCCrashTrace
 
     /// <summary>Sets a function the handler calls after the stack, to print game state to stderr.</summary>
     void SetReporter(std::function<void()> reporter);
+
+    /// <summary>
+    /// Port-only (Redux HD): sets what the handler asks before its message box: the box shows when
+    /// <paramref name="showsBox"/> says so. Called from the handler's own thread in a crashed process, so it may only
+    /// read. The game gives it MCShowsStopBox (lib/MCFatal.h); the editor, which has no sessions, none.
+    /// </summary>
+    void SetBoxAsk(bool (*showsBox)());
 
     /// <summary>
     /// Port (personal): a crash's stack also goes to <paramref name="path"/> (none when empty) as the reports' record

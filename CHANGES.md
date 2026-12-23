@@ -176,6 +176,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   of silence from the host's game, so a host who is still there keeps the room.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
+- **Redux HD.** A game that crashes in a room or its battle closes at once, with no message box; its report is sent at
+  the next start as ever. Before, the others waited on it until its player closed the box.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an

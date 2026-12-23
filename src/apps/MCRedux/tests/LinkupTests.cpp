@@ -8,6 +8,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "lib/MCFatal.h"
 #include "main/MCGameContext.h"
 #include "network/MCLobbyUpdate.h"
 #include "platform/MCDirectPlay.h"
@@ -1050,6 +1051,44 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
     host.SendInTurn(silent.MyPlayerID, BurstPieces(1));
     CHECK(silentOnHost->Waiting.empty());
     CHECK(host.GetPlayer(guest.MyPlayerID)->HasPlayerNumber);
+}
+
+/// <summary>
+/// Port-only (Redux HD): what stops the game in a multiplayer session, its room or its battle, shows no message box:
+/// its process would stay behind the box, its links still answering, the others all waiting on it. Out of a session, and
+/// in single player, the box shows as ever. (What the box is asked by; no test stops a game to look for one.)
+/// </summary>
+TEST_CASE("linkup: a game stopped in a multiplayer session shows no message box, and one out of it does")
+{
+    /// <summary>A plain game's message boxes, not a test's, until the test's end.</summary>
+    struct MCPlainBoxes
+    {
+        MCPlainBoxes() { MCNoMessageBoxes = false; }
+        ~MCPlainBoxes() { MCNoMessageBoxes = true; }
+        MCPlainBoxes(const MCPlainBoxes&) = delete;
+        MCPlainBoxes& operator=(const MCPlainBoxes&) = delete;
+    };
+
+    const MCPlainBoxes boxes;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    CHECK(MCShowsStopBox());
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp("127.0.0.1:29734");
+    CHECK(MCShowsStopBox());
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Alone");
+    REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+    CHECK(!MCShowsStopBox());
+    CHECK(host.LeaveSession());
+    CHECK(MCShowsStopBox());
+
+    MCSessionManager another(TestApplication);
+    MCSessionManager guest(TestApplication);
+    HostWithGuest(another, guest, "127.0.0.1:29735");
+    CHECK(!MCShowsStopBox());
+    CHECK(guest.LeaveSession());
+    CHECK(MCShowsStopBox());
 }
 
 /// <summary>

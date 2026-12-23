@@ -1617,6 +1617,8 @@ bool MCSessionManager::LeaveHandsOn() const
 
 bool MCSessionManager::ForgetSession()
 {
+    MCInSession = false;
+
     if (CurrentSession() == nullptr || MyPlayer() == nullptr)
     {
         return false;
@@ -1693,6 +1695,8 @@ int32_t MCSessionManager::CreatePlayer(std::string_view playerName)
 
 void MCSessionManager::PlayerCreated()
 {
+    MCInSession = true;
+
     {
         std::scoped_lock lock(_EmptyQueueLock);
 
