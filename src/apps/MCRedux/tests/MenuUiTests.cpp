@@ -27,6 +27,7 @@
 #include "ui/MCRmlProbe.h"
 #include "ui/MCRmlSystem.h"
 
+#include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -1532,6 +1533,43 @@ TEST_CASE_ISOLATED("menus: a hidden screen is left as it was until it shows agai
     probe.Probe->Show();
     probe.Frames(1);
     CHECK_EQ(hint(), std::string(NoHint));
+}
+
+/// <summary>
+/// Port-only (RmlUi's 3f0414b1, carried: src/lib/RmlUi-6.3/README-MC.md): what a screen doesn't display (CLASSIC's lists'
+/// rows made ahead, another tab's) isn't walked each frame: a change inside it waits until it's displayed, and is on
+/// that frame. The screen's own layout before it shows still takes all of it.
+/// </summary>
+TEST_CASE_ISOLATED("menus: what a screen doesn't display isn't worked on until it is")
+{
+    constexpr float Before = 10.0f;
+    constexpr float After = 30.0f;
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    Rml::ElementDocument& document = probe.Document();
+    Rml::Element* const hidden = document.AppendChild(document.CreateElement("div"));
+    Rml::Element* const inside = hidden->AppendChild(document.CreateElement("div"));
+    REQUIRE(hidden->SetProperty("display", "none"));
+    REQUIRE(inside->SetProperty("display", "block"));
+    const auto widen = [inside](float width)
+    { return inside->SetProperty(Rml::PropertyId::Width, Rml::Property(width, Rml::Unit::PX)); };
+    const auto styled = [inside] { return inside->GetComputedValues().width().value; };
+
+    // Before a screen shows (MCRmlScreen::Prepare's layout), all of it.
+    REQUIRE(widen(Before));
+    document.UpdateDocument();
+    CHECK_EQ(styled(), Before);
+
+    // In its frames, only what it displays.
+    REQUIRE(widen(After));
+    probe.Frames();
+    CHECK_EQ(styled(), Before);
+
+    // Displayed: as changed, on that frame.
+    REQUIRE(hidden->SetProperty("display", "block"));
+    probe.Frames(1);
+    CHECK_EQ(styled(), After);
+    CHECK_EQ(inside->GetBox().GetSize().x, After);
 }
 
 /// <summary>
