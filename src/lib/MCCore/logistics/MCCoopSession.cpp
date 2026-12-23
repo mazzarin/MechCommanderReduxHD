@@ -1601,8 +1601,6 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     const bool seated =
         std::ranges::any_of(table.Rows, [me](const MCCoopSeatRow& row) { return row.Present && row.Player == me; });
     const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(table.CampaignId);
-    const std::optional<MCCoopCopy> keptFacts =
-        kept.has_value() ? std::optional(MCCoopCampaign::Facts(*kept).value_or(MCCoopCopy{})) : std::nullopt;
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
     // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose
