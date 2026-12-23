@@ -3016,6 +3016,13 @@ namespace
     constexpr std::string_view GuestRoomLine = "Fine by me.";
     constexpr std::string_view PlanLine = "Mine are in the drop.";
     constexpr std::string_view BattleLine = "See you at the bridge.";
+    /// <summary>Said by the host to its team at each step before the line to all, and never the guest's to read.</summary>
+    constexpr std::string_view RoomTeamLine = "We take the north ramp.";
+    constexpr std::string_view PlanTeamLine = "I bring the scouts.";
+    constexpr std::string_view BattleTeamLine = "Ambush at the gate.";
+    constexpr std::string_view AgainTeamLine = "The south ramp now.";
+    /// <summary>Said to all in the room again.</summary>
+    constexpr std::string_view AgainLine = "One more?";
     /// <summary>Typed in the room to the team and never sent, and in the planning to all.</summary>
     constexpr std::string_view HalfLine = "Hold the";
     /// <summary>The chat boxes' switch's choices: TEAM, then ALL.</summary>
@@ -3027,7 +3034,8 @@ namespace
     /// </summary>
     std::vector<std::string> Talk()
     {
-        constexpr std::array Lines = {RoomLine, GameLine, GuestRoomLine, PlanLine, BattleLine, HalfLine};
+        constexpr std::array Lines = {RoomLine,     GameLine,     GuestRoomLine,  PlanLine,      BattleLine, HalfLine,
+                                      RoomTeamLine, PlanTeamLine, BattleTeamLine, AgainTeamLine, AgainLine};
         std::vector<std::string> said;
 
         for (const MCChatView::MCLine& line : MCChatView::Read(MultiPlayer()->Chat))
@@ -3082,13 +3090,15 @@ namespace
 
     /// <summary>
     /// The host in the battle: the talk from the room and the planning on CLASSIC's chat page, the newest at its foot, the
-    /// game's line in a colour of its own rather than the line before it's; then a line said there.
+    /// game's line in a colour of its own rather than the line before it's; then a line said there to the team, and one
+    /// to all.
     /// </summary>
     void TalkInBattle()
     {
         using MCGuiLine = MCGuiChatWindow::ChatLine;
-        CHECK_EQ(Talk(), (std::vector<std::string>{std::string(RoomLine), std::string(GameLine),
-                                                   std::string(GuestRoomLine), std::string(PlanLine)}));
+        CHECK_EQ(Talk(), (std::vector<std::string>{std::string(RoomTeamLine), std::string(RoomLine),
+                                                   std::string(GameLine), std::string(GuestRoomLine),
+                                                   std::string(PlanTeamLine), std::string(PlanLine)}));
         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
         PlayFrame();
         const std::vector<MCGuiLine> shown = TacticalMap()->ChatWindow->ShownLines();
@@ -3096,14 +3106,26 @@ namespace
         CHECK(std::ranges::any_of(shown, [](const MCGuiLine& line) { return line.Text.ends_with(PlanLine); }));
         ShootTalk("chat 1 classic battle");
 
-        for (const char letter : BattleLine)
+        const auto say = [](std::string_view line)
         {
-            MCScreenInput::SendKey(static_cast<uint8_t>(letter));
-        }
+            for (const char letter : line)
+            {
+                MCScreenInput::SendKey(static_cast<uint8_t>(letter));
+            }
 
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            PlayFrame();
+            CHECK_EQ(Talk().back(), std::string(line));
+            return MCChatView::Read(MultiPlayer()->Chat).back().Team;
+        };
+
+        MCGuiToolButton& team = *TacticalMap()->ChatWindow->ChatInput->TeamButton;
+        team.Pushed = true;
+        CHECK(say(BattleTeamLine));
+        team.Pushed = false;
         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
         PlayFrame();
-        CHECK_EQ(Talk().back(), std::string(BattleLine));
+        CHECK(!say(BattleLine));
         ShootTalk("chat 2 classic battle, a line said");
         // MODERN's deck, for its picture.
         TacticalInterface()->SetStyle(MCInterfaceStyle::Modern);
@@ -3119,7 +3141,8 @@ namespace
     {
         const MCTestGame::SaveGameCleanup saves;
         const std::vector<std::string> guestsTalk = {std::string(RoomLine), std::string(GuestRoomLine),
-                                                     std::string(PlanLine), std::string(BattleLine)};
+                                                     std::string(PlanLine), std::string(BattleLine),
+                                                     std::string(AgainLine)};
 
         if (const auto shared = MCTest::Option(GuestFolderOption); shared.has_value())
         {
@@ -3130,7 +3153,9 @@ namespace
             PlayTo("the host's line", [] { return std::ranges::contains(Talk(), RoomLine); });
             MCChatView::Say(GuestRoomLine, false);
             EndAsGuest(folder, MCEnding::Rematch);
-            // Back in the room, by a session of its own: what was said, and nothing half typed.
+            // Back in the room, by a session of its own: what was said to all, nothing half typed, and nothing the other
+            // team said to its own.
+            PlayTo("the host's line again", [] { return std::ranges::contains(Talk(), AgainLine); });
             CHECK_EQ(Talk(), guestsTalk);
             return;
         }
@@ -3144,13 +3169,15 @@ namespace
             ~MCHostEnd() { std::ofstream(Signal).put('1'); }
         } const ended{folder.Path() / HostEndedSignal};
         REQUIRE(MCTestGame::StartLogistics());
-        std::vector<std::string> talk = {std::string(RoomLine), std::string(GameLine), std::string(GuestRoomLine)};
+        std::vector<std::string> talk = {std::string(RoomTeamLine), std::string(RoomLine), std::string(GameLine),
+                                         std::string(GuestRoomLine)};
 
-        // In the room: a line each, one of the game's own, and half a line for the host's team.
+        // In the room: a line each, the host's first to its team, one of the game's own, and half a line for its team.
         RoomToPlanning(folder.Path(), port, DefaultMap, ann,
                        [&talk]
                        {
                            const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+                           room->Say(RoomTeamLine, true);
                            room->Say(RoomLine, false);
                            const MCOptionalRef<MCLogChat> chat = MenusChat();
                            REQUIRE(chat.has_value());
@@ -3166,18 +3193,37 @@ namespace
         PlayFrame();
         CHECK_EQ(Talk(), talk);
         CHECK(TypedIn(planning, "say-brief").empty());
+        MCChatView::Say(PlanTeamLine, true);
         MCChatView::Say(PlanLine, false);
+        talk.emplace_back(PlanTeamLine);
         talk.emplace_back(PlanLine);
         TypeHalf(planning, "say-brief", "to-brief", AllChoice);
 
         // The battle, the results, and the room again, a session of its own.
         EndAsHost(folder.Path(), MCEnding::Rematch, ann, TalkInBattle);
+        talk.emplace_back(BattleTeamLine);
         talk.emplace_back(BattleLine);
-        CHECK(ann.Passed());
         const MCGuiHandle<MCRoomScreen> room = RoomScreen();
         REQUIRE(room);
         PlayFrame();
         CHECK_EQ(Talk(), talk);
+
+        // The guest on its team again: a line to the host's, and one to all.
+        PlayTo("the guest again",
+               [&ann]
+               {
+                   const std::shared_ptr<MCFidpPlayer> guest = MCTestGuest::PlayerNamed(GuestName);
+                   return ann.Ended() ||
+                          (guest != nullptr && std::ranges::contains(GlobalLog()->Room.Team2Players, guest->Id) &&
+                           MCTestGuest::RoomShowsReady(guest->Id));
+               });
+        room->Say(AgainTeamLine, true);
+        room->Say(AgainLine, false);
+        talk.emplace_back(AgainTeamLine);
+        talk.emplace_back(AgainLine);
+        CHECK(ann.Passed());
+        CHECK_EQ(Talk(), talk);
+        PlayFrame();
         const std::vector<std::string> shown = room->Seen().Chat;
 
         for (const std::string& line : talk)
