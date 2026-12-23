@@ -2159,6 +2159,13 @@ struct MCDirectPlay::Impl
             HearHostWords(words);
         }
 
+        // One heard after the word is alive, and the word is spent: as the battle loads too (there only the asking waits),
+        // and though its link has ended since, which can be read together with the last it said.
+        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
+        {
+            Word = HubWord::None;
+        }
+
         if (Word == HubWord::Moved && (Server.Dead || !HostService->Loading()))
         {
             // Whatever the old one says: it isn't the host.
@@ -2250,16 +2257,10 @@ struct MCDirectPlay::Impl
     /// <summary>
     /// Port-only (Redux HD), the next in line, its link to the hub up: whether the hub, away from the service, has been
     /// silent since for long enough to ask for its game: the service has it back within that time if only its socket
-    /// dropped. One heard after the word is alive, and the word is spent, as the battle loads too; there only the asking
-    /// waits.
+    /// dropped. Never as the battle loads.
     /// </summary>
-    bool HubIsAway()
+    bool HubIsAway() const
     {
-        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
-        {
-            Word = HubWord::None;
-        }
-
         return Word != HubWord::None && !HostService->Loading() &&
                NowMs() - std::max(Server.HeardAt, WordAt) >= HostSilenceMs;
     }
