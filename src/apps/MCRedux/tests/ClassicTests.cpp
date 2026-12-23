@@ -109,6 +109,7 @@ namespace
     constexpr std::string_view GuestReplacedAddress = "127.0.0.1:29555";
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
+    constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -3989,6 +3990,72 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes
         CHECK_EQ(MCTestGame::BooksOf(*GlobalLog()), shown);
         CHECK(!MCPlanningActions::TakeAnswer().has_value());
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): with MoreUnits and a seat of none, both looks'
+/// windows go up to 200 units, one more than an order counts: a guest's go in two, each one's units numbered as the host
+/// numbers them, so a later order names the same one. They went in one, which no host reads: nothing was bought, and the
+/// guest's planning waited on it for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's buy of more units than an order counts goes to the host in several")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestManyUnitsAddress);
+    const int moreUnits = std::exchange(GMoreUnits, 1);
+    constexpr int32_t Many = MCStore::MostInADeal + 1;
+    const auto noUnits = []
+    {
+        MCLogistics& logistics = *GlobalLog();
+        MCTestGame::StockStore(Many);
+        logistics.ForceMechList->Clear();
+        logistics.MechList->Clear();
+        logistics.ForceVehicleList->Vehicles.clear();
+        logistics.VehicleList->Vehicles.clear();
+    };
+
+    for (const bool mechs : {true, false})
+    {
+        const MCTest::Scope scope(mechs ? "'Mechs" : "vehicles");
+        guest.HostsSeat(noUnits);
+        MCLogistics& logistics = *GlobalLog();
+        MCPurMech& mech = *logistics.PurMechList->Mechs.front();
+        MCPurVehicle& vehicle = *logistics.PurVehicleList->Vehicles.front();
+        const int32_t price = mechs ? mech.Variants[static_cast<size_t>(mech.CurVariant)]->Cost : vehicle.Data->Cost;
+        ResourcePoints = Many * price;
+        REQUIRE_EQ(MaxPurchase(Many), Many);
+        MCCoopHostSide::MCHostsGame host;
+        REQUIRE((mechs ? MCPlanningActions::BuyMechs(mech, Many, price)
+                       : MCPlanningActions::BuyVehicles(vehicle, Many, price))
+                    .has_value());
+        CHECK_EQ(NumUnits(), Many);
+        CHECK_EQ(ResourcePoints, 0);
+        const auto numbers = [&logistics]
+        {
+            std::vector<uint32_t> given;
+            std::ranges::transform(logistics.MechList->Mechs, std::back_inserter(given), &MCLogMech::SeatNumber);
+            std::ranges::transform(logistics.VehicleList->Vehicles, std::back_inserter(given),
+                                   &MCLogVehicle::SeatNumber);
+            return given;
+        };
+
+        const std::string shown = MCTestGame::BooksOf(logistics);
+        const std::vector<uint32_t> numbered = numbers();
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+        CHECK_EQ(host.Unread, 0);
+        CHECK(!MCPlanningActions::Waiting());
+        CHECK_EQ(MCTestGame::BooksOf(logistics), shown);
+        CHECK(numbers() == numbered);
+        // (What a red run leaves out.)
+        static_cast<void>(TakeOrders(*MCCoopSession::Current()));
+    }
+
+    GMoreUnits = moreUnits;
 }
 
 /// <summary>

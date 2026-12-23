@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <deque>
 #include <format>
+#include <functional>
 #include <limits>
 #include <type_traits>
 #include <variant>
@@ -224,17 +225,30 @@ namespace
     }
 
     /// <summary>
-    /// A guest's buy or sale (<paramref name="op"/>) of <paramref name="quantity"/> of <paramref name="part"/>, in as many
-    /// orders as it takes: a host reads no order for more than a deal's most (MCStore::MostInADeal).
+    /// A guest's deal of <paramref name="quantity"/> of <paramref name="thing"/>, <paramref name="order"/> but for its
+    /// count, in as many orders as it takes: a host reads none for more than a deal's most (MCStore::MostInADeal). Units
+    /// bought are bought here order by order (<paramref name="bought"/>): each order names the number its first gets.
     /// </summary>
-    void SendParts(MCCoopOp op, const MCLogInventoryItem& part, int32_t quantity)
+    void SendDeal(MCCoopOrder order, const std::string& thing, int32_t quantity,
+                  const std::function<void(int32_t)>& bought = {})
     {
         for (int32_t left = quantity; left > 0; left -= MCStore::MostInADeal)
         {
             const int32_t count = std::min(left, MCStore::MostInADeal);
-            Send(MCCoopOrder{.Op = op, .Index = part.MasterID, .Count = static_cast<int16_t>(count)},
-                 MasterComponentList[part.MasterID].Name);
+            order.Count = static_cast<int16_t>(count);
+            Send(order, thing);
+
+            if (bought)
+            {
+                bought(count);
+            }
         }
+    }
+
+    /// <summary>A guest's buy or sale (<paramref name="op"/>) of <paramref name="quantity"/> of <paramref name="part"/>.</summary>
+    void SendParts(MCCoopOp op, const MCLogInventoryItem& part, int32_t quantity)
+    {
+        SendDeal({.Op = op, .Index = part.MasterID}, MasterComponentList[part.MasterID].Name, quantity);
     }
 
     /// <summary>A guest's action on a thing its seat's lists don't hold: nothing sent (logged).</summary>
@@ -756,6 +770,12 @@ std::vector<MCCoopOrder> MCPlanningActions::OrdersOut()
 
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
 {
+    const auto buy = [&purMech, each](int32_t count)
+    {
+        MCStore::BuyMechs(purMech, count, each);
+        NumberBought();
+    };
+
     if (Guest())
     {
         const std::optional<int16_t> row = RowOf(GlobalLog()->PurMechList->Mechs, purMech);
@@ -769,16 +789,15 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech,
         }
 
         const MCPurMechData& data = *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
-        Send(MCCoopOrder{.Op = MCCoopOp::BuyMechs,
-                         .Index = *row,
-                         .Other = static_cast<int16_t>(purMech.CurVariant),
-                         .Count = static_cast<int16_t>(quantity),
-                         .Name = data.FileName},
-             data.Name);
+        SendDeal({.Op = MCCoopOp::BuyMechs,
+                  .Index = *row,
+                  .Other = static_cast<int16_t>(purMech.CurVariant),
+                  .Name = data.FileName},
+                 data.Name, quantity, buy);
+        return {};
     }
 
-    MCStore::BuyMechs(purMech, quantity, each);
-    NumberBought();
+    buy(quantity);
     Changed();
     return {};
 }
@@ -820,6 +839,12 @@ MCPlanningActions::MCActed<MCStore::MCPartRow> MCPlanningActions::BuyParts(MCLog
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity,
                                                                 int32_t each)
 {
+    const auto buy = [&purVehicle, each](int32_t count)
+    {
+        MCStore::BuyVehicles(purVehicle, count, each);
+        NumberBought();
+    };
+
     if (Guest())
     {
         const std::optional<int16_t> row = RowOf(GlobalLog()->PurVehicleList->Vehicles, purVehicle);
@@ -829,15 +854,12 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& pu
             return NotHeld("a buy", "a store vehicle");
         }
 
-        Send(MCCoopOrder{.Op = MCCoopOp::BuyVehicles,
-                         .Index = *row,
-                         .Count = static_cast<int16_t>(quantity),
-                         .Name = purVehicle.Data->FileName},
-             purVehicle.Data->Name);
+        SendDeal({.Op = MCCoopOp::BuyVehicles, .Index = *row, .Name = purVehicle.Data->FileName}, purVehicle.Data->Name,
+                 quantity, buy);
+        return {};
     }
 
-    MCStore::BuyVehicles(purVehicle, quantity, each);
-    NumberBought();
+    buy(quantity);
     Changed();
     return {};
 }
