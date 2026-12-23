@@ -1829,30 +1829,42 @@ TEST_CASE("directplay: a host heard as the battle loads is not away, and his goi
 
 /// <summary>
 /// Port-only (Redux HD): Bob is heard after the service's word that he was away, and then he goes, his last packet and the
-/// link's end read in one pass of Ann's: the word is spent all the same. A no that comes before the service has heard that
-/// he went is no answer yet, and she asks again. Red before: the word was spent only with the link up, so the no made him a
-/// host back in, and her session was lost at once.
+/// link's end read in one pass of Ann's: the word is spent all the same, before she has asked for his game or with her
+/// question out. A no that comes before the service has heard that he went is no answer yet, and she asks again. Red
+/// before: the word was spent only with the link up, and only with no question out, so the no made him a host back in, and
+/// her session was lost at once.
 /// </summary>
 TEST_CASE("directplay: a host heard once more as its link ends was not away, and the service is asked till it knows")
 {
     constexpr auto PastItsLastBytes = std::chrono::milliseconds(1500);
-    ClockedMachines machines(29784);
-    machines.OnInternet();
-    machines.HostIsHeard();
-    machines.ToAnn.Words.Away++;
-    machines.CheckNothingChanged();
-    machines.Pass(PastItsLastBytes);
-    machines.HostSends();
-    machines.CutAnnsLink();
 
-    machines.ToAnn.Answer = MCHostAnswer::Refused;
-    CHECK_EQ(Drain(machines.Session.AnnMachine, {}).size(), size_t{1});
-    machines.CheckAsItWas(machines.Session.AnnMachine);
-    CHECK_EQ(machines.ToAnn.Asked, 1);
-    machines.ToAnn.Answer = MCHostAnswer::Given;
-    machines.ToAnn.Words.Away++;
-    CHECK(machines.AnnTakesOver());
-    CHECK_EQ(machines.ToAnn.Asked, 2);
+    for (const bool asked : {false, true})
+    {
+        ClockedMachines machines(29784);
+        machines.OnInternet();
+        machines.ToAnn.Answer = asked ? MCHostAnswer::Awaited : MCHostAnswer::Refused;
+        machines.HostIsHeard();
+        machines.ToAnn.Words.Away++;
+        machines.CheckNothingChanged();
+        machines.Pass(asked ? Silent : PastItsLastBytes);
+
+        if (asked)
+        {
+            machines.CheckNothingChanged();
+            CHECK_EQ(machines.ToAnn.Asked, 1);
+        }
+
+        machines.HostSends();
+        machines.CutAnnsLink();
+        CHECK_EQ(Drain(machines.Session.AnnMachine, {}).size(), size_t{1});
+        machines.ToAnn.Answer = MCHostAnswer::Refused;
+        machines.CheckAsItWas(machines.Session.AnnMachine);
+        CHECK_EQ(machines.ToAnn.Asked, 1);
+        machines.ToAnn.Answer = MCHostAnswer::Given;
+        machines.ToAnn.Words.Away++;
+        CHECK(machines.AnnTakesOver());
+        CHECK_EQ(machines.ToAnn.Asked, 2);
+    }
 }
 
 /// <summary>

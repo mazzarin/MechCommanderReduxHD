@@ -2149,6 +2149,14 @@ struct MCDirectPlay::Impl
             Question.Until = NowMs() + static_cast<uint64_t>(HostService->AskFor().count());
         }
 
+        // One heard after the word is alive, and the word is spent: as the battle loads too (there only the asking waits),
+        // and though its link has ended since, which can be read together with the last it said. Before an answer is
+        // taken: a no isn't of a hub that was away and is back, then, but maybe of one that has just gone.
+        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
+        {
+            Word = HubWord::None;
+        }
+
         if (Question.Out && !TakeAnswer(words))
         {
             return;
@@ -2157,13 +2165,6 @@ struct MCDirectPlay::Impl
         if (words != WordsSeen)
         {
             HearHostWords(words);
-        }
-
-        // One heard after the word is alive, and the word is spent: as the battle loads too (there only the asking waits),
-        // and though its link has ended since, which can be read together with the last it said.
-        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
-        {
-            Word = HubWord::None;
         }
 
         if (Word == HubWord::Moved && (Server.Dead || !HostService->Loading()))
