@@ -458,6 +458,8 @@ namespace MCMcoSeats
     void SetWaitingForTests(std::optional<std::vector<MCWaiting>> waiting);
     /// <summary>The tests': whether the tests' LET IN fails, from its next press on.</summary>
     void FailLetInForTests(bool fail);
+    /// <summary>The tests': the host's MCO room was last asked for <see cref="RehostEvery"/> earlier than it was.</summary>
+    void RehostDueForTests();
     /// <summary>The tests': LET IN's presses since the tests' waiting players were first set.</summary>
     int32_t LetInsForTests();
     /// <summary>

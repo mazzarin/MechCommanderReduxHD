@@ -1022,6 +1022,49 @@ TEST_CASE_ISOLATED("game: an internet game whose MechCommander Online room is lo
 }
 
 /// <summary>
+/// Port fix (Redux HD): a game that left MechCommander Online as its planning began (MCO couldn't start its match) is
+/// hosted there again once its room is back, not half a minute into the planning: a room nobody could be let in from
+/// stayed listed through the battle. Red before: hosted again as the planning went on.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet game off MechCommander Online for its battle isn't hosted there again until its "
+                   "room is back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    HostFrom(OpenWithRooms(standIns.List, 4));
+    REQUIRE(!OwnMcoRoom(standIns.Mco).empty());
+    const auto rooms = [&] { return standIns.Mco.RoomIds().size(); };
+    const auto off = [] { return !MCMcoRooms::Now().Seen().Room.has_value(); };
+    const size_t others = rooms() - 1;
+
+    // The planning begun with none of its players in MCO's room: MCO can't start the match, and the game leaves it.
+    MCMcoSeats::MatchStarts();
+    MultiPlayer()->InLogistics = true;
+    REQUIRE(SettleUntil([&] { return off() && rooms() == others; }));
+    MCMcoSeats::RehostDueForTests();
+    constexpr int32_t Looks = 5;
+
+    for (int32_t look = 0; look < Looks; look++)
+    {
+        Settle();
+    }
+
+    CHECK_EQ(rooms(), others);
+    CHECK(off());
+
+    // Back in the room, it's hosted there again.
+    MultiPlayer()->InLogistics = false;
+    CHECK(!OwnMcoRoom(standIns.Mco).empty());
+}
+
+/// <summary>
 /// Port-only (Redux HD; review #16, #17): LET IN holds the places of MCO's players let in, BEGIN PLANNING off, while MCO
 /// starts their match; MCO refusing it brings their cards back with LET IN's failure said, and the next LET IN asks again.
 /// </summary>

@@ -760,6 +760,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   listed as an open room with no map, which nobody could join.
 - **Redux HD.** RESTART in a room no longer crashes the game when a name in it has an accented letter saved by 0.7.3 or
   older. A long name with an emoji at its end is no longer cut in the middle of it.
+- **Redux HD.** An internet game that is on MechCommander Online too no longer opens a second room there while its
+  players plan the battle or load it.
 
 ### Graphics and Text
 

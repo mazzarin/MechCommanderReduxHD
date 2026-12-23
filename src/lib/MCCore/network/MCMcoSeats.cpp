@@ -969,11 +969,15 @@ namespace
         }
 
         // No room (not yet asked, or gone: off for a battle, refused, MCO not answering): asked for again in the room.
+        // Port fix (Redux HD): not in the match's planning or its load. A game MCO couldn't start the battle of was
+        // hosted there again half a minute into its planning, a waiting room nobody could be let in from.
         if (Host.RoomId.empty())
         {
             LetWaitingGo(game, manager);
 
-            if (!game.InMission && (!Host.Asked || Clock::now() - Host.AskedAt >= MCMcoSeats::RehostEvery))
+            const bool inRoom = !game.InLogistics && !game.PrepareScenarioReceived;
+
+            if (!game.InMission && (!Host.Asked || (inRoom && Clock::now() - Host.AskedAt >= MCMcoSeats::RehostEvery)))
             {
                 AskHost(manager, *session);
             }
@@ -2353,6 +2357,11 @@ void MCMcoSeats::FailLetInForTests(bool fail)
     }
 
     TestsMco->Fails = fail;
+}
+
+void MCMcoSeats::RehostDueForTests()
+{
+    Host.AskedAt -= RehostEvery;
 }
 
 int32_t MCMcoSeats::LetInsForTests()
