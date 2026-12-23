@@ -95,15 +95,16 @@ namespace
     }
 
     /// <summary>
-    /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, what it holds
-    /// on the SALVAGE page. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): made as a script's effects
-    /// are, since orders run on the host's game alone and a co-op guest's has to be told. Before, a guest's game showed
-    /// what either player had taken as the enemy's and still to capture, and the host refused to capture it again.
+    /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, and what it
+    /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): the capture is made as
+    /// a script's effects are, since orders run on the host's game alone and a co-op guest's has to be told. Before, a
+    /// guest's game showed what either player had taken as the enemy's and still to capture, and the host refused to
+    /// capture it again. The salvage list stays the host's own: it deals what's in it, and a guest's battle has CHAT
+    /// where single player has the SALVAGE page.
     /// </summary>
-    void TakePrize(MCGameObject& prize, std::optional<int32_t> side)
+    void TakePrize(const std::shared_ptr<MCGameObject>& prize, std::optional<int32_t> side)
     {
-        constexpr int32_t OnSalvagePage = 1;
-        const int32_t part = MCCoopIds::ToScript(prize.PartId);
+        const int32_t part = MCCoopIds::ToScript(prize->PartId);
         MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptured, .Integers = {part}});
 
         if (side.has_value())
@@ -111,9 +112,9 @@ namespace
             MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectChangeSides, .Integers = {part, *side}});
         }
 
-        if (!prize.GetSalvage().empty())
+        if (!prize->GetSalvage().empty())
         {
-            MCAblEffects::Make({.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {part, OnSalvagePage}});
+            TacticalInterface()->AddSalvage(prize);
         }
     }
 }
@@ -1236,7 +1237,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
                 return false;
             }
 
-            TakePrize(*prize, std::nullopt);
+            TakePrize(prize, std::nullopt);
             pilot.RadioMessage(MCRadioMessageType::CapturedVehicle, 1);
             return true;
         }
@@ -1244,7 +1245,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
         case MCObjectClass::Building:
         case MCObjectClass::TreeBuilding:
         {
-            TakePrize(*prize, alignment);
+            TakePrize(prize, alignment);
             prize->SetCommanderId(vehicle->GetCommanderId());
 
             if (prize->IsPrison() != 0 && vehicle->ObjectClass == MCObjectClass::GroundVehicle)
