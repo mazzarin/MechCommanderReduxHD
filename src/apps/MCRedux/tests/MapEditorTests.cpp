@@ -51,6 +51,9 @@ namespace
     /// <summary>The packet file's signature before the editor sums the bytes into it.</summary>
     constexpr uint32_t PacketSignature = 0xfeedface;
 
+    /// <summary>The test packets' teams' points, team 1's first.</summary>
+    constexpr std::array<long, 2> TeamPoints = {250000, 300000};
+
     /// <summary>
     /// 1998's Teditor\MPK.txt cut to its head (the editor fills it by printf: names, the time limit, the teams' points,
     /// the planet), with its own line ends.
@@ -68,12 +71,11 @@ namespace
     /// </summary>
     std::string Filled(std::string_view text, const char* name, long seconds)
     {
-        constexpr long Points = 300000;
         constexpr long Planet = 1;
         const std::string format(text);
         std::vector<char> filled(format.size() + 1024);
         const int written = std::snprintf(filled.data(), filled.size(), format.c_str(), name, name, name, name, name,
-                                          seconds, Points, Points, Points, Planet);
+                                          seconds, TeamPoints[0], TeamPoints[0], TeamPoints[1], Planet);
         REQUIRE(written > 0);
         return std::string(filled.data(), static_cast<size_t>(written));
     }
@@ -352,6 +354,35 @@ TEST_CASE("map editor: a Quick Save's room packet keeps the needs of the mission
     CHECK_EQ(MCFitTextEnd("  FITend \r\n"), 0u);
     constexpr std::string_view NameLine = "st Name = \"FITend\"";
     CHECK_EQ(MCFitTextEnd(NameLine), NameLine.size());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map opened in the editor has the points and time limit it was saved with, whatever its
+/// name: the packet's text names the map before them, so a map named FITend1 lost its teams' points (100000 each in their
+/// place, which its next save wrote for good), as one named after a key would.
+/// </summary>
+TEST_CASE("map editor: a match map's points and time limit read back whatever its name")
+{
+    for (const char* name : {"zzedit", "FITend1", "Team1Points7", "MissionTime5"})
+    {
+        const MCTest::Scope scope(name);
+        const std::string saved =
+            MCRoomPacketWithKeys(Filled(PacketTemplate, name, 900), MCMapPacketKeys{.MissionTime = TwentyMinutes}) +
+            "ul Team1Points = 5 is in its description, after FITend.\r\n";
+        const std::string_view text = std::string_view(saved).substr(0, MCFitTextEnd(saved));
+
+        for (size_t team = 0; team < TeamPoints.size(); team++)
+        {
+            CHECK(MCMapNumberOfPacket(text, MCTeamPointsKeys[team]) == std::optional(TeamPoints[team]));
+        }
+
+        CHECK(MCMapNumberOfPacket(text, MCMissionTimeKey) == std::optional<long>(TwentyMinutes));
+    }
+
+    // No limit: no number, and the editor keeps its database's.
+    const std::string unlimited = MCRoomPacketWithKeys(Filled(PacketTemplate, "zzedit", 0), MCMapPacketKeys{});
+    CHECK(!MCMapNumberOfPacket(unlimited, MCMissionTimeKey).has_value());
+    CHECK(!MCMapNumberOfPacket("[ResourcePoints]\r\nul Team1Points = many\r\n", MCTeamPointsKeys[0]).has_value());
 }
 
 /// <summary>

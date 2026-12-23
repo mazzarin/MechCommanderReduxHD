@@ -813,7 +813,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   file can't be opened. It also no longer writes to a path map or tactical map file that didn't open.
 - The multiplayer save no longer overruns memory with a long description.
 - Opening a match map no longer loses the teams' resource points when its save's checksum or offsets have a certain byte
-  (1A), which the next save then wrote for good.
+  (1A), or its name has `FITend` in it, which the next save then wrote for good.
 - Reading a damaged Access database no longer reads past its pages, and a column name holding a bracket no longer
   breaks the import.
 - Pressing a tool's key while dragging on the map no longer leaves the view using a deleted tool.

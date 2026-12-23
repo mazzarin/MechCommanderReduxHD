@@ -37,10 +37,6 @@ namespace
     inline constexpr int32_t GTILES_OFFSET = 0x32;
     /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
     inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
-    /// <summary>The line that ends the save's text.</summary>
-    const char* const FIT_END = "FITend";
-    /// <summary>The longest line read from the save.</summary>
-    inline constexpr std::streamsize SAVE_LINE_SIZE = 0x400;
     /// <summary>The longest description read by its packet's offsets; a longer one is read to the end of the file.</summary>
     inline constexpr long DESCRIPTION_LIMIT = 1000;
 
@@ -83,20 +79,6 @@ namespace
     CString dataPath()
     {
         return EditorDataPath();
-    }
-
-    /// <summary>The number at the end of <paramref name="line"/>, after its last character that is neither a digit nor a space.</summary>
-    long trailingNumber(const char* line)
-    {
-        auto i = static_cast<ptrdiff_t>(std::strlen(line)) - 1;
-
-        while (i >= 0 && (std::isdigit(static_cast<unsigned char>(line[i])) != 0 ||
-                          std::isspace(static_cast<unsigned char>(line[i])) != 0))
-        {
-            i--;
-        }
-
-        return std::atol(line + i + 1);
     }
 
     /// <summary>The two dispatch paths of mission <paramref name="name"/>: team 1's ("is") and team 2's ("c").</summary>
@@ -429,40 +411,20 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     mission.Close();
     const CString savePath = dataPath() + "\\Data\\Savegame\\" + name + ".mpk";
 
-    // The save's text, read as text lines from the start of the file (the header with them) up to FITend. Port: opened as
-    // binary, as opened as text a 0x1A in the header (its checksum or a packet's offset) ends the file there.
+    // The save's text up to its FITend line; what it doesn't give stays as it is. Port: the original read it as lines up to
+    // one with a FITend in it, which the name of a map called FITend1 is, before the points; and opened it as text, which a
+    // 0x1A in the header (its checksum or a packet's offset) ends there.
+    const std::string saved = savedPacketText(savePath).value_or(std::string());
+
+    for (size_t team = 0; team < teams.size(); team++)
     {
-        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
-        char line[SAVE_LINE_SIZE];
-
-        while (!save.fail() && !save.bad())
-        {
-            save.getline(line, SAVE_LINE_SIZE);
-
-            if (std::strstr(line, "Team1Points") != nullptr)
-            {
-                team1.resourcePoints = trailingNumber(line);
-            }
-
-            if (std::strstr(line, "Team2Points") != nullptr)
-            {
-                team2.resourcePoints = trailingNumber(line);
-            }
-
-            if (std::strstr(line, "MissionTime") != nullptr)
-            {
-                team1.timeLimit = trailingNumber(line);
-            }
-
-            if (std::strstr(line, FIT_END) != nullptr)
-            {
-                break;
-            }
-        }
+        teams[team].resourcePoints =
+            MCMapNumberOfPacket(saved, MCTeamPointsKeys[team]).value_or(teams[team].resourcePoints);
     }
 
+    team1.timeLimit = MCMapNumberOfPacket(saved, MCMissionTimeKey).value_or(team1.timeLimit);
     // Port-only (Redux HD): the rows the map starts at values of its own, its save's [MatchOptions].
-    matchOptions = MCMapOptionsOfPacket(savedPacketText(savePath).value_or(std::string()));
+    matchOptions = MCMapOptionsOfPacket(saved);
 
     // The description: the third packet, by the offsets of the third and fourth.
     // EB-132 fixed: the original reads it whether or not the save opened (MFC throws from the first seek), and a third
