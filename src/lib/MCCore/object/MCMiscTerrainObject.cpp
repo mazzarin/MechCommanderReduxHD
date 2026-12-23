@@ -297,16 +297,7 @@ auto MCMiscTerrainObject::DrawBars(MCVector2D screenPos) -> void
 
     // Faithful: an object of no known kind divides by zero here.
     const float health = 1.0f - static_cast<float>(damageTaken) / static_cast<float>(maxDamage);
-    int32_t barColor;
-
-    if (health < 0.5f)
-    {
-        barColor = health <= 0.2f ? 0x103 : 0x102;
-    }
-    else
-    {
-        barColor = 0x101;
-    }
+    const int32_t barColor = MCHealthBarColor(health);
 
     float barLength = health * barWidth;
 

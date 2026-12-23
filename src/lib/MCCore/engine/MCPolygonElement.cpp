@@ -3,6 +3,21 @@
 #include "camera/MCCamera.h"
 #include "vfx/MCVfxFunctions.h"
 
+int32_t MCHealthBarColor(double health)
+{
+    constexpr double YellowBelow = 0.5;
+    constexpr double RedAt = 0.2;
+    constexpr int32_t Yellow = 0x102;
+    constexpr int32_t Red = 0x103;
+
+    if (health < YellowBelow)
+    {
+        return health <= RedAt ? Red : Yellow;
+    }
+
+    return HealthBarGreen;
+}
+
 MCPolygonElement::MCPolygonElement(MCPolyElementData data, int32_t depth) : MCElement(depth), Data(std::move(data))
 {
 }

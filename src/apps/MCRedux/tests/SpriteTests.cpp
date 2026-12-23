@@ -10,6 +10,7 @@
 #include "appear/MCAppearanceTypeList.h"
 #include "camera/MCCamera.h"
 #include "engine/MCElementBuffer.h"
+#include "engine/MCPolygonElement.h"
 #include "engine/MCVfxElement.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fixtures/MCRetailData.h"
@@ -23,6 +24,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCBuilding.h"
+#include "object/MCBuildingType.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -32,12 +34,15 @@
 #include "object/MCTree.h"
 #include "object/MCTreeType.h"
 #include "object/MCTurret.h"
+#include "object/MCTurretType.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCGVAppearance.h"
+#include "sprite/MCHdArt.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
+#include "sprite/MCPUAppearance.h"
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteManager.h"
 #include "sprite/MCSpriteMath.h"
@@ -4023,6 +4028,75 @@ TEST_CASE_ISOLATED("game: a mech on the move lowers its guns with its stride unb
             }
 
             CHECK(after > 0);
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>A <typeparamref name="T"/> of <paramref name="type"/>, as its map makes it.</summary>
+    template <class T> class OfType : public T
+    {
+    public:
+        OfType(MCObjectClass objectClass, std::shared_ptr<MCObjectType> type)
+        {
+            this->ObjectClass = objectClass;
+            this->ObjType = std::move(type);
+        }
+    };
+
+    /// <summary>The colour of the last bar the draw list was given; none without one.</summary>
+    std::optional<int32_t> LastBarColor()
+    {
+        const size_t made = ElementList().MadeCount();
+        const auto* bar = made > 0 ? dynamic_cast<const MCPolygonElement*>(&ElementList().Made(made - 1)) : nullptr;
+        return bar != nullptr && bar->Data.StatusBar ? std::optional(bar->Data.BarColor) : std::nullopt;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 23 Dec): with HD art a building's health bar is yellow below half and red at a fifth, as
+/// a turret's, a vehicle's and a 'Mech's; without it, green to the end, as 1998's. Red before: green however damaged.
+/// </summary>
+TEST_CASE("sprites: a building's health bar turns yellow and red as a turret's with HD art, and stays green without")
+{
+    constexpr uint32_t DamageLevel = 100;
+    constexpr int32_t Green = 0x101;
+    constexpr int32_t Yellow = 0x102;
+    constexpr int32_t Red = 0x103;
+    constexpr std::array<std::pair<float, int32_t>, 6> Shares = {
+        {{0.0f, Green}, {50.0f, Green}, {51.0f, Yellow}, {79.0f, Yellow}, {80.0f, Red}, {99.0f, Red}}};
+
+    struct HdArtScope
+    {
+        ~HdArtScope() { GHdArt = 0; }
+    } const back;
+
+    MCTestContextScope scope;
+    scope.Context().SetElementList(std::make_unique<MCElementBuffer>());
+    const auto buildingType = std::make_shared<MCBuildingType>();
+    buildingType->DmgLevel = DamageLevel;
+    const auto building = std::make_shared<OfType<MCBuilding>>(MCObjectClass::Building, buildingType);
+    const auto turretType = std::make_shared<MCTurretType>();
+    turretType->DmgLevel = DamageLevel;
+    const auto turret = std::make_shared<OfType<MCTurret>>(MCObjectClass::Turret, turretType);
+    MCPUAppearance turretLook;
+    turretLook.Owner = turret;
+    const MCAppearance look;
+
+    for (const auto& [damage, color] : Shares)
+    {
+        const MCTest::Scope share(std::format("{} of {} damage", damage, DamageLevel));
+        building->Damage = damage;
+        turret->Damage = damage;
+        turretLook.DrawBars();
+        CHECK_EQ(LastBarColor().value_or(0), color);
+
+        for (const bool hdArt : {true, false})
+        {
+            GHdArt = hdArt ? 1 : 0;
+            MCDrawDamageBar(look, nullptr, building);
+            CHECK_EQ(LastBarColor().value_or(0), hdArt ? color : Green);
         }
     }
 }

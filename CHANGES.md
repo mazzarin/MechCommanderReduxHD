@@ -92,6 +92,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** DISPLAY's SMOOTH FONT (on by default) draws the words of CLASSIC's menus and battle smooth over the HD art, as
   they were. Off, they are the original fonts' own pixels, in the menus and the pictures' labels too: each a whole number of
   the window's where one is near its size (at 1080, 1440 and 1600 lines), its shape kept at 4K, and smooth elsewhere.
+- **Redux HD.** With HD art, a building's health bar turns yellow below half its health and red at a fifth, as a mech's
+  and a vehicle's do. The original's stays green until the building falls, and does without HD art.
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
