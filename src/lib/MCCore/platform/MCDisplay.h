@@ -89,6 +89,11 @@ struct MCScreenFit
     /// kept (<see cref="MCDisplay::SharpScreen"/>: two).
     /// </summary>
     int LeastStretch = 1;
+    /// <summary>
+    /// Port-only: the screen is shown over the whole window (PREFS "StretchToFit"), so a window that isn't a whole number
+    /// of its pixels both ways shows them uneven all the same: AUTO's lines aren't made more for it there.
+    /// </summary>
+    bool FillsWindow = false;
 };
 
 /// <summary>
@@ -659,6 +664,8 @@ private:
     bool _FollowDisplayScale = false;
     float _InterfaceScale = 1.0f;
     bool _FollowWindow = false;
+    /// <summary>Whether the view is shown over the whole window (<see cref="MCDisplayOptions::Stretch"/>).</summary>
+    bool _FillsWindow = false;
     /// <summary>
     /// The screen's window. Its pixels are shared by the screen ports; they are reallocated only when the screen grows
     /// past <see cref="_PixelCapacity"/>, so a smaller screen keeps the pixels the ports share.

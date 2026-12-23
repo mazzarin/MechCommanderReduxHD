@@ -1784,6 +1784,7 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         int ScreenWidth = 0;
         int ScreenHeight = 0;
         int LeastStretch = 1;
+        bool FillsWindow = false;
     };
 
     const MCWholeCase cases[] = {
@@ -1822,6 +1823,10 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         {1280, 719, MCDisplay::AutoInterface, true, 855, 480, 2},
         {1280, 720, MCDisplay::AutoInterface, true, 853, 480, 2},
         {1920, 1200, MCDisplay::AutoInterface, true, 960, 600, 2},
+        // Shown over the whole window (StretchToFit): smaller only where the window is a whole number of it both ways.
+        {1920, 1200, MCDisplay::AutoInterface, true, 960, 600, 2, true},
+        {1921, 1200, MCDisplay::AutoInterface, true, 864, 540, 2, true},
+        {1921, 1200, MCDisplay::AutoInterface, true, 960, 600, 2, false},
         // A size chosen: as before, either way.
         {2560, 1440, 1.5f, true, 1280, 720},
         {2560, 1440, 1.5f, false, 1280, 720},
@@ -1829,13 +1834,14 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
 
     for (const MCWholeCase& wholeCase : cases)
     {
-        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}, least {}", wholeCase.WindowWidth,
+        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}, least {}, fills {}", wholeCase.WindowWidth,
                                         wholeCase.WindowHeight, wholeCase.InterfaceScale, wholeCase.OwnPixels,
-                                        wholeCase.LeastStretch));
+                                        wholeCase.LeastStretch, wholeCase.FillsWindow));
         const MCScreenFit fit{.MaxHeight = MaxUiResolution,
                               .InterfaceScale = wholeCase.InterfaceScale,
                               .OwnPixels = wholeCase.OwnPixels,
-                              .LeastStretch = wholeCase.LeastStretch};
+                              .LeastStretch = wholeCase.LeastStretch,
+                              .FillsWindow = wholeCase.FillsWindow};
         const SDL_Point screen =
             MCDisplay::FollowingScreenSize(wholeCase.WindowWidth, wholeCase.WindowHeight, 1.0f, fit);
         CHECK_EQ(screen.x, wholeCase.ScreenWidth);

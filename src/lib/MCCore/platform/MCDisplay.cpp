@@ -160,6 +160,7 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
     if (options.FollowWindow)
     {
         display->_FollowWindow = true;
+        display->_FillsWindow = options.Stretch;
         display->_MinWidth = options.Width;
         display->_MinHeight = options.Height;
         display->_MaxHeight = std::max(options.MaxHeight, 0);
@@ -260,7 +261,8 @@ namespace
 
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
-        const int tallest = fit.OwnPixels ? most : std::min(most, autoLines);
+        const bool even = !fit.FillsWindow || (pixelWidth % whole == 0 && pixelHeight % whole == 0);
+        const int tallest = fit.OwnPixels && even ? most : std::min(most, autoLines);
         return whole >= fit.LeastStretch && lines >= fit.MinHeight && lines <= tallest &&
                        pixelWidth / whole >= fit.MinWidth
                    ? whole
@@ -290,7 +292,8 @@ MCScreenFit MCDisplay::ScreenFit() const
                        .FollowDisplayScale = _FollowDisplayScale,
                        .InterfaceScale = _InterfaceScale,
                        .OwnPixels = !sharp || GSmoothFont == 0,
-                       .LeastStretch = sharp ? LeastSharpStretch : 1};
+                       .LeastStretch = sharp ? LeastSharpStretch : 1,
+                       .FillsWindow = sharp && _FillsWindow};
 }
 
 void MCDisplay::WindowScreenSize(int& width, int& height) const
