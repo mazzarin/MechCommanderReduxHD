@@ -724,14 +724,16 @@ namespace
 
     /// <summary>
     /// A folder where the room packet of 1998's campaign's mission <paramref name="mission"/> (its index) goes: it can't
-    /// be written, as on a full disk.
+    /// be written, as on a full disk. (A packet there goes first: the pinned saves have those of the tests before this one.)
     /// </summary>
     void BlockPacket(int32_t mission)
     {
         const MCSaves::MCSave save = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, mission);
         REQUIRE(save.Read);
-        REQUIRE(std::filesystem::create_directory(MCFileSystem::ResolveWrite(
-            GamePath(SavePath, MCCoopRoom::PacketName(save.Scenario), MCMatchMapExtension))));
+        const std::filesystem::path packet =
+            MCFileSystem::ResolveWrite(GamePath(SavePath, MCCoopRoom::PacketName(save.Scenario), MCMatchMapExtension));
+        std::filesystem::remove(packet);
+        REQUIRE(std::filesystem::create_directory(packet));
     }
 }
 
