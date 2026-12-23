@@ -159,19 +159,24 @@ std::expected<std::unique_ptr<MCGameCopy>, std::string> MCGameCopy::Start(std::s
     }
 
     argv.push_back(nullptr);
-    // Only what the actions open reach the game (Apple's close-on-exec by default): the log as its output and
+    // Only what the actions open reach the game (Apple's close-on-exec by default, Linux's close from there on): the log as its output and
     // errors, nothing to read (the terminal is this program's), and none of this program's sockets.
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
+#ifdef __APPLE__
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+#endif
     const std::string logPath = log.string();
     constexpr int OutputMode = 0644;
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC,
                                      OutputMode);
     posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
+#ifdef __linux__
+    posix_spawn_file_actions_addclosefrom_np(&actions, STDERR_FILENO + 1);
+#endif
     pid_t started = 0;
     const int error = posix_spawn(&started, words.front().c_str(), &actions, &attributes, argv.data(), environ);
     posix_spawnattr_destroy(&attributes);

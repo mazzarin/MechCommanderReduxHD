@@ -773,8 +773,9 @@ private:
     struct SharedPage
     {
         SharedLayout Layout;
-        Texture HdColors;
-        Texture Texture;
+        // Qualified (here and below): GCC rejects a member hiding its own type's name.
+        MCVulkanRenderer::Texture HdColors;
+        MCVulkanRenderer::Texture Texture;
         std::unique_ptr<smol_atlas_t, DestroyPlaces> Places;
         std::unique_ptr<smol_atlas_t, DestroyPlaces> HdPlaces;
         uint32_t Pictures = 0;
@@ -2244,7 +2245,7 @@ private:
     /// <summary>The atlas: pages of value + state (R8G8), filled in shelves.</summary>
     struct Page
     {
-        Texture Texture;
+        MCVulkanRenderer::Texture Texture;
         int32_t ShelfX = 0;
         int32_t ShelfY = 0;
         int32_t ShelfHeight = 0;
@@ -2266,9 +2267,9 @@ private:
     struct Picture
     {
         /// <summary>An HD art frame's colours (Texture holds its original's indices), and the bytes both take.</summary>
-        Texture HdColors;
+        MCVulkanRenderer::Texture HdColors;
         size_t Bytes = 0;
-        Texture Texture;
+        MCVulkanRenderer::Texture Texture;
         uint64_t LastFrame = 0;
         /// <summary>Port-only: its place in _FramePictures when last used (UsePicture keeps it for the frame).</summary>
         uint32_t FrameIndex = UINT32_MAX;

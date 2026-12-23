@@ -13,7 +13,9 @@
 #include <windows.h>
 #else
 #include <cstring>
+#ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 
 extern char** environ;
@@ -48,7 +50,7 @@ std::filesystem::path MCProgramPath()
 
     program.resize(length);
     return std::filesystem::path(program);
-#else
+#elifdef __APPLE__
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     std::string path(size, '\0');
@@ -60,6 +62,9 @@ std::filesystem::path MCProgramPath()
 
     path.resize(std::strlen(path.c_str()));
     return std::filesystem::path(path);
+#else
+    std::error_code error;
+    return std::filesystem::read_symlink("/proc/self/exe", error);
 #endif
 }
 
