@@ -308,6 +308,15 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
             return file.path;
         }
 
+        const DWORD attributes = GetFileAttributesA(file.path);
+
+        // Windows opens a hidden or system file, but refuses to write it afresh, as a save writes all but a replaced one.
+        if (file.how != EditorFileWrite::Replaced && attributes != INVALID_FILE_ATTRIBUTES &&
+            (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0)
+        {
+            return file.path;
+        }
+
         const DWORD access = file.how == EditorFileWrite::Replaced ? GENERIC_WRITE | DELETE : GENERIC_WRITE;
         const DWORD sharing =
             file.how == EditorFileWrite::Alone ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
