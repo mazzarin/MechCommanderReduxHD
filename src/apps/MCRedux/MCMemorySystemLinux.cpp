@@ -4,11 +4,12 @@
 #include "platform/MCAllocator.h"
 
 #include <SDL3/SDL_log.h>
-#include <SDL3/SDL_vulkan.h>
 
 // The loader's functions are asked of it, never linked.
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <array>
@@ -103,16 +104,24 @@ namespace
     public:
         MCCards()
         {
-            // SDL's loader, held with a count of its own (its GPU device holds it too).
-            _Loaded = SDL_Vulkan_LoadLibrary(nullptr);
+            // Vulkan's loader held by a handle of its own, not SDL's: SDL lets go of its own as its video ends, which
+            // these cards may outlive.
+            _Loader = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
 
-            if (!_Loaded)
+            if (_Loader == nullptr)
             {
-                SDL_Log("HD caches: no Vulkan loader (%s): nothing says what the card gives", SDL_GetError());
+                SDL_Log("HD caches: no Vulkan loader (%s): nothing says what the card gives", dlerror());
                 return;
             }
 
-            const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+            const auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(_Loader, "vkGetInstanceProcAddr"));
+
+            if (getProc == nullptr)
+            {
+                SDL_Log("HD caches: Vulkan's loader has no vkGetInstanceProcAddr: nothing says what the card gives");
+                return;
+            }
+
             const auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(getProc(nullptr, "vkCreateInstance"));
             VkApplicationInfo application{};
             application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -182,9 +191,9 @@ namespace
                 _Destroy(_Instance, nullptr);
             }
 
-            if (_Loaded)
+            if (_Loader != nullptr)
             {
-                SDL_Vulkan_UnloadLibrary();
+                dlclose(_Loader);
             }
         }
 
@@ -290,7 +299,7 @@ namespace
             return memory.memoryProperties;
         }
 
-        bool _Loaded = false;
+        void* _Loader = nullptr;
         VkInstance _Instance = VK_NULL_HANDLE;
         PFN_vkDestroyInstance _Destroy = nullptr;
         PFN_vkGetPhysicalDeviceMemoryProperties2 _Memory = nullptr;
@@ -331,7 +340,7 @@ namespace
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override
         {
-            // Made as the card is first asked of: SDL has its device then, so the loader is there.
+            // Made as the card is first asked of.
             if (_Cards == nullptr)
             {
                 _Cards = std::make_unique<MCCards>();

@@ -1691,8 +1691,13 @@ namespace
     std::expected<std::shared_ptr<MCHdArchive>, std::string> OpenArchive(
         const std::filesystem::path& folder, std::shared_ptr<const MCZstd::Dictionaries> dictionaries)
     {
-        const std::filesystem::path path = std::filesystem::path(folder).concat(ArchiveExtension);
+        std::filesystem::path path = std::filesystem::path(folder).concat(ArchiveExtension);
         std::error_code error;
+
+#ifdef __linux__
+        // The disk tells names' case apart, the pack's listing doesn't: the archive as the disk spells it.
+        path = MCFileSystem::Resolve(MCFileSystem::ToUtf8(path));
+#endif
 
         if (!std::filesystem::is_regular_file(path, error))
         {
