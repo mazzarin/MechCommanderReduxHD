@@ -680,4 +680,10 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
     const std::optional<uint32_t> address = catNet.Resolve(Code);
     REQUIRE(address.has_value());
     CheckReaches(catNet, *address, annNet, annsListener, annsPort);
+
+    // The silence was the old host's: Ann's game is in, so Cat's isn't given it.
+    cat->AskToTakeOver();
+    REQUIRE(Until(*ann, *cat, [&] { return cat->TakeoverAnswer() != MCHostAnswer::Awaited; }));
+    CHECK(cat->TakeoverAnswer() == MCHostAnswer::Refused);
+    CHECK(ann->Update() != MCInternetGame::Stage::Failed);
 }

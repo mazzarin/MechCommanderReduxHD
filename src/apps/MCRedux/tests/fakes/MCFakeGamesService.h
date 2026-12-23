@@ -11,12 +11,15 @@
 #include <atomic>
 #include <chrono>
 #include <format>
+#include <iostream>
 #include <map>
 #include <mutex>
+#include <ranges>
 
 // A stand-in for the games service in the process, for one game (its protocol as tools/cloudflare/games/README.md in the
 // workspace has it): hosting, joining by the code, the signals passed with each guest's tag, pings, the host's room kept,
-// a guest's leaving told to its host and a host's to its guests. As over a network, a socket's opening lands only when
+// a guest's leaving told to its host and a host's to its guests; and it turns away what the service does (a join to a
+// game full or in battle, a room that isn't one, a place given up). As over a network, a socket's opening lands only when
 // its game next uses it, after what its open sockets sent meanwhile (a new socket opens round trips later). No relays
 // (the links are on the loopback), no WebSocket path and no list (tests/fakes/MCServiceScript.h scripts the list).
 namespace MCFakeGames
@@ -34,6 +37,78 @@ namespace MCFakeGames
     constexpr std::string_view McoPath = "/mco/";
     constexpr std::string_view McoSessionField = "&mco=";
     constexpr std::string_view McoPortField = "&mcoPort=";
+
+    /// <summary>What a host's room may say, and the guests a game takes, as the service has them (its protocol.js).</summary>
+    constexpr size_t MostGuests = 7;
+    constexpr int64_t FewestPlayers = 2;
+    constexpr int64_t MostPlayers = 6;
+    constexpr size_t MostGameName = 24;
+    constexpr size_t MostPlayerName = 16;
+    constexpr size_t MostMission = 48;
+    constexpr size_t MostCampaign = 32;
+    constexpr int64_t MostCoopNumber = 99;
+
+    /// <summary>A message's field; null when it hasn't one.</summary>
+    inline Json Field(const Json& message, std::string_view name)
+    {
+        const auto found = message.find(name);
+        return found != message.end() ? *found : Json();
+    }
+
+    /// <summary>Whether the service takes <paramref name="said"/> as a name (its cleanName): printable ASCII, at least one
+    /// character and at most <paramref name="most"/> with one space between words, none about them.</summary>
+    inline bool IsName(const Json& said, size_t most)
+    {
+        if (!said.is_string())
+        {
+            return false;
+        }
+
+        const auto& text = said.get_ref<const std::string&>();
+        size_t length = 0;
+        bool space = false;
+
+        for (const char c : text)
+        {
+            if (c < ' ' || c > '~')
+            {
+                return false;
+            }
+
+            if (c == ' ')
+            {
+                space = length > 0;
+                continue;
+            }
+
+            length += space ? 2 : 1;
+            space = false;
+        }
+
+        return length > 0 && length <= most && text.size() <= most * 2;
+    }
+
+    /// <summary>Whether <paramref name="said"/> is a co-op room's campaign (its parseCoop).</summary>
+    inline bool IsCoop(const Json& said)
+    {
+        const auto isNumber = [](const Json& number)
+        { return number.is_number_integer() && number >= 1 && number <= MostCoopNumber; };
+        return said.is_object() && IsName(Field(said, "campaign"), MostCampaign) &&
+               isNumber(Field(said, "operation")) && isNumber(Field(said, "mission"));
+    }
+
+    /// <summary>Whether <paramref name="said"/> is a host's room (its parseRoom).</summary>
+    inline bool IsRoom(const Json& said)
+    {
+        const Json most = Field(said, "max");
+        const Json players = Field(said, "players");
+        const Json mission = Field(said, "mission");
+        return IsName(Field(said, "name"), MostGameName) && Field(said, "public").is_boolean() &&
+               Field(said, "battle").is_boolean() && most.is_number_integer() && most >= FewestPlayers &&
+               most <= MostPlayers && players.is_array() && !players.empty() && players.size() <= most.get<size_t>() &&
+               std::ranges::all_of(players, [](const Json& player) { return IsName(player, MostPlayerName); }) &&
+               (mission == Json("") || IsName(mission, MostMission));
+    }
 
     class MCFakeGamesService;
 
@@ -61,10 +136,11 @@ namespace MCFakeGames
     /// The games service's protocol for one game, in the process: hosting, joining by the code, the signals passed
     /// with each guest's tag, pings, the room kept, a guest's leaving told to its host and a host's to its guests; a
     /// host's drop keeps its place (its guests told it's away, a join answered hostaway) for a socket that comes back
-    /// with its token; a guest's own close frees its place; a guest that has spoken to its host takes a game whose host
-    /// is away (or left, HostLeaveHandsOver, or silent, HostSilent) over, refused (hostin) while the host's socket is in,
-    /// or for HOSTS_AGAIN_MS after it said it hosts again at once (CloseAway). A host whose game was taken over, or that
-    /// left, finds its place gone (expired). No relays (the links are on the loopback) and no WebSocket path.
+    /// with its token, and a guest's its own; a guest's own close frees its place; a guest that has spoken takes a game
+    /// whose host is away (or left, HostLeaveHandsOver, or silent, HostSilent) over, refused (hostin) while the host's
+    /// socket is in, or for HOSTS_AGAIN_MS after it said it hosts again at once (CloseAway). A host whose game was taken
+    /// over, or that left, finds its place gone (expired). A join is refused while the room is in battle or full, and a
+    /// host whose room isn't one is closed, its game over. No relays (the links are on the loopback) and no WebSocket path.
     /// </summary>
     class MCFakeGamesService
     {
@@ -232,7 +308,7 @@ namespace MCFakeGames
 
             if (from.Host && message.at("t") == "room")
             {
-                _Room = message;
+                KeepRoom(from, message);
             }
             else if (from.Host && message.at("t") == "signal")
             {
@@ -251,8 +327,8 @@ namespace MCFakeGames
             else if (!from.Host && message.at("t") == "signal")
             {
                 Json signal = message;
-                from.Spoke = true;
                 signal["guest"] = from.Guest;
+                from.Spoke = true;
                 _GuestSignals.push_back(message.at("text").get<std::string>());
 
                 if (const MCOptionalRef<Line> host = HostLine())
@@ -323,10 +399,15 @@ namespace MCFakeGames
                 return;
             }
 
+            if (line.Host && !HostLeaveHandsOver)
+            {
+                EndGame(line);
+                return;
+            }
+
             line.Open = false;
             // Its own close is its leaving: its place goes, its token with it.
             line.Token.clear();
-            _GameOn = _GameOn && (!line.Host || HostLeaveHandsOver);
 
             for (auto& [other, peer] : _Lines)
             {
@@ -335,14 +416,9 @@ namespace MCFakeGames
                     continue;
                 }
 
-                if (line.Host && HostLeaveHandsOver)
+                if (line.Host)
                 {
                     Say(peer, R"({"t":"away"})");
-                }
-                else if (line.Host)
-                {
-                    Say(peer, R"({"t":"gone"})");
-                    peer.Open = false;
                 }
                 else if (peer.Host)
                 {
@@ -359,9 +435,10 @@ namespace MCFakeGames
             /// <summary>A host's socket dropped: its place waits for one that comes back with its token.</summary>
             bool KeptPlace = false;
             std::string Guest;
-            /// <summary>Its place's token (each its own), by which it comes back or takes over; empty: no place.</summary>
+            /// <summary>Its place's token (a guest's own; a host's the game's, or its own after a takeover): what a socket
+            /// that comes back, or takes the game over, is found by. None once its player left.</summary>
             std::string Token;
-            /// <summary>A guest's: it has signalled to its host.</summary>
+            /// <summary>Whether a guest has said anything to its host: only one that has takes the game over.</summary>
             bool Spoke = false;
             std::vector<MCWebSocket::Message> Inbox;
             /// <summary>The path a socket opened at, until its opening lands (<see cref="Land"/>).</summary>
@@ -403,9 +480,8 @@ namespace MCFakeGames
         /// <summary>The place whose token <paramref name="path"/> brings, its socket in or away (under the lock).</summary>
         MCOptionalRef<Line> PlaceOf(std::string_view path)
         {
-            const auto place = std::ranges::find_if(
-                _Lines, [&](const auto& line)
-                { return !line.second.Token.empty() && path.contains(std::format("token={}", line.second.Token)); });
+            const auto place =
+                std::ranges::find_if(_Lines, [&](const auto& line) { return HasTokenOf(path, line.second); });
             return place != _Lines.end() ? MCOptionalRef<Line>(place->second) : std::nullopt;
         }
 
@@ -420,6 +496,146 @@ namespace MCFakeGames
             return host != _Lines.end() ? MCOptionalRef<Line>(host->second) : std::nullopt;
         }
 
+        /// <summary>The game over with its host's socket (its leaving, or a message no game sends): its guests told.</summary>
+        void EndGame(Line& host)
+        {
+            _GameOn = false;
+            host.Open = false;
+            // Nothing comes back to a game that's over.
+            host.Token.clear();
+
+            for (auto& [other, peer] : _Lines)
+            {
+                if (peer.Open)
+                {
+                    Say(peer, R"({"t":"gone"})");
+                    peer.Open = false;
+                }
+
+                peer.Token.clear();
+            }
+        }
+
+        /// <summary>The host's room, kept as it said it; one the service wouldn't take ends its game, saying so.</summary>
+        void KeepRoom(Line& host, const Json& said)
+        {
+            if (!IsRoom(said))
+            {
+                std::cout << "  (the service closes a host whose room isn't one: " << said.dump() << ")\n";
+                EndGame(host);
+                return;
+            }
+
+            _Room = said;
+
+            // A campaign that isn't one is dropped, the room kept.
+            if (const Json coop = Field(said, "coop"); !coop.is_null() && !IsCoop(coop))
+            {
+                std::cout << "  (the service drops a room's campaign that isn't one: " << coop.dump() << ")\n";
+                _Room->erase("coop");
+            }
+        }
+
+        /// <summary>
+        /// A dropped player back in its place, its socket's or a new one's: the host with its token, or a guest with its
+        /// own. A place given up, or a token that was never one, has expired.
+        /// </summary>
+        void ComeBack(Line& line, std::string_view path)
+        {
+            const MCOptionalRef<Line> place =
+                path.starts_with(std::format("/game/{}?", GameCode)) ? PlaceOf(path) : std::nullopt;
+
+            if (!place.has_value())
+            {
+                Refuse(line, "expired");
+                return;
+            }
+
+            Line& old = *place;
+
+            // Its place waited, but others took the room at the service.
+            if (!old.Host && !old.Open && GuestsIn() >= MostGuests)
+            {
+                Refuse(line, "full");
+                return;
+            }
+
+            line.Host = old.Host;
+            line.Guest = old.Guest;
+            line.Token = std::exchange(old.Token, {});
+            line.Spoke = old.Spoke;
+            line.McoSession = old.McoSession;
+            line.McoPort = old.McoPort;
+            old.KeptPlace = false;
+            old.Open = false;
+            Json back{{"t", "back"}};
+
+            if (line.Host)
+            {
+                _HostsAgainBy.reset();
+            }
+            else
+            {
+                back["guest"] = line.Guest;
+            }
+
+            Say(line, back.dump());
+        }
+
+        /// <summary>
+        /// Whether <paramref name="path"/>'s token, its first field of the name whole as the service reads it, is
+        /// <paramref name="line"/>'s place's.
+        /// </summary>
+        static bool HasTokenOf(std::string_view path, const Line& line)
+        {
+            constexpr std::string_view Name = "token=";
+            const size_t query = path.find('?');
+
+            for (const auto part :
+                 std::views::split(query != std::string_view::npos ? path.substr(query + 1) : std::string_view(), '&'))
+            {
+                if (const std::string_view field(part); field.starts_with(Name))
+                {
+                    return !line.Token.empty() && field.substr(Name.size()) == line.Token;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>A socket turned away with <paramref name="type"/>, closed.</summary>
+        static void Refuse(Line& line, std::string_view type)
+        {
+            Say(line, Json{{"t", type}}.dump());
+            line.Open = false;
+        }
+
+        /// <summary>The guests' sockets now in.</summary>
+        size_t GuestsIn() const
+        {
+            return static_cast<size_t>(std::ranges::count_if(
+                _Lines, [](const auto& line) { return line.second.Open && !line.second.Guest.empty(); }));
+        }
+
+        /// <summary>What a join is refused with as the game stands ("nogame", "hostaway", "battle", "full"), if anything.</summary>
+        std::optional<std::string_view> JoinRefusal(bool thisGame)
+        {
+            if (!thisGame || !HostLine().has_value())
+            {
+                const bool away =
+                    thisGame && std::ranges::any_of(_Lines, [](const auto& other) { return other.second.KeptPlace; });
+                return away ? "hostaway" : "nogame";
+            }
+
+            if (_Room.has_value() && _Room->at("battle").get<bool>())
+            {
+                return "battle";
+            }
+
+            const bool roomFull = _Room.has_value() && _Room->at("players").size() >= _Room->at("max").get<size_t>();
+            return roomFull || GuestsIn() >= MostGuests ? std::optional<std::string_view>("full") : std::nullopt;
+        }
+
         void Open(int id, Line& line, std::string_view path)
         {
             if (path.starts_with("/host?"))
@@ -427,6 +643,8 @@ namespace MCFakeGames
                 line.Host = true;
                 line.Token = std::string(GameToken);
                 _GameOn = true;
+                // (The game before's room isn't this one's.)
+                _Room.reset();
 
                 // Port-only (Redux HD): an MCO session's battle, found by the session at /mco/.
                 if (const size_t mco = path.find(McoSessionField); mco != std::string_view::npos)
@@ -468,45 +686,20 @@ namespace MCFakeGames
                 return;
             }
 
-            // A player back in its place with its token, on this socket: the one it had, if still open, goes.
             if (path.starts_with("/game/"))
             {
-                const MCOptionalRef<Line> place =
-                    path.starts_with(std::format("/game/{}?", GameCode)) ? PlaceOf(path) : std::nullopt;
-
-                if (!place.has_value())
-                {
-                    Say(line, R"({"t":"expired"})");
-                    line.Open = false;
-                    return;
-                }
-
-                Line& before = *place;
-                line.Host = before.Host;
-                line.Guest = before.Guest;
-                line.Spoke = before.Spoke;
-                line.Token = std::exchange(before.Token, {});
-                before.KeptPlace = false;
-                before.Open = false;
-
-                if (line.Host)
-                {
-                    _HostsAgainBy.reset();
-                }
-
-                Say(line,
-                    line.Host ? std::string(R"({"t":"back"})") : Json{{"t", "back"}, {"guest", line.Guest}}.dump());
+                ComeBack(line, path);
                 return;
             }
 
-            // Port-only (Redux HD): a guest, by its place's token, takes the game over while its host is away or gone:
-            // its new socket is the host's, the other guests told there's a new host and the host given their relays.
+            // Port-only (Redux HD): a guest that has spoken, by its place's token, takes the game over while its host is
+            // away or gone: its new socket is the host's, the other guests told there's a new host and the host given
+            // their relays.
             if (path.starts_with(std::format("/takeover/{}?", GameCode)))
             {
                 if (!_GameOn)
                 {
-                    Say(line, R"({"t":"nogame"})");
-                    line.Open = false;
+                    Refuse(line, "nogame");
                     return;
                 }
 
@@ -518,15 +711,13 @@ namespace MCFakeGames
                 if ((host.has_value() && !HostSilent) || hostsAgain)
                 {
                     _TakeoversRefused++;
-                    Say(line, R"({"t":"hostin"})");
-                    line.Open = false;
+                    Refuse(line, "hostin");
                     return;
                 }
 
                 if (!taker.has_value() || taker->get().Host || !taker->get().Spoke)
                 {
-                    Say(line, R"({"t":"expired"})");
-                    line.Open = false;
+                    Refuse(line, "expired");
                     return;
                 }
 
@@ -545,6 +736,9 @@ namespace MCFakeGames
                 taker->get().Open = false;
                 line.Host = true;
                 _HostsAgainBy.reset();
+                // (The old host's: the new one is in.)
+                HostSilent = false;
+                HostCrashed = false;
                 Say(line, Json{{"t", "hosted"}, {"game", GameCode}, {"token", line.Token}, {"ice", NoRelays()}}.dump());
 
                 for (auto& [other, guest] : _Lines)
@@ -573,18 +767,15 @@ namespace MCFakeGames
                 return;
             }
 
-            const std::string join = std::format("/join/{}?", GameCode);
-            const MCOptionalRef<Line> host = HostLine();
-
-            if (!path.starts_with(join) || !host.has_value())
+            if (const std::optional<std::string_view> refusal =
+                    JoinRefusal(path.starts_with(std::format("/join/{}?", GameCode)));
+                refusal.has_value())
             {
-                const bool away = path.starts_with(join) &&
-                                  std::ranges::any_of(_Lines, [](const auto& other) { return other.second.KeptPlace; });
-                Say(line, away ? R"({"t":"hostaway"})" : R"({"t":"nogame"})");
-                line.Open = false;
+                Refuse(line, *refusal);
                 return;
             }
 
+            const MCOptionalRef<Line> host = HostLine();
             line.Guest = std::format("g{}", id);
             line.Token = std::format("{:032x}", id);
             Say(*host, Json{{"t", "guest"}, {"guest", line.Guest}, {"ice", NoRelays()}}.dump());
