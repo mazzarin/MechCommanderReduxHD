@@ -10,6 +10,15 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.4
+
+- Fixed co-op bug preventing co-op in expansion campaign
+- Fixed co-op bug to keep rooms open between missions
+- Performance improvements on non-Vulkan PCs
+- Fixes to assets in LosTech campaign
+- Map editor bug fixes
+- Numerous other bugfixes
+
 ## 0.9.3
 
 - Big performance improvements on PCs without Vulkan.
