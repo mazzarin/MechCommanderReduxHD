@@ -174,6 +174,7 @@ static const int BlockSide = 4;
 // pixels write in the index target's green (the high byte) and blue, as its HD frame's mark pass does (its pipeline
 // writing those too); everything else writes 0 there. The composite lights the unit's pixels where it stands, and
 // knows them in a beam's way (composite.pshader's FeetAt). Ground's green and blue are its slopes, told by the alpha.
+
 // A smooth edge's coverage (the source pixels' smoothed, 0..1) ramps over this range, about a drawn pixel wide.
 static const float EdgeLow = 0.3;
 static const float EdgeHigh = 0.7;
