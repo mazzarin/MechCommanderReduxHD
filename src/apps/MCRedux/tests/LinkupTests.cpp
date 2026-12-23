@@ -105,10 +105,12 @@ namespace
 
     /// <summary>
     /// <paramref name="host"/> hosts a session at <paramref name="address"/> and <paramref name="guest"/> joins it: both
-    /// numbered, nothing waiting for a verify. The guest's player on the host.
+    /// numbered, nothing waiting for a verify; <paramref name="joined"/> runs once the guest is in it, before its number
+    /// comes. The guest's player on the host.
     /// </summary>
-    std::shared_ptr<MCFidpPlayer> HostWithGuest(MCSessionManager& host, MCSessionManager& guest,
-                                                std::string_view address)
+    std::shared_ptr<MCFidpPlayer> HostWithGuest(
+        MCSessionManager& host, MCSessionManager& guest, std::string_view address,
+        const std::function<void()>& joined = [] {})
     {
         host.ConnectTcp(address);
         MCFidpSession hosted(TestApplication);
@@ -119,6 +121,7 @@ namespace
         REQUIRE(found != nullptr);
         const _GUID instance = found->SessionDesc.guidInstance;
         REQUIRE_EQ(WhilePumping(host, [&] { return guest.JoinSession(instance, "Guest"); }), 0);
+        joined();
         REQUIRE(Exchange(host, guest, [&] { return guest.HasPlayerNumber; }));
         std::shared_ptr<MCFidpPlayer> guestOnHost = host.GetPlayer(guest.MyPlayerID);
         REQUIRE(guestOnHost != nullptr);
@@ -126,12 +129,19 @@ namespace
         return guestOnHost;
     }
 
-    /// <summary>Sends <paramref name="value"/> from <paramref name="host"/> to <paramref name="guest"/>, guaranteed.</summary>
-    void SendBurstMessage(MCSessionManager& host, const MCSessionManager& guest, uint32_t value)
+    /// <summary>The guaranteed message that brings <paramref name="value"/>.</summary>
+    MCFIValueMessage BurstMessage(uint32_t value)
     {
         MCFIValueMessage message;
         message.Header = FIMSG_GUARANTEED | BurstType;
         message.Value = value;
+        return message;
+    }
+
+    /// <summary>Sends <paramref name="value"/> from <paramref name="host"/> to <paramref name="guest"/>, guaranteed.</summary>
+    void SendBurstMessage(MCSessionManager& host, const MCSessionManager& guest, uint32_t value)
+    {
+        MCFIValueMessage message = BurstMessage(value);
         host.SendMessageToPlayerGuaranteed(guest.MyPlayerID, LinkupBytes(message), true);
     }
 
@@ -1190,6 +1200,41 @@ TEST_CASE("linkup: a player yet to come back to a new host isn't removed for the
     REQUIRE(Exchange(ann, cat, [&] { return received.size() >= Count; }));
     CHECK(received == InOrder(Count));
     CHECK(catOnAnn->HasPlayerNumber);
+}
+
+/// <summary>
+/// Port-only (Redux HD): what a guest says once it has left its room (a READY pressed as its host's game went) waits for a
+/// number that never comes, and goes no further: the next room's host hears none of it. What it says there between its
+/// join and its number still arrives. Red before: the next host heard the last room's words first, as said to it.
+/// </summary>
+TEST_CASE("linkup: what a guest says after leaving one room isn't said in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t AfterLeaving = 1;
+    constexpr uint32_t OnTheWayIn = 2;
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    cat.ApplicationCallback = [&heard](MCFidpMessage& msg) { KeepBurstValue(msg, heard); };
+
+    // To the host and to everyone: a line each (MCSessionManager::PreIDServerMessages, PreIDGroupMessages).
+    const auto say = [&guest](uint32_t value)
+    {
+        CHECK(!guest.HasPlayerNumber);
+        MCFIValueMessage message = BurstMessage(value);
+        guest.SendMessageToServerGuaranteed(LinkupBytes(message));
+        message = BurstMessage(value);
+        guest.SendMessageToGroup(0, LinkupBytes(message));
+    };
+
+    HostWithGuest(bob, guest, "127.0.0.1:29738");
+    REQUIRE(guest.LeaveSession());
+    say(AfterLeaving);
+    HostWithGuest(cat, guest, "127.0.0.1:29739", [&say] { say(OnTheWayIn); });
+    REQUIRE(Exchange(cat, guest, [&heard] { return heard.size() >= 2; }));
+    CHECK(heard == std::vector<uint32_t>(2, OnTheWayIn));
 }
 
 /// <summary>

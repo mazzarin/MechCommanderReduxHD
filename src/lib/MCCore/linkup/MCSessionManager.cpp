@@ -1704,6 +1704,15 @@ void MCSessionManager::PlayerCreated()
     MCInSession = true;
 
     {
+        // Port fix (Redux HD): what this machine said once it had left its last session (a READY pressed as its host's game
+        // went) waited for a number there, and this session's host heard it as said to it. It goes here, not in
+        // LeaveSession, which it comes after; what is said from now until this session's number comes still goes to it.
+        std::scoped_lock lock(CriticalSection);
+        PreIDGroupMessages.clear();
+        PreIDServerMessages.clear();
+    }
+
+    {
         std::scoped_lock lock(_EmptyQueueLock);
 
         // Port fix (Redux HD): topped up. Each session added 900 more, kept until the game closed: 450 KB a rematch.

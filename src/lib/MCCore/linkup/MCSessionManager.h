@@ -608,9 +608,11 @@ public:
     /// handled once the server's player numbers arrive.
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDReceivedMessages;
-    /// <summary>Group messages sent before this machine had a player number.</summary>
+    /// <summary>
+    /// Group messages sent before this machine had a player number, in this session: each starts with none (PlayerCreated).
+    /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDGroupMessages;
-    /// <summary>Server messages sent before this machine had a player number.</summary>
+    /// <summary>Server messages sent before this machine had a player number, as the group's.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDServerMessages;
     /// <summary>The kind of the current connection.</summary>
     MCNetProtocol CurrentConnection = MCNetProtocol::None;
