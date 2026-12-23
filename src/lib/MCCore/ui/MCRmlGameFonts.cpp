@@ -6,6 +6,8 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSharpText.h"
 #include "platform/MCUiDraws.h"
@@ -391,6 +393,7 @@ namespace
         const bool ink = fields[2] == InkWord;
         // A picture in palette colours is made in the palette now: its source names the one it was asked in, and the
         // words are made again (Refresh) when the palette changes.
+        const MCFrameLog::Scope perf092("p.font1998.picture");
         std::expected<MCState::MCPicture, std::string> made = MakePicture(fields[0], sharp, ink, PaletteNow());
 
         if (!made)
@@ -418,6 +421,7 @@ namespace
         {
             if (!family.starts_with(MCRmlGameFonts::FamilyPrefix))
             {
+                const MCFrameLog::Scope perf092("p.fontttf.face");
                 return FontEngineInterfaceDefault::GetFontFaceHandle(family, style, weight, size);
             }
 
@@ -460,6 +464,7 @@ namespace
         Rml::FontEffectsHandle PrepareFontEffects(Rml::FontFaceHandle handle,
                                                   const Rml::FontEffectList& effects) override
         {
+            const MCFrameLog::Scope perf092("p.fontttf.effects");
             return Ours(handle) != nullptr ? 0 : FontEngineInterfaceDefault::PrepareFontEffects(handle, effects);
         }
 
@@ -476,6 +481,7 @@ namespace
 
             if (face == nullptr)
             {
+                const MCFrameLog::Scope perf092("p.fontttf.width");
                 return FontEngineInterfaceDefault::GetStringWidth(handle, string, shaping, prior);
             }
 
@@ -498,6 +504,7 @@ namespace
 
             if (face == nullptr)
             {
+                const MCFrameLog::Scope perf092("p.fontttf.generate");
                 return FontEngineInterfaceDefault::GenerateString(render, handle, effects, string, position, colour,
                                                                   opacity, shaping, meshes);
             }

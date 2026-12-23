@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlMenus.h"
+#include "platform/MCFrameLog.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlGameFonts.h"
 #include "platform/MCDisplay.h"
@@ -442,16 +443,25 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::FrameFor(int32_t width, int32_t hei
 {
     // Each frame: the mission layer's unit follows INTERFACE SIZE and UI RESOLUTION with the window kept (each layer
     // lays out again only when its size or unit changed).
-    SetWindow(width, height);
+    {
+        const MCFrameLog::Scope perf092("p.rml.window");
+        SetWindow(width, height);
+    }
 
     return Frame();
 }
 
 std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
 {
-    SwitchArt();
+    {
+        const MCFrameLog::Scope perf092("p.rml.switchart");
+        SwitchArt();
+    }
     // Port-only (SPEC-menus.md: no late read): the pictures read ahead moved on, waited for or not (a hidden tab's).
-    MCRmlArt::AdvanceAhead();
+    {
+        const MCFrameLog::Scope perf092("p.rml.ahead");
+        MCRmlArt::AdvanceAhead();
+    }
 
     // Nothing shown: nothing drawn over the game's picture.
     if (!Showing() && !_Deck->Showing())
@@ -460,9 +470,12 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
         return nullptr;
     }
 
+    std::optional<MCFrameLog::Scope> perf092(std::in_place, "p.rml.update");
     _Deck->Update();
     _Mission->Update();
     _Menus->Update();
+    perf092.reset();
+    perf092.emplace("p.rml.render");
     _Recorder->Begin(_Width, _Height);
 
     if (_Deck->Showing())
@@ -480,14 +493,21 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
         _Menus->Context().Render();
     }
 
+    perf092.reset();
+    perf092.emplace("p.rml.finish");
     std::shared_ptr<const MCUiDraws> frame = _Recorder->Finish();
+    perf092.reset();
 
     // Nothing changed: the last frame's draws again, so the presenters see the same picture and keep theirs.
+    std::optional<MCFrameLog::Scope> perf092same(std::in_place, "p.rml.same");
+
     if (_Last != nullptr && MCUiSameDraws(*_Last, *frame))
     {
         return _Last;
     }
 
+    perf092same.reset();
+    const MCFrameLog::Scope perf092last("p.rml.last");
     _Last = frame;
     return frame;
 }

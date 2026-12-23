@@ -1766,3 +1766,138 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
                                    MCChatKind::Said)
                .has_value());
 }
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// perf-092 probe (scratch, never merged): the room's moves by the mouse, CLASSIC and MODERN, each frame's time, with
+// MC_PERF092=<file> (lines appended there). Nothing runs without it.
+// ---------------------------------------------------------------------------------------------------------------------
+#include "platform/MCFrameLog.h"
+#include "platform/MCRenderer.h"
+
+namespace
+{
+    namespace Perf092Room
+    {
+        void Say(const std::string& line)
+        {
+            static std::ofstream out(std::getenv("MC_PERF092"), std::ios::app);
+            out << line << '\n' << std::flush;
+        }
+
+        void Measure(std::string_view name, const std::function<void()>& act)
+        {
+            std::vector<double> frames;
+            MCTestGame::Perf092FrameMs = &frames;
+            MCFrameLog::StartTally();
+            const auto start = std::chrono::steady_clock::now();
+            act();
+            const double whole =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            MCTestGame::Perf092FrameMs = nullptr;
+            const MCFrameLog::MCTally tally = MCFrameLog::TakeTally();
+            std::vector<double> tail(frames.end() - std::min<ptrdiff_t>(10, std::ssize(frames)), frames.end());
+            std::ranges::sort(tail);
+            const double usual = tail.empty() ? 0.0 : tail[tail.size() / 2];
+            double extra = 0.0;
+            std::string first;
+
+            for (size_t frame = 0; frame < frames.size(); ++frame)
+            {
+                extra += std::max(0.0, frames[frame] - usual);
+
+                if (frame < 14)
+                {
+                    first += std::format("{}{:.1f}", frame == 0 ? "" : " ", frames[frame]);
+                }
+            }
+
+            Say(std::format("{}: {} frames in {:.1f} ms; worst frame {:.1f} ms; over the usual {:.1f} ms frame: {:.1f} ms; "
+                            "first frames [{}]",
+                            name, frames.size(), whole, frames.empty() ? 0.0 : std::ranges::max(frames), usual, extra,
+                            first));
+            std::string shown;
+
+            for (const auto& [part, ms] : tally.PartsMs)
+            {
+                if (part.starts_with("p.") || part.starts_with("present.menus"))
+                {
+                    shown += std::format(" {} {:.2f};", part, ms);
+                }
+            }
+
+            std::string counts;
+
+            for (const auto& [count, amount] : tally.Counts)
+            {
+                counts += std::format(" {} {};", count, amount);
+            }
+
+            Say(std::format("   parts:{}", shown));
+            Say(std::format("   counts:{}", counts));
+        }
+
+        void Run(bool classic, std::string_view address, std::string_view run)
+        {
+            const MCTestGame::KeepPrefs kept;
+            MCTestGame::BootOptions.PicturesAtOnce = false;
+            MCTestGame::BootOptions.WindowWidth = 1920;
+            MCTestGame::BootOptions.WindowHeight = 1080;
+            MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+            MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+            HostRoom(address, classic);
+            REQUIRE(MCFrameLog::Open(std::filesystem::path(std::format("{}.{}.framelog", std::getenv("MC_PERF092"), run))));
+            Say(std::format("== {} (window 1920x1080)", run));
+            const std::unique_ptr<Guest> ann = JoinRoom(address, "ANN");
+            const std::unique_ptr<Guest> bob = JoinRoom(address, "BOB");
+            Settle();
+            Settle();
+
+            if (classic)
+            {
+                Measure("CLASSIC: drag the pool's first name to TEAM 1, 1st", [] { Drag(PoolName(0), TeamPlace(0, 0)); });
+                Measure("CLASSIC: drag the pool's first name to TEAM 2, 1st", [] { Drag(PoolName(0), TeamPlace(1, 0)); });
+                Measure("CLASSIC: drag the pool's first name to TEAM 1's second place", [] { Drag(PoolName(0), TeamPlace(0, 1)); });
+                Measure("CLASSIC: drag TEAM 1's second back to the pool", [] { Drag(TeamPlace(0, 1), PoolName(3)); });
+                Measure("CLASSIC: drag the pool's first name to TEAM 2's second place", [] { Drag(PoolName(0), TeamPlace(1, 1)); });
+                Measure("CLASSIC: drag TEAM 2's second back to the pool", [] { Drag(TeamPlace(1, 1), PoolName(3)); });
+                Measure("CLASSIC: drag the pool's first name to TEAM 1's second place, again", [] { Drag(PoolName(0), TeamPlace(0, 1)); });
+                Measure("CLASSIC: drag TEAM 1's second back to the pool, again", [] { Drag(TeamPlace(0, 1), PoolName(3)); });
+                Measure("CLASSIC: nothing (30 frames)", [] { Settle(); });
+            }
+            else
+            {
+                const auto card = [](uint32_t id) { return std::format("[data-remove=\"{}\"]", id); };
+                const uint32_t bobId = bob->Id();
+                const uint32_t annId = ann->Id();
+                Measure("MODERN: COMMANDER to TEAM 1 by its button, 1st",
+                        [] { MCTestGuest::RealClickOn(Find("#pool .person.me .button")); Settle(); });
+                Measure("MODERN: ANN to TEAM 2 by her button, 1st",
+                        [&] { MCTestGuest::RealClickOn(Find(card(annId) + " .button:last-child")); Settle(); });
+                Measure("MODERN: BOB to TEAM 1 by his button, 1st",
+                        [&] { MCTestGuest::RealClickOn(Find(card(bobId) + " .button")); Settle(); });
+                Measure("MODERN: COMMANDER dragged back to the pool",
+                        [] { DragPixels(MiddleOf(Find(".in-team.me .name")), MiddleOf(Find("#pool .pool-head"))); });
+                Measure("MODERN: nothing (30 frames)", [] { Settle(); });
+            }
+
+            MCFrameLog::Close();
+        }
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: the room's moves by the mouse, CLASSIC")
+{
+    if (std::getenv("MC_PERF092") != nullptr && MCTestGame::Available())
+    {
+        Perf092Room::Run(true, "127.0.0.1:29617", "room-classic");
+    }
+}
+
+TEST_CASE_ISOLATED("perf092: the room's moves by the mouse, MODERN")
+{
+    if (std::getenv("MC_PERF092") != nullptr && MCTestGame::Available())
+    {
+        Perf092Room::Run(false, "127.0.0.1:29619", "room-modern");
+    }
+}
