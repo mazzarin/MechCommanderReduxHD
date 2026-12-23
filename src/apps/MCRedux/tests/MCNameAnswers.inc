@@ -404,3 +404,4 @@
 {"Monkey", std::nullopt},
 {"Cotton", std::nullopt},
 {"Zipper", std::nullopt},
+{"Joseph Hooker", std::nullopt},

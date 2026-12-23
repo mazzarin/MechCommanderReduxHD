@@ -509,6 +509,7 @@ namespace
         "jin gook",
         "joe hooker",
         "jong gook",
+        "joseph hooker",
         "jung gook",
         "ki gook",
         "kick ass",
