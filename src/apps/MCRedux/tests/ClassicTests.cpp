@@ -1313,6 +1313,9 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
     const MCTestGame::KeepPrefs kept;
     std::optional<MCTestGame::PinnedSaves> saves;
     StartSales(MCInterfaceStyle::Classic, saves);
+    // One of each to sell, and the points for it: a new campaign's first 'Mech opens no sale's window (sold out, too dear).
+    MCTestGame::StockStore(1);
+    ResourcePoints = EnoughPoints;
     MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
     const auto press = []
     {
@@ -1353,14 +1356,11 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
         screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Store, 0);
         screen.Logistics().PressDeal();
         SettleSales();
-
-        if (screen.Logistics().DealOpen())
-        {
-            press();
-            CHECK(!screen.Classic().has_value());
-            screen.Logistics().DealCancel();
-            SettleSales();
-        }
+        REQUIRE(screen.Logistics().DealOpen());
+        press();
+        CHECK(!screen.Classic().has_value());
+        screen.Logistics().DealCancel();
+        SettleSales();
 
         // The 'MECH BAY: the one worked on.
         screen.ChooseTab(MCTab::MechBay);
