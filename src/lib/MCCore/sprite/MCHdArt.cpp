@@ -601,6 +601,11 @@ namespace
         uint64_t Start = 0;
         uint64_t End = 0;
         uint64_t Generation = 0;
+        /// <summary>
+        /// Port-only: ReadAhead::GpuLeaves as it was taken: left since, the pictures it unpacks are dropped (ReadRun), so no
+        /// read for the GPU joins it.
+        /// </summary>
+        uint64_t GpuLeaves = 0;
         std::vector<std::pair<AheadKind, AheadRead>> Joined;
     };
 
@@ -931,6 +936,11 @@ namespace
         /// was making reads of).
         /// </summary>
         uint64_t GpuLeaves = 0;
+        /// <summary>
+        /// Port-only: a read of the fill in a reader's hands at its last leave (DropGpuReads) may not have ended yet: the
+        /// fill asks for nothing until it has (UpdateGpuFill).
+        /// </summary>
+        bool GpuLeaving = false;
         /// <summary>
         /// Port-only: a fill reader's room, at least this (a frame that found the slots full needed it), and what stops
         /// its wait for it (StopGpuRoomWaits): the fill dropped, the read-ahead forgotten, or other work for the readers.
@@ -3866,14 +3876,16 @@ namespace
 
         const auto start = static_cast<uint64_t>(entry.Offset);
         const uint64_t end = start + static_cast<uint64_t>(entry.Size);
-        const auto span = std::ranges::find_if(ahead.SpansRead,
-                                               [&](const SpanRead& one)
-                                               {
-                                                   return !one.Archive.owner_before(read.From->Archive) &&
-                                                          !read.From->Archive.owner_before(one.Archive) &&
-                                                          one.Generation == ahead.Generation && one.Start <= start &&
-                                                          end <= one.End;
-                                               });
+        const auto span =
+            std::ranges::find_if(ahead.SpansRead,
+                                 [&](const SpanRead& one)
+                                 {
+                                     return !one.Archive.owner_before(read.From->Archive) &&
+                                            !read.From->Archive.owner_before(one.Archive) &&
+                                            one.Generation == ahead.Generation &&
+                                            (kind != AheadKind::Gpu || one.GpuLeaves == ahead.GpuLeaves) &&
+                                            one.Start <= start && end <= one.End;
+                                 });
 
         if (span == ahead.SpansRead.end())
         {
@@ -4377,7 +4389,7 @@ namespace
 
         if (!alone && toRead)
         {
-            span = ahead.SpansRead.insert(ahead.SpansRead.end(), SpanRead{archive, start, end, generation, {}});
+            span = ahead.SpansRead.insert(ahead.SpansRead.end(), SpanRead{archive, start, end, generation, leaves, {}});
         }
 
         WaitWhileRunsHeld(ahead, lock);
@@ -9596,6 +9608,7 @@ namespace
 
         queue.clear();
         ++ahead.GpuLeaves;
+        ahead.GpuLeaving = !ahead.GpuReading.empty();
         const size_t asks = static_cast<size_t>(
             std::erase_if(ahead.Asks, [](const AskBatch& batch) { return batch.Kind == AheadKind::Gpu; }));
         ahead.GpuAsks -= std::min(ahead.GpuAsks, asks);
@@ -10075,10 +10088,27 @@ namespace
                 }
 
                 state.GpuAsked.clear();
+                // Its folders from the first again too, should the mission fit again: those whose reads were dropped.
+                state.GpuOrderAsked = 0;
+                state.BriefingFillAsked = 0;
+                state.LoadFoldersAsked = 0;
                 RewindOpening(state);
             }
 
             state.GpuFits = fits;
+        }
+
+        // Port-only: nothing asked for until the reads in hand as the fill was left (this mission's or the last one's:
+        // DropGpuReads) have ended. Each is dropped then (ReadRun), and an ask of its frame before that finds it being
+        // read and leaves it out (AheadHas): neither would put it up.
+        {
+            std::scoped_lock lock(ahead.Lock);
+            ahead.GpuLeaving = ahead.GpuLeaving && !ahead.GpuReading.empty();
+
+            if (ahead.GpuLeaving)
+            {
+                return;
+            }
         }
 
         enum class Next : uint8_t

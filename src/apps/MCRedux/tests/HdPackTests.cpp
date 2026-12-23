@@ -4671,7 +4671,8 @@ namespace
     public:
         static constexpr size_t Slots = 64;
 
-        FillSlotsScope() : _Slots(MCUploadSlots::MakeWith(std::make_unique<FillSlotsBacking>(Slots)))
+        explicit FillSlotsScope(size_t slots = Slots)
+            : _Slots(MCUploadSlots::MakeWith(std::make_unique<FillSlotsBacking>(slots)))
         {
             MCHdArt::SetUploadSlots(_Slots, true);
         }
@@ -4729,6 +4730,24 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Port-only: FramesUntilUp, the copies of each frame's pictures done by the next, as the renderer's are: their slots
+    /// go back to the fill, which holds only so many (a run of its reads takes several, for one picture too). For a test
+    /// that looks at no picture's bytes, which are in its slots.
+    /// </summary>
+    void FramesUntilUpAndCopied(uint64_t until, size_t most, std::vector<MCHdArt::StagedPicture>& up)
+    {
+        for (size_t frame = 0; frame < most && MCHdArt::GpuFillNow().Up < until; ++frame)
+        {
+            FramesUntilUp(until, 1, up);
+
+            for (MCHdArt::StagedPicture& picture : up)
+            {
+                picture.Lease.reset();
+            }
+        }
+    }
+
     /// <summary>Port-only: the folders of <paramref name="pack"/>'s packets, as a mission's list names them.</summary>
     std::vector<std::filesystem::path> PacketFolders(const HoldPack& pack)
     {
@@ -4740,6 +4759,102 @@ namespace
         }
 
         return folders;
+    }
+
+    /// <summary>Port-only (the opening): <paramref name="pack"/>'s folders backwards, so its order isn't the list's.</summary>
+    std::vector<MCHdArt::OpeningPacket> OpeningBackwards(const HoldPack& pack)
+    {
+        std::vector<MCHdArt::OpeningPacket> opening;
+
+        for (const std::filesystem::path& folder : PacketFolders(pack) | std::views::reverse)
+        {
+            opening.push_back({folder, std::nullopt});
+        }
+
+        return opening;
+    }
+
+    /// <summary>Port-only: the mission BriefWithNoRoom's briefing is of.</summary>
+    constexpr std::string_view BriefedMission = "mis0101";
+
+    /// <summary>
+    /// Port-only: a briefing holding a mission whose list is <paramref name="folders"/>, its opening
+    /// <paramref name="opening"/>, on a card with no room for any of it: the fill once the mission's bytes are known,
+    /// nothing of it asked for or up.
+    /// </summary>
+    MCHdArt::GpuFill BriefWithNoRoom(std::span<const std::filesystem::path> folders,
+                                     std::span<const MCHdArt::OpeningPacket> opening)
+    {
+        constexpr size_t Frames = 16;
+        constexpr uint64_t NoRoom = 1;
+        std::vector<MCHdArt::StagedPicture> up;
+        MCHdArt::NoteGpuRoom(NoRoom);
+        MCHdArt::StartBriefingHold(BriefedMission, folders, false);
+        MCHdArt::SetOpening(opening);
+        FramesUntilUp(MCHdArt::GpuFillNow().Up + 1, Frames, up);
+        const MCHdArt::GpuFill known = MCHdArt::GpuFillNow();
+        REQUIRE(known.MissionBytes > 0);
+        CHECK(!known.Fits);
+        CHECK(up.empty());
+        CHECK_EQ(known.OpeningAsked, 0);
+        return known;
+    }
+
+    /// <summary>Port-only: whether <paramref name="frame"/>'s picture is among those taken up.</summary>
+    bool CameUp(std::span<const MCHdArt::StagedPicture> up, const MCHdArt::Frame& frame)
+    {
+        return std::ranges::any_of(up, [&frame](const MCHdArt::StagedPicture& picture)
+                                   { return picture.Record->Id == frame.Id; });
+    }
+
+    /// <summary>
+    /// Port-only: the readers held back (MCHdArt::HoldTakenRuns, MCHdArt::HoldReads) until Release or the scope's end.
+    /// Made after the pack: a failed REQUIRE then lets them go before the pack goes, which waits for what they hold.
+    /// </summary>
+    class HeldReaders
+    {
+    public:
+        explicit HeldReaders(void (&hold)(bool)) : _Hold(hold) { _Hold(true); }
+        ~HeldReaders() { Release(); }
+        HeldReaders(const HeldReaders&) = delete;
+        HeldReaders& operator=(const HeldReaders&) = delete;
+
+        void Release()
+        {
+            if (std::exchange(_On, false))
+            {
+                _Hold(false);
+            }
+        }
+
+    private:
+        void (&_Hold)(bool);
+        bool _On = true;
+    };
+
+    /// <summary>
+    /// Port-only: a card's room of <paramref name="times"/> times <paramref name="mission"/>'s bytes at their pages' share.
+    /// </summary>
+    uint64_t RoomOf(const MCHdArt::GpuFill& mission, double times)
+    {
+        return static_cast<uint64_t>(static_cast<double>(mission.MissionBytes) * mission.PagesShare * times);
+    }
+
+    /// <summary>
+    /// Port-only: a room <paramref name="mission"/> doesn't fit (to enter or to stay), whose quarter takes a few of the
+    /// folders of its opening.
+    /// </summary>
+    uint64_t RoomShort(const MCHdArt::GpuFill& mission)
+    {
+        constexpr double Short = 0.9;
+        return RoomOf(mission, Short);
+    }
+
+    /// <summary>Port-only: a room <paramref name="mission"/> fits whole.</summary>
+    uint64_t RoomWhole(const MCHdArt::GpuFill& mission)
+    {
+        constexpr double Whole = 2;
+        return RoomOf(mission, Whole);
     }
 
     /// <summary>
@@ -5066,40 +5181,21 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
 {
     constexpr size_t Pieces = 16;
     constexpr size_t Frames = 16;
-    constexpr std::string_view Mission = "mis0101";
-    constexpr uint64_t NoRoom = 1;
-    // The rooms, in tenths of the mission's bytes at the pages' share: one it doesn't fit (to enter or to stay), whose
-    // quarter takes a few of its folders; one it fits whole.
-    constexpr double ShortTenths = 9;
-    constexpr double WholeTenths = 20;
-    constexpr double Tenths = 10;
+    // Slots for one run of the fill's reads at a time (RunBytes, MCHdArt.cpp's FillLeaseBytes; the fill takes half of
+    // those past NearSlots), so it goes on only as its pictures' slots come back (23 Dec: with more, a slow machine's many
+    // small runs took them all, and the test failed there now and then).
+    constexpr size_t RunBytes = size_t{8} << 20;
+    constexpr size_t RunSlots = RunBytes / MCUploadSlots::SlotBytes;
+    constexpr size_t Slots = MCUploadSlots::NearSlots + RunSlots * MCUploadSlots::FillShareDenominator;
     const ReaderScope readers({.Readers = 2, .Hold = true});
     const int previous = GHdArt;
     GHdArt = 1;
     const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Packet});
     const HoldPack pack("gpu-opening", pieces);
-    const FillSlotsScope slots;
+    const FillSlotsScope slots(Slots);
     const uint64_t before = MCHdArt::GpuFillNow().Up;
-    // The pack's folders backwards: the opening's order goes up, not the list's.
-    std::vector<MCHdArt::OpeningPacket> opening;
-
-    for (const std::filesystem::path& folder : PacketFolders(pack) | std::views::reverse)
-    {
-        opening.push_back({folder, std::nullopt});
-    }
-
+    const MCHdArt::GpuFill known = BriefWithNoRoom(PacketFolders(pack), OpeningBackwards(pack));
     std::vector<MCHdArt::StagedPicture> up;
-    MCHdArt::NoteGpuRoom(NoRoom);
-    MCHdArt::StartBriefingHold(Mission, PacketFolders(pack), false);
-    MCHdArt::SetOpening(opening);
-    FramesUntilUp(before + 1, Frames, up);
-    const MCHdArt::GpuFill known = MCHdArt::GpuFillNow();
-    REQUIRE(known.MissionBytes > 0);
-    CHECK(!known.Fits);
-    CHECK(up.empty());
-    CHECK_EQ(known.OpeningAsked, 0);
-    const auto room = [&known](double tenths)
-    { return static_cast<uint64_t>(static_cast<double>(known.MissionBytes) * known.PagesShare * tenths / Tenths); };
     // Within the opening's room, the first of its folders up, in its order: the pack's last.
     const auto checkOpening = [&](uint64_t pictures)
     {
@@ -5109,7 +5205,7 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
         REQUIRE(fill.OpeningAsked > 0);
         CHECK(fill.OpeningAsked < Pieces);
         CHECK(static_cast<uint64_t>(static_cast<double>(fill.OpeningBytes) * fill.PagesShare) <=
-              std::min(MCHdArt::OpeningMostBytes, room(ShortTenths) / MCHdArt::OpeningRoomShare));
+              std::min(MCHdArt::OpeningMostBytes, RoomShort(known) / MCHdArt::OpeningRoomShare));
         CHECK_EQ(fill.Up, before + pictures);
 
         for (size_t at = 0; at < fill.OpeningAsked; ++at)
@@ -5117,8 +5213,7 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
             MCTest::Scope scope(std::format("its folder {}", at));
             const std::shared_ptr<const MCHdArt::Frame> found = pack.FindStream(Pieces - 1 - at);
             REQUIRE(found != nullptr);
-            CHECK(std::ranges::any_of(up, [&found](const MCHdArt::StagedPicture& picture)
-                                      { return picture.Record->Id == found->Id; }));
+            CHECK(CameUp(up, *found));
         }
 
         return fill.OpeningAsked;
@@ -5126,15 +5221,15 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
 
     {
         MCTest::Scope scope("a room it doesn't fit");
-        MCHdArt::NoteGpuRoom(room(ShortTenths));
-        FramesUntilUp(before + Pieces, Frames, up);
+        MCHdArt::NoteGpuRoom(RoomShort(known));
+        FramesUntilUpAndCopied(before + Pieces, Frames, up);
         CHECK_EQ(up.size(), checkOpening(up.size()));
     }
 
     {
         MCTest::Scope scope("a room it fits whole");
-        MCHdArt::NoteGpuRoom(room(WholeTenths));
-        FramesUntilUp(before + Pieces, Frames, up);
+        MCHdArt::NoteGpuRoom(RoomWhole(known));
+        FramesUntilUpAndCopied(before + Pieces, Frames, up);
         const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
         CHECK(fill.Fits);
         CHECK(fill.OpeningDone);
@@ -5144,8 +5239,8 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
 
     {
         MCTest::Scope scope("left again");
-        MCHdArt::NoteGpuRoom(room(ShortTenths));
-        FramesUntilUp(before + Pieces + 1, Frames, up);
+        MCHdArt::NoteGpuRoom(RoomShort(known));
+        FramesUntilUpAndCopied(before + Pieces + 1, Frames, up);
         checkOpening(Pieces);
         CHECK_EQ(up.size(), Pieces);
     }
@@ -5311,7 +5406,7 @@ TEST_CASE("hd art: a fill left puts nothing more up, the frames a reader had tak
     REQUIRE(mission > 0);
 
     // In, the readers holding the runs they take.
-    MCHdArt::HoldTakenRuns(true);
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
     MCHdArt::NoteGpuRoom(PlentyTimes * mission);
     MCHdArt::NextFrame(false);
     REQUIRE(MCHdArt::GpuFillNow().Fits);
@@ -5321,13 +5416,267 @@ TEST_CASE("hd art: a fill left puts nothing more up, the frames a reader had tak
     MCHdArt::NoteGpuRoom(0);
     MCHdArt::NextFrame(false);
     CHECK(!MCHdArt::GpuFillNow().Fits);
-    MCHdArt::HoldTakenRuns(false);
+    runs.Release();
     MCHdArt::WaitForReadAhead();
     MCHdArt::NextFrame(false);
     CHECK(MCHdArt::TakeStagedPictures(std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max()).empty());
     CHECK_EQ(MCHdArt::GpuFillNow().Waiting, 0);
     CHECK_EQ(MCHdArt::GpuFillNow().Up, before);
     MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (SPEC-memory.md's "The GPU from the briefing": the opening): a mission that no longer fits puts its opening up
+/// though a reader has some of it in hand as the fill is left: that read is dropped as it ends, and those frames are asked
+/// for again after it (23 Dec: asked for at once, they were found being read and left out, and never went up).
+/// </summary>
+TEST_CASE("hd art: a mission that no longer fits puts its opening on the GPU, a read of it dropped as it left")
+{
+    constexpr size_t Pieces = 16;
+    constexpr size_t Frames = 16;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Packet});
+    const HoldPack pack("gpu-fill-left-reading", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    const MCHdArt::GpuFill known = BriefWithNoRoom(PacketFolders(pack), OpeningBackwards(pack));
+
+    // In, the opening first: a reader holds the run it took.
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
+    MCHdArt::NoteGpuRoom(RoomWhole(known));
+    MCHdArt::NextFrame(false);
+    REQUIRE(MCHdArt::GpuFillNow().Fits);
+    MCHdArt::WaitForHeldRun();
+
+    // Out with that run in hand, whatever is asked for then looked up by the other reader; then the run ends.
+    MCHdArt::NoteGpuRoom(RoomShort(known));
+    MCHdArt::NextFrame(false);
+    REQUIRE(!MCHdArt::GpuFillNow().Fits);
+    MCHdArt::WaitForHeldRun();
+    runs.Release();
+
+    std::vector<MCHdArt::StagedPicture> up;
+    FramesUntilUp(before + Pieces, Frames, up);
+    const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
+    CHECK(fill.OpeningDone);
+    REQUIRE(fill.OpeningAsked > 0);
+    CHECK_EQ(up.size(), fill.OpeningAsked);
+    CHECK_EQ(fill.Up, before + fill.OpeningAsked);
+    MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (MCHdArt::FillGpu): a frame the fill asks for as it's left, lying in a span of an archive a reader has been
+/// reading since before, is read on its own: that read's pictures are dropped (the fill was left since), and served by it
+/// this one's would be too (23 Dec, Astra's review). Read from the disk, as the hold keeps no such stream.
+/// </summary>
+TEST_CASE("hd art: a mission that no longer fits puts its opening on the GPU, a read round it under way as it left")
+{
+    constexpr size_t Held = 16;
+    constexpr size_t MostFrames = 64;
+    // Three frames in a row the hold doesn't keep: the opening's, and one each side of it.
+    constexpr size_t Before = Held;
+    constexpr size_t Opening = Held + 1;
+    constexpr size_t After = Held + 2;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    std::vector<HoldPiece> pieces(Held, HoldPiece{StreamKind::Packet});
+    pieces.resize(After + 1, HoldPiece{StreamKind::Tiles});
+    const HoldPack pack("gpu-fill-left-span", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    const std::vector<std::filesystem::path> folders = PacketFolders(pack);
+    const MCHdArt::GpuFill known = BriefWithNoRoom(std::span(folders).first(Held), {});
+
+    // In, and the mission up whole.
+    std::vector<MCHdArt::StagedPicture> up;
+    MCHdArt::NoteGpuRoom(RoomWhole(known));
+    FramesUntilUpAndCopied(before + Held, MostFrames, up);
+    REQUIRE_EQ(up.size(), Held);
+
+    // One read of the frames each side of the opening's, for the game, held as it begins.
+    HeldReaders reads(MCHdArt::HoldReads);
+    pack.AskStream(Before, MCHdArt::ReadAs::Soon);
+    pack.AskStream(After, MCHdArt::ReadAs::Soon);
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
+    reads.Release();
+    const std::array<MCHdArt::OpeningPacket, 1> opening{MCHdArt::OpeningPacket{folders[Opening], std::nullopt}};
+    MCHdArt::SetOpening(opening);
+    MCHdArt::WaitForHeldRun();
+
+    // Out, the opening asked for within that read's span; then the read goes on.
+    MCHdArt::NoteGpuRoom(RoomShort(known));
+    MCHdArt::NextFrame(false);
+    REQUIRE(!MCHdArt::GpuFillNow().Fits);
+    REQUIRE_EQ(MCHdArt::GpuFillNow().OpeningAsked, opening.size());
+    MCHdArt::WaitForHeldRun();
+    runs.Release();
+
+    FramesUntilUpAndCopied(before + Held + opening.size(), MostFrames, up);
+    CHECK_EQ(up.size(), Held + opening.size());
+    const std::shared_ptr<const MCHdArt::Frame> found = pack.FindStream(Opening);
+    REQUIRE(found != nullptr);
+    CHECK(CameUp(up, *found));
+    MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (SPEC-memory.md's plan, item 2): a mission that no longer fits, its reads dropped, and then fits again goes up
+/// whole: its folders are asked for again from the first (23 Dec: the fill went on from where it had got to, and those
+/// asked for before it was left never went up).
+/// </summary>
+TEST_CASE("hd art: a mission that no longer fits, then fits again, goes on the GPU whole")
+{
+    constexpr size_t MostFrames = 64;
+    // A type of its own in each of the lists the fill walks: the briefing's, those handed it (MCHdArt::FillGpu) and the
+    // load's.
+    constexpr std::string_view Briefed = "objects/shapes90/7";
+    constexpr std::string_view Handed = "objects/shapes90/8";
+    constexpr std::string_view Loaded = "objects/shapes90/9";
+    constexpr std::array<int32_t, 2> Packets{0, 1};
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const ScratchFolder pack("gpu-fill-again");
+    std::vector<std::filesystem::path> all;
+    const auto write = [&](std::string_view type)
+    {
+        WriteTypeArchive(pack, type, Packets);
+        std::vector<std::filesystem::path> folders;
+
+        for (const int32_t packet : Packets)
+        {
+            folders.push_back(std::filesystem::path(type) / std::to_string(packet));
+        }
+
+        all.insert(all.end(), folders.begin(), folders.end());
+        return folders;
+    };
+
+    const std::vector<std::filesystem::path> briefed = write(Briefed);
+    const std::vector<std::filesystem::path> handed = write(Handed);
+    const std::vector<std::filesystem::path> loaded = write(Loaded);
+    MCHdArt::SetPackFolder(pack.Path());
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+
+    // In, every folder known asked for (one a frame at least), none of them read; then out, those reads dropped.
+    const auto inAndOut = [&all]
+    {
+        const MCHdArt::GpuFill known = MCHdArt::GpuFillNow();
+        HeldReaders reads(MCHdArt::HoldReads);
+        MCHdArt::NoteGpuRoom(RoomWhole(known));
+
+        for (size_t frame = 0; frame < all.size(); ++frame)
+        {
+            MCHdArt::NextFrame(false);
+        }
+
+        REQUIRE(MCHdArt::GpuFillNow().Fits);
+        MCHdArt::NoteGpuRoom(RoomShort(known));
+        MCHdArt::NextFrame(false);
+        REQUIRE(!MCHdArt::GpuFillNow().Fits);
+    };
+
+    // At the briefing, then at its load, whose list has only what no list had before.
+    BriefWithNoRoom(briefed, {});
+    MCHdArt::OpenArchivesAhead(handed);
+    std::vector<MCHdArt::PacketAhead> order;
+
+    for (const std::filesystem::path& folder : handed)
+    {
+        order.push_back({folder, std::nullopt, true, 0});
+    }
+
+    MCHdArt::FillGpu(order);
+    MCHdArt::WaitForReadAhead();
+    MCHdArt::WaitForHold();
+    MCHdArt::NextFrame(false);
+    inAndOut();
+    MCHdArt::StartLoadFill(BriefedMission);
+    MCHdArt::OpenArchivesAhead(loaded);
+    MCHdArt::WaitForReadAhead();
+    MCHdArt::WaitForHold();
+    MCHdArt::GroundOnGpu();
+    MCHdArt::NextFrame(false);
+    inAndOut();
+    CHECK(std::ranges::equal(MCHdArt::LoadFolders(), loaded));
+
+    // In again: each list's pictures up, each once.
+    MCHdArt::NoteGpuRoom(RoomWhole(MCHdArt::GpuFillNow()));
+    std::vector<MCHdArt::StagedPicture> up;
+    FramesUntilUpAndCopied(before + all.size(), MostFrames, up);
+    CHECK(MCHdArt::GpuFillNow().Fits);
+    CHECK_EQ(up.size(), all.size());
+
+    for (const std::filesystem::path& folder : all)
+    {
+        MCTest::Scope scope(folder.generic_string());
+        const std::shared_ptr<const MCHdArt::Frame> found =
+            MCHdArt::FindInFolder(folder, 0, RunArchive::Side, RunArchive::Side);
+        REQUIRE(found != nullptr);
+        CHECK(CameUp(up, *found));
+    }
+
+    MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    MCHdArt::SetPackFolder({});
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (MCHdArt::LetGoHold): another mission's briefing, begun while a reader has a frame of the last one's in hand
+/// for the GPU, puts that frame up when it draws it too: the read is dropped as it ends, and the frame asked for after it
+/// (23 Dec, Astra's review: asked for at once, it was found being read and left out).
+/// </summary>
+TEST_CASE("hd art: another mission's briefing puts its opening on the GPU, a read of the last one's dropped")
+{
+    constexpr size_t Pieces = 4;
+    constexpr size_t Frames = 16;
+    constexpr std::string_view Other = "mis0102";
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    // Streams the hold doesn't keep, so the second briefing's opening waits for none of its reads.
+    const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Tiles});
+    const HoldPack pack("gpu-fill-next-mission", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    // Both missions draw the same frames first.
+    const std::vector<MCHdArt::OpeningPacket> opening = OpeningBackwards(pack);
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
+
+    for (const std::string_view mission : {BriefedMission, Other})
+    {
+        MCHdArt::StartBriefingHold(mission, PacketFolders(pack), false);
+        MCHdArt::SetOpening(opening);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::NextFrame(false);
+        MCHdArt::WaitForHeldRun();
+    }
+
+    runs.Release();
+    std::vector<MCHdArt::StagedPicture> up;
+    FramesUntilUpAndCopied(before + Pieces, Frames, up);
+    CHECK_EQ(up.size(), Pieces);
+
+    for (size_t stream = 0; stream < Pieces; ++stream)
+    {
+        MCTest::Scope scope(std::format("stream {}", stream));
+        const std::shared_ptr<const MCHdArt::Frame> found = pack.FindStream(stream);
+        REQUIRE(found != nullptr);
+        CHECK(CameUp(up, *found));
+    }
+
     MCHdArt::LetGoHold();
     GHdArt = previous;
 }
