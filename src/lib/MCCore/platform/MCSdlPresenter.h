@@ -33,6 +33,7 @@ public:
     ~MCSdlPresenter() override;
 
     MCRendererKind Kind() const override { return MCRendererKind::Software; }
+    bool DeviceLost() const override { return _DeviceLost.load(std::memory_order_relaxed); }
     std::string Name() const override;
     bool CompositesOnGpu() const override { return false; }
     void SetPresentation(const MCPresentation& presentation) override;

@@ -266,7 +266,7 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 {
     TakeResets();
 
-    if (_DeviceLost.load(std::memory_order_relaxed))
+    if (DeviceLost())
     {
         return std::unexpected(std::string("the graphics device is lost, and SDL couldn't make another"));
     }
