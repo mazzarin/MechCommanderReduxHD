@@ -185,6 +185,7 @@ namespace
     constexpr std::string_view HostLeavesLoadingPort = "29444";
     constexpr std::string_view UnlistedGuestPort = "29445";
     constexpr std::string_view CancelledMissionPort = "29494";
+    constexpr std::string_view AskedAgainPort = "29688";
     constexpr std::string_view ReturnedPort = "29692";
     constexpr std::string_view ReturnedNewPort = "29693";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
@@ -2081,6 +2082,51 @@ TEST_CASE_ISOLATED("game: a co-op player back before their old connection is gon
         MCRoomEnd::Leave();
         REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a seated co-op player's ask sent again does nothing, and one with another name each time (a
+/// changed game's) is taken once a few seconds at most. Red before: each ask saved the campaign and sent it to everyone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room takes a seated player's ask once, and a new name now and then")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Asks = 20;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(AskedAgainPort, TwoSeats);
+    const std::string secret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::unique_ptr<Guest> ironside = JoinAndAsk(AskedAgainPort, IronsideName, secret);
+    REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    ironside->Watch(MCMPMessageType::CoopSeats);
+    ironside->Watch(MCMPMessageType::CoopSave);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const uint32_t serial = Session().Campaign.Serial;
+
+    for (int32_t ask = 0; ask < Asks; ask++)
+    {
+        ironside->AskSeat(host, secret);
+    }
+
+    Settle();
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK(ironside->Watched(MCMPMessageType::CoopSeats).empty());
+    CHECK(ironside->Watched(MCMPMessageType::CoopSave).empty());
+
+    for (int32_t ask = 0; ask < Asks; ask++)
+    {
+        const std::string name = std::format("{} {}", IronsideName, ask);
+        ironside->AskSeat(host, MCCoopSignedAsk(Session().TableShown(), secret, name, ironside->Id()));
+    }
+
+    Settle();
+    CHECK(Session().Campaign.Serial <= serial + 1);
+    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
 }
 
 /// <summary>

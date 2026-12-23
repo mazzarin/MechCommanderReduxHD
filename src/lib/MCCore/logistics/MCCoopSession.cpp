@@ -66,6 +66,8 @@ namespace
     constexpr std::string_view AskLabel = "Redux HD co-op seat ask ";
     /// <summary>How much of a seat's key the log says: enough to tell two apart.</summary>
     constexpr size_t LoggedKey = 8;
+    /// <summary>Port-only (Redux HD): how often the host takes another name of a player in its seat (TakeSeatAsk).</summary>
+    constexpr std::chrono::seconds SeatNameEvery{5};
 
     /// <summary>libsodium set up, once, as it asks before its first use.</summary>
     void SodiumReady()
@@ -1219,6 +1221,22 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     MCGuest& guest = session._Guests[from];
+
+    // Port fix (Redux HD): asked with its own key by a player who sits in its seat, it can only change their name: the
+    // same one changes nothing, and another is taken once in a while. Each ask saved the campaign and sent it to every
+    // guest. (Not logged: a game asks once a room, so more than a few are a changed game's, as fast as it likes.)
+    if (const std::optional<size_t> sits = session.Campaign.SeatOf(from);
+        sits.has_value() && session.Campaign.Seats[*sits].Key == ask.Key)
+    {
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+
+        if (session.Campaign.Seats[*sits].Name == ask.Name || now < guest.NameFrom)
+        {
+            return;
+        }
+
+        guest.NameFrom = now + SeatNameEvery;
+    }
 
     guest.Key = ask.Key;
     guest.Name = ask.Name;

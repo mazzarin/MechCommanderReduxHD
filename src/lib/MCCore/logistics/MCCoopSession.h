@@ -655,6 +655,8 @@ private:
         /// <summary>The key it asked with, which signed its ask (MCCoopAskSigned).</summary>
         std::string Key;
         std::string Name;
+        /// <summary>Port-only (Redux HD): when another name of a player in its seat is taken next (TakeSeatAsk).</summary>
+        std::chrono::steady_clock::time_point NameFrom;
         /// <summary>
         /// The serial of the campaign's save last sent it; none: none. Port-only (the workspace's SPEC-coop.md, "Seats
         /// and the save"): never the serial of a copy it keeps, which the room doesn't play: two copies of one serial
