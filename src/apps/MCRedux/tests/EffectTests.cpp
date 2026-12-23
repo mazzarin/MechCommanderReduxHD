@@ -4,7 +4,11 @@
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCWeatherPlay.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCWorldStateChunk.h"
 #include "object/MCBattleMech.h"
+#include "object/MCBuilding.h"
+#include "object/MCBuildingType.h"
 #include "object/MCBullet.h"
 #include "object/MCEffectSystem.h"
 #include "object/MCExplosionType.h"
@@ -120,6 +124,58 @@ TEST_CASE("fires: a match's weather shortens the flames and damps the spread")
     MCSetWeatherPlay(MCWeatherPlayOf(MCWeatherKind::Downpour));
     CHECK(SpreadsOf(Touches) < clear);
     MCSetWeatherPlay({});
+}
+
+namespace
+{
+    /// <summary>A map's building of <paramref name="type"/>, its first terrain object.</summary>
+    class MapBuilding : public MCBuilding
+    {
+    public:
+        explicit MapBuilding(std::shared_ptr<MCObjectType> type)
+        {
+            constexpr int32_t FirstTerrainPart = 0x1000;
+            ObjectClass = MCObjectClass::Building;
+            ObjType = std::move(type);
+            SetPartId(FirstTerrainPart);
+        }
+    };
+}
+
+/// <summary>
+/// Port fix (Redux HD): the host tells the others of a fire for as long as its message carries (63 seconds), however
+/// long the building's data has it burn. Red before: a building that burns 64 seconds or more ended the host's game.
+/// </summary>
+TEST_CASE("fires: a building's long fire is told to the others as the longest a message carries")
+{
+    MCTestContextScope scope;
+    scope.Context().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    MCMultiPlayer& game = *scope.Context().MultiPlayer();
+    game.IsServer = true;
+    MCSetWeatherPlay({.Spread = 100});
+
+    const auto type = std::make_shared<MCBuildingType>();
+    MapBuilding building(type);
+    MCBigGameObject fire;
+
+    for (const float burnsEvery : {0.1f, 0.0f, 0.5f})
+    {
+        type->TimeToBurnDamage = burnsEvery;
+        MCFireType().HandleCollision(fire, building);
+    }
+
+    MCSetWeatherPlay({});
+    std::vector<int32_t> seconds;
+
+    for (const uint32_t word : game.WorldStateChunks)
+    {
+        MCWorldStateChunk told;
+        told.Data = word;
+        REQUIRE(told.Unpack());
+        seconds.push_back(told.Param1);
+    }
+
+    CHECK((seconds == std::vector<int32_t>{63, 63, 20}));
 }
 
 TEST_CASE("fires: starting a fire past the ring's size burns out the oldest")

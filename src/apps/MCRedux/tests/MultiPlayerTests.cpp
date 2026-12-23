@@ -253,6 +253,45 @@ TEST_CASE("network: a weapon hit on a mover packs its damage in quarter points a
 }
 
 /// <summary>
+/// Port fix (Redux HD): a value a world event's or a hit's bits can't carry (a script's message past 255 or 32,000, a
+/// strike off the map's edge, a hit past 255.75 points) is left out, and the ones after it still go. Red before: it
+/// ended the host's game, and with it everyone's match.
+/// </summary>
+TEST_CASE("network: a world event or hit whose value doesn't fit is left out, and the host plays on")
+{
+    constexpr int32_t Movers = 4;
+    MCTestContextScope scope;
+    MCMultiPlayer& game = InstallGame(scope);
+    game.NumMovers = Movers;
+
+    {
+        const MCTest::ExpectAssert badCode("bad message Code", 1);
+        CHECK_EQ(game.AddMissionScriptMessageChunk(256, 0), 0);
+    }
+
+    {
+        const MCTest::ExpectAssert badValue("bad message Param", 1);
+        CHECK_EQ(game.AddMissionScriptMessageChunk(12, 40000), 0);
+    }
+
+    MCWorldStateChunk strike;
+    strike.Type = MCWorldStateChunk::Artillery;
+    strike.TileRow = -3;
+    strike.TileCol = 10;
+    CHECK_EQ(game.AddWorldStateChunk(strike), 0);
+    CHECK_EQ(game.AddMissionScriptMessageChunk(12, 5), 1);
+    CHECK_EQ(game.WorldStateChunks.size(), size_t{1});
+
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.TargetType = 0;
+    hit.TargetId = 3;
+    hit.Damage = 300.0f;
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 0);
+    hit.Damage = 12.25f;
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 1);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit travels among its weapon hits
 /// as target type 3: its critical space at bits 2-5, its body location at 6-9, the mover's roster index at 10-19, the
 /// roster's last index included; it carries no damage.

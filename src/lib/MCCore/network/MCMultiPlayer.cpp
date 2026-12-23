@@ -567,9 +567,13 @@ int32_t MCMultiPlayer::AddWorldStateChunk(MCWorldStateChunk& chunk)
     check.Data = chunk.Data;
     check.Unpack();
 
+    // Port fix (Redux HD): a value past its bits (a script's message, a strike off the map's edge) is left out: one event
+    // the others don't see. The original ended the host's game, and with it everyone's.
     if (!chunk.EqualTo(check))
     {
-        Fatal(0, " MultiPlayer.addWorldStateChunk: WorldState Chunks don't match ");
+        SDL_Log("MCMultiPlayer: a world event of type %d left out: its values (%d, %d) don't fit its message",
+                chunk.Type, chunk.Param1, chunk.Param2);
+        return static_cast<int32_t>(WorldStateChunks.size());
     }
 
     WorldStateChunkTally[chunk.Type]++;
@@ -642,9 +646,12 @@ int32_t MCMultiPlayer::AddWeaponHitChunk(MCWeaponHitChunk& chunk)
     check.Data = chunk.Data;
     check.Unpack();
 
+    // Port fix (Redux HD): as a world event's (AddWorldStateChunk): the hit is left out, the match goes on.
     if (chunk.EqualTo(check) == 0)
     {
-        Fatal(0, " MultiPlayer.addWeaponHitChunk: WeaponHit chunks don't match (save whchunk.dbg file) ");
+        SDL_Log("MCMultiPlayer: a hit of %.2f on target %d (type %d) left out: it doesn't fit its message",
+                chunk.Damage, chunk.TargetId, chunk.TargetType);
+        return static_cast<int32_t>(WeaponHitChunks.size());
     }
 
     WeaponHitChunks.push_back(chunk.Data);

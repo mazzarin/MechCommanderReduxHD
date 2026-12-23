@@ -59,6 +59,9 @@ public:
         return seconds >= TypesOwnTime && seconds <= LongestDelay;
     }
 
+    /// <summary>The longest a fire's message has it burn, in seconds: the six bits read back (OB-104).</summary>
+    static constexpr int32_t MostFireSeconds = 0x3f;
+
     /// <summary>
     /// A mine at map cell (<paramref name="tileRow"/>, <paramref name="tileCol"/>) of team <paramref name="teamId"/>
     /// (0-2; 1 is the Clan layout): <paramref name="mineState"/> 0-3, where 3 (exploded) adds
