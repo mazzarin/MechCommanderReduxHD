@@ -1519,8 +1519,8 @@ namespace
 }
 
 /// <summary>
-/// Port fix (Redux HD): a save another game sends, one of its units without its [General] block or a 'Mech without an
-/// engine, is refused: the guest leaves the room with a line. Red before: it ended the guest's game, each time it joined.
+/// Port fix (Redux HD): a save another game sends, one of its units without its [General] block, or a 'Mech with a
+/// vehicle's chassis or without an engine, is refused: the guest leaves the room with a line. Red before: it ended the guest's game, each time it joined.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op save: one with a unit that would end the game is refused")
 {
@@ -1549,6 +1549,25 @@ TEST_CASE_ISOLATED("game: co-op save: one with a unit that would end the game is
         CHECK(!MCCoopCampaign::Facts(noGeneral).has_value());
         CHECK(!MCCoopCampaign::FromImage(noGeneral).has_value());
     }
+
+    // Its chassis a vehicle's: refused as early.
+    const MCCoopCompany& dealt = campaign.Seats.front().Company;
+    const std::vector<std::shared_ptr<MCLogVehicle>>& vehicles =
+        dealt.VehicleList->Vehicles.empty() ? dealt.ForceVehicleList->Vehicles : dealt.VehicleList->Vehicles;
+    REQUIRE(!vehicles.empty());
+    const std::vector<uint8_t> vehicleChassis =
+        WithFirstUnits(*image, mechs,
+                       [&](std::string& profile)
+                       {
+                           constexpr std::string_view entry = " Chassis=";
+                           const size_t found = profile.find(entry);
+                           REQUIRE(found != std::string::npos);
+                           const size_t number = found + entry.size();
+                           profile.replace(number, profile.find_first_not_of("0123456789", number) - number,
+                                           std::to_string(vehicles.front()->Chassis));
+                       });
+    REQUIRE(!MCCoopCampaign::Facts(vehicleChassis).has_value());
+    CHECK(!MCCoopCampaign::FromImage(vehicleChassis).has_value());
 
     // Its engine made another component.
     const auto lineOf = [](size_t component) { return std::format("MasterID={}\r\n", component); };

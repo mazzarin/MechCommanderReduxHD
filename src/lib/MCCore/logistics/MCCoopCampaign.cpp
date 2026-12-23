@@ -251,13 +251,16 @@ namespace
         std::array<std::pair<std::string_view, std::string_view>, 2> Counts;
     };
 
+    constexpr std::string_view SaveMechBlock = "Mech";
     constexpr std::array<MCSaveUnits, 3> SaveUnits{
         {{.Block = "Warrior", .Counts = {{{"Warriors", "NumWarriors"}, {"AssWarriors", "NumAssWarriors"}}}},
-         {.Block = "Mech", .Counts = {{{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}}},
+         {.Block = SaveMechBlock, .Counts = {{{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}}},
          {.Block = "Vehicle", .Counts = {{{"Vehicles", "NumVehicles"}, {"AssVehicles", "NumAssVehicles"}}}}}};
     /// <summary>In a unit's block: the packet its profile is in, counted from the campaign file's next.</summary>
     constexpr std::string_view SavePacketEntry = "PacketNum";
     constexpr std::string_view SaveProfileEntry = "Profile";
+    /// <summary>In a 'Mech's profile: the packet of its chassis in the game's object file.</summary>
+    constexpr std::string_view SaveChassisEntry = "Chassis";
 
     /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
     constexpr int32_t LeastSavePackets = 2;
@@ -558,8 +561,9 @@ namespace
     /// <summary>
     /// Port fix (Redux HD): why the load of a seat's save would end the game at one of its units of the kind
     /// <paramref name="units"/> (the entries of its campaign file <paramref name="campaign"/>, each a packet of
-    /// <paramref name="file"/>'s): AddWarrior, AddMech and AddVehicle stop it at a profile with no [General] block. Single
-    /// player's own saves have none such; a co-op save comes from another game. None: each reads.
+    /// <paramref name="file"/>'s): AddWarrior, AddMech and AddVehicle stop it at a profile with no [General] block, and
+    /// AddMech at a chassis that isn't a 'Mech's. Single player's own saves have none such; a co-op save comes from
+    /// another game. None: each reads.
     /// </summary>
     std::optional<std::string> UnitRefusal(MCPacketFile& file, MCFitIniFile& campaign, const MCSaveUnits& units)
     {
@@ -594,6 +598,12 @@ namespace
                 unit.SeekBlock(SaveGeneralBlock) != 0)
             {
                 return std::format("its {} has no [{}]", entry, SaveGeneralBlock);
+            }
+
+            if (const uint32_t chassis = unit.Read<uint32_t>(SaveChassisEntry).value_or(0);
+                units.Block == SaveMechBlock && !MechChassisInternals(chassis).has_value())
+            {
+                return std::format("its {}'s chassis {} isn't a 'Mech's", entry, chassis);
             }
         }
 
