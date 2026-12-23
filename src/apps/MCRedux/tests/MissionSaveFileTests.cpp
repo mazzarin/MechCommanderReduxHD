@@ -47,6 +47,7 @@
 #include "object/MCTeam.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCInput.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
@@ -770,6 +771,40 @@ TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
     // One that can be saved loads at once, as ever.
     Press(SDL_SCANCODE_F8);
     ComesInPlayingOn();
+}
+
+/// <summary>
+/// A second QUICK SAVE asked for while the first is written is written too when the game closes before a frame could
+/// begin it (closed from the Dock, another window in front): red before, the first alone was kept.
+/// </summary>
+TEST_CASE_ISOLATED("game: a second quick save asked for while the first is written is kept as the game closes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float PlayedMeanwhile = 5.0f;
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    MCQuickSave::Save();
+    ScenarioTime += PlayedMeanwhile;
+    const float last = ScenarioTime;
+    MCQuickSave::Save();
+
+    ApplicationActive = false;
+    MCInput::PostQuitMessage(0);
+    GuiSystem().Run();
+    ApplicationActive = true;
+    MCSaves::Game().TakeLook();
+    const std::expected<MCMissionSaveFile, std::string> kept =
+        MCMissionSaveFile::Read("a test's save", BytesOf(QuickSaveFile()));
+    REQUIRE(kept.has_value());
+    const std::optional<MCMissionSave::MCHeader> header = MCMissionSave::ReadHeader(*kept);
+    REQUIRE(header.has_value());
+    CHECK_EQ(header->Time, last);
 }
 
 /// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>

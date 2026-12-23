@@ -767,6 +767,10 @@ auto MCGuiSystem::Run() -> void
     {
         _Display->ShowPresented();
     }
+
+    // Port-only: a quick save asked for while another was being written begins at a frame's start, of which there are no
+    // more: both are written before the game closes.
+    MCQuickSave::Finish();
 }
 
 auto MCGuiSystem::SetDrawingRaised(bool raised) -> void
