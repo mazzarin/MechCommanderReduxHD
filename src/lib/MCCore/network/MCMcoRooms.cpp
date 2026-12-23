@@ -2206,7 +2206,7 @@ void MCMcoRooms::TakeSeat(MCMcoApi::MCSeat seat)
     Show([&](MCMcoSeen& seen) { seen.Seats = _Seats; });
 }
 
-void MCMcoRooms::LetSeatGo(std::string left)
+void MCMcoRooms::LetSeatGo()
 {
     _Seat.reset();
     _Unsaid.clear();
@@ -2237,11 +2237,6 @@ void MCMcoRooms::LetSeatGo(std::string left)
             seen.HostAsked = false;
             seen.AskAgainAt.reset();
             seen.Reclaim.reset();
-
-            if (!left.empty())
-            {
-                seen.Left = std::move(left);
-            }
         });
 }
 
@@ -2658,9 +2653,11 @@ void MCMcoRooms::LeftRoom(std::string why)
         return;
     }
 
+    // Said before the match's link ends: the game asks why as it notices that it has (MCRoomEnd::SessionLost).
+    Show([&](MCMcoSeen& seen) { seen.Left = std::move(why); });
     EndMatch(MCMatchEnd::Interrupted);
     _InLobby = false;
-    LetSeatGo(std::move(why));
+    LetSeatGo();
 }
 
 void MCMcoRooms::PollRoom()

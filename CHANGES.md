@@ -753,6 +753,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
 - **Redux HD.** After a co-op game is left, the main menu no longer shows RETURN TO GAME and SAVE GAME for its campaign.
   Neither did anything.
+- **Redux HD.** A player removed from a MechCommander Online room during its match is told who removed them. Before,
+  they could be told that the connection was lost.
 - **Redux HD.** A damaged co-op campaign with a 'Mech, vehicle or MechWarrior the game can't read is refused, and the
   last good copy stays. Before, opening it, or getting it from a room's host, ended the game.
 - **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.

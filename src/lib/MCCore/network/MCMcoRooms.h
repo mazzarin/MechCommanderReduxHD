@@ -632,10 +632,10 @@ private:
     void DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password);
     /// <summary>
     /// The seat let go here, quietly, MCO not asked (a guest's seat in its host's room, the host's room on both, any
-    /// room): the quiet seat's and the internet game's room's state with it, and <paramref name="left"/> said as why, when
-    /// given. Leaving, the room gone and a sign-out all end here.
+    /// room): the quiet seat's and the internet game's room's state with it. Leaving, the room gone and a sign-out all
+    /// end here.
     /// </summary>
-    void LetSeatGo(std::string left = {});
+    void LetSeatGo();
     /// <summary>Port-only (Redux HD): <paramref name="seat"/> taken, one more of the game's seats (MCMcoSeen::Seats).</summary>
     void TakeSeat(MCMcoApi::MCSeat seat);
     void DoLeave();
