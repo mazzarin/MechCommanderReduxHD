@@ -2270,8 +2270,9 @@ auto MCRoomEnd::WaitsForHost() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     // A launcher's co-op guest too: it had DONE alone, which ends its game, and the host's NEXT MISSION takes it along.
+    // Not once DONE is pressed, the results still up for the host's save: the player is leaving.
     return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->HostLeft &&
-           !game->CoopHostGone && CoopMatch && !MCCoopSession::CampaignWon() && !DoneWanted &&
+           !game->CoopHostGone && CoopMatch && !MCCoopSession::CampaignWon() && !DoneWanted && !DoneChosen &&
            game->SessionManager->CurrentSession() != nullptr && !WaitedHostName().empty();
 }
 

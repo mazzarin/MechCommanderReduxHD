@@ -817,7 +817,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op player's results have only DONE once the host's game has crashed. Before, NEXT MISSION went on
   waiting, with nobody left to go on with the campaign.
 - **Redux HD.** A co-op player who presses DONE leaves, even if the host presses NEXT MISSION a moment later. Before,
-  their game could follow the host into the next mission's room.
+  their game could follow the host into the next mission's room. Their own NEXT MISSION goes as they press DONE.
 - **Redux HD.** A match's results keep REMATCH when the host, back in the room first, picks a co-op campaign there.
   Before, it became NEXT MISSION, and waited for the host.
 - **Redux HD.** When the host of a rematch's room restarts into an update and opens it again, the room starts afresh.

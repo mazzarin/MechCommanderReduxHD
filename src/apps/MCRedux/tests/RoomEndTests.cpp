@@ -2808,8 +2808,8 @@ namespace
     /// <summary>
     /// Port fix (Redux HD): this game in BOB's co-op mission on <paramref name="port"/>, won, its DONE pressed while the
     /// results wait for his save of it. His NEXT MISSION, as <paramref name="how"/> says it, comes behind the press, or
-    /// just ahead of it, not acted on yet (<paramref name="ahead"/>): DONE counts from its press, and the results close
-    /// into this game's games once the save's wait is over.
+    /// just ahead of it, not acted on yet (<paramref name="ahead"/>): DONE counts from its press, NEXT MISSION goes
+    /// out with it, and the results close into this game's games once the save's wait is over.
     /// </summary>
     void CheckDoneStands(std::string_view port, MCRoomEnd::MCHow how, bool ahead)
     {
@@ -2840,6 +2840,7 @@ namespace
         Settle();
         CHECK(Mission()->State == MCMissionState::Results);
         CHECK(!MCRoomEnd::RematchAfterMatch());
+        CHECK(!results->RematchShown());
         ScenarioResult = NothingToAwait;
         REQUIRE(SettleUntil([] { return GlobalLog() != nullptr; }));
         CHECK(SettleUntil([] { return OnLan(); }));
