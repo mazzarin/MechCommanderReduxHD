@@ -84,6 +84,11 @@ struct MCScreenFit
     /// (<see cref="MCDisplay::SharpScreen"/>), they are only where that makes the interface bigger.
     /// </summary>
     bool OwnPixels = false;
+    /// <summary>
+    /// Port-only: the fewest window pixels AUTO's whole number gives each of the screen's; short of it, AUTO's lines are
+    /// kept (<see cref="MCDisplay::SharpScreen"/>: two).
+    /// </summary>
+    int LeastStretch = 1;
 };
 
 /// <summary>

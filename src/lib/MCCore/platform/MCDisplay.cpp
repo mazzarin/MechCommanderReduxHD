@@ -261,7 +261,10 @@ namespace
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
         const int tallest = fit.OwnPixels ? most : std::min(most, autoLines);
-        return lines >= fit.MinHeight && lines <= tallest && pixelWidth / whole >= fit.MinWidth ? whole : 0;
+        return whole >= fit.LeastStretch && lines >= fit.MinHeight && lines <= tallest &&
+                       pixelWidth / whole >= fit.MinWidth
+                   ? whole
+                   : 0;
     }
 }
 
@@ -278,12 +281,16 @@ bool MCDisplay::Seen() const
 
 MCScreenFit MCDisplay::ScreenFit() const
 {
+    // One window pixel each would show a sharp screen as it is, unstretched: a smaller interface, no sharper.
+    constexpr int LeastSharpStretch = 2;
+    const bool sharp = SharpScreen();
     return MCScreenFit{.MinWidth = _MinWidth,
                        .MinHeight = _MinHeight,
                        .MaxHeight = _MaxHeight,
                        .FollowDisplayScale = _FollowDisplayScale,
                        .InterfaceScale = _InterfaceScale,
-                       .OwnPixels = !SharpScreen() || GSmoothFont == 0};
+                       .OwnPixels = !sharp || GSmoothFont == 0,
+                       .LeastStretch = sharp ? LeastSharpStretch : 1};
 }
 
 void MCDisplay::WindowScreenSize(int& width, int& height) const
