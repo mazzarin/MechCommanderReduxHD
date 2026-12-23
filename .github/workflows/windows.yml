@@ -471,9 +471,12 @@ jobs:
       # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
       # reports' backend asks the live reports Worker its region and sends it a report it refuses (nothing kept). The
       # internet games' WebSocket opens the games service's list (it hosts nothing) and must refuse badssl.com's hosts
-      # with bad certificates. The isolated tests run as many at a time as the runner has processors (--jobs).
+      # with bad certificates. The isolated tests run as many at a time as the runner has processors (--jobs). The tests
+      # take about 5 minutes; one that never ends is ended and named by the run itself (MCTest.cpp's TestLife, 15
+      # minutes), and the step's own limit stands behind it.
       - name: Test
         if: ${{ !inputs.commit }}
+        timeout-minutes: 45
         run: src\build\bin\x64\Release\mc_tests.exe --jobs $env:NUMBER_OF_PROCESSORS --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
 
       # The setup (src/installer/windows), stamped with the version built into the exes, with the licences of the code

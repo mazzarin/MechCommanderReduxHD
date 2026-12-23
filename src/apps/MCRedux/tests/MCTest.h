@@ -81,6 +81,14 @@ namespace MCTest
                                       std::optional<std::filesystem::path> tempFolder = std::nullopt,
                                       std::optional<std::chrono::seconds> life = std::nullopt);
 
+    /// <summary>
+    /// Starts this program as a run of the tests whose names hold <paramref name="filter"/>, the isolated ones two at a
+    /// time, as <see cref="StartPeer"/> starts one test: for the tests of the runner itself. Each of its tests has
+    /// <paramref name="life"/>.
+    /// </summary>
+    std::future<PeerResult> StartRun(std::string_view filter, std::vector<std::pair<std::string, std::string>> options,
+                                     std::chrono::seconds life);
+
     /// <summary>The name of the test running in this process, or an empty string between tests.</summary>
     std::string_view CurrentTestName();
 

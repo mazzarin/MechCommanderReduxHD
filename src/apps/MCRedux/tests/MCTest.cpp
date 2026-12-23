@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -16,6 +17,7 @@
 #include <format>
 #include <future>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <source_location>
 #include <span>
@@ -265,11 +267,20 @@ namespace
     /// <summary>The runner's own option: this process runs only the selected tests that share a process (the ones
     /// run beside the isolated tests' workers).</summary>
     constexpr std::string_view InProcessOption = "--in-process";
-    /// <summary>The runner's own option: the seconds after which this process ends as failed, whatever it's at (a
-    /// peer's, which nothing else would stop).</summary>
+    /// <summary>The runner's own option: the seconds a test has, after which its process ends as failed, naming it (a
+    /// tool has as long as it needs: LifeOf). A run gives it to the processes it starts.</summary>
     constexpr std::string_view EndAfterOption = "--end-after";
     /// <summary>The most a peer's process runs: past every wait of its test together, on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerLife{600};
+    /// <summary>
+    /// The seconds a test has when <see cref="EndAfterOption"/> doesn't say: past a peer's, whose own end its test then
+    /// reports, and five times the slowest's on the Mac beside eleven others (171 s, 22 Dec). Without it, a test that
+    /// never ended held its run and the machine (76 minutes once), and nothing said which it was. A test started by hand
+    /// with <c>--only</c> has none: a sweep or a debugger takes as long as it takes.
+    /// </summary>
+    constexpr std::chrono::seconds TestLife{900};
+    /// <summary>What starts a tool's name: a test that does nothing without its option, and hours of work with it.</summary>
+    constexpr std::string_view ToolPrefix = "tool: ";
     /// <summary>
     /// Port-only: the option naming the game's folder, kept as a full path: given relative (--game TestInstall), the
     /// game's own files went unread in a3-2's test (NEW CAMPAIGN refused, then "Error reading
@@ -328,17 +339,30 @@ namespace
         return std::format("\"{}{}\"", value, std::string(trailing, '\\'));
     }
 
+    /// <summary>Options as the runner keeps them (<c>--name value</c>), by name without the dashes.</summary>
+    using OptionList = std::vector<std::pair<std::string, std::string>>;
+
     /// <summary>
-    /// The command (UTF-8) running this program again: with <paramref name="selection"/> (the runner's arguments
-    /// choosing its tests) and the options, in <paramref name="tempFolder"/> when given, its output and errors together
-    /// when <paramref name="joinErrors"/>.
+    /// The command (UTF-8) running this program again, its output and errors together: with
+    /// <paramref name="selection"/> (the runner's arguments choosing its tests), the run's options and
+    /// <paramref name="options"/> (in place of the run's of the same name), in <paramref name="tempFolder"/> when given,
+    /// each test ended after <paramref name="life"/> when given.
     /// </summary>
-    std::string ChildCommand(std::string_view program, std::string_view selection,
-                             const std::optional<std::filesystem::path>& tempFolder, bool joinErrors)
+    std::string ChildCommand(std::string_view program, std::string_view selection, const OptionList& options,
+                             const std::optional<std::filesystem::path>& tempFolder,
+                             std::optional<std::chrono::seconds> life)
     {
         std::string command = std::format("\"{}\" {}", program, selection);
 
         for (const auto& [key, value] : Options())
+        {
+            if (!std::ranges::contains(options, key, &OptionList::value_type::first))
+            {
+                command += std::format(" --{} {}", key, Quoted(value));
+            }
+        }
+
+        for (const auto& [key, value] : options)
         {
             command += std::format(" --{} {}", key, Quoted(value));
         }
@@ -348,28 +372,48 @@ namespace
             command += std::format(" {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(*tempFolder)));
         }
 
+        if (life.has_value())
+        {
+            command += std::format(" {} {}", EndAfterOption, life->count());
+        }
+
 #ifdef _WIN32
         // cmd.exe drops the first and last quote of a command that starts with one.
         command = "\"" + command + "\"";
 #endif
-        return joinErrors ? command + " 2>&1" : command;
+        return command + " 2>&1";
+    }
+
+    /// <summary>The runner's arguments choosing the one test named.</summary>
+    std::string OnlyTest(std::string_view name)
+    {
+        return std::format("--only \"{}\"", name);
+    }
+
+    /// <summary>The time <paramref name="test"/> has where each has <paramref name="life"/>: a tool, all it needs.</summary>
+    std::optional<std::chrono::seconds> LifeOf(const MCTest::TestCase& test, std::optional<std::chrono::seconds> life)
+    {
+        return test.Name.starts_with(ToolPrefix) ? std::nullopt : life;
     }
 
     /// <summary>
-    /// The command (UTF-8) running an isolated test in a process of its own: <see cref="ChildCommand"/> with
-    /// <c>--only</c> and the test's name.
+    /// The command (UTF-8) running an isolated test in a process of its own, for <paramref name="life"/> at most:
+    /// <see cref="ChildCommand"/> with <c>--only</c> and the test's name.
     /// </summary>
     std::string IsolatedCommand(std::string_view program, const MCTest::TestCase& test,
-                                const std::optional<std::filesystem::path>& tempFolder, bool joinErrors)
+                                const std::optional<std::filesystem::path>& tempFolder,
+                                std::optional<std::chrono::seconds> life)
     {
-        return ChildCommand(program, std::format("--only \"{}\"", test.Name), tempFolder, joinErrors);
+        return ChildCommand(program, OnlyTest(test.Name), {}, tempFolder, LifeOf(test, life));
     }
 
     /// <summary>
     /// The command (UTF-8) running the selected tests that share a process in a process of their own, in the run's
-    /// temporary folder: <see cref="ChildCommand"/> with <c>--in-process</c> and the run's name filters.
+    /// temporary folder, each for <paramref name="life"/> at most: <see cref="ChildCommand"/> with <c>--in-process</c>
+    /// and the run's name filters.
     /// </summary>
-    std::string InProcessCommand(std::string_view program, std::span<const std::string> filters)
+    std::string InProcessCommand(std::string_view program, std::span<const std::string> filters,
+                                 std::optional<std::chrono::seconds> life)
     {
         std::string selection(InProcessOption);
 
@@ -378,7 +422,7 @@ namespace
             selection += " " + Quoted(filter);
         }
 
-        return ChildCommand(program, selection, std::nullopt, true);
+        return ChildCommand(program, selection, {}, std::nullopt, life);
     }
 
     /// <summary>
@@ -539,13 +583,13 @@ namespace
 
     /// <summary>
     /// Runs <paramref name="tests"/> (isolated ones), <paramref name="jobs"/> at a time, each worker's in a temporary
-    /// folder of its own under this run's, and <paramref name="beside"/>, if given, from the start beside them, printing
-    /// each one's output whole as it ends.
+    /// folder of its own under this run's and for <paramref name="life"/> at most, and <paramref name="beside"/>, if
+    /// given, from the start beside them, printing each one's output whole as it ends.
     /// </summary>
     /// <returns>What they ran, or why the workers' folders can't be made.</returns>
     std::expected<WorkersRun, std::string> RunIsolatedAtOnce(
         std::string_view program, std::span<const std::reference_wrapper<const MCTest::TestCase>> tests, int32_t jobs,
-        const std::optional<BesideCommand>& beside)
+        std::optional<std::chrono::seconds> life, const std::optional<BesideCommand>& beside)
     {
         std::vector<std::filesystem::path> folders;
 
@@ -583,7 +627,7 @@ namespace
             for (size_t i = next++; i < tests.size(); i = next++)
             {
                 const MCTest::TestCase& test = tests[i];
-                const auto [passed, output] = RunCaptured(IsolatedCommand(program, test, folder, true), Echo::No);
+                const auto [passed, output] = RunCaptured(IsolatedCommand(program, test, folder, life), Echo::No);
                 run.Runs[i] = IsolatedRunOf(test, passed, output);
                 print(test.Name, output);
             }
@@ -625,18 +669,68 @@ namespace
                                                                                       : std::nullopt;
     }
 
-    /// <summary>Ends this process as failed once <paramref name="life"/> is over, whatever it's at then.</summary>
-    void EndAfter(std::chrono::seconds life)
+    /// <summary>
+    /// The clock of what this process is at (a test, or what comes before the first and after the last): once that has
+    /// had its time, the process ends as failed, naming it. Its thread keeps it, so it still runs while the program's
+    /// statics go.
+    /// </summary>
+    class RunClock : public std::enable_shared_from_this<RunClock>
     {
-        std::thread(
-            [life]
+    public:
+        /// <summary>
+        /// Starts the clock again, for <paramref name="what"/>, which has <paramref name="life"/> (none: as long as it
+        /// takes).
+        /// </summary>
+        void Start(std::string_view what, std::optional<std::chrono::seconds> life)
+        {
             {
-                std::this_thread::sleep_for(life);
-                std::cout << std::format("  ended after its {} seconds\n", life.count()) << std::flush;
-                std::_Exit(1);
-            })
-            .detach();
-    }
+                const std::scoped_lock guard(_Lock);
+                _What = what;
+                _Life = life;
+                _Started = std::chrono::steady_clock::now();
+            }
+
+            _Changed.notify_one();
+
+            if (life.has_value() && !std::exchange(_Watched, true))
+            {
+                std::thread([clock = shared_from_this()] { clock->Watch(); }).detach();
+            }
+        }
+
+    private:
+        /// <summary>Waits until what the process is at has had its time, and ends the process.</summary>
+        void Watch()
+        {
+            std::unique_lock guard(_Lock);
+
+            while (!_Life.has_value() || std::chrono::steady_clock::now() < _Started + *_Life)
+            {
+                if (_Life.has_value())
+                {
+                    const auto end = _Started + *_Life;
+                    _Changed.wait_until(guard, end);
+                }
+                else
+                {
+                    _Changed.wait(guard);
+                }
+            }
+
+            // Named as a run that ends by itself names what failed.
+            std::cout << std::format("  ended after its {0} seconds: {1}\n{2}{1}\n", _Life->count(), _What, FailedLine)
+                      << std::flush;
+            std::_Exit(EXIT_FAILURE);
+        }
+
+        std::mutex _Lock;
+        std::condition_variable _Changed;
+        std::string _What;
+        std::optional<std::chrono::seconds> _Life;
+        std::chrono::steady_clock::time_point _Started;
+        /// <summary>Whether its thread runs; the main thread's alone.</summary>
+        bool _Watched = false;
+    };
 
     /// <summary>
     /// Makes <paramref name="folder"/> (UTF-8) this process's temporary folder (what temp_directory_path gives).
@@ -714,39 +808,41 @@ std::filesystem::path MCTest::SettingsFolder()
     return SettingsPath();
 }
 
+namespace
+{
+    /// <summary>
+    /// Starts this program again with <paramref name="selection"/> (the runner's arguments choosing its tests), as
+    /// <see cref="ChildCommand"/> has it, in <paramref name="tempFolder"/> or a folder of its own.
+    /// </summary>
+    std::future<MCTest::PeerResult> StartAgain(std::string_view selection, const OptionList& options,
+                                               const std::optional<std::filesystem::path>& tempFolder,
+                                               std::chrono::seconds life)
+    {
+        std::error_code error;
+        const std::filesystem::path folder =
+            tempFolder.has_value()
+                ? *tempFolder
+                : std::filesystem::temp_directory_path(error) / std::format("mc_tests_peer_{}", PeersStarted++);
+        std::filesystem::create_directories(folder, error);
+        return std::async(std::launch::async, [command = ChildCommand(ProgramPath(), selection, options, folder, life)]
+                          { return RunCaptured(command, Echo::No); });
+    }
+}
+
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
                                                   std::vector<std::pair<std::string, std::string>> options,
                                                   std::optional<std::filesystem::path> tempFolder,
                                                   std::optional<std::chrono::seconds> life)
 {
-    std::error_code error;
-    const std::filesystem::path folder = tempFolder.has_value() ? *std::move(tempFolder)
-                                                                : std::filesystem::temp_directory_path(error) /
-                                                                      std::format("mc_tests_peer_{}", PeersStarted++);
-    std::filesystem::create_directories(folder, error);
-    std::string command = std::format("\"{}\" --only \"{}\"", ProgramPath(), name);
+    return StartAgain(OnlyTest(name), options, tempFolder, life.value_or(PeerLife));
+}
 
-    for (const auto& [key, value] : Options())
-    {
-        if (!std::ranges::contains(options, key, &std::pair<std::string, std::string>::first))
-        {
-            command += std::format(" --{} {}", key, Quoted(value));
-        }
-    }
-
-    for (const auto& [key, value] : options)
-    {
-        command += std::format(" --{} {}", key, Quoted(value));
-    }
-
-    command += std::format(" {} {} {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(folder)), EndAfterOption,
-                           life.value_or(PeerLife).count());
-#ifdef _WIN32
-    // cmd.exe drops the first and last quote of a command that starts with one.
-    command = "\"" + command + "\"";
-#endif
-    command += " 2>&1";
-    return std::async(std::launch::async, [command] { return RunCaptured(command, Echo::No); });
+std::future<MCTest::PeerResult> MCTest::StartRun(std::string_view filter,
+                                                 std::vector<std::pair<std::string, std::string>> options,
+                                                 std::chrono::seconds life)
+{
+    constexpr int32_t AtOnce = 2;
+    return StartAgain(std::format("{} {} {}", Quoted(filter), JobsOption, AtOnce), options, std::nullopt, life);
 }
 
 /// <summary>
@@ -757,7 +853,8 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
 /// the others beside them, in one process of their own (<c>--in-process</c>). Each test starts with a settings folder of
 /// its own, empty (<see cref="MCTest::SettingsFolder"/>). Any other <c>--name value</c> is an option the tests read
 /// (<see cref="MCTest::Option"/>). A test of the game without the game's files is skipped, counted and listed apart from
-/// the passed ones; <c>--missing-game fail</c> fails it. Exits 0 when no selected test failed; a filter or <c>--only</c>
+/// the passed ones; <c>--missing-game fail</c> fails it. A test that runs past its time (<see cref="TestLife"/>, or
+/// <c>--end-after &lt;seconds&gt;</c>) ends its process as failed, named. Exits 0 when no selected test failed; a filter or <c>--only</c>
 /// that names no test fails the run before any starts.
 /// </summary>
 #ifdef _WIN32
@@ -801,6 +898,7 @@ int main(int argc, char** argv)
     bool inProcess = false;
     std::optional<std::string_view> only;
     int32_t jobs = 1;
+    std::optional<std::chrono::seconds> life;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -840,7 +938,7 @@ int main(int argc, char** argv)
                 return 1;
             }
 
-            EndAfter(std::chrono::seconds(*given));
+            life = std::chrono::seconds(*given);
         }
         else if (arg == TempFolderOption && i + 1 < argc)
         {
@@ -862,6 +960,14 @@ int main(int argc, char** argv)
             filters.push_back(Lower(arg));
         }
     }
+
+    if (!only.has_value())
+    {
+        life = life.value_or(TestLife);
+    }
+
+    const auto clock = std::make_shared<RunClock>();
+    clock->Start("the run's start", life);
 
     if (const std::optional<std::string_view> missing = MCTest::Option(MissingGameOption);
         missing.has_value() && *missing != MissingGameFails)
@@ -989,13 +1095,16 @@ int main(int argc, char** argv)
     {
         if (test.Isolated && !only)
         {
+            // Its own process keeps its time.
+            clock->Start(test.Name, std::nullopt);
             std::cout << ProcMark << test.Name << std::endl;
             const auto [passed, output] =
-                RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, true), Echo::Yes);
+                RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, life), Echo::Yes);
             count(test, IsolatedRunOf(test, passed, output));
             continue;
         }
 
+        clock->Start(test.Name, only ? life : LifeOf(test, life));
         std::cout << "[ RUN  ] " << test.Name << std::endl;
         const size_t failuresBefore = state.Failures;
         const auto start = std::chrono::steady_clock::now();
@@ -1058,9 +1167,11 @@ int main(int argc, char** argv)
     {
         const std::optional<BesideCommand> besideCommand =
             sharing.empty() ? std::nullopt
-                            : std::optional<BesideCommand>({.Command = InProcessCommand(arguments[0], filters),
+                            : std::optional<BesideCommand>({.Command = InProcessCommand(arguments[0], filters, life),
                                                             .Name = std::format("the other {} tests", sharing.size())});
-        const auto workers = RunIsolatedAtOnce(arguments[0], atOnce, jobs, besideCommand);
+        // Each of their processes keeps its own tests' time.
+        clock->Start("the tests run at once", std::nullopt);
+        const auto workers = RunIsolatedAtOnce(arguments[0], atOnce, jobs, life, besideCommand);
 
         if (!workers)
         {
@@ -1103,6 +1214,8 @@ int main(int argc, char** argv)
             }
         }
     }
+
+    clock->Start("the run's end", life);
 
     for (const std::function<void()>& run : MCTest::EndRuns())
     {

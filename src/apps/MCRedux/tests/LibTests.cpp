@@ -30,6 +30,8 @@
 #include "platform/MCRegistry.h"
 #include "platform/MCThreadPriority.h"
 
+#include <sstream>
+
 namespace
 {
     /// <summary>A scratch folder of the test's own under the temp folder, deleted with it.</summary>
@@ -1004,6 +1006,95 @@ TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passe
     const auto [unnamed, unnamedOutput] = MCTest::StartPeer("no test has this name", {}).get();
     CHECK(!unnamed);
     CHECK(unnamedOutput.contains("no test is named \"no test has this name\""));
+}
+
+namespace
+{
+    /// <summary>What the runner's own tests give a run of themselves: the fault it is to have, by this option.</summary>
+    constexpr std::string_view FaultOption = "runner-fault";
+    /// <summary>A test that doesn't end.</summary>
+    constexpr std::string_view NeverEnds = "never-ends";
+    /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
+    constexpr std::string_view NeverEndsTests = "tests: a test that never ends";
+
+    /// <summary>
+    /// In a run of the runner's with the fault, outlasts its test's time by far (and ends, so a run that doesn't end it
+    /// fails these tests rather than hanging them).
+    /// </summary>
+    /// <returns>Whether this is such a run.</returns>
+    bool NeverEndsHere()
+    {
+        constexpr std::chrono::seconds FarPast{30};
+
+        if (MCTest::Option(FaultOption) != NeverEnds)
+        {
+            return false;
+        }
+
+        std::this_thread::sleep_for(FarPast);
+        return true;
+    }
+
+    /// <summary>What a run of the runner's printed, each line marked: read as this run's own, its tests' lines would count
+    /// as this run's.</summary>
+    void ShowRun(const std::string& output)
+    {
+        std::istringstream lines(output);
+
+        for (std::string line; std::getline(lines, line);)
+        {
+            std::cout << "  the run: " << line << "\n";
+        }
+    }
+
+    /// <summary>
+    /// Runs the tests whose names hold <paramref name="filter"/>, each never ending, and checks that the run fails and
+    /// names each: as the one that had its time, and among those that failed.
+    /// </summary>
+    void CheckEndedAndNamed(std::string_view filter, std::initializer_list<std::string_view> names)
+    {
+        constexpr std::chrono::seconds Life{2};
+        const auto [passed, output] =
+            MCTest::StartRun(filter, {{std::string(FaultOption), std::string(NeverEnds)}}, Life).get();
+        bool named = CHECK(!passed);
+
+        for (const std::string_view name : names)
+        {
+            named = CHECK(output.contains(std::format("  ended after its {} seconds: {}\n", Life.count(), name))) &&
+                    CHECK(output.contains(std::format("  FAILED: {}\n", name))) && named;
+        }
+
+        if (!named)
+        {
+            ShowRun(output);
+        }
+    }
+}
+
+/// <summary>
+/// A test that never ends has its process ended at its time and is named, whether it runs in its own process or in the
+/// one others share: a run held by one stood for 76 minutes, with nothing saying which it was.
+/// </summary>
+TEST_CASE_ISOLATED("tests: a test that never ends is ended at its time, named, and its run failed")
+{
+    if (NeverEndsHere())
+    {
+        return;
+    }
+
+    CheckEndedAndNamed(NeverEndsTests, {"tests: a test that never ends is ended at its time, named, and its run failed",
+                                        "tests: a test that never ends among those of the runner's own process"});
+}
+
+/// <summary>The one above's other kind: beside it in the process the others share, and alone in the runner's own.</summary>
+TEST_CASE("tests: a test that never ends among those of the runner's own process")
+{
+    if (NeverEndsHere())
+    {
+        return;
+    }
+
+    CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
 }
 
 /// <summary>
