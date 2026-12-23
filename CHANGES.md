@@ -187,6 +187,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   are asked again who is ready. Before, a room or a battle's start could go on waiting for them.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
+- **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and
+  in the room again, until another room is joined or hosted. Before, the battle's chat started empty, and so did the
+  room after it. A line typed and not sent is dropped as the match starts, so it goes to nobody it wasn't typed for.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
   answer within a minute. Never in battle.
 - **Redux HD.** No ready room: hosting or joining a game, from the menu or a launcher's `-host` and `-join`, goes

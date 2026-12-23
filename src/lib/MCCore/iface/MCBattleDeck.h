@@ -286,6 +286,11 @@ private:
     /// <summary>The speaking pilot's callsign (empty: none speaks), and their video while it plays.</summary>
     std::string _Speaker;
     std::unique_ptr<MCOperationVideo> _Radio;
+    /// <summary>
+    /// The chat as last read (MCLogChat::Version), and how far CHAT's lines scrolled when last put on the newest.
+    /// </summary>
+    std::optional<uint64_t> _ChatSeen;
+    std::optional<float> _ChatEnd;
     /// <summary>The chat line to the team (TEAM on) or to all, and whether it takes the keys as the page next shows.</summary>
     bool _ChatTeam = false;
     bool _FocusChat = false;

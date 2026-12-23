@@ -54,11 +54,11 @@ public:
     void Forget();
 
     /// <summary>
-    /// Port-only (the WIP 15 review): whether the chat was cleared since this view last asked (its room left:
-    /// MCLogistics::ClearChat), or is another chat; true at the first ask. A screen's box for the chat's lines empties
-    /// then, not each time the screen shows, as the 1998 chat's typed line went with the chat (MCLogChat::Clear).
+    /// Port-only (the WIP 15 review): whether another match started since this view last asked, or another room was
+    /// joined or hosted (MCLogChat::Match); true at the first ask. A screen's box for the chat's lines empties then, its
+    /// TEAM with it (the line was for those players, its TEAM that match's), not each time the screen shows.
     /// </summary>
-    bool NewRoom();
+    bool NewMatch();
 
     const std::vector<MCLine>& Lines() const { return _Lines; }
 
@@ -161,6 +161,6 @@ private:
     size_t _LastCount = 0;
     /// <summary>The chat as last read (MCLogChat::Version); none to read it afresh.</summary>
     std::optional<uint64_t> _Seen;
-    /// <summary>The chat as last cleared when <see cref="NewRoom"/> last asked (MCLogChat::Cleared); none before.</summary>
-    std::optional<uint64_t> _Room;
+    /// <summary>The match when <see cref="NewMatch"/> last asked (MCLogChat::Match); none before.</summary>
+    std::optional<uint64_t> _Match;
 };

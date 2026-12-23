@@ -1,7 +1,8 @@
 #pragma once
 
 /// <summary>
-/// The multiplayer game's chat (<see cref="MCMultiPlayer::Chat"/>): the history. Each screen that shows it has its own
+/// The multiplayer game's chat (<see cref="MCMultiPlayer::Chat"/>): the history, from the room through its planning and
+/// battle and back, until another room is joined or hosted (MCGameJoin::Begin). Each screen that shows it has its own
 /// view of it (MCChatView's, CLASSIC's MCClassicMatch and MCGuiChatWindow), at its own size and in its own letters. Its
 /// lines, a player's or the game's, are made here alone.
 /// </summary>
@@ -47,7 +48,9 @@ public:
     /// </summary>
     static constexpr size_t MostLines = 250;
 
-    /// <summary>The colour of each player number's name in the chat's lines (1998's, the formatter's <c>%fc</c> codes).</summary>
+    /// <summary>What a colour follows in a line, as a digit: the text formatter's code (MCSmuti).</summary>
+    static constexpr std::string_view ColourCode = "%fc";
+    /// <summary>The colour of each player number's name in the chat's lines (1998's).</summary>
     static constexpr std::array<int32_t, 6> PlayerColours = {1, 3, 4, 2, 6, 5};
     /// <summary>The colour of a line's text: to everyone, and to the sender's team.</summary>
     static constexpr int32_t ToAllColour = 6;
@@ -86,8 +89,11 @@ public:
     /// </summary>
     void AddMcoLine(std::string_view line);
 
-    /// <summary>Clears the history.</summary>
+    /// <summary>Clears the history: another room, its lines and its players its own.</summary>
     void Clear();
+
+    /// <summary>A match of the room's starts, its teams set (<see cref="Match"/>).</summary>
+    void StartMatch();
 
     /// <summary>
     /// Port: the history, oldest first (the original kept it as the pixels of the pane's picture), at most
@@ -100,10 +106,11 @@ public:
     /// </summary>
     uint64_t Version = NextVersion();
     /// <summary>
-    /// Port-only (the WIP 15 review): <see cref="Version"/> as the chat was made or last cleared (its room left), which
-    /// the screens' chat boxes empty with (MCChatView::NewRoom).
+    /// Port-only (the WIP 15 review): which match of which room the chat is at, higher with each match started and each
+    /// clear: a line typed and not sent was for that one's players, and the screens' boxes empty as it changes
+    /// (MCChatView::NewMatch).
     /// </summary>
-    uint64_t Cleared = Version;
+    uint64_t Match = Version;
 
 private:
     /// <summary>The next <see cref="Version"/>, one count for every chat.</summary>

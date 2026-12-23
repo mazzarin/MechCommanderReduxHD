@@ -443,14 +443,13 @@ namespace
         }
     }
 
-    /// <summary>The room's own, as its EXIT clears them: its timers, the players' lights, its chat.</summary>
+    /// <summary>The room's own, as its EXIT clears them: its timers and the players' lights.</summary>
     void ClearRoom(MCLogistics& logistics)
     {
         // Original behaviour (OB-167), as LeaveToGames: the same timer is removed twice.
         logistics.Room.StopBoxTimers();
         logistics.Room.StopTick();
         logistics.ResetPlayerLights();
-        logistics.ClearChat();
     }
 
     /// <summary>Leaves the room this game is in, its screens' own cleared, as its EXIT does.</summary>
@@ -2398,11 +2397,10 @@ auto MCRoomEnd::LeaveToGames() -> void
 
     GlobalLog()->ResetPlayerLights();
 
-    // The room's own: its timer, and its chat (the next room's starts empty, as from the main menu).
+    // The room's own timer.
     if (fromRoom)
     {
         GlobalLog()->Room.StopTick();
-        GlobalLog()->ClearChat();
     }
 
     if (fromMcoGame && MCMcoRooms::Available())

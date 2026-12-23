@@ -826,7 +826,6 @@ auto MCLogistics::SetUpMainScreen() -> int32_t
 
     ShowLogScreen(true, true);
     LeaveMatchAtMainMenu();
-    ClearChat();
     return 0;
 }
 
@@ -841,14 +840,6 @@ auto MCLogistics::LeaveMatchAtMainMenu() -> void
 
         MCGameContext::Current().SetMultiPlayer(nullptr);
         MCChatView::SetUnread(false);
-    }
-}
-
-auto MCLogistics::ClearChat() -> void
-{
-    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
-    {
-        chat->get().Clear();
     }
 }
 
@@ -909,12 +900,19 @@ auto MCLogistics::ReadySessionScreen() -> void
 
     Room.Activate(false);
 
-    // Port (Redux HD): an internet game's host passes its code on to its players.
+    // Port (Redux HD): an internet game's host passes its code on to its players: once, the talk carrying on from one
+    // match of the room to the next, and again once so much was said that it's gone.
     if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
     {
         if (const std::optional<std::string> code = MultiPlayer()->SessionManager->HostedInternetCode())
         {
-            MultiPlayer()->Chat.AddLine(std::format(InternetCodeFormat, *code));
+            MCLogChat& chat = MultiPlayer()->Chat;
+
+            if (const std::string line = std::format(InternetCodeFormat, *code);
+                !std::ranges::contains(chat.Lines, line, &MCLogChat::HistoryLine::Text))
+            {
+                chat.AddLine(line);
+            }
         }
     }
 }

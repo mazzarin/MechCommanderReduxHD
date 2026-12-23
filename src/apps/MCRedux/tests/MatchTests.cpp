@@ -5,6 +5,7 @@
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
 #include "RemadeScreens.h"
+#include "ScreenInput.h"
 #include "TestGame.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
@@ -23,7 +24,9 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGamePaths.h"
@@ -2735,10 +2738,10 @@ namespace
     /// <summary>
     /// The host's way to its match's planning, the menus up: a room on the loopback at <paramref name="port"/>, the
     /// guest's game (<paramref name="ann"/>) in it, a side each, <paramref name="map"/> picked, its data the same on both,
-    /// then BEGIN PLANNING.
+    /// <paramref name="inRoom"/> done if any, then BEGIN PLANNING.
     /// </summary>
     void RoomToPlanning(const std::filesystem::path& folder, std::string_view port, std::string_view map,
-                        MCTestGuest::PeerProcess& ann)
+                        MCTestGuest::PeerProcess& ann, const std::function<void()>& inRoom = {})
     {
         GBetterPathfinding = HostsBetterPathfinding ? 1 : 0;
         MCTestGuest::OpenLan();
@@ -2769,6 +2772,12 @@ namespace
         const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
         REQUIRE(screen);
         PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+
+        if (inRoom)
+        {
+            inRoom();
+        }
+
         screen->PressBegin();
     }
 
@@ -2858,12 +2867,22 @@ namespace
         CHECK(Scenario() == nullptr);
     }
 
-    /// <summary>The host's part of a match's ending <paramref name="ending"/>, from its planning.</summary>
-    void EndAsHost(const std::filesystem::path& folder, MCEnding ending, MCTestGuest::PeerProcess& ann)
+    /// <summary>
+    /// The host's part of a match's ending <paramref name="ending"/>, from its planning, <paramref name="inBattle"/> done
+    /// if any once both are in the battle.
+    /// </summary>
+    void EndAsHost(const std::filesystem::path& folder, MCEnding ending, MCTestGuest::PeerProcess& ann,
+                   const std::function<void()>& inBattle = {})
     {
         IntoTheBattle();
         PlayTo("the guest's battle",
                [&] { return std::filesystem::exists(folder / GuestInBattleSignal) || ann.Ended(); });
+
+        if (inBattle)
+        {
+            inBattle();
+        }
+
         PlayToSecond(ScenarioTime + EndingBattleSeconds);
         const auto guestActed = [&] { return std::filesystem::exists(folder / GuestActedSignal) || ann.Ended(); };
 
@@ -2985,6 +3004,201 @@ namespace
         }
 
         Say(folder / GuestActedSignal, "1");
+    }
+
+    // ---- the talk ----
+
+    /// <summary>
+    /// What's said on a match's way, in order: in the room, by this game itself there, in the planning, in the battle.
+    /// </summary>
+    constexpr std::string_view RoomLine = "Lasers only on my side.";
+    constexpr std::string_view GameLine = "Cal is back in the room.";
+    constexpr std::string_view GuestRoomLine = "Fine by me.";
+    constexpr std::string_view PlanLine = "Mine are in the drop.";
+    constexpr std::string_view BattleLine = "See you at the bridge.";
+    /// <summary>Typed in the room to the team and never sent, and in the planning to all.</summary>
+    constexpr std::string_view HalfLine = "Hold the";
+    /// <summary>The chat boxes' switch's choices: TEAM, then ALL.</summary>
+    constexpr int TeamChoice = 0;
+    constexpr int AllChoice = 1;
+
+    /// <summary>
+    /// The test's own lines in this game's chat, in order, as the menus read them, without what the match says itself.
+    /// </summary>
+    std::vector<std::string> Talk()
+    {
+        constexpr std::array Lines = {RoomLine, GameLine, GuestRoomLine, PlanLine, BattleLine, HalfLine};
+        std::vector<std::string> said;
+
+        for (const MCChatView::MCLine& line : MCChatView::Read(MultiPlayer()->Chat))
+        {
+            if (std::ranges::any_of(Lines, [&line](std::string_view text) { return line.Text.contains(text); }))
+            {
+                said.push_back(line.Text);
+            }
+        }
+
+        return said;
+    }
+
+    /// <summary>The document's <paramref name="id"/> on <paramref name="screen"/>.</summary>
+    Rml::Element& OnPage(const MCRmlScreen& screen, const char* id)
+    {
+        Rml::Element* element = MCTestGuest::ElementOf(screen, id);
+        REQUIRE(element != nullptr);
+        return *element;
+    }
+
+    /// <summary>What's typed in the chat box <paramref name="id"/> of <paramref name="screen"/>.</summary>
+    std::string TypedIn(const MCRmlScreen& screen, const char* id)
+    {
+        return OnPage(screen, id).GetAttribute<Rml::String>("value", "");
+    }
+
+    /// <summary>
+    /// <see cref="HalfLine"/> typed in the chat box <paramref name="say"/>, for the readers <paramref name="choice"/>
+    /// picks at <paramref name="to"/>.
+    /// </summary>
+    void TypeHalf(const MCRmlScreen& screen, const char* say, const char* to, int choice)
+    {
+        MCRmlKit::SetChoice(OnPage(screen, to), choice);
+        OnPage(screen, say).Focus();
+        MCTestGuest::RealType(HalfLine);
+        PlayFrame();
+        PlayFrame();
+        REQUIRE_EQ(TypedIn(screen, say), std::string(HalfLine));
+    }
+
+    /// <summary>With --shots: the whole window as <paramref name="name"/>.</summary>
+    void ShootTalk(std::string_view name)
+    {
+        if (const auto shots = MCTest::Option("shots"); shots.has_value())
+        {
+            PlayFrame();
+            PlayFrame();
+            CHECK(MCTestGame::SaveWholeWindow(MCFileSystem::FromUtf8(*shots) / std::format("{}.png", name)));
+        }
+    }
+
+    /// <summary>
+    /// The host in the battle: the talk from the room and the planning on CLASSIC's chat page, the newest at its foot, the
+    /// game's line in a colour of its own rather than the line before it's; then a line said there.
+    /// </summary>
+    void TalkInBattle()
+    {
+        using MCGuiLine = MCGuiChatWindow::ChatLine;
+        CHECK_EQ(Talk(), (std::vector<std::string>{std::string(RoomLine), std::string(GameLine),
+                                                   std::string(GuestRoomLine), std::string(PlanLine)}));
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        PlayFrame();
+        const std::vector<MCGuiLine> shown = TacticalMap()->ChatWindow->ShownLines();
+        CHECK(std::ranges::contains(shown, MCGuiChatWindow::NoticeLine(GameLine), &MCGuiLine::Text));
+        CHECK(std::ranges::any_of(shown, [](const MCGuiLine& line) { return line.Text.ends_with(PlanLine); }));
+        ShootTalk("chat 1 classic battle");
+
+        for (const char letter : BattleLine)
+        {
+            MCScreenInput::SendKey(static_cast<uint8_t>(letter));
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        PlayFrame();
+        CHECK_EQ(Talk().back(), std::string(BattleLine));
+        ShootTalk("chat 2 classic battle, a line said");
+        // MODERN's deck, for its picture.
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Modern);
+        ShootTalk("chat 3 modern battle");
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    }
+
+    /// <summary>
+    /// A match's talk from its room to its room again, between two games: the host's game this one, or the guest's. The
+    /// host hosts another room then.
+    /// </summary>
+    void PlayTalk(std::string_view port)
+    {
+        const MCTestGame::SaveGameCleanup saves;
+        const std::vector<std::string> guestsTalk = {std::string(RoomLine), std::string(GuestRoomLine),
+                                                     std::string(PlanLine), std::string(BattleLine)};
+
+        if (const auto shared = MCTest::Option(GuestFolderOption); shared.has_value())
+        {
+            const std::filesystem::path folder = MCFileSystem::FromUtf8(*shared);
+            HostEnded = folder / HostEndedSignal;
+            REQUIRE(MCTestGame::StartLogistics());
+            JoinToPlanning(folder, port);
+            PlayTo("the host's line", [] { return std::ranges::contains(Talk(), RoomLine); });
+            MCChatView::Say(GuestRoomLine, false);
+            EndAsGuest(folder, MCEnding::Rematch);
+            // Back in the room, by a session of its own: what was said, and nothing half typed.
+            CHECK_EQ(Talk(), guestsTalk);
+            return;
+        }
+
+        MCScratchFolder folder("mc_tests_talk", port);
+        MCTestGuest::PeerProcess ann(GuestName,
+                                     {{std::string(GuestFolderOption), MCFileSystem::ToUtf8(folder.Path())}});
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / HostEndedSignal};
+        REQUIRE(MCTestGame::StartLogistics());
+        std::vector<std::string> talk = {std::string(RoomLine), std::string(GameLine), std::string(GuestRoomLine)};
+
+        // In the room: a line each, one of the game's own, and half a line for the host's team.
+        RoomToPlanning(folder.Path(), port, DefaultMap, ann,
+                       [&talk]
+                       {
+                           const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+                           room->Say(RoomLine, false);
+                           const MCOptionalRef<MCLogChat> chat = MenusChat();
+                           REQUIRE(chat.has_value());
+                           chat->get().AddLine(GameLine);
+                           PlayTo("the guest's line", [] { return std::ranges::contains(Talk(), GuestRoomLine); });
+                           CHECK_EQ(Talk(), talk);
+                           TypeHalf(*room, "say", "to", TeamChoice);
+                       });
+
+        // Its planning: the talk there, the box its own; a line said, and half a one for everyone.
+        PlayTo("the match's briefing", [] { return MCCampaignMenu::Shown(); });
+        MCCampaignScreen& planning = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
+        PlayFrame();
+        CHECK_EQ(Talk(), talk);
+        CHECK(TypedIn(planning, "say-brief").empty());
+        MCChatView::Say(PlanLine, false);
+        talk.emplace_back(PlanLine);
+        TypeHalf(planning, "say-brief", "to-brief", AllChoice);
+
+        // The battle, the results, and the room again, a session of its own.
+        EndAsHost(folder.Path(), MCEnding::Rematch, ann, TalkInBattle);
+        talk.emplace_back(BattleLine);
+        CHECK(ann.Passed());
+        const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+        REQUIRE(room);
+        PlayFrame();
+        CHECK_EQ(Talk(), talk);
+        const std::vector<std::string> shown = room->Seen().Chat;
+
+        for (const std::string& line : talk)
+        {
+            const MCTest::Scope scope(line);
+            CHECK(std::ranges::any_of(shown, [&line](const std::string& text) { return text.contains(line); }));
+        }
+
+        // What was half typed went as the match started, its TEAM with it.
+        CHECK(TypedIn(*room, "say").empty());
+        CHECK_EQ(MCRmlKit::Choice(OnPage(*room, "to")), AllChoice);
+        ShootTalk("chat 4 modern room again");
+
+        // Another room: nothing of this one's.
+        MCTestGuest::PressInRoom("leave");
+        PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
+        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), HostName, "Another room", Players);
+        PlayTo("another room", MCTestGuest::InRoom);
+        PlayFrame();
+        CHECK(Talk().empty());
+        CHECK(RoomScreen()->Seen().Chat.empty());
     }
 
     /// <summary>A match between two games ended <paramref name="ending"/>'s way: the host's game this one, or the guest's.</summary>
@@ -3140,4 +3354,19 @@ TEST_CASE_ISOLATED("game: a match between two games ends, its host's game droppi
 TEST_CASE_ISOLATED("game: a match between two games ends, its guest's ABORT in the battle")
 {
     PlayEnding(MCEnding::GuestAborts, "29763");
+}
+
+/// <summary>
+/// Port-only (Redux HD): what's said in a match's room is in its planning, in its battle's chat, and in its room again,
+/// for the player who hosts and the one who joins, however the room is kept or hosted again for the next match; another
+/// room starts with none of it. A line half typed goes to nobody: the box is empty once its match has started, its TEAM
+/// off. Red before: the battle's chat started empty, and so did the room after it, the half line still in its box.
+/// </summary>
+TEST_CASE_ISOLATED("game: what's said in a match's room is in its planning, its battle and its room again, and in no "
+                   "other room")
+{
+    if (MCTestGame::Available())
+    {
+        PlayTalk("29504");
+    }
 }

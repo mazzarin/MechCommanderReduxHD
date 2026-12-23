@@ -44,12 +44,20 @@ namespace
 
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as the window draws it: a game's notice sent as
-    /// its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it.
+    /// its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it. Port-only
+    /// (Redux HD): so is a line from the room without a colour ("Ann is back."), which the battle's chat never had: it
+    /// would take the colour of the line before it.
     /// </summary>
     std::string DrawnText(const MCLogChat::HistoryLine& line)
     {
         const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
-        return notice.has_value() ? MCGuiChatWindow::NoticeLine(*notice) : line.Text;
+
+        if (notice.has_value())
+        {
+            return MCGuiChatWindow::NoticeLine(*notice);
+        }
+
+        return line.Text.starts_with(MCLogChat::ColourCode) ? line.Text : MCGuiChatWindow::NoticeLine(line.Text);
     }
 }
 

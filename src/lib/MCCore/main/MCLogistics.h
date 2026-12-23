@@ -371,9 +371,6 @@ public:
     /// <summary>Takes the ready lights down (the original deleted its lights object).</summary>
     void ResetPlayerLights();
 
-    /// <summary>Empties the multiplayer chat's history (a room left).</summary>
-    void ClearChat();
-
     /// <summary>Switches to the briefing's screens (the remade BRIEFING and DEPLOY).</summary>
     int32_t SetUpBriefingScreen();
 

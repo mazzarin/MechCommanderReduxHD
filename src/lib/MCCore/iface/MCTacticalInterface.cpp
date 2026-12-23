@@ -685,12 +685,6 @@ auto MCTacticalInterface::EndScenario() -> void
     GuiSystem().RemoveCallback(*_ScrollCallback);
     _ScrollCallback.reset();
     _Battle->Clear();
-
-    // The battle's chat goes with it.
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
-    {
-        game->Chat.Clear();
-    }
 }
 
 auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bool onBar) -> void

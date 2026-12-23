@@ -97,7 +97,12 @@ auto MCLogChat::Clear() -> void
 {
     Lines.clear();
     Version = NextVersion();
-    Cleared = Version;
+    Match = Version;
+}
+
+auto MCLogChat::StartMatch() -> void
+{
+    Match = NextVersion();
 }
 
 auto MCLogChat::NextVersion() -> uint64_t

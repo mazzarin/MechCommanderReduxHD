@@ -23,7 +23,7 @@ namespace
     /// </summary>
     constexpr std::string_view McoColour = "white";
     /// <summary>The chat's colour codes (SMUTI's): "%fc" and a digit.</summary>
-    constexpr std::string_view ColourCode = "%fc";
+    constexpr std::string_view ColourCode = MCLogChat::ColourCode;
     /// <summary>Between a player's name and their text in a line (MCLogChat::ProcessChatString's).</summary>
     constexpr std::string_view NameEnd = ": ";
     /// <summary>The text colour's code of a line to the sender's team.</summary>
@@ -535,10 +535,10 @@ void MCChatView::Forget()
     _Seen.reset();
 }
 
-bool MCChatView::NewRoom()
+bool MCChatView::NewMatch()
 {
     const MCOptionalRef<MCLogChat> chat = MenusChat();
-    return chat.has_value() && std::exchange(_Room, chat->get().Cleared) != chat->get().Cleared;
+    return chat.has_value() && std::exchange(_Match, chat->get().Match) != chat->get().Match;
 }
 
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)

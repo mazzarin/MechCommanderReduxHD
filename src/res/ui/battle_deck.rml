@@ -64,7 +64,7 @@
         <div data-for="v : salvage" class="row"><div class="pic" data-style-decorator="v.picture"></div><div class="what"><div class="name">{{v.name}}</div><div class="say">{{v.note}}</div></div></div>
     </div>
     <div class="chat" data-if="page == 'chat'">
-        <div class="lines"><div data-for="c : chat" class="line"><span class="name" data-attr-class="'name ' + c.colour">{{c.name}}</span> <span class="say">{{c.text}}</span></div></div>
+        <div class="lines" id="chat-lines"><div data-for="c : chat" class="line"><span class="name" data-attr-class="'name ' + c.colour">{{c.name}}</span> <span class="say">{{c.text}}</span></div></div>
         <div class="saying"><div class="team" data-class-on="chatTeam" data-event-click="chatTeam()">Team</div><input type="text" id="chat-say" maxlength="255" data-line=""/></div>
     </div>
 </div></div>

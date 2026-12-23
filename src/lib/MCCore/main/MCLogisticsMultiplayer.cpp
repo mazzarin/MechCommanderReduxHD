@@ -568,6 +568,7 @@ auto MCLogistics::InitializeMultiplayer() -> void
 
     std::ranges::fill(MultiPlayer()->PlayerSessionCheckIn, 0);
     MultiPlayer()->InLogistics = true;
+    MultiPlayer()->Chat.StartMatch();
     const uint32_t localId = MultiPlayer()->SessionManager->MyPlayer()->Id;
     const std::vector<uint32_t> teammates = MultiPlayer()->Match.TeamPlayerIds(true, localId);
     const auto numTeammates = static_cast<int32_t>(teammates.size());

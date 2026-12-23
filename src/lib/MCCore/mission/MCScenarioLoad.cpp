@@ -643,9 +643,6 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
 
     if (MultiPlayer() != nullptr)
     {
-        // The battle's chat starts empty.
-        MultiPlayer()->Chat.Clear();
-
         if (MultiPlayer()->IsServer != 0)
         {
             for (int32_t& checkedIn : MultiPlayer()->PlayerCheckedIn)

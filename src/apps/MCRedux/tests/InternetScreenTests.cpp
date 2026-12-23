@@ -1209,6 +1209,22 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
           MCServiceName(GlobalLog()->Room.MissionName, MCServiceMissionMost, std::string_view()));
     SaveShot("internet 6 room", ScreenHash());
 
+    // The room made ready for its next match, what was said still there: the code's line not said twice, and said again
+    // once so much was said since that it's gone. Red before: said at each match.
+    const auto codeLines = [&codeLine]
+    { return std::ranges::count(MCChatView::Read(MultiPlayer()->Chat), codeLine, &MCChatView::MCLine::Text); };
+    GlobalLog()->ReadySessionScreen();
+    CHECK_EQ(codeLines(), 1);
+
+    for (size_t line = 0; line < MCLogChat::MostLines; line++)
+    {
+        MultiPlayer()->Chat.AddLine("Anyone here?");
+    }
+
+    CHECK_EQ(codeLines(), 0);
+    GlobalLog()->ReadySessionScreen();
+    CHECK_EQ(codeLines(), 1);
+
     // The room's EXIT: the internet games again, the game and its socket gone, the player's name kept.
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil([] { return OnInternet(); }));

@@ -644,6 +644,9 @@ bool MCGameJoin::Begin(MCAsk ask)
     // a room before (its seats and save, which a room left to this game would be taken over by).
     multiPlayer->Played = {};
     MCCoopSession::LetGo();
+    // Port-only (Redux HD): nor what was said in it: the talk carries on through a room's matches and back, and starts
+    // empty in another room.
+    multiPlayer->Chat.Clear();
 
     // Port-only (Redux HD): nor a room this game took over: this player's own match options again.
     if (multiPlayer->OptionsBeforeTakeOver.has_value())

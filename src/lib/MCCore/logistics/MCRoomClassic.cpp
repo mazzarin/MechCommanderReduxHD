@@ -395,6 +395,11 @@ void MCRoomClassic::OnShow()
     _Spinning.reset();
 }
 
+void MCRoomClassic::SayToAll()
+{
+    Set("c_team_chat", _TeamChat, false);
+}
+
 template <typename T> void MCRoomClassic::Keep(MCRmlModel& model, const char* name, T& value, T now)
 {
     if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)

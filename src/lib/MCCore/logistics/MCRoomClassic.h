@@ -139,6 +139,8 @@ public:
     void Take(bool optionsFront, bool teamChat, const std::string& typed);
     /// <summary>As the room opens: on its chat, as release 12's did.</summary>
     void OnShow();
+    /// <summary>TEAM out: the next line typed goes to everyone.</summary>
+    void SayToAll();
     /// <summary>The values as the room stands, the model told of those that changed; a held spinner stepped.</summary>
     void Show(MCRmlModel& model, const MCFoot& foot);
 

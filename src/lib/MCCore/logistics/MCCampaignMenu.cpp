@@ -734,7 +734,7 @@ void MCCampaignScreen::OnShow()
     _LastFrame = RmlNow();
     // The chat read afresh: it may have lines from the room, or from while a 1998 screen showed.
     _Chat.Forget();
-    EmptySayInNewRoom();
+    EmptySayInNewMatch();
 
     // A dialog over it belongs to the mission ("Beachhead · Mission 1", "Solo"), not the main menu it came from; a
     // match's to its room, which named them as it showed.
@@ -1098,13 +1098,14 @@ void MCCampaignScreen::EmptySay()
     }
 }
 
-void MCCampaignScreen::EmptySayInNewRoom()
+void MCCampaignScreen::EmptySayInNewMatch()
 {
     // Port-only (the WIP 15 review): a line typed and not sent stays with its match while the screen shows again, and
-    // goes as the chat does (its room left: the next match's boxes start empty), as the room's own box does.
-    if (_Chat.NewRoom())
+    // the next match's boxes start empty, as the room's own does, their TEAM as each style starts it.
+    if (_Chat.NewMatch())
     {
         EmptySay();
+        ChooseWhoReads(_Classic == nullptr);
     }
 }
 
@@ -2474,7 +2475,7 @@ void MCCampaignScreen::OnFrame()
     {
         if (_Multiplayer)
         {
-            EmptySayInNewRoom();
+            EmptySayInNewMatch();
         }
 
         _Classic->Show(*_Model);
@@ -2544,7 +2545,7 @@ void MCCampaignScreen::OnFrame()
 
         if (_Model != nullptr)
         {
-            EmptySayInNewRoom();
+            EmptySayInNewMatch();
             _Chat.Show(*_Model);
         }
     }

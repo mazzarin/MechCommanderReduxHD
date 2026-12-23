@@ -5195,7 +5195,8 @@ namespace
 /// <summary>
 /// Port-only (the WIP 14 review): a line typed in the room's chat and not sent stays in that room: left, the next
 /// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players. Port-only
-/// (the WIP 15 review): the room shown again (UPDATE opened over it and closed) keeps it.
+/// (the WIP 15 review): the room shown again (UPDATE opened over it and closed) keeps it, and that it's for the team. Nor
+/// is anything said in that room in the next one's chat.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays behind in that room")
 {
@@ -5217,6 +5218,13 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
         return say->GetAttribute<Rml::String>("value", "");
     };
 
+    const auto readers = [] { return MCRmlKit::Choice(*MCTestGuest::ElementOf(*RoomScreen(), "to")); };
+    RoomScreen()->Say("First room's.", false);
+    RoomScreen()->PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
+    Settle();
+    REQUIRE(!RoomScreen()->Seen().Chat.empty());
+    MCTestGuest::RealClickOn(*MCTestGuest::ElementOf(*RoomScreen(), "to")->GetChild(TeamChoice));
+    REQUIRE_EQ(readers(), TeamChoice);
     Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
     REQUIRE(say != nullptr);
     MCTestGuest::RealClickOn(*say);
@@ -5230,6 +5238,7 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     CHECK(MCScreenFlow::Back());
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK_EQ(typed(), std::string("Flank left."));
+    CHECK_EQ(readers(), TeamChoice);
 
     // Left unsent, and another room hosted: its box empty.
     MCTestGuest::PressInRoom("leave");
@@ -5237,6 +5246,8 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     MCTestGuest::HostFromLan(UnsentHostAddress, "Bob", "Second game", 6);
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK(typed().empty());
+    CHECK_EQ(readers(), AllChoice);
+    CHECK(RoomScreen()->Seen().Chat.empty());
 }
 
 namespace

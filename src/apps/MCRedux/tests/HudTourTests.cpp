@@ -1634,6 +1634,26 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     CHECK_EQ((*said)->GetChild(0)->GetInnerRML(), "ANN");
     CHECK((*said)->GetInnerRML().contains("Cal has left the game."));
 
+    // Port-only (Redux HD): the page on its newest line, however much was said before it, in the room too. Red before: it
+    // stood at the first, the newest past its foot.
+    constexpr int32_t EarlierLines = 60;
+
+    for (int32_t line = 1; line <= EarlierLines; line++)
+    {
+        MultiPlayer()->Chat.AddLine(std::format("%fc1BOB: {}Line {}.", ToAll, line));
+    }
+
+    Frames(3);
+    const std::vector<Rml::Element*> many = DeckElements(*deck, "line");
+    const auto newest =
+        std::ranges::find_if(many.rbegin(), many.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(newest != many.rend());
+    CHECK((*newest)->GetInnerRML().contains(std::format("Line {}.", EarlierLines)));
+    Rml::Element& page = *(*newest)->GetParentNode();
+    CHECK((*newest)->GetAbsoluteTop() + (*newest)->GetBox().GetSize(Rml::BoxArea::Border).y <=
+          page.GetAbsoluteTop() + page.GetClientHeight() + 1.0f);
+    CHECK((*newest)->GetAbsoluteTop() >= page.GetAbsoluteTop());
+
     // TEAM on: the next line to the team.
     const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
     REQUIRE(team.size() == 1u);
