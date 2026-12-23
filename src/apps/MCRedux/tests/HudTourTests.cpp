@@ -1614,6 +1614,31 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle chat says an accent, a '%' and an emo
     // The same typed in the room's box, which says it so (MCRoomScreen::Say).
     MCChatView::Say(std::string(Before) + std::string(ThumbsUp) + "go", false);
     CHECK_EQ(MultiPlayer()->Chat.Lines.back().Text, said);
+
+    // Two emoji joined into one, each part by itself, as Windows sends them: one emoji still. Red before: two.
+    constexpr auto Family = std::to_array<std::string_view>({
+        "\xf0\x9f\x91\xa8",
+        "\xe2\x80\x8d",
+        "\xf0\x9f\x91\xa9",
+    });
+    std::string whole;
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    REQUIRE(GuiSystem().HasText(*input));
+
+    for (const std::string_view part : Family)
+    {
+        MCTestGuest::RealType(part);
+        whole += part;
+    }
+
+    CHECK_EQ(input->Text, MCChatView::AsChatBytes(whole));
+    // Backspace after a '%', which the line never shows, takes the letter before it.
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    MCTestGuest::RealType("50%");
+    const std::string shown = input->Text;
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK_EQ(input->Text, shown.substr(0, shown.size() - 1));
 }
 
 /// <summary>

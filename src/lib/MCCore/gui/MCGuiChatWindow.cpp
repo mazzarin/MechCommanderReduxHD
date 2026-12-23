@@ -279,13 +279,21 @@ auto MCGuiChatInput::TakeText(std::string_view text) -> bool
 auto MCGuiChatInput::Add(std::string_view text) -> void
 {
     // Port-only (Redux HD): the whole line made again as every other chat box makes it, so an emoji's words stand apart
-    // from the words beside them as they do there. No longer than it was: nothing the chat takes ('%', its formatter's
-    // code character), or a full line.
+    // from the words beside them as they do there.
     std::string typed = _Typed;
     typed += text;
     std::string line = MCChatView::AsChatBytes(typed);
 
-    if (line.size() <= Text.size())
+    // Nothing of it shows: kept all the same, as the other boxes keep it. An emoji's joiner comes by itself on Windows,
+    // before the part it joins; a '%' (the chat formatter's code) goes with the letter before it (TakeBack).
+    if (line == Text)
+    {
+        _Typed = std::move(typed);
+        return;
+    }
+
+    // A full line, cut at its last word.
+    if (line.size() < Text.size())
     {
         return;
     }
