@@ -1438,18 +1438,43 @@ namespace
         CheckThirdSideDots("at the start");
     }
 
-    /// <summary><paramref name="order"/> given to this player's units, as a click or a key in the battle gives it.</summary>
-    void OrderMine(const MCTacticalOrder& order)
+    /// <summary><paramref name="order"/> given to <paramref name="units"/>, as a click or a key in the battle gives it.</summary>
+    void Order(std::span<const std::shared_ptr<MCMover>> units, const MCTacticalOrder& order)
     {
         MCCommandParser& parser = *TacticalInterface()->CommandParser;
         parser.ClearSubjects();
 
-        for (const std::shared_ptr<MCMover>& mover : Side(true))
+        for (const std::shared_ptr<MCMover>& mover : units)
         {
             REQUIRE(parser.AddSubject(mover->PartId));
         }
 
         REQUIRE(parser.SendTacOrder(order, false));
+    }
+
+    /// <summary><paramref name="order"/> given to this player's units.</summary>
+    void OrderMine(const MCTacticalOrder& order)
+    {
+        Order(Side(true), order);
+    }
+
+    /// <summary>A click's order to go to <paramref name="at"/>.</summary>
+    MCTacticalOrder GoTo(const MCVector3D& at)
+    {
+        const MCWayPathPoint point{at, true};
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        return order;
+    }
+
+    /// <summary>The order to stop.</summary>
+    MCTacticalOrder Stop()
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+        return order;
     }
 
     /// <summary>Plays until <paramref name="seconds"/> of the match are over, or the match is.</summary>
@@ -1669,12 +1694,7 @@ namespace
         // Port-only (Redux HD): on a map with the Renegades, each side walks first at their base, whose turrets stand
         // between its landing zone and the guards (the Starbase lands both teams out of the turrets' reach).
         const std::shared_ptr<MCTurret> base = RenegadesMatch ? NearestRenegadesTurret(*Side(true).front()) : nullptr;
-        const MCWayPathPoint point{base != nullptr ? base->GetPosition() : enemy->GetPosition(), true};
-        MCTacticalOrder advance;
-        advance.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-        advance.InitWayPath(std::span(&point, 1));
-        advance.MoveParams.Wait = 0;
-        OrderMine(advance);
+        OrderMine(GoTo(base != nullptr ? base->GetPosition() : enemy->GetPosition()));
         PlayToSecond(AdvanceSeconds);
 
         if (!Over())
@@ -1711,9 +1731,7 @@ namespace
 
         if (!Over())
         {
-            MCTacticalOrder stop;
-            stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
-            OrderMine(stop);
+            OrderMine(Stop());
             PlayToSecond(BattleSeconds + StandingSeconds);
         }
 
@@ -3236,6 +3254,7 @@ namespace
     constexpr std::string_view RoomTakenWord = "room-taken";
     constexpr std::string_view PlanningWord = "planning";
     constexpr std::string_view InBattleWord = "in-battle";
+    constexpr std::string_view StandsWord = "stands";
     constexpr std::string_view UnitsWord = "units";
     constexpr std::string_view UnitsSeenWord = "units-seen";
     constexpr std::string_view PlacesWord = "places";
@@ -3370,6 +3389,74 @@ namespace
         LanToMainMenu();
     }
 
+    /// <summary>The 'Mechs <paramref name="player"/>'s player commands, a lost teammate's among them.</summary>
+    std::vector<std::shared_ptr<MCMover>> CommandedBy(std::string_view player)
+    {
+        const std::shared_ptr<MCFidpPlayer> session = MCTestGuest::PlayerNamed(player);
+        REQUIRE(session != nullptr);
+        std::vector<std::shared_ptr<MCMover>> units;
+
+        for (const auto& slot : MultiPlayer()->PlayerMoverRoster[static_cast<size_t>(session->PlayerNumber)])
+        {
+            if (const std::shared_ptr<MCMover> unit = LockObject(slot); unit != nullptr)
+            {
+                units.push_back(unit);
+            }
+        }
+
+        return units;
+    }
+
+    /// <summary>
+    /// That the two games left play one battle, which the new host's runs: the other's player sends every 'Mech it
+    /// commands ahead and stops them; each has gone more than a tile in both games, and every unit stands in the same
+    /// place. (Standing alone they'd agree with no word between the games.)
+    /// </summary>
+    void PlayOneBattle(const std::filesystem::path& folder, std::string_view name, std::string_view other)
+    {
+        const bool sends = MultiPlayer()->IsServer == 0;
+        const std::vector<std::shared_ptr<MCMover>> sent = CommandedBy(sends ? name : other);
+        REQUIRE(!sent.empty());
+        std::vector<MCVector3D> before;
+        std::ranges::transform(sent, std::back_inserter(before), &MCMover::GetPosition);
+        // Sent once both games have noted where they stand.
+        Say(WordOf(folder, StandsWord, name), "1");
+        WaitForWord(folder, StandsWord, other);
+
+        if (sends)
+        {
+            const std::vector<MCUnit> units = Units();
+            const auto enemy =
+                std::ranges::find_if(units, [&sent](const MCUnit& unit)
+                                     { return GetMoverFromPartId(unit.PartId)->GetTeam() != sent.front()->GetTeam(); });
+            REQUIRE(enemy != units.end());
+            Order(sent, GoTo(enemy->At));
+        }
+
+        PlayToSecond(Scenario()->RunningTime + AdvanceSeconds);
+        CHECK(!Over());
+
+        if (sends)
+        {
+            Order(sent, Stop());
+        }
+
+        PlayToSecond(Scenario()->RunningTime + StandingSeconds);
+        CHECK(!Over());
+
+        for (size_t i = 0; i < sent.size(); ++i)
+        {
+            const float gone = (sent[i]->GetPosition() - before[i]).Magnitude();
+            std::cout << std::format("  unit {} has gone {:.0f}\n", sent[i]->PartId, gone);
+            CHECK(gone > MCTerrain::MetersPerVertex);
+        }
+
+        SayUnits(WordOf(folder, UnitsWord, name), Units());
+        CompareUnits(WaitForWord(folder, UnitsWord, other), Units());
+        Say(WordOf(folder, UnitsSeenWord, name), "1");
+        WaitForWord(folder, UnitsSeenWord, other);
+    }
+
     /// <summary>
     /// CAT's part in BOB's room and ANN's after him: BOB gone, its own screen names ANN the host, everything as BOB
     /// picked it.
@@ -3441,6 +3528,7 @@ namespace
         const std::string_view other = hosts ? HostName : ThirdName;
         SayUnits(WordOf(folder, InBattleWord, name), Units());
         CompareUnits(WaitForWord(folder, InBattleWord, other), Units());
+        PlayOneBattle(folder, name, other);
 
         if (hosts)
         {
@@ -3521,8 +3609,8 @@ namespace
 
     /// <summary>
     /// A guest's part of the second three-game test, as <paramref name="name"/>: BOB's game gone in the battle, ANN's runs
-    /// it on with BOB's 'Mechs CAT's; the same results on both, and REMATCH on both back in one room, ANN's; she leaves
-    /// it and it's CAT's; then a new campaign, the same as before any of it.
+    /// it on with BOB's 'Mechs CAT's to command; the same results on both, and REMATCH on both back in one room, ANN's;
+    /// she leaves it and it's CAT's; then a new campaign, the same as before any of it.
     /// </summary>
     void LoseHostInBattleAsGuest(const std::filesystem::path& folder, std::string_view name)
     {
@@ -3548,24 +3636,8 @@ namespace
         CHECK_EQ(MultiPlayer()->IsHost != 0, hosts);
 
         // BOB's 'Mechs are CAT's after her own, in both games' rosters.
-        const std::shared_ptr<MCFidpPlayer> cat = MCTestGuest::PlayerNamed(ThirdName);
-        REQUIRE(cat != nullptr);
-        PlayTo("BOB's 'Mechs CAT's",
-               [&cat]
-               {
-                   const auto& roster = MultiPlayer()->PlayerMoverRoster[static_cast<size_t>(cat->PlayerNumber)];
-                   return std::ranges::count_if(roster, [](const auto& unit) { return LockObject(unit) != nullptr; }) ==
-                          static_cast<ptrdiff_t>(2 * MechsFielded());
-               });
-
-        // The units given nothing to do, they stand: the two games have each in the same place.
-        const float standing = Scenario()->RunningTime + StandingSeconds;
-        PlayToSecond(standing);
-        CHECK(!Over());
-        SayUnits(WordOf(folder, UnitsWord, name), Units());
-        CompareUnits(wait(UnitsWord), Units());
-        Say(WordOf(folder, UnitsSeenWord, name), "1");
-        wait(UnitsSeenWord);
+        PlayTo("BOB's 'Mechs CAT's", [] { return CommandedBy(ThirdName).size() == 2 * MechsFielded(); });
+        PlayOneBattle(folder, name, other);
 
         if (hosts)
         {
@@ -3680,7 +3752,8 @@ namespace
 /// Three games: BOB's room of ANN and CAT, then the planning of ANN's, each losing its host. BOB leaves: the room is
 /// ANN's on CAT's own screen, everything as BOB picked it. BOB joins it as her guest, a host a moment ago, with none of a
 /// host's controls. ANN puts him on her team, begins the planning and leaves it by EXIT: CAT, next, and BOB press BEGIN
-/// MISSION and the battle starts on both, the same units in it. All three end on the main menu.
+/// MISSION and the battle starts on both, the same units in it, CAT's game running BOB's too. All three end on the main
+/// menu.
 /// </summary>
 TEST_CASE_ISOLATED("game: three games' room, then its planning, lose their hosts, and the others play the battle")
 {
@@ -3688,9 +3761,9 @@ TEST_CASE_ISOLATED("game: three games' room, then its planning, lose their hosts
 }
 
 /// <summary>
-/// Three games: BOB's drops in the battle, and ANN's runs it on, BOB's 'Mechs CAT's: the units stand in the same places
-/// in both, and the results are the same. REMATCH on both is one room, ANN's; she leaves it and it's CAT's, as it was
-/// picked. Then each one's new campaign gives what one gave before any of it.
+/// Three games: BOB's drops in the battle, and ANN's runs it on, BOB's 'Mechs CAT's: sent ahead with her own they go to
+/// the same places in both, and the results are the same. REMATCH on both is one room, ANN's; she leaves it and it's
+/// CAT's, as it was picked. Then each one's new campaign gives what one gave before any of it.
 /// </summary>
 TEST_CASE_ISOLATED("game: three games' battle, then their rematch's room, lose their hosts, and a new campaign is as "
                    "ever after it")
