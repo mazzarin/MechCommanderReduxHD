@@ -13,6 +13,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
@@ -24,13 +25,20 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCPurMechList.h"
+#include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicleList.h"
+#include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPrefs.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -2877,16 +2885,19 @@ namespace
     /// <summary>The battle's seconds before it ends.</summary>
     constexpr float EndingBattleSeconds = 4.0f;
 
-    /// <summary>Waits for <paramref name="file"/> without running a frame, this game gone: whether it came.</summary>
-    bool WordFromGone(const std::filesystem::path& file)
+    /// <summary>
+    /// Waits for <paramref name="file"/> without running a frame, this game gone, unless <paramref name="ended"/> says the
+    /// other games are too: whether it came.
+    /// </summary>
+    bool WordFromGone(const std::filesystem::path& file, const std::function<bool()>& ended = [] { return false; })
     {
         const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
 
         while (!std::filesystem::exists(file))
         {
-            if (std::chrono::steady_clock::now() >= deadline)
+            if (std::chrono::steady_clock::now() >= deadline || ended())
             {
-                return false;
+                return std::filesystem::exists(file);
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -3214,6 +3225,7 @@ namespace
     constexpr std::string_view ThirdName = "CAT";
     constexpr size_t ThreePlayers = 3;
     constexpr std::string_view RoomLeftPort = "29773";
+    constexpr std::string_view BattleLeftPort = "29775";
 
     /// <summary>BOB's word that ANN is in its room, for CAT to come after her: the next host is the first to join.</summary>
     constexpr std::string_view AnnInRoomSignal = "ann-in-room";
@@ -3224,6 +3236,10 @@ namespace
     constexpr std::string_view RoomTakenWord = "room-taken";
     constexpr std::string_view PlanningWord = "planning";
     constexpr std::string_view InBattleWord = "in-battle";
+    constexpr std::string_view UnitsWord = "units";
+    constexpr std::string_view UnitsSeenWord = "units-seen";
+    constexpr std::string_view PlacesWord = "places";
+    constexpr std::string_view RoomAgainWord = "room-again";
     constexpr std::string_view DoneWord = "done";
     /// <summary>The teams' points the host of three sets, neither the map's own.</summary>
     constexpr std::string_view ThreePoints1 = "250,000";
@@ -3289,6 +3305,28 @@ namespace
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         PlayTo("the main menu", MCTestGuest::OnMainMenu);
         CHECK(MultiPlayer() == nullptr);
+    }
+
+    /// <summary>
+    /// A new campaign begun from the main menu, what it gives its player, and the main menu again: the same whatever the
+    /// game played before it.
+    /// </summary>
+    std::string NewCampaignGives()
+    {
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+        PlayTo("the campaign's briefing", [] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); });
+        const MCLogistics& logistics = *GlobalLog();
+        std::string gives = std::format(
+            "mission {}, {} points, {} tons to drop, difficulty {}, {} 'Mechs and {} vehicles, {} MechWarriors, {} "
+            "'Mechs and {} vehicles for sale",
+            logistics.CurrentMission, ResourcePoints, MaxDeployTonnage, GameDifficulty,
+            logistics.MechList->Mechs.size(), logistics.VehicleList->Vehicles.size(),
+            logistics.WarriorList->Warriors.size(), logistics.PurMechList->Mechs.size(),
+            logistics.PurVehicleList->Vehicles.size());
+        MCMenuScreens::LeaveCampaign();
+        PlayTo("the main menu", MCTestGuest::OnMainMenu);
+        std::cout << std::format("  a new campaign: {}\n", gives);
+        return gives;
     }
 
     /// <summary>
@@ -3482,6 +3520,117 @@ namespace
     }
 
     /// <summary>
+    /// A guest's part of the second three-game test, as <paramref name="name"/>: BOB's game gone in the battle, ANN's runs
+    /// it on with BOB's 'Mechs CAT's; the same results on both, and REMATCH on both back in one room, ANN's; she leaves
+    /// it and it's CAT's; then a new campaign, the same as before any of it.
+    /// </summary>
+    void LoseHostInBattleAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        const bool hosts = name == GuestName;
+        const std::string_view other = hosts ? ThirdName : GuestName;
+        const auto wait = [&folder, other](std::string_view word) { return WaitForWord(folder, word, other); };
+
+        // Once ANN runs the battle its BETTER PATHFINDING is hers.
+        GBetterPathfinding = HostsBetterPathfinding ? 1 : 0;
+        REQUIRE(MCTestGame::StartLogistics());
+        const std::string gives = NewCampaignGives();
+        JoinRoomOfThree(folder, BattleLeftPort, name);
+        IntoTheBattle();
+        Say(WordOf(folder, InBattleWord, name), "1");
+        PlayTo("BOB's game gone", [] { return MCTestGuest::PlayerNamed(HostName) == nullptr; });
+        PlayTo("ANN's battle",
+               [hosts]
+               {
+                   const std::shared_ptr<MCFidpPlayer> ann = MCTestGuest::PlayerNamed(GuestName);
+                   return ann != nullptr && MultiPlayer()->ServerID == ann->Id &&
+                          (MultiPlayer()->IsServer != 0) == hosts;
+               });
+        CHECK_EQ(MultiPlayer()->IsHost != 0, hosts);
+
+        // BOB's 'Mechs are CAT's after her own, in both games' rosters.
+        const std::shared_ptr<MCFidpPlayer> cat = MCTestGuest::PlayerNamed(ThirdName);
+        REQUIRE(cat != nullptr);
+        PlayTo("BOB's 'Mechs CAT's",
+               [&cat]
+               {
+                   const auto& roster = MultiPlayer()->PlayerMoverRoster[static_cast<size_t>(cat->PlayerNumber)];
+                   return std::ranges::count_if(roster, [](const auto& unit) { return LockObject(unit) != nullptr; }) ==
+                          static_cast<ptrdiff_t>(2 * MechsFielded());
+               });
+
+        // The units given nothing to do, they stand: the two games have each in the same place.
+        const float standing = Scenario()->RunningTime + StandingSeconds;
+        PlayToSecond(standing);
+        CHECK(!Over());
+        SayUnits(WordOf(folder, UnitsWord, name), Units());
+        CompareUnits(wait(UnitsWord), Units());
+        Say(WordOf(folder, UnitsSeenWord, name), "1");
+        wait(UnitsSeenWord);
+
+        if (hosts)
+        {
+            ScenarioResult = BothSidesLost;
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+
+        // The same results on both, before REMATCH is asked for: a red one says which it was.
+        MCResultsScreen& results = ResultsUp();
+        const std::string places = PlacesOf(results);
+        Say(WordOf(folder, PlacesWord, name), places);
+        CHECK_EQ(Said(wait(PlacesWord)), places);
+
+        RematchToTheRoom(results);
+        const std::string picked = Said(folder / PickedFile);
+        PlayTo("both in ANN's room, the match as BOB picked it",
+               [&picked]
+               {
+                   return RoomHostedBy(GuestName) && std::ranges::contains(RoomSeen().Team1, ThirdName) &&
+                          MatchAsPicked() == picked;
+               });
+        Say(WordOf(folder, RoomAgainWord, name), "1");
+        wait(RoomAgainWord);
+
+        if (!hosts)
+        {
+            PlayTo("the room CAT's, the match as it was",
+                   [&picked] { return RoomHostedBy(ThirdName) && RoomSeen().Hosting && MatchAsPicked() == picked; });
+            CHECK(MultiPlayer()->IsHost != 0);
+        }
+
+        MCRoomEnd::Leave();
+        PlayTo("the LAN games", MCTestGuest::OnLan);
+        LanToMainMenu();
+        CHECK_EQ(NewCampaignGives(), gives);
+        Say(WordOf(folder, DoneWord, name), "1");
+    }
+
+    /// <summary>BOB's part of the second three-game test: his match of three into its battle, and his game gone.</summary>
+    void LoseHostInBattleAsHost(const std::filesystem::path& folder, const MCGameEnded& ended)
+    {
+        constexpr auto Places = std::to_array<MCPlaceInRoom>(
+            {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
+        REQUIRE(MCTestGame::StartLogistics());
+        OpenRoomForThree(folder, BattleLeftPort, Places, ended);
+        BeginPlanning();
+        IntoTheBattle();
+
+        WaitForWord(folder, InBattleWord, GuestName, ended);
+        WaitForWord(folder, InBattleWord, ThirdName, ended);
+        PlayToSecond(ScenarioTime + EndingBattleSeconds);
+        DropLinks();
+        Say(folder / HostActedSignal, "1");
+
+        // Each step's word waited for in turn: they take longer together than one wait lasts.
+        for (const std::string_view word : {UnitsWord, PlacesWord, RoomAgainWord, DoneWord})
+        {
+            for (const std::string_view name : {GuestName, ThirdName})
+            {
+                CHECK(WordFromGone(WordOf(folder, word, name), [&] { return ended(name); }));
+            }
+        }
+    }
+
+    /// <summary>
     /// A test of three games: this one's BOB, who hosts (<paramref name="host"/>), or a guest of the name its options say
     /// (<paramref name="guest"/>), in a process of its own.
     /// </summary>
@@ -3536,4 +3685,15 @@ namespace
 TEST_CASE_ISOLATED("game: three games' room, then its planning, lose their hosts, and the others play the battle")
 {
     PlayThree(RoomLeftPort, LeaveRoomAsHost, LeaveRoomAsGuest);
+}
+
+/// <summary>
+/// Three games: BOB's drops in the battle, and ANN's runs it on, BOB's 'Mechs CAT's: the units stand in the same places
+/// in both, and the results are the same. REMATCH on both is one room, ANN's; she leaves it and it's CAT's, as it was
+/// picked. Then each one's new campaign gives what one gave before any of it.
+/// </summary>
+TEST_CASE_ISOLATED("game: three games' battle, then their rematch's room, lose their hosts, and a new campaign is as "
+                   "ever after it")
+{
+    PlayThree(BattleLeftPort, LoseHostInBattleAsHost, LoseHostInBattleAsGuest);
 }
