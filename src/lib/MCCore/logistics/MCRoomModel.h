@@ -495,9 +495,10 @@ public:
 
     /// <summary>
     /// Moves <paramref name="playerId"/> to team <paramref name="team"/> (0 = unassigned) at <paramref name="slot"/>;
-    /// unless <paramref name="remote"/>, tells the other players.
+    /// unless <paramref name="remote"/>, tells the other players. Port-only (Redux HD): <paramref name="drawn"/>: a guest
+    /// shows it there before its host's word, which alone puts it on the session's team.
     /// </summary>
-    void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote);
+    void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn = false);
 
     /// <summary>The map for mission file <paramref name="fileName"/> (none when empty).</summary>
     void SetMap(std::string_view fileName);

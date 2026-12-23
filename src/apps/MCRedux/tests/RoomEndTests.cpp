@@ -2119,6 +2119,42 @@ TEST_CASE_ISOLATED("game: two players of one name keep their own teams as a matc
 }
 
 /// <summary>
+/// Port fix (Redux HD): ANN's room, open on the rematch before BOB's, shows her and then him in their slots at once, as
+/// the match had them, but only shows them: on the session's teams each is where BOB's word puts them, here her off her
+/// team, then on his. Red before: her room put them on the match's teams for every game, BOB's too, whose START counted
+/// her on the team he had taken her off.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from the match puts nobody on a team itself")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Host> bob = FollowBobsNextSession(
+        "29621", [](Host& played) { SeatAtStart({played.Id()}, {MultiPlayer()->SessionManager->MyPlayerID}); });
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    OpenRematchRoom();
+    const MCRoomModel& room = GlobalLog()->Room;
+    CHECK_EQ(room.Team2Players[0], ann);
+    bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([&] { return room.Team1Players[0] == bob->Id(); }));
+    CHECK(TeamsAre({}, {}));
+
+    bob->SendJoinTeam(ann, ann, MCRoomModel::NoTeam, 0);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[0] == MCRoomModel::NoPlayer; }));
+    CHECK(TeamsAre({}, {}));
+    bob->SendJoinTeam(ann, bob->Id(), MCRoomModel::Team1, 0);
+    bob->SendJoinTeam(ann, ann, MCRoomModel::Team1, 1);
+    REQUIRE(SettleUntil([&] { return room.Team1Players[1] == ann; }));
+    CHECK(TeamsAre({bob->Id(), ann}, {}));
+    CHECK_EQ(MultiPlayer()->HomeTeamShares(), 2);
+}
+
+/// <summary>
 /// Port-only (Redux HD): this game, back first in its rematch's room, picks a co-op campaign there. ANN's REMATCH seats her
 /// while her game is still on its results, which drop the seats she's told: she's told them again once her room is open.
 /// Red before: told once, her game asked for no seat, and START never lit. ("Told again" went by the match just played.)

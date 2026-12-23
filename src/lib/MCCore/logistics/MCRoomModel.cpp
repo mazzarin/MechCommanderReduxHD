@@ -1139,7 +1139,7 @@ auto MCRoomModel::PlaceReturning(MCRoomPicks& picks) -> void
                 FindSlot(Team2Players, back->Id) < 0)
             {
                 SDL_Log("Session screen: %s back in team %d's slot %zu", back->Name.c_str(), team, slot);
-                AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false);
+                AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false, !Hosting());
             }
         }
     }
@@ -1575,7 +1575,7 @@ auto MCRoomModel::LayOutUnassigned(uint32_t skipId) -> void
     }
 }
 
-auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote) -> void
+auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn) -> void
 {
     // Port-only (Redux HD): a guest seats a newcomer itself, on its room's tick (WatchRoom), which the host's move of it
     // can beat: the move seats it now, or waits for its seat while the session hasn't numbered it yet. Dropped, the
@@ -1671,14 +1671,20 @@ auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool
 
         teamPlayers[slotIndex] = playerId;
         const uint32_t groupID = team == Team1 ? MultiPlayer()->InnerSphereGroupID : MultiPlayer()->ClanGroupID;
-        MultiPlayer()->SessionManager->AddPlayerToGroup(groupID, playerId);
 
-        if (MultiPlayer()->SessionManager->MyPlayer()->Id == playerId)
+        // Port fix (Redux HD): a group is the session's, so a guest's own drawing of its room put players on their last
+        // match's teams for everyone, wherever the host had them since.
+        if (!drawn)
         {
-            MultiPlayer()->HomeTeam = team == Team1 ? 0 : 1;
-            MultiPlayer()->HomeTeamGroupID = groupID;
-            MultiPlayer()->EnemyTeamGroupID =
-                team == Team1 ? MultiPlayer()->ClanGroupID : MultiPlayer()->InnerSphereGroupID;
+            MultiPlayer()->SessionManager->AddPlayerToGroup(groupID, playerId);
+
+            if (MultiPlayer()->SessionManager->MyPlayer()->Id == playerId)
+            {
+                MultiPlayer()->HomeTeam = team == Team1 ? 0 : 1;
+                MultiPlayer()->HomeTeamGroupID = groupID;
+                MultiPlayer()->EnemyTeamGroupID =
+                    team == Team1 ? MultiPlayer()->ClanGroupID : MultiPlayer()->InnerSphereGroupID;
+            }
         }
 
         ToView([&seat, team, slot](MCRoomView& view) { view.NameToTeam(*seat, team, slot); });
