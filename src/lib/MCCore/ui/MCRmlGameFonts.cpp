@@ -66,12 +66,14 @@ namespace
     constexpr char FieldMark = ':';
 
     using MCRmlGameFonts::MCLettering;
+    using MCRmlGameFonts::MCPart;
     using MCWay = MCLettering::MCWay;
 
     /// <summary>The engine's state: the drawing chosen, the palette and the pictures made.</summary>
     struct MCState
     {
-        MCLettering Lettering;
+        /// <summary>By MCPart.</summary>
+        std::array<MCLettering, 2> Letterings;
         uint64_t Palette = 0;
         /// <summary>One more whenever the words are to be made again (RmlUi's GetVersion).</summary>
         int Version = 1;
@@ -396,6 +398,12 @@ namespace
 
             for (MCLayerTexels& layer : LayersOf(*glyph, layers, strokes, picture.Scale, ink, palette))
             {
+                if (layer.Width + Padding * 2 > PictureWidth)
+                {
+                    return std::unexpected(std::format("character {} of the game's font {}.fnt is {} pixels wide",
+                                                       character, stem, glyph->Pitch));
+                }
+
                 const MCState::MCLayerPlace box = shelves.Place(layer.Width + Padding * 2, layer.Height + Padding * 2);
                 const MCState::MCLayerPlace place{box.X + Padding, box.Y + Padding};
                 kept.Layers.push_back(place);
@@ -469,6 +477,7 @@ namespace
     {
         std::string Stem;
         bool Ink = false;
+        MCPart Part = MCPart::Stage;
         std::vector<uint8_t> Bytes;
         Rml::FontMetrics Metrics{};
     };
@@ -490,6 +499,8 @@ namespace
             }
 
             std::string_view stem = std::string_view(family).substr(MCRmlGameFonts::FamilyPrefix.size());
+            const bool pane = stem.ends_with(MCRmlGameFonts::PaneSuffix);
+            stem.remove_suffix(pane ? MCRmlGameFonts::PaneSuffix.size() : 0);
             const bool ink = stem.ends_with(MCRmlGameFonts::InkSuffix);
             stem.remove_suffix(ink ? MCRmlGameFonts::InkSuffix.size() : 0);
             const std::optional<std::span<const uint8_t>> bytes = FontBytes(stem);
@@ -504,6 +515,7 @@ namespace
             auto face = std::make_unique<MCFace>();
             face->Stem = std::string(stem);
             face->Ink = ink;
+            face->Part = pane ? MCPart::Pane : MCPart::Stage;
             face->Bytes.assign(bytes->begin(), bytes->end());
             const auto height = static_cast<float>(VfxFontHeight(face->Bytes));
             face->Metrics.size = static_cast<int>(height);
@@ -550,7 +562,7 @@ namespace
             }
 
             // As it's drawn, so what RmlUi puts after a line, or at its right, is by the letters.
-            return MCRmlGameFonts::WidthShown(width);
+            return MCRmlGameFonts::WidthShown(width, face->Part);
         }
 
         int GenerateString(Rml::RenderManager& render, Rml::FontFaceHandle handle, Rml::FontEffectsHandle effects,
@@ -567,7 +579,8 @@ namespace
             }
 
             const MCState& state = State();
-            const std::string source = SourceOf(face->Stem, state.Lettering, face->Ink, state.Palette);
+            const MCLettering& lettering = MCRmlGameFonts::Lettering(face->Part);
+            const std::string source = SourceOf(face->Stem, lettering, face->Ink, state.Palette);
             const auto picture = PictureOf(source);
             const std::vector<uint8_t> characters =
                 MCRmlGameFonts::Characters(std::string_view(string.begin(), string.end()));
@@ -583,7 +596,7 @@ namespace
                     advance += VfxCharacterWidth(face->Bytes, character);
                 }
 
-                return MCRmlGameFonts::WidthShown(advance);
+                return MCRmlGameFonts::WidthShown(advance, face->Part);
             }
 
             const MCState::MCPicture& glyphs = picture->get();
@@ -595,11 +608,20 @@ namespace
 
             const float margin = static_cast<float>(glyphs.Margin) / static_cast<float>(glyphs.Scale);
             const float top = position.y - face->Metrics.ascent - margin;
+            float lineLeft = position.x - margin;
 
             for (const uint8_t character : characters)
             {
                 const MCState::MCGlyph& glyph = glyphs.Glyphs[character];
-                const float left = position.x + static_cast<float>(advance) - margin;
+
+                // The recorder places a line by its first drawn glyph (Whole): spaces before it are as wide as the
+                // letters are drawn, as WidthShown counts them.
+                if (!glyph.Layers.empty() && !mesh)
+                {
+                    lineLeft += static_cast<float>(advance) * (lettering.Share - 1.0f);
+                }
+
+                const float left = lineLeft + static_cast<float>(advance);
 
                 // Back to front, each over the one before, as release 12 drew a two-tone glyph's layers.
                 for (const MCState::MCLayerPlace& layer : glyph.Layers)
@@ -626,7 +648,7 @@ namespace
                 meshes.push_back({std::move(mesh), render.LoadTexture(source)});
             }
 
-            return MCRmlGameFonts::WidthShown(advance);
+            return MCRmlGameFonts::WidthShown(advance, face->Part);
         }
 
         int GetVersion(Rml::FontFaceHandle handle) override
@@ -653,12 +675,14 @@ std::unique_ptr<Rml::FontEngineInterface> MCRmlGameFonts::MakeEngine()
     return std::make_unique<MCEngine>();
 }
 
-std::string MCRmlGameFonts::FamilyOf(const MCGuiFont& font)
+std::string MCRmlGameFonts::FamilyOf(const MCGuiFont& font, MCPart part)
 {
     const auto& fonts = NamedFonts();
     const auto named =
         std::ranges::find_if(fonts, [&font](const MCNamedFont& named) { return named.Font.get().get() == &font; });
-    return named != fonts.end() ? std::format("{}{}", FamilyPrefix, named->Stem) : std::string();
+    return named != fonts.end() ? std::format("{}{}{}", FamilyPrefix, named->Stem,
+                                              part == MCPart::Pane ? PaneSuffix : std::string_view())
+                                : std::string();
 }
 
 bool MCRmlGameFonts::Names(std::string_view source)
@@ -679,27 +703,33 @@ std::expected<MCRmlRecorder::MCLoaded, std::string> MCRmlGameFonts::Load(std::st
                                    picture->get().Whole};
 }
 
-void MCRmlGameFonts::Refresh(const MCLettering& lettering)
+void MCRmlGameFonts::Refresh(const MCLettering& stage, const MCLettering& pane)
 {
     MCState& state = State();
+    const std::array letterings = {stage, pane};
     const uint64_t palette = PaletteKey(PaletteNow());
 
-    if (lettering != state.Lettering || palette != state.Palette)
+    if (letterings != state.Letterings || palette != state.Palette)
     {
-        state.Lettering = lettering;
+        state.Letterings = letterings;
         state.Palette = palette;
         ++state.Version;
     }
 }
 
-const MCRmlGameFonts::MCLettering& MCRmlGameFonts::Lettering()
+void MCRmlGameFonts::Refresh(const MCLettering& lettering)
 {
-    return State().Lettering;
+    Refresh(lettering, lettering);
 }
 
-int MCRmlGameFonts::WidthShown(int width)
+const MCRmlGameFonts::MCLettering& MCRmlGameFonts::Lettering(MCPart part)
 {
-    return static_cast<int>(std::lround(static_cast<float>(width) * State().Lettering.Share));
+    return State().Letterings[static_cast<size_t>(part)];
+}
+
+int MCRmlGameFonts::WidthShown(int width, MCPart part)
+{
+    return static_cast<int>(std::lround(static_cast<float>(width) * Lettering(part).Share));
 }
 
 int MCRmlGameFonts::WidthShown(const MCGuiFont& font, std::string_view text)

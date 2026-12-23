@@ -22,6 +22,8 @@ namespace
     constexpr float LettersLeastShare = 0.85f;
     /// <summary>The fewest window pixels a font pixel is drawn as.</summary>
     constexpr int32_t LettersLeastTimes = 2;
+    /// <summary>The steps of a pixel a scale is taken to, so one worked out two ways (the words', their labels') is one.</summary>
+    constexpr float ScaleSteps = 1024.0f;
     /// <summary>The scale from which letters are drawn as shapes, unless whole ones have this much of the size.</summary>
     constexpr float ShapesFromScale = 4.0f;
     constexpr float ShapesUnlessShare = 0.97f;
@@ -55,7 +57,7 @@ namespace
             const Rml::Vector2i window = context->GetDimensions();
             const int stageWidth = std::max(GetAttribute<int>(StageWidthAttribute, MCRmlClassic::ScreenWidth), 1);
             const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, stageWidth);
-            MCRmlGameFonts::Refresh(MCRmlClassic::LetteringOf(view, HdOn() && HdOn()()));
+            MCRmlClassic::FollowLettering(window, HdOn() && HdOn()());
 
             if (window == _Fitted && stageWidth == _FittedWidth)
             {
@@ -135,14 +137,14 @@ bool MCRmlClassic::DrawnSharp(const MCView& view, bool hd)
 
 MCRmlGameFonts::MCLettering MCRmlClassic::LetteringOf(const MCView& view, bool hd)
 {
+    return DrawnSharp(view, hd) ? LetteringAt(static_cast<float>(view.Height) / static_cast<float>(ScreenHeight))
+                                : MCRmlGameFonts::MCLettering{};
+}
+
+MCRmlGameFonts::MCLettering MCRmlClassic::LetteringAt(float scale)
+{
     using MCWay = MCRmlGameFonts::MCLettering::MCWay;
-
-    if (!DrawnSharp(view, hd))
-    {
-        return {};
-    }
-
-    const float scale = static_cast<float>(view.Height) / static_cast<float>(ScreenHeight);
+    scale = std::round(scale * ScaleSteps) / ScaleSteps;
     const auto times = static_cast<int32_t>(std::floor(scale * LettersMostOver));
     const float share = static_cast<float>(times) / scale;
     const bool asShapes = scale >= ShapesFromScale && share < ShapesUnlessShare;
@@ -158,6 +160,33 @@ MCRmlGameFonts::MCLettering MCRmlClassic::LetteringOf(const MCView& view, bool h
     }
 
     return {.Way = MCWay::Strokes};
+}
+
+MCRmlClassic::MCPanePlace MCRmlClassic::PaneOf(int stageWidth)
+{
+    using MCClassicTokens::Campaign::WidestPlainHeight;
+    using MCClassicTokens::Campaign::WidestPlainWidth;
+    using MCClassicTokens::Screen::PaneWidth;
+
+    if (stageWidth <= FillingWidth(WidestPlainWidth, WidestPlainHeight))
+    {
+        return {.Left = MCClassicTokens::Screen::PaneLeft + stageWidth - ScreenWidth};
+    }
+
+    const double scale =
+        static_cast<double>(stageWidth) * WidestPlainHeight / (static_cast<double>(WidestPlainWidth) * ScreenHeight);
+    const int left = stageWidth - static_cast<int>(std::floor(PaneWidth * scale));
+    return {.Left = left, .Scale = static_cast<double>(stageWidth - left) / PaneWidth};
+}
+
+void MCRmlClassic::FollowLettering(Rml::Vector2i window, bool hd)
+{
+    const MCView view = ViewOf(window.x, window.y);
+    const MCRmlGameFonts::MCLettering stage = LetteringOf(view, hd);
+    const double pane = PaneOf(FillingWidth(window.x, window.y)).Scale;
+    MCRmlGameFonts::Refresh(stage, pane > 1.0 && DrawnSharp(view, hd)
+                                       ? LetteringAt(PixelsAStagePixel(window, ScreenWidth) * static_cast<float>(pane))
+                                       : stage);
 }
 
 void MCRmlClassic::Register(std::function<bool()> hd)

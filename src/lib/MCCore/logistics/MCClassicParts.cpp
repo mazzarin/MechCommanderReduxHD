@@ -418,15 +418,16 @@ void MCClassicParts::PaintPips(MCPainter& painter, int x, int y, int pips)
     }
 }
 
-int MCClassicParts::MCRunPlaces::LeftOf(const MCSmuti::MCRun& run)
+int MCClassicParts::MCRunPlaces::LeftOf(const MCSmuti::MCRun& run, MCRmlGameFonts::MCPart part)
 {
-    if (run.Font == nullptr)
+    // Letters as large as their place: where the formatter put them.
+    if (run.Font == nullptr || MCRmlGameFonts::Lettering(part).Share == 1.0f)
     {
         return run.X;
     }
 
     const int width = run.Font->Width(run.Text);
-    const int shown = MCRmlGameFonts::WidthShown(width);
+    const int shown = MCRmlGameFonts::WidthShown(width, part);
     const bool goesOn = _Line == run.Y && _End == run.X;
     const int left = goesOn ? _ShownEnd : run.X + (run.Centred ? (width - shown) / 2 : 0);
     _Line = run.Y;
@@ -463,7 +464,7 @@ void MCClassicParts::PaintDescription(MCPainter& painter, std::string_view descr
     {
         if (run.Font != nullptr)
         {
-            view.Text(places.LeftOf(run), run.Y, *run.Font, run.Text);
+            view.Text(places.LeftOf(run, view.Part()), run.Y, *run.Font, run.Text);
         }
     }
 }

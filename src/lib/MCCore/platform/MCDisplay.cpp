@@ -240,6 +240,8 @@ namespace
     /// <summary>AUTO's steps and largest scale (the interface size choices': 100 to 200 percent by 25).</summary>
     constexpr double AutoScaleStep = 0.25;
     constexpr double AutoScaleMost = 2.0;
+    /// <summary>The fewest of the window's lines a screen line made larger takes (WholeStretch): one isn't larger.</summary>
+    constexpr int LeastStretch = 2;
 
     /// <summary>
     /// Port fix: how many of a window's lines, <paramref name="pixelHeight"/> of them, each of AUTO's screen lines takes:
@@ -260,7 +262,9 @@ namespace
 
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
-        return lines >= fit.MinHeight && lines <= most && pixelWidth / whole >= fit.MinWidth ? whole : 0;
+        return whole >= LeastStretch && lines >= fit.MinHeight && lines <= most && pixelWidth / whole >= fit.MinWidth
+                   ? whole
+                   : 0;
     }
 }
 

@@ -7,6 +7,7 @@
 // keeps its own list (its element in the document), so a part can be swapped for a modern one on its own.
 
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlLettering.h"
 
 #include <cstdint>
 #include <optional>
@@ -102,6 +103,13 @@ public:
     /// <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) (and this one's): a pane's view.
     /// </summary>
     MCPainter Clipped(int x, int y, int width, int height) const;
+    /// <summary>
+    /// Port-only: a painter on the same list for the part of the stage that is drawn larger past 16:9 (the documents'
+    /// <c>pane</c>): its words by that part's lettering.
+    /// </summary>
+    MCPainter OnPane() const;
+    /// <summary>The part of the stage its words are on.</summary>
+    MCRmlGameFonts::MCPart Part() const { return _Part; }
 
     /// <summary>A box <paramref name="width"/> x <paramref name="height"/> filled in palette entry <paramref name="colour"/>.</summary>
     void Fill(int x, int y, int width, int height, uint8_t colour);
@@ -293,4 +301,5 @@ private:
     std::optional<MCBox> _Clip;
     /// <summary>Port-only: whether the menus are drawn on whole window pixels (the software renderer's).</summary>
     bool _WholePixels = true;
+    MCRmlGameFonts::MCPart _Part = MCRmlGameFonts::MCPart::Stage;
 };

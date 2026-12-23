@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCCampaignClassic.h"
 #include "MCPort.h"
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
@@ -746,7 +747,8 @@ bool MCCampaignClassic::BarHover(int x, int y)
 
         if (static_cast<size_t>(light) <= players.size())
         {
-            _Ticker = players[static_cast<size_t>(light) - 1].Name;
+            // The session's UTF-8 in the fonts' bytes, as the painter's words are.
+            _Ticker = MCFontGlyphs::TextOf(players[static_cast<size_t>(light) - 1].Name);
         }
 
         return true;
@@ -1000,24 +1002,9 @@ std::pair<int, int> MCCampaignClassic::PagePoint(int x, int y, bool held) const
 
 void MCCampaignClassic::PlacePane()
 {
-    // Up to 16:9 the right part is 1998's moved right; past it, drawn larger by the stage's width over 16:9's, as wide
-    // as it was there, the left column taking the rest.
-    const int stageWidth = ScreenWidth + _Extra;
-
-    if (stageWidth > MCRmlClassic::FillingWidth(WidestPlainWidth, WidestPlainHeight))
-    {
-        // Its left on a whole pixel, its scale from there to the stage's right: none of it past the window.
-        const double scale = static_cast<double>(stageWidth) * WidestPlainHeight /
-                             (static_cast<double>(WidestPlainWidth) * ScreenHeight);
-        _PaneLeft = stageWidth - static_cast<int>(std::floor(PaneWidth * scale));
-        _PaneScale = static_cast<double>(stageWidth - _PaneLeft) / PaneWidth;
-    }
-    else
-    {
-        _PaneScale = 1.0;
-        _PaneLeft = MCClassicTokens::Screen::PaneLeft + _Extra;
-    }
-
+    const MCRmlClassic::MCPanePlace pane = MCRmlClassic::PaneOf(ScreenWidth + _Extra);
+    _PaneLeft = pane.Left;
+    _PaneScale = pane.Scale;
     _PaneCut = PaneHeight - static_cast<int>(std::floor(PaneHeight / _PaneScale));
 }
 
@@ -2221,7 +2208,7 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
             PaintSlidePicture(whole, under);
         }
 
-        MCPainter part = MCPainter(overDrawn, -box.x, -box.y).Clipped(box.x, box.y, box.w, box.h);
+        MCPainter part = MCPainter(overDrawn, -box.x, -box.y).OnPane().Clipped(box.x, box.y, box.w, box.h);
 
         if (wide)
         {
@@ -2328,7 +2315,7 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     const int tickerWidth = TickerWidth + LeftExtra();
     painter.Fill(TickerLeft, TickerTop, tickerWidth, TickerHeight, TickerBack);
 
-    if (MedWhiteFont->Width(_Ticker) <= tickerWidth)
+    if (MCRmlGameFonts::WidthShown(*MedWhiteFont, _Ticker) <= tickerWidth)
     {
         painter.Text(TickerLeft, TickerTop, *MedWhiteFont, _Ticker, tickerWidth);
     }
@@ -2432,7 +2419,7 @@ std::pair<std::string_view, MCRmlArt::MCRetailPage> MCCampaignClassic::PagePictu
 
 MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
 {
-    return MCPainter(drawn, -MCClassicTokens::Screen::PaneLeft, -MCClassicTokens::Screen::PaneTop);
+    return MCPainter(drawn, -MCClassicTokens::Screen::PaneLeft, -MCClassicTokens::Screen::PaneTop).OnPane();
 }
 
 template <typename T> MCCampaignClassic::MCPagePainted MCCampaignClassic::PaintPage(T& page)

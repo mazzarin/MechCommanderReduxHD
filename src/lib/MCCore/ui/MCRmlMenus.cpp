@@ -347,7 +347,7 @@ void MCRmlMenus::FollowWindow(Rml::Vector2i window)
     {
         _Followed = now;
         SetWindow(window.x, window.y);
-        MCRmlGameFonts::Refresh(MCRmlClassic::LetteringOf(MCRmlClassic::ViewOf(window.x, window.y), _Hd.On));
+        MCRmlClassic::FollowLettering(window, _Hd.On);
     }
 }
 

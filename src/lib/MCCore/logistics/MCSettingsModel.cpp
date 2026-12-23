@@ -550,7 +550,9 @@ namespace
             },
             .Line = [] { return std::string("Alt+= and Alt+- in a mission."); },
             .UseDefault = [] { GInterfaceSize = AutoInterfaceSize; },
-            .Quick = MCQuick::View});
+            .Quick = MCQuick::View,
+            // AUTO's percent is the window's, which can change while the page is open.
+            .Live = true});
         all.push_back(MCSetting{.Id = "ui-resolution",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,

@@ -5,12 +5,22 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "logistics/MCClassicParts.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCSmuti.h"
 #include "ui/MCRmlClassic.h"
+#include "ui/MCRmlFlow.h"
 #include "ui/MCRmlGameFonts.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlRecorder.h"
 #include "lib/MCFile.h"
 #include "vfx/MCVfxFunctions.h"
+
+#include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/FontEngineInterface.h>
+#include <RmlUi/Core/Mesh.h>
+#include <RmlUi/Core/TextShapingContext.h>
 
 namespace
 {
@@ -843,6 +853,53 @@ TEST_CASE("menus: CLASSIC's letters are whole at 1080, 1440 and 1600 lines, shap
 }
 
 /// <summary>
+/// Past 16:9 PURCHASING's and the 'MECH BAY's right part is drawn larger than the rest of the stage, its words as much
+/// larger: their own whole number of the window's pixels, and their own share of their place. The rest keep the stage's.
+/// </summary>
+TEST_CASE("menus: CLASSIC's words in the part drawn larger on a wide window are as much larger")
+{
+    using MCPart = MCRmlGameFonts::MCPart;
+    using MCWay = MCRmlGameFonts::MCLettering::MCWay;
+
+    struct MCWide
+    {
+        Rml::Vector2i Window;
+        int32_t Stage;
+        int32_t Pane;
+    };
+
+    constexpr int Line = 100;
+    const std::array<MCWide, 5> windows = {
+        {{{1920, 1080}, 2, 2}, {{2560, 1080}, 2, 3}, {{3440, 1440}, 3, 4}, {{3840, 1600}, 3, 4}, {{5120, 1440}, 3, 6}}};
+
+    for (const MCWide& wide : windows)
+    {
+        MCTest::Scope scope(std::format("{}x{}", wide.Window.x, wide.Window.y));
+        MCRmlClassic::FollowLettering(wide.Window, true);
+        const int stageWidth = MCRmlClassic::FillingWidth(wide.Window.x, wide.Window.y);
+        const float stage = MCRmlClassic::PixelsAStagePixel(wide.Window, stageWidth);
+        const float pane = stage * static_cast<float>(MCRmlClassic::PaneOf(stageWidth).Scale);
+        CHECK_EQ(MCRmlGameFonts::Lettering().Times, wide.Stage);
+        CHECK_EQ(MCRmlGameFonts::Lettering(MCPart::Pane).Times, wide.Pane);
+
+        for (const auto& [part, scale] : {std::pair{MCPart::Stage, stage}, std::pair{MCPart::Pane, pane}})
+        {
+            const MCRmlGameFonts::MCLettering& lettering = MCRmlGameFonts::Lettering(part);
+            const float share = lettering.Way == MCWay::Whole ? static_cast<float>(lettering.Times) / scale : 1.0f;
+            CHECK_EQ(MCRmlGameFonts::WidthShown(Line, part), static_cast<int>(std::lround(Line * share)));
+        }
+
+        // None of the part past the stage's right edge.
+        const MCRmlClassic::MCPanePlace place = MCRmlClassic::PaneOf(stageWidth);
+        CHECK(place.Left + place.Scale * MCClassicTokens::Screen::PaneWidth < stageWidth + 0.001);
+        MCRmlClassic::FollowLettering(wide.Window, false);
+        CHECK(MCRmlGameFonts::Lettering(MCPart::Pane) == MCRmlGameFonts::MCLettering{});
+    }
+
+    MCRmlGameFonts::Refresh({});
+}
+
+/// <summary>
 /// Letters drawn whole land on the window's pixels whatever the stage's scale and their place on it: a line's first
 /// letter on the pixel nearest its place, in the middle of its height there, and every font pixel after it two of the
 /// window's a side, so what's drawn is the font's own pixels, enlarged. Another line starts at its own place.
@@ -949,8 +1006,30 @@ TEST_CASE_ISOLATED("menus: a line of two colours stays together, and a centred o
     CHECK(shownName < nameWidth);
     CHECK((lefts() == std::array<int, 4>{0, shownName, nameWidth, CentredAt + (headingWidth - shownHeading) / 2}));
 
+    // Spaces before a word are as wide as WidthShown counts them (the chat's caret stands by it), though they draw nothing.
+    const std::string spaces = "     ";
+    const int spacesWidth = WhiteFont->Width(spaces);
+    REQUIRE(spacesWidth > 0);
+    Rml::RenderManager& render = MCRmlFlow::Menus().Menus().Context().GetRenderManager();
+    Rml::FontEngineInterface& engine = *Rml::GetFontEngineInterface();
+    const Rml::FontFaceHandle face =
+        engine.GetFontFaceHandle(MCRmlGameFonts::FamilyOf(*WhiteFont), Rml::Style::FontStyle::Normal,
+                                 Rml::Style::FontWeight::Normal, WhiteFont->Height());
+    const Rml::String language;
+    const Rml::TextShapingContext shaping{language};
+    const auto firstLeft = [&]
+    {
+        Rml::TexturedMeshList meshes;
+        engine.GenerateString(render, face, 0, spaces + "word", {}, {}, 1.0f, shaping, meshes);
+        return meshes.empty() ? -1.0f : meshes.front().mesh.vertices.front().position.x;
+    };
+
+    MCRmlGameFonts::Refresh({.Way = MCLettering::MCWay::Whole, .Times = 2, .Share = Share});
+    CHECK(std::abs(firstLeft() - static_cast<float>(spacesWidth) * Share) < 0.01f);
+
     MCRmlGameFonts::Refresh({});
     CHECK((lefts() == std::array<int, 4>{0, nameWidth, nameWidth, CentredAt}));
+    CHECK_EQ(firstLeft(), static_cast<float>(spacesWidth));
 }
 
 /// <summary>
@@ -1047,8 +1126,28 @@ TEST_CASE_ISOLATED("menus: a picture's labels are written over it in whole lette
     CHECK_EQ(letters[0].X, std::round((static_cast<float>(Left.x) + place.x) * Scale));
     CHECK_EQ(letters[Corners + 2].X, std::round((static_cast<float>(Right.x + Right.w) + place.x) * Scale));
 
-    // The strokes: the labels as they're painted.
+    // A slice of the picture that shows none of its labels draws none of them.
+    const auto cut = [&](int left)
+    {
+        recorder.Begin(1920, 1080);
+        recorder.SetTransform(&stage);
+        recorder.EnableScissorRegion(true);
+        recorder.SetScissorRegion(Rml::Rectanglei::FromPositionSize({left, 0}, {20, 1080}));
+        recorder.RenderGeometry(whole, place, picture);
+        recorder.EnableScissorRegion(false);
+        return recorder.Finish()->Draws.size();
+    };
+
+    CHECK_EQ(cut(static_cast<int>(Scale * static_cast<float>(Left.x + Left.w / 2))), size_t{3});
+    CHECK_EQ(cut(static_cast<int>(Scale * static_cast<float>(Side - Left.x))), size_t{1});
+
+    // A view of 900 lines, its words strokes: the labels as they're painted.
+    constexpr float StrokesScale = 1.875f;
+    const Rml::Matrix4f strokes = Rml::Matrix4f::Scale(StrokesScale, StrokesScale, 1.0f);
     MCRmlGameFonts::Refresh({.Way = MCWay::Strokes});
-    CHECK_EQ(draws(whole, true).size(), size_t{1});
+    recorder.Begin(1600, 900);
+    recorder.SetTransform(&strokes);
+    recorder.RenderGeometry(whole, place, picture);
+    CHECK_EQ(recorder.Finish()->Draws.size(), size_t{1});
     MCRmlGameFonts::Refresh({});
 }

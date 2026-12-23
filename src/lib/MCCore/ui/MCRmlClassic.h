@@ -69,6 +69,29 @@ namespace MCRmlClassic
     /// four times and more that no whole number is as near, as shapes at the full size (4K). Any other: the strokes.
     /// </summary>
     MCRmlGameFonts::MCLettering LetteringOf(const MCView& view, bool hd);
+    /// <summary>The same where the screen is sharp, at <paramref name="scale"/> window pixels a font pixel.</summary>
+    MCRmlGameFonts::MCLettering LetteringAt(float scale);
+
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's right part on a stage <paramref name="stageWidth"/> wide: up to 16:9
+    /// 1998's moved right; past it drawn larger by the stage's width over 16:9's, as wide as it was there (its left on a
+    /// whole pixel, its scale from there to the stage's right: none of it past the window), the left column taking the
+    /// rest.
+    /// </summary>
+    struct MCPanePlace
+    {
+        int Left = 0;
+        double Scale = 1.0;
+    };
+
+    MCPanePlace PaneOf(int stageWidth);
+
+    /// <summary>
+    /// The lettering of every CLASSIC screen in a window of <paramref name="window"/>, for the game's fonts
+    /// (MCRmlGameFonts::Refresh). By the window alone: a hidden screen's stage keeps the width it was last shown at, and
+    /// two stages asking for two letterings had every word made again each frame.
+    /// </summary>
+    void FollowLettering(Rml::Vector2i window, bool hd);
 
     /// <summary>
     /// Registers CLASSIC's elements with RmlUi (after its start): <c>&lt;classic-stage&gt;</c>, the 1998 screen, laid out in

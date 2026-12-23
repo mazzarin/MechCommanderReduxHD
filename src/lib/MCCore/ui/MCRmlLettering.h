@@ -35,4 +35,12 @@ namespace MCRmlGameFonts
 
         bool operator==(const MCLettering&) const = default;
     };
+
+    /// <summary>The part of CLASSIC's stage words are on: each has its own scale, so its own lettering.</summary>
+    enum class MCPart
+    {
+        Stage,
+        /// <summary>PURCHASING's and the 'MECH BAY's right part, drawn larger past 16:9 (MCRmlClassic::PaneOf).</summary>
+        Pane
+    };
 }

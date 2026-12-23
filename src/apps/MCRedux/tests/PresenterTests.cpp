@@ -1726,6 +1726,9 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         // 900 lines: two each would leave 450, under the smallest screen's 480; AUTO's 480 kept. 1440 in a window's
         // frame (1369): three each would leave 456; AUTO's 540 kept.
         {1600, 900, MCDisplay::AutoInterface, 853, 480},
+        // Just under one and a half of AUTO's 480: 480 stretched, as at 720, not a screen of the window's own 719 lines.
+        {1280, 719, MCDisplay::AutoInterface, 855, 480},
+        {1280, 720, MCDisplay::AutoInterface, 853, 480},
         {2560, 1369, MCDisplay::AutoInterface, 1010, 540},
         // Half a 1440-line screen: three each would leave 426 columns, under the smallest screen's 640; AUTO's 540 kept.
         {1280, 1440, MCDisplay::AutoInterface, 640, 540},

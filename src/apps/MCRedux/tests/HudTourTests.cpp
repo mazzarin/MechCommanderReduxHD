@@ -45,6 +45,7 @@
 #include "platform/MCDisplay.h"
 #include "sprite/MCHdArt.h"
 #include "platform/MCInput.h"
+#include "platform/MCPresenter.h"
 #include "platform/MCSmacker.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
@@ -823,8 +824,9 @@ namespace
 
     /// <summary>
     /// The window's pixels, from corner to corner, moved over as play does: how many sampled ones put the game's cursor
-    /// on another screen pixel than the one shown there. The screen is shown centred, at a whole number of times its size
-    /// where that leaves less than one of its pixels to spare, else as large as the window takes.
+    /// on another screen pixel than the one shown there (MCPresentViewport's place for the screen, each way on its own).
+    /// Over the map the picture is moved by up to half a window's pixel to its drawn grid (pixels.hlsli's WindowPixel), the
+    /// mouse with it: either side of that is the pixel shown.
     /// </summary>
     int32_t MovesOffTheirPixel(const MCMenusPictures::MCWindowSize& window)
     {
@@ -832,22 +834,23 @@ namespace
         constexpr int32_t RowStep = 7;
         const int32_t columns = ScreenWindow()->Width();
         const int32_t rows = ScreenWindow()->Height();
-        const int32_t whole = std::min(window.Width / columns, window.Height / rows);
-        const bool shownWhole =
-            whole > 1 && window.Width - whole * columns < whole && window.Height - whole * rows < whole;
-        const double each = shownWhole ? whole
-                                       : std::min(static_cast<double>(window.Width) / columns,
-                                                  static_cast<double>(window.Height) / rows);
-        const double left = (window.Width - columns * each) / 2.0;
-        const double top = (window.Height - rows * each) / 2.0;
+        // The window as it is: an odd size on a screen of two pixels a point is a pixel more.
+        int width = window.Width;
+        int height = window.Height;
+        CHECK(SDL_GetWindowSizeInPixels(&MCInput::Display()->Window(), &width, &height));
+        const MCViewport shown = MCPresentViewport(width, height, columns, rows, {});
+        const double halfAcross = 0.5 * columns / shown.W;
+        const double halfDown = 0.5 * rows / shown.H;
+        const auto holds = [](int32_t cursor, double at, double half)
+        { return cursor >= static_cast<int32_t>(at - half) && cursor <= static_cast<int32_t>(at + half); };
         int32_t off = 0;
 
         for (int32_t i = 0; i < Samples; i++)
         {
             const int32_t x = (window.Width - 1) * i / (Samples - 1);
             const int32_t y = (window.Height - 1) * ((i * RowStep) % Samples) / (Samples - 1);
-            const double across = (x + 0.5 - left) / each;
-            const double down = (y + 0.5 - top) / each;
+            const double across = (x + 0.5 - shown.X) * columns / shown.W;
+            const double down = (y + 0.5 - shown.Y) * rows / shown.H;
 
             // The bars beside a screen the window can't hold whole take the mouse to its edge, which edge scrolling reads.
             if (across < 0.0 || down < 0.0 || across >= columns || down >= rows)
@@ -858,7 +861,7 @@ namespace
             PixelMove(static_cast<float>(x), static_cast<float>(y), FrameSeconds);
             MCTestGame::RunFrame(FrameSeconds);
 
-            if (MouseScreenX != static_cast<int32_t>(across) || MouseScreenY != static_cast<int32_t>(down))
+            if (!holds(MouseScreenX, across, halfAcross) || !holds(MouseScreenY, down, halfDown))
             {
                 std::cout << std::format("  window {},{}: cursor {},{}, shown {:.2f},{:.2f}\n", x, y, MouseScreenX,
                                          MouseScreenY, across, down);

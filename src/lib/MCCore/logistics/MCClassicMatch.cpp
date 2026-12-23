@@ -203,8 +203,11 @@ bool MCClassicMatch::MCChatBox::Update(bool focused, const std::string& typed, u
 std::vector<std::string_view> MCClassicMatch::MCChatBox::Broken(std::string_view line, bool atSpaces) const
 {
     const MCGuiFont& font = *WhiteFont;
-    const int32_t firstRow = MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess;
-    const int32_t row = MCClassicTokens::ChatBox::Width + _Extra - TextX;
+    // Letters a hair larger than their place (a view just short of a whole scale) have that much less of it.
+    const float larger = std::max(MCRmlGameFonts::Lettering().Share, 1.0f);
+    const auto fitted = [larger](int32_t width) { return static_cast<int32_t>(static_cast<float>(width) / larger); };
+    const int32_t firstRow = fitted(MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess);
+    const int32_t row = fitted(MCClassicTokens::ChatBox::Width + _Extra - TextX);
     std::vector<std::string_view> broken;
 
     if (line.empty())

@@ -1132,8 +1132,12 @@ namespace
                                                              .LettersAt = {lettersX, lettersY},
                                                              .Right = right != 0};
 
+                // What's drawn under a label covers all of the painted one.
+                SDL_Rect both{};
+
                 if (!LiesIn(label.GroundAt, label.Under, labels.Scale, **ground) ||
-                    !LiesIn(label.LettersAt, label.Box, 1, **letters))
+                    !LiesIn(label.LettersAt, label.Box, 1, **letters) ||
+                    !SDL_GetRectUnion(&label.Under, &label.Box, &both) || !SDL_RectsEqual(&both, &label.Under))
                 {
                     return wrong();
                 }

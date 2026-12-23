@@ -161,7 +161,7 @@ namespace MCClassicParts
     class MCRunPlaces
     {
     public:
-        int LeftOf(const MCSmuti::MCRun& run);
+        int LeftOf(const MCSmuti::MCRun& run, MCRmlGameFonts::MCPart part = MCRmlGameFonts::MCPart::Stage);
 
     private:
         /// <summary>The run before's line and end by the formatter (none: no run yet), and its letters' end.</summary>

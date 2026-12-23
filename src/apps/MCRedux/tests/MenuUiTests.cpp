@@ -21,7 +21,9 @@
 #include "sprite/MCHdMovie.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
+#include "ui/MCRmlClassic.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlProbe.h"
@@ -1103,6 +1105,47 @@ TEST_CASE_ISOLATED("menus: the CLASSIC check finds words cut by their box, a fil
     CHECK_EQ(found,
              "'a line too long' in div.at.clip at (10, 10) is cut: right 50; div.at.clip#past lies past the window: "
              "(10, 470)-(30, 500); div.at.clip#over lies over 'covered' in div.at.clip; ");
+}
+
+/// <summary>
+/// CLASSIC's words are drawn by the window's size, not by a hidden screen's stage, which keeps the width it was last
+/// shown at (CHOOSE MAP's, closed before the window changed): two sizes asked for in turn had every word made again
+/// each frame, and drew by the last one asked for.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a hidden CLASSIC screen's old width leaves the words of the one shown as they are")
+{
+    constexpr std::string_view Page = R"(<rml><head><style>
+body { display: block; width: 640px; height: 480px; margin: 0; }
+classic-stage { display: block; position: absolute; left: 0px; top: 0px; width: 640px; height: 480px; }
+</style></head><body><classic-stage stage-width="WIDTH"></classic-stage></body></rml>)";
+    constexpr std::string_view WidthMark = "WIDTH";
+    constexpr int WideStage = 1146;
+    MCHeadlessProbe probe(1920, 1080);
+    REQUIRE_EQ(probe.Error, "");
+    probe.Menus->SetHd({true, true});
+    const auto load = [&](int stageWidth)
+    {
+        std::string page(Page);
+        page.replace(page.find(WidthMark), WidthMark.size(), std::to_string(stageWidth));
+        return probe.Context().LoadDocumentFromMemory(page);
+    };
+
+    Rml::ElementDocument* shown = load(MCRmlClassic::FillingWidth(1920, 1080));
+    Rml::ElementDocument* hidden = load(WideStage);
+    REQUIRE(shown != nullptr && hidden != nullptr);
+    // The hidden one after it in the context: the last to be updated each frame.
+    shown->Show();
+    hidden->Show();
+    probe.Frames();
+    hidden->Hide();
+    probe.Frames();
+    MCRmlClassic::FollowLettering({1920, 1080}, true);
+    const MCRmlGameFonts::MCLettering expected = MCRmlGameFonts::Lettering();
+    probe.Frames();
+    CHECK(MCRmlGameFonts::Lettering() == expected);
+    CHECK(expected.Way == MCRmlGameFonts::MCLettering::MCWay::Whole);
+    shown->Close();
+    hidden->Close();
 }
 
 /// <summary>A probe resized while shown draws as one shown fresh at the new size: 1280x720 to 1920x1080, and 640x480 to 3440x1440.</summary>

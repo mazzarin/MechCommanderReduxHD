@@ -3441,7 +3441,6 @@ TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pix
         }
 
         size_t wrong = 0;
-        size_t inked = 0;
 
         for (const nlohmann::json& label : picture["labels"])
         {
@@ -3449,6 +3448,8 @@ TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pix
                 std::array{label[0].get<int>(), label[1].get<int>(), label[2].get<int>(), label[3].get<int>()};
             const int lettersX = label[10].get<int>();
             const int lettersY = label[11].get<int>();
+            REQUIRE(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= art.Width && y + height <= art.Height);
+            size_t inked = 0;
 
             for (int row = 0; row < height; ++row)
             {
@@ -3473,9 +3474,10 @@ TEST_CASE_ISOLATED("game: the labels CLASSIC writes are 1998's pictures' own pix
                             : 0;
                 }
             }
+
+            CHECK(inked > 0);
         }
 
-        CHECK(inked > 0);
         CHECK_EQ(wrong, size_t{0});
     }
 

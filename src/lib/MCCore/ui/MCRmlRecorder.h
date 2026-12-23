@@ -189,20 +189,27 @@ private:
         MCRmlGameFonts::MCLettering Lettering;
         /// <summary>What's under them, then the letters; without a scissor (the picture's).</summary>
         std::vector<MCUiDraw> Draws;
+        /// <summary>The window's pixels they reach over: a picture's slice that shows none of them draws none.</summary>
+        SDL_Rect Over{};
     };
 
     std::unordered_map<Rml::CompiledGeometryHandle, MCLabelsDrawn> _LabelsOf;
-    /// <summary>The labels' letters drawn larger for MCWay::Shapes: by their picture's number, the texels a pixel.</summary>
+    /// <summary>
+    /// The labels' letters drawn larger for MCWay::Shapes: by their picture's number, the texels a pixel; a few sizes
+    /// (<see cref="MostEnlarged"/>), all let go of when another window needs more.
+    /// </summary>
     std::map<std::pair<uint64_t, int32_t>, std::shared_ptr<const MCUiTexture>> _Enlarged;
-    /// <summary>The lettering those are for.</summary>
-    MCRmlGameFonts::MCLettering _EnlargedFor;
+    /// <summary>A window's sizes at most: the stage's words, its enlarged part's, an enlarged card's.</summary>
+    static constexpr size_t MostEnlarged = 3;
 
     /// <summary>
     /// The labels of picture <paramref name="texture"/> as <paramref name="geometry"/> shows it on CLASSIC's stage, drawn
-    /// as its words are; none when they're left as painted (no transform, or lettering that has none of its own).
+    /// as its words are, that <paramref name="scissor"/> leaves any of; none when they're left as painted (no transform,
+    /// or lettering that has none of its own).
     /// </summary>
     std::span<const MCUiDraw> LabelsOf(Rml::CompiledGeometryHandle geometry, const MCUiGeometry& source,
-                                       Rml::Vector2f translation, Rml::TextureHandle texture);
+                                       Rml::Vector2f translation, Rml::TextureHandle texture,
+                                       const std::optional<SDL_Rect>& scissor);
     std::vector<MCUiDraw> DrawLabels(const MCUiGeometry& source, Rml::Vector2f translation, const MCLabelled& picture,
                                      const MCRmlGameFonts::MCLettering& lettering);
     std::shared_ptr<const MCUiTexture> EnlargedLetters(const std::shared_ptr<const MCUiTexture>& letters,

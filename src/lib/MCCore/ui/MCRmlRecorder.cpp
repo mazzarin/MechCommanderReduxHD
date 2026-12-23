@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ui/MCRmlRecorder.h"
 #include "lib/MCFirstUse.h"
+#include "ui/MCRmlClassic.h"
 #include "ui/MCRmlGameFonts.h"
 
 #include <RmlUi/Core/Log.h>
@@ -173,7 +174,7 @@ void MCRmlRecorder::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Ve
     const std::optional<SDL_Rect> scissor = draw.Scissor;
     _Frame->Draws.push_back(std::move(draw));
 
-    for (MCUiDraw label : LabelsOf(geometry, *found->second, translation, texture))
+    for (MCUiDraw label : LabelsOf(geometry, *found->second, translation, texture, scissor))
     {
         label.Scissor = scissor;
         _Frame->Draws.push_back(std::move(label));
@@ -299,6 +300,21 @@ namespace
         const Rml::Vector4f place = transform * Rml::Vector4f(x, y, 0.0f, 1.0f);
         return place.w != 0.0f ? Rml::Vector2f(place.x / place.w, place.y / place.w) : Rml::Vector2f(place.x, place.y);
     }
+
+    /// <summary>The whole pixels geometry placed in the window reaches over, every one it touches.</summary>
+    SDL_Rect Reach(const MCUiGeometry& placed)
+    {
+        if (placed.Vertices.empty())
+        {
+            return {};
+        }
+
+        const auto [left, right] = std::ranges::minmax(placed.Vertices, {}, &MCUiVertex::X);
+        const auto [top, bottom] = std::ranges::minmax(placed.Vertices, {}, &MCUiVertex::Y);
+        const int x = static_cast<int>(std::floor(left.X));
+        const int y = static_cast<int>(std::floor(top.Y));
+        return {x, y, static_cast<int>(std::ceil(right.X)) - x, static_cast<int>(std::ceil(bottom.Y)) - y};
+    }
 }
 
 std::shared_ptr<const MCUiGeometry> MCRmlRecorder::Transformed(Rml::CompiledGeometryHandle geometry,
@@ -370,28 +386,49 @@ std::shared_ptr<MCUiGeometry> MCRmlRecorder::Whole(const MCUiGeometry& source, R
 }
 
 std::span<const MCUiDraw> MCRmlRecorder::LabelsOf(Rml::CompiledGeometryHandle geometry, const MCUiGeometry& source,
-                                                  Rml::Vector2f translation, Rml::TextureHandle texture)
+                                                  Rml::Vector2f translation, Rml::TextureHandle texture,
+                                                  const std::optional<SDL_Rect>& scissor)
 {
     using MCWay = MCRmlGameFonts::MCLettering::MCWay;
-    const MCRmlGameFonts::MCLettering& lettering = MCRmlGameFonts::Lettering();
     const auto picture = _Labelled.find(texture);
 
-    if (picture == _Labelled.end() || !_Transform.has_value() ||
-        (lettering.Way != MCWay::Whole && lettering.Way != MCWay::Shapes))
+    if (picture == _Labelled.end() || !_Transform.has_value() || MCRmlGameFonts::Lettering().Way == MCWay::Pixels)
     {
         return {};
     }
 
-    if (const auto kept = _LabelsOf.find(geometry);
-        kept != _LabelsOf.end() && kept->second.Texture == texture && kept->second.Translation == translation &&
-        kept->second.Transform == *_Transform && kept->second.Lettering == lettering)
+    // The stage's lettering, or its enlarged part's: by the size the picture is drawn at.
+    const MCRmlGameFonts::MCLettering lettering =
+        MCRmlClassic::LetteringAt((Through(*_Transform, 0.0f, 1.0f) - Through(*_Transform, 0.0f, 0.0f)).y);
+
+    if (lettering.Way != MCWay::Whole && lettering.Way != MCWay::Shapes)
     {
-        return kept->second.Draws;
+        return {};
     }
 
-    MCLabelsDrawn made{translation, *_Transform, texture, lettering,
-                       DrawLabels(source, translation, picture->second, lettering)};
-    return _LabelsOf.insert_or_assign(geometry, std::move(made)).first->second.Draws;
+    auto kept = _LabelsOf.find(geometry);
+
+    if (kept == _LabelsOf.end() || kept->second.Texture != texture || kept->second.Translation != translation ||
+        kept->second.Transform != *_Transform || kept->second.Lettering != lettering)
+    {
+        MCLabelsDrawn made{translation, *_Transform, texture, lettering,
+                           DrawLabels(source, translation, picture->second, lettering)};
+
+        for (const MCUiDraw& draw : made.Draws)
+        {
+            const SDL_Rect over = Reach(*draw.Geometry);
+            SDL_GetRectUnion(&made.Over, &over, &made.Over);
+        }
+
+        kept = _LabelsOf.insert_or_assign(geometry, std::move(made)).first;
+    }
+
+    if (scissor.has_value() && !SDL_HasRectIntersection(&*scissor, &kept->second.Over))
+    {
+        return {};
+    }
+
+    return kept->second.Draws;
 }
 
 std::vector<MCUiDraw> MCRmlRecorder::DrawLabels(const MCUiGeometry& source, Rml::Vector2f translation,
@@ -525,18 +562,16 @@ std::vector<MCUiDraw> MCRmlRecorder::DrawLabels(const MCUiGeometry& source, Rml:
 std::shared_ptr<const MCUiTexture> MCRmlRecorder::EnlargedLetters(const std::shared_ptr<const MCUiTexture>& letters,
                                                                   int32_t times)
 {
-    // A window has a size or two (the words', and an enlarged card's): another window's go.
-    if (const MCRmlGameFonts::MCLettering& lettering = MCRmlGameFonts::Lettering(); lettering != _EnlargedFor)
-    {
-        _Enlarged.clear();
-        _EnlargedFor = lettering;
-    }
-
     const std::pair key(letters->Id, times);
 
     if (const auto found = _Enlarged.find(key); found != _Enlarged.end())
     {
         return found->second;
+    }
+
+    if (_Enlarged.size() >= MostEnlarged)
+    {
+        _Enlarged.clear();
     }
 
     const int32_t width = letters->Width * times;
