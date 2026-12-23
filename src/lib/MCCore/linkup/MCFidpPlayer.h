@@ -144,6 +144,11 @@ public:
     /// screen (the session screen as it opens; an older build's ready room), so its game is up to be shown the room.
     /// </summary>
     bool HeardPing = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether anything has come from its game since a guest's battle last looked
+    /// (MCMultiPlayer::WatchHost, which clears it).
+    /// </summary>
+    bool Heard = false;
     /// <summary>Base delay before an unverified message is resent, in ms.</summary>
     uint32_t ResendDelay = 1500;
     /// <summary>The player's physical memory (from its FISystemInfoMessage).</summary>

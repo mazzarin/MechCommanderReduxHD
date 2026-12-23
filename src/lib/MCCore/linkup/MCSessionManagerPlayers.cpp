@@ -384,6 +384,12 @@ void MCSessionManager::HandleApplicationMessage(std::shared_ptr<MCFidpMessage> m
     const std::span<const uint8_t> bytes = msg->Bytes();
     const auto type = static_cast<MCLinkupMessageType>(msg->Type());
 
+    // Port-only (Redux HD): whatever it is, its sender's game is there (MCMultiPlayer::WatchHost).
+    if (const std::shared_ptr<MCFidpPlayer> sender = GetPlayer(msg->FromID); sender != nullptr)
+    {
+        sender->Heard = true;
+    }
+
     // A refused message was still acknowledged, so its sender doesn't resend it.
     if (!MaySend(type, msg->FromID))
     {

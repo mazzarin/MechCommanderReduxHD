@@ -1999,6 +1999,41 @@ void MCMultiPlayer::CheckCoopHostLink()
     EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
 }
 
+void MCMultiPlayer::WatchHost(uint64_t now)
+{
+    // Longer than this between two frames, this game itself stood still, with nothing read meanwhile.
+    constexpr uint64_t StoodStillMs = 500;
+    const std::shared_ptr<MCFidpPlayer> host =
+        SessionManager != nullptr ? SessionManager->GetPlayer(ServerID) : nullptr;
+
+    if (host == nullptr || !InMission || IsServer || CoopHostGone || ScenarioResult != 0 ||
+        EventsToMissionResultsScreen != 0)
+    {
+        HostSilence = {};
+        return;
+    }
+
+    // The game that runs the battle, another player's once the host has left (SetServer).
+    if (std::exchange(host->Heard, false) || HostSilence.Host != ServerID)
+    {
+        HostSilence = {.Host = ServerID, .Since = now, .LookedAt = now};
+        return;
+    }
+
+    if (now - HostSilence.LookedAt > StoodStillMs)
+    {
+        HostSilence.Since = now;
+    }
+
+    HostSilence.LookedAt = now;
+
+    if (!HostSilence.Said && now - HostSilence.Since >= HostSilentMs)
+    {
+        HostSilence.Said = true;
+        ShowChat(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)), MCChatKind::Notice);
+    }
+}
+
 bool MCMultiPlayer::MatchPlansOn(uint32_t leaving) const
 {
     return !LaunchedFromLobby ||
@@ -2320,6 +2355,7 @@ void MCMultiPlayer::ClearMatch()
     PrepareScenarioReceived = false;
     SessionLostHeld = false;
     ScenarioResult = 0;
+    HostSilence = {};
     MoverRoster.fill({});
     CoopCars.clear();
     PlayerTeams = {};

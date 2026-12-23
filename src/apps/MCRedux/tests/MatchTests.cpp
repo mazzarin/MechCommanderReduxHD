@@ -3149,6 +3149,14 @@ namespace
         return said;
     }
 
+    /// <summary>Whether this game's chat says it waited for the host's (MCMultiPlayer::WatchHost), as the game's own line.</summary>
+    bool WaitedForHost()
+    {
+        return std::ranges::any_of(MCChatView::Read(MultiPlayer()->Chat),
+                                   [text = std::format("Waiting for {}'s game.", HostName)](
+                                       const MCChatView::MCLine& line) { return line.Game && line.Text == text; });
+    }
+
     /// <summary>The document's <paramref name="id"/> on <paramref name="screen"/>.</summary>
     Rml::Element& OnPage(const MCRmlScreen& screen, const char* id)
     {
@@ -3231,6 +3239,10 @@ namespace
         TacticalInterface()->SetStyle(MCInterfaceStyle::Modern);
         ShootTalk("chat 3 modern battle");
         TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+        // This game stands still, as one hung does: the guest's says it's waiting for it (WaitedForHost).
+        constexpr std::chrono::milliseconds Hung{MCMultiPlayer::HostSilentMs + 1500};
+        std::this_thread::sleep_for(Hung);
+        CHECK(!WaitedForHost());
     }
 
     /// <summary>
@@ -3257,6 +3269,7 @@ namespace
             // team said to its own.
             PlayTo("the host's line again", [] { return std::ranges::contains(Talk(), AgainLine); });
             CHECK_EQ(Talk(), guestsTalk);
+            CHECK(WaitedForHost());
             return;
         }
 
@@ -3498,6 +3511,7 @@ TEST_CASE_ISOLATED("game: a match between two games ends, its guest's ABORT in t
 /// for the player who hosts and the one who joins, however the room is kept or hosted again for the next match; another
 /// room starts with none of it. A line half typed goes to nobody: the box is empty once its match has started, its TEAM
 /// off. Red before: the battle's chat started empty, and so did the room after it, the half line still in its box.
+/// The host's game standing still in the battle for longer than three seconds, the guest's chat alone says it's waiting.
 /// </summary>
 TEST_CASE_ISOLATED("game: what's said in a match's room is in its planning, its battle and its room again, and in no "
                    "other room")

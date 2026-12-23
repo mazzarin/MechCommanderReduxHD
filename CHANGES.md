@@ -160,6 +160,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - LAN games are found automatically. Internet games connect by `host:port`; the default port is 28800.
 - **Redux HD.** A player whose computer drops out (switched off, asleep, off the network) leaves the game within half a minute, as
   DirectPlay dropped them. The players' computers check, not the games, so a slow or loading game never drops out.
+- **Redux HD.** When nothing has come from the host's game for three seconds, a battle's chat says so, once: "Waiting for
+  BOB's game." The units just stood still before, with no word why. An ordinary slow line's gaps don't show it.
 - **Redux HD.** A player who drops out of a battle leaves no dead weight: their mechs and vehicles go to a teammate
   still playing, the one with the fewest units (on a tie, the first to join), who commands them as their own. They
   join the end of the teammate's mech bar, and keep their last orders until given new ones. Any that don't fit (a
