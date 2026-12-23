@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../MCMemorySystem.h"
 #include "MCHdMovieFixture.h"
 #include "MCScratchFolder.h"
 #include "MCMenusPictures.h"
@@ -2656,6 +2657,83 @@ TEST_CASE_ISOLATED("menus: the GPU's largest texture is the device's own, and a 
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port fix (23 Dec, crashes as the game closed, reported from 0.9.2 on): the game asks Vulkan for its devices once,
+/// before SDL makes the device it draws with (MCVulkanPresenter::Create), and makes no Vulkan instance after, whatever
+/// it asks of the device: the largest texture, or the card's memory. An overlay that keeps an instance's end from
+/// Vulkan's loader leaves the loader reading a freed one made after SDL's as the window closes. Skipped without a
+/// Vulkan device.
+/// </summary>
+TEST_CASE_ISOLATED("gpu: Vulkan is asked for its devices once, before SDL's device, and no instance is made after")
+{
+    constexpr std::string_view Vulkan = "vulkan";
+    constexpr int32_t Asks = 2;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    // The game's own presenter: its device is Vulkan's but on the Mac, where nothing is asked of Vulkan.
+    {
+        const auto display = MCDisplay::Create({.Hidden = true, .Renderer = MCRendererKind::Vulkan});
+        REQUIRE_EQ(WhyNot(display), "");
+
+        if ((*display)->RendererKind() == MCRendererKind::Vulkan)
+        {
+            CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), MCVulkanShaders::Driver == Vulkan ? 1 : 0);
+        }
+    }
+
+    // SDL's Vulkan device in the presenter's order, on every machine that has one.
+    MCGpuLimits::AskVulkanBeforeDevice(Vulkan);
+
+    if (const std::shared_ptr<SDL_GPUDevice> device = GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, Vulkan.data()))
+    {
+        const std::shared_ptr<MCMemoryRoom::MCSystem> system = MCMakeMemorySystem();
+
+        for (int32_t ask = 0; ask < Asks; ask++)
+        {
+            CHECK(MCGpuLimits::LargestTextureSide(*device) >= MCGpuLimits::VulkanLeast);
+            static_cast<void>(system->Card(DeviceName(*device)));
+            CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), 1);
+        }
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// What's asked of Vulkan's kept list: the least of the largest textures of the devices of a name, and the LUID of the
+/// one SDL would pick among them (the first of the best type: a discrete GPU before an integrated one); why not for a
+/// name it doesn't hold, or a device without a LUID.
+/// </summary>
+TEST_CASE("gpu: a Vulkan device's largest texture and LUID are read from the kept list")
+{
+    using MCGpuLimits::MCLuid;
+    // VkPhysicalDeviceType's.
+    constexpr uint32_t Integrated = 1;
+    constexpr uint32_t Discrete = 2;
+    constexpr uint32_t Unknown = 99;
+    constexpr MCLuid First{1};
+    constexpr MCLuid Second{2};
+    constexpr MCLuid Third{3};
+    const std::vector<MCGpuLimits::MCVulkanDevice> devices{
+        {.Name = "twin", .Type = Unknown, .LargestSide = 32768, .Luid = First},
+        {.Name = "twin", .Type = Integrated, .LargestSide = 16384, .Luid = Second},
+        {.Name = "twin", .Type = Discrete, .LargestSide = 32768, .Luid = Third},
+        {.Name = "twin", .Type = Discrete, .LargestSide = 32768, .Luid = First},
+        {.Name = "no luid", .Type = Discrete, .LargestSide = 8192, .Luid = std::nullopt}};
+
+    CHECK_EQ(MCGpuLimits::LargestSideAmong(devices, "twin").value_or(0), 16384);
+    CHECK_EQ(MCGpuLimits::LargestSideAmong(devices, "no luid").value_or(0), 8192);
+    CHECK_EQ(WhyNot(MCGpuLimits::LargestSideAmong(devices, "none")), "Vulkan lists no device \"none\" among its 5");
+    CHECK(MCGpuLimits::LuidAmong(devices, "twin") == Third);
+    CHECK_EQ(WhyNot(MCGpuLimits::LuidAmong(devices, "no luid")), "Vulkan names no device \"no luid\" with a LUID");
+    CHECK_EQ(WhyNot(MCGpuLimits::LuidAmong({}, "twin")), "Vulkan names no device \"twin\" with a LUID");
 }
 
 /// <summary>
