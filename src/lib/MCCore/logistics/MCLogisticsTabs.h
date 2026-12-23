@@ -317,12 +317,8 @@ public:
     MCKind Kind() const { return static_cast<MCKind>(_Kind); }
     /// <summary>The 'MECH BAY's force rows, in the force's order.</summary>
     const std::vector<MCCampaignScreen::MCUnitRow>& Rows() const { return _Rows; }
-    /// <summary>INVENTORY INFORMATION: whether it shows, its name, its fields, SELL's price and whether it sells.</summary>
+    /// <summary>INVENTORY INFORMATION: whether it shows.</summary>
     bool InvShown() const { return _InvShown; }
-    const std::string& InvName() const { return _InvName; }
-    const std::vector<MCStat>& InvStats() const { return _InvStats; }
-    const std::string& SellPrice() const { return _SellPrice; }
-    bool CanSell() const { return _CanSell; }
     /// <summary>What the INVENTORY shows (PURCHASING: its store's kind's).</summary>
     MCStock Stock() const { return Shelf(); }
     const std::vector<MCCampaignScreen::MCCard>& ForceCards() const { return _Force; }

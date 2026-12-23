@@ -681,14 +681,6 @@ namespace
                                    [&game](uint32_t id) { return id != 0 && TakesRematchAll(game, id); });
     }
 
-    /// <summary>Port-only (SPEC-rematch.md): whether this game hosts its room's next session (a host handed it on, too).</summary>
-    bool HostsNext()
-    {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        return Next.has_value() && game != nullptr && game->SessionManager != nullptr &&
-               (Next->In ? game->SessionManager->IsHost : Next->Hosting);
-    }
-
     /// <summary>
     /// Port-only (SPEC-rematch.md): whether the host's DONE waits, so that it hands the room on: while its step to the
     /// room's next session is under way (its guests leaving the battle's, its internet game back to its place), then in

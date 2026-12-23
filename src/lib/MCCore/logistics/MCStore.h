@@ -71,12 +71,6 @@ namespace MCStore
     int32_t SalePrice(int32_t value);
 
     /// <summary>
-    /// How many of a mech or vehicle may be bought with <paramref name="available"/> in the store: the room under the
-    /// unit limit, or the stock when that is less (<c>MaxPurchase</c>).
-    /// </summary>
-    int32_t MostUnits(int32_t available);
-
-    /// <summary>
     /// The most one deal counts to: where 1998's purchase dialog's count stopped (its spinner's most), which a part the
     /// store has no limit of counts to.
     /// </summary>
