@@ -189,6 +189,7 @@ void MCRmlScreen::ReadStyle()
         if (Rml::ElementDocument* const style = Layer().Context().LoadDocumentFromMemory(text, _Path); style != nullptr)
         {
             style->Close();
+            Layer().NoteChange();
         }
     }
 }
@@ -218,6 +219,7 @@ void MCRmlScreen::Read()
     // Hidden until shown: it is styled and laid out, and its first frame recorded, while the screen before shows.
     _Document = document->GetObserverPtr();
     document->Hide();
+    Layer().NoteChange();
     Layer().Kit().Attach(*document);
     OnLoaded(*document);
 
@@ -865,6 +867,7 @@ void MCRmlScreen::CloseDocument()
         if (_Layer.has_value())
         {
             Layer().Kit().Detach(*document);
+            Layer().NoteChange();
         }
 
         document->get().Close();

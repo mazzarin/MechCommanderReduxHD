@@ -471,9 +471,15 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
     }
 
     std::optional<MCFrameLog::Scope> perf092(std::in_place, "p.rml.update");
-    _Deck->Update();
-    _Mission->Update();
-    _Menus->Update();
+    // Port-only: a layer with nothing shown is left alone (the menus' screens, kept through a battle: walked every frame
+    // of it before).
+    for (MCRmlLayer* const layer : {_Deck.get(), _Mission.get(), _Menus.get()})
+    {
+        if (layer->NeedsUpdate())
+        {
+            layer->Update();
+        }
+    }
     perf092.reset();
     perf092.emplace("p.rml.render");
     _Recorder->Begin(_Width, _Height);
