@@ -2534,7 +2534,14 @@ namespace
     {
         const auto vehicleOut = [](MCScriptRun&) { Drag(FirstForceVehicle(), InventoryColumn); };
         const auto vehicleOutRight = [](MCScriptRun&) { RightClick(FirstForceVehicle()); };
+        const auto clickVehicle = [](MCScriptRun&) { Click(FirstForceVehicle()); };
         const auto second = [] { return ForceUnit(1); };
+        const auto joinedVehicle = []
+        {
+            REQUIRE(MCMechBay::JoinForce(*GlobalLog()->VehicleList->Vehicles.front()));
+            GlobalLog()->NumberHoldings();
+        };
+
         // A whole 'Mech first in the force, then the damaged one worked on.
         const auto joined = []
         {
@@ -2570,6 +2577,10 @@ namespace
              {},
              true,
              second},
+            {"a 'Mech not worked on out of the force", Dragged(ForceUnit(1), InventoryColumn), Mechs, {}, true},
+            {"a 'Mech not worked on, right button", RightClicked(ForceUnit(1)), Mechs, {}, true},
+            {"a vehicle not worked on clicked", clickVehicle, Vehicles, joinedVehicle, true},
+            {"a vehicle not worked on out of the force", vehicleOut, Vehicles, {}},
         };
     }
 
@@ -2589,6 +2600,8 @@ namespace
             {"Escape with a spare MechWarrior in hand", EscapeCarrying(SpareGood), Pilots, EmptyFirst},
             {"a MechWarrior aboard a 'Mech with one", Dragged(SpareGood, ForceUnit(0)), Pilots, {}, true},
             {"a 'Mech's MechWarrior let go on another 'Mech", Dragged(ForcePilot(0), ForceUnit(1)), Pilots, {}, true},
+            {"the MechWarrior of a 'Mech not worked on out", Dragged(ForcePilot(1), InventoryColumn), Pilots, {}, true},
+            {"the MechWarrior of a 'Mech not worked on clicked", Clicked(ForcePilot(1)), Pilots, {}, true},
         };
     }
 
@@ -2659,6 +2672,8 @@ namespace
             ResourcePoints = ShortPoints;
         };
 
+        const auto second = [] { return ForceUnit(1); };
+
         using enum MCMechBay::MCKnob;
         constexpr MCShelf Parts = MCShelf::Components;
 
@@ -2694,6 +2709,9 @@ namespace
              true},
             {"REFIT ALL short of the store's price, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts, damagedShort,
              true},
+            {"REPAIR ALL on a 'Mech not worked on", Clicked(RepairAllOf(0)), Parts, {}, true, second},
+            {"REFIT ALL on a 'Mech not worked on, a spare for each", Clicked(RefitAllOf(0)), Parts, damagedWithSpares,
+             true, second},
         };
     }
 
@@ -3294,6 +3312,107 @@ TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLA
         }
 
         CHECK_EQ(logistics.WarriorList->Warriors.size(), spares);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 23 Dec): the first left press on a 'Mech in CLASSIC's 'MECH BAY picks its row and does
+/// what it does on the one picked: a slider follows the mouse, and what a drag takes along (the 'Mech, a part of it) is in
+/// hand once the mouse has moved, a click alone picking the row and nothing more. The right button's first press only
+/// picks the row. Red before: the left's too. (REPAIR ALL, REFIT ALL, a MechWarrior and a vehicle: the looks' script.)
+/// </summary>
+TEST_CASE_ISOLATED("game: the first left press on a 'Mech in CLASSIC's 'MECH BAY acts at once, the right's picks it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+    static_cast<void>(StartingCompany());
+    SetUpMechBay();
+    OpenShelf(MCPlanningTab::MechBay, MCShelf::Components);
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    MCLogMech& first = *force.front();
+    const MCMechBayClassic& bay = ClassicPages().MechBay();
+    MCSaid said;
+
+    // The second picked, so that a press on the first is its row's first.
+    const auto pickSecond = [&]
+    {
+        if (bay.PickedMech() != force[1])
+        {
+            Click(ForceUnit(1));
+        }
+
+        MCTestGame::RunFrame(Frame);
+        REQUIRE(bay.PickedMech() == force[1]);
+        static_cast<void>(said.Take());
+    };
+
+    const MCOnPage mechAt = ForceUnit(0);
+    const auto [mechX, mechY] = OnStage(mechAt.Stage.first, mechAt.Stage.second);
+
+    {
+        const MCTest::Scope scope("the armour's slider dragged");
+        pickSecond();
+        const int32_t armour = MCMechBay::Points(first.Armor, false);
+        SlideKnob(MCMechBay::MCKnob::Armor, true);
+        CHECK(bay.PickedMech().get() == &first);
+        CHECK(MCMechBay::Points(first.Armor, false) > armour);
+    }
+
+    {
+        const MCTest::Scope scope("the 'Mech clicked, the mouse not quite still");
+        pickSecond();
+        PixelMove(mechX, mechY, Frame);
+        PixelButton(SDL_BUTTON_LEFT, true, mechX, mechY, Frame);
+        PixelMove(mechX + 1.0f, mechY, Frame);
+        CHECK(!ClassicPages().Holds());
+        PixelButton(SDL_BUTTON_LEFT, false, mechX + 1.0f, mechY, Frame);
+        CHECK(bay.PickedMech().get() == &first);
+        CHECK_EQ(said.Take(), std::string());
+        // The press is over: the mouse goes on alone.
+        PixelMove(mechX, mechY + 60.0f, Frame);
+        CHECK(!ClassicPages().Holds());
+    }
+
+    {
+        const MCTest::Scope scope("the 'Mech dragged");
+        pickSecond();
+        Drag(mechAt, Nowhere, false);
+        CHECK(ClassicPages().Holds());
+        CHECK(bay.PickedMech().get() == &first);
+        LetGo(Nowhere);
+        CHECK(!ClassicPages().Holds());
+        CHECK_EQ(force.front().get(), &first);
+    }
+
+    {
+        const MCTest::Scope scope("a part of the 'Mech dragged to INVENTORY");
+        pickSecond();
+        const size_t fitted = MCMechBay::FittedCopies(first).size();
+        Drag(FittedWeapon(), InventoryColumn);
+        CHECK(bay.PickedMech().get() == &first);
+        CHECK_EQ(MCMechBay::FittedCopies(first).size(), fitted - 1);
+    }
+
+    for (const auto& [name, at] : {std::pair{"the 'Mech", ForceUnit(0)}, std::pair{"its REPAIR ALL", RepairAllOf(0)},
+                                   std::pair{"its MechWarrior", ForcePilot(0)}})
+    {
+        const MCTest::Scope scope(std::format("{} pressed with the right button", name));
+        pickSecond();
+        const int32_t points = ResourcePoints;
+        const size_t spares = GlobalLog()->WarriorList->Warriors.size();
+        RightClick(at);
+        CHECK(bay.PickedMech().get() == &first);
+        CHECK_EQ(force.front().get(), &first);
+        CHECK_EQ(ResourcePoints, points);
+        CHECK_EQ(GlobalLog()->WarriorList->Warriors.size(), spares);
+        CHECK_EQ(said.Take(), std::string());
     }
 }
 

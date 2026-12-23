@@ -107,6 +107,9 @@ namespace
     constexpr uint32_t ShortOfPointsMessage = 0x57;
     constexpr int StringBuffer = 0xfe;
 
+    /// <summary>Port-only: how far the mouse moves with the button down before it drags: more than a click's hand shakes it.</summary>
+    constexpr int DragFrom = 3;
+
     std::string GameString(uint32_t id)
     {
         return LoadGameString(id, StringBuffer);
@@ -172,6 +175,7 @@ MCMechBayClassic::MCRowState& MCMechBayClassic::RowOf(const std::shared_ptr<MCLo
 
 void MCMechBayClassic::SetUp()
 {
+    _Waiting.reset();
     _Carry.reset();
     _Knob.reset();
     _ButtonHeld.reset();
@@ -202,6 +206,7 @@ void MCMechBayClassic::KeepPickInForce()
 
 void MCMechBayClassic::OnHide()
 {
+    _Waiting.reset();
     // A column held is let go: its arrow drawn up again, its slider no longer following when the page comes back.
     _Knob.reset();
     _ButtonHeld.reset();
@@ -368,6 +373,11 @@ void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
         _ButtonHeld.reset();
     }
 
+    if (_Waiting.has_value())
+    {
+        WaitingMouse(kind, x, y);
+    }
+
     // What holds the mouse first: a carry, a knob, a scroll column held.
     if (_Carry.has_value())
     {
@@ -444,6 +454,33 @@ void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
     if (leftPress)
     {
         ScreenClick(x, y);
+    }
+}
+
+void MCMechBayClassic::WaitingMouse(int kind, int x, int y)
+{
+    const auto [pressedX, pressedY] = *_Waiting;
+
+    if (kind == MouseMove && std::max(std::abs(x - pressedX), std::abs(y - pressedY)) < DragFrom)
+    {
+        return;
+    }
+
+    _Waiting.reset();
+
+    if (kind != MouseMove)
+    {
+        return;
+    }
+
+    // Pressed again where it was, while that is still the row it picked (a co-op seat's rows can change under it).
+    int top = 0;
+    const std::optional<MCUnit> unit = UnitAt(pressedX, pressedY, true, top);
+    const std::shared_ptr<MCLogPart> picked = PickedUnit();
+
+    if (unit.has_value() && picked != nullptr && (unit->Mech == picked || unit->Vehicle == picked))
+    {
+        Mouse(MousePress, pressedX, pressedY, LeftButton);
     }
 }
 
@@ -524,6 +561,13 @@ bool MCMechBayClassic::OnWeaponsColumn(int paneX, int y, int top)
     const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
     return paneX >= ListRight - MCClassicTokens::Scroll::SliderWidth && paneX <= ListRight && y >= listTop &&
            y <= listTop + MCClassicTokens::UnitRow::RowListHeight;
+}
+
+bool MCMechBayClassic::OnWeaponsList(int paneX, int y, int top)
+{
+    const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
+    return paneX > ListLeft && paneX < ListContentRight && y > listTop &&
+           y < listTop + MCClassicTokens::UnitRow::RowListHeight;
 }
 
 std::optional<MCRmlScreen::MCDrawnList> MCMechBayClassic::ListAt(int x, int y)
@@ -798,10 +842,19 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         return;
     }
 
-    if (SelectedMech() != mech)
+    const bool right = button == RightButton;
+    const bool first = SelectedMech() != mech;
+
+    if (first)
     {
         Select(mech);
-        return;
+
+        // Release 12's first press only picked the row, and the right button's does. Port-only (Redux HD; the user's,
+        // 23 Dec): the left's then acts as on the row picked, below.
+        if (right)
+        {
+            return;
+        }
     }
 
     // The row's own point (1998's, the pane moved right on a wide stage); the icons keep the stage's.
@@ -809,7 +862,6 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
     const int localX = paneX - UnitsLeft;
     const int localY = y - top;
     const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
-    const bool right = button == RightButton;
 
     if (OnWeaponsColumn(paneX, y, top))
     {
@@ -828,8 +880,16 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         return;
     }
 
-    if (paneX > ListLeft && paneX < ListContentRight && y > listTop &&
-        y < listTop + MCClassicTokens::UnitRow::RowListHeight)
+    // What a drag takes along waits for one: a click alone picks the row.
+    const bool onList = OnWeaponsList(paneX, y, top);
+
+    if (first && (onList || localX < WholeMechRight))
+    {
+        _Waiting = {x, y};
+        return;
+    }
+
+    if (onList)
     {
         // A copy off the weapon list: taken out of the 'Mech, the inventory on its components.
         const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
@@ -939,6 +999,13 @@ void MCMechBayClassic::VehicleRowMouse(int kind, int x, int y, int button, const
     if (PickedUnit() != vehicle)
     {
         Select(vehicle);
+
+        // The left button's then waits for a drag, as a 'Mech's.
+        if (button == LeftButton)
+        {
+            _Waiting = {x, y};
+        }
+
         return;
     }
 

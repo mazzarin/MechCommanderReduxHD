@@ -514,6 +514,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** REFIT ALL in CLASSIC's 'MECH BAY offers to buy the parts you have no spare for from the store, at the
   price it names, as MODERN's does; a part the store is out of comes off, as it says. CANCEL leaves everything as it was.
   With nothing to buy there, or too few points, it asks what it always did: whether the damaged parts come off.
+- **Redux HD.** In CLASSIC's 'MECH BAY one press on a 'Mech you haven't picked works its REPAIR ALL, REFIT ALL, sliders and
+  weapon list, and one drag moves it, its MechWarrior or a weapon. The first press used to pick the 'Mech and do nothing
+  else, and with a vehicle too. The right button's first press still only picks.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
