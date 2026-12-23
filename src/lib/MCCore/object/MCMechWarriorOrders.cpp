@@ -27,6 +27,25 @@
 
 namespace
 {
+    /// <summary>
+    /// Whether an order of <paramref name="code"/> given with a delay (a group's later units') starts only once it's over
+    /// (MCTacticalOrder::Execute); any other starts at once, its delay left as it was.
+    /// </summary>
+    bool StartsWhenDue(MCTacticalOrderCode code)
+    {
+        switch (code)
+        {
+            case MCTacticalOrderCode::MoveToPoint:
+            case MCTacticalOrderCode::JumpToPoint:
+            case MCTacticalOrderCode::JumpToObject:
+            case MCTacticalOrderCode::PowerUp:
+            case MCTacticalOrderCode::PowerDown:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Whether movement cell (cellR, cellC) of tile (tileR, tileC) can be entered.</summary>
     bool CellPassable(int32_t tileR, int32_t tileC, int32_t cellR, int32_t cellC)
     {
@@ -465,7 +484,7 @@ auto MCMechWarrior::HasOrderToTell() const -> bool
         return true;
     }
 
-    const bool waitsForItsTime = ScenarioTime < CurTacOrder.DelayedTime;
+    const bool waitsForItsTime = StartsWhenDue(CurTacOrder.Code) && ScenarioTime < CurTacOrder.DelayedTime;
     const bool waitsToJump = CurTacOrder.IsJumpOrder() && IsJumping() == 0;
     return !waitsForItsTime && !waitsToJump;
 }

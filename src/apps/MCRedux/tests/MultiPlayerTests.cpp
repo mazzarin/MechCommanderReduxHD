@@ -1098,6 +1098,7 @@ TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as
     constexpr float NeverSeconds = 1.0e6f;
     constexpr float RegularSeconds = 30.0f;
     const auto game = std::make_shared<MCMultiPlayer>();
+    REQUIRE_EQ(game->Start(), 0);
     game->IsServer = true;
     game->InMission = true;
     game->MoverUpdateFrequency = RegularSeconds;
@@ -1185,9 +1186,11 @@ TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as
     betweenUpdates();
     CHECK_EQ(framesToUpdate(), 1);
 
+    // Stopped with a full chunk of its way just sent, which promises no more to come (MCMoveChunk::AwaitsMore).
     MCTacticalOrder stop;
     stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
     betweenUpdates();
+    CHECK_EQ(mech->GetMoveChunk().NumSteps, MCMoveChunk::MaxSteps);
     CHECK(framesToTell(stop) <= SoonFrames);
     CHECK_EQ(mech->GetMoveChunk().NumSteps, 1);
 
@@ -1201,6 +1204,19 @@ TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as
     CHECK(laterFrames <= DelayFrames + SoonFrames);
     CHECK(mech->GetMoveChunk().NumSteps > 1);
 
+    betweenUpdates();
+    CHECK(framesToTell(stop) <= SoonFrames);
+    betweenUpdates();
+    CHECK_EQ(framesToUpdate(), NoUpdate);
+
+    // One sent to an object sets off at once, whatever its place in its group.
+    MCTacticalOrder toObject;
+    toObject.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToObject, 0);
+    toObject.Target = MCBusyBattle::ObjectOf<MCGameObject>(MCBusyBattle::NearTankPart);
+    toObject.DelayedTime = ScenarioTime + MostFrames * MCBusyBattle::TurnSeconds;
+    betweenUpdates();
+    CHECK(framesToTell(toObject) <= SoonFrames);
+    CHECK(mech->GetMoveChunk().NumSteps > 1);
     betweenUpdates();
     CHECK(framesToTell(stop) <= SoonFrames);
     betweenUpdates();
