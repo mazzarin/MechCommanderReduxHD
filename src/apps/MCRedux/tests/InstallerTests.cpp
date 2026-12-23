@@ -5,6 +5,9 @@
 
 #include <sys/xattr.h>
 #endif
+#ifdef _WIN32
+#include <share.h>
+#endif
 #include "../MCHttpGet.h"
 #include "MCContentFixture.h"
 #include "MCScratchFolder.h"

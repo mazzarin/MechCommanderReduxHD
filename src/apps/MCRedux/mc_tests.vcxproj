@@ -40,6 +40,9 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions Condition="'$(MCTestsQuick)'=='true'">MC_TESTS_PRECOMPILED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -850,11 +853,15 @@
     <ClCompile Include="MCConsole.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="MCContentAtStart.cpp" />
+    <ClCompile Include="MCContentAtStart.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCCrashTrace.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="MCFirstStart.cpp" />
+    <ClCompile Include="MCFirstStart.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCGameFolder.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -875,7 +882,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="stdafx.cpp">
-      <PrecompiledHeader>Create</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\AblRuntimeTests.cpp" />
     <ClCompile Include="tests\AblTests.cpp" />
@@ -978,6 +985,9 @@
     </ClCompile>
     <ClCompile Include="tests\MCTestGuest.cpp" />
     <ClCompile Include="tests\MCTestMenus.cpp" />
+    <ClCompile Include="tests\MCTestsPrecompiled.cpp">
+      <PrecompiledHeader>Create</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\MechHandoverTests.cpp" />
     <ClCompile Include="tests\MechStopsTests.cpp" />
     <ClCompile Include="tests\MechTests.cpp" />
@@ -1110,7 +1120,16 @@
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\SavedPlay.h" />
     <ClInclude Include="tests\ScreenInput.h" />
+    <ClInclude Include="tests\stdafx.h" />
     <ClInclude Include="tests\TestGame.h" />
+  </ItemGroup>
+  <!-- Port-only: MCTestsQuick, which the Windows workflow gives a pushed branch's build, compiles the tests' own files
+       unoptimized, with their own headers in the precompiled one (tests\stdafx.h): they were two thirds of its compiling
+       (23 Dec: 1013 s, 133 with both). The game they test, in MCCore or among this project's files, stays optimized. -->
+  <ItemGroup Condition="'$(MCTestsQuick)'=='true'">
+    <ClCompile Update="tests\**\*.cpp">
+      <Optimization>Disabled</Optimization>
+    </ClCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

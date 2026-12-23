@@ -186,7 +186,7 @@ namespace
     const MCContentUpdater::MCSets WithoutHd = {"game"};
 
     /// <summary>The HD file's bytes in release 2.</summary>
-    std::string Terrain()
+    std::string TerrainArchive()
     {
         return Text(MCFilePatchFixture::PatchNew());
     }
@@ -1373,7 +1373,7 @@ TEST_CASE(
     UpdateToRelease2(release);
     const auto record = MCInstalled::Read(game);
     REQUIRE(record.has_value());
-    CHECK_EQ(record->SetBytes.at("hd"), uint64_t{Terrain().size()});
+    CHECK_EQ(record->SetBytes.at("hd"), uint64_t{TerrainArchive().size()});
     CHECK_EQ(record->SetBytes.at("game"), uint64_t{10 + 13 + 12});
 
     const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
@@ -1407,7 +1407,7 @@ TEST_CASE(
 
     // HD got again: its file fetched from its zip.
     ChangeSets(release, WithHd);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     CHECK(InstalledSets(release) == WithHd);
     CHECK_EQ(MCInstalled::Read(game)->Files.size(), size_t{4});
 
@@ -1510,12 +1510,12 @@ TEST_CASE("content updater: HD OPTIONS' REMOVE is planned from the record alone,
     CHECK(!record->Files.contains("HD/TERRAIN.HDA"));
     CHECK_EQ(record->Release, uint64_t{2});
     CHECK(record->List == MCSha256::Of(release.ListText));
-    CHECK_EQ(record->SetBytes.at("hd"), uint64_t{Terrain().size()});
+    CHECK_EQ(record->SetBytes.at("hd"), uint64_t{TerrainArchive().size()});
     CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
 
     // Got again, from the host.
     ChangeSets(release, WithHd);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     CHECK(InstalledSets(release) == WithHd);
 }
 
@@ -1674,14 +1674,14 @@ TEST_CASE("content updater: the 2x art and the full art switch at the release in
     const std::filesystem::path& game = release.Game.Path();
     release.Machine = BigMachine;
     UpdateToRelease2(release);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     CHECK_EQ(Read(game / "HD" / "palette.rgb"), std::string(Palette));
     CHECK(InstalledSets(release) == WithHd);
     const auto full = MCInstalled::Read(game);
     REQUIRE(full.has_value());
     // Release 2's four files and the palette.
     CHECK_EQ(full->Files.size(), size_t{5});
-    CHECK_EQ(full->SetBytes.at("hd"), uint64_t{Terrain().size() + Palette.size()});
+    CHECK_EQ(full->SetBytes.at("hd"), uint64_t{TerrainArchive().size() + Palette.size()});
     CHECK_EQ(full->SetBytes.at("hd2x"), uint64_t{TerrainAt2x.size() + Palette.size()});
 
     // The player picks the 2x art: only the terrain's 2x copy is fetched, the palette stays.
@@ -1703,7 +1703,7 @@ TEST_CASE("content updater: the 2x art and the full art switch at the release in
 
     // Back to the full art: fetched again (not a removal planned from the record), the 2x copy not kept.
     ChangeSets(release, WithHd, MCContentUpdater::MCPicked::Player);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     CHECK(InstalledSets(release) == WithHd);
     CHECK(!std::filesystem::exists(game / "Redux backup" / "HD" / "terrain.hda"));
 
@@ -1740,7 +1740,7 @@ TEST_CASE("content updater: the first start takes the machine's HD art where the
     CHECK_EQ(Read(game / "HD" / "terrain.hda"), std::string(TerrainAt2x));
     CHECK_EQ(Read(game / "HD" / "palette.rgb"), std::string(Palette));
     CHECK(install(WithHd, MCContentUpdater::MCPicked::Player) == WithHd);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     release.Machine = BigMachine;
     CHECK(install(WithHd, MCContentUpdater::MCPicked::Machine) == WithHd);
     CHECK(install(WithHd2x, MCContentUpdater::MCPicked::Player) == WithHd2x);
@@ -1760,7 +1760,7 @@ TEST_CASE("updater: HD OPTIONS shows the HD art's size and both sets' sizes; the
         CHECK(MCUpdater::HdPack().Installed);
         CHECK(!MCUpdater::HdPack().TwoX);
         CHECK(!MCUpdater::HdPack().TwoXChosen);
-        CHECK_EQ(MCUpdater::HdPack().Bytes, uint64_t{Terrain().size() + Palette.size()});
+        CHECK_EQ(MCUpdater::HdPack().Bytes, uint64_t{TerrainArchive().size() + Palette.size()});
         CHECK_EQ(MCUpdater::HdPack().TwoXBytes, uint64_t{TerrainAt2x.size() + Palette.size()});
         MCUpdater::CheckAtStart();
         REQUIRE(FramesUntilIdle());
@@ -2969,7 +2969,7 @@ TEST_CASE("updater: HD OPTIONS' choice takes HD out at the next start, and a lat
         CHECK(MCUpdater::HdPack().Managed);
         CHECK(MCUpdater::HdPack().Installed);
         CHECK(MCUpdater::HdPack().Chosen);
-        CHECK_EQ(MCUpdater::HdPack().Bytes, uint64_t{Terrain().size()});
+        CHECK_EQ(MCUpdater::HdPack().Bytes, uint64_t{TerrainArchive().size()});
         MCUpdater::CheckAtStart();
         CHECK(MCUpdater::HdPack().Hold == MCUpdater::MCHdHold::Looking);
         REQUIRE(FramesUntilIdle());
@@ -3011,7 +3011,7 @@ TEST_CASE("updater: HD OPTIONS' choice takes HD out at the next start, and a lat
     }
 
     REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     CHECK(InstalledSets(release) == WithHd);
 }
 
@@ -3061,7 +3061,7 @@ TEST_CASE("updater: HD gotten while another copy runs: RESTART leaves it for a l
     other->Release();
     CHECK(MCContentSwap::RunAtStart(*MakeDisk(), game, *started, RunningBuild).Outcome ==
           MCContentSwap::MCOutcome::Swapped);
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
 
     {
         MCUpdaterScope scope(release, false);
@@ -3162,7 +3162,7 @@ TEST_CASE("updater: STOP while the HD art's size changes keeps the pack at the s
         CHECK(!MCUpdater::HdPack().TwoXChosen);
         CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithHd);
         CHECK(InstalledSets(release) == WithHd);
-        CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+        CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
     }
 
     MCHostedRelease release("updater-hd-get-stop");
@@ -4302,7 +4302,7 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     REQUIRE(record.has_value());
     CHECK_EQ(record->Release, uint64_t{2});
     CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
-    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+    CHECK(Read(game / "HD" / "terrain.hda") == TerrainArchive());
 
     // Cut off, and QUIT: 1, and the next start carries on.
     PrepareFirstStart(release);
@@ -4433,7 +4433,7 @@ TEST_CASE(
     const auto withHd = install(0);
     REQUIRE(!withHd.has_value());
     REQUIRE(withHd.error().Kind == MCFailureKind::DiskFull);
-    CHECK(withHd.error().HdBytes >= Terrain().size());
+    CHECK(withHd.error().HdBytes >= TerrainArchive().size());
     const uint64_t rest = withHd.error().BytesNeeded - withHd.error().HdBytes;
     REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd).has_value());
 
@@ -4790,7 +4790,7 @@ TEST_CASE_ISOLATED("game: HD OPTIONS' HD PACK button gets HD with its size shown
     MCUpdaterScope scope(release, false);
     REQUIRE(MCTestGame::StartLogistics());
     const std::shared_ptr<MCPrefsScreen> prefs = OpenHdOptions();
-    CHECK_EQ(Line(*prefs, HdPackRow), std::format("{} to download.", MCUpdateWork::SizeText(Terrain().size())));
+    CHECK_EQ(Line(*prefs, HdPackRow), std::format("{} to download.", MCUpdateWork::SizeText(TerrainArchive().size())));
     CHECK_EQ(HdPackButton(*prefs), "Get");
     CHECK(Held(*prefs, HdArtSizeRow));
     CHECK_EQ(Line(*prefs, HdArtSizeRow), "Get the HD pack first.");
@@ -4828,7 +4828,7 @@ TEST_CASE_ISOLATED("game: HD OPTIONS' HD ART SIZE shows the machine's pick until
     const std::shared_ptr<MCPrefsScreen> prefs = OpenHdOptions();
     CHECK(!Held(*prefs, HdArtSizeRow));
     CHECK_EQ(MCRemadeTest::ChosenWords(*prefs, HdArtSizeRow), "Full");
-    const std::string full = MCUpdateWork::SizeText(Terrain().size() + Palette.size());
+    const std::string full = MCUpdateWork::SizeText(TerrainArchive().size() + Palette.size());
     const std::string twoX = MCUpdateWork::SizeText(TerrainAt2x.size() + Palette.size());
     CHECK_EQ(Line(*prefs, HdArtSizeRow),
              std::format("Picked for this computer. Full {}, 2x {} and half the memory.", full, twoX));
@@ -4984,7 +4984,7 @@ TEST_CASE_ISOLATED("game: HD OPTIONS' REMOVE asks first, then RESTART takes HD o
     MCUpdaterScope scope(release, false);
     REQUIRE(MCTestGame::StartLogistics());
     const std::shared_ptr<MCPrefsScreen> prefs = OpenHdOptions();
-    CHECK_EQ(Line(*prefs, HdPackRow), std::format("{}, installed.", MCUpdateWork::SizeText(Terrain().size())));
+    CHECK_EQ(Line(*prefs, HdPackRow), std::format("{}, installed.", MCUpdateWork::SizeText(TerrainArchive().size())));
     REQUIRE_EQ(HdPackButton(*prefs), "Remove");
 
     // Asked first: CANCEL keeps it.

@@ -323,10 +323,12 @@ jobs:
       # The shaders' dxc is fetched by the build itself (MCFetchDxc in src/MechCommander.props). A work build goes
       # without whole-program optimization, so a run after the first compiles only what changed and links quickly. A
       # full build takes longer without it (MCCore 10 min, not 4: every function is compiled, not only those the
-      # programs reach). A release keeps each project's own setting, as upstream's releases do, and builds only what it
-      # ships, the game and the editor (their libraries by their references; SolutionDir as the solution gives it, for
-      # MechCommander.props' folders): the tests ran on the same commit's push run, and their whole-program link took
-      # 15 of release 13's first run's 32 minutes.
+      # programs reach). A pushed branch's compiles the tests' own files unoptimized (MCTestsQuick, mc_tests.vcxproj's);
+      # one run by hand, as before a release, compiles and so tests them as optimized as the game's. A release keeps
+      # each project's own setting, as upstream's releases do, and builds only what it ships, the game and the editor
+      # (their libraries by their references; SolutionDir as the solution gives it, for MechCommander.props' folders):
+      # the tests ran on the same commit's push run, and their whole-program link took 15 of release 13's first run's 32
+      # minutes.
       # The 64-bit compiler and linker (PreferredToolArchitecture): the 32-bit-hosted ones ran out of memory there
       # linking mc_tests with whole-program optimization (C1002).
       # A work build links in full (LinkIncremental=false): with /DEBUG and without whole-program optimization the
@@ -346,7 +348,8 @@ jobs:
             msbuild src\apps\MCEditor\MCEditor.vcxproj @common $solution "-flp:logfile=msbuild-editor.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0) { throw "MSBuild (MCEditor) failed with exit code $LASTEXITCODE." }
           } else {
-            $work = @('src\MCRedux.slnx') + $common + @('-p:WholeProgramOptimization=false', '-p:LinkIncremental=false')
+            $quick = ($env:GITHUB_EVENT_NAME -eq 'push').ToString().ToLowerInvariant()
+            $work = @('src\MCRedux.slnx') + $common + @('-p:WholeProgramOptimization=false', '-p:LinkIncremental=false', "-p:MCTestsQuick=$quick")
             msbuild @work "-flp:logfile=msbuild.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0 -and (Select-String -LiteralPath msbuild.log -SimpleMatch 'LNK1235' -Quiet)) {
               Write-Output "::warning::A link refused MCCore.lib (LNK1235): building again, which only links."
