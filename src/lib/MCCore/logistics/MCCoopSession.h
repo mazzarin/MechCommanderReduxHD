@@ -248,6 +248,8 @@ public:
     /// <summary>Hosts the copy this game keeps of co-op campaign <paramref name="id"/> in its room, at its mission. Whether it could be.</summary>
     static bool HostKept(std::string_view id);
 
+    /// <summary>The host: chooses the campaign's mission in its room (its mission file's scenario), every player told the seats again.</summary>
+    bool ChooseMission();
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CAMPAIGNS' and LOAD GAME's co-op HOST GAME once its room is
     /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
@@ -688,8 +690,6 @@ private:
 
     /// <summary>The host's: its table's nonce, key and signature for the campaign, signed again when either changes.</summary>
     const MCCoopSeatTable& Signed();
-    /// <summary>The host: chooses the campaign's mission in its room (its mission file's scenario), every player told the seats again.</summary>
-    bool ChooseMission();
     /// <summary>
     /// The host: the campaign saved again (its serial a step on when the save changed), kept, and each seat's image
     /// taken from it. Whether it was made and kept (logged when not; its serial as it was, the save before it held,

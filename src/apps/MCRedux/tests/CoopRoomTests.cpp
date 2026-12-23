@@ -4949,6 +4949,14 @@ TEST_CASE_ISOLATED(
     const std::string mission = room.LoadedMission;
     const std::string id = Session().Campaign.Id;
     REQUIRE(room.HasMission());
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(CancelledMissionPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+
+    // The campaign the room holds is ahead of this game's copy on disk, as one taken over may be.
+    Session().Campaign.Serial++;
+    const uint32_t serial = Session().Campaign.Serial;
+    const auto nonce = Session().TableShown().Nonce;
     room.CancelMission();
     Settle();
     REQUIRE(!room.HasMission());
@@ -4957,7 +4965,9 @@ TEST_CASE_ISOLATED(
     CHECK(room.HasMission());
     CHECK_EQ(room.LoadedMission, mission);
     CHECK_EQ(Session().Campaign.Id, id);
-    CheckRoomGoesOn();
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK(Session().TableShown().Nonce == nonce);
+    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
 }
 
 /// <summary>
