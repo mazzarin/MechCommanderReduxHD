@@ -24,6 +24,8 @@ namespace
     constexpr size_t FewestSetApart = 3;
     /// <summary>A number at a word's end isn't its letters from this many digits; one may be ("n0").</summary>
     constexpr size_t NumberDigits = 2;
+    /// <summary>A word's last digit is read as only a number too ("Bob7"), but these: e and a, they end everyday words so.</summary>
+    constexpr std::string_view LastLetterDigits = "34";
     /// <summary>The most of a letter in a row the words keep (MCNameWords::KeptDoubled).</summary>
     constexpr size_t MostDoubled = 2;
     /// <summary>
@@ -312,6 +314,27 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="own"/> (<see cref="Bare"/>'s) with no word's last digit, but one that may well be its last letter
+    /// (<see cref="LastLetterDigits"/>).
+    /// </summary>
+    MCReading Numberless(MCReading own)
+    {
+        ForEachWord(own.Text,
+                    [&](size_t start, size_t end)
+                    {
+                        const size_t last = end - 1;
+                        const char digit = own.Text[last];
+
+                        if (last > start && IsDigit(digit) && !IsDigit(own.Text[last - 1]) &&
+                            !LastLetterDigits.contains(digit))
+                        {
+                            Blank(own.Text, last, end);
+                        }
+                    });
+        return own;
+    }
+
+    /// <summary>
     /// <paramref name="text"/> with <paramref name="letter"/> of each character, no more than <paramref name="most"/> (of
     /// the letter) in a row; each one's place is its place in <paramref name="text"/>.
     /// </summary>
@@ -428,11 +451,17 @@ namespace
         {
             FindTyped(reading, found);
             const MCReading spaced = Spaced(reading);
+            const MCReading bare = Bare(spaced);
             FindWords(spaced, found);
 
-            if (const MCReading bare = Bare(spaced); bare.Text != spaced.Text)
+            if (bare.Text != spaced.Text)
             {
                 FindWords(bare, found);
+            }
+
+            if (const MCReading numberless = Numberless(bare); numberless.Text != bare.Text)
+            {
+                FindWords(numberless, found);
             }
         };
 
