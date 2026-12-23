@@ -12,6 +12,7 @@
 #include "main/MCGameContext.h"
 #include "platform/MCAddressKey.h"
 #include "platform/MCMemoryLedger.h"
+#include "platform/MCMemoryRoom.h"
 #include "platform/MCSharpLines.h"
 #include "platform/MCThreadPriority.h"
 #include "platform/MCUploadSlots.h"
@@ -320,6 +321,12 @@ namespace MCHdArtParts
     };
 
     inline constexpr size_t AheadKinds = 8;
+
+    /// <summary>Port-only: the bytes a fill's reader takes of the slots at a time (its frames put in them in turn).</summary>
+    inline constexpr size_t FillLeaseBytes = size_t{8} << 20;
+
+    /// <summary>Port-only: the bytes in a MB, as the frame log's notes of the hold count them.</summary>
+    inline constexpr double BytesPerMb = 1024.0 * 1024.0;
 
     /// <summary>
     /// Port-only (HD art): a numbered folder's frame drawn the first time, whose next ones the reading thread reads: its
@@ -1205,6 +1212,39 @@ namespace MCHdArtParts
     };
 
     /// <summary>
+    /// Port-only (StageForGpu): why a frame of the fill's isn't put in the upload slots: it never can be, or the slots are
+    /// full now.
+    /// </summary>
+    enum class StageMiss
+    {
+        Never,
+        Full,
+    };
+
+    /// <summary>Port-only (StageForGpu): why a frame wasn't put in the slots, and the room it needed there.</summary>
+    struct StageMissed
+    {
+        StageMiss Why = StageMiss::Never;
+        size_t Need = 0;
+    };
+
+    /// <summary>Port-only (SPEC-memory.md's plan): the art's room and its parts now, as the ledger counts them.</summary>
+    struct ArtParts
+    {
+        MCMemoryRoom::MCArtRoom Room;
+        /// <summary>The hold's stored bytes (MCFastFile::HeldBytes).</summary>
+        uint64_t Held = 0;
+        /// <summary>What none of the shares takes back: the kept unpacked streams, what's read ahead, frames let go that live on.</summary>
+        uint64_t Rest = 0;
+        /// <summary>The kept unpacked streams, of Rest (MCFastFile::KeepStreamsUpTo).</summary>
+        uint64_t Kept = 0;
+        /// <summary>The frames' records (never let go of while the GPU holds their pictures) and ColourFloorBytes.</summary>
+        uint64_t Floor = 0;
+        /// <summary>The GPU's HD pictures when they're in the same room (shared memory), else 0.</summary>
+        uint64_t Pictures = 0;
+    };
+
+    /// <summary>
     /// A frame to read ahead (AskAhead): its folder (FolderIndex), its key there and its draw's size (0 x 0: any, as
     /// DecodeHdf takes it); or (Steps) a numbered folder's frame with its in-betweens, from the first up to the first its
     /// archive lacks (and with TurnMiddles its turn middles'), of any size (each checked at its first draw, as a
@@ -1276,12 +1316,70 @@ namespace MCHdArtParts
     State& TheState();
 
     void NoteLoadFolder(const std::filesystem::path& folder);
+    void NoteBriefingFillFolders(State& state, std::span<const std::filesystem::path> folders);
+    bool TakenOff(const State& state, const std::filesystem::path& folder);
+    uint64_t TakenOffBytes(State& state);
     void CountLetGo(State& state, const std::shared_ptr<const MCHdArt::Frame>& frame);
+    void KeepRead(State& state, const FrameKey& key, Cached& cached, std::shared_ptr<MCHdArt::Frame> frame);
+    void Number(State& state, const FrameKey& key, Cached& cached);
     std::pair<uint32_t, uint32_t> RunSpan(const std::vector<AheadRead>& run);
+    void Unasked(ReadAhead& ahead, const AheadRead& read);
+    void StopGpuRoomWaits(ReadAhead& ahead);
+    bool OpensFor(const ReadAhead& ahead, const std::filesystem::path& path, const std::filesystem::path& pack);
+    std::optional<WaitingRead> TakeWaiting(ReadAhead& ahead, uint64_t number);
+    void DropEmptyIndex(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
+    bool HoldPending(const ReadAhead& ahead);
     bool HoldsArchive(const MCHdArchive& archive);
+    double FillShareOf(const HoldQueue& holding);
+
+    /// <summary><paramref name="from"/> less <paramref name="take"/>, 0 when it takes it all.</summary>
+    constexpr uint64_t Less(uint64_t from, uint64_t take)
+    {
+        return from > take ? from - take : 0;
+    }
+
+    ArtParts ArtPartsNow();
     void QueueHold(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
+    void BeginHolding(HoldQueue& holding);
+    void LetGoTakenOff(State& state);
     bool AheadHas(const ReadAhead& ahead, const FrameKey& key);
     void StartReaders(ReadAhead& ahead);
+
+    /// <summary>
+    /// Port-only: calls <paramref name="look"/> with the names an ask of numbered <paramref name="frame"/> reads, in order:
+    /// the frame and its in-betweens, its loop's wrap's in-betweens, and with <paramref name="turnMiddles"/> each turn
+    /// middle with its in-betweens and its wrap's, each run up to the first name <paramref name="look"/> says the archive
+    /// lacks (it returns false). ExpandAsks' reads and the opening's bytes (FolderGpuBytes).
+    /// </summary>
+    template <typename Look> void ForEachStep(int32_t frame, bool turnMiddles, const Look& look)
+    {
+        for (int32_t step = 0; step < MaxInBetweenSteps && look(NumberedKey(frame, step)); ++step)
+        {
+        }
+
+        // A walk's loop's wrap (the last frame a tree plays, where its art draws more): its in-betweens toward the first
+        // frame, up to the first the archive lacks.
+        for (int32_t step = 1; step < LegsInBetweenSteps && look(NumberedKey(frame, WrapBetweenStep(step))); ++step)
+        {
+        }
+
+        // Each turn middle, then its in-betweens (and its wrap's), up to the first the archive lacks.
+        for (const int32_t turn : {TurnStep, TurnMirroredStep})
+        {
+            for (int32_t step = 0; turnMiddles && step < LegsInBetweenSteps &&
+                                   look(NumberedKey(frame, step == 0 ? turn : TurnBetweenStep(turn, step)));
+                 ++step)
+            {
+            }
+
+            for (int32_t step = 1; turnMiddles && step < LegsInBetweenSteps &&
+                                   look(NumberedKey(frame, WrapBetweenStep(TurnBetweenStep(turn, step))));
+                 ++step)
+            {
+            }
+        }
+    }
+
     void ForgetAhead();
     std::shared_ptr<const MCHdArt::Frame> Cache(const FrameKey& key, int32_t width, int32_t height, int32_t frames = 0);
     bool PackReadable();
@@ -1289,10 +1387,25 @@ namespace MCHdArtParts
     size_t RoomIn(size_t budget);
     AheadKind KindOf(MCHdArt::ReadAs as);
     size_t RoomFor(MCHdArt::ReadAs as);
-    void ClearOpening(State& state);
+    std::vector<FrameAsk> PacketAsks(std::span<const MCHdArt::PacketAhead> packets);
 
     // MCHdArtPictures.cpp: the menus' and maps' pictures
     void KeepMapPicturesRead(bool wait = false);
+
+    // MCHdArtFill.cpp: the mission's pictures on the GPU
+    size_t FillRoomBytes(const MCUploadSlots& slots);
+    std::expected<MCHdArt::StagedPicture, StageMissed> StageForGpu(MCUploadSlots& slots,
+                                                                   std::shared_ptr<MCUploadSlots::MCLease>& lease,
+                                                                   MCHdArt::Frame& frame, bool bc7);
+    void DropGpuReads(ReadAhead& ahead);
+    std::vector<MCHdArt::OpeningPacket> OpeningOf(std::string_view mission);
+    void SetMissionOpening(State& state, std::string_view mission, std::vector<MCHdArt::OpeningPacket> packets,
+                           std::span<const std::filesystem::path> folders);
+    std::vector<std::filesystem::path> OpeningFolders(const State& state);
+    void ClearOpening(State& state);
+    void UpdateGpuFill(State& state);
+    void StopFilling();
+    void StopGpuFill(State& state);
 
     // MCHdArtDiagnostics.cpp: the trace
     /// <summary>The trace, one for the program, made the first time it's asked for (its static is there).</summary>

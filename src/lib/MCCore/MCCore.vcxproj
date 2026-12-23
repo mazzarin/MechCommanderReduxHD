@@ -595,6 +595,7 @@
     <ClCompile Include="sprite\MCGVAppearanceType.cpp" />
     <ClCompile Include="sprite\MCHdArt.cpp" />
     <ClCompile Include="sprite\MCHdArtDiagnostics.cpp" />
+    <ClCompile Include="sprite\MCHdArtFill.cpp" />
     <ClCompile Include="sprite\MCHdArtFrames.cpp" />
     <ClCompile Include="sprite\MCHdArtPack.cpp" />
     <ClCompile Include="sprite\MCHdArtPictures.cpp" />
