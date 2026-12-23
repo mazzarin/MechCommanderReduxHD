@@ -63,6 +63,12 @@ public:
     /// </summary>
     std::optional<float> Feet;
 
+    /// <summary>
+    /// Port-only (Redux HD): the columns of the picture drawn, from <see cref="X"/> (the first and the last); all of them
+    /// by default. Only a part drawn at 1:1 has them (an open gate's parts: MCGate::Posts).
+    /// </summary>
+    std::optional<std::array<int32_t, 2>> Columns;
+
 private:
     /// <summary>Clamps <see cref="FrameNum"/> to the table's last frame.</summary>
     void ClampFrame();

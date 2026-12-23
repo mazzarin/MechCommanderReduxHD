@@ -930,6 +930,7 @@
     <ClCompile Include="tests\FrameHashTests.cpp" />
     <ClCompile Include="tests\GameFolderTests.cpp" />
     <ClCompile Include="tests\GameSessionTests.cpp" />
+    <ClCompile Include="tests\GateTests.cpp" />
     <ClCompile Include="tests\GlobalMapBuildTests.cpp" />
     <ClCompile Include="tests\GpuChannelsTests.cpp" />
     <ClCompile Include="tests\GpuDrawingTests.cpp" />

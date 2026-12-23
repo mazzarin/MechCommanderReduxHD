@@ -857,6 +857,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   ones have the body.
 - A Centurion facing the screen's left is drawn once (OB-301). Its arms have its body drawn in them, and the original
   drew its mirrored body behind them too: a second helmet showed beside its own, most of all as it limped.
+- A unit in an open gate is drawn over the gate's floor, in front of its far post and behind its near one (OB-312). In
+  the original it went under the floor and both posts in the half of the opening farther up the screen.
 - **Redux HD.** A mech limping, starting or stopping as it faces straight up or down the screen no longer loses part of a
   leg: the HD pictures between those facings, made of two different steps, aren't drawn.
 - A mech lowering its guns as it walks or runs to the screen's left keeps its stride (OB-300). The original set its body
