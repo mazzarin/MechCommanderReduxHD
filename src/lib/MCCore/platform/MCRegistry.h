@@ -28,6 +28,12 @@ namespace MCRegistry
     /// </summary>
     void Write(std::string_view keyName, std::string_view valueName, std::string_view data);
 
+    /// <summary>
+    /// Port-only: <paramref name="path"/>, another small file of the player's (the single missions won), saved as the
+    /// registry's is: behind, durably, the newest text asked for; a failed save is logged and leaves the file as it was.
+    /// </summary>
+    void Save(const std::filesystem::path& path, std::string text);
+
     /// <summary>Waits until every value written is in the file (tests; not while saves are held).</summary>
     void WaitForSaves();
 

@@ -6,6 +6,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCRegistry.h"
 
 #include <nlohmann/json.hpp>
 
@@ -36,8 +37,6 @@ namespace
     /// <summary>The most wins kept (one a mission: every package's is under 700), and the file's most bytes read.</summary>
     constexpr size_t MostWins = 4096;
     constexpr std::uintmax_t MostWinsBytes = 1024 * 1024;
-    /// <summary>The written file's name while it's written, before it takes the file's place.</summary>
-    constexpr std::string_view WritingSuffix = ".new";
     /// <summary>Beside it, the wins' file found not to be a list of wins, set aside before a win writes over it.</summary>
     constexpr std::string_view SetAsideSuffix = ".bad";
     /// <summary>The file's indent: one space a level, readable and small.</summary>
@@ -854,26 +853,6 @@ void MCSoloMissions::WriteWins() const
                         {WhenMember, win.When}});
     }
 
-    const std::string text = nlohmann::json{{FormatMember, WinsFormat}, {WinsMember, std::move(wins)}}.dump(WinsIndent);
-    // Written beside it, then in its place: a write cut short leaves the wins as they were.
-    std::filesystem::path writing = path;
-    writing += MCFileSystem::FromUtf8(WritingSuffix);
-    std::ofstream file(writing, std::ios::binary | std::ios::trunc);
-    file << text;
-    file.close();
-    std::error_code error;
-
-    if (!file)
-    {
-        SDL_Log("Solo missions: the wins can't be written to %s", MCFileSystem::ToUtf8(writing).c_str());
-        return;
-    }
-
-    std::filesystem::rename(writing, path, error);
-
-    if (error)
-    {
-        SDL_Log("Solo missions: the wins can't take %s's place (%s)", MCFileSystem::ToUtf8(path).c_str(),
-                error.message().c_str());
-    }
+    // Durably (a power cut leaves the wins as they were), and behind: the mission's end waits for no disk.
+    MCRegistry::Save(path, nlohmann::json{{FormatMember, WinsFormat}, {WinsMember, std::move(wins)}}.dump(WinsIndent));
 }

@@ -2822,8 +2822,15 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK(solo.Rows().at(row).Won.empty());
     CHECK_EQ(solo.StepLine(), "3 missions");
 
-    // THEGUNS won, as a won single mission's end tells it (MCMission): its row and page say today.
-    MCSoloMissions::Game().Won(guns, std::nullopt);
+    // THEGUNS won, as a won single mission's end tells it (MCMission): its row and page say today. The mission's end
+    // waits for no disk: with it slow, the win isn't there yet.
+    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    {
+        const MCRegistry::MCSavesHeld held;
+        MCSoloMissions::Game().Won(guns, std::nullopt);
+        CHECK(!std::filesystem::exists(winsPath));
+    }
+
     SettleWindow();
     CHECK_EQ(solo.Rows().at(row).Won, "Today");
     CHECK_EQ(solo.StepLine(), "3 missions · 1 won");
@@ -2832,7 +2839,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK_EQ(MCRemadeTest::Words(solo, "page-won"), "Today");
 
     // Kept in the user folder: a list of its own, as the next start makes it, reads it.
-    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    MCRegistry::WaitForSaves();
     CHECK(std::filesystem::is_regular_file(winsPath));
     const auto wonAgain = [guns](MCSoloMissions& list)
     {
@@ -2863,6 +2870,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(asideFile), std::istreambuf_iterator<char>()), NotWins);
     asideFile.close();
     broken.Won(guns, std::nullopt);
+    MCRegistry::WaitForSaves();
     MCSoloMissions after;
     CHECK(wonAgain(after));
     std::error_code removed;
