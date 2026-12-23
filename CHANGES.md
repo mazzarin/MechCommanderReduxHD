@@ -762,6 +762,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   older. A long name with an emoji at its end is no longer cut in the middle of it.
 - **Redux HD.** An internet game that is on MechCommander Online too no longer opens a second room there while its
   players plan the battle or load it.
+- **Redux HD.** A co-op room hosted by RETRY, after it couldn't be the first time, plays the campaign picked for it.
+  Before, it was an ordinary match's room.
 
 ### Graphics and Text
 

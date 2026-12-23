@@ -3363,6 +3363,47 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
 }
 
 /// <summary>
+/// Port fix (Redux HD): a co-op room that couldn't be hosted at first (another program holds the port) has its campaign
+/// when RETRY hosts it; CANCEL drops both. Red before: RETRY's room was an ordinary match's, the campaign forgotten.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room hosted by RETRY has the campaign picked for it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29698";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    MCTestGuest::OpenLan();
+    const MCGuiHandle<MCGamesScreen> lan = MCGamesScreenOf(MCGamesWhere::Lan);
+    REQUIRE(lan);
+    lan->SetPlayerName(std::string(CoopNames[0]));
+    MultiPlayer()->SessionManager->ConnectTcp(std::format("127.0.0.1:{}", Port));
+    auto other = std::make_unique<MCTestGuest::Host>();
+    REQUIRE(other->Open(Port, "OTHER", "OTHER'S GAME"));
+    const MCHostWindow::MCHost host{.GameName = std::string(CoopGameName),
+                                    .MaxPlayers = static_cast<int32_t>(MCCoopCampaign::MostSeats)};
+    int32_t up = 0;
+    const auto refused = [&]
+    { return MCTestGuest::SettleUntil([] { return MCTestGuest::DialogText() == "Couldn't set up your game."; }); };
+
+    // CANCEL, then HOST GAME again and RETRY.
+    lan->HostFor(host, [&up] { up += 10; });
+    REQUIRE(refused());
+    MCTestGuest::PressDialogCancel();
+    lan->HostFor(host, [&up] { up++; });
+    REQUIRE(refused());
+    CHECK_EQ(up, 0);
+    other.reset();
+    MCTestGuest::PressDialogOk();
+    REQUIRE(MCTestGuest::SettleUntil(MCTestGuest::InRoom));
+    CHECK_EQ(up, 1);
+}
+
+/// <summary>
 /// Port-only (Redux HD): the co-op HOST GAME asks for the player's name as INTERNET does: with none entered before, its
 /// box is empty and has the keys, and HOST GAME waits for one (spaces aren't one, nor is a name the seats can't hold or
 /// that is too long to be remembered); the name typed is the player's in the room and the first seat's, and is

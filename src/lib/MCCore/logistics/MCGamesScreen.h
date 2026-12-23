@@ -294,8 +294,11 @@ private:
     void ShowWait();
     /// <summary>The join's or the host's end: its room opened, or its refusal said over the list.</summary>
     void Ended(MCGameJoin::MCEnd end);
-    /// <summary>Its refusal said, with RETRY or UPDATE when they can help.</summary>
-    void SayRefusal();
+    /// <summary>
+    /// Its refusal said, with RETRY or UPDATE when they can help; RETRY's room does <paramref name="roomUp"/> once it's up
+    /// (<see cref="HostFor"/>'s, none for any other).
+    /// </summary>
+    void SayRefusal(std::function<void()> roomUp);
     /// <summary>The focus to the first game, once the first rows have come and are laid out.</summary>
     void FocusFirstRow();
     /// <summary>

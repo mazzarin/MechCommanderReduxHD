@@ -1420,17 +1420,11 @@ void MCGamesScreen::BeginHost(const MCHostWindow::MCHost& host)
 void MCGamesScreen::Begin(MCGameJoin::MCAsk ask)
 {
     _Entered = false;
-    const bool hosting = ask.Hosting;
 
     if (!_Join.Begin(std::move(ask)))
     {
-        // Port-only (the workspace's SPEC-coop.md, "Hosting"): a host refused, its work once the room is up goes too.
-        if (hosting)
-        {
-            _RoomUp = nullptr;
-        }
-
-        SayRefusal();
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): a host refused, its work once the room is up is RETRY's.
+        SayRefusal(std::exchange(_RoomUp, nullptr));
         return;
     }
 
@@ -1552,7 +1546,7 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
         }
         case MCGameJoin::MCEnd::Refused:
         {
-            _RoomUp = nullptr;
+            std::function<void()> roomUp = std::exchange(_RoomUp, nullptr);
 
             // The change the join ran in called off, the list staying up, then why said over it.
             if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running())
@@ -1576,13 +1570,13 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
                 return;
             }
 
-            SayRefusal();
+            SayRefusal(std::move(roomUp));
             return;
         }
     }
 }
 
-void MCGamesScreen::SayRefusal()
+void MCGamesScreen::SayRefusal(std::function<void()> roomUp)
 {
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
     // A pin on this screen (null once it is gone), held by the caller for the length of its call (gui/MCGuiRef.h).
@@ -1595,7 +1589,8 @@ void MCGamesScreen::SayRefusal()
     {
         say.Main = RetryWord;
         say.Other = CancelWord;
-        say.OnMain = [me, asked = *_Join.Asked(), reclaim = _ReclaimJoin ? _ReclaimHosted : std::string()]
+        say.OnMain = [me, asked = *_Join.Asked(), reclaim = _ReclaimJoin ? _ReclaimHosted : std::string(),
+                      roomUp = std::move(roomUp)]
         {
             const std::shared_ptr<MCGamesScreen> screen = me();
 
@@ -1621,6 +1616,9 @@ void MCGamesScreen::SayRefusal()
                 screen->_ReclaimJoin = true;
             }
 
+            // Port fix (Redux HD): the host's work once its room is up goes with it: a co-op campaign's room hosted by
+            // RETRY was an ordinary match's.
+            screen->_RoomUp = roomUp;
             screen->Begin(asked);
         };
     }
