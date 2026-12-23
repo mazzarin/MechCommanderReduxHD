@@ -2528,6 +2528,43 @@ TEST_CASE_ISOLATED("game: a change of screen changes the campaign's data once da
     REQUIRE(MCFanCampaign::Change(std::nullopt));
 }
 
+/// <summary>
+/// RETURN TO GAME names the campaign it goes back to: a fan campaign by its own name, as CONTINUE does. Red before: by the
+/// slot it fills, "Original campaign".
+/// </summary>
+TEST_CASE_ISOLATED("game: RETURN TO GAME names the fan campaign it goes back to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    NewCampaign();
+    RunWhileChanging();
+    BackFromBriefing();
+    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Original campaign · Operation 1, Mission 1");
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // The package names its campaign alone, so the mission's data is the game's own still.
+    REQUIRE(MCFanCampaign::Change(std::string(SoloPackId)));
+    Panel(MCMainPanel::Main).Refresh();
+    SettleWindow();
+    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Solo's Own · Operation 1, Mission 1");
+    GlobalLog()->CurrentMission = -1;
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+}
+
 namespace
 {
     /// <summary>

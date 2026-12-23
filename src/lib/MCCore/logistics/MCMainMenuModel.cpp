@@ -410,10 +410,13 @@ auto MCMainMenuModel::Choices() -> MCChoices
     if (choices.Returns)
     {
         const MCSaves::MCSave playing = MCSaves::Unsaved(PlayedCampaign(), logistics->CurrentMission, 0);
-        choices.ReturnLine = Solo           ? std::string(SoloReturn)
-                             : playing.Read ? std::format(LineFormat, MCSaves::CampaignName(playing.Campaign),
-                                                          Stands(playing.Operation, playing.Mission))
-                                            : std::string(MCSaves::CampaignName(playing.Campaign));
+        // As CONTINUE names it: a fan campaign by its own name.
+        const std::string campaign =
+            MCMainMenuModel::NamesOf(playing.Campaign, MCFanCampaign::InPlayId(), KnownPackages()).Whole;
+        choices.ReturnLine = Solo ? std::string(SoloReturn)
+                             : playing.Read
+                                 ? std::format(LineFormat, campaign, Stands(playing.Operation, playing.Mission))
+                                 : campaign;
     }
     else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.LatestOfAll(); latest.has_value())
     {
