@@ -178,6 +178,7 @@ namespace
     constexpr std::string_view SwitchedShopPort = "29489";
     constexpr std::string_view HostLeavesLoadingPort = "29444";
     constexpr std::string_view UnlistedGuestPort = "29445";
+    constexpr std::string_view CancelledMissionPort = "29494";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -4923,6 +4924,40 @@ namespace
                              .Operation = named.Operation,
                              .Mission = named.Mission};
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the host cancels its co-op room's wait for a guest's
+/// files, which drops the mission (MCRoomModel::CancelMission), then chooses the same campaign again: the room is at its
+/// mission again, the campaign as it was. Red before: CHOOSE took the room as playing it already, and it could never start.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op room whose mission the host cancelled is at it again once its campaign is chosen again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(CancelledMissionPort, TwoSeats);
+    MCRoomModel& room = GlobalLog()->Room;
+    const std::optional<MCCoopChoice> plays = MCChooseCampaignModel::RoomsChoice();
+    REQUIRE(plays.has_value());
+    const std::string mission = room.LoadedMission;
+    const std::string id = Session().Campaign.Id;
+    REQUIRE(room.HasMission());
+    room.CancelMission();
+    Settle();
+    REQUIRE(!room.HasMission());
+    CHECK(MCChooseCampaignModel::Host(*plays));
+    Settle();
+    CHECK(room.HasMission());
+    CHECK_EQ(room.LoadedMission, mission);
+    CHECK_EQ(Session().Campaign.Id, id);
+    CheckRoomGoesOn();
 }
 
 /// <summary>

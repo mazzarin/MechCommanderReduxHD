@@ -1305,10 +1305,20 @@ namespace
             { return MCMcoSeats::CameByRelay(id) || (game.FeaturesOf(id) & MCMatchFeature::FromMenus) != 0; });
     }
 
-    /// <summary>Port-only (the same): whether this game's results offer its host NEXT MISSION in the session (GoesOnInSession).</summary>
+    /// <summary>
+    /// Port-only (the same): whether this game's results offer its host NEXT MISSION in the session (GoesOnInSession): a
+    /// launcher's, or one's from the menus who hosted the mission from its start. A match of MCO's it took over has none.
+    /// </summary>
     bool OffersGoingOn()
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (!LauncherCoop() &&
+            (!MatchRoom.has_value() || !MatchRoom->Hosting || MatchRoom->From == MCRoomEnd::MCGames::Mco))
+        {
+            return false;
+        }
+
         return game != nullptr && game->IsHost && GoesOnInSession(*game) && !GoingOn.has_value() &&
                !Ending.has_value() && Way != MCRoomWay::SameSession && !DoneChosen && game->SessionManager != nullptr &&
                game->SessionManager->CurrentSession() != nullptr;

@@ -2118,7 +2118,8 @@ namespace
         std::shared_ptr<MCFidpSession> Session;
         std::shared_ptr<MCResultsScreen> Results;
 
-        MCCoopResultsHosted(std::string_view port, uint32_t ann)
+        /// <summary><paramref name="fromMco"/>: a match of MCO's this game has taken over.</summary>
+        MCCoopResultsHosted(std::string_view port, uint32_t ann, bool fromMco = false)
         {
             REQUIRE(MCTestGame::StartLogistics());
             REQUIRE(MCTestGame::StartCampaignMission());
@@ -2133,13 +2134,14 @@ namespace
             REQUIRE(SettleUntil(
                 [&] { return host->PlayerFeatures.contains(Ann.Id()) && host->PlayerFeatures.contains(Bob.Id()); }));
             REQUIRE(manager.LockSession());
+            manager.McoMatch = fromMco;
             MCRoomEnd::MatchStarts();
             host->Played.Features = MCCoopNeeds;
             host->InMission = true;
             IsMPlayerGame = true;
             Results = PlayToResults();
             REQUIRE(Results != nullptr);
-            REQUIRE(Results->RematchShown());
+            REQUIRE_EQ(Results->RematchShown(), !fromMco);
         }
 
         MCCoopResultsHosted(const MCCoopResultsHosted&) = delete;
@@ -2216,6 +2218,22 @@ TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION hosts the room again for a
     REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
     CHECK(MultiPlayer()->SessionManager->CurrentSession() != nullptr);
     CHECK(MultiPlayer()->SessionManager->CurrentSession() != game.Session);
+}
+
+/// <summary>
+/// Port-only (the same): a match of MCO's taken over by a game from the menus has nothing to go on to (MCO's own games
+/// quit after theirs), its guests' games able to stay or not: DONE alone, as before the room could stay open.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission of MechCommander Online's taken over from the menus offers no NEXT MISSION")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29495", MCMatchFeature::Supported, true);
+    CHECK(!MCRoomEnd::OffersRematch());
 }
 
 /// <summary>Port-only (the same): every guest gone from the results, NEXT MISSION goes on in the session alone.</summary>
