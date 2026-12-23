@@ -136,8 +136,9 @@ public:
     /// <summary>A host's place on the service, once its game is there: what a restart comes back to.</summary>
     std::optional<MCInternetPlace> Place();
     /// <summary>
-    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update): its sockets
-    /// close as drops, and a host's game waits 5 minutes for it to come back (<see cref="HostAgain"/>).
+    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update, or a guest its
+    /// host removed): its sockets close as drops, and a host's game waits 5 minutes for it to come back
+    /// (<see cref="HostAgain"/>).
     /// </summary>
     void KeepPlace(bool kept) { _KeepPlace = kept; }
     bool KeepsPlace() const { return _KeepPlace; }

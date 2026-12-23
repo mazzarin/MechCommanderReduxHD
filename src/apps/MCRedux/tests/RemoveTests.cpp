@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCInternetSpots.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
@@ -213,4 +214,73 @@ TEST_CASE_ISOLATED("game: REMOVE on a guest not back yet after this game took th
     REQUIRE(door.has_value());
     CHECK(MCRemove::DoorLeft(*door) == std::optional(std::chrono::seconds(MCRemove::KeptOutFor)));
     MCRemove::SetClockForTests({});
+}
+
+/// <summary>
+/// Port-only (Redux HD): BOB removes this game's player while his socket to the games service is down: his word comes over
+/// the game's own link, and his removal reaches the service only once his socket is back. The place is still there to be
+/// kept out by then, and this copy is turned away as it joins again. Red before: the word made this game leave, its place
+/// going with it, and the removal found nobody: the player was let straight back in.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet guest removed while its host is away from the service is kept out once he's back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29785";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    JoinFromLan(Port, "ANN");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+
+    // The room's internet game: Bob's, joined, its link open.
+    MCInternetSpots::MCBobsGame bobsGame;
+    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    const std::vector<std::string> guests = service.Guests();
+    REQUIRE_EQ(guests.size(), size_t{1});
+
+    service.LoseHost();
+    bob.SendRoomEnds(manager.MyPlayerID, RemovedWord);
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    Settle();
+    CHECK_EQ(DialogText(), std::string("BOB removed you from the game."));
+    bool reached = false;
+    service.HostRemoves = [&reached] { reached = true; };
+    bobsGame.Game->Remove(guests.front());
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return reached;
+        }));
+    service.HostRemoves = {};
+    CHECK(service.Guests().empty());
+
+    MCNetSwitch net(std::make_unique<MCLoopbackTransport>());
+    const std::unique_ptr<MCInternetGame> again = MCInternetGame::Join(net, MCFakeGames::GameCode, false);
+    REQUIRE(again != nullptr);
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            const MCInternetGame::Stage stage = again->Update();
+            return stage == MCInternetGame::Stage::Failed || stage == MCInternetGame::Stage::Ready;
+        }));
+    CHECK(again->Refusal() == std::optional(MCServiceRefusal::Removed));
+    CHECK(again->KeptOut().has_value());
+    bob.Close();
 }

@@ -1734,6 +1734,14 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     {
         RemovedBy = HostName(*game, false);
         SDL_Log("Room end: %s removed this game's player", RemovedBy->c_str());
+
+        // Its place on the games service stays for the host's removal, which frees it and keeps this copy out: that comes
+        // later than the word when the host's own socket there is down, and would find nobody to keep out.
+        if (const auto& internet = game->SessionManager->Internet; internet != nullptr)
+        {
+            internet->KeepPlace(true);
+        }
+
         return true;
     }
 

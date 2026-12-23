@@ -793,6 +793,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
 - **Redux HD.** A player hears the host's REMATCH, REMOVE or LEAVE even when the host's game goes at once after it.
   Before, a game that got both together said only that the connection was lost, and wasn't taken along to a rematch.
+- **Redux HD.** A player removed from an internet game stays out of it even if the host's connection to the games
+  service was down just then. Before, they could join again as soon as it was back.
 
 ### Graphics and Text
 
