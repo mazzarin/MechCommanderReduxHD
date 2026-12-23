@@ -341,6 +341,16 @@ void MCRmlMenus::SetWindow(int32_t width, int32_t height)
     _Menus->SetWindow(_Width, _Height);
 }
 
+void MCRmlMenus::FollowWindow(Rml::Vector2i window)
+{
+    if (const std::pair now{window, _Hd.On}; _Followed != now)
+    {
+        _Followed = now;
+        SetWindow(window.x, window.y);
+        MCRmlGameFonts::Refresh(MCRmlClassic::LetteringOf(MCRmlClassic::ViewOf(window.x, window.y), _Hd.On));
+    }
+}
+
 void MCRmlMenus::SetHd(MCRmlArt::MCHd hd)
 {
     if (hd == _Hd)

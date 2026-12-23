@@ -40,6 +40,7 @@
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
@@ -89,6 +90,7 @@ namespace
     constexpr std::string_view HandoverAddress = "127.0.0.1:29490";
     constexpr std::string_view NoticesAddress = "127.0.0.1:29701";
     constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
+    constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1765,4 +1767,36 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK(!MCChatView::NoticeBytes(MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll), std::string(HostName),
                                    MCChatKind::Said)
                .has_value());
+}
+
+/// <summary>
+/// With HD art on, CLASSIC's letters are drawn a little smaller than their place at 1080p and as large at 1440p: the
+/// frame a window changes between them, the chat's words stand where the letters drawn end, none over the name before it
+/// (each frame's check, MCTestGame::ClassicProblems).
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's chat keeps its words apart in the frame its window changes size")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(ResizeAddress, true);
+    GHdArt = 1;
+    MCRmlFlow::Menus();
+    GlobalLog()->Chat->ProcessChatString(MultiPlayer()->SessionManager->MyPlayerID, std::string(ChatLine), ChatToAll,
+                                         MCChatKind::Said);
+    std::vector<float> shares;
+
+    for (const auto& [width, height] : {std::pair{1920, 1080}, std::pair{2560, 1440}, std::pair{1920, 1080},
+                                        std::pair{3440, 1440}, std::pair{1500, 1000}, std::pair{3440, 1440}})
+    {
+        SetWindow(width, height);
+        shares.push_back(MCRmlGameFonts::Lettering().Share);
+    }
+
+    CHECK(Said(ChatLine));
+    CHECK(shares[0] < shares[1]);
+    CHECK_EQ(shares[2], shares[0]);
 }

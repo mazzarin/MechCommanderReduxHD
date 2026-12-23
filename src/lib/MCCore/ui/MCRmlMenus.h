@@ -6,6 +6,11 @@
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
+#include <RmlUi/Core/Types.h>
+
+#include <optional>
+#include <utility>
+
 namespace Rml
 {
     class FontEngineInterface;
@@ -130,6 +135,12 @@ public:
 
     /// <summary>Both layers laid out again for a window of <paramref name="width"/> x <paramref name="height"/> pixels.</summary>
     void SetWindow(int32_t width, int32_t height);
+    /// <summary>
+    /// Before the screens' frame: laid out for the game's window as it is now, and CLASSIC's words' lettering for it,
+    /// when either it or HD art has changed: what the screens place in that frame stands by the size it's drawn at
+    /// (<see cref="FrameFor"/>'s size comes after them).
+    /// </summary>
+    void FollowWindow(Rml::Vector2i window);
     int32_t Width() const { return _Width; }
     int32_t Height() const { return _Height; }
 
@@ -217,6 +228,8 @@ private:
     bool _Started = false;
     int32_t _Width = 0;
     int32_t _Height = 0;
+    /// <summary>The window and HD art last followed (<see cref="FollowWindow"/>).</summary>
+    std::optional<std::pair<Rml::Vector2i, bool>> _Followed;
     /// <summary>The last frame recorded, handed out again while nothing changes.</summary>
     std::shared_ptr<const MCUiDraws> _Last;
 };

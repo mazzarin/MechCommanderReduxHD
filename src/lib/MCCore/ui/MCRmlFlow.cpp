@@ -15,6 +15,8 @@
 
 #include <RmlUi/Core/Context.h>
 
+#include <optional>
+
 namespace
 {
     /// <summary>The PREFS key of HD ART, which the menus' pictures follow.</summary>
@@ -39,6 +41,16 @@ namespace
     {
         const bool hd = MCHdSettings::Find(HdArtKey).Value.get() != 0;
         return {hd, !MCMenusStyle::Classic() || MCRmlClassic::DrawnSharp(MCRmlClassic::ViewOf(width, height), hd)};
+    }
+
+    /// <summary>The game's window's size in pixels; none without a window.</summary>
+    std::optional<Rml::Vector2i> WindowPixels()
+    {
+        Rml::Vector2i size;
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        return display != nullptr && SDL_GetWindowSizeInPixels(&display->Window(), &size.x, &size.y)
+                   ? std::optional(size)
+                   : std::nullopt;
     }
 
     /// <summary>Closes the kind's screen, if one is made (an afresh kind's as it hides, or before it's made again).</summary>
@@ -85,14 +97,8 @@ MCRmlMenus& MCRmlFlow::Menus()
         return running->get();
     }
 
-    int width = MCRmlMenus::ScreenWidth;
-    int height = MCRmlMenus::ScreenHeight;
-
-    if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
-    {
-        SDL_GetWindowSizeInPixels(&display->Window(), &width, &height);
-    }
-
+    const auto [width, height] =
+        WindowPixels().value_or(Rml::Vector2i(MCRmlMenus::ScreenWidth, MCRmlMenus::ScreenHeight));
     auto started =
         MCRmlMenus::Start(MCRmlMenus::MCOptions{.Width = width, .Height = height, .Hd = HdArt(width, height)});
 
@@ -237,6 +243,12 @@ void MCRmlFlow::Tend()
     if (const MCOptionalRef<MCRmlMenus> running = MCRmlMenus::Running(); running.has_value())
     {
         MCMenusStyle::Tend();
+
+        if (const std::optional<Rml::Vector2i> window = WindowPixels(); window.has_value())
+        {
+            running->get().FollowWindow(*window);
+        }
+
         running->get().Menus().Tend();
         running->get().Mission().Tend();
         // Port-only (Redux HD): the battle's deck, MODERN's.
