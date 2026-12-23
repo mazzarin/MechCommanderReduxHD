@@ -15,6 +15,7 @@
 #include "platform/MCSharpLines.h"
 #include "platform/MCThreadPriority.h"
 #include "platform/MCUploadSlots.h"
+#include "sprite/MCInBetween.h"
 
 #include <array>
 #include <atomic>
@@ -45,11 +46,35 @@
 
 namespace MCHdArtParts
 {
+    /// <summary>The ground tiles' relief maps (MCHdArt::FindTerrainRelief).</summary>
+    inline constexpr std::string_view ReliefFolder = "relief";
+    /// <summary>The pack's folder of shape tables loaded outside the sprite, crater and icon files, each named by its hash.</summary>
+    inline constexpr std::string_view ShapeFolder = "shapes";
+    /// <summary>The pack's folder of pictures (the menus' and logistics' art), each named by its hash.</summary>
+    inline constexpr std::string_view PictureFolder = "menus";
+    /// <summary>
+    /// Port-only: the pack's folder of the briefing maps and their tactical maps, pictures named as the menus' are, kept
+    /// apart (<c>maps.hda</c>) so that the menus' archive holds only what the screens show (MCHdArt.h).
+    /// </summary>
+    inline constexpr std::string_view MapFolder = "maps";
+    /// <summary>The folders a picture is looked for in, in order.</summary>
+    inline constexpr std::array<std::string_view, 2> PictureFolders = {PictureFolder, MapFolder};
+    /// <summary>
+    /// The pack's settings (MCHdArt::WritePackFile): a FIT file, as prefs.cfg, with a block of the pack format and the
+    /// game's sprite files it was made from.
+    /// </summary>
+    inline constexpr std::string_view PackFile = "pack.cfg";
+    inline constexpr std::string_view PackBlock = "HDArtPack";
+    inline constexpr std::string_view PackFormatKey = "Format";
+    inline constexpr std::string_view PackSpritesKey = "Sprites";
     /// <summary>
     /// The latest pack format this code reads (2: SPEC-pack-v2.md's, its archives' tables found by keys; 1 today's): a
     /// pack of a later one is left out whole.
     /// </summary>
     inline constexpr int32_t PackFormat = 2;
+    /// <summary>An archive's extension: <c>X.hda</c> holds what folder <c>X</c> would (MCHdArt.h).</summary>
+    inline constexpr std::string_view ArchiveExtension = ".hda";
+    inline constexpr char ArchiveSeparator = '\\';
 
     /// <summary>The most bytes of frames read ahead and not taken yet (the oldest dropped past it).</summary>
     inline constexpr size_t MaxAheadBytes = 32u * 1024u * 1024u;
@@ -84,6 +109,12 @@ namespace MCHdArtParts
 
     /// <summary>Where a frame key's folder goes in its hash: above any frame number and in-between step.</summary>
     inline constexpr int FolderHashShift = 40;
+    /// <summary>
+    /// Where a numbered frame's key holds the step of its in-between (MCInBetween; 0: the frame itself), above the
+    /// frame's number (the bits below).
+    /// </summary>
+    inline constexpr int InBetweenNameShift = 32;
+    inline constexpr uint64_t FrameNumberMask = (uint64_t{1} << InBetweenNameShift) - 1;
     /// <summary>A loose frame's pictures' extension, as the generator writes them.</summary>
     inline constexpr std::string_view PngExtension = ".png";
     /// <summary>A frame file's extension (MCHdArt::EncodeHdf), its header, and what it may be at most.</summary>
@@ -1108,6 +1139,47 @@ namespace MCHdArtParts
         ReadAhead Ahead;
     };
 
+    /// <summary>Port-only: where a folder's frames are found (ResolvedFolder).</summary>
+    struct ResolvedFrames
+    {
+        std::filesystem::path Path;
+        std::filesystem::path Root;
+        bool Unmade = false;
+    };
+
+    /// <summary>
+    /// The steps a numbered frame's step goes with (sprite/MCInBetween.h): the frame's own and its in-betweens toward
+    /// the next frame (an effect's, a walk's), or (HDTurns) a legs frame's turn middle and its in-betweens; or a walk's
+    /// in-betweens round its loop's wrap (WrapStep), its turn middle's too. Its members are numbered from the frame's own
+    /// (or the turn middle's), 0.
+    /// </summary>
+    struct StepFamily
+    {
+        /// <summary>The turn middle's step (TurnStep or TurnMirroredStep); 0: the frame's own.</summary>
+        int32_t Turn = 0;
+        /// <summary>The member a step is, and how many members there may be.</summary>
+        int32_t Member = 0;
+        int32_t Members = MaxInBetweenSteps;
+        /// <summary>Whether its in-betweens are toward the loop's first frame (WrapStep), not the art's next.</summary>
+        bool Wrap = false;
+
+        /// <summary>
+        /// The step that names member <paramref name="member"/>: a wrap's member 0 is the frame's own (or its turn
+        /// middle), which has no wrap of its own.
+        /// </summary>
+        int32_t StepOf(int32_t member) const
+        {
+            const int32_t step = Turn == 0 ? member : TurnBetweenStep(Turn, member);
+            return Wrap && member > 0 ? WrapBetweenStep(step) : step;
+        }
+
+        /// <summary>The family of the frames after: the art's next frames have their own in-betweens, not a wrap's.</summary>
+        StepFamily Unwrapped() const { return {Turn, 0, Members, false}; }
+    };
+
+    /// <summary>The digits of the name a hash gives a frame (HashName), and their base.</summary>
+    inline constexpr size_t HashNameDigits = 16;
+
     /// <summary>
     /// Port-only (MCHdArt::OpenTrace): the HD trace: its file, its clock's start, whether it's open (tested without the
     /// lock), and the archives it has named, each by a number.
@@ -1128,6 +1200,46 @@ namespace MCHdArtParts
         std::filesystem::path Pack;
     };
 
+    // MCHdArtPack.cpp: the pack
+    std::string Upper(std::string_view text);
+    PathKey KeyOfPath(const std::filesystem::path& path);
+    void LogOnce(const std::filesystem::path& folder, const std::string& problem);
+    void TrimOpenFiles(State& state);
+    void KeepOpen(const std::shared_ptr<MCFastFile>& file);
+    bool IsDirectory(const std::filesystem::path& path);
+    std::shared_ptr<const MCZstd::Dictionaries> PackDictionaries();
+    std::expected<std::shared_ptr<MCHdArchive>, std::string> OpenArchive(
+        const std::filesystem::path& folder, std::shared_ptr<const MCZstd::Dictionaries> dictionaries);
+    bool Under(std::string_view folder, std::string_view archive);
+    ResolvedFrames KnownFolder(const State& state, const std::filesystem::path& folder);
+    const FrameFolder::InArchive& ArchiveOf(FrameFolder& folder);
+    int32_t ArchivedFrames(FrameFolder& folder);
+    std::vector<std::filesystem::path> TypePackets(const FrameFolder& folder, const std::filesystem::path& name);
+    bool HoldsFrame(FrameFolder& folder, std::string_view frame);
+    bool HasFolder(const std::filesystem::path& folder, const std::filesystem::path& pack);
+
+    /// <summary>The key of frame <paramref name="frame"/> of a numbered folder, or of its in-between <paramref name="step"/>.</summary>
+    inline uint64_t NumberedKey(int32_t frame, int32_t step)
+    {
+        return static_cast<uint64_t>(static_cast<uint32_t>(frame)) | static_cast<uint64_t>(step) << InBetweenNameShift;
+    }
+
+    StepFamily FamilyOf(uint64_t step);
+    std::string NumberedName(uint64_t key);
+    std::string HashName(uint64_t hash);
+    std::optional<uint64_t> HashOfName(std::string_view name);
+    bool IsHashName(std::string_view name);
+    std::optional<std::filesystem::path> CampaignPackOf(const State& state, const std::filesystem::path& path);
+    std::vector<std::filesystem::path> PicturePacks(State& state);
+    void IndexCampaign(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, const CampaignIndexAsk& ask);
+    bool CampaignHasHd(State& state);
+    void AskCampaignIndex(State& state);
+    const std::vector<CampaignHdIndex>* CampaignIndexOf(State& state, bool wait);
+    uint32_t FolderIndex(const std::filesystem::path& path, Naming names);
+    ResolvedFrames ResolvedFolder(State& state, const std::filesystem::path& folder);
+    uint32_t PictureFolderOf(uint64_t hash);
+    bool SoftwareDraws();
+
     // MCHdArtFrames.cpp: a frame from its bytes to a picture
     bool FitsFrameFile(const MCFileEntry& entry);
     std::expected<MCHdArt::Frame, std::string> ReadEntry(const MCHdArchive& archive, int32_t index,
@@ -1138,17 +1250,18 @@ namespace MCHdArtParts
                                                                           int32_t height, uint64_t id);
 
     // MCHdArt.cpp: what's drawn and kept
-    std::string Upper(std::string_view text);
-
     /// <summary>All HD art holds, one for the program, made the first time it's asked for (its static is there).</summary>
     State& TheState();
 
-    void KeepOpen(const std::shared_ptr<MCFastFile>& file);
-    bool IsDirectory(const std::filesystem::path& path);
-    const FrameFolder::InArchive& ArchiveOf(FrameFolder& folder);
-    std::string NumberedName(uint64_t key);
-    std::string HashName(uint64_t hash);
+    void NoteLoadFolder(const std::filesystem::path& folder);
+    void CountLetGo(State& state, const std::shared_ptr<const MCHdArt::Frame>& frame);
     std::pair<uint32_t, uint32_t> RunSpan(const std::vector<AheadRead>& run);
+    bool HoldsArchive(const MCHdArchive& archive);
+    void QueueHold(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
+    void StartReaders(ReadAhead& ahead);
+    void ForgetAhead();
+    bool PackReadable();
+    void ClearOpening(State& state);
 
     // MCHdArtDiagnostics.cpp: the trace
     /// <summary>The trace, one for the program, made the first time it's asked for (its static is there).</summary>

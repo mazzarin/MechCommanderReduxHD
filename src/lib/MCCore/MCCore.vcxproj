@@ -596,6 +596,7 @@
     <ClCompile Include="sprite\MCHdArt.cpp" />
     <ClCompile Include="sprite\MCHdArtDiagnostics.cpp" />
     <ClCompile Include="sprite\MCHdArtFrames.cpp" />
+    <ClCompile Include="sprite\MCHdArtPack.cpp" />
     <ClCompile Include="sprite\MCHdMovie.cpp" />
     <ClCompile Include="sprite\MCMechActor.cpp" />
     <ClCompile Include="sprite\MCMechStops.cpp" />
