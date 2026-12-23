@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include "DaoDatabase.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
@@ -70,8 +71,8 @@ namespace
     /// pixel its nearest colour; without one, 24-bit.
     /// </summary>
     /// <remarks>
-    /// 0x004589d0. EB-123 fixed: the original writes on when the file doesn't open (MFC asserts); the port writes
-    /// nothing.
+    /// 0x004589d0. EB-123 fixed: the original writes on when the file doesn't open (MFC asserts); the port stops the
+    /// save, naming it.
     /// </remarks>
     void writeTga(const char* name, const uint8_t* image, int32_t width, int32_t height, int32_t left, int32_t top,
                   int32_t cropWidth, int32_t cropHeight, const uint8_t* palette)
@@ -80,7 +81,7 @@ namespace
 
         if (!file.Open(name, CFile::modeCreate | CFile::modeWrite))
         {
-            return;
+            ThrowCannotWrite(name);
         }
 
         // The colours are matched against this palette alone: findNearestColor's cache is emptied before and after.

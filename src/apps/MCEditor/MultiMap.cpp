@@ -235,9 +235,19 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     const auto [team1Path, team2Path] = dispatchPaths(name);
     const MissionSettings& team1 = teams[0];
     const MissionSettings& team2 = teams[1];
-    missionText.write(team1Path, team1.artillerySmall, team1.artilleryLarge, team1.artillerySensor,
-                      team1.artilleryCamera);
-    clanText.write(team2Path, team2.artillerySmall, team2.artilleryLarge, team2.artillerySensor, team2.artilleryCamera);
+
+    if (!missionText.write(team1Path, team1.artillerySmall, team1.artilleryLarge, team1.artillerySensor,
+                           team1.artilleryCamera))
+    {
+        ThrowCannotWrite(team1Path);
+    }
+
+    if (!clanText.write(team2Path, team2.artillerySmall, team2.artilleryLarge, team2.artillerySensor,
+                        team2.artilleryCamera))
+    {
+        ThrowCannotWrite(team2Path);
+    }
+
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
@@ -283,19 +293,20 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     const bool unitsWritten = saveUnits(database, missionId, save);
     const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
     mission.Close();
-    return rowsWritten && writeSave(name, nullptr, save);
-}
 
-bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave kind)
-{
-    const CString path = dataPath();
-    const std::optional<std::vector<char>> save = readTemplate(path + "\\Teditor\\MPK.txt");
-
-    if (!save.has_value())
+    if (!rowsWritten)
     {
         return false;
     }
 
+    writeSave(name, nullptr, save);
+    return true;
+}
+
+void MultiMap::writeSave(const CString& name, const char* saveName, MissionSave kind)
+{
+    const CString path = dataPath();
+    const std::vector<char> save = readTemplate(path + "\\Teditor\\MPK.txt");
     const CString gameName = saveName != nullptr ? CString(saveName) : name;
     const CString savePath = path + "\\Data\\Savegame\\" + gameName + ".mpk";
     std::string needs = MCNeedsWords(MCMapNeedsOf(contents()));
@@ -311,7 +322,7 @@ bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
 
     if (file == nullptr)
     {
-        return false;
+        ThrowCannotWrite(savePath);
     }
 
     SaveHeader header;
@@ -321,7 +332,7 @@ bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
     const MissionSettings& team1 = teams[0];
     const auto fill = [&](char* text, size_t size)
     {
-        return std::snprintf(text, size, save->data(), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
+        return std::snprintf(text, size, save.data(), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
                              static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
                              team1.timeLimit, team1.resourcePoints, team1.resourcePoints, teams[1].resourcePoints,
                              PLANET_SETTING);
@@ -357,17 +368,16 @@ bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
 
     std::fseek(file, 0, SEEK_SET);
     std::fwrite(&header, 1, sizeof(header), file);
-    std::fflush(file);
-    std::fclose(file);
+    closeWritten(file, savePath);
 
     // The signature becomes the sum of every byte after it.
     // EB-131 fixed: the original reads the file into a buffer twice the template's size, unchecked, and doesn't check
-    // the file opened; the port reads it into a buffer of its size.
+    // the file opened; the port reads it into a buffer of its size, and the save fails when it doesn't open.
     CFile packetFile;
 
     if (!packetFile.Open(savePath, CFile::modeReadWrite | CFile::modeNoTruncate))
     {
-        return true;
+        ThrowCannotWrite(savePath);
     }
 
     packetFile.Seek(sizeof(header.signature), CFile::begin);
@@ -383,7 +393,6 @@ bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
 
     packetFile.Seek(0, CFile::begin);
     packetFile.Write(&checksum, sizeof(checksum));
-    return true;
 }
 
 bool MultiMap::loadMission(DaoDatabase& database, const CString& name)

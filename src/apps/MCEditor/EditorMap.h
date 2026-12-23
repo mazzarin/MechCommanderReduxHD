@@ -669,12 +669,18 @@ protected:
     /// <returns>Whether the mission is within both.</returns>
     /// <remarks>Inline in 0x00470650 and 0x00468de0.</remarks>
     bool checkMissionSize();
-    /// <summary>The text of <paramref name="path"/> with a terminator after it, or nothing when it doesn't open.</summary>
+    /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a
     /// buffer of exactly its length and gives it to fprintf as the format, reading on past its end; the port ends it.
+    /// Throws <see cref="DaoException"/>, naming it, when it doesn't open: the original's save stopped without a word.
     /// </remarks>
-    static std::optional<std::vector<char>> readTemplate(const CString& path);
+    static std::vector<char> readTemplate(const CString& path);
+    /// <summary>
+    /// Port: closes <paramref name="file"/>, a save's file <paramref name="path"/>, and stops the save when it isn't all
+    /// written (a full disk).
+    /// </summary>
+    static void closeWritten(FILE* file, const CString& path);
 
 private:
     /// <summary>
@@ -756,8 +762,11 @@ public:
     /// or updated), its units', structures' and objectives' rows, its campaign file from Teditor\campaign.txt and its
     /// save.
     /// </summary>
-    /// <returns>What writing the save returned; false when campaign.txt doesn't open.</returns>
-    /// <remarks>0x00470a90. Port-only (Redux HD): the save's kind, which a solo mission's save doesn't change.</remarks>
+    /// <returns>false when its rows weren't all written, which is said here.</returns>
+    /// <remarks>
+    /// 0x00470a90. Port-only (Redux HD): the save's kind, which a solo mission's save doesn't change. Port: throws, naming
+    /// it, on a file it can't write; the original stopped without a word or went on.
+    /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>
     /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
@@ -770,9 +779,8 @@ public:
     /// filled with the save name, whether the map is on Garotte and the resource points, packed with the player's
     /// inventory (Teditor\issolo.pur without an Uller, else clansolo.pur).
     /// </summary>
-    /// <returns>false when sol.txt or the working file doesn't open.</returns>
-    /// <remarks>0x00471990.</remarks>
-    bool writeSave(const CString& name, const char* saveName);
+    /// <remarks>0x00471990. Port: throws as <see cref="saveMission"/> does.</remarks>
+    void writeSave(const CString& name, const char* saveName);
     /// <remarks>0x00471d40.</remarks>
     void drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 

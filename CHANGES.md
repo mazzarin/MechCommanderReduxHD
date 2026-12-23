@@ -822,8 +822,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
   closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
   cells.
-- A save that can't write the map's `.fit` (a read-only file, a full disk) says so and fails, instead of counting as
-  saved.
+- A save that can't write one of its files (a read-only file, a full disk, a missing `Data\Savegame`) says which one and
+  fails. The original showed an empty box, stopped without a word or counted as saved, by the file.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.
@@ -977,8 +977,7 @@ These are in the original Mission Editor.
 - Transition tiles never pick their first variant when they have others.
 - Colours 233 to 245 ignore the gamma setting, and the brightest colours brighten to dark ones.
 - The hourglass cursor stays after a failed save.
-- Some error messages are empty: a mission file missing while writing a distribution file, or a path map file that
-  doesn't open.
+- The error message for a mission file missing while writing a distribution file is empty.
 - **Help > Help Topics** doesn't open: the help file is Windows Help (`.hlp`), which Windows 10 and 11 can't show.
 
 ### HD Lighting

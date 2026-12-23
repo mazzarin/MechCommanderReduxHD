@@ -81,6 +81,10 @@ namespace
     /// Tells that <paramref name="fileName"/> didn't open or wasn't written, by the format string
     /// <paramref name="format"/>.
     /// </summary>
+    /// <remarks>
+    /// EB-099 fixed: the original never loads the format string for the path maps', the buildings' and the preload's
+    /// files, whose box is empty, and writes to a path map that didn't open.
+    /// </remarks>
     void reportOpenFailure(const CString& format, const CString& fileName)
     {
         CString message;
@@ -213,8 +217,6 @@ void DreditorDoc::buildPathMaps()
     const CString elvName = base + ELV_EXTENSION;
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
-    // EB-099: the message's format string is never loaded, so a file that doesn't open shows an empty box.
-    const CString noFormat;
 
     if (map->scenarioMap != nullptr)
     {
@@ -232,8 +234,7 @@ void DreditorDoc::buildPathMaps()
     }
     else
     {
-        // EB-099: the original writes to the file that didn't open as well.
-        reportOpenFailure(noFormat, datName);
+        reportOpenFailure(FILE_WRITE_FAILED, datName);
     }
 
     if (map->globalMap != nullptr)
@@ -252,7 +253,7 @@ void DreditorDoc::buildPathMaps()
     }
     else
     {
-        reportOpenFailure(noFormat, gmmName);
+        reportOpenFailure(FILE_WRITE_FAILED, gmmName);
     }
 }
 
@@ -286,14 +287,11 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         const CString datName = base + DAT_EXTENSION;
         const CString tgaName = base + TGA_EXTENSION;
         const CString logisticName = base + LOGISTIC_TGA_EXTENSION;
-        // EB-099: the message's format string is never loaded, so a file that doesn't open shows an empty box.
-        const CString noFormat;
-
         CFile bdgFile;
 
         if (!bdgFile.Open(bdgName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, bdgName);
+            reportOpenFailure(FILE_WRITE_FAILED, bdgName);
             return false;
         }
 
@@ -320,7 +318,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, datName);
+            reportOpenFailure(FILE_WRITE_FAILED, datName);
             return false;
         }
 
@@ -341,7 +339,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, gmmName);
+            reportOpenFailure(FILE_WRITE_FAILED, gmmName);
             return false;
         }
 
@@ -350,7 +348,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
         if (!preFile.Open(preName, CFile::modeCreate | CFile::modeWrite))
         {
-            reportOpenFailure(noFormat, preName);
+            reportOpenFailure(FILE_WRITE_FAILED, preName);
             return false;
         }
 
