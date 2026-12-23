@@ -1018,7 +1018,9 @@ public:
     /// <summary>
     /// Port-only: whether a rostered mover's last move chunk said its move goes on past it and its pilot's paths have
     /// changed since (MCMoveChunk::AwaitsMore): its next path or leg planned, or its wait over. The server then sends the
-    /// next mover update now, not at its time, so the guests' mechs don't reach that chunk's end first and stop there.
+    /// next mover update now, not at its time, so the guests' mechs don't reach that chunk's end first and stop there. Or
+    /// (Redux HD) whether a player's order has something to tell them (MCMechWarrior::HasOrderToTell), so a guest's units
+    /// set off sooner after its order.
     /// </summary>
     bool MoverCellsAwaited() const;
 

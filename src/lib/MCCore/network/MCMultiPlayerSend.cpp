@@ -1135,6 +1135,12 @@ int32_t MCMultiPlayer::SendMoverUpdate()
         const int32_t refused = std::exchange(pilot.RefusedTacOrderId, 0);
         movers[static_cast<size_t>(i)].Order =
             static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : refused);
+
+        // Port-only (Redux HD): this update tells it.
+        if (pilot.HasOrderToTell())
+        {
+            pilot.UntoldTacOrderId = 0;
+        }
     }
 
     // Port-only (Redux HD): a match with more movers than 1998's messages number sends them in wide messages, one with
@@ -1176,7 +1182,7 @@ bool MCMultiPlayer::MoverCellsAwaited() const
         const std::shared_ptr<MCMover> mover = RosterMover(i);
         const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
 
-        if (pilot != nullptr && mover->GetMoveChunk().AwaitsMore(*pilot))
+        if (pilot != nullptr && (mover->GetMoveChunk().AwaitsMore(*pilot) || pilot->HasOrderToTell()))
         {
             return true;
         }
@@ -1695,7 +1701,8 @@ int32_t MCMultiPlayer::UpdateClients()
     {
         // OB-189 (fixed): a mover's next path or leg is planned, or its wait is over: its guests are sent it now. The
         // original sent it at the update's time, and a guest's mech walked to the end of the chunk before and stood there
-        // till then, though the server's walked on.
+        // till then, though the server's walked on. Port-only (Redux HD): and what came of a player's order, which 1998's
+        // guests heard of at the update's time too, their units setting off that much later.
         SendMoverUpdate();
         NextMoverUpdateTime = ScenarioTime + MoverUpdateFrequency;
     }

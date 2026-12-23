@@ -6,6 +6,7 @@
 #include "fakes/MCManualClock.h"
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
+#include "BusyBattle.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCRefit.h"
 #include "ai/MCScenarioMap.h"
@@ -67,11 +68,14 @@
 #include "sprite/MCMechStops.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
+#include "terrain/MCTerrain.h"
 // The editor's dusk and night sight (header-only), for the game's own to be held to.
 #include "../../MCEditor/MissionTimeOfDay.h"
 // xxHash, header-only: the tests' own working of the data check's version 2, as releases 9-13 worked it.
 #define XXH_INLINE_ALL
 #include "xxhash.h"
+
+#include <numbers>
 
 // The game's side of multiplayer: the packed world-state and weapon-hit chunks the server sends, the queues they wait
 // in, and the handlers that apply the server's updates on a client.
@@ -1139,6 +1143,157 @@ TEST_CASE("network: the server sends a mover's next cells early once the move it
     // A chunk that said the move ends there is no reason to send early.
     mover->MoveChunk.Word = MCChunkWord::EndsHere;
     CHECK(!game.MoverCellsAwaited());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match's host tells its guests what came of a player's order as soon as it's known, not at the
+/// next mover update's time: a 'Mech's way as it's planned, a group's later unit's once its time has come, a stop, a
+/// jump as it begins. Each order is told once, and no sooner after the update before than the most often updates go.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as soon as its way is planned")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCBusyBattle::PlayerPart));
+    REQUIRE(mech != nullptr);
+    REQUIRE(mech->CanJump() != 0);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+
+    // The host's mover updates alone, counted and sent nowhere; the mission plays as single player's.
+    constexpr float NeverSeconds = 1.0e6f;
+    constexpr float RegularSeconds = 30.0f;
+    const auto game = std::make_shared<MCMultiPlayer>();
+    REQUIRE_EQ(game->Start(), 0);
+    game->IsServer = true;
+    game->InMission = true;
+    game->MoverUpdateFrequency = RegularSeconds;
+    game->NextWorldStateUpdateTime = NeverSeconds;
+    game->NextTurretUpdateTime = NeverSeconds;
+    game->AddToMoverRoster(mech);
+    int32_t updates = 0;
+    game->SessionManager->SendFault = [&updates](uint32_t, std::span<const uint8_t>)
+    {
+        updates++;
+        return MCSessionManager::MCSendFault{.Lost = true};
+    };
+
+    constexpr int32_t MostFrames = 30;
+    constexpr int32_t NoUpdate = MostFrames + 1;
+    const auto framesToUpdate = [&]
+    {
+        updates = 0;
+
+        for (int32_t frame = 1; frame <= MostFrames; ++frame)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+            game->UpdateClients();
+
+            if (updates > 0)
+            {
+                return frame;
+            }
+        }
+
+        return NoUpdate;
+    };
+
+    // Half a regular interval since the last update: the next one's time is long after these frames.
+    const auto betweenUpdates = [&] { game->NextMoverUpdateTime = ScenarioTime + RegularSeconds / 2.0f; };
+    int32_t lastId = 0;
+    const auto framesToTell = [&](MCTacticalOrder order)
+    {
+        order.Id = ++lastId;
+        pilot->SetPlayerTacOrder(order, 0);
+        const int32_t frames = framesToUpdate();
+        CHECK(frames == NoUpdate || !pilot->HasOrderToTell());
+        return frames;
+    };
+
+    constexpr int32_t FullTurn = 360;
+    constexpr int32_t TurnStep = 5;
+    const auto orderTo = [&](MCTacticalOrderCode code, float metres)
+    {
+        const MCVector3D from = mech->GetPosition();
+        MCVector3D goal(from.X + metres * WorldUnitsPerMeter, from.Y, 0.0f);
+
+        // The first open point that far away, round the compass.
+        for (int32_t degrees = 0; degrees < FullTurn && GameMap().CellPassable(goal) == 0; degrees += TurnStep)
+        {
+            const double angle = 2.0 * std::numbers::pi * degrees / FullTurn;
+            goal.X = static_cast<float>(from.X + std::cos(angle) * metres * WorldUnitsPerMeter);
+            goal.Y = static_cast<float>(from.Y + std::sin(angle) * metres * WorldUnitsPerMeter);
+        }
+
+        REQUIRE(GameMap().CellPassable(goal) != 0);
+        goal.Z = MCTerrain::GetTerrainElevation(goal);
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, code, 0);
+        order.SetWayPoint(0, goal);
+        order.MoveParams.Wait = 0;
+        return order;
+    };
+
+    constexpr float WalkMetres = 90.0f;
+    constexpr float JumpMetres = 60.0f;
+    // An order is taken in one frame and its way planned in the next.
+    constexpr int32_t SoonFrames = 3;
+
+    // Nothing ordered: the update's time.
+    betweenUpdates();
+    CHECK_EQ(framesToUpdate(), NoUpdate);
+
+    CHECK(framesToTell(orderTo(MCTacticalOrderCode::MoveToPoint, WalkMetres)) <= SoonFrames);
+    CHECK(mech->GetMoveChunk().NumSteps > 1);
+
+    // Straight after an update, another order waits for the share of the interval between early ones.
+    CHECK_EQ(framesToTell(orderTo(MCTacticalOrderCode::MoveToPoint, -WalkMetres)), NoUpdate);
+    CHECK(pilot->HasOrderToTell());
+    betweenUpdates();
+    CHECK_EQ(framesToUpdate(), 1);
+
+    // Stopped with a full chunk of its way just sent, which promises no more to come (MCMoveChunk::AwaitsMore).
+    MCTacticalOrder stop;
+    stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+    betweenUpdates();
+    CHECK_EQ(mech->GetMoveChunk().NumSteps, MCMoveChunk::MaxSteps);
+    CHECK(framesToTell(stop) <= SoonFrames);
+    CHECK_EQ(mech->GetMoveChunk().NumSteps, 1);
+
+    // A group's later unit: not before its time.
+    constexpr int32_t DelayFrames = 8;
+    MCTacticalOrder later = orderTo(MCTacticalOrderCode::MoveToPoint, WalkMetres);
+    later.DelayedTime = ScenarioTime + DelayFrames * MCBusyBattle::TurnSeconds;
+    betweenUpdates();
+    const int32_t laterFrames = framesToTell(later);
+    CHECK(laterFrames >= DelayFrames);
+    CHECK(laterFrames <= DelayFrames + SoonFrames);
+    CHECK(mech->GetMoveChunk().NumSteps > 1);
+
+    betweenUpdates();
+    CHECK(framesToTell(stop) <= SoonFrames);
+    betweenUpdates();
+    CHECK_EQ(framesToUpdate(), NoUpdate);
+
+    // One sent to an object sets off at once, whatever its place in its group.
+    MCTacticalOrder toObject;
+    toObject.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToObject, 0);
+    toObject.Target = MCBusyBattle::ObjectOf<MCGameObject>(MCBusyBattle::NearTankPart);
+    toObject.DelayedTime = ScenarioTime + MostFrames * MCBusyBattle::TurnSeconds;
+    betweenUpdates();
+    CHECK(framesToTell(toObject) <= SoonFrames);
+    CHECK(mech->GetMoveChunk().NumSteps > 1);
+    betweenUpdates();
+    CHECK(framesToTell(stop) <= SoonFrames);
+    betweenUpdates();
+    CHECK_EQ(framesToUpdate(), NoUpdate);
+
+    // A jump, once it begins: the status has it (MCStatusChunk::JumpOrder).
+    CHECK(framesToTell(orderTo(MCTacticalOrderCode::JumpToPoint, JumpMetres)) <= SoonFrames);
+    CHECK(mech->GetStatusChunk().JumpOrder != 0);
 }
 
 /// <summary>
