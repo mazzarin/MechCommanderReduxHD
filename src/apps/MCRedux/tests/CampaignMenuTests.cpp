@@ -8948,6 +8948,7 @@ namespace
 
             return found;
         };
+
         std::vector<std::array<float, 4>> before;
 
         for (const MCScreenChange::MCPiece& piece : MCCampaignMenu::ShowPieces())
