@@ -145,6 +145,11 @@ namespace
     /// ended. The service has a host whose computer has gone without a word in until it has been silent 20 seconds.
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
+    /// <summary>
+    /// Port-only (Redux HD): how long a question still out as the asking's time is up has yet for its answer: in a battle
+    /// the first yes there can be comes in that time's last seconds, and a slow one after it.
+    /// </summary>
+    constexpr uint64_t HostAnswerMs = 5000;
     /// <summary>Port-only (Redux HD): the bytes of the key a machine proves itself with as it resumes.</summary>
     constexpr size_t MachineKeyBytes = 32;
     using MachineKey = std::array<uint8_t, MachineKeyBytes>;
@@ -2204,7 +2209,7 @@ struct MCDirectPlay::Impl
 
         if (answer == MCHostAnswer::Awaited)
         {
-            if (Server.Dead && AskingIsOver())
+            if (Server.Dead && AskingIsOver(HostAnswerMs))
             {
                 LoseSession("its host has gone, and the games service never answered");
             }
@@ -2233,8 +2238,14 @@ struct MCDirectPlay::Impl
         return true;
     }
 
-    /// <summary>Port-only (Redux HD), the next in line, its link to the hub gone: whether it has asked for its time.</summary>
-    bool AskingIsOver() const { return Question.Until.has_value() && NowMs() >= *Question.Until; }
+    /// <summary>
+    /// Port-only (Redux HD), the next in line, its link to the hub gone: whether it has asked for its time, and
+    /// <paramref name="more"/> milliseconds have passed since.
+    /// </summary>
+    bool AskingIsOver(uint64_t more = 0) const
+    {
+        return Question.Until.has_value() && NowMs() >= *Question.Until + more;
+    }
 
     /// <summary>
     /// Port-only (Redux HD), the next in line, its link to the hub up: whether the hub, away from the service, has been

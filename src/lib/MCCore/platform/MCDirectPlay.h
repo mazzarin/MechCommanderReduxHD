@@ -514,8 +514,9 @@ public:
     /// host is away and without a byte from it for 5 seconds, or as its link to the host ends; it takes the session over
     /// with the service's yes alone. Until that comes nothing of the session changes, a goodbye of the host's among what
     /// waits. A no leaves the session as it is, its link to the host still up; that link gone, it asks again every 2
-    /// seconds for <see cref="MCHostService::AskFor"/>, then loses the session. The others go to the machine the service has
-    /// given the game to as soon as it says so, whatever the old host says.
+    /// seconds for <see cref="MCHostService::AskFor"/>, then loses the session (a question still out then has 5 seconds
+    /// more for its answer). The others go to the machine the service has given the game to as soon as it says so, whatever
+    /// the old host says.
     /// </summary>
     void SetHostService(MCHostService service);
 

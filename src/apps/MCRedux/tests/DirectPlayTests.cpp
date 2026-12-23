@@ -1549,6 +1549,8 @@ TEST_CASE("directplay: a guest the service never gives its host's game asks ever
     constexpr auto Just = std::chrono::milliseconds(1);
     constexpr auto InARoom = MCSessionManager::InternetRolloverWait;
     constexpr auto InBattle = std::chrono::milliseconds(10000);
+    // How long a question out as her time is up has yet for its answer.
+    constexpr auto AnswerTakes = std::chrono::milliseconds(5000);
 
     /// <summary>What the service says to every question but the last, for how long it's asked, and whether it gives in.</summary>
     struct Tries
@@ -1593,7 +1595,7 @@ TEST_CASE("directplay: a guest the service never gives its host's game asks ever
         CHECK_EQ(ClockedMachines::Lost(ann), !givenAtLast);
     }
 
-    // One whose socket hangs unanswered is given up too, its link to him gone.
+    // One whose socket hangs unanswered is given up too, its link to him gone, once its answer has had its time.
     {
         ClockedMachines machines(29742);
         machines.OnInternet();
@@ -1601,11 +1603,42 @@ TEST_CASE("directplay: a guest the service never gives its host's game asks ever
         machines.HostIsHeard();
         machines.CutAnnsLink();
         machines.CheckAsItWas(machines.Session.AnnMachine);
-        machines.Pass(MCSessionManager::InternetRolloverWait - std::chrono::milliseconds(1));
+        machines.Pass(MCSessionManager::InternetRolloverWait + AnswerTakes - Just);
         machines.CheckAsItWas(machines.Session.AnnMachine);
-        machines.Pass(std::chrono::milliseconds(1));
+        machines.Pass(Just);
         CHECK(ClockedMachines::Lost(machines.Session.AnnMachine));
         CHECK_EQ(machines.ToAnn.Asked, 1);
+    }
+
+    // A battle's last question, 8 seconds after her link ended, answered as her time to ask is up: a yes is still one
+    // (the service gives a host's game once he has been silent 20 seconds, her link's end taking 13 of them), and with a
+    // no she asks no more.
+    for (const bool given : {true, false})
+    {
+        constexpr auto AnswerSlow = std::chrono::milliseconds(2200);
+        ClockedMachines machines(29742);
+        machines.OnInternet();
+        MCDirectPlay& ann = machines.Session.AnnMachine;
+        machines.ToAnn.Answer = MCHostAnswer::Refused;
+        machines.ToAnn.AskFor = InBattle;
+        machines.HostIsHeard();
+        machines.CutAnnsLink();
+        const auto last = static_cast<int32_t>(InBattle / AskEvery);
+
+        for (int32_t asked = 1; asked < last; asked++)
+        {
+            machines.CheckAsItWas(ann);
+            machines.Pass(AskEvery);
+        }
+
+        machines.ToAnn.Answer = MCHostAnswer::Awaited;
+        machines.CheckAsItWas(ann);
+        CHECK_EQ(machines.ToAnn.Asked, last);
+        machines.Pass(AnswerSlow);
+        machines.CheckAsItWas(ann);
+        machines.ToAnn.Answer = given ? MCHostAnswer::Given : MCHostAnswer::Refused;
+        CHECK(given ? machines.AnnTakesOver() : ClockedMachines::Lost(ann));
+        CHECK_EQ(machines.ToAnn.Asked, last);
     }
 
     for (const bool backIn : {true, false})
