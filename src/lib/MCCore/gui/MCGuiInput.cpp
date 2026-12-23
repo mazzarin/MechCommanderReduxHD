@@ -14,6 +14,7 @@
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCErrorReport.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "logistics/MCIdleCheck.h"
@@ -127,6 +128,12 @@ namespace
         return owner == modal;
     }
 
+    /// <summary>Whether single player's battle waits under the Pause key's box, whose keys are Escape and Enter.</summary>
+    bool UnderPauseKeyBox()
+    {
+        return Scenario() != nullptr && MultiPlayer() == nullptr && MCPauseScreen::KeyBoxShows();
+    }
+
     /// <summary>The global keys handled before a key-down event goes on (pause, escape, the debug and cheat keys).</summary>
     /// <returns>False when the event stops here.</returns>
     bool HandleGlobalKey(MCGuiEvent& event)
@@ -144,10 +151,15 @@ namespace
         {
             case VK_RETURN:
             {
-                // Port-only (Redux HD): a co-op guest's mission paused by its host is no pause of its own to abort.
-                if (Scenario() != nullptr && ((GamePaused && MultiPlayer() == nullptr) || GameAsked) &&
-                    event.CtrlKey == 0 && event.AltKey == 0)
+                if (UnderPauseKeyBox() && event.CtrlKey == 0 && event.AltKey == 0)
                 {
+                    // Port-only (Redux HD): asked first, as the pause menu's ABORT MISSION is.
+                    MCPauseScreen::AskFromKeyBox();
+                }
+                else if (Scenario() != nullptr && ((GamePaused && MCPreviewMap::Running()) || GameAsked) &&
+                         event.CtrlKey == 0 && event.AltKey == 0)
+                {
+                    // Port-only (Redux HD): a map's preview, paused with no box over it, has nothing to lose: at once.
                     Mission()->EndScenarioRequested = -1;
 
                     if (GameAsked)
@@ -185,11 +197,16 @@ namespace
             }
             case VK_ESCAPE:
             {
-                // Port-only (SPEC-menus.md, "A pause menu"): Escape opens the pause over the battlefield (1998's
-                // pause and its "EXIT MULTIPLAYER?" box went).
-                if (Scenario() != nullptr && EventsToMissionResultsScreen == 0 && Scenario()->StartingUp == 0 &&
-                    Scenario()->StartUpTurns < Turn)
+                if (UnderPauseKeyBox())
                 {
+                    // As the box says: "Press ESC to resume mission".
+                    GamePaused = false;
+                }
+                else if (Scenario() != nullptr && EventsToMissionResultsScreen == 0 && Scenario()->StartingUp == 0 &&
+                         Scenario()->StartUpTurns < Turn)
+                {
+                    // Port-only (SPEC-menus.md, "A pause menu"): Escape opens the pause over the battlefield (1998's
+                    // pause and its "EXIT MULTIPLAYER?" box went).
                     MCPauseScreen::OpenOverMission();
                 }
                 break;

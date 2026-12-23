@@ -8,7 +8,8 @@
 /// <summary>
 /// Port-only (SPEC-menus.md, "A pause menu"; stage 6): Escape in a mission opens it over the battlefield
 /// (<c>ui/pause.rml</c>, the mission's layer, at its interface size): single player PAUSED, the mission paused behind
-/// it, ABORT MISSION; multiplayer MENU, the battle playing on, LEAVE MATCH (asking "Exit multiplayer?" first); a co-op
+/// it, ABORT MISSION (asking "Abort the mission?" first); multiplayer MENU, the battle playing on, LEAVE MATCH (asking
+/// "Exit multiplayer?" first); a co-op
 /// mission's host, once every game has loaded it, PAUSED for everyone, ABORT MISSION asking whether to end it for
 /// everyone (mission/MCCoopMission.h). RESUME
 /// and Escape go back to the battle; ALL PREFERENCES opens Preferences over the battlefield, which comes back to it;
@@ -38,8 +39,22 @@ public:
     /// Port-only (stage 9): where it can't be read, the game stops (MCRmlFlow::Broken).
     /// </summary>
     static void OpenOverMission();
-    /// <summary>Whether the pause (or Preferences from it) shows: the battle's edges don't scroll under it.</summary>
+    /// <summary>
+    /// Whether the pause (or Preferences from it, or ABORT MISSION's question) shows: the battle's edges don't scroll
+    /// under it.
+    /// </summary>
     static bool Shows();
+    /// <summary>
+    /// Whether 1998's box for the Pause key is what shows over the battle ("Press ENTER to abort mission, ESC to resume
+    /// mission", drawn by camera/MCCamera.cpp): paused, with nothing else over it that says so.
+    /// </summary>
+    static bool KeyBoxShows();
+    /// <summary>
+    /// Enter under the Pause key's box: ABORT MISSION's question in the box's place; its CANCEL goes back to the box.
+    /// </summary>
+    static void AskFromKeyBox();
+    /// <summary>Whether it's a match's (MENU and LEAVE MATCH), as it was made.</summary>
+    bool ForMultiplayer() const { return _Multiplayer; }
     /// <summary>
     /// The mission ends (its results come, a match's other players won): the pause goes, its changes kept, and with
     /// it the mission's pause read ahead.
@@ -90,13 +105,16 @@ private:
     MCGuiHandle<MCSavesScreen> MakeSaves();
     /// <summary>SAVE and LOAD shown where a battle is saved (single player), SAVE off while it can't be.</summary>
     void SetSaves();
-    /// <summary>ABORT MISSION (1998's Enter while paused), or LEAVE MATCH once asked.</summary>
+    /// <summary>ABORT MISSION and LEAVE MATCH: the question each asks before <see cref="LeaveMission"/>.</summary>
+    void AskToLeave();
+    /// <summary>ABORT MISSION (1998's Enter while paused), or LEAVE MATCH, once asked.</summary>
     void LeaveMission();
     /// <summary>The changes kept, once.</summary>
     void Keep();
     /// <summary>
     /// What is open over the pause closed: Preferences as CANCEL leaves it (what it opened with put back, so nothing of
-    /// it is kept), and LEAVE MATCH's question (it lives on the layer, and would hold the keys over the results).
+    /// it is kept), and ABORT MISSION's or LEAVE MATCH's question (it lives on the layer, and would hold the keys over the
+    /// results).
     /// </summary>
     void CloseOver();
     /// <summary>The mission let go, if this pause is what paused it (a co-op host's: on every game).</summary>

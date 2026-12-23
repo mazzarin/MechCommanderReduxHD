@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "logistics/MCPauseScreen.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCTouchpadNotice.h"
+#include "main/MCPreviewMap.h"
 #include "ui/MCRmlFlow.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
@@ -9,6 +12,7 @@
 #include "platform/MCInput.h"
 #include "save/MCMissionSave.h"
 #include "save/MCQuickSave.h"
+#include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlSystem.h"
@@ -45,7 +49,8 @@ namespace
     /// <summary>LEAVE MATCH's question (1998's "EXIT MULTIPLAYER?" box) and its act.</summary>
     constexpr std::string_view ExitQuestion = "Exit multiplayer?";
     constexpr std::string_view ExitWord = "Exit";
-    /// <summary>Port-only (Redux HD): a co-op host's ABORT MISSION's act (its question MCCoopMission's).</summary>
+    /// <summary>Port-only (Redux HD): single player's ABORT MISSION's question (a co-op host's is MCCoopMission's), and both's act.</summary>
+    constexpr std::string_view AbortQuestion = "Abort the mission?";
     constexpr std::string_view AbortAct = "Abort";
 
     /// <summary>The result a player who leaves a match gets (1998's: gui/MCGuiInput.cpp's Enter while asked).</summary>
@@ -62,6 +67,45 @@ namespace
     {
         return menus.Mission().CreateChild<MCPauseScreen>([](MCPauseScreen& made)
                                                           { made.Back = [&made] { made.Resume(); }; }, multiplayer);
+    }
+
+    /// <summary>
+    /// The mission's pause: read under its loading bar or kept from its last open, or made now where there's none (a
+    /// mission no load started: the tests').
+    /// </summary>
+    std::shared_ptr<MCPauseScreen> KeptPause(bool multiplayer)
+    {
+        std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
+
+        if (pause == nullptr || pause->ForMultiplayer() != multiplayer)
+        {
+            if (pause != nullptr)
+            {
+                pause->Close();
+            }
+
+            ThePause = MakePause(MCRmlFlow::Menus(), multiplayer);
+            pause = ThePause.Lock();
+        }
+
+        // Port-only (stage 9): no 1998 pause in its place.
+        if (pause == nullptr)
+        {
+            MCRmlFlow::Broken(std::format("the pause {} can't be made", PauseDocument));
+        }
+
+        return pause;
+    }
+
+    /// <summary>What takes the keys and the mouse from the battle: what it had held down is let go, or it would act on after.</summary>
+    void LetGoOfHeld()
+    {
+        MCInput::LetGoOfKeys();
+
+        if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
+        {
+            tactical->ReleaseHeldKeys();
+        }
     }
 
     std::string_view QuickGroup(MCQuick quick)
@@ -315,27 +359,7 @@ void MCPauseScreen::OpenOverMission()
     }
 
     const bool multiplayer = MultiPlayer() != nullptr;
-    std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
-
-    // The mission's, read under its loading bar or kept from its last open; made now where there's none (a mission
-    // no load started: the tests').
-    if (pause == nullptr || pause->_Multiplayer != multiplayer)
-    {
-        if (pause != nullptr)
-        {
-            pause->Close();
-        }
-
-        ThePause = MakePause(MCRmlFlow::Menus(), multiplayer);
-        pause = ThePause.Lock();
-    }
-
-    // Port-only (stage 9): no 1998 pause in its place.
-    if (pause == nullptr)
-    {
-        MCRmlFlow::Broken(std::format("the pause {} can't be made", PauseDocument));
-    }
-
+    const std::shared_ptr<MCPauseScreen> pause = KeptPause(multiplayer);
     MCSettingsModel::Opened(true);
 
     if (const std::expected<void, std::string> opened = pause->Open(); !opened)
@@ -349,13 +373,7 @@ void MCPauseScreen::OpenOverMission()
     pause->_CoopPause = multiplayer && MCCoopMission::CanPause();
     pause->ShowWords();
 
-    // The pause takes the keys and the mouse: what the battle had held down is let go, or it would act on after.
-    MCInput::LetGoOfKeys();
-
-    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
-    {
-        tactical->ReleaseHeldKeys();
-    }
+    LetGoOfHeld();
 
     // Single player: the mission waits behind it (1998's pause); a match plays on; a co-op host's mission waits on
     // every game.
@@ -374,7 +392,24 @@ void MCPauseScreen::OpenOverMission()
 bool MCPauseScreen::Shows()
 {
     const std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
-    return pause != nullptr && pause->_Open;
+    return pause != nullptr && (pause->_Open || pause->_Question.Lock() != nullptr);
+}
+
+bool MCPauseScreen::KeyBoxShows()
+{
+    // Port-only: the pause menu's own veil and name stand for it while it shows, and the touchpad notice says why the
+    // battle waits (iface/MCTouchpadNotice.h). Port-only (Redux HD): a map's preview is paused to be looked at
+    // (main/MCPreviewMap.h); a co-op guest's mission paused by its host shows its banner (mission/MCCoopMission.h); a
+    // battle stands still as the screen goes dark for a load, and under a dialog.
+    return GamePaused && !Shows() && !MCTouchpadNotice::Shows() && !MCPreviewMap::Running() &&
+           !MCCoopMission::PausedByHost() && !MCScreenChange::Running() && !MCRmlDialogs::Shown();
+}
+
+void MCPauseScreen::AskFromKeyBox()
+{
+    const std::shared_ptr<MCPauseScreen> pause = KeptPause(MultiPlayer() != nullptr);
+    LetGoOfHeld();
+    pause->AskToLeave();
 }
 
 void MCPauseScreen::MissionEnding()
@@ -458,30 +493,36 @@ void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
                 }
             });
     OnClick(LoadId, [this] { OpenSaves(MCSavesScreen::MCMode::Load); });
-    OnClick(LeaveId,
-            [this]
-            {
-                if (!_Multiplayer)
-                {
-                    LeaveMission();
-                    return;
-                }
-
-                // Port-only (Redux HD): a co-op host's ABORT MISSION asks whether to end the mission for everyone.
-                const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
-                _Question = MCQuestionWindow::Ask(
-                    *this, _CoopPause ? MCCoopMission::EndEarlyQuestion() : std::string(ExitQuestion),
-                    std::string(_CoopPause ? AbortAct : ExitWord),
-                    [self]
-                    {
-                        if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
-                        {
-                            pause->LeaveMission();
-                        }
-                    },
-                    {});
-            });
+    OnClick(LeaveId, [this] { AskToLeave(); });
     Refresh();
+}
+
+void MCPauseScreen::AskToLeave()
+{
+    // Port-only (Redux HD): a map's preview is nobody's play, so there is nothing to lose by leaving it.
+    if (MCPreviewMap::Running())
+    {
+        LeaveMission();
+        return;
+    }
+
+    // Port-only (Redux HD): single player's ABORT MISSION asks too (the user, 23 Dec: "yes"): all since the last save
+    // goes with it, and 1998's asked nothing. A co-op host's asks whether to end the mission for everyone.
+    const std::string question = _CoopPause     ? MCCoopMission::EndEarlyQuestion()
+                                 : _Multiplayer ? std::string(ExitQuestion)
+                                                : std::string(AbortQuestion);
+    const bool aborts = _CoopPause || !_Multiplayer;
+    const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
+    _Question =
+        MCQuestionWindow::Ask(*this, question, std::string(aborts ? AbortAct : ExitWord),
+                              [self]
+                              {
+                                  if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
+                                  {
+                                      pause->LeaveMission();
+                                  }
+                              },
+                              {});
 }
 
 void MCPauseScreen::OnShow()

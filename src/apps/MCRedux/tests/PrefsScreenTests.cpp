@@ -292,6 +292,21 @@ namespace
     {
         return MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission);
     }
+
+    /// <summary>Single player's ABORT MISSION's question, in its words; none when it isn't up.</summary>
+    std::shared_ptr<MCQuestionWindow> AbortQuestion()
+    {
+        const std::shared_ptr<MCQuestionWindow> question =
+            MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission);
+
+        if (question != nullptr)
+        {
+            CHECK_EQ(Find(*question, "heading").GetInnerRML(), "Abort the mission?");
+            CHECK_EQ(Find(*question, "yes").GetInnerRML(), "Abort");
+        }
+
+        return question;
+    }
 }
 
 /// <summary>
@@ -869,8 +884,8 @@ TEST_CASE_ISOLATED("game: ORCHESTRAL without orchestral music shows as ON and st
 /// Escape in a single player mission opens the pause over the battlefield (its interface size; nothing spilling, every
 /// text readable at the recorded windows), the mission waiting behind it; Escape and RESUME go back to the battle. ALL
 /// PREFERENCES opens Preferences over the battlefield with the rows a mission can't take held, saying why, and Escape
-/// comes back to the pause. ABORT MISSION ends the mission as 1998's Enter while paused did: its results a loss, then
-/// the same mission's briefing, the main menu under it.
+/// comes back to the pause. ABORT MISSION asks first (CANCEL keeps the pause), then ends the mission as 1998's Enter
+/// while paused did: its results a loss, then the same mission's briefing, the main menu under it.
 /// </summary>
 TEST_CASE_ISOLATED("game: Escape in a mission opens the pause; RESUME, ALL PREFERENCES and ABORT MISSION")
 {
@@ -1005,8 +1020,21 @@ TEST_CASE_ISOLATED("game: Escape in a mission opens the pause; RESUME, ALL PREFE
     CHECK(pause->Shown());
     CHECK(GamePaused);
 
-    // ABORT MISSION: the results as a loss, then the mission's briefing again (REPLAY), the main menu under it.
+    // ABORT MISSION asks first; Escape keeps the pause and the mission.
     ClickOn(Find(*pause, "leave"));
+    std::shared_ptr<MCQuestionWindow> question = AbortQuestion();
+    REQUIRE(question != nullptr);
+    PressEscape();
+    CHECK(AbortQuestion() == nullptr);
+    CHECK(MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) == pause);
+    CHECK(GamePaused);
+    CHECK_EQ(Mission()->EndScenarioRequested, 0);
+
+    // Answered: the results as a loss, then the mission's briefing again (REPLAY), the main menu under it.
+    ClickOn(Find(*pause, "leave"));
+    question = AbortQuestion();
+    REQUIRE(question != nullptr);
+    ClickOn(Find(*question, "yes"));
     CHECK(!MCPauseScreen::Shows());
     CHECK(!GamePaused);
 
@@ -1027,6 +1055,55 @@ TEST_CASE_ISOLATED("game: Escape in a mission opens the pause; RESUME, ALL PREFE
     CHECK(StackNow() == landed);
     CHECK_EQ(MCScreenFlow::Unrouted(), 0u);
     CHECK(!Menus().Mission().Showing());
+}
+
+/// <summary>
+/// The Pause key's box over the battlefield (1998's: "Press ENTER to abort mission, ESC to resume mission"): Escape
+/// resumes at once, as it says, no menu in between; Enter asks as the pause's ABORT MISSION does, CANCEL going back to the
+/// box, and ends the mission only once answered.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Pause key's box: Escape resumes, and Enter asks before the mission is aborted")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    StartBattle();
+
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    PressEscape();
+    CHECK(!GamePaused);
+    CHECK(!MCPauseScreen::Shows());
+
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(AbortQuestion() != nullptr);
+    CHECK(GamePaused);
+    CHECK_EQ(Mission()->EndScenarioRequested, 0);
+    MCScreenInput::SaveWindowShot("pause_key_abort");
+
+    // CANCEL: the box again, the battle still paused; Escape resumes it.
+    PressEscape();
+    CHECK(AbortQuestion() == nullptr);
+    CHECK(GamePaused);
+    CHECK(!MCPauseScreen::Shows());
+    CHECK_EQ(Mission()->EndScenarioRequested, 0);
+    MCScreenInput::SaveWindowShot("pause_key_box");
+    PressEscape();
+    CHECK(!GamePaused);
+
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(AbortQuestion() != nullptr);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK(AbortQuestion() == nullptr);
+    CHECK_EQ(Mission()->EndScenarioRequested, -1);
+    CHECK(!GamePaused);
 }
 
 /// <summary>
