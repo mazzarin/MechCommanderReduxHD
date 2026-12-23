@@ -733,8 +733,14 @@ TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
         return;
     }
 
-    const MCTestGame::SaveGameCleanup cleanup;
-    REQUIRE(MCTestGame::StartLogistics());
+    using MCRemadeTest::OnTop;
+    constexpr auto Battle = MCRemadeTest::MCLayer::Mission;
+    constexpr std::string_view BetweenMissions = "At the briefing";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCSaves::Game().Write(BetweenMissions) == MCSaves::MCWritten::Saved);
     REQUIRE(MCTestGame::StartCampaignMission());
     static_cast<void>(Play(0, SavedAfter));
     const int32_t savedTurn = Turn;
@@ -744,11 +750,11 @@ TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
     const int32_t turn = Turn;
 
     // The value wrong only as it's looked at, never as a frame draws.
-    const auto load = []
+    const auto load = [](const std::function<void()>& press)
     {
         int32_t& zoom = TacticalInterface()->Battle().Minimap().Zoom;
         const int32_t was = std::exchange(zoom, MCMinimap::MostZoom + 1);
-        MCQuickSave::Load();
+        press();
         zoom = was;
         CHECK(!MCScreenChange::Running());
         CHECK(GamePaused);
@@ -761,7 +767,7 @@ TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
     };
 
     // Enter, on the answer it opens on: the battle goes on.
-    load();
+    load(MCQuickSave::Load);
     MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
     MCScreenInput::SaveWindowShot("load_over_unsaved");
     Press(SDL_SCANCODE_RETURN);
@@ -770,13 +776,47 @@ TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
     CHECK(!GamePaused);
     CHECK(Turn >= turn);
 
-    load()->PressMain();
+    load(MCQuickSave::Load)->PressMain();
     ComesInPlayingOn();
     CHECK_EQ(Turn, savedTurn);
 
     // One that can be saved loads at once, as ever.
     Press(SDL_SCANCODE_F8);
     ComesInPlayingOn();
+
+    // LOAD GAME's LOAD of a save made between missions, over the pause: CANCEL is back at LOAD GAME, the battle waiting.
+    Press(SDL_SCANCODE_ESCAPE);
+    const std::shared_ptr<MCPauseScreen> pause = OnTop<MCPauseScreen>(Battle);
+    REQUIRE(pause != nullptr);
+    REQUIRE(MCRemadeTest::Press(*pause, "load"));
+    REQUIRE(WaitFor([] { return !MCSaves::Game().Looking(); }));
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    const std::shared_ptr<MCSavesScreen> saves = OnTop<MCSavesScreen>(Battle);
+    REQUIRE(saves != nullptr);
+    const auto row = std::ranges::find(saves->Saves(), BetweenMissions);
+    REQUIRE(row != saves->Saves().end());
+    saves->Pick(static_cast<int>(row - saves->Saves().begin()));
+    const auto pressLoad = [&saves]
+    {
+        saves->PressMain();
+        const std::shared_ptr<MCSavesDialog> leaves = OnTop<MCSavesDialog>(Battle);
+        REQUIRE(leaves != nullptr);
+        leaves->Answer();
+    };
+
+    load(pressLoad);
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    MCScreenInput::SaveWindowShot("load_over_unsaved_from_pause");
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(OnTop<MCSavesScreen>(Battle) == saves);
+    CHECK(GamePaused);
+    CHECK(!MCScreenChange::Running());
+
+    load(pressLoad)->PressMain();
+    REQUIRE(MCTestGame::FinishChanges());
+    CHECK(Scenario() == nullptr);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK(!GamePaused);
 }
 
 /// <summary>
