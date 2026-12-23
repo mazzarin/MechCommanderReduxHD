@@ -6118,6 +6118,23 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(browser.Asked.size(), size_t{2});
 }
 
+TEST_CASE_ISOLATED("game: the main menu's version line, a fan campaign's long name in it, is cut short of UPDATE")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("by-hand-campaign");
+    release.Publish(1, 2, NewerBuild);
+    MCUpdaterScope scope(release, false);
+    StartWithUpdateFound();
+    Rml::Element* version = MCTestGuest::ElementOf(MCTestGuest::Panel(MCMainPanel::Main), "version");
+    REQUIRE(version != nullptr);
+    version->SetInnerRML("Redux HD 0.2.1 · Xenocide &amp; Bengal Lancers Reloaded");
+    CheckLaidOutForPlayers("main_menu", "by_hand_campaign");
+}
+
 TEST_CASE_ISOLATED(
     "game: a game picked on INTERNET that needs a newer version isn't promised by an update of game files "
     "alone: the page says they're in, and RESTART only restarts")
