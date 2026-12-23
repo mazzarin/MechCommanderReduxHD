@@ -149,7 +149,8 @@ public:
     /// Port fix (Redux HD, H010): a multiplayer game's messages taken and answered between frames, while the system holds
     /// the window (<see cref="MCInput::PumpMessages"/>): a player who held its title bar long enough answered nothing and
     /// was dropped, and a host's guests heard nothing from it. Only where a frame would take them (<see cref="Run"/>,
-    /// MCScenario::Run): not in a load or a change of screen, nor before a room is up. The battle itself stands still.
+    /// MCScenario::Run): not in a load or a change of screen, nor before a room is up. The game itself stands still, and
+    /// what they do to it (a player gone, a screen, a question) waits for its next frame, whose player sees it.
     /// </summary>
     void TendNetwork();
 

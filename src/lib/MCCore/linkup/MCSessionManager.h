@@ -466,6 +466,12 @@ public:
     /// application queues.
     /// </summary>
     void ProcessMessages();
+    /// <summary>
+    /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
+    /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
+    /// frame's <see cref="ProcessMessages"/>, which takes it in the order it came.
+    /// </summary>
+    void HoldMessages();
 
     /// <summary>
     /// Port-only (Redux HD): pumps the closed sessions whose joiners' links are still open (DestroyDirectPlayInterface),
@@ -804,6 +810,11 @@ private:
     void ClearSessionList();
     /// <summary>Rebuilds the player list from DirectPlay (the listed <paramref name="session"/>'s, or the joined one's when null).</summary>
     void EnumeratePlayers(std::shared_ptr<MCFidpSession> session);
+    /// <summary>
+    /// The pump's first half (<see cref="ProcessMessages"/>, <see cref="HoldMessages"/>), which acts on no message: pings
+    /// when due, receives, verifies and resends. Whether this machine is in a session.
+    /// </summary>
+    bool TakeMessages();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>

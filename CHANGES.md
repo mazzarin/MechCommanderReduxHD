@@ -177,7 +177,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a minute. A host cut off for
   so long that another player's game took its room over leaves the room once it's back.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
-  resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
+  resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
+  the title bar long enough was dropped from the battle.
 - **Redux HD.** A game that crashes in a room or its battle closes at once, with no message box; its report is sent at
   the next start as ever. Before, the others waited on it until its player closed the box.
 - **Redux HD.** A player whose game stops answering and is taken out of a multiplayer game leaves it in full: the others

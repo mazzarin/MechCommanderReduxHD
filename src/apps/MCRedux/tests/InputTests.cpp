@@ -615,9 +615,11 @@ TEST_CASE_ISOLATED("input: the pump's work goes on while the system holds the wi
 }
 
 /// <summary>
-/// H010: a host whose player holds the window's title bar still runs its room: a guest who leaves meanwhile is heard to
-/// leave before the window is let go. Red before: nothing was read or answered until then, and long enough in a battle
-/// had the host drop a guest who held it (128 messages unanswered).
+/// H010: a host whose player holds the window's title bar is still on the network, in the game's own frame loop: a guest
+/// who leaves meanwhile is heard to leave before the window is let go. Red before: nothing was read or answered until
+/// then, and long enough in a battle had the host drop a guest who held it (128 messages unanswered). What it does to the
+/// room waits for the frame that shows it, once the window is let go: a question put up in the hold would be answered for
+/// a player who can't see it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system holds the window")
 {
@@ -636,6 +638,7 @@ TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system 
     REQUIRE(MCTestGuest::SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()); }));
     const uint32_t annId = ann.Id();
     bool heardInHold = false;
+    bool actedInHold = false;
     MCInput::SetWindowProc(
         [&](uint32_t message, uint32_t wParam, int32_t lParam)
         {
@@ -644,22 +647,29 @@ TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system 
                 ann.Leave();
                 const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
 
-                while (manager.GetPlayer(annId) != nullptr && std::chrono::steady_clock::now() < until)
+                const auto heard = [&] { return !manager.SystemMessages.empty(); };
+                const auto acted = [&] { return manager.GetPlayer(annId) == nullptr; };
+
+                while (!heard() && !acted() && std::chrono::steady_clock::now() < until)
                 {
                     PushExposed(FromHeldLoop);
                     SDL_Delay(1);
                 }
 
-                heardInHold = manager.GetPlayer(annId) == nullptr;
+                heardInHold = heard() || acted();
+                actedInHold = acted();
+                MCInput::PostMessage(WM_QUIT, 0, 0);
                 return 1;
             }
 
             return WindowProc(message, wParam, lParam);
         });
     PushHold();
-    MCTestGame::RunFrame(FlowFrame);
+    GuiSystem().Run();
     MCInput::SetWindowProc(WindowProc);
     CHECK(heardInHold);
+    CHECK(!actedInHold);
+    CHECK(manager.GetPlayer(annId) == nullptr);
 }
 
 TEST_CASE("input: a posted WM_CLOSE destroys the window and quits, as DefWindowProc did")
