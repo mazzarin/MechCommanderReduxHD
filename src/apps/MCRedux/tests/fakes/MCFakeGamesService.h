@@ -177,6 +177,8 @@ namespace MCFakeGames
         /// own, a drop, however its game closes it here.
         /// </summary>
         std::atomic<bool> HostCrashed = false;
+        /// <summary>Port-only (Redux HD): the service can't be reached: every socket is closed, a new one as it opens.</summary>
+        std::atomic<bool> OutOfReach = false;
         /// <summary>
         /// Port-only (Redux HD): called as the host's REMOVE of a guest reaches the service (its "remove"), under the
         /// service's lock: it may only read the game.
@@ -463,6 +465,12 @@ namespace MCFakeGames
         void Land(int id)
         {
             Line& line = _Lines.at(id);
+
+            if (OutOfReach)
+            {
+                line.Open = false;
+                return;
+            }
 
             if (line.Pending.has_value())
             {

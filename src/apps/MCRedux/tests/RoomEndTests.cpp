@@ -1424,6 +1424,8 @@ namespace
         LinkEnds,
         /// <summary>His computer goes: this game's link to him ends, his socket to the service still looking open a while.</summary>
         WithoutAWord,
+        /// <summary>His game goes, and this game can't reach the service either.</summary>
+        ServiceToo,
     };
 
     /// <summary>
@@ -1486,12 +1488,14 @@ namespace
             return;
         }
 
-        if (how == MCBobGoes::LinkEnds || how == MCBobGoes::WithoutAWord)
+        if (how == MCBobGoes::LinkEnds || how == MCBobGoes::WithoutAWord || how == MCBobGoes::ServiceToo)
         {
+            const bool answers = how != MCBobGoes::ServiceToo;
+            service.OutOfReach = !answers;
             const auto ended = std::chrono::steady_clock::now();
             const auto passed = [&] { return std::chrono::steady_clock::now() - ended; };
             bob.HandOn();
-            REQUIRE(SettleUntil([&] { return service.TakeoversRefused() > 0; }));
+            REQUIRE(SettleUntil([&] { return !answers || service.TakeoversRefused() > 0; }));
             Settle();
             CHECK(InSession());
             CHECK(!manager.Internet->Hosting());
@@ -1509,7 +1513,8 @@ namespace
                 CHECK(InSession());
                 REQUIRE(SettleUntil([] { return !InSession(); }));
                 CHECK(passed() >= MCSessionManager::InternetBattleAskFor);
-                CHECK(bobsGame.Game->Update() == MCInternetGame::Stage::Ready);
+                CHECK(passed() < MCSessionManager::InternetBattleAskFor + OneTry);
+                CHECK((!answers || bobsGame.Game->Update() == MCInternetGame::Stage::Ready));
             }
 
             IsMPlayerGame = false;
@@ -1581,6 +1586,19 @@ TEST_CASE_ISOLATED("game: a guest whose link to its internet host breaks never h
     if (MCTestGame::Available())
     {
         CheckHostSilent("29777", MCBobGoes::LinkEnds);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host of an internet match of two gone and the service out of reach: this game asks for 10
+/// seconds and is out of the match, waiting for no one. Red before: it was the host of a match the service didn't have.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host gone and the service out of reach, the guest left alone is soon out of his "
+                   "match")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostSilent("29780", MCBobGoes::ServiceToo);
     }
 }
 
