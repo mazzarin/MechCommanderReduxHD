@@ -701,6 +701,9 @@ auto MCGuiSystem::Run() -> void
             MCInput::WaitMessage(-1);
             // Port (personal): the wait while the game wasn't the active window isn't play for the reports.
             MCTelemetry::Unseen();
+            // Port fix: nor a frame's length: the battle took up to a quarter second of it as played at once, as the
+            // player came back. The next frame goes on by the last one's.
+            continue;
         }
         else
         {

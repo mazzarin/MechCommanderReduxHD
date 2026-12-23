@@ -95,9 +95,14 @@ public:
     void LetScriptsGo();
     /// <summary>
     /// The script's timers put off by the time since the timers last ran, which is now: a pause's or a hold's each frame,
-    /// and the time the game waited behind another window, no frame of its running.
+    /// and the time the game waited behind another window (from <see cref="CatchUpScripts"/>), no frame of its running.
     /// </summary>
     void PutScriptsOff();
+    /// <summary>
+    /// The script's timers told of the time till now: put off by it in a pause or a hold, else theirs. Each frame, and as
+    /// the game goes behind another window, so what it's put off by as it comes back is the time away alone.
+    /// </summary>
+    void CatchUpScripts();
 
     /// <summary>The frame callback that runs the timers.</summary>
     std::shared_ptr<MCGuiCallback> RunTimersCallback = std::make_shared<MCGuiCallback>();

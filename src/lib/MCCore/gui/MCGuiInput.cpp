@@ -1050,10 +1050,10 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
             if (MultiPlayer() == nullptr)
             {
                 // Port fix (OB-295's pause): single player's battle stood still while another window had the front, and
-                // its script's countdowns ran on by the wall clock.
-                if (wParam != 0 && !ApplicationActive && gui.TimerManager != nullptr)
+                // its script's countdowns ran on by the wall clock. They're put off by the time away.
+                if (const bool active = wParam != 0; active != ApplicationActive && gui.TimerManager != nullptr)
                 {
-                    gui.TimerManager->PutScriptsOff();
+                    active ? gui.TimerManager->PutScriptsOff() : gui.TimerManager->CatchUpScripts();
                 }
 
                 ApplicationActive = wParam != 0;

@@ -15,6 +15,9 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
+
+#include <thread>
 
 // The GUI's object tree, buttons, callbacks and timers, on a GUI system with a 640x480 screen window and no display.
 
@@ -488,6 +491,122 @@ TEST_CASE("gui: a mission script's timer stands still while the game waits behin
     CHECK_EQ(target->Count(MCScriptTimerEvent), 0);
     screen.Frame(1);
     CHECK_EQ(target->Count(MCScriptTimerEvent), 1);
+}
+
+/// <summary>
+/// Only the time away is put to a script's timer: what had passed since the last frame as the player left is the
+/// battle's (each switch gave it back, so a countdown lasted longer by it), and a pause's is put to it once.
+/// </summary>
+TEST_CASE("gui: a mission script's timer is given back the time away from the game, and no more")
+{
+    constexpr int16_t ScriptTimer = 7;
+    constexpr uint32_t Lasts = 100;
+    constexpr uint32_t Played = 40;
+    constexpr uint32_t Away = 10'000;
+    constexpr int32_t Switches = 2;
+
+    for (const bool paused : {false, true})
+    {
+        MCTest::Scope scope(paused ? "paused" : "playing");
+        GuiScreen screen;
+        auto target = Make<MCEventRecorder>(0, 0, 10, 10, *ScreenWindow());
+        const auto passes = [&screen](uint32_t milliseconds)
+        { screen.Clock.Advance(static_cast<uint64_t>(milliseconds) * SDL_NS_PER_MS); };
+        REQUIRE_EQ(screen.Gui->AddTimer(target, ScriptTimer, Lasts, MCScriptTimerEvent, 0, false), 0);
+        screen.Frame(0);
+        GamePaused = paused;
+
+        for (int32_t time = 0; time < Switches; time++)
+        {
+            passes(Played);
+            WindowProc(WM_ACTIVATEAPP, 0, 0);
+            passes(Away);
+            WindowProc(WM_ACTIVATEAPP, 1, 0);
+            screen.Frame(0);
+        }
+
+        // Played on, it has what the player's time in the game left it; paused, all it had.
+        GamePaused = false;
+        const uint32_t left = Lasts - (paused ? 0 : Switches * Played);
+        screen.Frame(left);
+        CHECK_EQ(target->Count(MCScriptTimerEvent), 0);
+        screen.Frame(1);
+        CHECK_EQ(target->Count(MCScriptTimerEvent), 1);
+    }
+}
+
+/// <summary>
+/// The wait for the player's return is no frame's length: the battle goes on from where it was, where it took up to a
+/// quarter second of it as played, all at once.
+/// </summary>
+TEST_CASE("gui: the wait behind another window is no part of the frame after it")
+{
+    constexpr float Played = 0.008f;
+    constexpr uint64_t Away = 60 * SDL_NS_PER_SECOND;
+    static constexpr std::chrono::milliseconds Between{5};
+    constexpr uint32_t Leaves = WM_USER + 1;
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_EVENTS));
+    GuiScreen screen;
+    MCInput::Reset();
+    FrameLength = Played;
+
+    // The player leaves in the first frame's messages, and an event comes (SDL's own wait ends) once the game waits.
+    std::jthread comesBack;
+    MCInput::SetWindowProc(
+        [&](uint32_t message, uint32_t, int32_t)
+        {
+            if (message == Leaves)
+            {
+                ApplicationActive = false;
+                comesBack = std::jthread(
+                    [](const std::stop_token& stop)
+                    {
+                        while (!stop.stop_requested())
+                        {
+                            std::this_thread::sleep_for(Between);
+                            SDL_Event event{};
+                            event.type = SDL_EVENT_USER;
+                            SDL_PushEvent(&event);
+                        }
+                    });
+            }
+
+            return 0;
+        });
+    MCInput::SetEventLayer(
+        [&](const SDL_Event&)
+        {
+            if (!ApplicationActive)
+            {
+                screen.Clock.Advance(Away);
+                ApplicationActive = true;
+                comesBack.request_stop();
+            }
+
+            return true;
+        });
+
+    std::optional<float> after;
+    const auto frame = std::make_shared<MCGuiCallback>();
+    frame->SetExec(
+        [&after]
+        {
+            after = after.value_or(FrameLength);
+            MCInput::PostQuitMessage(0);
+        });
+    screen.Gui->AddCallback(frame);
+    MCInput::PostMessage(Leaves, 0, 0);
+    screen.Gui->Run();
+    REQUIRE(after.has_value());
+    CHECK_EQ(*after, Played);
+
+    comesBack = {};
+    MCInput::SetEventLayer({});
+    MCInput::SetWindowProc({});
+    MCInput::Reset();
+    SDL_FlushEvent(SDL_EVENT_USER);
+    ApplicationActive = true;
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }
 
 TEST_CASE("gui: a timer's handler removes its own timer at once, and the next timer runs in the same frame (OB-296)")

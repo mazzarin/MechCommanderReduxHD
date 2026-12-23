@@ -232,18 +232,22 @@ auto MCGuiTimerManager::PutScriptsOff() -> void
     }
 }
 
-auto MCGuiTimerManager::RunTimers() -> void
+auto MCGuiTimerManager::CatchUpScripts() -> void
 {
-    const bool scriptsWait = GamePaused || _ScriptsHeld;
-
     // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
-    if (scriptsWait)
+    if (GamePaused || _ScriptsHeld)
     {
         PutScriptsOff();
     }
 
-    const uint32_t now = MCPort::Milliseconds();
-    _LastRun = now;
+    _LastRun = MCPort::Milliseconds();
+}
+
+auto MCGuiTimerManager::RunTimers() -> void
+{
+    const bool scriptsWait = GamePaused || _ScriptsHeld;
+    CatchUpScripts();
+    const uint32_t now = _LastRun;
 
     // OB-296 (fixed): the original ran on by index past a timer that had gone, so the one after it waited a frame: a
     // script's, if one of the interface's went just before it; and it counted the timers wrong after a one-shot's end,
