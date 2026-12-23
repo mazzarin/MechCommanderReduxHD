@@ -1220,6 +1220,8 @@ namespace
     struct ScriptedHostService
     {
         MCHostWords Words;
+        /// <summary>The match's battle loads on this machine: what the service says waits.</summary>
+        bool Loading = false;
         std::optional<bool> Answer = true;
         int32_t Asked = 0;
         int32_t TakenBack = 0;
@@ -1227,6 +1229,7 @@ namespace
         MCHostService Service()
         {
             return {.Words = [this] { return std::optional(Words); },
+                    .Loading = [this] { return Loading; },
                     .Ask = [this] { Asked++; },
                     .Answer = [this] { return Answer; },
                     .TakeBack = [this] { TakenBack++; }};
@@ -1554,6 +1557,39 @@ TEST_CASE("directplay: a machine that stood still itself reads what its host sen
     CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent - NotYetSilent);
     CHECK(machines.AnnTakesOver());
+}
+
+/// <summary>
+/// Port-only (Redux HD): what the service says while the battle loads is taken in then, and only acting on it waits: Cat's
+/// link to Bob ends in the load, and he comes to Ann, who has taken the match over. The word that brought him there isn't
+/// a new one once his battle has started, though Ann, still loading, says nothing. Red before: it counted against her,
+/// and he let go of her.
+/// </summary>
+TEST_CASE(
+    "directplay: what the service said of a host while the battle loaded isn't held against the next one after it")
+{
+    ClockedMachines machines(29774);
+    machines.OnInternet();
+    ThreeMachines& session = machines.Session;
+    machines.HostIsHeard();
+    machines.ToCat.Loading = true;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Away++;
+    CHECK(!machines.AnnTakesOver());
+    machines.Pass(Silent);
+    REQUIRE(machines.AnnTakesOver());
+    machines.ToCat.Words.Moved++;
+    machines.Pass(LongSilence / 2);
+    CHECK(Drain(session.CatMachine, {session.AnnMachine}).empty());
+    machines.CutCatsLink();
+    CHECK(HubLeft(Drain(session.CatMachine, {session.AnnMachine}), session.Bob, session.Team));
+    REQUIRE(session.CatMachine.IsSessionHostPlayer(session.Ann));
+
+    machines.ToCat.Loading = false;
+    machines.Pass(LongSilence);
+    CHECK(!machines.CatTakesOver());
+    CHECK_EQ(machines.ToCat.Asked, 0);
+    CHECK(session.CatMachine.IsSessionHostPlayer(session.Ann));
 }
 
 /// <summary>

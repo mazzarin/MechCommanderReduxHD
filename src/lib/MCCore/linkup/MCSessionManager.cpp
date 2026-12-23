@@ -918,13 +918,13 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     {
         DirectPlay->SetRolloverReach([this] { return Internet != nullptr && Internet->HostReached(); },
                                      InternetRolloverWait, InternetReturnWait);
-        // Not as a battle loads: each game's thread stands still for seconds then, a live host's too.
         DirectPlay->SetHostService(
-            {.Words = [this]() -> std::optional<MCHostWords>
+            {.Words = [this] { return Internet != nullptr ? Internet->HostWords() : std::nullopt; },
+             .Loading =
+                 []
              {
                  const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
-                 const bool loading = match != nullptr && match->PrepareScenarioReceived && !match->InMission;
-                 return Internet != nullptr && !loading ? Internet->HostWords() : std::nullopt;
+                 return match != nullptr && match->PrepareScenarioReceived && !match->InMission;
              },
              .Ask =
                  [this]

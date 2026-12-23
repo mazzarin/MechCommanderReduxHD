@@ -2114,7 +2114,8 @@ struct MCDirectPlay::Impl
     /// counts for every joiner, once the hub has been silent (HostSilenceMs). That the hub is away from the service has the
     /// next in line alone ask it for the game, once the hub has been silent as long after the word: the service, which has
     /// the hub back within that time if only its socket dropped, then says no. Nothing of the session changes while the
-    /// answer is out. A no, or a hub heard after the word, and it takes another word to doubt it again.
+    /// answer is out. A no, or a hub heard after the word, and it takes another word to doubt it again. While the battle
+    /// loads, the words are taken in and wait.
     /// </summary>
     bool HubGone()
     {
@@ -2131,7 +2132,7 @@ struct MCDirectPlay::Impl
             HearHostWords(*words);
         }
 
-        if (Word == HubWord::None)
+        if (Word == HubWord::None || HostService->Loading())
         {
             return false;
         }

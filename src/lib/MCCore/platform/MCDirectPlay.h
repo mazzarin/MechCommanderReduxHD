@@ -63,10 +63,13 @@ struct MCHostWords
 /// </summary>
 struct MCHostService
 {
-    /// <summary>
-    /// What it has said of the host so far, asked at each pump; none while a silent host tells nothing.
-    /// </summary>
+    /// <summary>What it has said of the host so far, asked at each pump; none with no service to go by.</summary>
     std::function<std::optional<MCHostWords>()> Words;
+    /// <summary>
+    /// Whether a silent host tells nothing now (the match's battle loads, when each game's thread stands still for seconds,
+    /// a live host's too): what the service says is taken in, and waits.
+    /// </summary>
+    std::function<bool()> Loading;
     /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
     std::function<void()> Ask;
     /// <summary>Whether it has: none until it answers; false when it won't, or can't be asked.</summary>
