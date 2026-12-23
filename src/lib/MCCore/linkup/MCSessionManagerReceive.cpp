@@ -3,6 +3,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "lib/MCFatal.h"
+#include "main/MCTelemetry.h"
 #include "platform/MCDirectPlay.h"
 
 // The session manager's per-frame pump: the receive pass that sorts what arrived into the queues, guaranteed delivery
@@ -256,6 +257,7 @@ void MCSessionManager::RTProcessApplicationMessage(std::shared_ptr<MCFidpMessage
                 if (std::shared_ptr<MCFidpMessage> verified = sender->RemoveFromVerifyList(bytes[at]);
                     verified != nullptr)
                 {
+                    NoteRoundTrip(*sender, *verified);
                     AddMessageToEmptyQueue(std::move(verified));
                 }
             }
@@ -379,6 +381,16 @@ void MCSessionManager::RTProcessPlayerNumbers(std::shared_ptr<MCFidpMessage> msg
     }
 
     SendPreIDGuaranteedMessages();
+}
+
+void MCSessionManager::NoteRoundTrip(const MCFidpPlayer& player, const MCFidpMessage& verified) const
+{
+    // Between two guests it says nothing of the battle, which the server runs.
+    if (IsHost || player.Id == ServerID)
+    {
+        const uint64_t ticks = static_cast<uint64_t>(MCPort::PerformanceCounter()) - verified.FirstSendTime;
+        MCTelemetry::RoundTrip(player.Id, std::chrono::milliseconds(ticks / TicksPerMs()), IsHost);
+    }
 }
 
 void MCSessionManager::RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& player)

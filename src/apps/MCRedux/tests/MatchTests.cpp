@@ -6,6 +6,7 @@
 #include "MCTwoGames.h"
 #include "RemadeScreens.h"
 #include "TestGame.h"
+#include "fakes/MCFakeReports.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -125,6 +126,9 @@ namespace
         "Good match, see you in the next room.",
     });
     constexpr uint64_t RecordedChat = 0x253bb0e3eddeb60c;
+
+    /// <summary>Port-only (Redux HD): a frame long enough for a match to be reported (two minutes' play or more).</summary>
+    constexpr double ReportedPlayMilliseconds = 130'000.0;
 
     /// <summary>The battle's length, and its first part, the units only sent forward, in the match's seconds.</summary>
     constexpr float BattleSeconds = 60.0f;
@@ -2682,11 +2686,37 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): the match's report, as <paramref name="reports"/> have it: its network's part has the round
+    /// trips to the other game and, a guest's, its launcher's way there (its room joined at this computer's address) and
+    /// the times of the move orders it gave; a host's none of these. Nothing in it says who the other player is.
+    /// </summary>
+    void CheckNetworkReported(const MCReportsTest::MCFakeReports& reports, bool server)
+    {
+        const auto match = std::ranges::find_if(reports.Log->Requests, [](const auto& request)
+                                                { return request.second.contains(R"("kind":"match")"); });
+        REQUIRE(match != reports.Log->Requests.end());
+        const std::string& report = match->second;
+        const size_t start = report.find(R"("network":)");
+        REQUIRE(start != std::string::npos);
+        const std::string network = report.substr(start, report.find(R"(,"menus":)", start) - start);
+        std::cout << std::format("  reported: {}\n", network);
+        CHECK(network.contains(R"("roundTrips":[{"count":)"));
+        CHECK_EQ(network.contains(R"("route":"launcher")"), !server);
+        CHECK_EQ(network.contains(R"("orderAnswers":{"count":)"), !server);
+        CHECK_EQ(network.contains(R"("orderMoves":{"count":)"), !server);
+        CHECK(!report.contains(HostName));
+        CHECK(!report.contains(GuestName));
+        CHECK(!report.contains("127.0.0.1"));
+    }
+
     /// <summary>The guest's game: joins the host's room, plays, and says where its game has the match's units.</summary>
     void PlayAsGuest(const std::filesystem::path& folder, std::string_view port)
     {
         HostEnded = folder / HostEndedSignal;
         REQUIRE(MCTestGame::StartLogistics());
+        MCReportsTest::MCFakeReports reports;
+        MCReportsTest::StartReporting(reports);
         // Port-only (Redux HD): the host's map, made here too.
         std::optional<MCThirdSideMap> made;
         MakeThirdSideMap(made);
@@ -2694,6 +2724,7 @@ namespace
         PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
         MCTestGuest::JoinFromLan(port, GuestName);
         IntoTheBattle();
+        MCTelemetry::Frame(ReportedPlayMilliseconds);
 
         // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
         if (HoldLimit().has_value())
@@ -2730,6 +2761,7 @@ namespace
         }
 
         Say(folder / GuestPlacesFile, Leave());
+        CheckNetworkReported(reports, false);
     }
 
     /// <summary>
@@ -3046,7 +3078,7 @@ TEST_CASE_ISOLATED("logistics: a mech version the game never had is its mech's s
 /// guards standing, and the Renegades' line in the results. With --match-third-side, the map's third side named and
 /// alongside a team or both teams' enemy (MCThirdSideMap): its units on that side, the owner line and the results' line
 /// under its name, its dots on the minimap in its colour; none of it on 1998's maps. With --match-hold, the Starbase's
-/// hold in place of the battle (Hold).
+/// hold in place of the battle (Hold). Each game's report of the match has its network's part (CheckNetworkReported).
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the results and back")
 {
@@ -3076,10 +3108,13 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     // Port-only (Redux HD): or a third side's map made from it (--match-third-side), in each game.
     std::optional<MCThirdSideMap> made;
     REQUIRE(MCTestGame::StartLogistics());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
     MakeThirdSideMap(made);
     RoomToPlanning(folder.Path(), port, made.has_value() ? std::string(ThirdSideMapName) : map, ann);
 
     IntoTheBattle();
+    MCTelemetry::Frame(ReportedPlayMilliseconds);
 
     // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
     if (HoldLimit().has_value())
@@ -3092,6 +3127,7 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     }
 
     const std::string places = Leave();
+    CheckNetworkReported(reports, true);
     CHECK(ann.Passed(MCTest::Option(MapOption).has_value()));
     std::ifstream guestPlaces(folder.Path() / GuestPlacesFile);
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestPlaces), {}), places);

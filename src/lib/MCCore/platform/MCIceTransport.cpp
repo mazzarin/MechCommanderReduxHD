@@ -434,15 +434,29 @@ MCIceTransport::Reaching MCIceTransport::Reached(std::string_view host)
         return Reaching::Failed;
     }
 
-    const auto link = std::ranges::find_if(_Links, [&](const auto& entry)
-                                           { return entry.second.Guest && entry.second.Ip == ip->second; });
+    const MCOptionalRef<const Link> link = GuestLinkTo(ip->second);
 
-    if (link == _Links.end())
+    if (!link)
     {
         return Reaching::Failed;
     }
 
-    return IsOpen(link->second) ? Reaching::Open : Reaching::Opening;
+    return IsOpen(*link) ? Reaching::Open : Reaching::Opening;
+}
+
+MCIceLink::Path MCIceTransport::PathTo(std::string_view host) const
+{
+    const std::scoped_lock lock(_Lock);
+    const auto ip = _GameIps.find(host);
+    const MCOptionalRef<const Link> link = ip != _GameIps.end() ? GuestLinkTo(ip->second) : std::nullopt;
+    return link && IsOpen(*link) ? link->get().Path : MCIceLink::Path::None;
+}
+
+MCOptionalRef<const MCIceTransport::Link> MCIceTransport::GuestLinkTo(uint32_t ip) const
+{
+    const auto link =
+        std::ranges::find_if(_Links, [&](const auto& entry) { return entry.second.Guest && entry.second.Ip == ip; });
+    return link != _Links.end() ? MCOptionalRef<const Link>(link->second) : std::nullopt;
 }
 
 std::shared_ptr<MCCarriedLink> MCIceTransport::Carry(size_t streamsMost)

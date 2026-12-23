@@ -250,6 +250,11 @@ public:
     /// <summary>How far the link <see cref="Reach"/> opened to <paramref name="host"/> has got (Failed without one).</summary>
     Reaching Reached(std::string_view host);
     /// <summary>
+    /// Port-only (Redux HD): the path this game's link to the game named <paramref name="host"/> is on, as last read;
+    /// None without an open one.
+    /// </summary>
+    MCIceLink::Path PathTo(std::string_view host) const;
+    /// <summary>
     /// Port-only (Redux HD): one more guest link of this hosting game, carried by the caller (MCCarriedLink), taking
     /// <paramref name="streamsMost"/> connections at once (0: a guest's few, as an ICE link's); none while this game
     /// doesn't host, or when it has as many guests' links as it takes.
@@ -410,6 +415,8 @@ private:
     static bool HearBytes(Link& link, std::span<const uint8_t> bytes);
     /// <summary>Whether the link carries bytes now (ICE's channel open, or the service carrying it).</summary>
     static bool IsOpen(const Link& link);
+    /// <summary>This game's link to the game at <paramref name="ip"/> (Resolve's), its guest end; none (under the lock).</summary>
+    MCOptionalRef<const Link> GuestLinkTo(uint32_t ip) const;
     /// <summary>What the link holds unsent: its ICE link's, or for the service's path, the service's.</summary>
     size_t Unsent(const Link& link);
     /// <summary>Ends a link: its streams break, it goes, and the reports learn how it went.</summary>

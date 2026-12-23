@@ -152,8 +152,7 @@ namespace
     /// null). Port-only (Redux HD): so is the chunks' mover not in play here (a match map's computer unit its script
     /// hasn't brought in yet, which the server sends empty chunks for: MCMultiPlayer::SendMoverUpdate).
     /// </summary>
-    void HandOutMoverStates(const MCMultiPlayer& game, int32_t first, int32_t updateAge,
-                            std::span<const MCMoverState> movers)
+    void HandOutMoverStates(MCMultiPlayer& game, int32_t first, int32_t updateAge, std::span<const MCMoverState> movers)
     {
         for (size_t i = 0; i < movers.size(); i++)
         {
@@ -181,6 +180,8 @@ namespace
                 mover != nullptr && mover->GetPilot() != nullptr)
             {
                 mover->GetPilot()->UpdateClientOrderQueue(movers[i].Order);
+                // Port-only (Redux HD): the time of this player's own move orders, for the match's report.
+                game.OrderTimes.Answered(*mover, movers[i].Order);
             }
         }
     }
@@ -647,6 +648,11 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
     game.CoopHostGone = false;
     // Port fix (Redux HD): the server gone as the battle loaded, the game that took over ran nobody's units.
     game.TakeOverAtStart();
+    // Port-only (Redux HD): the match's report has its network's part from here, every game loaded.
+    game.OrderTimes = {};
+    const bool guest = !game.IsServer && game.SessionManager != nullptr;
+    MCTelemetry::MatchBegan(game.IsServer,
+                            guest ? game.SessionManager->RouteToHost() : MCTelemetry::MCMatchRoute::Unknown);
 
     if (AblGetDebugger() != nullptr)
     {

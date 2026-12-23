@@ -50,3 +50,6 @@ private:
 /// <summary>Order ids wrap at 255: compares two, treating 241-255 as before 1-15.</summary>
 /// <returns>Negative when <paramref name="id1"/> comes first, 0 when equal, else positive.</returns>
 int32_t CompareTacOrderId(int32_t id1, int32_t id2);
+
+/// <summary>The number of a pilot's order after <paramref name="id"/> (0: its first): 1 to 0xff, then round to 1.</summary>
+int32_t NextTacOrderIdAfter(int32_t id);

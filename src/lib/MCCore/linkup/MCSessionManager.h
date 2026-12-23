@@ -26,6 +26,11 @@ namespace MCMcoBridge
     class MCLoopback;
 }
 
+namespace MCTelemetry
+{
+    enum class MCMatchRoute : uint8_t;
+}
+
 class MCFidpGroup;
 class MCFidpMessage;
 class MCFidpPlayer;
@@ -336,6 +341,12 @@ public:
     /// never takes the session over (MCDirectPlay::NeverTakeOver).
     /// </summary>
     static bool JoinsThroughThisComputer(std::string_view address);
+    /// <summary>
+    /// Port-only (Redux HD): how this game, a guest's, reaches its host, for its match's report: over an internet game's
+    /// link, or by the last TCP/IP connection's address, one on this computer being a launcher's relay's (or, for MCO's
+    /// matches joined from the menus, our bridge to it). Asks nothing of the network.
+    /// </summary>
+    MCTelemetry::MCMatchRoute RouteToHost() const;
     /// <summary>
     /// Connects the session the lobby launched the game for, calling <paramref name="showStatus"/> while waiting and
     /// <paramref name="hideStatus"/> after.
@@ -773,6 +784,11 @@ private:
     void RTProcessPlayerNumbers(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& sender);
     /// <summary>Receive pass: stores a guaranteed message from <paramref name="player"/> in order.</summary>
     void RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& player);
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="player"/> acknowledged <paramref name="verified"/>: its round trip, from when
+    /// it was first sent, for the match's report: the server's to each guest, a guest's to the server.
+    /// </summary>
+    void NoteRoundTrip(const MCFidpPlayer& player, const MCFidpMessage& verified) const;
     /// <summary>Receive pass: the DPID of player number <paramref name="playerNumber"/> (0 when none).</summary>
     uint32_t RTGetIDFromPlayerNumber(int playerNumber);
     /// <summary>

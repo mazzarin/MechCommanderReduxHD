@@ -223,7 +223,7 @@ auto MCTacticalOrder::SetId(MCMechWarrior& pilot) -> void
 {
     Assert(Id == 0, static_cast<uint32_t>(Id), " TacticalOrder.setId: id != 0 ");
     Id = pilot.NextTacOrderId;
-    pilot.NextTacOrderId = Id == 0xff ? 1 : Id + 1;
+    pilot.NextTacOrderId = NextTacOrderIdAfter(Id);
 }
 
 auto MCTacticalOrder::GetParamData(float& timeStamp, std::span<int32_t, NumParams> paramList) const -> int32_t

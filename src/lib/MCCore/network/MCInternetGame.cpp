@@ -358,6 +358,11 @@ uint16_t MCInternetGame::HostPort() const
     return !_Hosting && _Signaling != nullptr ? _Signaling->GameHostPort(_Code) : uint16_t{0};
 }
 
+MCIceLink::Path MCInternetGame::HostPath() const
+{
+    return !_Hosting && _Transport != nullptr ? _Transport->PathTo(_Code) : MCIceLink::Path::None;
+}
+
 bool MCInternetGame::TakeUnlistedNotice()
 {
     if (!_Hosting || _UnlistedTold || _Signaling == nullptr || !_Signaling->Unlisted())

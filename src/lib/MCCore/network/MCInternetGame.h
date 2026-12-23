@@ -129,6 +129,10 @@ public:
     /// game: SPEC-mco-hosting.md), as the service says on joining; 0, the game's own, otherwise.
     /// </summary>
     uint16_t HostPort() const;
+    /// <summary>
+    /// Port-only (Redux HD), a guest's: the path its link to its host is on; None for a host's, or while no link is open.
+    /// </summary>
+    MCIceLink::Path HostPath() const;
     /// <summary>The game's code: a host's once the service gave it (empty before), a guest's as asked for.</summary>
     const std::string& Code() const { return _Code; }
     /// <summary>A host's place on the service, once its game is there: what a restart comes back to.</summary>

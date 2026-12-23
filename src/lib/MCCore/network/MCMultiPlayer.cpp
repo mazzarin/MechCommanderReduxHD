@@ -786,6 +786,8 @@ int32_t MCMultiPlayer::JoinSession(std::string_view sessionName, std::string_vie
 int32_t MCMultiPlayer::ProcessReceiveList()
 {
     Assert(SessionManager != nullptr, 0);
+    // Port-only (Redux HD): the units' first steps of this frame, before the host's next updates (network/MCOrderTimes.h).
+    OrderTimes.Look();
     SessionManager->ProcessMessages();
 
     if (PrepareWaits && IsHost && SessionManager->MyPlayer() != nullptr)

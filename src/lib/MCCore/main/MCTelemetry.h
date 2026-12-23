@@ -29,7 +29,9 @@ namespace MCInstalled
 // (the main menu shows it: logistics/MCReportsNotice.h), nor while REPORTS (HD OPTIONS) is off; a build without a
 // backend (upstream, the tests) sends nothing.
 //
-// Reports: a multiplayer match's at its end; an internet game's link's as it ends (opened or not); a file the campaign's
+// Reports: a multiplayer match's at its end (port-only, Redux HD: with its network's part: the round trips to the host,
+// or to each guest, a guest's way to the host and how long its move orders took; never who, where or which room); an
+// internet game's link's as it ends (opened or not); a file the campaign's
 // load refused, as it does (why, and what was read of it: never its name); a player kept out of this host's room as
 // their game's data differ (the game's own files that do, by their game paths, and each game's release); single-player
 // missions at the end of each qualifying play, with any pending tally under the build it came from (port-only, Redux HD:
@@ -194,6 +196,24 @@ namespace MCTelemetry
         MCIceLink::Offered Here;
         MCIceLink::Offered There;
         MCLinkEnd End = MCLinkEnd::Left;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): how a guest's game reaches its match's host (MCSessionManager::RouteToHost), for the match's
+    /// report: the kind alone, never an address.
+    /// </summary>
+    enum class MCMatchRoute : uint8_t
+    {
+        /// <summary>Not known, or a host's own: the report says nothing of it.</summary>
+        Unknown,
+        /// <summary>A launcher's relay (MechCommander Online's), joined at this computer's own address.</summary>
+        Launcher,
+        /// <summary>An internet game's link of ours, straight between the two computers.</summary>
+        Direct,
+        /// <summary>An internet game's link of ours through a relay, or through our service (its WebSocket).</summary>
+        Relay,
+        /// <summary>This network, or an address the player gave.</summary>
+        Network,
     };
 
     /// <summary>Why the campaign's load refused a file (main/MCLogistics.h's LoadCampaign), for its report.</summary>
@@ -395,6 +415,32 @@ namespace MCTelemetry
     /// differing from the host's, once a mission: the match report counts it.
     /// </summary>
     void CoopDrift();
+
+    /// <summary>
+    /// Port-only (Redux HD): the match's battle began, every player's game loaded: its report's network part starts here,
+    /// for the match's server or for a guest whose way to it is <paramref name="route"/>.
+    /// </summary>
+    void MatchBegan(bool server, MCMatchRoute route);
+
+    /// <summary>
+    /// Port-only (Redux HD): a guaranteed message to session player <paramref name="player"/> was acknowledged,
+    /// <paramref name="took"/> after it was first sent: from this game as the match's server (to a guest,
+    /// <paramref name="toGuest"/>) or as a guest (to its server). One sent before the match began isn't counted (a game
+    /// loading answers nothing), nor one from after this game took the match over. The report never says the player.
+    /// </summary>
+    void RoundTrip(uint32_t player, std::chrono::milliseconds took, bool toGuest);
+
+    /// <summary>
+    /// Port-only (Redux HD): the host's first update answering a move order of this guest's came <paramref name="took"/>
+    /// after the click (network/MCOrderTimes.h).
+    /// </summary>
+    void OrderAnswered(std::chrono::milliseconds took);
+
+    /// <summary>
+    /// Port-only (Redux HD): the first of a move order's units, standing at the click, moved here <paramref name="took"/>
+    /// after it (network/MCOrderTimes.h).
+    /// </summary>
+    void OrderMoved(std::chrono::milliseconds took);
 
     /// <summary>An HD movie fell behind (or failed) and played on as the original.</summary>
     void MovieFellBehind();
