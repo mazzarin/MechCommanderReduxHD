@@ -63,8 +63,8 @@ public:
 
     /// <summary>
     /// Port fix (Redux HD): whether the line in this view's box, <paramref name="typed"/> with TEAM on
-    /// (<paramref name="toTeam"/>), was begun for a team its player has left since (taken off it, or put on the other):
-    /// true once. Asked each frame and as Enter sends the line. The box and its TEAM empty then, as at a match's start
+    /// (<paramref name="toTeam"/>), was for a team its player has left since (taken off it, or put on the other): true
+    /// once. Asked each frame and as Enter sends the line. The box and its TEAM empty then, as at a match's start
     /// (<see cref="NewMatch"/>): the words were for that team, and Enter said them to everyone, or to the other one.
     /// </summary>
     bool TeamLeft(bool typed, bool toTeam);
@@ -174,6 +174,9 @@ private:
     std::optional<uint64_t> _Seen;
     /// <summary>The match when <see cref="NewMatch"/> last asked (MCLogChat::Match); none before.</summary>
     std::optional<uint64_t> _Match;
-    /// <summary>Whom the line being typed for the team is for (MCMultiPlayer::ChatTeam); none with no such line.</summary>
-    std::optional<uint32_t> _TypedFor;
+    /// <summary>
+    /// Whom TEAM meant when <see cref="TeamLeft"/> last asked (MCMultiPlayer::ChatTeam); 0 with TEAM off, or for a player
+    /// on no team then, whose line was everyone's.
+    /// </summary>
+    uint32_t _TeamFor = 0;
 };

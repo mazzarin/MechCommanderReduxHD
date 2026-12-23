@@ -1202,11 +1202,19 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
 /// <summary>
 /// Port fix (Redux HD): a line typed for the player's team and not sent is that team's alone: the host taking its player
 /// off the team, or putting them on the other, empties the box and its TEAM together, as a match's start does, whether
-/// Enter comes after or in the same moment. A line for all stays, and TEAM with nothing typed. Red before: the words
-/// stayed, and Enter said them to everyone, or to the other team.
+/// Enter comes after or in the same moment, or the whole line comes in the frame of the move (a slow one). A line for all
+/// stays, TEAM with nothing typed, and a line begun before this game knew its team's group. Red before: the words stayed,
+/// and Enter said them to everyone, or to the other team.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its player has left that team, in both looks")
 {
+    enum class MCWay
+    {
+        SeenFirst,
+        EnterAtOnce,
+        TypedInItsFrame
+    };
+
     if (!MCTestGame::Available())
     {
         return;
@@ -1236,18 +1244,25 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
         {
             for (const int8_t team : {MCRoomModel::NoTeam, MCRoomModel::Team2})
             {
-                for (const bool entered : {false, true})
+                for (const auto& [way, name] :
+                     {std::pair{MCWay::SeenFirst, "seen first"}, std::pair{MCWay::EnterAtOnce, "Enter at once"},
+                      std::pair{MCWay::TypedInItsFrame, "typed in its frame"}})
                 {
-                    const MCTest::Scope way(std::format("{}, {}",
-                                                        team == MCRoomModel::NoTeam ? "off it" : "on the other",
-                                                        entered ? "Enter at once" : "seen first"));
+                    const MCTest::Scope scope(
+                        std::format("{}, {}", team == MCRoomModel::NoTeam ? "off it" : "on the other", name));
+                    constexpr std::string_view Line = "Flank left";
                     moveTo(MCRoomModel::Team1);
                     Settle();
-                    TypeInChat("Flank left", true);
+                    TypeInChat(way == MCWay::TypedInItsFrame ? std::string_view() : Line, true);
                     const size_t lines = said.size();
                     moveTo(team);
 
-                    if (entered)
+                    if (way == MCWay::TypedInItsFrame)
+                    {
+                        MCTestGuest::SendText(Line);
+                    }
+
+                    if (way != MCWay::SeenFirst)
                     {
                         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
                     }
@@ -1284,6 +1299,19 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
             MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
             Settle();
             CHECK(Said("Good luck"));
+
+            // Begun as a room's next session has its teams but not yet their groups: it was nobody's team's to keep.
+            moveTo(MCRoomModel::Team1);
+            Settle();
+            const uint32_t group = std::exchange(MultiPlayer()->HomeTeamGroupID, 0u);
+            TypeInChat("Same plan", true);
+            MultiPlayer()->HomeTeamGroupID = group;
+            Settle();
+            CHECK_EQ(SayTyped(), std::string("Same plan"));
+            CHECK(TeamOn());
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK(MCChatView::ReadLine(said.back()).Team);
         });
 
     REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));

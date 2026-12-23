@@ -562,22 +562,15 @@ bool MCChatView::TeamLeft(bool typed, bool toTeam)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
-    if (!typed || !toTeam || game == nullptr || game->SessionManager == nullptr)
+    if (!toTeam || game == nullptr || game->SessionManager == nullptr)
     {
-        _TypedFor.reset();
+        _TeamFor = 0;
         return false;
     }
 
-    const uint32_t team = game->ChatTeam();
-
-    if (_TypedFor.value_or(team) == team)
-    {
-        _TypedFor = team;
-        return false;
-    }
-
-    _TypedFor.reset();
-    return true;
+    // Kept while nothing is typed too: a line can come whole, its Enter with it, in the frame its player is moved.
+    const uint32_t was = std::exchange(_TeamFor, game->ChatTeam());
+    return typed && was != 0 && was != _TeamFor;
 }
 
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
