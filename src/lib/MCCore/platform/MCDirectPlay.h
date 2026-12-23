@@ -591,6 +591,12 @@ public:
     /// </summary>
     uint32_t SetSessionDesc(const DPSESSIONDESC2& desc, uint32_t flags);
 
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="name"/> is the session's name to whoever searches for it or joins it from now
+    /// on (those in it aren't told): for a machine it rolled over to, whose game shows it under a name of its own.
+    /// </summary>
+    void NameSession(std::string_view name);
+
     /// <summary>Lists the players of the open session.</summary>
     uint32_t EnumPlayers(const MCEnumPlayersCallback& callback, uint32_t flags);
 

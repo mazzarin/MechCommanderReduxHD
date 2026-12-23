@@ -3782,6 +3782,11 @@ uint32_t MCDirectPlay::SetSessionDesc(const DPSESSIONDESC2& desc, uint32_t)
     return DP_OK;
 }
 
+void MCDirectPlay::NameSession(std::string_view name)
+{
+    _Impl->Session.Name = name;
+}
+
 uint32_t MCDirectPlay::EnumPlayers(const _GUID& session, const MCEnumPlayersCallback& callback, uint32_t)
 {
     Impl& impl = *_Impl;

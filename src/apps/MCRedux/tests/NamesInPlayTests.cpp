@@ -70,6 +70,7 @@ namespace
     constexpr std::string_view LauncherHostPort = "29937";
     constexpr std::string_view LauncherGuestPort = "29939";
     constexpr std::string_view TypedPort = "29941";
+    constexpr std::string_view HandedOnPort = "29947";
     constexpr int32_t RoomPlaces = 6;
     /// <summary>A match map the install has.</summary>
     constexpr std::string_view Map = "ARENA";
@@ -579,6 +580,76 @@ TEST_CASE_ISOLATED("game: a LAN room and its host with offensive names are GAME 
     CHECK_EQ(Holding(sent, refused[0]), size_t{0});
     CHECK_EQ(Holding(sent, refused[1]), size_t{0});
     host.Close();
+}
+
+/// <summary>
+/// The same room left to this game as its host goes (a change of host): the room is this game's to tell of now, so a search
+/// for LAN's games hears GAME and its number, and nothing this game sends the next guest holds a name, though DirectPlay
+/// here had the room's as it came.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN room with an offensive name its host leaves to this game is GAME and its number to a "
+                   "search and to the next guest")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t HandedOnFlags = DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST;
+    const std::string address = LoopbackAt(HandedOnPort);
+    const std::vector<std::string> refused = MCRefusedNames::Slurs(2);
+    const std::string rawGame = std::format("{}'s game", refused[1]);
+    const std::string gameName = MCNameFilter::GameName(rawGame);
+    const MCTestGame::KeepPrefs kept;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    Host host;
+    host.MakesGroups();
+    REQUIRE(host.Open(HandedOnPort, refused[0], rawGame, HandedOnFlags));
+    MCTestGuest::JoinLanRow(MCTestGuest::ListOnLan(HandedOnPort, "ANN"), 0);
+    MCSessionManager& manager = Manager();
+    const uint32_t me = manager.MyPlayerID;
+    host.SendNumbers(me, {host.Id(), me});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == host.Id() && manager.HasPlayerNumber; }));
+    host.SendSetup(me);
+    Settle();
+    host.HandOn();
+    REQUIRE(SettleUntil([&] { return manager.IsHost && manager.ServerID == me; }));
+    Settle();
+
+    MCDirectPlay searcher;
+    REQUIRE(MCTestGuest::Connect(searcher, address) == DP_OK);
+    DPSESSIONDESC2 wanted{};
+    wanted.dwSize = sizeof(wanted);
+    wanted.guidApplication = MultiPlayerAppGuid;
+    std::string heard;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            searcher.EnumSessions(
+                wanted, 0,
+                [&heard](const DPSESSIONDESC2& session, uint32_t flags)
+                {
+                    const bool found = (flags & DPESC_TIMEDOUT) == 0;
+                    heard = found ? session.SessionName.value_or(std::string()) : heard;
+                    return found;
+                },
+                MCENUMSESSIONS_NOWAIT);
+            return !heard.empty();
+        }));
+    CHECK_EQ(heard, gameName);
+
+    Guest cat("CAT", MCMatchRule::Supported);
+    cat.VerifyMessages();
+    cat.RecordAll(me);
+    REQUIRE(cat.Join(*manager.DirectPlay, address));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(cat.Id()) && cat.SessionScreens() > 0; }));
+    Settle();
+    CheckRoom("left to this game", {"ANN", "CAT", gameName}, refused);
+    const std::vector<std::vector<uint8_t>> sent = cat.Recorded();
+    CHECK(!sent.empty());
+    CHECK_EQ(Holding(sent, refused[0]), size_t{0});
+    CHECK_EQ(Holding(sent, refused[1]), size_t{0});
 }
 
 /// <summary>

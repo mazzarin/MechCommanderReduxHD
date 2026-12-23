@@ -305,11 +305,21 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
         const auto destroyed = ReadLinkupMessage<DPMSG_DESTROYPLAYERORGROUP>(buffer);
         PlayerOrGroupLeaving(destroyed.dwPlayerType, destroyed.dpId, destroyed.dwFlags);
     }
-    else if (type == DPSYS_HOST && Internet != nullptr)
+    else if (type == DPSYS_HOST)
     {
-        // Port-only (Redux HD): the session rolled over to this machine (MCDirectPlay.h): its internet game is the
-        // game's host on the service now, and the game's other guests reach it there.
-        Internet->TakeOver(InternetRolloverWait);
+        // Port-only (Redux HD): the session rolled over to this machine (MCDirectPlay.h): searches and the next guests
+        // hear its name from here, as this game has it (an earlier version's host's offensive one: MCFidpSession).
+        if (const std::shared_ptr<MCFidpSession> session = CurrentSession();
+            session != nullptr && DirectPlay != nullptr)
+        {
+            DirectPlay->NameSession(session->Name);
+        }
+
+        // Its internet game is the game's host on the service now, and the game's other guests reach it there.
+        if (Internet != nullptr)
+        {
+            Internet->TakeOver(InternetRolloverWait);
+        }
     }
     else if (type == DPSYS_SETSESSIONDESC)
     {
