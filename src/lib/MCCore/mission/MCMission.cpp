@@ -789,7 +789,7 @@ auto MCMission::TendNetwork() -> void
     if ((State == MCMissionState::Logistics && Logistics != nullptr) || State == MCMissionState::Results ||
         (State == MCMissionState::Scenario && Scenario() != nullptr))
     {
-        game->ProcessReceiveList();
+        game->SessionManager->HoldMessages();
     }
 }
 

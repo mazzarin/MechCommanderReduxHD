@@ -21,9 +21,10 @@ namespace MCCrashTrace
     void SetReporter(std::function<void()> reporter);
 
     /// <summary>
-    /// Port-only (Redux HD): sets what the handler asks before its message box: the box shows when
-    /// <paramref name="showsBox"/> says so. Called from the handler's own thread in a crashed process, so it may only
-    /// read. The game gives it MCShowsStopBox (lib/MCFatal.h); the editor, which has no sessions, none.
+    /// Port-only (Redux HD): sets what the handler asks at the fault: its message box shows when
+    /// <paramref name="showsBox"/> says so, and a crash without one waits 15 seconds at most for its report. Called on the
+    /// crashed thread, maybe at the end of its stack, so it may only read. The game gives it MCShowsStopBox
+    /// (lib/MCFatal.h); the editor, which has no sessions, none.
     /// </summary>
     void SetBoxAsk(bool (*showsBox)());
 

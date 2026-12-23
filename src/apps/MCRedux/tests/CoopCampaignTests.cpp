@@ -1559,24 +1559,29 @@ TEST_CASE_ISOLATED("game: co-op save: one with a unit that would end the game is
         CHECK(!MCCoopCampaign::FromImage(noGeneral).has_value());
     }
 
-    // Its chassis a vehicle's: refused as early.
+    // Its chassis a vehicle's, or a number the game's object file has no packet of: refused as early.
     const MCCoopCompany& dealt = campaign.Seats.front().Company;
     const std::vector<std::shared_ptr<MCLogVehicle>>& vehicles =
         dealt.VehicleList->Vehicles.empty() ? dealt.ForceVehicleList->Vehicles : dealt.VehicleList->Vehicles;
     REQUIRE(!vehicles.empty());
-    const std::vector<uint8_t> vehicleChassis =
-        WithFirstUnits(*image, mechs,
-                       [&](std::string& profile)
-                       {
-                           constexpr std::string_view entry = " Chassis=";
-                           const size_t found = profile.find(entry);
-                           REQUIRE(found != std::string::npos);
-                           const size_t number = found + entry.size();
-                           profile.replace(number, profile.find_first_not_of("0123456789", number) - number,
-                                           std::to_string(vehicles.front()->Chassis));
-                       });
-    REQUIRE(!MCCoopCampaign::Facts(vehicleChassis).has_value());
-    CHECK(!MCCoopCampaign::FromImage(vehicleChassis).has_value());
+    constexpr uint32_t pastTheFile = 0x7fffffff;
+
+    for (const uint32_t chassis : {static_cast<uint32_t>(vehicles.front()->Chassis), pastTheFile})
+    {
+        const std::vector<uint8_t> otherChassis =
+            WithFirstUnits(*image, mechs,
+                           [&](std::string& profile)
+                           {
+                               constexpr std::string_view entry = " Chassis=";
+                               const size_t found = profile.find(entry);
+                               REQUIRE(found != std::string::npos);
+                               const size_t number = found + entry.size();
+                               profile.replace(number, profile.find_first_not_of("0123456789", number) - number,
+                                               std::to_string(chassis));
+                           });
+        REQUIRE(!MCCoopCampaign::Facts(otherChassis).has_value());
+        CHECK(!MCCoopCampaign::FromImage(otherChassis).has_value());
+    }
 
     // Its engine made another component.
     const auto lineOf = [](size_t component) { return std::format("MasterID={}\r\n", component); };

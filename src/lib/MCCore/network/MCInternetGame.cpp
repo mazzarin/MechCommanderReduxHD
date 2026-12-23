@@ -387,6 +387,27 @@ void MCInternetGame::TakeOver(std::chrono::milliseconds wait)
     }
 }
 
+void MCInternetGame::AskToTakeOver()
+{
+    if (!_Hosting && _Signaling != nullptr && _Stage == Stage::Ready)
+    {
+        _Signaling->AskToTakeOver(_Code);
+    }
+}
+
+std::optional<bool> MCInternetGame::TakeoverAnswer()
+{
+    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer() : false;
+}
+
+void MCInternetGame::TakeBackTakeover()
+{
+    if (!_Hosting && _Signaling != nullptr)
+    {
+        _Signaling->TakeBackTakeover();
+    }
+}
+
 bool MCInternetGame::TakingOver()
 {
     return _Hosting && _Signaling != nullptr && _Signaling->TakingOver();
@@ -400,7 +421,7 @@ bool MCInternetGame::HostReached()
     }
 
     // Not until the service has said the game has a new host: a link from before goes to the host that's gone. Each new
-    // host gets a link of its own.
+    // host gets a link of its own, the one to the host before let go of first: it may look open yet.
     const int32_t moves = _Signaling->HostMoves(_Code);
 
     if (moves == 0 || _Signaling->HostAway(_Code))
@@ -413,6 +434,11 @@ bool MCInternetGame::HostReached()
 
     if (reached == MCIceTransport::Reaching::Failed)
     {
+        if (_ReachedFor != moves)
+        {
+            _Transport->LetGo(_Code);
+        }
+
         _ReachedFor = moves;
         _Transport->Reach(_Code);
         return false;

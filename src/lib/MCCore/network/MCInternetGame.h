@@ -195,9 +195,18 @@ public:
     bool HostReached();
     /// <summary>
     /// Port-only (Redux HD), a guest: how often the service has said the game's host is away, and that it has a new one
-    /// (MCDirectPlay::SetHostWords); none for the host itself.
+    /// (MCHostService::Words); none for the host itself.
     /// </summary>
     std::optional<MCHostWords> HostWords();
+    /// <summary>
+    /// Port-only (Redux HD), a guest whose host is away and silent: asks the service, once, to make this game the host,
+    /// the session still with the old one (MCHostService). <see cref="TakeOver"/> goes on from the answer.
+    /// </summary>
+    void AskToTakeOver();
+    /// <summary>Port-only (Redux HD): whether it has (<see cref="AskToTakeOver"/>): none until the service answers.</summary>
+    std::optional<bool> TakeoverAnswer();
+    /// <summary>Port-only (Redux HD): the question (<see cref="AskToTakeOver"/>) let go, answered no or no longer wanted.</summary>
+    void TakeBackTakeover();
 
     /// <summary>
     /// Ends it: its links close, and its sockets close as its player leaving (or as drops, its place kept:

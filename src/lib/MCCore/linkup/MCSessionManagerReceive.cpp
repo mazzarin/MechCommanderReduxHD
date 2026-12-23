@@ -58,11 +58,51 @@ void MCSessionManager::SendVerify(int32_t playerNumber)
 
 void MCSessionManager::ProcessMessages()
 {
+    if (!TakeMessages())
+    {
+        return;
+    }
+
+    std::scoped_lock lock(CriticalSection);
+
+    if (ProcessSystemMessages() != -1)
+    {
+        ProcessApplicationMessages();
+    }
+}
+
+void MCSessionManager::HoldMessages()
+{
+    if (!TakeMessages())
+    {
+        return;
+    }
+
+    std::scoped_lock lock(CriticalSection);
+
+    // A player's guaranteed messages wait in as many slots as they have numbers (MCFidpPlayer::SendCounts), which a long
+    // hold would fill: those in order go on to the queue, which takes any number.
+    for (const std::shared_ptr<MCFidpPlayer>& player : Players)
+    {
+        if (IsMyPlayer(*player))
+        {
+            continue;
+        }
+
+        while (std::shared_ptr<MCFidpMessage> msg = player->NextMessageToProcess())
+        {
+            ApplicationMessages.push_back(std::move(msg));
+        }
+    }
+}
+
+bool MCSessionManager::TakeMessages()
+{
     PumpClosed();
 
     if (MyPlayerID == 0)
     {
-        return;
+        return false;
     }
 
     TendInternet();
@@ -83,11 +123,7 @@ void MCSessionManager::ProcessMessages()
     SendHeldMessages();
     ReceiveThread();
     UpdateGuaranteedMessages();
-
-    if (ProcessSystemMessages() != -1)
-    {
-        ProcessApplicationMessages();
-    }
+    return true;
 }
 
 int MCSessionManager::ProcessSystemMessages()
@@ -149,6 +185,16 @@ int MCSessionManager::ProcessApplicationMessages()
     while (!ApplicationMessages.empty())
     {
         const std::shared_ptr<MCFidpMessage> msg = ApplicationMessages.front();
+
+        // Port-only (Redux HD, H010): one queued in a hold (HoldMessages) whose sender has left since goes unread, as
+        // those still in a leaver's slots do.
+        if (!IsPlainOrRemoved(LinkupHeaderOf(msg->Bytes())) && GetPlayer(msg->FromID) == nullptr)
+        {
+            ApplicationMessages.pop_front();
+            AddMessageToEmptyQueue(msg);
+            continue;
+        }
+
         HandleApplicationMessage(msg);
 
         // Original behaviour: the "removed" message stays at the head of the queue (it is back in the free queue too).

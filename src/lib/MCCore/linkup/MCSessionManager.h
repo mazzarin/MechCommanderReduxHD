@@ -278,6 +278,14 @@ public:
     /// <returns>Whether a session was left.</returns>
     bool LeaveSession();
     /// <summary>
+    /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
+    /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.
+    /// (It says the same of a game it ended itself, a host's unheard of for 5 minutes: nobody can come to that room any
+    /// more either.) Not once the match has started, which plays on over its links with whoever stayed.
+    /// </summary>
+    bool RoomTaken() const;
+
+    /// <summary>
     /// Port-only (Redux HD), a host: its leave hands the session on (<see cref="HandsOn"/>) and a machine takes it over
     /// (MCDirectPlay::HasSuccessor).
     /// </summary>
@@ -459,6 +467,12 @@ public:
     /// application queues.
     /// </summary>
     void ProcessMessages();
+    /// <summary>
+    /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
+    /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
+    /// frame's <see cref="ProcessMessages"/>, which takes it in the order it came.
+    /// </summary>
+    void HoldMessages();
 
     /// <summary>
     /// Port-only (Redux HD): pumps the closed sessions whose joiners' links are still open (DestroyDirectPlayInterface),
@@ -724,6 +738,12 @@ private:
     /// <summary>This machine's player made (<see cref="MyPlayerID"/>): its messages, its number on the host, the session's players and groups read.</summary>
     void PlayerCreated();
 
+    /// <summary>
+    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
+    /// host it came from): in battle to the service's list, which nobody who picks it could join.
+    /// </summary>
+    bool Started(const MCFidpSession& session) const;
+
     /// <summary>The closed sessions' links pumped, each dropped once its joiners have closed theirs.</summary>
     void PumpClosedLinks();
     /// <summary>This machine's session and player forgotten, as a leave does; whether it had them.</summary>
@@ -791,6 +811,11 @@ private:
     void ClearSessionList();
     /// <summary>Rebuilds the player list from DirectPlay (the listed <paramref name="session"/>'s, or the joined one's when null).</summary>
     void EnumeratePlayers(std::shared_ptr<MCFidpSession> session);
+    /// <summary>
+    /// The pump's first half (<see cref="ProcessMessages"/>, <see cref="HoldMessages"/>), which acts on no message: pings
+    /// when due, receives, verifies and resends. Whether this machine is in a session.
+    /// </summary>
+    bool TakeMessages();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>

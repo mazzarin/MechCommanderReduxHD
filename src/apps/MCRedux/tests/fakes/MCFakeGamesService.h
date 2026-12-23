@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <iostream>
 #include <map>
@@ -137,8 +138,9 @@ namespace MCFakeGames
     /// host's drop keeps its place (its guests told it's away, a join answered hostaway) for a socket that comes back
     /// with its token, and a guest's its own; a guest's own close frees its place; a guest that has spoken takes a game
     /// whose host is away (or left, HostLeaveHandsOver, or silent, HostSilent) over, refused (hostin) while the host's
-    /// socket is in. A join is refused while the room is in battle or full, and a host whose room isn't one is closed, its
-    /// game over. No relays (the links are on the loopback) and no WebSocket path.
+    /// socket is in, or for HOSTS_AGAIN_MS after it said it hosts again at once (CloseAway). A host whose game was taken
+    /// over, or that left, finds its place gone (expired). A join is refused while the room is in battle or full, and a
+    /// host whose room isn't one is closed, its game over. No relays (the links are on the loopback) and no WebSocket path.
     /// </summary>
     class MCFakeGamesService
     {
@@ -169,6 +171,40 @@ namespace MCFakeGames
         /// computer gone without a word): a guest's takeover is taken, and the host's socket closed.
         /// </summary>
         std::atomic<bool> HostSilent = false;
+        /// <summary>
+        /// Port-only (Redux HD): the host's game has crashed: its socket's end reaches the service with no word of its
+        /// own, a drop, however its game closes it here.
+        /// </summary>
+        std::atomic<bool> HostCrashed = false;
+
+        /// <summary>
+        /// Port-only (Redux HD): the host's socket is lost, its game going on: its place kept, its guests told it's away.
+        /// </summary>
+        void LoseHost()
+        {
+            const std::scoped_lock lock(_Lock);
+
+            if (const MCOptionalRef<Line> host = HostLine())
+            {
+                LoseHost(*host);
+            }
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): the host's socket is lost, and another guest's game has taken its game over before it's
+        /// back: its place is gone (expired).
+        /// </summary>
+        void GiveHostsGameAway()
+        {
+            const std::scoped_lock lock(_Lock);
+
+            if (const MCOptionalRef<Line> host = HostLine())
+            {
+                LoseHost(*host);
+                host->get().KeptPlace = false;
+                host->get().Token.clear();
+            }
+        }
 
         MCWebSocketOpener Opener()
         {
@@ -209,6 +245,7 @@ namespace MCFakeGames
         void KeepHostPlace()
         {
             const std::scoped_lock lock(_Lock);
+            _GameOn = true;
             _Lines[_NextId++] = Line{.Open = false, .Host = true, .KeptPlace = true, .Token = std::string(GameToken)};
         }
 
@@ -315,7 +352,10 @@ namespace MCFakeGames
             return _Lines.at(id).Open ? MCWebSocket::State::Open : MCWebSocket::State::Closed;
         }
 
-        /// <summary>A socket closed as a drop (CloseAway): a host's place kept, its guests told it's away.</summary>
+        /// <summary>
+        /// A socket closed as a drop (CloseAway): a host's place kept, its guests told it's away, and for HOSTS_AGAIN_MS
+        /// no guest takes its game over.
+        /// </summary>
         void Dropped(int id)
         {
             const std::scoped_lock lock(_Lock);
@@ -327,26 +367,18 @@ namespace MCFakeGames
                 return;
             }
 
-            line.Open = false;
-
-            if (!line.Host)
+            if (line.Host)
             {
-                if (const MCOptionalRef<Line> host = HostLine())
-                {
-                    Say(*host, Json{{"t", "left"}, {"guest", line.Guest}}.dump());
-                }
-
+                LoseHost(line);
+                _HostsAgainBy = std::chrono::steady_clock::now() + HostsAgainFor;
                 return;
             }
 
-            line.KeptPlace = true;
+            line.Open = false;
 
-            for (auto& [other, peer] : _Lines)
+            if (const MCOptionalRef<Line> host = HostLine())
             {
-                if (peer.Open)
-                {
-                    Say(peer, R"({"t":"away"})");
-                }
+                Say(*host, Json{{"t", "left"}, {"guest", line.Guest}}.dump());
             }
         }
 
@@ -361,6 +393,12 @@ namespace MCFakeGames
                 return;
             }
 
+            if (line.Host && HostCrashed)
+            {
+                LoseHost(line);
+                return;
+            }
+
             if (line.Host && !HostLeaveHandsOver)
             {
                 EndGame(line);
@@ -368,8 +406,7 @@ namespace MCFakeGames
             }
 
             line.Open = false;
-
-            // A player's own close is its leaving: nothing comes back to its place by its token.
+            // Its own close is its leaving: its place goes, its token with it.
             line.Token.clear();
 
             for (auto& [other, peer] : _Lines)
@@ -425,6 +462,29 @@ namespace MCFakeGames
             }
         }
 
+        /// <summary>The host's socket gone with no word of its leaving (under the lock).</summary>
+        void LoseHost(Line& line)
+        {
+            line.Open = false;
+            line.KeptPlace = true;
+
+            for (auto& [other, peer] : _Lines)
+            {
+                if (peer.Open)
+                {
+                    Say(peer, R"({"t":"away"})");
+                }
+            }
+        }
+
+        /// <summary>The place whose token <paramref name="path"/> brings, its socket in or away (under the lock).</summary>
+        MCOptionalRef<Line> PlaceOf(std::string_view path)
+        {
+            const auto place =
+                std::ranges::find_if(_Lines, [&](const auto& line) { return HasTokenOf(path, line.second); });
+            return place != _Lines.end() ? MCOptionalRef<Line>(place->second) : std::nullopt;
+        }
+
         static void Say(Line& line, std::string_view text) { line.Inbox.push_back({false, std::string(text)}); }
 
         static Json NoRelays() { return Json{{"stun", Json::array()}, {"relays", Json::array()}}; }
@@ -439,6 +499,7 @@ namespace MCFakeGames
         /// <summary>The game over with its host's socket (its leaving, or a message no game sends): its guests told.</summary>
         void EndGame(Line& host)
         {
+            _GameOn = false;
             host.Open = false;
             // Nothing comes back to a game that's over.
             host.Token.clear();
@@ -481,17 +542,16 @@ namespace MCFakeGames
         /// </summary>
         void ComeBack(Line& line, std::string_view path)
         {
-            const bool thisGame = path.starts_with(std::format("/game/{}?", GameCode));
-            const auto place = std::ranges::find_if(_Lines, [&](const auto& other)
-                                                    { return thisGame && HasTokenOf(path, other.second); });
+            const MCOptionalRef<Line> place =
+                path.starts_with(std::format("/game/{}?", GameCode)) ? PlaceOf(path) : std::nullopt;
 
-            if (place == _Lines.end())
+            if (!place.has_value())
             {
                 Refuse(line, "expired");
                 return;
             }
 
-            Line& old = place->second;
+            Line& old = *place;
 
             // Its place waited, but others took the room at the service.
             if (!old.Host && !old.Open && GuestsIn() >= MostGuests)
@@ -510,7 +570,11 @@ namespace MCFakeGames
             old.Open = false;
             Json back{{"t", "back"}};
 
-            if (!line.Host)
+            if (line.Host)
+            {
+                _HostsAgainBy.reset();
+            }
+            else
             {
                 back["guest"] = line.Guest;
             }
@@ -578,6 +642,7 @@ namespace MCFakeGames
             {
                 line.Host = true;
                 line.Token = std::string(GameToken);
+                _GameOn = true;
                 // (The game before's room isn't this one's.)
                 _Room.reset();
 
@@ -632,45 +697,45 @@ namespace MCFakeGames
             // their relays.
             if (path.starts_with(std::format("/takeover/{}?", GameCode)))
             {
-                const auto taker = std::ranges::find_if(
-                    _Lines, [&](const auto& other)
-                    { return !other.second.Host && other.second.Spoke && HasTokenOf(path, other.second); });
+                if (!_GameOn)
+                {
+                    Refuse(line, "nogame");
+                    return;
+                }
 
+                const MCOptionalRef<Line> taker = PlaceOf(path);
                 const MCOptionalRef<Line> host = HostLine();
+                const bool hostsAgain =
+                    !host.has_value() && _HostsAgainBy.has_value() && std::chrono::steady_clock::now() < *_HostsAgainBy;
 
-                if (host.has_value() && !HostSilent)
+                if ((host.has_value() && !HostSilent) || hostsAgain)
                 {
                     _TakeoversRefused++;
                     Refuse(line, "hostin");
                     return;
                 }
 
-                if (taker == _Lines.end())
+                if (!taker.has_value() || taker->get().Host || !taker->get().Spoke)
                 {
                     Refuse(line, "expired");
                     return;
                 }
 
-                // A silent host's socket goes.
-                if (host.has_value())
-                {
-                    host->get().Open = false;
-                }
-
-                line.Token = std::exchange(taker->second.Token, {});
-                taker->second.Open = false;
-
-                // The old host's place goes, its token with it.
+                // The old host's place goes, a silent one's socket with it, and the taker's becomes the host's.
                 for (auto& [other, old] : _Lines)
                 {
                     if (old.Host)
                     {
+                        old.Open = false;
                         old.KeptPlace = false;
                         old.Token.clear();
                     }
                 }
 
+                line.Token = std::exchange(taker->get().Token, {});
+                taker->get().Open = false;
                 line.Host = true;
+                _HostsAgainBy.reset();
                 Say(line, Json{{"t", "hosted"}, {"game", GameCode}, {"token", line.Token}, {"ice", NoRelays()}}.dump());
 
                 for (auto& [other, guest] : _Lines)
@@ -732,6 +797,12 @@ namespace MCFakeGames
         std::map<int, Line> _Lines;
         std::optional<Json> _Room;
         std::vector<std::string> _GuestSignals;
+        /// <summary>The service's HOSTS_AGAIN_MS.</summary>
+        static constexpr std::chrono::seconds HostsAgainFor{10};
+        /// <summary>The game is on: hosted, and neither closed by its host nor over.</summary>
+        bool _GameOn = false;
+        /// <summary>Until when a host that hosts again at once keeps its game from a takeover.</summary>
+        std::optional<std::chrono::steady_clock::time_point> _HostsAgainBy;
         int _NextId = 1;
         int _TakeoversRefused = 0;
     };

@@ -100,6 +100,15 @@ namespace
     /// <summary>The id of the thread that crashed.</summary>
     DWORD CrashThreadId = 0;
 
+    /// <summary>Whether the crash's message box shows, asked at the fault: the game may leave its session meanwhile.</summary>
+    bool CrashShowsBox = true;
+
+    /// <summary>
+    /// Port-only (Redux HD): how long, in ms, a crash that shows no box (one in a multiplayer session) waits for its
+    /// report: the others wait on this game, whose links stay up until its process ends.
+    /// </summary>
+    constexpr DWORD MostSessionReportMs = 15'000;
+
     /// <summary>Nonzero once a thread has entered the handler; a second one waits for the first to end the process.</summary>
     volatile LONG Handling = 0;
 
@@ -418,11 +427,13 @@ namespace
     }
 
     /// <summary>
-    /// Writes the dump, then the report, then runs the reporter, each step guarded: a fault in one (the state it reads
-    /// may be what broke) costs only what comes after it in that step.
+    /// Writes the record, then the dump, then the report, then runs the reporter, each step guarded: a fault in one (the
+    /// state it reads may be what broke) costs only what comes after it in that step. The record, a few lines sent at the
+    /// next start, first: the dump may be slow, and the wait for it end (<see cref="MostSessionReportMs"/>).
     /// </summary>
     void WriteCrashReport()
     {
+        WriteRecord();
         wchar_t dumpPath[MAX_PATH] = {};
         bool dumped = false;
 
@@ -457,7 +468,6 @@ namespace
         }
 
         CloseReport();
-        WriteRecord();
 
         __try
         {
@@ -471,9 +481,7 @@ namespace
             CloseReport();
         }
 
-        const auto showsBox = State().ShowsBox;
-
-        if (ReportPath[0] != L'\0' && (showsBox == nullptr || showsBox()))
+        if (ReportPath[0] != L'\0' && CrashShowsBox)
         {
             wchar_t message[MAX_PATH + 64];
             swprintf_s(message, L"MCRedux crashed. The report is in\n%ls", ReportPath);
@@ -503,11 +511,17 @@ namespace
         CrashContext = *exception->ContextRecord;
         CrashThreadId = GetCurrentThreadId();
         MCCrashState& state = State();
+        CrashShowsBox = state.ShowsBox == nullptr || state.ShowsBox();
 
         if (state.WorkerThread != nullptr)
         {
             SetEvent(state.CrashEvent.get());
-            WaitForSingleObject(state.DoneEvent.get(), INFINITE);
+
+            if (WaitForSingleObject(state.DoneEvent.get(), CrashShowsBox ? INFINITE : MostSessionReportMs) ==
+                WAIT_TIMEOUT)
+            {
+                TerminateProcess(GetCurrentProcess(), CrashRecord.ExceptionCode);
+            }
         }
         else
         {

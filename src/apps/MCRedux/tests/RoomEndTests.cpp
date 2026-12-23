@@ -1411,18 +1411,31 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search f
 
 namespace
 {
-    /// <summary>
-    /// Port-only (Redux HD): this game in BOB's internet match, the next in line, as his game goes without a word: his
-    /// socket to the stand-in service closes with it, while his session's link stays up, silent, as a link does for up to
-    /// half a minute. The match is this game's within seconds; not while its battle loads (<paramref name="loading"/>),
-    /// when every game stands still for seconds, his too if it were alive. Played at the results, which outlast a match
-    /// of two with one gone.
-    /// </summary>
-    void CheckHostsGameGone(std::string_view port, bool loading)
+    /// <summary>How BOB's internet game falls silent (<see cref="CheckHostSilent"/>).</summary>
+    enum class MCBobGoes
     {
-        // The silence, as long as the one before the word (the load's), and the takeover's steps.
+        /// <summary>It crashes.</summary>
+        Crashed,
+        /// <summary>It crashes as the match's battle loads.</summary>
+        CrashedInLoad,
+        /// <summary>His line drops, his socket to the service with it, which is back before anything of his session's.</summary>
+        LineDropped,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): this game in BOB's internet match, the next in line, as his game says nothing more
+    /// (<paramref name="how"/>): his socket to the stand-in service closes, while his session's link stays up, silent, as a
+    /// link does for up to half a minute. Crashed, the match is this game's within seconds; not while its battle loads,
+    /// when every game stands still for seconds, his too if it were alive; and never with his socket back in. Played at
+    /// the results, which outlast a match of two with one gone.
+    /// </summary>
+    void CheckHostSilent(std::string_view port, MCBobGoes how)
+    {
+        // The silence, and the takeover's steps.
         constexpr auto Soon = std::chrono::seconds(8);
-        constexpr auto Loading = std::chrono::seconds(4);
+        // Longer than the silence, so the load alone holds it.
+        constexpr auto Loading = std::chrono::seconds(6);
+        const bool loading = how == MCBobGoes::CrashedInLoad;
         MCServiceScript::ListScript list;
         MCFakeGames::MCFakeGamesService service;
         const MCInternetSpots::MCServicesScope scope(list, service);
@@ -1448,7 +1461,26 @@ namespace
 
         // His game speaks up to its end, as one does with its pings.
         BobSaysWhatItHas(bob, manager);
-        bobsGame.Game->KeepPlace(true);
+
+        if (how == MCBobGoes::LineDropped)
+        {
+            service.LoseHost();
+            REQUIRE(SettleUntil(
+                [&]
+                {
+                    static_cast<void>(bobsGame.Game->Update());
+                    return service.TakeoversRefused() > 0;
+                }));
+            Settle();
+            CHECK(!manager.Internet->Hosting());
+            CHECK(manager.DirectPlay->IsSessionHostPlayer(bob.Id()));
+            CHECK(manager.GetPlayer(bob.Id()) != nullptr);
+            CHECK(bobsGame.Game->Update() == MCInternetGame::Stage::Ready);
+            IsMPlayerGame = false;
+            return;
+        }
+
+        service.HostCrashed = true;
         bobsGame.Game->End();
         auto since = std::chrono::steady_clock::now();
 
@@ -1469,14 +1501,14 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD): an internet host's game crashed: the service says he's away, his game has been silent for 3
+/// Port-only (Redux HD): an internet host's game crashed: the service says he's away, his game has been silent for 5
 /// seconds, and the next in line has his match. Red before: 31 seconds, his link's own end.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet host's game gone without a word, the next in line has his match within seconds")
 {
     if (MCTestGame::Available())
     {
-        CheckHostsGameGone("29731", false);
+        CheckHostSilent("29731", MCBobGoes::Crashed);
     }
 }
 
@@ -1486,7 +1518,20 @@ TEST_CASE_ISOLATED(
 {
     if (MCTestGame::Available())
     {
-        CheckHostsGameGone("29732", true);
+        CheckHostSilent("29732", MCBobGoes::CrashedInLoad);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet host's line dropped, his game alive, his socket to the service back before anything
+/// of his session's: the next in line asks for his match, the service says he's in, and the match is still his, everyone
+/// in it. Red before: it was taken over with him alive, and asked for after.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host whose line dropped keeps his match, his socket to the service back in")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostSilent("29773", MCBobGoes::LineDropped);
     }
 }
 
@@ -2590,4 +2635,57 @@ TEST_CASE_ISOLATED("game: BACK on INTERNET after a match goes to MULTIPLAYER")
     MCRoomEnd::MatchStarts();
     DoneThenBack(MCGamesWhere::Internet, MCLeaveBy::Click);
     bob.Close();
+}
+
+/// <summary>
+/// Port-only (Redux HD): this game hosts an internet room, its line and its socket to the service both down long enough
+/// for another player's game to take the room over. Back, the service says its place is gone: it leaves the room, over for
+/// ANN too, who is still in it (she doesn't take it over in her turn), and is at the games, saying so. Red before: it
+/// stayed in the room, a second one nobody could find. A match already on plays on.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host whose room another player's game took over leaves it, back at the games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    for (const bool started : {true, false})
+    {
+        const std::string address = std::format("127.0.0.1:{}", started ? 29775 : 29776);
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        REQUIRE(MCTestGame::StartLogistics());
+        MCSessionManager& manager = HostMatchRoom(address);
+        const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+        REQUIRE(manager.BeginInternet(true, {}, false));
+        REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+
+        if (started)
+        {
+            REQUIRE(manager.LockSession());
+        }
+
+        service.GiveHostsGameAway();
+
+        if (started)
+        {
+            REQUIRE(SettleUntil([&] { return manager.Internet->Refusal() == MCServiceRefusal::PlaceGone; }));
+            Settle();
+            CHECK(InSession());
+            CHECK(!ann->Lost());
+            // (Before the stand-in service goes: its game's sockets are to it.)
+            manager.LeaveSession();
+            continue;
+        }
+
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnInternet(); }));
+        Settle();
+        CHECK(!InSession());
+        CHECK_EQ(DialogText(), std::string("Lost the connection to COMMANDER's game."));
+        CHECK(SettleUntil([&] { return ann->Lost(); }));
+        CHECK(!ann->Hosts());
+    }
 }

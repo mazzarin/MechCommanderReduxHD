@@ -1036,6 +1036,66 @@ TEST_CASE("linkup: messages sent in turn all reach an answering player, in order
 }
 
 /// <summary>
+/// H010: while a guest's window is held (HoldMessages) its host's messages are verified, more of them than the numbers
+/// they have, and none is acted on: they're handed over in order afterwards, all of them. The host leaving in a hold is
+/// heard of after it too, and what it had sent goes unread, as when both come in one frame.
+/// </summary>
+TEST_CASE("linkup: messages that come while the window is held are answered then, and acted on afterwards, in order")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Bursts = 6;
+    constexpr uint32_t EachBurst = 100;
+    constexpr int32_t MostPasses = 400;
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(*host, guest, "127.0.0.1:29139");
+    const uint32_t hostId = host->MyPlayerID;
+    std::vector<uint32_t> received;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    const auto holdUntil = [&](auto&& done)
+    {
+        for (int32_t pass = 0; pass < MostPasses && !done(); pass++)
+        {
+            if (host.has_value())
+            {
+                host->ProcessMessages();
+            }
+
+            guest.HoldMessages();
+            SDL_Delay(5);
+        }
+
+        return done();
+    };
+
+    for (uint32_t burst = 0; burst < Bursts; burst++)
+    {
+        for (uint32_t i = 0; i < EachBurst; i++)
+        {
+            SendBurstMessage(*host, guest, burst * EachBurst + i);
+        }
+
+        REQUIRE(holdUntil([&] { return guestOnHost->VerifyList.empty(); }));
+        REQUIRE(guestOnHost->HasPlayerNumber);
+        CHECK(received.empty());
+    }
+
+    guest.ProcessMessages();
+    CHECK(received == InOrder(Bursts * EachBurst));
+
+    SendBurstMessage(*host, guest, Bursts * EachBurst);
+    REQUIRE(holdUntil([&] { return guestOnHost->VerifyList.empty(); }));
+    host->LeaveSession();
+    host.reset();
+    REQUIRE(holdUntil([&] { return !guest.SystemMessages.empty(); }));
+    CHECK(guest.GetPlayer(hostId) != nullptr);
+    guest.ProcessMessages();
+    CHECK(guest.GetPlayer(hostId) == nullptr);
+    CHECK(received == InOrder(Bursts * EachBurst));
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): a player that stops answering holds up neither the host's frames nor the
 /// other player's messages; what waits for it never passes the room, and once it has verified nothing for the patience
 /// it's removed from the game. The host waited on it, 5 s a send, then passed the linkup's window.

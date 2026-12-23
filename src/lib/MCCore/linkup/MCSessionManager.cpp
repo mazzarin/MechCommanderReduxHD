@@ -918,14 +918,31 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     {
         DirectPlay->SetRolloverReach([this] { return Internet != nullptr && Internet->HostReached(); },
                                      InternetRolloverWait, InternetReturnWait);
-        // Not as a battle loads: each game's thread stands still for seconds then, a live host's too.
-        DirectPlay->SetHostWords(
-            [this]() -> std::optional<MCHostWords>
-            {
-                const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
-                const bool loading = match != nullptr && match->PrepareScenarioReceived && !match->InMission;
-                return Internet != nullptr && !loading ? Internet->HostWords() : std::nullopt;
-            });
+        DirectPlay->SetHostService(
+            {.Words = [this] { return Internet != nullptr ? Internet->HostWords() : std::nullopt; },
+             .Loading =
+                 []
+             {
+                 const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+                 return match != nullptr && match->PrepareScenarioReceived && !match->InMission;
+             },
+             .Ask =
+                 [this]
+             {
+                 if (Internet != nullptr)
+                 {
+                     Internet->AskToTakeOver();
+                 }
+             },
+             .Answer = [this] { return Internet != nullptr ? Internet->TakeoverAnswer() : false; },
+             .TakeBack =
+                 [this]
+             {
+                 if (Internet != nullptr)
+                 {
+                     Internet->TakeBackTakeover();
+                 }
+             }});
     }
 
     return Internet != nullptr;
@@ -1138,10 +1155,9 @@ void MCSessionManager::TendInternet()
     // HD): in battle, once its room's screens are gone (MCMission::StartScenario), the mission it last showed.
     // Port fix (Redux HD): in battle too when its first host locked it (LockSession), the session since left to this
     // machine: it was listed as an open room, which nobody who picked it could join.
-    const bool closed = (session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0;
     MCServiceRoom room{.Name = session->Name,
                        .Max = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
-                       .Battle = GameStarted || _SessionLocked || closed};
+                       .Battle = Started(*session)};
 
     if (inRoom || room.Battle)
     {
@@ -1614,6 +1630,19 @@ bool MCSessionManager::ReopenSession()
 
     SDL_Log("MCSessionManager: \"%s\" takes new players again", session->Name.c_str());
     return true;
+}
+
+bool MCSessionManager::RoomTaken() const
+{
+    const std::shared_ptr<MCFidpSession> session = CurrentSession();
+    // (An MCO battle's players come by MCO's relay too, and stay with the host they have.)
+    return IsHost && session != nullptr && !Started(*session) && !HostsMcoBattle() && Internet != nullptr &&
+           Internet->Hosting() && Internet->Refusal() == MCServiceRefusal::PlaceGone;
+}
+
+bool MCSessionManager::Started(const MCFidpSession& session) const
+{
+    return GameStarted || _SessionLocked || (session.SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0;
 }
 
 bool MCSessionManager::LeaveHandsOn() const

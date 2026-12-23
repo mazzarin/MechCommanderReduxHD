@@ -797,6 +797,17 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     Assert(SessionManager != nullptr, 0);
     SessionManager->ProcessMessages();
 
+    // Port-only (Redux HD): another player's game has this host's room, which goes on there: this one leaves, for the
+    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players.
+    if (!InMission && !PrepareScenarioReceived && SessionManager->RoomTaken())
+    {
+        SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
+                "leaving it");
+        SessionManager->HandsOn = false;
+        HandleLocalPlayerRemoved();
+        return 0;
+    }
+
     if (PrepareWaits && IsHost && SessionManager->MyPlayer() != nullptr)
     {
         PrepareOnceReady();

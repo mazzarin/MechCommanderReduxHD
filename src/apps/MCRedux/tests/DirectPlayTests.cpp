@@ -1054,7 +1054,8 @@ TEST_CASE("directplay: an internet game rolled over, over its links, is found an
 /// <summary>
 /// Port-only (Redux HD): a player the host removes (REMOVE) is out of the machines a rollover picks from at once, though
 /// its link stays for the farewell's grace: should the host go meanwhile, the session goes on under the next machine
-/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it.
+/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it. Ann's own machine,
+/// told no more of the machines, takes nothing over either: the session ends for it. Red before: each took it over.
 /// </summary>
 TEST_CASE("directplay: a removed player's machine never takes the session over during its farewell's grace")
 {
@@ -1073,6 +1074,10 @@ TEST_CASE("directplay: a removed player's machine never takes the session over d
     CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
     const std::map<uint32_t, std::string> players{{session.Cat, "Cat"}};
     CHECK(Listed(session.CatMachine, false) == players);
+
+    const std::vector<uint32_t> ann = SystemTypes(Drain(session.AnnMachine, {session.CatMachine}));
+    CHECK(std::ranges::contains(ann, uint32_t{DPSYS_SESSIONLOST}));
+    CHECK(!std::ranges::contains(ann, uint32_t{DPSYS_HOST}));
 }
 
 /// <summary>
@@ -1209,6 +1214,29 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
 namespace
 {
     /// <summary>
+    /// An internet game's service as one machine goes by it (MCDirectPlay::SetHostService): what it has said of the host,
+    /// and its answer once asked for the game (none: it hasn't answered).
+    /// </summary>
+    struct ScriptedHostService
+    {
+        MCHostWords Words;
+        /// <summary>The match's battle loads on this machine: what the service says waits.</summary>
+        bool Loading = false;
+        std::optional<bool> Answer = true;
+        int32_t Asked = 0;
+        int32_t TakenBack = 0;
+
+        MCHostService Service()
+        {
+            return {.Words = [this] { return std::optional(Words); },
+                    .Loading = [this] { return Loading; },
+                    .Ask = [this] { Asked++; },
+                    .Answer = [this] { return Answer; },
+                    .TakeBack = [this] { TakenBack++; }};
+        }
+    };
+
+    /// <summary>
     /// Three machines (<see cref="ThreeMachines"/>) on a network inside the process, each of whose links to the host can
     /// be cut alone, the waits of Ann's and Cat's machines by a clock the test moves.
     /// </summary>
@@ -1232,12 +1260,12 @@ namespace
         /// </summary>
         void OnInternet()
         {
-            for (auto& [machine, words] : {std::pair{std::ref(Session.AnnMachine), std::ref(ToAnn)},
-                                           std::pair{std::ref(Session.CatMachine), std::ref(ToCat)}})
+            for (auto& [machine, service] : {std::pair{std::ref(Session.AnnMachine), std::ref(ToAnn)},
+                                             std::pair{std::ref(Session.CatMachine), std::ref(ToCat)}})
             {
                 machine.get().SetRolloverReach([] { return true; }, MCSessionManager::InternetRolloverWait,
                                                MCSessionManager::InternetReturnWait);
-                machine.get().SetHostWords([words] { return std::optional(words.get()); });
+                machine.get().SetHostService(service.get().Service());
             }
         }
 
@@ -1261,12 +1289,30 @@ namespace
             return std::ranges::contains(SystemTypes(Drain(machine, {other})), uint32_t{DPSYS_HOST});
         }
 
-        /// <summary>Cuts Cat's link to the host (the second the host accepted), Ann's left as it is.</summary>
-        void CutCatsLink()
+        /// <summary>Cuts a link to the host, the other left as it is: Ann's the first the host accepted, Cat's the second.</summary>
+        void CutAnnsLink() { CutLink(0); }
+        void CutCatsLink() { CutLink(1); }
+
+        void CutLink(size_t link)
         {
             const std::vector<MCSocket::Handle> accepted = Net.Accepted();
             REQUIRE_EQ(accepted.size(), size_t{2});
-            Net.Close(accepted[1]);
+            Net.Close(accepted[link]);
+        }
+
+        /// <summary>Whether the session is as it was, Ann's machine a joiner like Cat's: every player in it, no one told.</summary>
+        void CheckNothingChanged()
+        {
+            const std::map<uint32_t, std::string> players{
+                {Session.Bob, "Bob"}, {Session.Ann, "Ann"}, {Session.Cat, "Cat"}};
+
+            for (MCDirectPlay& machine : {std::ref(Session.AnnMachine), std::ref(Session.CatMachine)})
+            {
+                CHECK(Drain(machine, {}).empty());
+                CHECK(!machine.RollingOver());
+                CHECK(machine.IsSessionHostPlayer(Session.Bob));
+                CHECK(Listed(machine, false) == players);
+            }
         }
 
         MCTestContextScope Scope;
@@ -1274,33 +1320,34 @@ namespace
         /// <summary>The clock: past any wait counted from 0.</summary>
         uint64_t Now = 100000;
         ThreeMachines Session;
-        /// <summary>What the service has said of the host to Ann's game and to Cat's (<see cref="OnInternet"/>).</summary>
-        MCHostWords ToAnn;
-        MCHostWords ToCat;
+        /// <summary>The service as Ann's game goes by it and as Cat's does (<see cref="OnInternet"/>).</summary>
+        ScriptedHostService ToAnn;
+        ScriptedHostService ToCat;
     };
 
     /// <summary>The silence that confirms the service's word (HostSilenceMs), just short of it, and just past.</summary>
-    constexpr auto NotYetSilent = std::chrono::milliseconds(2999);
-    constexpr auto Silent = std::chrono::milliseconds(3001);
+    constexpr auto NotYetSilent = std::chrono::milliseconds(4999);
+    constexpr auto Silent = std::chrono::milliseconds(5001);
     /// <summary>A silence longer than any of the waits.</summary>
     constexpr auto LongSilence = std::chrono::seconds(60);
 }
 
 /// <summary>
 /// Port-only (Redux HD): an internet game's host gone, its link still up (the link's own end takes up to 31 seconds).
-/// The service's word that the host is away, with 3 seconds of silence after it, has the next in line take the session
-/// over; Cat, who isn't, waits however long the silence for the word that the game has a new host, which counts at once.
-/// Under the new host that word is spent: silence alone is nothing, and the next word begins it again.
+/// The service's word that the host is away, with 5 seconds of silence after it, has the next in line ask the service for
+/// the game and take the session over with its yes; Cat, who isn't, asks nothing and waits however long the silence for
+/// the word that the game has a new host, which counts at once. Under the new host that word is spent: silence alone is
+/// nothing, and the next word begins it again.
 /// </summary>
 TEST_CASE(
-    "directplay: told its host is away, the next in line takes over after 3 seconds' silence, the others once told")
+    "directplay: told its host is away, the next in line takes over after 5 seconds' silence, the others once told")
 {
     ClockedMachines machines(29723);
     machines.OnInternet();
     ThreeMachines& session = machines.Session;
     machines.HostIsHeard();
-    machines.ToAnn.Away++;
-    machines.ToCat.Away++;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Away++;
     CHECK(!machines.AnnTakesOver());
     machines.Pass(NotYetSilent);
     CHECK(!machines.AnnTakesOver());
@@ -1310,16 +1357,91 @@ TEST_CASE(
     machines.Pass(LongSilence / 4);
     CHECK(Drain(session.CatMachine, {session.AnnMachine}).empty());
     CHECK(!session.CatMachine.RollingOver());
-    machines.ToCat.Moved++;
+    CHECK_EQ(machines.ToCat.Asked, 0);
+    machines.ToCat.Words.Moved++;
     CHECK(HubLeft(Drain(session.CatMachine, {session.AnnMachine}), session.Bob, session.Team));
     CHECK(!session.CatMachine.RollingOver());
 
     machines.Pass(LongSilence);
     CHECK(!machines.CatTakesOver());
-    machines.ToCat.Away++;
+    machines.ToCat.Words.Away++;
     CHECK(!machines.CatTakesOver());
     machines.Pass(LongSilence);
     CHECK(machines.CatTakesOver());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service settles who hosts a game, so nothing of the session changes before it has said yes:
+/// Ann's machine asks once and stays a joiner under Bob, however long the answer takes, and whether or not he's heard
+/// again meanwhile: a yes has taken the game from him already, and taken back it would have left the room no host at all.
+/// The link's own end needs no answer: the session goes on under Ann, as it does without a service. Red before: she took
+/// the session over first and asked after, which made two hosts of a room whose first was alive; then she let a yes go.
+/// </summary>
+TEST_CASE("directplay: the next in line asks the service for its silent host's game, and nothing changes till its yes")
+{
+    for (const bool answered : {true, false})
+    {
+        ClockedMachines machines(answered ? 29737 : 29738);
+        machines.OnInternet();
+        machines.ToAnn.Answer = std::nullopt;
+        machines.HostIsHeard();
+        machines.ToAnn.Words.Away++;
+        machines.ToCat.Words.Away++;
+        machines.CheckNothingChanged();
+        machines.Pass(Silent);
+        machines.CheckNothingChanged();
+        CHECK_EQ(machines.ToAnn.Asked, 1);
+        machines.Pass(LongSilence);
+        machines.CheckNothingChanged();
+        machines.HostIsHeard();
+        machines.CheckNothingChanged();
+        CHECK_EQ(machines.ToAnn.Asked, 1);
+        CHECK_EQ(machines.ToCat.Asked, 0);
+
+        if (answered)
+        {
+            machines.ToAnn.Answer = true;
+        }
+        else
+        {
+            machines.CutAnnsLink();
+        }
+
+        CHECK(machines.AnnTakesOver());
+        CHECK_EQ(machines.ToAnn.Asked, 1);
+        CHECK_EQ(machines.ToAnn.TakenBack, 0);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service won't give the game (the host's socket is in again): the session is as it was, the
+/// word forgotten and the question's socket let go, and only a further word asks again. Red before: the service was asked
+/// only once the session had been taken over, whatever it then said.
+/// </summary>
+TEST_CASE("directplay: a no from the service, and the next in line leaves the session be until its host is away again")
+{
+    ClockedMachines machines(29739);
+    machines.OnInternet();
+    machines.ToAnn.Answer = false;
+    machines.HostIsHeard();
+    machines.ToAnn.Words.Away++;
+    machines.CheckNothingChanged();
+    machines.Pass(Silent);
+    machines.CheckNothingChanged();
+    CHECK_EQ(machines.ToAnn.Asked, 1);
+    CHECK_EQ(machines.ToAnn.TakenBack, 1);
+    // A yes too late is no one's.
+    machines.ToAnn.Answer = true;
+    machines.Pass(LongSilence);
+    machines.CheckNothingChanged();
+    machines.HostIsHeard();
+    CHECK_EQ(machines.ToAnn.Asked, 1);
+
+    machines.ToAnn.Words.Away++;
+    machines.CheckNothingChanged();
+    machines.Pass(Silent);
+    CHECK(machines.AnnTakesOver());
+    CHECK_EQ(machines.ToAnn.Asked, 2);
 }
 
 /// <summary>
@@ -1358,8 +1480,8 @@ TEST_CASE(
     machines.OnInternet();
     ThreeMachines& session = machines.Session;
     machines.HostIsHeard();
-    machines.ToAnn.Away++;
-    machines.ToCat.Moved++;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Moved++;
     CHECK(!machines.AnnTakesOver());
     CHECK(!machines.CatTakesOver());
     machines.Pass(PastItsLastBytes);
@@ -1370,7 +1492,7 @@ TEST_CASE(
     CHECK(!machines.CatTakesOver());
     CHECK(!session.CatMachine.RollingOver());
 
-    machines.ToAnn.Away++;
+    machines.ToAnn.Words.Away++;
     CHECK(!machines.AnnTakesOver());
     machines.Pass(LongSilence);
     CHECK(machines.AnnTakesOver());
@@ -1380,7 +1502,7 @@ TEST_CASE(
 /// Port-only (Redux HD): the host's own line to the internet dropped for 4 seconds, its game alive all along: nothing
 /// came from it, and the service hears its socket close only as the line is back, before the players hear it again: its
 /// link sends what was lost again within about as long as the line was down (its tries' gaps double). The silence before
-/// the word is no proof with it, as one drop makes both; only one as long after it is.
+/// the word is no proof with it, as one drop makes both: the 5 seconds begin at the word, and the service isn't asked.
 /// </summary>
 TEST_CASE("directplay: a host whose line dropped for 4 seconds, its socket to the service with it, keeps its session")
 {
@@ -1391,8 +1513,8 @@ TEST_CASE("directplay: a host whose line dropped for 4 seconds, its socket to th
     machines.OnInternet();
     machines.HostIsHeard();
     machines.Pass(LineDown);
-    machines.ToAnn.Away++;
-    machines.ToCat.Away++;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Away++;
     CHECK(!machines.AnnTakesOver());
     CHECK(!machines.CatTakesOver());
     machines.Pass(SentAgain);
@@ -1401,10 +1523,11 @@ TEST_CASE("directplay: a host whose line dropped for 4 seconds, its socket to th
     machines.Pass(LongSilence);
     CHECK(!machines.AnnTakesOver());
     CHECK(!machines.CatTakesOver());
+    CHECK_EQ(machines.ToAnn.Asked, 0);
 
     // Gone at last.
     machines.HostIsHeard();
-    machines.ToAnn.Away++;
+    machines.ToAnn.Words.Away++;
     CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent);
     CHECK(machines.AnnTakesOver());
@@ -1421,13 +1544,46 @@ TEST_CASE("directplay: a machine that stood still itself reads what its host sen
     machines.OnInternet();
     machines.HostIsHeard();
     machines.HostSends();
-    machines.ToAnn.Away++;
+    machines.ToAnn.Words.Away++;
     machines.Pass(StoodStill);
     CHECK(!machines.AnnTakesOver());
     machines.Pass(NotYetSilent);
     CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent - NotYetSilent);
     CHECK(machines.AnnTakesOver());
+}
+
+/// <summary>
+/// Port-only (Redux HD): what the service says while the battle loads is taken in then, and only acting on it waits: Cat's
+/// link to Bob ends in the load, and he comes to Ann, who has taken the match over. The word that brought him there isn't
+/// a new one once his battle has started, though Ann, still loading, says nothing. Red before: it counted against her,
+/// and he let go of her.
+/// </summary>
+TEST_CASE(
+    "directplay: what the service said of a host while the battle loaded isn't held against the next one after it")
+{
+    ClockedMachines machines(29774);
+    machines.OnInternet();
+    ThreeMachines& session = machines.Session;
+    machines.HostIsHeard();
+    machines.ToCat.Loading = true;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Away++;
+    CHECK(!machines.AnnTakesOver());
+    machines.Pass(Silent);
+    REQUIRE(machines.AnnTakesOver());
+    machines.ToCat.Words.Moved++;
+    machines.Pass(LongSilence / 2);
+    CHECK(Drain(session.CatMachine, {session.AnnMachine}).empty());
+    machines.CutCatsLink();
+    CHECK(HubLeft(Drain(session.CatMachine, {session.AnnMachine}), session.Bob, session.Team));
+    REQUIRE(session.CatMachine.IsSessionHostPlayer(session.Ann));
+
+    machines.ToCat.Loading = false;
+    machines.Pass(LongSilence);
+    CHECK(!machines.CatTakesOver());
+    CHECK_EQ(machines.ToCat.Asked, 0);
+    CHECK(session.CatMachine.IsSessionHostPlayer(session.Ann));
 }
 
 /// <summary>
@@ -1443,7 +1599,7 @@ TEST_CASE(
     machines.OnInternet();
     ThreeMachines& session = machines.Session;
     machines.HostIsHeard();
-    machines.ToAnn.Away++;
+    machines.ToAnn.Words.Away++;
     CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent);
     REQUIRE(machines.AnnTakesOver());
@@ -1467,8 +1623,8 @@ TEST_CASE("directplay: a session its host ended isn't taken over on the service'
     ThreeMachines& session = machines.Session;
     machines.HostIsHeard();
     REQUIRE_EQ(session.Host->Close(), DP_OK);
-    machines.ToAnn.Away++;
-    machines.ToCat.Moved++;
+    machines.ToAnn.Words.Away++;
+    machines.ToCat.Words.Moved++;
     machines.Pass(LongSilence);
     CHECK(SystemTypes(Drain(session.AnnMachine, {})) == std::vector<uint32_t>{uint32_t{DPSYS_SESSIONLOST}});
     CHECK(SystemTypes(Drain(session.CatMachine, {})) == std::vector<uint32_t>{uint32_t{DPSYS_SESSIONLOST}});

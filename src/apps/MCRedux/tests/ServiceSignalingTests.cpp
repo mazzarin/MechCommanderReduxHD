@@ -647,6 +647,93 @@ TEST_CASE("service signaling: a takeover keeps its socket to the game until take
 }
 
 /// <summary>
+/// Port-only (Redux HD): a game asked for with its host's session still going (AskToTakeOver) is asked for once: any no,
+/// a socket closed with no answer among them, is the answer, and this game's place in the room is as it was. Taken back,
+/// the question's socket closes.
+/// </summary>
+TEST_CASE("service signaling: a game asked for once is this one's or it isn't, and a no leaves its place in the room")
+{
+    /// <summary>More looks than a try coming back takes (AtOnce).</summary>
+    constexpr int32_t looks = 5;
+    const auto look = [](MCServiceSignaling& signaling)
+    {
+        for (int32_t i = 0; i < looks; i++)
+        {
+            signaling.Take();
+        }
+    };
+
+    for (const std::string_view answer :
+         {R"({"t":"hosted"})", R"({"t":"hostin"})", R"({"t":"expired"})", R"({"t":"nogame"})", "", "taken back"})
+    {
+        const bool given = answer == R"({"t":"hosted"})";
+        const bool takenBack = answer == "taken back";
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        CHECK(signaling.TakeoverAnswer() == std::optional(false));
+        signaling.Join(GameCode);
+        service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+        CHECK(signaling.Take().empty());
+
+        signaling.AskToTakeOver(GameCode);
+        look(signaling);
+        CHECK(!signaling.TakeoverAnswer().has_value());
+        CHECK(signaling.Joined(GameCode));
+
+        if (takenBack)
+        {
+            signaling.TakeBackTakeover();
+        }
+        else if (given)
+        {
+            service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
+        }
+        else
+        {
+            if (!answer.empty())
+            {
+                service.At(TakeoverUrl).Arrived.push_back(Text(answer));
+            }
+
+            service.At(TakeoverUrl).Now = MCWebSocket::State::Closed;
+        }
+
+        look(signaling);
+        CHECK(signaling.TakeoverAnswer() == std::optional(given));
+        CHECK(service.At(TakeoverUrl).Now == (given ? MCWebSocket::State::Open : MCWebSocket::State::Closed));
+        CHECK(signaling.Joined(GameCode) == !given);
+        CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+
+        // The session rolls over to this game: given, there's nothing more to ask; else it's asked for afresh.
+        REQUIRE(signaling.TakeOver(GameCode, std::chrono::hours(1)));
+        look(signaling);
+        CHECK_EQ(service.OpenedTo(TakeoverUrl), given ? size_t{1} : size_t{2});
+        CHECK(signaling.TakingOver() == !given);
+        CHECK(signaling.HostedCode() == (given ? std::optional<std::string>(GameCode) : std::nullopt));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the session rolls over to this game (its host's link ended) with the question still out: that
+/// question is the takeover's, not asked twice, and a no isn't the end of it any more.
+/// </summary>
+TEST_CASE("service signaling: a takeover goes on from the question already out")
+{
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    signaling.Join(GameCode);
+    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+    CHECK(signaling.Take().empty());
+    signaling.AskToTakeOver(GameCode);
+    REQUIRE(signaling.TakeOver(GameCode, std::chrono::hours(1)));
+    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+    service.At(TakeoverUrl).Arrived.push_back(Text(R"({"t":"hostin"})"));
+    signaling.Take();
+    CHECK(signaling.TakingOver());
+    CHECK(!signaling.Refusal().has_value());
+}
+
+/// <summary>
 /// Port-only (Redux HD): the service closes this game's own socket to a game it takes over as soon as the place is the
 /// host's, and says hosted only after its calls out: the socket doesn't come back to the place meanwhile (it did after up
 /// to 3 s, and its coming back closed the new host's own socket). It does once the takeover is given up.

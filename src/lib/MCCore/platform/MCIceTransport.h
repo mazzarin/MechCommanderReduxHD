@@ -250,6 +250,12 @@ public:
     /// <summary>How far the link <see cref="Reach"/> opened to <paramref name="host"/> has got (Failed without one).</summary>
     Reaching Reached(std::string_view host);
     /// <summary>
+    /// Port-only (Redux HD): ends this game's link to the game named <paramref name="host"/>, if it has one, whatever still
+    /// uses it: the game has a new host, and the link goes to the old one, whose end may stay up unanswering for half a
+    /// minute. The next <see cref="Reach"/> opens another.
+    /// </summary>
+    void LetGo(std::string_view host);
+    /// <summary>
     /// Port-only (Redux HD): one more guest link of this hosting game, carried by the caller (MCCarriedLink), taking
     /// <paramref name="streamsMost"/> connections at once (0: a guest's few, as an ICE link's); none while this game
     /// doesn't host, or when it has as many guests' links as it takes.
@@ -418,6 +424,8 @@ private:
     static MCTelemetry::MCLinkEnd Unopened(const Link& link);
     /// <summary>Closes the links nothing keeps any more (under the lock).</summary>
     void DropUnused();
+    /// <summary>This game's link to the game at <paramref name="ip"/>, if it has one.</summary>
+    std::optional<uint32_t> GuestLinkTo(uint32_t ip) const;
     /// <summary>This game's link to the game at <paramref name="ip"/>, opened if it has none.</summary>
     std::optional<uint32_t> LinkToGame(uint32_t ip);
     /// <summary>The host end of the guest link at <paramref name="ip"/>.</summary>

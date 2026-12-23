@@ -175,14 +175,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   or the match over: the chat says who is now the host, and everyone's picks stay. In the match's battle, every unit
   stops and waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
   ends as before.
-- **Redux HD.** When the host's game crashes in an internet game, another player's game takes over in about 5 seconds.
-  Before, everyone waited about half a minute. It takes the games service's word that the host has gone and 3 seconds
-  or more of silence from the host's game, so a host who is still there keeps the room, one whose connection dropped for
-  a few seconds too. A crash as a battle loads still takes that half a minute.
+- **Redux HD.** When the host's game crashes in an internet game, another player's game takes over about 6 seconds after
+  the crashed one has closed. Before, everyone waited about half a minute. After 5 seconds of silence from a host the
+  games service has lost, the next player's game asks the service for the room, and nothing changes until it says yes: a
+  host whose connection only dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a
+  minute. A host cut off for so long that another player's game took its room over leaves the room once it's back.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
-  resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
-- **Redux HD.** A game that crashes in a room or its battle closes at once, with no message box; its report is sent at
-  the next start as ever. Before, the others waited on it until its player closed the box.
+  resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
+  the title bar long enough was dropped from the battle.
+- **Redux HD.** A game that crashes in a room or its battle closes by itself, within 15 seconds and with no message box;
+  its report is sent at the next start as ever. Before, the others waited on it until its player closed the box.
 - **Redux HD.** A player whose game stops answering and is taken out of a multiplayer game leaves it in full: the others
   are asked again who is ready. Before, a room or a battle's start could go on waiting for them.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
