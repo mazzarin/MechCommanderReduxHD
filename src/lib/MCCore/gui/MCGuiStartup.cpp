@@ -312,7 +312,8 @@ namespace
         }
 
         if (MCIEquals(word, MCRejoinNote::RejoinSwitch) || MCIEquals(word, InternetSwitch) ||
-            MCIEquals(word, PublicSwitch) || MCIEquals(word, MenusSwitch))
+            MCIEquals(word, PublicSwitch) || MCIEquals(word, MCRejoinNote::McoMatchSwitch) ||
+            MCIEquals(word, MenusSwitch))
         {
             return 0;
         }
@@ -697,6 +698,10 @@ auto ParseCommandLine(std::string_view commandLine) -> void
                 LobbyLaunchArgs.Place = MCInternetPlace{.Code = words[i + 1], .Token = words[i + 2]};
                 i += PlaceWords;
             }
+        }
+        else if (MCIEquals(word, MCRejoinNote::McoMatchSwitch))
+        {
+            LobbyLaunchArgs.McoMatch = true;
         }
         else if (MCIEquals(word, MenusSwitch))
         {

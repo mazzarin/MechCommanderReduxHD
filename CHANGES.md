@@ -764,6 +764,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   players plan the battle or load it.
 - **Redux HD.** A co-op room hosted by RETRY, after it couldn't be the first time, plays the campaign picked for it.
   Before, it was an ordinary match's room.
+- **Redux HD.** A player left hosting a MechCommander Online room comes back to it from an update where the others look
+  for it. Before, it came back as another room, which they couldn't find.
 
 ### Graphics and Text
 

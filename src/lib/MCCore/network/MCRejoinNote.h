@@ -1,5 +1,7 @@
 #pragma once
 
+#include "MCInternetPlace.h"
+
 struct MCLobbyLaunchArgs;
 
 // Port-only (the personal build): the rejoin note, rejoin.cfg in the user folder (SPEC-install-and-updates.md's
@@ -32,6 +34,12 @@ namespace MCRejoinNote
     /// </summary>
     inline constexpr std::string_view PublicSwitch = "-public";
 
+    /// <summary>
+    /// Port-only (Redux HD): a host's switch for a room that is a MechCommander Online match's, its battle left to this
+    /// game (MCSessionManager::McoMatch).
+    /// </summary>
+    inline constexpr std::string_view McoMatchSwitch = "-mcomatch";
+
     /// <summary>What a note holds.</summary>
     struct MCNote
     {
@@ -50,28 +58,43 @@ namespace MCRejoinNote
     /// </summary>
     std::string LobbyCommandLine(const MCLobbyLaunchArgs& args);
 
-    /// <summary>Port (Redux HD): an internet game's room the menus opened, as a restart into an update comes back to it.</summary>
-    struct MCInternetRoom
+    /// <summary>
+    /// Port (Redux HD): a room the menus opened, as a restart into an update, or its match's end (network/MCRoomEnd.h),
+    /// comes back to it (MCLobbyUpdate::RoomNow).
+    /// </summary>
+    struct MCRoom
     {
         bool Hosting = false;
-        /// <summary>The game's code; a host's place's token too.</summary>
-        std::string Code;
-        std::string Token;
-        /// <summary>A host's game is public (listed, its links relayed); a guest's is, as it knew it (relays only).</summary>
+        /// <summary>A LAN host's own address (where it hosts again), a LAN guest's host's; an internet game's code.</summary>
+        std::string Address;
+        /// <summary>A host's internet game's place on the service, kept through its leave to come back to.</summary>
+        std::optional<MCInternetPlace> Place;
+        /// <summary>
+        /// An internet game is public: a host's listed, its links relayed; a guest's relayed (as it knew it).
+        /// </summary>
         bool Public = false;
+        /// <summary>This game's player's name, and the session's name and size.</summary>
         std::string PlayerName;
-        std::string SessionName;
+        std::string Name;
         int32_t MaxPlayers = 0;
+        /// <summary>
+        /// Port-only (Redux HD): a host's session's port, when it isn't the game's own (an MCO room's battle taken over
+        /// keeps its host's, where the service sends the others); 0: the game's own.
+        /// </summary>
+        uint16_t Port = 0;
+        /// <summary>Port-only (Redux HD): the room is a MechCommander Online match's (MCSessionManager::McoMatch).</summary>
+        bool McoMatch = false;
         /// <summary>The start comes back to a room it was in (a join that fails says the room has gone).</summary>
         bool Rejoin = true;
     };
 
     /// <summary>
-    /// Port (Redux HD): the words a restart starts with to come back to <paramref name="room"/>: a host's game back in
-    /// its place (-place), a guest joining it by its code, either the menus' again once in (-menus), with
-    /// <see cref="RejoinSwitch"/>; a public game's with <see cref="PublicSwitch"/>, a guest's too (relays only).
+    /// Port (Redux HD): the words a restart starts with to come back to internet game's room <paramref name="room"/>: a
+    /// host's game back in its place (-place, which it has), a guest joining it by its code, either the menus' again once
+    /// in (-menus), with <see cref="RejoinSwitch"/>; a public game's with <see cref="PublicSwitch"/>, a guest's too
+    /// (relays only).
     /// </summary>
-    std::string InternetRoomCommandLine(const MCInternetRoom& room);
+    std::string InternetRoomCommandLine(const MCRoom& room);
 
     /// <summary>Writes <paramref name="note"/> in <paramref name="userFolder"/>, over any before.</summary>
     /// <returns>Nothing, or why it couldn't be written.</returns>

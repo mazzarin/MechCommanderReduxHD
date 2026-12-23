@@ -159,15 +159,20 @@ namespace
         Settle();
     }
 
+    /// <summary>The place the fake service gives a host's game.</summary>
+    MCInternetPlace ServicePlace()
+    {
+        return {.Code = std::string(MCFakeGames::GameCode), .Token = std::string(MCFakeGames::GameToken)};
+    }
+
     /// <summary>The rejoin note a host of "Commander's game" (Commander, 4 players, public) leaves as it restarts.</summary>
     std::string HostNote(std::string_view gameName)
     {
         return MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
-                                                      .Code = std::string(MCFakeGames::GameCode),
-                                                      .Token = std::string(MCFakeGames::GameToken),
+                                                      .Place = ServicePlace(),
                                                       .Public = true,
                                                       .PlayerName = "Commander",
-                                                      .SessionName = std::string(gameName),
+                                                      .Name = std::string(gameName),
                                                       .MaxPlayers = 4});
     }
 
@@ -181,6 +186,34 @@ namespace
         const std::optional<std::string> line = MCRejoinNote::TakeAtStart(user, NewBuild, MCRejoinNote::Now());
         REQUIRE(line.has_value());
         return MCTestGame::StartLobby(*line);
+    }
+
+    /// <summary>
+    /// An update ready in this game's hosted room (the test's <paramref name="updater"/>'s): UPDATE, opened by the room's
+    /// line, offers RESTART, which installs it, the game's place on the service kept. The note to come back by.
+    /// </summary>
+    std::string NoteOfRestart(MCTestUpdater::MCFakeUpdater& updater)
+    {
+        UpdateReady();
+        CHECK(MCLobbyUpdate::InRoom());
+        MCTestGuest::PressInRoom("update");
+        REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
+        const std::shared_ptr<MCUpdateScreen> update = MCRemadeTest::OnTop<MCUpdateScreen>();
+        REQUIRE(update != nullptr);
+        Settle();
+        CHECK(MCRemadeTest::Visible(*update, "act"));
+        CHECK_EQ(MCRemadeTest::Words(*update, "act"), "Restart");
+        CHECK_EQ(MCRemadeTest::Words(*update, "status"),
+                 MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT; YOUR ROOM WILL REOPEN."));
+        REQUIRE(MCRemadeTest::Press(*update, "act"));
+        REQUIRE(SettleUntil([&] { return updater.Log->Answers.size() == 2; }));
+        CHECK(updater.Log->Answers.back() == MCUpdater::MCAnswer::Install);
+        REQUIRE(MultiPlayer()->SessionManager->Internet != nullptr);
+        CHECK(MultiPlayer()->SessionManager->Internet->KeepsPlace());
+        const std::optional<std::string> note =
+            MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewBuild, MCRejoinNote::Now());
+        REQUIRE(note.has_value());
+        return *note;
     }
 
     /// <summary>The player moves the mouse: input, which the idle check sees.</summary>
@@ -1432,7 +1465,7 @@ TEST_CASE_ISOLATED("game: a guest's new version, started from the rejoin note an
     service.RefusalSeconds = SecondsLeft;
     const MCServicesScope scope(list, service);
     REQUIRE(StartFromNote(MCRejoinNote::InternetRoomCommandLine(
-        {.Code = std::string(MCFakeGames::GameCode), .PlayerName = "Commander"})));
+        {.Address = std::string(MCFakeGames::GameCode), .PlayerName = "Commander"})));
     REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
     CHECK_EQ(DialogText(), std::string("You were removed from the room. Try again in 8 minutes."));
     CHECK(OnInternet());
@@ -1454,33 +1487,10 @@ TEST_CASE_ISOLATED("game: an internet room's host restarts into an update, keepi
     const std::string gameName = HostFrom(screen);
     REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
 
-    // The update ready: UPDATE, opened by the room's line, offers RESTART, which brings the room back.
-    UpdateReady();
-    CHECK(MCLobbyUpdate::InRoom());
-    MCTestGuest::PressInRoom("update");
-    REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
-    const std::shared_ptr<MCUpdateScreen> update = MCRemadeTest::OnTop<MCUpdateScreen>();
-    REQUIRE(update != nullptr);
-    Settle();
-    CHECK(MCRemadeTest::Visible(*update, "act"));
-    CHECK_EQ(MCRemadeTest::Words(*update, "act"), "Restart");
-    CHECK_EQ(MCRemadeTest::Words(*update, "status"),
-             MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT; YOUR ROOM WILL REOPEN."));
-
-    // RESTART: the note to come back by, the update installing, the game's place kept.
-    REQUIRE(MCRemadeTest::Press(*update, "act"));
-    REQUIRE(SettleUntil([&] { return updater.Log->Answers.size() == 2; }));
-    CHECK(updater.Log->Answers.back() == MCUpdater::MCAnswer::Install);
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    REQUIRE(manager.Internet != nullptr);
-    CHECK(manager.Internet->KeepsPlace());
-    const std::optional<std::string> note =
-        MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewBuild, MCRejoinNote::Now());
-    REQUIRE(note.has_value());
-    CHECK_EQ(*note, HostNote(gameName));
+    CHECK_EQ(NoteOfRestart(updater), HostNote(gameName));
 
     // The game quits: its socket goes as a drop, and the service keeps the game for it.
-    manager.EndInternet();
+    MultiPlayer()->SessionManager->EndInternet();
     CHECK(service.HostPlaceKept());
     CHECK_EQ(service.OpenLines(), 0u);
 }
@@ -1519,6 +1529,41 @@ TEST_CASE_ISOLATED("game: a host's new version comes back to its internet game's
     REQUIRE(SettleUntil([] { return OnInternet(); }));
     CHECK(manager.Internet == nullptr);
     CHECK_EQ(service.OpenLines(), 0u);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a guest whom a MechCommander Online room's battle was left to, restarted into an update, comes
+/// back to it as MCO's, on the port the room's others look for it at, and so again at the next restart. Red before: its
+/// room was an ordinary internet game's on the game's own port, where nobody found it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechCommander Online battle taken over comes back from an update as MCO's, on its port")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint16_t Port = 29687;
+    MCTestUpdater::MCFakeUpdater updater;
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    service.KeepHostPlace();
+    const MCServicesScope scope(list, service);
+    const std::string note = MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
+                                                                    .Place = ServicePlace(),
+                                                                    .Public = true,
+                                                                    .PlayerName = "Ann",
+                                                                    .Name = "Steel Rain",
+                                                                    .MaxPlayers = 4,
+                                                                    .Port = Port,
+                                                                    .McoMatch = true});
+    REQUIRE(StartFromNote(note));
+    REQUIRE(SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    CHECK(manager.McoMatch);
+    CHECK_EQ(manager.DirectPlay->HostPort(), Port);
+    CHECK(MCRoomEnd::GamesOf() == MCRoomEnd::MCGames::Mco);
+    CHECK_EQ(NoteOfRestart(updater), note);
 }
 
 /// <summary>A host's new version whose game's place has gone says so over the INTERNET screen, and the game goes on.</summary>
@@ -2112,7 +2157,7 @@ TEST_CASE_ISOLATED("game: a public game's guest, started again from the rejoin n
     LinksOnLoopback();
     const MCBobsGame bob;
     const std::string note = MCRejoinNote::InternetRoomCommandLine(
-        {.Code = std::string(MCFakeGames::GameCode), .Public = true, .PlayerName = "Commander"});
+        {.Address = std::string(MCFakeGames::GameCode), .Public = true, .PlayerName = "Commander"});
     CHECK_EQ(note, std::format("-join {} -internet -public -player Commander -menus -rejoin", MCFakeGames::GameCode));
     REQUIRE(StartFromNote(note));
     CHECK(!LobbyLaunchArgs.IsHost);

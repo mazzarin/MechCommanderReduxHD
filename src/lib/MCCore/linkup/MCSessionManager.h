@@ -84,6 +84,11 @@ struct MCLobbyLaunchArgs
     /// game is the menus' again, its room's EXIT going back to the games rather than ending the game.
     /// </summary>
     bool FromMenus = false;
+    /// <summary>
+    /// Port-only (Redux HD): a host's internet game is a MechCommander Online match's (-mcomatch, from the rejoin note of
+    /// a game its battle was left to): MCSessionManager::McoMatch once it's hosted again.
+    /// </summary>
+    bool McoMatch = false;
 };
 
 extern MCLobbyLaunchArgs LobbyLaunchArgs;

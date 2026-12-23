@@ -27,6 +27,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCRejoinNote.h"
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "platform/MCDirectPlay.h"
@@ -173,20 +174,9 @@ namespace
     };
 
     /// <summary>The room a match is played from (MCRoomEnd::MatchStarts), which its end goes back to.</summary>
-    struct MCMatchRoom
+    struct MCMatchRoom : MCRejoinNote::MCRoom
     {
         MCRoomEnd::MCGames From = MCRoomEnd::MCGames::None;
-        bool Hosting = false;
-        /// <summary>The session's name and size, and this game's player's name.</summary>
-        std::string Name;
-        int32_t MaxPlayers = 0;
-        std::string PlayerName;
-        /// <summary>A LAN host's own address (where it hosts again), a LAN guest's host's; an internet game's code.</summary>
-        std::string Address;
-        /// <summary>An internet game is public: a host's listed and relayed, a guest's relayed (as it knew it).</summary>
-        bool Public = false;
-        /// <summary>A host's internet game's place on the service, kept through its rematch's leave.</summary>
-        std::optional<MCInternetPlace> Place;
         /// <summary>The host's picks as the match started.</summary>
         MCRoomPicks Picks;
         /// <summary>The guests whose places the rematch's room keeps.</summary>
@@ -489,49 +479,18 @@ namespace
         return guests;
     }
 
-    /// <summary>A LAN guest's host's address as it reached it, else the connection's own.</summary>
-    std::string LanAddress(MCSessionManager& manager, bool hosting)
-    {
-        const std::optional<std::string> joined =
-            !hosting && manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
-        return joined.value_or(manager.TcpAddress());
-    }
-
     /// <summary>The room this game is in as it stands, as a match is started from it or a rematch rejoins it.</summary>
     std::optional<MCMatchRoom> RoomNow()
     {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
         const MCRoomEnd::MCGames from = MCRoomEnd::GamesOf();
+        std::optional<MCRejoinNote::MCRoom> now = MCLobbyUpdate::RoomNow();
 
-        if (game == nullptr || from == MCRoomEnd::MCGames::None)
+        if (from == MCRoomEnd::MCGames::None || !now.has_value())
         {
             return std::nullopt;
         }
 
-        MCSessionManager& manager = *game->SessionManager;
-        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
-        const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
-
-        if (session == nullptr || self == nullptr)
-        {
-            return std::nullopt;
-        }
-
-        MCMatchRoom room{.From = from,
-                         .Hosting = game->IsHost != 0,
-                         .Name = session->Name,
-                         .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
-                         .PlayerName = self->Name};
-
-        if (from == MCRoomEnd::MCGames::Internet)
-        {
-            room.Address = manager.Internet->Code();
-            room.Public = manager.Internet->Public();
-        }
-        else
-        {
-            room.Address = LanAddress(manager, room.Hosting);
-        }
+        MCMatchRoom room{std::move(*now), from};
 
         // Port-only (SPEC-rematch.md): every game's, so whoever hosts the room's next session takes them again.
         if (GlobalLog() != nullptr && GlobalLog()->Room.Made())

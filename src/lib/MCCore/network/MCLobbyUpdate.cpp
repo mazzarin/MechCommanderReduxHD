@@ -377,35 +377,14 @@ namespace
             return MCRejoinNote::LobbyCommandLine(LobbyLaunchArgs);
         }
 
-        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
-        const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
+        const std::optional<MCRejoinNote::MCRoom> room = MCLobbyUpdate::RoomNow();
 
-        if (manager.Internet == nullptr || session == nullptr || self == nullptr)
+        if (manager.Internet == nullptr || !room.has_value() || (room->Hosting && !room->Place.has_value()))
         {
             return std::nullopt;
         }
 
-        MCRejoinNote::MCInternetRoom room{.Hosting = MultiPlayer()->IsHost != 0,
-                                          .Code = manager.Internet->Code(),
-                                          .Public = manager.Internet->Public(),
-                                          .PlayerName = self->Name,
-                                          .SessionName = session->Name,
-                                          .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers)};
-
-        if (room.Hosting)
-        {
-            const std::optional<MCInternetPlace> place = manager.Internet->Place();
-
-            if (!place.has_value())
-            {
-                return std::nullopt;
-            }
-
-            room.Code = place->Code;
-            room.Token = place->Token;
-        }
-
-        return MCRejoinNote::InternetRoomCommandLine(room);
+        return MCRejoinNote::InternetRoomCommandLine(*room);
     }
 
     /// <summary>
@@ -950,6 +929,52 @@ auto MCLobbyUpdate::Away(uint32_t playerId) -> bool
            game->SessionManager != nullptr && game->SessionManager->GetPlayer(playerId) == nullptr;
 }
 
+auto MCLobbyUpdate::RoomNow() -> std::optional<MCRejoinNote::MCRoom>
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const MCSessionManager& manager = *game->SessionManager;
+    const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+    const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
+
+    if (session == nullptr || self == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    MCRejoinNote::MCRoom room{.Hosting = game->IsHost != 0,
+                              .PlayerName = self->Name,
+                              .Name = session->Name,
+                              .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
+                              .McoMatch = manager.McoMatch};
+
+    // The port it hosts on (the internet game's own HostPort is a guest's word from the service, none on a host).
+    if (const uint16_t port = manager.DirectPlay != nullptr ? manager.DirectPlay->HostPort() : uint16_t{0};
+        port != MCDirectPlay::DefaultPort)
+    {
+        room.Port = port;
+    }
+
+    if (manager.Internet != nullptr)
+    {
+        room.Address = manager.Internet->Code();
+        room.Public = manager.Internet->Public();
+        room.Place = room.Hosting ? manager.Internet->Place() : std::nullopt;
+        return room;
+    }
+
+    // A LAN guest's host's address as it reached it, else the connection's own.
+    const std::optional<std::string> reached =
+        !room.Hosting && manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
+    room.Address = reached.value_or(manager.TcpAddress());
+    return room;
+}
+
 auto MCLobbyUpdate::Restart() -> bool
 {
     if (!InRoom())
@@ -957,7 +982,7 @@ auto MCLobbyUpdate::Restart() -> bool
         // Port (Redux HD): a game the INTERNET screen picked, joined by the new version (the page then installs).
         if (const std::optional<uint64_t> build = MCUpdater::ExpectedBuild(); JoinAfter.has_value() && build)
         {
-            const std::string words = MCRejoinNote::InternetRoomCommandLine({.Code = JoinAfter->Code,
+            const std::string words = MCRejoinNote::InternetRoomCommandLine({.Address = JoinAfter->Code,
                                                                              .Public = JoinAfter->RelayOnly,
                                                                              .PlayerName = JoinAfter->PlayerName,
                                                                              .Rejoin = false});

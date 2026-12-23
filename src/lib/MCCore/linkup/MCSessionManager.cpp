@@ -749,6 +749,9 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
             {
                 return started;
             }
+
+            // Port-only (Redux HD): back after a restart into an update, still MCO's (a guest hears it from the service).
+            McoMatch = LobbyLaunchArgs.McoMatch;
         }
 
         // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game
