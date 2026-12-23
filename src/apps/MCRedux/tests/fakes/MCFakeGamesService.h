@@ -13,6 +13,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <ranges>
 
 // A stand-in for the games service in the process, for one game (its protocol as tools/cloudflare/games/README.md in the
 // workspace has it): hosting, joining by the code, the signals passed with each guest's tag, pings, the host's room kept,
@@ -517,10 +518,25 @@ namespace MCFakeGames
             Say(line, back.dump());
         }
 
-        /// <summary>Whether <paramref name="path"/> has the token of <paramref name="line"/>'s place.</summary>
+        /// <summary>
+        /// Whether <paramref name="path"/>'s token, its first field of the name whole as the service reads it, is
+        /// <paramref name="line"/>'s place's.
+        /// </summary>
         static bool HasTokenOf(std::string_view path, const Line& line)
         {
-            return !line.Token.empty() && path.contains(std::format("token={}", line.Token));
+            constexpr std::string_view Name = "token=";
+            const size_t query = path.find('?');
+
+            for (const auto part :
+                 std::views::split(query != std::string_view::npos ? path.substr(query + 1) : std::string_view(), '&'))
+            {
+                if (const std::string_view field(part); field.starts_with(Name))
+                {
+                    return !line.Token.empty() && field.substr(Name.size()) == line.Token;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>A socket turned away with <paramref name="type"/>, closed.</summary>
