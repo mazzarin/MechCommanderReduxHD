@@ -425,6 +425,26 @@ jobs:
 
       # The solution built the installer's program; this is its library, for a 32-bit setup of Inno's to load. Their hashes
       # are for the release tools, which keep one build of it (the pin there).
+      # A probe (never merged): the test program's compile alone, on one machine.
+      - name: Time the test program's builds
+        if: ${{ !inputs.commit }}
+        shell: pwsh
+        run: |
+          $common = @('-p:Configuration=Release', '-p:Platform=x64', '-p:PreferredToolArchitecture=x64', '-p:WholeProgramOptimization=false', '-p:LinkIncremental=false', '-p:BuildProjectReferences=false', "-p:SolutionDir=$pwd\src\", '-m', '-v:m', '-p:MCTestsQuick=true')
+          $tests = 'src\apps\MCRedux\mc_tests.vcxproj'
+          $folder = 'src\build\intermediate\mc_tests'
+          Remove-Item -LiteralPath $folder -Recurse -Force
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          msbuild $tests @common | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "failed" }
+          "PROBE quick, its headers read once: $([int]$clock.Elapsed.TotalSeconds) s, precompiled $((Get-ChildItem $folder -Recurse -Filter *.pch | Measure-Object Length -Sum).Sum) bytes"
+          Get-ChildItem src\apps\MCRedux\tests\*.cpp | Select-Object -First 1 | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::UtcNow }
+          $clock.Restart(); msbuild $tests @common | Out-Null
+          "PROBE one test file changed: $([int]$clock.Elapsed.TotalSeconds) s"
+          (Get-Item src\lib\MCCore\logistics\MCRoomScreen.h).LastWriteTimeUtc = [DateTime]::UtcNow
+          $clock.Restart(); msbuild $tests @common | Out-Null
+          "PROBE one game header changed: $([int]$clock.Elapsed.TotalSeconds) s"
+
       - name: Shared installer
         if: ${{ !inputs.commit }}
         shell: pwsh
