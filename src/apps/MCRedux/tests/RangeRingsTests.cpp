@@ -547,8 +547,9 @@ namespace
 {
     /// <summary>
     /// In a 1080-line window without HD art, drawn as <paramref name="drawing"/> says: the selected 'Mech's ring at each
-    /// zoom, about two of the window's pixels thick all round, however many of them a pixel of the world's picture
-    /// takes. With --shots, the window at the furthest and the closest.
+    /// zoom, at the original's interface size and the one AUTO picks for the window (twice that), about two of the window's
+    /// pixels thick all round, however many of them a pixel of the world's picture takes. With --shots, the window at the
+    /// furthest and the closest.
     /// </summary>
     void RingsShowThick(MCGpuDrawing drawing)
     {
@@ -595,64 +596,70 @@ namespace
         const MCRing ring = MCRangeRings::RingsOf(*lead).front();
         const uint8_t color = MCRangeRings::ColorOf(ring.Band);
 
-        for (const float zoom : Zooms)
+        for (const int size : {OriginalInterfaceSize, AutoInterfaceSize})
         {
-            MCTest::Scope scope(std::format("{} lines of the world", zoom));
-            MCFixedZoomHeight = zoom;
+            MCTest::Scope sizeScope(std::format("interface size {}", size == AutoInterfaceSize ? "AUTO" : "100%"));
+            GInterfaceSize = size;
 
-            for (int32_t frame = 0; frame < SettleFrames; frame++)
+            for (const float zoom : Zooms)
             {
-                MCTestGame::RunFrame(FrameSeconds);
-            }
+                MCTest::Scope scope(std::format("{} lines of the world", zoom));
+                MCFixedZoomHeight = zoom;
 
-            REQUIRE(MCRangeRings::Shown());
-            const std::shared_ptr<MCViewWindow> view = MCMainView();
-            const auto window = MCInput::Display()->ReadWindow();
-            REQUIRE(window.has_value());
-            std::array<SDL_Color, 256> colors{};
-            MCInput::Display()->GetShownColors(colors);
-            const float toWindow = static_cast<float>(window->Width) / static_cast<float>(ScreenWindow()->Width());
-            const auto near = static_cast<int32_t>(std::ceil(PlaceOff * view->WorldScaleY() * toWindow));
-            int32_t looked = 0;
-            int32_t showing = 0;
-            int32_t across = 0;
-
-            for (int32_t sample = 0; sample < Samples; sample++)
-            {
-                MCVector3D point = RoundPoint(lead->Position, ring.Radius, SampleAngle(sample, Samples));
-                point.Z = MCTerrain::GetTerrainElevation(point);
-                const MCVector2D at = view->WorldToScreen(Eye()->Project(point));
-
-                // Off the view, or under the interface.
-                if (ScreenWindow()->FindObject(static_cast<int32_t>(at.X), static_cast<int32_t>(at.Y)) != view)
+                for (int32_t frame = 0; frame < SettleFrames; frame++)
                 {
-                    continue;
+                    MCTestGame::RunFrame(FrameSeconds);
                 }
 
-                looked++;
+                REQUIRE(MCRangeRings::Shown());
+                const std::shared_ptr<MCViewWindow> view = MCMainView();
+                const auto window = MCInput::Display()->ReadWindow();
+                REQUIRE(window.has_value());
+                std::array<SDL_Color, 256> colors{};
+                MCInput::Display()->GetShownColors(colors);
+                const float toWindow = static_cast<float>(window->Width) / static_cast<float>(ScreenWindow()->Width());
+                const auto near = static_cast<int32_t>(std::ceil(PlaceOff * view->WorldScaleY() * toWindow));
+                int32_t looked = 0;
+                int32_t showing = 0;
+                int32_t across = 0;
 
-                if (const std::optional<int32_t> thickness =
-                        LineThickness(*window, static_cast<int32_t>(at.X * toWindow),
-                                      static_cast<int32_t>(at.Y * toWindow), colors[color], near);
-                    thickness.has_value())
+                for (int32_t sample = 0; sample < Samples; sample++)
                 {
-                    showing++;
-                    across += *thickness;
+                    MCVector3D point = RoundPoint(lead->Position, ring.Radius, SampleAngle(sample, Samples));
+                    point.Z = MCTerrain::GetTerrainElevation(point);
+                    const MCVector2D at = view->WorldToScreen(Eye()->Project(point));
+
+                    // Off the view, or under the interface.
+                    if (ScreenWindow()->FindObject(static_cast<int32_t>(at.X), static_cast<int32_t>(at.Y)) != view)
+                    {
+                        continue;
+                    }
+
+                    looked++;
+
+                    if (const std::optional<int32_t> thickness =
+                            LineThickness(*window, static_cast<int32_t>(at.X * toWindow),
+                                          static_cast<int32_t>(at.Y * toWindow), colors[color], near);
+                        thickness.has_value())
+                    {
+                        showing++;
+                        across += *thickness;
+                    }
                 }
-            }
 
-            MCTest::Scope found(
-                std::format("{} of {} places on it show it, {} pixels thick in all", showing, looked, across));
-            // Trees and units stand over some of it.
-            CHECK(looked > 0);
-            CHECK(showing * 10 >= looked * 9);
-            CHECK(static_cast<float>(across) >= Thinnest * static_cast<float>(showing));
-            CHECK(static_cast<float>(across) <= Thickest * static_cast<float>(showing));
+                MCTest::Scope found(
+                    std::format("{} of {} places on it show it, {} pixels thick in all", showing, looked, across));
+                // Trees and units stand over some of it.
+                CHECK(looked > 0);
+                CHECK(showing * 10 >= looked * 9);
+                CHECK(static_cast<float>(across) >= Thinnest * static_cast<float>(showing));
+                CHECK(static_cast<float>(across) <= Thickest * static_cast<float>(showing));
 
-            if (zoom == Zooms.front() || zoom == Zooms.back())
-            {
-                MCScreenInput::SaveWindowShot(
-                    std::format("rings_{}_{}", drawing == MCGpuDrawing::Off ? "software" : "gpu", zoom));
+                if (zoom == Zooms.front() || zoom == Zooms.back())
+                {
+                    MCScreenInput::SaveWindowShot(
+                        std::format("rings_{}_{}_{}", drawing == MCGpuDrawing::Off ? "software" : "gpu", size, zoom));
+                }
             }
         }
 

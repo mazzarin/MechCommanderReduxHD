@@ -14,6 +14,7 @@
 #include "main/MCMissionGlobals.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMover.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
@@ -62,10 +63,12 @@ namespace
     constexpr float RingScreenWidth = 1.0f;
 
     /// <summary>
-    /// About a ring's width on the screen (pixels) without HD art, where it's whole pixels of the world's picture: one of
-    /// them was lost here and there as the picture was drawn smaller on the screen (a player's report, 23 Dec).
+    /// About a ring's width in the window (its pixels, whatever the interface's size) without HD art, where it's whole
+    /// pixels of the world's picture: one of them was lost here and there as the picture was drawn smaller in the window
+    /// (a player's report, 23 Dec). In a window of more lines than these it's as many times wider, to look the same.
     /// </summary>
-    constexpr float PlainRingScreenWidth = 2.0f;
+    constexpr float PlainRingWidth = 2.0f;
+    constexpr float PlainRingLines = 1080.0f;
 
     /// <summary>Halvings of a ring's step that find where it crosses another's edge.</summary>
     constexpr int32_t EdgeHalvings = 6;
@@ -236,6 +239,20 @@ namespace
         return MCRenderer::GpuDrawing() != MCGpuDrawing::Off && MCHdArt::Active();
     }
 
+    /// <summary>
+    /// How many of the world's picture's pixels across a ring is without HD art (<see cref="PlainRingWidth"/>), the
+    /// picture shown at <paramref name="scale"/> of the screen's pixels to one of its own.
+    /// </summary>
+    int32_t PlainThickness(float scale)
+    {
+        const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
+        // The window's pixels to one of the screen's: a bigger interface is a screen of fewer lines, shown larger.
+        const float shown = display != nullptr ? display->ScreenScale() : 1.0f;
+        const float lines = display != nullptr ? static_cast<float>(display->Height()) * shown : PlainRingLines;
+        const float width = PlainRingWidth * std::max(lines / PlainRingLines, 1.0f);
+        return std::max(static_cast<int32_t>(std::lround(width / (scale * shown))), 1);
+    }
+
     /// <summary>Rings' lines on the world's picture, each ring in its band's colour.</summary>
     class MCRingElement : public MCElement
     {
@@ -249,7 +266,7 @@ namespace
         void Draw() override
         {
             const bool smooth = RingsSmooth();
-            const auto thickness = std::max(static_cast<int32_t>(std::lround(PlainRingScreenWidth / _Scale)), 1);
+            const int32_t thickness = PlainThickness(_Scale);
 
             for (const MCRingPath& path : *_Paths)
             {
