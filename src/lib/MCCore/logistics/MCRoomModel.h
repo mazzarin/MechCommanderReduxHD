@@ -500,6 +500,12 @@ public:
     /// </summary>
     void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn = false);
 
+    /// <summary>
+    /// Port fix (Redux HD): on the host, takes out of each of the session's teams, which the match shares its points and
+    /// its weight by, every player the room doesn't show on it: one its last host moved as it went is on two.
+    /// </summary>
+    void MatchTeamsToSlots();
+
     /// <summary>The map for mission file <paramref name="fileName"/> (none when empty).</summary>
     void SetMap(std::string_view fileName);
 

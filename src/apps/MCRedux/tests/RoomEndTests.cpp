@@ -2155,6 +2155,45 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
 }
 
 /// <summary>
+/// Port fix (Redux HD): BOB moves DAN to ANN's team and goes before his word of it reaches her: the session has DAN on
+/// both teams. The room is ANN's then, and each team's players are those her room shows, alone. Red before: DAN stayed
+/// on both, and her team shared its points and its weight with one player more than it had.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room left to a guest has each team's players as it shows them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29623";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Host> bob = FollowBobsNextSession(Port, [](Host&) {});
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    const std::unique_ptr<Guest> dan = JoinAs("DAN", std::format("127.0.0.1:{}", Port));
+    OpenRematchRoom();
+    MCRoomModel& room = GlobalLog()->Room;
+    bob->SendNumbers(ann, {bob->Id(), ann, dan->Id()});
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan->Id()); }));
+    bob->SendJoinTeam(ann, dan->Id(), MCRoomModel::Team1, 0);
+    bob->SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[0] == ann && room.Team1Players[0] == dan->Id(); }));
+    REQUIRE(manager.AddPlayerToGroup(game.ClanGroupID, dan->Id()));
+
+    bob->HandOn();
+    REQUIRE(SettleUntil([&] { return game.IsHost && dan->SessionScreens() > 0; }));
+    Settle();
+    CHECK_EQ(room.Team1Players[0], dan->Id());
+    CHECK_EQ(room.Team2Players[0], ann);
+    CHECK(TeamsAre({dan->Id()}, {ann}));
+    CHECK_EQ(game.HomeTeamShares(), 1);
+}
+
+/// <summary>
 /// Port-only (Redux HD): this game, back first in its rematch's room, picks a co-op campaign there. ANN's REMATCH seats her
 /// while her game is still on its results, which drop the seats she's told: she's told them again once her room is open.
 /// Red before: told once, her game asked for no seat, and START never lit. ("Told again" went by the match just played.)

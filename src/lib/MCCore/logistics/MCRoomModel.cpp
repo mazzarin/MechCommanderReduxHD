@@ -14,6 +14,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
+#include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -1073,6 +1074,7 @@ auto MCRoomModel::ShowRoomAgain() -> void
     // Port-only (Redux HD): a rematch's player back in its slot (network/MCRoomEnd.h), and a guest back from its update.
     MCRoomEnd::PlaceReturning(*this);
     PlaceBackInSlots();
+    MatchTeamsToSlots();
     SetTeamsAgain(techBases, points);
 }
 
@@ -1112,6 +1114,7 @@ auto MCRoomModel::TakePicks(MCRoomPicks& picks) -> void
     }
 
     PlaceReturning(picks);
+    MatchTeamsToSlots();
     SetTeamsAgain(picks.TechBases, picks.Points);
 }
 
@@ -1140,6 +1143,27 @@ auto MCRoomModel::PlaceReturning(MCRoomPicks& picks) -> void
             {
                 SDL_Log("Session screen: %s back in team %d's slot %zu", back->Name.c_str(), team, slot);
                 AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false, !Hosting());
+            }
+        }
+    }
+}
+
+auto MCRoomModel::MatchTeamsToSlots() -> void
+{
+    MCMultiPlayer& game = *MultiPlayer();
+
+    for (const auto& [groupId, slots] : {std::pair{game.InnerSphereGroupID, std::span<const uint32_t>(Team1Players)},
+                                         std::pair{game.ClanGroupID, std::span<const uint32_t>(Team2Players)}})
+    {
+        const std::shared_ptr<MCFidpGroup> group = game.SessionManager->GetGroup(groupId);
+
+        // A copy: a player taken out leaves the list.
+        for (const uint32_t player : group != nullptr ? group->Players : std::vector<uint32_t>())
+        {
+            if (FindSlot(slots, player) < 0)
+            {
+                SDL_Log("Session screen: player %u is on no slot of the team it was put on; off it", player);
+                game.SessionManager->RemovePlayerFromGroup(groupId, player);
             }
         }
     }
