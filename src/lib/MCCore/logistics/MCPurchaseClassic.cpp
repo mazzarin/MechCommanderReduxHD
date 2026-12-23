@@ -279,6 +279,12 @@ void MCPurchaseClassic::Resume(std::optional<MCTab> tab)
     ListStore(tab.value_or(_StoreTab), !tab.has_value());
 }
 
+void MCPurchaseClassic::ShowVariants(const std::map<std::string, int32_t>& shown)
+{
+    MCStore::ShowVariants(shown);
+    _ShownVariants = MCStore::ShownVariants();
+}
+
 void MCPurchaseClassic::ShowInventory(MCTab tab)
 {
     _Inventory.SetUp(tab, true, true);

@@ -1395,6 +1395,46 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
 }
 
 /// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): the 'Mech variant picked in MODERN's store is CLASSIC's when F7 first
+/// shows its PURCHASING, though the first variant is on sale too: what's bought next is the one the player chose. A visit
+/// from another page still shows each 'Mech's first on sale, as release 12's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the 'Mech variant picked in MODERN's PURCHASING is still picked when F7 shows CLASSIC's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Modern, saves);
+    MCTestGame::StockStore(StockEach);
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    screen.Logistics().ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    SettleSales();
+    const MCPurMech& first = *GlobalLog()->PurMechList->Mechs.front();
+    constexpr int32_t VariantW = 1;
+    REQUIRE_EQ(first.CurVariant, 0);
+    REQUIRE(first.Variants[static_cast<size_t>(VariantW)] != nullptr);
+    screen.Logistics().ChooseVariantOf(0, VariantW);
+    SettleSales();
+    REQUIRE_EQ(first.CurVariant, VariantW);
+    RealKey(SDL_SCANCODE_F7);
+    SettleSales();
+    REQUIRE(screen.Classic().has_value());
+    CHECK_EQ(first.CurVariant, VariantW);
+
+    // Another page and back: release 12's rule.
+    ShowPage(MCTab::MechBay);
+    SettleSales();
+    ShowPage(MCTab::Purchasing);
+    SettleSales();
+    CHECK_EQ(first.CurVariant, 0);
+}
+
+/// <summary>
 /// Port-only (0.9.5): CLASSIC's page changes with a unit lifted off its drop slot (a bar's press whose page waited for its
 /// pictures): it goes back into its slot as BRIEFING is left. Still in the hand, the unit taken out of the force
 /// meanwhile was put in its old slot as BRIEFING came back, in the drop and not in the force.
