@@ -111,6 +111,8 @@ namespace
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
+    constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
+    constexpr std::string_view GuestWhyAddress = "127.0.0.1:29684";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4132,7 +4134,8 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal the host did part of says how man
             MCPlanningActions::Tend();
         }
 
-        CHECK(!MCPlanningActions::Waiting());
+        // (One whose state couldn't be read is waited for still: this seat isn't the host's.)
+        CHECK_EQ(MCPlanningActions::Waiting(), deal.Comes == MCComes::Unread);
         const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
         REQUIRE(answered.has_value());
         CHECK_EQ(answered->Sentence, std::vformat(deal.Says, std::make_format_args(component.Name)));
@@ -4365,6 +4368,172 @@ TEST_CASE_ISOLATED("game: a co-op guest's planning keeps what's held, boxed and 
         MCTestGame::RunFrame(Frame);
         CHECK(outlines() == before);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md's INTERFACE STYLE): a store 'Mech's variant picked in CLASSIC is the one MODERN shows
+/// after F7, though the shop was read again meanwhile (the host's answer to a purchase): the older pick, MODERN's own, came
+/// back, and BUY bought that. One picked in MODERN is there still after a purchase made on another of CLASSIC's pages.
+/// </summary>
+TEST_CASE_ISOLATED("game: the 'Mech variant picked in CLASSIC is MODERN's after F7, the shop changed meanwhile")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestVariantAddress);
+    constexpr int32_t VariantA = 0;
+    constexpr int32_t VariantW = 1;
+    constexpr int32_t Stock = 5;
+    constexpr int32_t VariantWX = 393;
+    constexpr int32_t VariantWY = 32;
+    constexpr int32_t EnoughPoints = 100'000;
+    guest.HostsSeat(
+        []
+        {
+            MCTestGame::StockStore(Stock);
+            ResourcePoints = EnoughPoints;
+        });
+    MCCoopHostSide::MCHostsGame host;
+    const auto shown = [] { return GlobalLog()->PurMechList->Mechs.front()->CurVariant; };
+    const auto purchase = [&host]
+    {
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
+        const uint64_t replaced = MCPlanningActions::Replaced();
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+        REQUIRE(MCPlanningActions::Replaced() != replaced);
+        SettleSlid();
+    };
+
+    SwitchTo(false);
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    REQUIRE_EQ(shown(), VariantA);
+    SwitchTo(true);
+    StageClick(VariantWX, VariantWY);
+    SettleSlid();
+    REQUIRE_EQ(shown(), VariantW);
+    purchase();
+    REQUIRE_EQ(shown(), VariantW);
+    SwitchTo(false);
+    SettleSlid();
+    CHECK_EQ(shown(), VariantW);
+
+    // The purchase on CLASSIC's 'MECH BAY, whose page doesn't show the variants.
+    SwitchScreen().Logistics().ChooseVariantOf(0, VariantW);
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    SwitchTo(true);
+    purchase();
+    SwitchTo(false);
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    CHECK_EQ(shown(), VariantW);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a unit refused the drop for its weight says so
+/// under its own card in MODERN's BRIEFING. The unit gone (a co-op guest's purchase the host refused), the words go with
+/// it: the nearest vehicle left stood there with them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a refused unit's words on BRIEFING go with it when the host's state takes it away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestWhyAddress);
+    constexpr int32_t EnoughPoints = 100'000;
+    const auto buyAndJoin = []
+    {
+        MCPurVehicle& bought = *GlobalLog()->PurVehicleList->Vehicles.front();
+        REQUIRE(MCPlanningActions::BuyVehicles(bought, 1, bought.Data->Cost).has_value());
+        const MCPlanningActions::MCActed<bool> joined =
+            MCPlanningActions::JoinForce(*GlobalLog()->VehicleList->Vehicles.back());
+        REQUIRE(joined.has_value());
+        REQUIRE(*joined);
+    };
+
+    SwitchTo(false);
+    guest.HostsSeat(
+        []
+        {
+            MCTestGame::StockStore(1);
+            GlobalLog()->ForceVehicleList->Vehicles.clear();
+            GlobalLog()->VehicleList->Vehicles.clear();
+            ResourcePoints = EnoughPoints;
+        });
+    SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+    SettleSlid();
+    MCCoopHostSide::MCHostsGame host;
+    // One vehicle the host gives, then another of it, which another player bought first.
+    buyAndJoin();
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    REQUIRE_EQ(GlobalLog()->ForceVehicleList->Vehicles.size(), size_t{1});
+    MCTestGame::StockStore(1);
+    buyAndJoin();
+    REQUIRE_EQ(GlobalLog()->ForceVehicleList->Vehicles.size(), size_t{2});
+    const auto bought = [](bool last)
+    {
+        const std::vector<std::shared_ptr<MCLogVehicle>>& vehicles = GlobalLog()->ForceVehicleList->Vehicles;
+        return last ? *std::ranges::max_element(vehicles, {}, &MCLogVehicle::SeatNumber)
+                    : *std::ranges::min_element(vehicles, {}, &MCLogVehicle::SeatNumber);
+    };
+
+    // The units whose cards say why they were refused.
+    const auto refused = []
+    {
+        const std::vector<MCCampaignScreen::MCCard>& cards = SwitchScreen().ReadyCards();
+        const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+        REQUIRE_EQ(cards.size(), units.size());
+        std::vector<std::shared_ptr<MCLogPart>> saying;
+
+        for (size_t card = 0; card < cards.size(); ++card)
+        {
+            if (cards[card].Refuse)
+            {
+                saying.push_back(units[card]);
+            }
+        }
+
+        return saying;
+    };
+
+    const auto refuse = [&refused](const std::shared_ptr<MCLogPart>& unit)
+    {
+        MaxDeployTonnage = 0;
+        MCDeploy::Changed();
+        MCTestGame::RunFrame(Frame);
+        const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+        SwitchScreen().SendReady(static_cast<size_t>(std::ranges::find(units, unit) - units.begin()), std::nullopt);
+        MCTestGame::RunFrame(Frame);
+        REQUIRE((refused() == std::vector{unit}));
+    };
+
+    refuse(bought(true));
+    host.TakeOrders();
+    CHECK_EQ(host.Answer(), MCCoopAnswer::Refused);
+    static_cast<void>(host.AnswerAll());
+    MCTestGame::RunFrame(Frame);
+    REQUIRE_EQ(GlobalLog()->ForceVehicleList->Vehicles.size(), size_t{1});
+    CHECK(refused().empty());
+
+    // The one left, refused in its turn, keeps its words over the host's next state.
+    const std::shared_ptr<MCLogPart> before = bought(false);
+    refuse(before);
+    MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+    std::shared_ptr<MCLogInventoryItem> spare;
+    REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    MCTestGame::RunFrame(Frame);
+    REQUIRE(bought(false) != before);
+    CHECK((refused() == std::vector<std::shared_ptr<MCLogPart>>{bought(false)}));
 }
 
 /// <summary>

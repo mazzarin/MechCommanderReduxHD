@@ -275,8 +275,11 @@ namespace MCPlanningActions
         MCOpenUnit(const std::shared_ptr<MCLogPart>& unit);
 
         std::shared_ptr<MCLogPart> Get() const { return _Unit.lock(); }
-        /// <summary>Each frame, before it's shown: found again by what it was if the lists were replaced.</summary>
-        void Follow();
+        /// <summary>
+        /// Each frame, before it's shown: found again by what it was if the lists were replaced (<see cref="Find"/>;
+        /// without <paramref name="nearest"/> itself or none).
+        /// </summary>
+        void Follow(bool nearest = true);
 
     private:
         std::weak_ptr<MCLogPart> _Unit;

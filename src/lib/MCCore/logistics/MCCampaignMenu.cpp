@@ -646,6 +646,7 @@ void MCCampaignScreen::OnStyleLeft()
         }
 
         _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), MCCampaignMenu::ClassicSayId, _Say);
+        _Logistics->KeepVariants(_Classic->Purchase().ShownVariants());
         _ParkedClassic = std::move(_Classic);
     }
     else
@@ -1195,8 +1196,9 @@ void MCCampaignScreen::FillCards()
     // A carried unit's card is there, dim, as the frames show it lifted off its list.
     const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits(MCOptionalOf(carried));
 
-    // A refused unit's words are its own: once it has left READY AREA they're gone, not the next card's.
-    _WhyUnit.Follow();
+    // A refused unit's words are its own: once it has left READY AREA they're gone, not the next card's, nor the unit's
+    // nearest it when the host's state took it away.
+    _WhyUnit.Follow(false);
 
     if (RmlNow() >= _WhyUntil || !std::ranges::contains(units, _WhyUnit.Get()))
     {

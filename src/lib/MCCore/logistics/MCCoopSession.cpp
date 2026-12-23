@@ -1814,8 +1814,15 @@ void MCCoopSession::TakeAnswers(const MCCoopImageHead& head, bool replaced)
     if (head.Order != 0 && OwnSeat() == head.Seat)
     {
         answers.emplace_back(head.Order, head.Answer);
-        OrdersAnswered = head.Order;
         LastAnswer = head.Answer;
+
+        // Port-only: one whose state couldn't be read is waited for still: this seat may hold what the host refused, and
+        // neither READY nor the copy kept may take it for the host's. The next order's state puts it right.
+        if (replaced || OwnSeatIn != head.Seat)
+        {
+            OrdersAnswered = head.Order;
+        }
+
         const std::string_view words = AnswerWords(head.Answer);
         SDL_Log("Co-op: order %u answered: %.*s", head.Order, static_cast<int>(words.size()), words.data());
     }
@@ -1863,7 +1870,7 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     {
         SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, read.error().c_str());
 
-        // Its order answered all the same (nothing replaced, so nothing done again): this game's view stays its own.
+        // Its order's answer said all the same (nothing replaced, so nothing done again): this game's view stays its own.
         if (own)
         {
             TakeAnswers(head, false);

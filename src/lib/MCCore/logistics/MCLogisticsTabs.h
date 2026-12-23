@@ -214,6 +214,11 @@ public:
     /// goods or in a 'Mech it has turned from is let go.
     /// </summary>
     void Resume();
+    /// <summary>
+    /// Port-only (co-op): the variants CLASSIC's PURCHASING showed as F7 left it, for the store's 'Mechs should the shop
+    /// have been read again meanwhile (CatchUp): this look's own from before came back.
+    /// </summary>
+    void KeepVariants(const std::map<std::string, int32_t>& shown) { _ShownVariants = shown; }
 
     /// <summary>PURCHASING (or the 'MECH BAY) shown: everything read afresh.</summary>
     void Show(MCCampaignScreen::MCTab tab);
