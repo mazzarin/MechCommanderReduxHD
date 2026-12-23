@@ -1077,6 +1077,16 @@ namespace
         MCUpdater::Ready();
     }
 
+    /// <summary>BOB's room opens: his game says the match's options, as a host's does.</summary>
+    void BobsRoomOpens(Host& bob, const MCSessionManager& manager)
+    {
+        MCMPMatchFeaturesMessage options{};
+        options.Header = PlainHeader(MCMPMessageType::MatchOptions);
+        options.Weather = MCMPMatchOptionsMessage::MissionOwn;
+        options.TimeOfDay = MCMPMatchOptionsMessage::MissionOwn;
+        bob.SendTo(manager.MyPlayerID, options);
+    }
+
     /// <summary>BOB's game tells this one which rules and features it has: this build's.</summary>
     void BobSaysWhatItHas(Host& bob, const MCSessionManager& manager)
     {
@@ -1474,7 +1484,8 @@ TEST_CASE_ISOLATED("game: a guest whose restart was called off has RESTART in th
     REQUIRE(PlayToResults() != nullptr);
     const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
     match->InMission = false;
-    REQUIRE(MCLobbyUpdate::CanRestart());
+    BobsRoomOpens(*bob, manager);
+    REQUIRE(SettleUntil(MCLobbyUpdate::CanRestart));
 
     {
         ManualClock clock;
@@ -1510,6 +1521,7 @@ TEST_CASE_ISOLATED("game: a guest whose restart was called off has RESTART in th
         return SettleUntil(MCLobbyUpdate::CanRestart);
     };
 
+    bobNext.SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
     CHECK(restartsIn(bobNext));
 
     // LEAVE, then another host's room.
@@ -3154,6 +3166,47 @@ TEST_CASE_ISOLATED("game: a guest whose room is open tells the room's new host s
     bob.HandOn();
     REQUIRE(SettleUntil([&] { return manager.ServerID == cat.Id(); }));
     CHECK(SettleUntil([&] { return !cat.Watched(MCMPMessageType::SeatsInPlace).empty(); }));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a guest's RESTART waits for its host's room, as the host's does for its guests': on his results,
+/// before his REMATCH or in a next match of the same session, BOB's game takes no word of it and keeps no place for ANN.
+/// Red before: RESTART at once, and she came back to a room that took her for a newcomer.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest's restart waits for its host's room to open again after the match")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Host> bob = FollowBobsNextSession("29637", [](Host&) {});
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    OpenRematchRoom();
+    BobSaysWhatItHas(*bob, manager);
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    UpdateReady();
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    CHECK(!MCLobbyUpdate::ReadyText().empty());
+    bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
+
+    // The next match here, ANN's room open first: BOB's opens with his match options.
+    MCRoomEnd::MatchStarts();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    BobsRoomOpens(*bob, manager);
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 }
 
 /// <summary>

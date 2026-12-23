@@ -567,6 +567,14 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
     match.Features = msg.size() >= sizeof(MCMPMatchFeaturesMessage)
                          ? ReadLinkupMessage<MCMPMatchFeaturesMessage>(msg).Features & MCMatchFeature::Supported
                          : 0;
+
+    // Port fix (Redux HD): the host says them as its room opens. In a battle they are only a new host's.
+    if (const std::shared_ptr<MCFidpPlayer> host =
+            game.SessionManager != nullptr ? game.SessionManager->GetPlayer(fromID) : nullptr;
+        host != nullptr && (!game.InMission || (Mission() != nullptr && Mission()->AtResults())))
+    {
+        host->RoomClosed = false;
+    }
 }
 
 void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)

@@ -291,16 +291,23 @@ namespace
     }
 
     /// <summary>
-    /// Whether every guest's game is up to hear the room's word: on the host, each has said its room's screen is up
-    /// (MCFidpPlayer::HeardPing, SeatsInPlace). A joiner's game still opening the room would miss the host's restart, and
-    /// take its leave for a lost connection. Port fix (Redux HD): as would one still on the match's results, whose word is
-    /// of the room before it (MCFidpPlayer::RoomClosed).
+    /// Whether the games that must hear the room's word are up to hear it: on the host, each guest's has said its room's
+    /// screen is up (MCFidpPlayer::HeardPing, SeatsInPlace). A joiner's game still opening the room would miss the host's
+    /// restart, and take its leave for a lost connection. Port fix (Redux HD): as would one still on the match's results,
+    /// whose word is of the room before it (MCFidpPlayer::RoomClosed); and on a guest, the host's, which keeps its place
+    /// only in its room.
     /// </summary>
-    bool GuestsUp()
+    bool RoomsUp()
     {
-        return !MultiPlayer()->IsHost ||
-               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
-                                   [](const std::shared_ptr<MCFidpPlayer>& player)
+        const MCMultiPlayer& game = *MultiPlayer();
+
+        if (!game.IsHost)
+        {
+            const std::shared_ptr<MCFidpPlayer> host = game.SessionManager->GetPlayer(game.HostID);
+            return host == nullptr || (!host->RoomClosed && !MCRoomEnd::OnResults(host->Id));
+        }
+
+        return std::ranges::all_of(game.SessionManager->OtherPlayers(), [](const std::shared_ptr<MCFidpPlayer>& player)
                                    { return !player->RoomClosed && (player->HeardPing || player->SeatsInPlace); });
     }
 
@@ -805,7 +812,7 @@ auto MCLobbyUpdate::MatchUnderWay() -> bool
 namespace
 {
     /// <summary>
-    /// Whether the room can restart into the update, but for a guest's game still opening it (GuestsUp): a guest away
+    /// Whether the room can restart into the update, but for a game that hasn't opened it yet (RoomsUp): a guest away
     /// updating can't be told, so the room restarts only once it is back; the new version comes back only with the
     /// note, which needs the build it starts as; a room keeps a guest's place once.
     /// </summary>
@@ -866,7 +873,7 @@ auto MCLobbyUpdate::JoinAfterLine() -> std::string
 
 auto MCLobbyUpdate::CanRestart() -> bool
 {
-    return RoomRejoins() && GuestsUp();
+    return RoomRejoins() && RoomsUp();
 }
 
 namespace
