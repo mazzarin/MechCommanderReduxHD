@@ -1612,6 +1612,9 @@
     <ClCompile Include="sprite\MCHdArtFrames.cpp">
       <Filter>sprite</Filter>
     </ClCompile>
+    <ClCompile Include="sprite\MCHdArtHold.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
     <ClCompile Include="sprite\MCHdArtPack.cpp">
       <Filter>sprite</Filter>
     </ClCompile>

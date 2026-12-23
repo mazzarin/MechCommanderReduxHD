@@ -1315,13 +1315,14 @@ namespace MCHdArtParts
     /// <summary>All HD art holds, one for the program, made the first time it's asked for (its static is there).</summary>
     State& TheState();
 
-    void NoteLoadFolder(const std::filesystem::path& folder);
-    void NoteBriefingFillFolders(State& state, std::span<const std::filesystem::path> folders);
-    bool TakenOff(const State& state, const std::filesystem::path& folder);
-    uint64_t TakenOffBytes(State& state);
     void CountLetGo(State& state, const std::shared_ptr<const MCHdArt::Frame>& frame);
     void KeepRead(State& state, const FrameKey& key, Cached& cached, std::shared_ptr<MCHdArt::Frame> frame);
     void Number(State& state, const FrameKey& key, Cached& cached);
+    void Drop(State& state, const FrameKey& key, Cached& cached);
+    std::optional<ReaderHandle> BorrowHandle(ReadAhead& ahead, std::unique_lock<std::mutex>& lock,
+                                             const std::shared_ptr<MCHdArchive>& archive);
+    void GiveBack(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, std::optional<ReaderHandle>&& handle, bool keep,
+                  uint64_t generation);
     std::pair<uint32_t, uint32_t> RunSpan(const std::vector<AheadRead>& run);
     void Unasked(ReadAhead& ahead, const AheadRead& read);
     void StopGpuRoomWaits(ReadAhead& ahead);
@@ -1329,19 +1330,7 @@ namespace MCHdArtParts
     std::optional<WaitingRead> TakeWaiting(ReadAhead& ahead, uint64_t number);
     void DropEmptyIndex(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
     bool HoldPending(const ReadAhead& ahead);
-    bool HoldsArchive(const MCHdArchive& archive);
-    double FillShareOf(const HoldQueue& holding);
-
-    /// <summary><paramref name="from"/> less <paramref name="take"/>, 0 when it takes it all.</summary>
-    constexpr uint64_t Less(uint64_t from, uint64_t take)
-    {
-        return from > take ? from - take : 0;
-    }
-
-    ArtParts ArtPartsNow();
-    void QueueHold(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
-    void BeginHolding(HoldQueue& holding);
-    void LetGoTakenOff(State& state);
+    void WaitWhileRunsHeld(ReadAhead& ahead, std::unique_lock<std::mutex>& lock);
     bool AheadHas(const ReadAhead& ahead, const FrameKey& key);
     void StartReaders(ReadAhead& ahead);
 
@@ -1383,6 +1372,7 @@ namespace MCHdArtParts
     void ForgetAhead();
     std::shared_ptr<const MCHdArt::Frame> Cache(const FrameKey& key, int32_t width, int32_t height, int32_t frames = 0);
     bool PackReadable();
+    void AskIndexWaiting(State& state, bool wait);
     void AskAhead(std::span<const FrameAsk> asks, AheadKind kind, size_t room);
     size_t RoomIn(size_t budget);
     AheadKind KindOf(MCHdArt::ReadAs as);
@@ -1391,6 +1381,29 @@ namespace MCHdArtParts
 
     // MCHdArtPictures.cpp: the menus' and maps' pictures
     void KeepMapPicturesRead(bool wait = false);
+
+    // MCHdArtHold.cpp: the mission held in memory
+    void NoteLoadFolder(const std::filesystem::path& folder);
+    void NoteBriefingFillFolders(State& state, std::span<const std::filesystem::path> folders);
+    bool TakenOff(const State& state, const std::filesystem::path& folder);
+    uint64_t TakenOffBytes(State& state);
+    bool HoldsArchive(const MCHdArchive& archive);
+    double FillShareOf(const HoldQueue& holding);
+
+    /// <summary><paramref name="from"/> less <paramref name="take"/>, 0 when it takes it all.</summary>
+    constexpr uint64_t Less(uint64_t from, uint64_t take)
+    {
+        return from > take ? from - take : 0;
+    }
+
+    ArtParts ArtPartsNow();
+    uint64_t HoldShareOf(const ArtParts& parts, uint64_t pictures);
+    void HoldRun(ReadAhead& ahead, std::unique_lock<std::mutex>& lock);
+    void QueueHold(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive);
+    void BeginHolding(HoldQueue& holding);
+    void LetGoTakenOff(State& state);
+    void StopHolding(ReadAhead& ahead);
+    void GiveBackHold(size_t bytes);
 
     // MCHdArtFill.cpp: the mission's pictures on the GPU
     size_t FillRoomBytes(const MCUploadSlots& slots);
