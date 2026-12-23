@@ -1535,6 +1535,50 @@ TEST_CASE_ISOLATED("menus: a hidden screen is left as it was until it shows agai
 }
 
 /// <summary>
+/// Port-only: a layer with nothing shown isn't updated while another's screen shows (the menus' screens, kept through a
+/// battle, had every element walked each of its frames): once more for what was done to it (a screen hidden, or closed
+/// and freed), then left alone. A hidden screen's model changed meanwhile is on its first frame shown.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the menus hidden in a battle are left alone until they show again")
+{
+    constexpr int GamesBefore = 3;
+    constexpr int GamesAfter = 5;
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    const MCRmlLayer& menus = probe.Menus->Menus();
+    MCGuiHandle<MCRmlProbe> mission = probe.Menus->Mission().CreateChild<MCRmlProbe>([](MCRmlProbe&) {});
+    REQUIRE(mission->Open().has_value());
+    probe.Probe->SetGames(MCRmlProbe::SampleGames(GamesBefore));
+    probe.Frames();
+    REQUIRE_EQ(probe.Rows().size(), static_cast<size_t>(GamesBefore));
+    CHECK(menus.NeedsUpdate());
+
+    // Hidden: one frame's update for it, then none while the mission's screen shows.
+    probe.Probe->Hide();
+    CHECK(menus.NeedsUpdate());
+    REQUIRE(probe.Frames(1) != nullptr);
+    CHECK(!menus.NeedsUpdate());
+    probe.Probe->SetGames(MCRmlProbe::SampleGames(GamesAfter));
+    REQUIRE(probe.Frames() != nullptr);
+    CHECK_EQ(probe.Rows().size(), static_cast<size_t>(GamesBefore));
+
+    // Shown again: whole on its first frame.
+    probe.Probe->Show();
+    probe.Frames(1);
+    CHECK_EQ(probe.Rows().size(), static_cast<size_t>(GamesAfter));
+
+    // Closed while hidden: its document freed by the next frame, not held until the menus show.
+    probe.Probe->Hide();
+    probe.Frames();
+    const Rml::ObserverPtr<Rml::Element> closed = probe.Document().GetObserverPtr();
+    probe.Probe->Close();
+    CHECK(menus.NeedsUpdate());
+    REQUIRE(probe.Frames(1) != nullptr);
+    CHECK(!closed);
+    CHECK(!menus.NeedsUpdate());
+}
+
+/// <summary>
 /// A screen shows its model: a list's rows made from its rows, an empty list's line, a value's words; and keeps its
 /// draws while nothing changes (the software path then keeps its picture), records new ones when something does.
 /// </summary>
