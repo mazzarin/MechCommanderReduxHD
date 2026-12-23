@@ -821,3 +821,59 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
     CHECK(cat->TakeoverAnswer() == MCHostAnswer::Refused);
     CHECK(ann->Update() != MCInternetGame::Stage::Failed);
 }
+
+/// <summary>
+/// Port-only (Redux HD): Ann's game takes the game over and answers Cat's as its socket to the service drops, before their
+/// link has opened. The service says Ann's away, and never that she's back: Cat's game tries on, and reaches her once she
+/// is. Once their link has opened, a host that goes is no longer reached for: the next one is waited for. Red before: Cat's
+/// game waited for a word that never came.
+/// </summary>
+TEST_CASE(
+    "internet game: a guest reaches its new host once that one's socket is back, though the service never says so")
+{
+    constexpr auto WhileAway = std::chrono::milliseconds(300);
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
+    REQUIRE(host != nullptr);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
+    REQUIRE(ann != nullptr);
+    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
+    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
+    REQUIRE(cat != nullptr);
+    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(annNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+
+    service.LoseHost();
+    TakesOver(*ann, *cat);
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostWords()->Moved > 0; }));
+
+    // Cat's offer is answered, and the answer waits for her with the word that Ann's away.
+    const size_t before = service.GuestSignals().size();
+    CHECK(!cat->HostReached());
+    REQUIRE(Until(*cat, *cat, [&] { return service.GuestSignals().size() > before; }));
+    REQUIRE(Until(*ann, *ann, [&] { return service.NewHostAnswered(); }));
+    service.LoseHost();
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+    CHECK_EQ(cat->HostWords()->Moved, 1);
+
+    // Ann's game goes in its turn: no link to her is begun again.
+    const int32_t aways = cat->HostWords()->Away;
+    service.LoseHost();
+    ann->End();
+    REQUIRE(Until(*cat, *cat, [&] { return cat->HostWords()->Away > aways && !cat->HostReached(); }));
+    const size_t after = service.GuestSignals().size();
+    const auto since = Clock::now();
+    REQUIRE(Until(*cat, *cat,
+                  [&]
+                  {
+                      CHECK(!cat->HostReached());
+                      return Clock::now() - since > WhileAway;
+                  }));
+    CHECK_EQ(service.GuestSignals().size(), after);
+}

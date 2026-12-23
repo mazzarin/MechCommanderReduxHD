@@ -186,7 +186,7 @@ public:
     void TakeOver();
     /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
-    /// game's new host is open, opening one once the service says the game has a new host.
+    /// game's new host is open, opening one once the service says the game has a new host, that one away since or not.
     /// </summary>
     bool HostReached();
     /// <summary>
@@ -233,6 +233,8 @@ private:
     std::chrono::milliseconds _ServiceWait;
     /// <summary>Port-only (Redux HD), a guest: the new host (the service's count of them) its link was opened for.</summary>
     int32_t _ReachedFor = 0;
+    /// <summary>Port-only (Redux HD), a guest: the new host (as above) its link last opened to.</summary>
+    int32_t _OpenedFor = 0;
     /// <summary>A guest's link to its host: when it began opening, and how long it may take (the transport's own wait, and more).</summary>
     Clock::time_point _ReachingSince;
     std::chrono::milliseconds _ReachWait;
