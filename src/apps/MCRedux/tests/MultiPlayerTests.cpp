@@ -19,6 +19,7 @@
 #include "linkup/MCFidpSession.h"
 #include "network/MCRematch.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMatchComputerUnits.h"
@@ -5021,6 +5022,130 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
                                 catHeard, std::pair(ann.MyPlayerID, static_cast<uint16_t>(MCMPMessageType::Handover)));
                         }));
     NumLanPlayers = 1;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 23 Dec): a guest's battle says it is waiting for the host's game once nothing at all has
+/// come from it for three seconds: once for each silence, and nothing when it's back. An ordinary slow line's gaps say
+/// nothing, nor does the time this game itself stood still (paused, loading), nor a battle that has ended. Only the
+/// guest's own chat has it. Red before: the host's game froze and nothing said so.
+/// </summary>
+TEST_CASE("network: a guest's battle says it's waiting for the host's game after three silent seconds, once each time")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    MCSessionManager& ann = *game.SessionManager;
+    constexpr std::string_view address = "127.0.0.1:29787";
+    MCSessionManager bob(MultiPlayerAppGuid);
+    bob.ConnectTcp(address);
+    MCFidpSession hosted(MultiPlayerAppGuid);
+    hosted.SetName("A silent host");
+    REQUIRE_EQ(bob.HostSession(hosted, "BOB"), 0);
+    REQUIRE(JoinRolling(ann, bob, address, "ANN"));
+    REQUIRE(ExchangeAmong({bob, ann}, [&] { return ann.HasPlayerNumber && ann.GetPlayer(bob.MyPlayerID) != nullptr; }));
+    std::vector<uint16_t> bobHeard;
+    bob.ApplicationCallback = [&](MCFidpMessage& msg) { bobHeard.push_back(static_cast<uint16_t>(msg.Type())); };
+    game.InMission = true;
+    game.ServerID = bob.MyPlayerID;
+    game.HostID = bob.MyPlayerID;
+
+    constexpr uint64_t FrameMs = 50;
+    uint64_t now = 100000;
+    // The battle's frames for this long, looked at from each.
+    const auto pass = [&](uint64_t ms)
+    {
+        for (const uint64_t until = now + ms; now < until;)
+        {
+            now += FrameMs;
+            game.WatchHost(now);
+        }
+    };
+
+    const auto hear = [&]
+    {
+        ann.GetPlayer(bob.MyPlayerID)->Heard = false;
+        bob.SendPing();
+        return ExchangeAmong({bob, ann}, [&] { return ann.GetPlayer(bob.MyPlayerID)->Heard; });
+    };
+
+    const auto lines = [&] { return game.Chat.Lines.size(); };
+    game.WatchHost(now);
+
+    {
+        const MCTest::Scope slow("a slow line: something every two and a half seconds");
+
+        for (int32_t gap = 0; gap < 4; ++gap)
+        {
+            pass(2500);
+            REQUIRE(hear());
+            pass(FrameMs);
+        }
+
+        CHECK_EQ(lines(), 0u);
+    }
+
+    {
+        const MCTest::Scope silent("nothing for three seconds, then for ten more");
+        pass(MCMultiPlayer::HostSilentMs - FrameMs);
+        CHECK_EQ(lines(), 0u);
+        pass(FrameMs);
+        REQUIRE_EQ(lines(), 1u);
+        const MCChatView::MCLine line = MCChatView::ReadLine(game.Chat.Lines.back());
+        CHECK(line.Game);
+        CHECK_EQ(line.Text, std::string("Waiting for BOB's game."));
+        CHECK_EQ(MCChatView::ClassicBytes(game.Chat.Lines.back()), std::string("Waiting for BOB's game."));
+        pass(10000);
+        CHECK_EQ(lines(), 1u);
+    }
+
+    {
+        const MCTest::Scope back("back, then silent again");
+        REQUIRE(hear());
+        pass(MCMultiPlayer::HostSilentMs - FrameMs);
+        CHECK_EQ(lines(), 1u);
+        pass(2 * FrameMs);
+        CHECK_EQ(lines(), 2u);
+    }
+
+    {
+        const MCTest::Scope still("this game stood still for a minute");
+        REQUIRE(hear());
+        pass(FrameMs);
+        now += 60000;
+        pass(MCMultiPlayer::HostSilentMs - FrameMs);
+        CHECK_EQ(lines(), 2u);
+        REQUIRE(hear());
+    }
+
+    struct MCQuiet
+    {
+        std::string_view Name;
+        std::function<void(bool on)> Set;
+    };
+
+    const std::array<MCQuiet, 5> quiet = {{
+        {"the battle over", [&](bool on) { game.ScenarioResult = on ? 1 : 0; }},
+        {"its results on their way", [](bool on) { EventsToMissionResultsScreen = on ? 1 : 0; }},
+        {"no battle yet", [&](bool on) { game.InMission = !on; }},
+        {"this game the host's", [&](bool on) { game.IsServer = on; }},
+        {"a co-op host gone", [&](bool on) { game.CoopHostGone = on; }},
+    }};
+
+    for (const MCQuiet& at : quiet)
+    {
+        const MCTest::Scope why(at.Name);
+        at.Set(true);
+        pass(3 * MCMultiPlayer::HostSilentMs);
+        CHECK_EQ(lines(), 2u);
+        at.Set(false);
+    }
+
+    // Nothing of it was said to the host's game.
+    constexpr int32_t Rounds = 20;
+    CHECK(ExchangeAmong({bob, ann}, [round = 0]() mutable { return ++round > Rounds; }));
+    CHECK(!std::ranges::contains(bobHeard, static_cast<uint16_t>(MCMPMessageType::Chat)));
 }
 
 /// <summary>

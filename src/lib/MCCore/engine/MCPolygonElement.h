@@ -26,7 +26,7 @@ struct MCPolyElementData
     int32_t BarPercent = 0;
     /// <summary>Port-only: the status bar's length before it was rounded down to <c>BarPercent</c>.</summary>
     std::optional<float> MeasuredBar;
-    /// <summary>The status bar's colour.</summary>
+    /// <summary>The status bar's colour: a row of its tables (<see cref="MCHealthBarColor"/>).</summary>
     int32_t BarColor = 0;
     /// <summary>
     /// The picture the polygon maps, as a window of the texture's size with the texture's handle (the renderers read
@@ -36,6 +36,14 @@ struct MCPolyElementData
     /// <summary>The fade table the polygon is translated through, if any.</summary>
     std::optional<MCColorTable> FadeTable;
 };
+
+/// <summary>The status bar's green, a full health bar's.</summary>
+inline constexpr int32_t HealthBarGreen = 0x101;
+
+/// <summary>
+/// The colour of a health bar at <paramref name="health"/> (1 whole): green, yellow below half, red at a fifth and under.
+/// </summary>
+int32_t MCHealthBarColor(double health);
 
 /// <summary>A polygon (see <see cref="MCPolyElementData"/>).</summary>
 /// <remarks>Original source: <c>engine\cepoly.cpp</c>.</remarks>

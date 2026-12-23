@@ -535,17 +535,7 @@ auto MCGVAppearance::DrawBars() -> void
         }
     }
 
-    // Green, then yellow below half, red at a fifth.
-    int32_t barColor;
-
-    if (health < 0.5)
-    {
-        barColor = health <= 0.2 ? 0x103 : 0x102;
-    }
-    else
-    {
-        barColor = 0x101;
-    }
+    const int32_t barColor = MCHealthBarColor(health);
 
     ElementList().OpenGroup(-50000, true);
     MCPolyElementData data;

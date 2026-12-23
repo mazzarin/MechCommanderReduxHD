@@ -48,6 +48,11 @@ public:
     /// <summary>Release 12's ShowLogMessage: its message box, which takes every event till its OK.</summary>
     virtual void ShowMessage(std::string text) = 0;
     /// <summary>
+    /// Release 12's two-button message box (its CheckExit's): <paramref name="ok"/> done on its OK (Return), nothing on its
+    /// CANCEL (Escape).
+    /// </summary>
+    virtual void Ask(std::string text, std::function<void()> ok) = 0;
+    /// <summary>
     /// Release 12's REFIT ALL question (its MCRefitDialog): the damaged parts with no spare, <paramref name="missing"/>
     /// comma-separated, and its OK (Return), which runs <paramref name="strip"/>; CANCEL (Escape) leaves them.
     /// </summary>

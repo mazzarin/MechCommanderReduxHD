@@ -537,7 +537,15 @@ worked on: force 0
 sounds 0x35
 sounds 0x34
 )",
-         R"(worked on: force 0
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
+force 1: Commando W list 1 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
+force 2: Firestarter W list 2 slot 2 MechWarrior 2=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+spare 0: Commando A list 0 slot 0 MechWarrior -1=- armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+save: #5d469dab
+force 3: gone
+worked on: -
+sounds 0x35
+sounds 0x34
 )"},
         {"the 'MECH BAY's force", "a 'Mech with its MechWarrior out of the force",
          R"(force 1: Firestarter W list 1 slot 1 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
@@ -558,6 +566,60 @@ spare MechWarrior 1: HUNTER list 1
 save: #d8845b14
 force 2: gone
 aboard 2: gone
+worked on: -
+sounds 0x35
+sounds 0x34
+)"},
+        {"the 'MECH BAY's force", "a 'Mech not worked on out of the force",
+         R"(force 1: Firestarter W list 1 slot 1 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+spare 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175
+aboard 1: LYNX assigned
+spare MechWarrior 1: HUNTER list 1
+save: #d8845b14
+force 2: gone
+aboard 2: gone
+sounds 0x35
+sounds 0x34
+)",
+         R"(force 1: Firestarter W list 1 slot 1 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+spare 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175
+aboard 1: LYNX assigned
+spare MechWarrior 1: HUNTER list 1
+save: #d8845b14
+force 2: gone
+aboard 2: gone
+worked on: -
+sounds 0x35
+sounds 0x34
+)"},
+        {"the 'MECH BAY's force", "a 'Mech not worked on, right button",
+         R"(force 1: Firestarter W list 1 slot 1 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+spare 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175
+aboard 1: LYNX assigned
+spare MechWarrior 1: HUNTER list 1
+save: #d8845b14
+force 2: gone
+aboard 2: gone
+sounds 0x34
+)",
+         R"(worked on: force 1
+)"},
+        {"the 'MECH BAY's force", "a vehicle not worked on clicked",
+         R"(worked on: force vehicle 0
+sounds 0x34
+)",
+         R"(worked on: force vehicle 0
+)"},
+        {"the 'MECH BAY's force", "a vehicle not worked on out of the force",
+         R"(spare vehicle 0: Swiftwind list 0 slot 3
+save: #5d469dab
+force vehicle 0: gone
+sounds 0x35
+sounds 0x34
+)",
+         R"(spare vehicle 0: Swiftwind list 0 slot 3
+save: #5d469dab
+force vehicle 0: gone
 worked on: -
 sounds 0x35
 sounds 0x34
@@ -708,6 +770,32 @@ sounds MechWarrior 2
 )",
          R"(sounds MechWarrior 10
 sounds 0x33
+)"},
+        {"the 'MECH BAY's MechWarriors", "the MechWarrior of a 'Mech not worked on out",
+         R"(force 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175
+force 2: Firestarter W list 2 slot 2 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+aboard 1: LYNX assigned
+spare MechWarrior 1: HUNTER list 1
+save: #139fe22a
+aboard 2: gone
+sounds 0x35
+sounds MechWarrior 2
+)",
+         R"(force 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175
+force 2: Firestarter W list 2 slot 2 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+aboard 1: LYNX assigned
+spare MechWarrior 1: HUNTER list 1
+save: #139fe22a
+aboard 2: gone
+worked on: force 1
+sounds MechWarrior 10
+sounds MechWarrior 2
+)"},
+        {"the 'MECH BAY's MechWarriors", "the MechWarrior of a 'Mech not worked on clicked",
+         R"(worked on: force 1
+sounds 0x34
+)",
+         R"(worked on: force 1
 )"},
         {"the 'MECH BAY's parts and repairs", "a weapon off",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
@@ -867,8 +955,7 @@ sounds 0x35
 says "Buy 2 parts for 820 RP."
 )",
          R"(sounds 0x35
-sounds 0x33
-says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+says "Buy 2 parts for 820 RP."
 )"},
         {"the 'MECH BAY's parts and repairs", "REFIT ALL with no spares, answered yes",
          R"(points: 1992480
@@ -880,11 +967,136 @@ sounds 0x35
 says "Buy 2 parts for 820 RP."
 sounds 0xf
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 4 #11071bc9
-save: #2f797f97
+         R"(points: 1992480
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+store part SR Missile Pack: x3 list 0 row 2
+save: #4a4b935c
+sounds 0x35
+says "Buy 2 parts for 820 RP."
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with none in the store, cancelled",
+         R"(sounds 0xf
+sounds 0x35
+says "Not in the store, so these come off:
+SR Missile Pack ×2"
+)",
+         R"(sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with none in the store, answered yes",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #3a49252c
+sounds 0xf
+sounds 0x35
+says "Not in the store, so these come off:
+SR Missile Pack ×2"
+sounds 0xf
+)",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #3a49252c
 sounds 0x35
 sounds 0x33
 says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with one of two in the store, answered yes",
+         R"(points: 1999590
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
+save: #1ebb9bbf
+store part SR Missile Pack: gone
+sounds 0xf
+sounds 0x35
+says "Buy 1 part for 410 RP.
+Not in the store, so these come off:
+SR Missile Pack"
+sounds 0xf
+)",
+         R"(points: 1999590
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
+save: #1ebb9bbf
+store part SR Missile Pack: gone
+sounds 0x35
+says "Buy 1 part for 410 RP. Not in the store, so these come off: SR Missile Pack"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with its Laser in the store and no missile packs, answered yes",
+         R"(points: 1998940
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 2 #685896d9
+store part Laser: x4 list 0 row 4
+save: #93f2150c
+sounds 0xf
+sounds 0x35
+says "Buy 1 part for 1,060 RP.
+Not in the store, so these come off:
+SR Missile Pack ×4"
+sounds 0xf
+)",
+         R"(points: 1998940
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 2 #685896d9
+store part Laser: x4 list 0 row 4
+save: #93f2150c
+sounds 0x35
+says "Buy 1 part for 1,060 RP. Not in the store, so these come off: SR Missile Pack ×4"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL short of the store's price, cancelled",
+         R"(sounds 0xf
+sounds 0x35
+sounds 0x33
+says "Not enough RP for the store's parts (820 RP).
+The following components could not be replaced:
+SR Missile Pack
+SR Missile Pack
+Do you wish to remove these damaged components?"
+)",
+         R"(sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL short of the store's price, answered yes",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #129b5f90
+sounds 0xf
+sounds 0x35
+sounds 0x33
+says "Not enough RP for the store's parts (820 RP).
+The following components could not be replaced:
+SR Missile Pack
+SR Missile Pack
+Do you wish to remove these damaged components?"
+sounds 0xf
+)",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #129b5f90
+sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REPAIR ALL on a 'Mech not worked on",
+         R"(points: 1993300
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+save: #a1af420d
+worked on: force 0
+sounds 0xf
+sounds 0x35
+)",
+         R"(points: 1993300
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+save: #a1af420d
+worked on: force 0
+sounds 0x35
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL on a 'Mech not worked on, a spare for each",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
+spare part SR Missile Pack: x2 list 0 row 49
+save: #acda18c7
+worked on: force 0
+sounds 0xf
+sounds 0x35
+)",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
+spare part SR Missile Pack: x2 list 0 row 49
+save: #acda18c7
+worked on: force 0
+sounds 0x35
 )"},
         {"BRIEFING", "BEGIN MISSION with nothing in the drop",
          R"(sounds 0xf

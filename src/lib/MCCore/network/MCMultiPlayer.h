@@ -1132,6 +1132,21 @@ public:
     void CheckCoopHostLink();
 
     /// <summary>
+    /// Port-only (Redux HD; the user's, 23 Dec): a guest's battle, each frame of it at <paramref name="now"/> (ms), says
+    /// "Waiting for BOB's game." in its own chat once nothing at all has come from the host's game for
+    /// <see cref="HostSilentMs"/>: once for each silence, and nothing when the host's is back. Time this game itself stood
+    /// still (loading, paused, its window held) doesn't count.
+    /// </summary>
+    void WatchHost(uint64_t now);
+
+    /// <summary>
+    /// How long the host's game is silent before a guest's says so, in ms. Its units' updates come every 0.2 to 0.33 s
+    /// (InitUpdateFrequencies), its pings every 2 s; measured (23 Dec), a healthy host's longest silence was 0.46 s in a
+    /// LAN match and 0.53 s in a whole co-op mission.
+    /// </summary>
+    static constexpr uint64_t HostSilentMs = 3000;
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's look for the host's last digest in
     /// its own state, now: each unit and the objectives awaited that match are found. As each digest comes in (the
     /// sweep of 42's s42-2: a guest behind the host took a digest and the next update's hits in one frame, its unit past
@@ -1647,6 +1662,16 @@ public:
     /// (MCMissionEnd::LeaveBattle); cleared as the next mission starts (HandleAppStartScenario).
     /// </summary>
     bool CoopHostGone = false;
+    /// <summary>Port-only (Redux HD): the silence of the host's game as a guest's times it (<see cref="WatchHost"/>).</summary>
+    struct MCHostSilence
+    {
+        /// <summary>The host it is of; 0: none.</summary>
+        uint32_t Host = 0;
+        /// <summary>When it began, and when this game last looked, in ms.</summary>
+        uint64_t Since = 0;
+        uint64_t LookedAt = 0;
+        bool Said = false;
+    } HostSilence;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state
     /// (and weapon) updates.

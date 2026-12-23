@@ -310,42 +310,6 @@ namespace
         return Joined(lines, between);
     }
 
-    /// <summary>
-    /// The 'Mechs a refit window asks about, by what they are while it stands (Port-only: a co-op host's lists are read
-    /// again from its seat's image meanwhile, the workspace's SPEC-coop.md, "Between missions"), and those still about
-    /// when it is answered.
-    /// </summary>
-    std::vector<MCPlanningActions::MCUnitKey> KeysOf(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
-    {
-        std::vector<MCPlanningActions::MCUnitKey> keys;
-
-        for (const std::shared_ptr<MCLogMech>& mech : mechs)
-        {
-            if (std::optional<MCPlanningActions::MCUnitKey> key = MCPlanningActions::KeyOf(*mech); key.has_value())
-            {
-                keys.push_back(std::move(*key));
-            }
-        }
-
-        return keys;
-    }
-
-    std::vector<std::shared_ptr<MCLogMech>> FoundAgain(const std::vector<MCPlanningActions::MCUnitKey>& keys)
-    {
-        std::vector<std::shared_ptr<MCLogMech>> mechs;
-
-        for (const MCPlanningActions::MCUnitKey& key : keys)
-        {
-            if (const std::shared_ptr<MCLogPart> unit = MCPlanningActions::Find(key, false);
-                unit != nullptr && unit->PartType == MechPart)
-            {
-                mechs.push_back(std::static_pointer_cast<MCLogMech>(unit));
-            }
-        }
-
-        return mechs;
-    }
-
     double RmlNow()
     {
         Rml::SystemInterface* system = Rml::GetSystemInterface();
@@ -3345,21 +3309,14 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
         plan = MCMechBay::PlanRefit(mechs);
     }
 
-    const auto answer = [heading, force, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
-    {
-        const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
-
-        // Planned again on the answer: a co-op player may have bought the store's part or spent the points meanwhile.
-        // Not what was answered: asked again.
-        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
+    const std::function<void(bool)> answer = MCPlanningActions::RefitAnswer(
+        mechs, plan, force,
+        [heading, force](const MCPlanningActions::MCRefitMechs& again) { Refit(again, heading, force); },
+        [](const MCPlanningActions::MCActed<void>& refitted)
         {
-            Refit(again, heading, force);
-            return;
-        }
-
-        static_cast<void>(Done(MCPlanningActions::RefitAnswered(again, force, ok)));
-        MCDeploy::Changed();
-    };
+            static_cast<void>(Done(refitted));
+            MCDeploy::Changed();
+        });
 
     MCRmlDialogs::Show(MCRmlDialog::MCSay{
         .Heading = heading,

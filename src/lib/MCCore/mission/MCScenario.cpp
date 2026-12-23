@@ -316,6 +316,12 @@ auto MCScenario::Run() -> int32_t
                 MultiPlayer()->CheckCoopHostLink();
             }
 
+            // Port-only (Redux HD): a guest is told when the host's game goes quiet, once the battle is under way.
+            if (!StartingUp && StartUpTurns < Turn)
+            {
+                MultiPlayer()->WatchHost(MCPort::Milliseconds());
+            }
+
             // Port-only (Redux HD): a session lost in the start-up turns, taken once they've ended.
             TakeHeldSessionLoss();
         }

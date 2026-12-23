@@ -207,6 +207,13 @@ private:
     int PaneAt(int x, int y);
     /// <summary>Over the scroll column of the weapon list of the 'Mech row whose top is at <paramref name="top"/>.</summary>
     static bool OnWeaponsColumn(int paneX, int y, int top);
+    /// <summary>Over the lines of the weapon list of the 'Mech row whose top is at <paramref name="top"/>.</summary>
+    static bool OnWeaponsList(int paneX, int y, int top);
+    /// <summary>
+    /// Port-only (Redux HD): the left press waiting to be a drag (<see cref="_Waiting"/>) as the mouse goes on: moved far
+    /// enough, it picks up what it pressed, as a press on a picked row does; on anything but a move it's over.
+    /// </summary>
+    void WaitingMouse(int kind, int x, int y);
     bool InUnits(int x, int y) const;
     void ScreenHover(int x, int y);
     void ScreenClick(int x, int y);
@@ -231,7 +238,10 @@ private:
     bool JoinForce(const MCClassicInventory::MCRow& row, bool placedSound);
     /// <summary>The force full: the refusal, the inventory's tab set up again, the message.</summary>
     void RefuseJoin(MCTab tab);
-    /// <summary>Release 12's RepairStructure (REPAIR ALL) and RepairItems (REFIT ALL).</summary>
+    /// <summary>
+    /// Release 12's RepairStructure (REPAIR ALL) and RepairItems (REFIT ALL); Port-only (Redux HD): parts with no spare
+    /// offered from the store first, as MODERN's (MCMechBay::PlanRefit).
+    /// </summary>
     void RepairAll(const std::shared_ptr<MCLogMech>& mech);
     void RefitAll(const std::shared_ptr<MCLogMech>& mech);
 
@@ -255,6 +265,11 @@ private:
     };
 
     std::optional<MCButtonHeld> _ButtonHeld;
+    /// <summary>
+    /// Port-only (Redux HD): where the left button's first press on a row picked it over what a drag would take along (the
+    /// 'Mech, its MechWarrior, a part, a vehicle), until the mouse has moved with it down.
+    /// </summary>
+    std::optional<std::pair<int, int>> _Waiting;
     MCGrab _Grabbed = MCGrab::None;
     /// <summary>The 'Mech whose weapon list's column is held, and its row's top.</summary>
     std::weak_ptr<MCLogMech> _GrabbedList;

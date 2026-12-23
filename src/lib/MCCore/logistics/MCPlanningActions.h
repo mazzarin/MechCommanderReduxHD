@@ -19,6 +19,7 @@
 #include "network/MCCoopSeatMessages.h"
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -230,6 +231,19 @@ namespace MCPlanningActions
     /// one order (RefitMech, RefitForce), which its host does the same way.
     /// </summary>
     MCActed<void> RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool force, bool ok);
+
+    using MCRefitMechs = std::vector<std::shared_ptr<MCLogMech>>;
+
+    /// <summary>
+    /// What answers the question a refit of <paramref name="mechs"/> asks (MCMechBay::RefitAsks), both looks': done as
+    /// answered (<see cref="RefitAnswered"/>), <paramref name="answered"/> told. An OK whose <paramref name="plan"/> no
+    /// longer stands (a co-op player bought the store's part or spent the points meanwhile) asks again instead, by
+    /// <paramref name="ask"/>. The 'Mechs are held by what they are: a co-op host's lists are read again from its seat's
+    /// image while the question stands (the workspace's SPEC-coop.md, "Between missions").
+    /// </summary>
+    std::function<void(bool ok)> RefitAnswer(const MCRefitMechs& mechs, const MCMechBay::MCRefitPlan& plan, bool force,
+                                             std::function<void(const MCRefitMechs& again)> ask,
+                                             std::function<void(const MCActed<void>& refitted)> answered);
 
     // ---- A unit picked, found again once the lists are replaced (Replaced) ----
 
