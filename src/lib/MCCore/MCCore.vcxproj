@@ -594,6 +594,7 @@
     <ClCompile Include="sprite\MCGVAppearance.cpp" />
     <ClCompile Include="sprite\MCGVAppearanceType.cpp" />
     <ClCompile Include="sprite\MCHdArt.cpp" />
+    <ClCompile Include="sprite\MCHdArtDiagnostics.cpp" />
     <ClCompile Include="sprite\MCHdMovie.cpp" />
     <ClCompile Include="sprite\MCMechActor.cpp" />
     <ClCompile Include="sprite\MCMechStops.cpp" />
@@ -1224,6 +1225,7 @@
     <ClInclude Include="sprite\MCGVAppearance.h" />
     <ClInclude Include="sprite\MCGVAppearanceType.h" />
     <ClInclude Include="sprite\MCHdArt.h" />
+    <ClInclude Include="sprite\MCHdArtParts.h" />
     <ClInclude Include="sprite\MCHdfFile.h" />
     <ClInclude Include="sprite\MCHdMovie.h" />
     <ClInclude Include="sprite\MCHoldLists.h" />
