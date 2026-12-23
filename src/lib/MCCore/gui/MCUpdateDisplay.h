@@ -78,6 +78,19 @@ private:
 /// </param>
 int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bool showProgress, int32_t progress);
 /// <summary>
+/// Port-only: the least time between two of a load's frames (ms), about three of a 60 Hz screen's. 0 shows every step's
+/// (the tests' boots, whose clock stands still between frames).
+/// </summary>
+inline uint32_t LoadFrameGapMs = 50;
+/// <summary>
+/// Port-only: a step of a mission's load, <paramref name="progress"/> percent in: its frame shown (<see
+/// cref="UpdateDisplay"/>'s) unless the last was less than <see cref="LoadFrameGapMs"/> ago. A load has a step a unit,
+/// over a hundred in the larger missions, and each shown waited for the screen's refresh. The first and last (0 and 100)
+/// always show, and the others are never left out for long: a frame shown is what places the HD pictures staged
+/// meanwhile and frees their upload slots.
+/// </summary>
+void UpdateLoadDisplay(int32_t noiseChance, int32_t progress);
+/// <summary>
 /// Port-only: the screen as it stands drawn once as a rehearsal (MCRenderer::RehearsalScope): what its first frame
 /// would do first (its art loaded, its HD pictures read, its textures made, its pictures, sharp text and line art taken
 /// and queued to go up) done now, nothing shown, and what it queued sent up (MCDisplay::RunRecorded). For a screen set

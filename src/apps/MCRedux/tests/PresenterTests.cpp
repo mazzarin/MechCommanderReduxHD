@@ -6,9 +6,11 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCViewWindow.h"
+#include "fakes/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCUpdateDisplay.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
@@ -3035,6 +3037,49 @@ TEST_CASE("presenter: frames shown at once with vsync on are held to most of a r
     }
 
     CHECK_EQ(pacing.HoldMs(), 0.0);
+}
+
+/// <summary>
+/// A load's steps show a frame at most every 50 ms, timed from the last one's end, its first and last always. Red before:
+/// each step showed one, which waited for the screen.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's load shows its first and last frame, and one at most every 50 ms between")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE_EQ(LoadFrameGapMs, 0u);
+    constexpr uint32_t Gap = 50;
+    constexpr int32_t NoiseChance = 30;
+    LoadFrameGapMs = Gap;
+    auto& clock = dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
+    int32_t frames = 0;
+    MCTestGame::OnPresent = [&frames] { frames++; };
+
+    // Each step: the time since the last, and whether it shows a frame.
+    struct MCStep
+    {
+        int32_t Progress = 0;
+        uint32_t After = 0;
+        bool Shown = false;
+    };
+
+    for (const MCStep& step : {MCStep{0, 0, true}, MCStep{13, 0, false}, MCStep{15, Gap - 1, false},
+                               MCStep{20, 1, true}, MCStep{25, 1, false}, MCStep{35, 2 * Gap, true},
+                               MCStep{99, 1, false}, MCStep{100, 0, true}, MCStep{0, 0, true}})
+    {
+        MCTest::Scope scope(std::format("{}% after {} ms", step.Progress, step.After));
+        clock.Advance(static_cast<uint64_t>(step.After) * SDL_NS_PER_MS);
+        const int32_t before = frames;
+        UpdateLoadDisplay(NoiseChance, step.Progress);
+        CHECK_EQ(frames - before, step.Shown ? 1 : 0);
+    }
+
+    MCTestGame::OnPresent = nullptr;
+    LoadFrameGapMs = 0;
 }
 
 /// <summary>

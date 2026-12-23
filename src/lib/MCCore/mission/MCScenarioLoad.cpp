@@ -401,7 +401,7 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // ground and the rest as the load opens its archives; the bar's last stretch is its bytes (MCHdArt::LoadBarPercent).
     // The mission's own name, not its logistics' copy's: its briefing held it, and its opening is the one put up.
     MCHdArt::StartLoadFill(missionName.empty() ? scenarioName : missionName);
-    UpdateDisplay(false, true, 100, true, 0);
+    UpdateLoadDisplay(100, 0);
     // Port-only (HD audio): the pack's sounds that play the moment they are asked for are decoded on a thread of their
     // own from here to the end of the loading, rather than as each first plays.
     SoundSystem()->PrepareHdSounds();
@@ -590,7 +590,7 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // Port-only: and the pilots' HD videos held ahead as their radios were made (MCRadio::HdMovies).
     MCHdMovie::FinishHolding();
     MCMusicAhead::FinishHolding();
-    UpdateDisplay(false, true, 30, true, 100);
+    UpdateLoadDisplay(30, 100);
 
     CameraList()->SetEye(CameraList()->ActivateAllReady());
 
@@ -673,7 +673,7 @@ auto MCScenario::ShowLoadingBar() -> void
         holder->ShowGuiWindow(false);
     }
 
-    UpdateDisplay(false, true, 30, true, 100);
+    UpdateLoadDisplay(30, 100);
 
     if (shown)
     {
@@ -750,7 +750,7 @@ auto MCScenario::LoadGameSystem() -> std::pair<int32_t, float>
         Fatal(std::to_underlying(table.error()), " Could not find Visual Range Table ");
     }
 
-    UpdateDisplay(false, true, 30, true, 2);
+    UpdateLoadDisplay(30, 2);
 
     LoadComponentListIfSwitched();
 
@@ -793,7 +793,7 @@ auto MCScenario::LoadGameSystem() -> std::pair<int32_t, float>
         RequireFit<int32_t>(file, "MaxFiresBurning", " COuld not find max fires burning in gameSys ");
     const auto maxFireBurnTime =
         RequireFit<float>(file, "MaxFireBurnTime", " COuld not find max fire burn time in gameSys ");
-    UpdateDisplay(false, true, 30, true, 5);
+    UpdateLoadDisplay(30, 5);
     return {maxFiresBurning, maxFireBurnTime};
 }
 
@@ -814,7 +814,7 @@ auto MCScenario::LoadPalette(MCFitIniFile& file) -> void
     OldPalette = MCGameContext::Current().SetPalette(std::move(*palette));
     InitAlphaLookup(GamePalette().Colors());
     GuiSystem().ActivatePalette(GamePalette().RgbData, 10, 0xf6);
-    UpdateDisplay(false, true, 20, true, 7);
+    UpdateLoadDisplay(20, 7);
 }
 
 auto MCScenario::LoadForces(MCFitIniFile& file) -> void
@@ -828,7 +828,7 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     const bool renegades = asMatch && MCMatchHas(MCMatchFeature::Renegades);
     MCThirdSide thirdSide = asMatch ? MCReadThirdSide(file, MCMatchHas(MCMatchFeature::AlliedSide)) : MCThirdSide();
     MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades, std::move(thirdSide)));
-    UpdateDisplay(false, true, 30, true, 10);
+    UpdateLoadDisplay(30, 10);
 
     RequireFitBlock(file, "Artillery", " could not find Artillery block in Scenario File ");
     const int32_t largeStrikes = OptionalFit<int32_t>(file, "NumLargeStrikes", 0);
@@ -877,7 +877,7 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
         forces.PlayerCommander = CommanderById(MultiPlayer() != nullptr ? MultiPlayer()->CheckInId : 0);
     }
 
-    UpdateDisplay(false, true, 30, true, 13);
+    UpdateLoadDisplay(30, 13);
 }
 
 auto MCScenario::LoadSettings(MCFitIniFile& file) -> void
@@ -909,7 +909,7 @@ auto MCScenario::LoadSettings(MCFitIniFile& file) -> void
     // The frame's draw list. The ElementSystem block's ElementHeapSize, MaxElements and MaxGroups sized the original's;
     // the port's grows.
     MCGameContext::Current().SetElementList(std::make_unique<MCElementBuffer>());
-    UpdateDisplay(false, true, 30, true, 15);
+    UpdateLoadDisplay(30, 15);
 }
 
 auto MCScenario::LoadSensorContactShapes(MCFitIniFile& file) -> void
@@ -973,7 +973,7 @@ auto MCScenario::LoadSystems(MCFitIniFile& file, int32_t maxFiresBurning, float 
         Fatal(0, std::format(" could start CameraSystem: {} ", cameras.error()));
     }
 
-    UpdateDisplay(false, true, 30, true, 20);
+    UpdateLoadDisplay(30, 20);
 
     // The type and object heap sizes and NumObjects (the watchers' count, which the original ignored too) are
     // required, then ignored.
@@ -1038,7 +1038,7 @@ auto MCScenario::LoadSystems(MCFitIniFile& file, int32_t maxFiresBurning, float 
     }
 
     MCGameContext::Current().SetContactSystem(std::move(*contacts));
-    UpdateDisplay(false, true, 20, true, 25);
+    UpdateLoadDisplay(20, 25);
 
     std::expected<std::unique_ptr<MCEffectSystem>, MCFitError> effects =
         MCEffectSystem::Create(file, maxFiresBurning, maxFireBurnTime);
@@ -1049,7 +1049,7 @@ auto MCScenario::LoadSystems(MCFitIniFile& file, int32_t maxFiresBurning, float 
     }
 
     MCGameContext::Current().SetEffectSystem(std::move(*effects));
-    UpdateDisplay(false, true, 30, true, 35);
+    UpdateLoadDisplay(30, 35);
 
     std::expected<std::unique_ptr<MCCollisionSystem>, std::string> collisions = MCCollisionSystem::Create(file);
 
@@ -1059,7 +1059,7 @@ auto MCScenario::LoadSystems(MCFitIniFile& file, int32_t maxFiresBurning, float 
     }
 
     MCGameContext::Current().SetCollisionSystem(std::move(*collisions));
-    UpdateDisplay(false, true, 30, true, 37);
+    UpdateLoadDisplay(30, 37);
     return 0;
 }
 
@@ -1071,7 +1071,7 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
         const auto terrainFileName =
             RequireFit<std::string>(file, "TerrainFileName", " could not find TerrainFileName in TerrainSystem block ");
         InstallTerrain(terrainFileName);
-        UpdateDisplay(false, true, 30, true, 50);
+        UpdateLoadDisplay(30, 50);
 
         // The movement maps: the terrain's .dat (the scenario map) and .gmm (the global map).
         MCFile mapFile;
@@ -1098,10 +1098,10 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
         }
 
         MCGameContext::Current().SetMoveSystem(std::move(*moveSystem));
-        UpdateDisplay(false, true, 30, true, 60);
-        UpdateDisplay(false, true, 30, true, 65);
+        UpdateLoadDisplay(30, 60);
+        UpdateLoadDisplay(30, 65);
         Terrain()->UpdateAllObjects();
-        UpdateDisplay(false, true, 30, true, 70);
+        UpdateLoadDisplay(30, 70);
     }
     else
     {
@@ -1136,7 +1136,7 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
         }
     }
 
-    UpdateDisplay(false, true, 30, true, 73);
+    UpdateLoadDisplay(30, 73);
 
     RequireFitBlock(file, "Script", " could not find Script Block ");
     ScenarioScript = RequireFit<std::string>(file, "ScenarioScript", " could not find ScenarioScript in Script Block ");
@@ -1149,7 +1149,7 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
     }
 
     WindowTitle = windowTitle;
-    UpdateDisplay(false, true, 30, true, 75);
+    UpdateLoadDisplay(30, 75);
 
     ScenarioScriptHandle = AblPreProcess(GamePath(MissionPath, ScenarioScript, ".abl"));
     Assert(-1 < ScenarioScriptHandle, static_cast<uint32_t>(ScenarioScriptHandle), " Bad Scenario Script ");
@@ -1185,7 +1185,7 @@ auto MCScenario::LoadWarriors(MCFitIniFile& file) -> void
     const MCFitResult<std::string> brainParameterFile = file.Read<std::string>("BrainParameterFile");
     // Read twice in the original.
     readCaptureChance();
-    UpdateDisplay(false, true, 30, true, 77);
+    UpdateLoadDisplay(30, 77);
 
     NumMarines = 0;
     _Warriors.clear();
@@ -1235,7 +1235,7 @@ auto MCScenario::LoadWarriors(MCFitIniFile& file) -> void
         }
     }
 
-    UpdateDisplay(false, true, 30, true, 80);
+    UpdateLoadDisplay(30, 80);
 }
 
 auto MCScenario::LoadParts(MCFitIniFile& file) -> void
@@ -1269,8 +1269,8 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
 
     for (int32_t i = 1; i <= static_cast<int32_t>(numParts); i++)
     {
-        UpdateDisplay(false, true, 30, true,
-                      static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
+        UpdateLoadDisplay(30,
+                          static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
         CreatePartObject(i);
     }
 
@@ -1279,7 +1279,7 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
 
     // Port-only (MechBraking): every mech type's stops are given at the load's end, with its packets
     // (LoadOriginalPackets).
-    UpdateDisplay(false, true, 20, true, 90);
+    UpdateLoadDisplay(20, 90);
 }
 
 auto MCScenario::LoadOriginalPackets() -> void
@@ -1464,7 +1464,7 @@ auto MCScenario::LoadCarriers(MCFitIniFile& file) -> void
         }
     }
 
-    UpdateDisplay(false, true, 20, true, 92);
+    UpdateLoadDisplay(20, 92);
 
     if (file.SeekBlock("Elemental Carriers") == 0)
     {
@@ -1496,7 +1496,7 @@ auto MCScenario::LoadCarriers(MCFitIniFile& file) -> void
         }
     }
 
-    UpdateDisplay(false, true, 20, true, 93);
+    UpdateLoadDisplay(20, 93);
 
     if (file.SeekBlock("BusBlock") == 0)
     {
@@ -1561,8 +1561,8 @@ auto MCScenario::LoadObjectives(MCFitIniFile& file) -> void
 
     for (uint32_t i = 0; i < numObjectives; i++)
     {
-        UpdateDisplay(false, true, 20, true,
-                      static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numObjectives) * 5.0 + 93.0));
+        UpdateLoadDisplay(
+            20, static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numObjectives) * 5.0 + 93.0));
     }
 
     // A mission whose objectives can't be read can't be played.
@@ -1580,7 +1580,7 @@ auto MCScenario::LoadGroups(MCFitIniFile& file) -> void
     for (int32_t commanderId = 0; commanderId < NumCommanders(); commanderId++)
     {
         std::shared_ptr<MCCommander> commander = CommanderById(commanderId);
-        UpdateDisplay(false, true, 30, true, 98);
+        UpdateLoadDisplay(30, 98);
 
         if (file.SeekBlock(std::format("Commander:{}", commanderId)) == 0)
         {
