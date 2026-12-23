@@ -521,6 +521,31 @@ namespace
         REQUIRE_EQ(hostNet.Send(accepted, Bytes("in")), 2);
         CHECK_EQ(Read(net, stream, 2), "in");
     }
+
+    /// <summary>
+    /// <paramref name="game"/> asks the service for the game it's in until it has it, as its session does its host's link
+    /// gone (MCDirectPlay::SetHostService), and hosts it; <paramref name="other"/> moved along meanwhile.
+    /// </summary>
+    void TakesOver(MCInternetGame& game, MCInternetGame& other)
+    {
+        REQUIRE(Until(game, other,
+                      [&]
+                      {
+                          const MCHostAnswer answer = game.TakeoverAnswer();
+
+                          if (answer == MCHostAnswer::Refused || answer == MCHostAnswer::Unanswered)
+                          {
+                              game.AskToTakeOver();
+                          }
+
+                          return answer == MCHostAnswer::Given;
+                      }));
+        CHECK(!game.Hosting());
+        game.TakeOver();
+        CHECK(game.Hosting());
+        REQUIRE(game.Place().has_value());
+        CHECK_EQ(game.Place()->Code, std::string(Code));
+    }
 }
 
 /// <summary>
@@ -559,10 +584,7 @@ TEST_CASE("internet game: a guest takes the game over on the service as its host
     REQUIRE(Until(*ann, *cat, [&] { return service.OpenLines() == 2; }));
     CHECK(!cat->HostReached());
 
-    ann->TakeOver(Patience);
-    CHECK(ann->Hosting());
-    REQUIRE(Until(*ann, *cat, [&] { return ann->Place().has_value(); }));
-    CHECK_EQ(ann->Place()->Code, std::string(Code));
+    TakesOver(*ann, *cat);
     CHECK(ann->Update() == MCInternetGame::Stage::Ready);
     ann->SetRoom({.Name = "ANN'S GAME", .Public = true, .Max = 4, .Players = {"ANN", "CAT"}});
     const std::optional<Json> room = service.Room();
@@ -609,8 +631,8 @@ TEST_CASE("internet game: a guest whose link to the old host still looks open re
 
     // The host's game stops, its end of each link left up, and answers no more.
     service.LoseHost();
-    ann->TakeOver(Patience);
-    REQUIRE(Until(*ann, *cat, [&] { return ann->Place().has_value() && cat->HostWords()->Moved > 0; }));
+    TakesOver(*ann, *cat);
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostWords()->Moved > 0; }));
     REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
     CheckReaches(catNet, *address, annNet, annsListener, annsPort);
     CHECK(cat->HostReached());
@@ -618,9 +640,9 @@ TEST_CASE("internet game: a guest whose link to the old host still looks open re
 
 /// <summary>
 /// Port-only (Redux HD): the host's computer goes without a word (a lost connection, a power cut): its socket to the
-/// service still looks open, so the service won't hand the game on yet (hostin). Ann's game, which the session rolled
-/// over to, asks again while its own place waits, and takes the game over once the service finds the host's socket
-/// silent; Cat's game is told and reaches it there.
+/// service still looks open, so the service won't hand the game on yet (hostin). Ann's game, the next in line, is a guest
+/// still however often it asks, and takes the game over once the service finds the host's socket silent and gives it;
+/// Cat's game is told and reaches it there.
 /// </summary>
 TEST_CASE("internet game: a guest takes the game over when its host's computer goes without a word, asking until the "
           "service lets it")
@@ -645,22 +667,36 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
     REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
 
     // The host's game is never moved along again, its socket left open.
-    ann->TakeOver(Patience);
-    CHECK(ann->Hosting());
-    REQUIRE(Until(*ann, *cat, [&] { return service.TakeoversRefused() >= refusalsFirst; }));
+    REQUIRE(Until(*ann, *cat,
+                  [&]
+                  {
+                      if (ann->TakeoverAnswer() != MCHostAnswer::Awaited)
+                      {
+                          ann->AskToTakeOver();
+                      }
+
+                      return service.TakeoversRefused() >= refusalsFirst;
+                  }));
+    ann->TakeOver();
+    CHECK(!ann->Hosting());
     CHECK(!ann->Place().has_value());
     CHECK(ann->Update() != MCInternetGame::Stage::Failed);
     CHECK(!cat->HostReached());
 
     service.HostSilent = true;
-    REQUIRE(Until(*ann, *cat, [&] { return ann->Place().has_value(); }));
-    CHECK_EQ(ann->Place()->Code, std::string(Code));
+    TakesOver(*ann, *cat);
     const MCSocket::Handle annsListener = annNet.ListenTcp(annsPort);
     REQUIRE(annsListener != MCSocket::InvalidHandle);
     REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
     const std::optional<uint32_t> address = catNet.Resolve(Code);
     REQUIRE(address.has_value());
     CheckReaches(catNet, *address, annNet, annsListener, annsPort);
+
+    // The silence was the old host's: Ann's game is in, so Cat's isn't given it.
+    cat->AskToTakeOver();
+    REQUIRE(Until(*ann, *cat, [&] { return cat->TakeoverAnswer() != MCHostAnswer::Awaited; }));
+    CHECK(cat->TakeoverAnswer() == MCHostAnswer::Refused);
+    CHECK(ann->Update() != MCInternetGame::Stage::Failed);
 }
 
 namespace

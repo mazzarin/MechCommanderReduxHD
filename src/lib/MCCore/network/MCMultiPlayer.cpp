@@ -810,8 +810,9 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     SessionManager->ProcessMessages();
 
     // Port-only (Redux HD): another player's game has this host's room, which goes on there: this one leaves, for the
-    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players.
-    if (!InMission && !PrepareScenarioReceived && SessionManager->RoomTaken())
+    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players. The
+    // room's next session under the results too (SPEC-rematch.md), the match's mission still this game's.
+    if (((!InMission && !PrepareScenarioReceived) || MCRoomEnd::InNextSession()) && SessionManager->RoomTaken())
     {
         SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
                 "leaving it");

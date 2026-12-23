@@ -180,6 +180,13 @@ public:
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
     /// <summary>
+    /// Port-only (Redux HD): how long, in a battle and on its results, the next in line asks the games service for the game
+    /// of a host its link to has ended (<see cref="InternetRolloverWait"/> elsewhere): the battle has no server
+    /// meanwhile. A link takes 13 seconds at least to end by itself, and the service gives the game of a host whose computer
+    /// has gone without a word once that has been silent for 20.
+    /// </summary>
+    static constexpr std::chrono::milliseconds InternetBattleAskFor{10000};
+    /// <summary>
     /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
     /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
     /// begins then.
@@ -481,7 +488,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
     /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
-    /// frame's <see cref="ProcessMessages"/>, which takes it in the order it came.
+    /// frame's <see cref="ProcessMessages"/>, which acts on it as the frames held would have: a pass's system messages,
+    /// then its application messages, then the next pass's. The session's end among them ends it.
     /// </summary>
     void HoldMessages();
 
@@ -628,6 +636,11 @@ public:
     std::deque<std::shared_ptr<MCFidpMessage>> SystemMessages;
     /// <summary>Application messages waiting for the game thread.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
+    /// <summary>
+    /// Port-only (Redux HD, H010): what came while the window was held (<see cref="HoldMessages"/>), system and
+    /// application messages in the order to act on them.
+    /// </summary>
+    std::deque<std::shared_ptr<MCFidpMessage>> HeldInOrder;
     /// <summary>
     /// Guaranteed messages received before this machine had a player number (it can't read their send counts yet);
     /// handled once the server's player numbers arrive.
@@ -829,6 +842,11 @@ private:
     /// when due, receives, verifies and resends. Whether this machine is in a session.
     /// </summary>
     bool TakeMessages();
+    /// <summary>
+    /// Port-only (Redux HD, H010): acts on what came while the window was held (<see cref="HeldInOrder"/>). False when it
+    /// ended the session.
+    /// </summary>
+    bool ProcessHold();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>

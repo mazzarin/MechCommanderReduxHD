@@ -131,7 +131,7 @@ namespace MCTestGuest
     inline constexpr int32_t HostedPlayers = 4;
 
     /// <summary>INTERNET's HOST GAME, then its window's HOST GAME for <see cref="HostedPlayers"/>: the room. The game's name.</summary>
-    std::string HostFrom(MCGamesScreen& screen);
+    std::string HostFrom(MCGamesScreen& screen, bool isPublic = true);
 
     /// <summary>
     /// The LAN games as a player opens them: MULTIPLAYER (the network taken as there: the room tests play on the

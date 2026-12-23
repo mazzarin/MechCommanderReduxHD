@@ -24,6 +24,8 @@
 #include <string_view>
 #include <vector>
 
+enum class MCHostAnswer : uint8_t;
+
 /// <summary>Who this game's sockets say it is: its copy's ID (network/MCInternetCopy) and its version.</summary>
 struct MCServiceIdentity
 {
@@ -149,17 +151,6 @@ inline constexpr int MCServiceProtocol = 1;
 inline constexpr std::string_view MCServicePing = "ping";
 inline constexpr std::string_view MCServicePong = "pong";
 inline constexpr std::chrono::seconds MCServicePingEvery{10};
-/// <summary>
-/// Port-only (Redux HD): how often a game taking its game over asks again while the service has the old host's socket
-/// in (MCServiceSignaling::TakeOver).
-/// </summary>
-inline constexpr std::chrono::seconds MCServiceTakeoverEvery{2};
-/// <summary>
-/// Port-only (Redux HD): how long the service gets to answer a game that asks it, once, for its silent host's game
-/// (MCServiceSignaling::AskToTakeOver).
-/// </summary>
-inline constexpr std::chrono::seconds MCServiceTakeoverAnswer{10};
-
 /// <summary>The most public games one network lists at once (the service's MOST_LISTED_ROOMS): more play by their code.</summary>
 inline constexpr int32_t MCServiceListedPerNetwork = 3;
 
@@ -310,30 +301,19 @@ public:
     /// </summary>
     bool HostAway(std::string_view game);
     /// <summary>
-    /// Port-only (Redux HD): takes the game <paramref name="game"/> this one joined over as its host (the session rolled
-    /// over to this game: SPEC-host-rollover.md), the same code: a socket to the service's /takeover with this game's
-    /// place's token. The service takes it once the host's socket is away, gone or silent; until then (hostin) it asks
-    /// again each <see cref="MCServiceTakeoverEvery"/>, for up to <paramref name="wait"/>, then gives up (Refused). Its
-    /// socket to the game stays until the service has made it the host, which closes it: that socket's own close would be
-    /// its player leaving, which frees the place the takeover needs. <see cref="HostedCode"/> once the service has made
-    /// it the host; the service tells the game's other guests to reach it. A game already asked for
-    /// (<see cref="AskToTakeOver"/>) isn't asked for twice. Whether it asked.
-    /// </summary>
-    bool TakeOver(std::string_view game, std::chrono::milliseconds wait);
-    /// <summary>
     /// Port-only (Redux HD): asks the service, once, to make this game the host of <paramref name="game"/>, which it
-    /// joined, its session still with its host: <see cref="TakeoverAnswer"/> once it answers. A no changes nothing.
+    /// joined, the same code (SPEC-host-rollover.md): a socket to the service's /takeover with this game's place's token.
+    /// The service gives it once the host's socket is away, gone or silent. This game's socket to the game stays until it
+    /// has, which closes it: that socket's own close would be its player leaving, which frees the place the takeover needs.
+    /// The service tells the game's other guests to reach it. Not asked while an earlier question is still out, nor while
+    /// this game's own socket is on its way back to its place, whose coming in would close the new host's.
     /// </summary>
     void AskToTakeOver(std::string_view game);
     /// <summary>
-    /// Port-only (Redux HD): whether the service made this game the host as asked (<see cref="AskToTakeOver"/>): none until
-    /// it answers; false for a no, no answer within <see cref="MCServiceTakeoverAnswer"/>, or nothing asked.
+    /// Port-only (Redux HD): what the service says to that (<see cref="AskToTakeOver"/>): <see cref="HostedCode"/> is the
+    /// game's once it's given; a no leaves this game's place in it as it was.
     /// </summary>
-    std::optional<bool> TakeoverAnswer();
-    /// <summary>Port-only (Redux HD): what <see cref="AskToTakeOver"/> asked is let go, its socket closed.</summary>
-    void TakeBackTakeover();
-    /// <summary>Port-only (Redux HD): whether a takeover (<see cref="TakeOver"/>) is still waiting for the service.</summary>
-    bool TakingOver();
+    MCHostAnswer TakeoverAnswer(std::string_view game);
     /// <summary>
     /// Port-only (Redux HD): how many times the service said <paramref name="game"/> has a new host since this game
     /// joined it (another guest took it over): links to it from before go nowhere.
@@ -433,17 +413,15 @@ private:
         /// <summary>Port-only (Redux HD), a guest's: the times the service said its game's host is away.</summary>
         int32_t HostDrops = 0;
         /// <summary>
-        /// Port-only (Redux HD): this game took the game it reached over (TakeOver): the socket closes, never coming
+        /// Port-only (Redux HD): this game took the game it reached over (AskToTakeOver): the socket closes, never coming
         /// back (its place is the host's now).
         /// </summary>
         bool TakenOver = false;
         /// <summary>
-        /// Port-only (Redux HD), the host's while it takes a game over (TakeOver) and the service hasn't made it the host
-        /// yet: it asks again (at <see cref="NextTry"/>) until then.
+        /// Port-only (Redux HD), the host's while it's a question the service hasn't answered (AskToTakeOver): closed, it
+        /// isn't opened again, nor does this game's own socket come back to its place meanwhile.
         /// </summary>
-        std::optional<Clock::time_point> TakingOverUntil;
-        /// <summary>Port-only (Redux HD), with TakingOverUntil: it asks once, and any no is the answer (AskToTakeOver).</summary>
-        bool AsksOnce = false;
+        bool Asking = false;
         /// <summary>Since its socket dropped, while it tries to come back; the next try, and the tries since.</summary>
         std::optional<Clock::time_point> DroppedAt;
         Clock::time_point NextTry;
@@ -457,11 +435,6 @@ private:
     };
 
     Socket& GameSocket(std::string_view game);
-    /// <summary>
-    /// Port-only (Redux HD): the host's socket opened to take <paramref name="game"/> over, asking until
-    /// <paramref name="until"/> or once (under the lock). Whether this game is in it, to ask.
-    /// </summary>
-    bool BeginTakeover(std::string_view game, Clock::time_point until, bool once);
     /// <summary>Closes every socket (under the lock).</summary>
     void CloseAll();
     /// <summary>A socket to the service's <paramref name="path"/>, or one closed at once when the system can't open it.</summary>

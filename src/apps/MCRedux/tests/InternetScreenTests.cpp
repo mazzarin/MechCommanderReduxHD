@@ -38,6 +38,8 @@
 #include "mission/MCMission.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCNetSwitch.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCUiSoftware.h"
@@ -2436,4 +2438,54 @@ TEST_CASE_ISOLATED("game: a LAN join whose host never answers its connection wai
     CHECK(!MCTestGuest::InSession());
     PressDialogCancel();
     bob.Close();
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's REMOVE on an internet guest: its game is told, and out of those that would take the
+/// room over, before the service hears to keep it out, which may close the link its game is told over. Red before: the
+/// service heard first, and the guest's game, its link closed, took the room for one whose host had gone.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the host's REMOVE says all it has to an internet guest's game before the service keeps it out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MostJoins = 10;
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    LinksOnLoopback();
+    REQUIRE(MCTestGame::StartLogistics());
+    // (A private game, whose links aren't the relays' alone: the stand-in has none.)
+    HostFrom(OpenInternetScreen(list), false);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+    MCTestGuest::Guest ann("Ann");
+
+    // Her link opens between her game's tries.
+    for (int32_t join = 0; join < MostJoins && ann.Id() == 0; join++)
+    {
+        static_cast<void>(ann.Join(*manager.DirectPlay, MCFakeGames::GameCode));
+        Settle();
+    }
+
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()); }));
+    REQUIRE(manager.DirectPlay->SuccessorPlayer() == std::optional(ann.Id()));
+    bool heard = false;
+    std::optional<uint32_t> successor;
+    service.HostRemoves = [&]
+    {
+        heard = true;
+        successor = manager.DirectPlay->SuccessorPlayer();
+    };
+
+    REQUIRE(MCRemove::Player(ann.Id()));
+    CHECK(heard);
+    CHECK(!successor.has_value());
+    service.HostRemoves = {};
+    REQUIRE(SettleUntil([&] { return ann.Lost(); }));
+    CHECK((ann.RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
 }

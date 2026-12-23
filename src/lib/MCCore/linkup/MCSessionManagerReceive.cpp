@@ -59,7 +59,7 @@ void MCSessionManager::SendVerify(int32_t playerNumber)
 
 void MCSessionManager::ProcessMessages()
 {
-    if (!TakeMessages())
+    if (!ProcessHold() || !TakeMessages())
     {
         return;
     }
@@ -81,6 +81,16 @@ void MCSessionManager::HoldMessages()
 
     std::scoped_lock lock(CriticalSection);
 
+    // This pass's, behind the passes' before it, in the order its frame would have acted on them.
+    const auto hold = [this](std::deque<std::shared_ptr<MCFidpMessage>>& queue)
+    {
+        std::ranges::move(queue, std::back_inserter(HeldInOrder));
+        queue.clear();
+    };
+
+    hold(SystemMessages);
+    hold(ApplicationMessages);
+
     // A player's guaranteed messages wait in as many slots as they have numbers (MCFidpPlayer::SendCounts), which a long
     // hold would fill: those in order go on to the queue, which takes any number.
     for (const std::shared_ptr<MCFidpPlayer>& player : Players)
@@ -92,9 +102,32 @@ void MCSessionManager::HoldMessages()
 
         while (std::shared_ptr<MCFidpMessage> msg = player->NextMessageToProcess())
         {
-            ApplicationMessages.push_back(std::move(msg));
+            HeldInOrder.push_back(std::move(msg));
         }
     }
+}
+
+bool MCSessionManager::ProcessHold()
+{
+    std::scoped_lock lock(CriticalSection);
+
+    while (!HeldInOrder.empty())
+    {
+        std::shared_ptr<MCFidpMessage> msg = std::move(HeldInOrder.front());
+        HeldInOrder.pop_front();
+        const bool system = msg->FromID == DPID_SYSMSG;
+        (system ? SystemMessages : ApplicationMessages).push_back(std::move(msg));
+        const int processed = system ? ProcessSystemMessages() : ProcessApplicationMessages();
+
+        // The session ended: what came behind it was that session's (one this machine left took it along: ForgetSession).
+        if (processed == -1)
+        {
+            HeldInOrder.clear();
+            return false;
+        }
+    }
+
+    return true;
 }
 
 bool MCSessionManager::TakeMessages()

@@ -889,13 +889,6 @@ namespace
         if (MatchRoom->From == MCRoomEnd::MCGames::Internet)
         {
             const std::unique_ptr<MCInternetGame>& internet = game->SessionManager->Internet;
-
-            // Taken over from a host just gone, and the service hasn't answered yet: begun once it has (NextDue).
-            if (internet != nullptr && internet->TakingOver())
-            {
-                return;
-            }
-
             MatchRoom->Place = internet != nullptr ? internet->Place() : std::nullopt;
 
             if (!MatchRoom->Place.has_value())
@@ -1864,6 +1857,16 @@ auto MCRoomEnd::SessionLost() -> bool
 auto MCRoomEnd::LeaveRoomSaying(std::string_view line) -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // Port-only (SPEC-rematch.md): the room's next session, under the results: they stay, with this and no REMATCH.
+    if (game != nullptr && InNextSession() && AtResults())
+    {
+        NotHostedNext();
+        NextLine = std::string(line);
+        game->LeaveSession();
+        game->InMission = true;
+        return true;
+    }
 
     if (game == nullptr || GlobalLog() == nullptr)
     {

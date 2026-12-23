@@ -957,6 +957,12 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
                  const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
                  return match != nullptr && match->PrepareScenarioReceived && !match->InMission;
              },
+             .AskFor =
+                 []
+             {
+                 const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+                 return match != nullptr && match->InMission ? InternetBattleAskFor : InternetRolloverWait;
+             },
              .Ask =
                  [this]
              {
@@ -965,15 +971,7 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
                      Internet->AskToTakeOver();
                  }
              },
-             .Answer = [this] { return Internet != nullptr ? Internet->TakeoverAnswer() : false; },
-             .TakeBack =
-                 [this]
-             {
-                 if (Internet != nullptr)
-                 {
-                     Internet->TakeBackTakeover();
-                 }
-             }});
+             .Answer = [this] { return Internet != nullptr ? Internet->TakeoverAnswer() : MCHostAnswer::Never; }});
     }
 
     return Internet != nullptr;
@@ -1684,6 +1682,8 @@ bool MCSessionManager::LeaveHandsOn() const
 bool MCSessionManager::ForgetSession()
 {
     MCInSession = false;
+    // Port-only (Redux HD, H010): what came of it while the window was held isn't the next session's.
+    HeldInOrder.clear();
 
     if (CurrentSession() == nullptr || MyPlayer() == nullptr)
     {

@@ -13,6 +13,7 @@
 #include "update/MCHttpTransfer.h"
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -181,17 +182,11 @@ public:
     std::optional<std::chrono::seconds> KeptOut() const;
 
     /// <summary>
-    /// Port-only (Redux HD), a guest: its session rolled over to this game (SPEC-host-rollover.md), which takes the game
-    /// over on the service as its host, the same code: it hosts it from now, its room listed as the old host's was. The
-    /// service may keep the old host in a while (its computer gone without a word): the game asks for up to
-    /// <paramref name="wait"/>, the rollover's, and fails after it.
+    /// Port-only (Redux HD), a guest the service has made the game's host (<see cref="TakeoverAnswer"/>), its session
+    /// rolled over to it (SPEC-host-rollover.md): it hosts the game from now, the same code, its room listed as the old
+    /// host's was.
     /// </summary>
-    void TakeOver(std::chrono::milliseconds wait);
-    /// <summary>
-    /// Port-only (Redux HD): whether the service has yet to answer this game's takeover (<see cref="TakeOver"/>): it has no
-    /// <see cref="Place"/> until then.
-    /// </summary>
-    bool TakingOver();
+    void TakeOver();
     /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
     /// game's new host is open, opening one once the service says the game has a new host.
@@ -203,14 +198,12 @@ public:
     /// </summary>
     std::optional<MCHostWords> HostWords();
     /// <summary>
-    /// Port-only (Redux HD), a guest whose host is away and silent: asks the service, once, to make this game the host,
-    /// the session still with the old one (MCHostService). <see cref="TakeOver"/> goes on from the answer.
+    /// Port-only (Redux HD), a guest whose host is away or gone: asks the service, once, to make this game the host
+    /// (MCHostService::Ask).
     /// </summary>
     void AskToTakeOver();
-    /// <summary>Port-only (Redux HD): whether it has (<see cref="AskToTakeOver"/>): none until the service answers.</summary>
-    std::optional<bool> TakeoverAnswer();
-    /// <summary>Port-only (Redux HD): the question (<see cref="AskToTakeOver"/>) let go, answered no or no longer wanted.</summary>
-    void TakeBackTakeover();
+    /// <summary>Port-only (Redux HD): the service's answer to that (<see cref="AskToTakeOver"/>).</summary>
+    MCHostAnswer TakeoverAnswer();
 
     /// <summary>
     /// Ends it: its links close, and its sockets close as its player leaving (or as drops, its place kept:

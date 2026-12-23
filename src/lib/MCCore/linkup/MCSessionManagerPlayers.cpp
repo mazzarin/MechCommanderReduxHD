@@ -307,9 +307,9 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
     }
     else if (type == DPSYS_HOST && Internet != nullptr)
     {
-        // Port-only (Redux HD): the session rolled over to this machine (MCDirectPlay.h): its internet game is the
-        // game's host on the service now, and the game's other guests reach it there.
-        Internet->TakeOver(InternetRolloverWait);
+        // Port-only (Redux HD): the session rolled over to this machine (MCDirectPlay.h), whose internet game the service
+        // has made the game's host: the game's other guests reach it there.
+        Internet->TakeOver();
     }
     else if (type == DPSYS_SETSESSIONDESC)
     {
