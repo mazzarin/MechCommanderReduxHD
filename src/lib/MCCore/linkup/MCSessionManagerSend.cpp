@@ -7,6 +7,7 @@
 #include "linkup/MCFidpSession.h"
 #include "lib/MCFatal.h"
 #include "lib/MCMsvcSort.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
 
 // The session manager's sends: plain, guaranteed (numbered per player and kept until verified), to a group or to the
@@ -69,6 +70,9 @@ int MCSessionManager::RemovePlayerFromGame(MCFidpPlayer& player)
     msg.Value = player.Id;
     SendMessageToPlayerGuaranteed(player.Id, LinkupBytes(msg), true);
     player.HasPlayerNumber = false;
+    // Port fix (Redux HD): its link ends too, once its game has had the time to hear why. Removed from the numbers alone,
+    // it was still one of the session's players: who is ready was never asked again, and its units stood still.
+    DirectPlay->RemovePlayer(player.Id, MCRoomEnd::LeaveWait);
     _RemovingPlayer = false;
     return 0;
 }

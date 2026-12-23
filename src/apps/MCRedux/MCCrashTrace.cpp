@@ -60,6 +60,12 @@ namespace
         std::function<void()> Reporter;
 
         /// <summary>
+        /// Whether the message box shows (<see cref="MCCrashTrace::SetBoxAsk"/>); none: it does. A plain function: the
+        /// handler may touch no heap.
+        /// </summary>
+        bool (*ShowsBox)() = nullptr;
+
+        /// <summary>
         /// The thread that writes the report, made at <see cref="MCCrashTrace::Install"/> so a crash needs no stack,
         /// heap or thread creation of its own: the crashed thread may have overflowed its stack or broken the heap.
         /// </summary>
@@ -465,7 +471,9 @@ namespace
             CloseReport();
         }
 
-        if (ReportPath[0] != L'\0')
+        const auto showsBox = State().ShowsBox;
+
+        if (ReportPath[0] != L'\0' && (showsBox == nullptr || showsBox()))
         {
             wchar_t message[MAX_PATH + 64];
             swprintf_s(message, L"MCRedux crashed. The report is in\n%ls", ReportPath);
@@ -605,6 +613,11 @@ void MCCrashTrace::SetReporter(std::function<void()> reporter)
     State().Reporter = std::move(reporter);
 }
 
+void MCCrashTrace::SetBoxAsk(bool (*showsBox)())
+{
+    State().ShowsBox = showsBox;
+}
+
 void MCCrashTrace::SetRecordPath(const std::filesystem::path& path)
 {
     const std::wstring& text = path.native();
@@ -627,6 +640,10 @@ void MCCrashTrace::Install()
 }
 
 void MCCrashTrace::SetReporter(std::function<void()>)
+{
+}
+
+void MCCrashTrace::SetBoxAsk(bool (*)())
 {
 }
 

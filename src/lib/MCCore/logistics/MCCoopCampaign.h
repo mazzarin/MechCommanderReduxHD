@@ -276,7 +276,8 @@ struct MCCoopCampaign
     /// copy with no seat for its key; a guest is given one by MCCoopSession::TakeSeatAsk) in the first seat whose player is
     /// away (its key and name become theirs); else, while there are fewer
     /// than <see cref="MostSeats"/>, in a new seat holding the next of <see cref="Openings"/> (an empty company when
-    /// there is none). Never by order or name; an empty key is never a seat's. None when every seat is taken.
+    /// there is none). Never by order or name; an empty key is never a seat's. None when every seat is taken, or the key's
+    /// is another player's now.
     /// </summary>
     std::optional<size_t> Seat(std::string_view key, std::string_view name, uint32_t player);
 
@@ -288,12 +289,18 @@ struct MCCoopCampaign
     bool KeptFor(std::string_view key, uint32_t player) const;
 
     /// <summary>
+    /// Port fix (Redux HD): whether a seat other than <paramref name="seat"/> is key <paramref name="key"/>'s, its player
+    /// there or away: a key has one seat, so its player sits in no other.
+    /// </summary>
+    bool HasOtherSeat(std::string_view key, size_t seat) const;
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Joining": the host's seat button for a player not in a seat): seats the
     /// player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
     /// <paramref name="player"/>, in seat <paramref name="seat"/>: an absent player's (its key and name become theirs,
     /// its company stays), or the next new one (<paramref name="seat"/> the seats' count, while fewer than
-    /// <see cref="MostSeats"/>: it holds the next of <see cref="Openings"/>). Whether they were seated (a seat taken,
-    /// or past the next new one, isn't).
+    /// <see cref="MostSeats"/>: it holds the next of <see cref="Openings"/>). Whether they were seated (not in a seat
+    /// taken, nor past the next new one, nor while another seat is the key's: <see cref="HasOtherSeat"/>).
     /// </summary>
     bool SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat);
 

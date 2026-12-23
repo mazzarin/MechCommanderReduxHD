@@ -300,6 +300,12 @@ namespace MCTestGuest
         void Leave() { Disconnect(); }
 
         /// <summary>
+        /// Verifies the host's guaranteed messages from now on, as a game's linkup does: for a test that sends it many. A
+        /// guest that verifies none is removed from the session once too many wait for it.
+        /// </summary>
+        void VerifyMessages() { _Verifies = true; }
+
+        /// <summary>
         /// Answers the host's file inquiries from now on with <paramref name="value"/>, as a game's file report does
         /// (0: no file).
         /// </summary>
@@ -372,11 +378,11 @@ namespace MCTestGuest
         void SendCounted(uint32_t to, std::vector<uint8_t> message);
 
         /// <summary>
-        /// Verifies each guaranteed message from <paramref name="from"/>, as a game's linkup does, from the first co-op
-        /// seat table on (those before it then, too): a co-op save's pieces go only as the ones before are verified
-        /// (MCSessionManager::SendInTurn). Outside co-op this guest verifies nothing, as before.
+        /// Verifies each guaranteed message from <paramref name="from"/>, as a game's linkup does, once asked to
+        /// (<see cref="VerifyMessages"/>) or from the first co-op seat table on (those before it then, too): a co-op
+        /// save's pieces go only as the ones before are verified (MCSessionManager::SendInTurn). Otherwise it verifies none.
         /// </summary>
-        void VerifyInCoop(uint32_t from, std::span<const uint8_t> message);
+        void Verify(uint32_t from, std::span<const uint8_t> message);
 
         /// <summary>
         /// Says a co-op save is taken once its last piece comes (the first time it does), as a game's guest does
@@ -450,9 +456,9 @@ namespace MCTestGuest
         std::atomic<uint8_t> _Counted = 0;
         /// <summary>The saves' last pieces taken (<see cref="SaySaveTaken"/>), as they came.</summary>
         std::set<std::vector<uint8_t>> _LastPieces;
-        /// <summary>This guest's number in the session (-1 until told), whether the room is co-op, and the counts to verify (<see cref="VerifyInCoop"/>).</summary>
+        /// <summary>This guest's number in the session (-1 until told), whether it verifies its messages, and the counts to verify (<see cref="Verify"/>).</summary>
         int32_t _Number = -1;
-        bool _InCoop = false;
+        std::atomic<bool> _Verifies = false;
         std::vector<uint8_t> _ToVerify;
         /// <summary>The load missions the host sent.</summary>
         std::atomic<int32_t> _MissionsLoaded = 0;

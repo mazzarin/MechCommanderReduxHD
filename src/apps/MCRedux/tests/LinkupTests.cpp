@@ -8,6 +8,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "lib/MCFatal.h"
 #include "main/MCGameContext.h"
 #include "network/MCLobbyUpdate.h"
 #include "platform/MCDirectPlay.h"
@@ -522,6 +523,28 @@ TEST_CASE("linkup: a joiner joins the host's session, is numbered, verified, mad
     CHECK(joiner.MyPlayer() == nullptr);
     REQUIRE(Exchange(host, joiner, [&] { return host.Players.size() == 1; }));
     CHECK(host.GetPlayer(host.MyPlayerID) != nullptr);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a game's free messages are topped up at each session it's in, as a rematch's rooms, each a
+/// session, follow one another. Red before: each session added 900 more (450 KB), which stayed until the game closed.
+/// </summary>
+TEST_CASE("linkup: a game's free messages stay as many however many sessions it's in")
+{
+    constexpr int32_t Sessions = 3;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+
+    for (int32_t session = 0; session < Sessions; session++)
+    {
+        host.ConnectTcp("127.0.0.1:29873");
+        MCFidpSession hosted(TestApplication);
+        hosted.SetName("Rematch");
+        REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+        CHECK_EQ(host.FreeMessages(), MCSessionManager::MessagesKeptFree);
+        CHECK(host.LeaveSession());
+    }
 }
 
 /// <summary>
@@ -1050,6 +1073,75 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
     host.SendInTurn(silent.MyPlayerID, BurstPieces(1));
     CHECK(silentOnHost->Waiting.empty());
     CHECK(host.GetPlayer(guest.MyPlayerID)->HasPlayerNumber);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a player removed for the 128 messages it holds unanswered has its link ended too, once it has had
+/// the time to hear why: every game hears it leave, as one that dropped out, so who is ready is asked again and its units
+/// go to a teammate. Red before: it stayed one of the session's players, in number only.
+/// </summary>
+TEST_CASE("linkup: a player removed for its unanswered messages leaves the session on every game")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t PastTheWindow = 129;
+    constexpr std::string_view Address = "127.0.0.1:29733";
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    MCSessionManager silent(TestApplication);
+    HostWithGuest(host, guest, Address);
+    const std::shared_ptr<MCFidpPlayer> silentOnHost = JoinSecond(host, guest, silent, Address);
+
+    // The silent one handles nothing from here on.
+    for (uint32_t index = 0; index < PastTheWindow; index++)
+    {
+        SendBurstMessage(host, silent, index);
+    }
+
+    CHECK(!silentOnHost->HasPlayerNumber);
+    const auto gone = [&]
+    { return host.GetPlayer(silent.MyPlayerID) == nullptr && guest.GetPlayer(silent.MyPlayerID) == nullptr; };
+    // (The farewell's time is one exchange's.)
+    CHECK((Exchange(host, guest, gone) || Exchange(host, guest, gone)));
+    CHECK(host.GetPlayer(guest.MyPlayerID) != nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD): what stops the game in a multiplayer session, its room or its battle, shows no message box:
+/// its process would stay behind the box, its links still answering, the others all waiting on it. Out of a session, and
+/// in single player, the box shows as ever. (What the box is asked by; no test stops a game to look for one.)
+/// </summary>
+TEST_CASE("linkup: a game stopped in a multiplayer session shows no message box, and one out of it does")
+{
+    /// <summary>A plain game's message boxes, not a test's, until the test's end.</summary>
+    struct MCPlainBoxes
+    {
+        MCPlainBoxes() { MCNoMessageBoxes = false; }
+        ~MCPlainBoxes() { MCNoMessageBoxes = true; }
+        MCPlainBoxes(const MCPlainBoxes&) = delete;
+        MCPlainBoxes& operator=(const MCPlainBoxes&) = delete;
+    };
+
+    const MCPlainBoxes boxes;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    CHECK(MCShowsStopBox());
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp("127.0.0.1:29734");
+    CHECK(MCShowsStopBox());
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Alone");
+    REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+    CHECK(!MCShowsStopBox());
+    CHECK(host.LeaveSession());
+    CHECK(MCShowsStopBox());
+
+    MCSessionManager another(TestApplication);
+    MCSessionManager guest(TestApplication);
+    HostWithGuest(another, guest, "127.0.0.1:29735");
+    CHECK(!MCShowsStopBox());
+    CHECK(guest.LeaveSession());
+    CHECK(MCShowsStopBox());
 }
 
 /// <summary>

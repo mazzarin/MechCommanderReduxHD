@@ -103,6 +103,13 @@ private:
     size_t Position(int32_t index) const;
 };
 
+/// <summary>
+/// The most internal structure at each body location of mech chassis <paramref name="chassis"/>, from its packet in the
+/// object packet file: 0 each when it has no packet. None when that packet isn't a mech chassis's, at which adding such
+/// a mech ends the game.
+/// </summary>
+std::optional<std::array<uint8_t, MCLogMech::NumBodyLocations>> MechChassisInternals(uint32_t chassis);
+
 /// <summary>Port-only: the sprite file every stock mission names (its "SpriteSystem" block's "SpriteFileName").</summary>
 inline constexpr std::string_view MechSpriteFile = "sprites";
 

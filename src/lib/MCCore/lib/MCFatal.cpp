@@ -4,6 +4,7 @@
 #include "main/MCTelemetry.h"
 
 bool MCNoMessageBoxes = false;
+std::atomic<bool> MCInSession = false;
 std::function<void(std::string_view report)> MCFatalHook;
 
 namespace
@@ -18,8 +19,8 @@ namespace
 
     /// <summary>
     /// Logs <paramref name="report"/>, keeps its <paramref name="code"/> and call site for the next start's report
-    /// (MCTelemetry), tells the tests' hook (MCFatalHook), and shows it titled <paramref name="title"/> (unless the
-    /// tests run).
+    /// (MCTelemetry), tells the tests' hook (MCFatalHook), and shows it titled <paramref name="title"/> (if
+    /// <see cref="MCShowsStopBox"/>).
     /// </summary>
     void SayFatal(uint32_t code, const std::string& report, std::string_view title, const std::source_location& where)
     {
@@ -31,7 +32,7 @@ namespace
             MCFatalHook(report);
         }
 
-        if (!MCNoMessageBoxes)
+        if (MCShowsStopBox())
         {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(title).c_str(), report.c_str(), nullptr);
         }

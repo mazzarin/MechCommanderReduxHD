@@ -479,6 +479,12 @@ std::shared_ptr<MCFidpMessage> MCSessionManager::GetMessageFromEmptyQueue()
     return msg;
 }
 
+size_t MCSessionManager::FreeMessages()
+{
+    std::scoped_lock lock(_EmptyQueueLock);
+    return _EmptyMessages.size();
+}
+
 std::shared_ptr<MCFidpMessage> MCSessionManager::CopyToFreeMessage(std::span<const uint8_t> message, uint32_t toID)
 {
     std::shared_ptr<MCFidpMessage> msg = GetMessageFromEmptyQueue();
@@ -1617,6 +1623,8 @@ bool MCSessionManager::LeaveHandsOn() const
 
 bool MCSessionManager::ForgetSession()
 {
+    MCInSession = false;
+
     if (CurrentSession() == nullptr || MyPlayer() == nullptr)
     {
         return false;
@@ -1693,10 +1701,13 @@ int32_t MCSessionManager::CreatePlayer(std::string_view playerName)
 
 void MCSessionManager::PlayerCreated()
 {
+    MCInSession = true;
+
     {
         std::scoped_lock lock(_EmptyQueueLock);
 
-        for (int i = 0; i < 900; i++)
+        // Port fix (Redux HD): topped up. Each session added 900 more, kept until the game closed: 450 KB a rematch.
+        while (_EmptyMessages.size() < MessagesKeptFree)
         {
             _EmptyMessages.push_back(std::make_shared<MCFidpMessage>(MyPlayerID, 0x200));
         }

@@ -468,8 +468,9 @@ public:
     /// <summary>
     /// Port-only (Redux HD), a joiner of an internet game: what the games service has said of the session's host so far
     /// (<paramref name="words"/>, asked at each pump; none while a silent host tells nothing, or without a service). With
-    /// 3 seconds of silence from the host, a new word that it's gone ends the link to it at once, which its own end takes
-    /// up to half a minute to do. A word alone never does, nor silence alone.
+    /// 3 seconds of silence from the host, a new word that another has the game ends the link to it at once, which its own
+    /// end takes up to half a minute to do; a word that it's away does with as much silence after that word as before it, 3
+    /// seconds at least. A word alone never does, nor silence alone.
     /// </summary>
     void SetHostWords(std::function<std::optional<MCHostWords>()> words);
 

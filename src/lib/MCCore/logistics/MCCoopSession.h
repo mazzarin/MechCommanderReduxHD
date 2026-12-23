@@ -594,6 +594,13 @@ public:
     bool Asked(uint32_t player) const { return _Guests.contains(player); }
 
     /// <summary>
+    /// Port fix (Redux HD): the host's: whether player <paramref name="player"/>, who asked for a seat, may be given seat
+    /// <paramref name="seat"/>: not while its key's is another (MCCoopCampaign::HasOtherSeat): a player's old connection,
+    /// once they're back in their seat, or a game with another's key.
+    /// </summary>
+    bool CanSeat(uint32_t player, size_t seat) const;
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the host's: whether guest
     /// <paramref name="player"/> said its disk didn't take the last save it has taken (MCCoopCopyKept::NotKept): it plays
     /// on, but its copy of the campaign isn't that save.
@@ -725,23 +732,29 @@ private:
     /// </summary>
     void TellNotSaved();
     /// <summary>
-    /// The room plays <paramref name="made"/>, its campaign saved and its mission chosen. Whether it could be: a room
-    /// where it couldn't goes on with the campaign it had, or none.
+    /// The room plays <paramref name="made"/>, its mission's packet written, its campaign saved and its mission chosen.
+    /// Whether it could be: a room where it couldn't goes on with the campaign it had, or none.
     /// </summary>
     static bool HostMade(const std::shared_ptr<MCCoopSession>& made);
+    /// <summary>
+    /// The scenario of the campaign's mission, which its room plays (<see cref="ChooseMission"/>); none for a mission its
+    /// campaign hasn't (logged).
+    /// </summary>
+    std::optional<std::string> PlayedScenario() const;
     /// <summary>The host: player <paramref name="player"/>, gone from the room, is out of their seat, kept for its key, and its drop.</summary>
     void LeaveSeat(uint32_t player);
-    /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
+    /// <summary>A player in a seat: which one (never by its key: an earlier build could save two under one), and who sits in it.</summary>
     struct MCSeated
     {
-        std::string Key;
+        size_t Seat = 0;
         uint32_t Player = 0;
     };
 
     std::vector<MCSeated> SeatedNow() const;
     /// <summary>
-    /// The host: a seating its disk didn't take undone: the campaign as last saved, which every guest holds, with
-    /// <paramref name="seated"/> in their seats as before it, and the player told (<see cref="TellNotSaved"/>).
+    /// The host: a seating its disk didn't take undone, or a CHANGE that failed (<see cref="HostInRoom"/>): the campaign as
+    /// last saved, which every guest holds, read again, with <paramref name="seated"/> in their seats as before it, and the
+    /// player told of a save not kept (<see cref="TellNotSaved"/>).
     /// </summary>
     void UndoSeating(const std::vector<MCSeated>& seated);
     /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>

@@ -1874,12 +1874,27 @@ TEST_CASE_ISOLATED("game: an internet host's room keeps its mission on the servi
 
 namespace
 {
-    /// <summary>
-    /// Bob's room, on <paramref name="port"/>, left to this game as he drops, in the battle (<paramref name="battle"/>) or
-    /// in the room: this game lists it so on the service, on its mission.
-    /// </summary>
-    void CheckLeftGameListed(std::string_view port, bool battle)
+    /// <summary>Where Bob's game is as he leaves it: in its room, in its battle, or in its room back from a match's planning.</summary>
+    enum class MCLeftIn
     {
+        Room,
+        Battle,
+        RoomAgain
+    };
+
+    /// <summary>
+    /// Bob's room, on <paramref name="port"/>, left to this game as he drops, <paramref name="left"/>: this game lists it
+    /// so on the service, on its mission. (Back from a planning, a launcher started this game, and no mission is picked.)
+    /// </summary>
+    void CheckLeftGameListed(std::string_view port, MCLeftIn left)
+    {
+        const bool battle = left == MCLeftIn::Battle;
+
+        struct MCLauncherScope
+        {
+            ~MCLauncherScope() { LaunchedFromLobby = false; }
+        } const launcherScope;
+
         constexpr std::string_view Mission = "Arena";
         constexpr int32_t MatchPlayers = 3;
         const MCTestGame::SaveGameCleanup saves;
@@ -1903,6 +1918,21 @@ namespace
         GlobalLog()->Room.MissionName = Mission;
         REQUIRE(SettleUntil([&] { return manager.Internet->Update() == MCInternetGame::Stage::Ready; }));
 
+        // Bob's START closed the room; his match's planning over, its other team gone, everyone's back in it, open again
+        // (MCRoomEnd::PlanningBackToRoom).
+        if (left == MCLeftIn::RoomAgain)
+        {
+            LaunchedFromLobby = true;
+            bob->Lock();
+            REQUIRE(SettleUntil([&] { return manager.SessionLocked(); }));
+            game->InLogistics = true;
+            bob->Unlock();
+            REQUIRE(SettleUntil(
+                [&] { return (manager.CurrentSession()->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) == 0; }));
+            bob->SendRoomAgain(ann);
+            REQUIRE(SettleUntil([&] { return !game->InLogistics; }));
+        }
+
         // Bob's START; then the mission, the room's screens let go (a campaign's stands in for it).
         if (battle)
         {
@@ -1923,7 +1953,13 @@ namespace
         bob.reset();
         REQUIRE(SettleUntil([&] { return manager.IsHost && service.Room().has_value(); }));
         CHECK(service.Room()->at("battle") == battle);
-        CHECK_EQ(service.Room()->value("mission", std::string()), std::string(Mission));
+
+        // (A room up again has the mission its host loads next, which this Bob doesn't.)
+        if (left != MCLeftIn::RoomAgain)
+        {
+            CHECK_EQ(service.Room()->value("mission", std::string()), std::string(Mission));
+        }
+
         IsMPlayerGame = false;
     }
 }
@@ -1936,7 +1972,7 @@ TEST_CASE_ISOLATED("game: an internet battle its host dropped from is still list
 {
     if (MCTestGame::Available())
     {
-        CheckLeftGameListed("29696", true);
+        CheckLeftGameListed("29696", MCLeftIn::Battle);
     }
 }
 
@@ -1945,7 +1981,20 @@ TEST_CASE_ISOLATED("game: an internet room its host dropped from is listed open"
 {
     if (MCTestGame::Available())
     {
-        CheckLeftGameListed("29697", false);
+        CheckLeftGameListed("29697", MCLeftIn::Room);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): an internet room back from a match's planning, left to a guest whose launcher started its game,
+/// is listed open. Red before: that game kept the match's lock, and listed the room in battle, which nobody could join.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: an internet room back from a match's planning is listed open by the launcher's guest it's left to")
+{
+    if (MCTestGame::Available())
+    {
+        CheckLeftGameListed("29871", MCLeftIn::RoomAgain);
     }
 }
 

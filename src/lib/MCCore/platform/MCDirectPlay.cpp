@@ -131,8 +131,8 @@ namespace
     constexpr uint64_t LanRolloverTryEveryMs = 500;
     /// <summary>
     /// Port-only (Redux HD): how long a host must have been silent for the games service's word that it's gone to count
-    /// (MCDirectPlay::SetHostWords). The word alone is no proof: a host's socket to the service can drop with its game
-    /// going on, and that game's pings come every 2 seconds.
+    /// (MCDirectPlay::SetHostWords), at least. The word alone is no proof: a host's socket to the service can drop with
+    /// its game going on, and that game's pings come every 2 seconds.
     /// </summary>
     constexpr uint64_t HostSilenceMs = 3000;
     /// <summary>
@@ -2109,8 +2109,10 @@ struct MCDirectPlay::Impl
     /// <summary>
     /// Port-only (Redux HD), a joiner: whether the games service's word (<see cref="HostWords"/>) and the hub's own silence
     /// say together that it's gone, long before the link's end would. That another machine has the game counts for every
-    /// joiner; that the hub is away from the service, for the next in line alone, which takes the session over. A hub
-    /// heard after the word is alive, and it takes another word to doubt it again.
+    /// joiner; that the hub is away from the service, for the next in line alone, which takes the session over, and only
+    /// with a silence after it as long as the one before it: a short drop of the hub's own line makes both that silence and
+    /// the word, which comes as the line is back, and the hub's link then sends again within about as long as the line was
+    /// down (its tries' gaps double). A hub heard after the word is alive, and it takes another word to doubt it again.
     /// </summary>
     bool HubGone()
     {
@@ -2139,7 +2141,9 @@ struct MCDirectPlay::Impl
             return false;
         }
 
-        if (NowMs() - Server.HeardAt < HostSilenceMs)
+        const uint64_t silentSince = Word == HubWord::Moved ? Server.HeardAt : std::max(Server.HeardAt, WordAt);
+
+        if (NowMs() - silentSince < std::max(HostSilenceMs, silentSince - Server.HeardAt))
         {
             return false;
         }

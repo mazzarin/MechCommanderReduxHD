@@ -143,38 +143,21 @@ namespace
     }
 
     /// <summary>
-    /// Reads a chassis's maximum internal structure from its packet in the object packet file; any failure is fatal
-    /// (0xbeef0006). A chassis with no packet keeps none.
+    /// Reads a chassis's maximum internal structure (<see cref="MechChassisInternals"/>); any failure is fatal
+    /// (0xbeef0006).
     /// </summary>
     void ReadChassisInternals(MCLogMech& mech)
     {
-        MCPacketFile objects;
-        const int32_t result = objects.Open(GamePath(ObjectPath, ObjectPakName));
-        Assert(result == 0, 0, "(AddMech) could not open file 8");
+        const auto internals = MechChassisInternals(mech.Chassis);
 
-        if (objects.SeekPacket(static_cast<int32_t>(mech.Chassis)) != 0)
-        {
-            return;
-        }
-
-        MCFitIniFile chassis;
-
-        if (chassis.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
-            chassis.SeekBlock("InternalStructure") != 0)
+        if (!internals.has_value())
         {
             Fatal(static_cast<int32_t>(0xbeef0006));
         }
 
         for (size_t location = 0; location < MCLogMech::NumBodyLocations; ++location)
         {
-            const MCFitResult<uint8_t> points = chassis.Read<uint8_t>(MechLocationBlocks[location]);
-
-            if (!points.has_value())
-            {
-                Fatal(static_cast<int32_t>(0xbeef0006));
-            }
-
-            mech.Internals[location].MaxArmor = *points;
+            mech.Internals[location].MaxArmor = (*internals)[location];
         }
     }
 
@@ -254,6 +237,41 @@ namespace
 
         return jumpJets < 4 ? 0x55 : 0x50;
     }
+}
+
+std::optional<std::array<uint8_t, MCLogMech::NumBodyLocations>> MechChassisInternals(uint32_t chassis)
+{
+    std::array<uint8_t, MCLogMech::NumBodyLocations> internals{};
+    MCPacketFile objects;
+    const int32_t result = objects.Open(GamePath(ObjectPath, ObjectPakName));
+    Assert(result == 0, 0, "(AddMech) could not open file 8");
+
+    if (objects.SeekPacket(static_cast<int32_t>(chassis)) != 0)
+    {
+        return internals;
+    }
+
+    MCFitIniFile file;
+
+    if (file.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
+        file.SeekBlock("InternalStructure") != 0)
+    {
+        return std::nullopt;
+    }
+
+    for (size_t location = 0; location < MCLogMech::NumBodyLocations; ++location)
+    {
+        const MCFitResult<uint8_t> points = file.Read<uint8_t>(MechLocationBlocks[location]);
+
+        if (!points.has_value())
+        {
+            return std::nullopt;
+        }
+
+        internals[location] = *points;
+    }
+
+    return internals;
 }
 
 auto MCLogMechList::AddMech(MCFitIniFile& file, bool required, bool sorted, bool widgets) -> std::shared_ptr<MCLogMech>

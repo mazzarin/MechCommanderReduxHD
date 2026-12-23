@@ -265,6 +265,12 @@ public:
     /// <returns>Whether it was opened (false when not hosting, or the session is another machine's).</returns>
     bool ReopenSession();
     /// <summary>
+    /// Port fix (Redux HD): the match the session was locked for is over on this machine, its room up again in the same
+    /// session: this machine holds it locked no more (a guest's launcher's game too, which took the host's lock for its
+    /// own). The host opens it to new players itself (<see cref="ReopenSession"/>).
+    /// </summary>
+    void ForgetLock() { _SessionLocked = false; }
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.
@@ -383,6 +389,10 @@ public:
     /// match started). Before that its room takes players until START.
     /// </summary>
     [[nodiscard]] bool SessionLocked() const { return _SessionLocked; }
+    /// <summary>The free messages a session begins with (1998's 900).</summary>
+    static constexpr size_t MessagesKeptFree = 900;
+    /// <summary>How many messages are free now.</summary>
+    size_t FreeMessages();
     /// <summary>
     /// Re-enumerates the sessions of this game on the current connection: those that answered within a moment, or (not
     /// <paramref name="waitForAnswers"/>, a search repeated every few seconds) those that answered by now, the answers to
@@ -764,8 +774,8 @@ private:
     /// <summary>EnumGroups callback: adds group <paramref name="groupID"/>.</summary>
     void NewGroupEnumeration(uint32_t groupID, const DPNAME& name, uint32_t flags);
     /// <summary>
-    /// Creates this machine's player named <paramref name="playerName"/> in the current session, adds 900 messages to
-    /// the pool and enumerates the players and groups.
+    /// Creates this machine's player named <paramref name="playerName"/> in the current session, tops up the free
+    /// messages (<see cref="MessagesKeptFree"/>) and enumerates the players and groups.
     /// </summary>
     /// <returns>0 or the DirectPlay error.</returns>
     int32_t CreatePlayer(std::string_view playerName);

@@ -350,7 +350,7 @@ namespace MCTestGuest
         SendBytes(to, message);
     }
 
-    void Guest::VerifyInCoop(uint32_t from, std::span<const uint8_t> message)
+    void Guest::Verify(uint32_t from, std::span<const uint8_t> message)
     {
         if (message.size() < sizeof(MCFIGuaranteedMessageHeader) || (LinkupHeaderOf(message) & FIMSG_GUARANTEED) == 0)
         {
@@ -367,14 +367,17 @@ namespace MCTestGuest
                 mine != numbers.PlayerIDs.end() ? static_cast<int32_t>(mine - numbers.PlayerIDs.begin()) : _Number;
         }
 
-        _InCoop = _InCoop || type == static_cast<uint16_t>(MCMPMessageType::CoopSeats);
+        if (type == static_cast<uint16_t>(MCMPMessageType::CoopSeats))
+        {
+            _Verifies = true;
+        }
 
         if (_Number >= 0)
         {
             _ToVerify.push_back(LinkupSendCount(message, _Number));
         }
 
-        if (!_InCoop)
+        if (!_Verifies)
         {
             return;
         }
@@ -412,7 +415,7 @@ namespace MCTestGuest
     {
         if (from != 0)
         {
-            VerifyInCoop(from, message);
+            Verify(from, message);
         }
 
         Answer(from, message);

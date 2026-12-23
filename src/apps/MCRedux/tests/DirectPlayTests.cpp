@@ -1288,7 +1288,7 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD): an internet game's host gone, its link still up (the link's own end takes up to 31 seconds).
-/// The service's word that the host is away, with 3 seconds of silence from it, has the next in line take the session
+/// The service's word that the host is away, with 3 seconds of silence after it, has the next in line take the session
 /// over; Cat, who isn't, waits however long the silence for the word that the game has a new host, which counts at once.
 /// Under the new host that word is spent: silence alone is nothing, and the next word begins it again.
 /// </summary>
@@ -1301,6 +1301,7 @@ TEST_CASE(
     machines.HostIsHeard();
     machines.ToAnn.Away++;
     machines.ToCat.Away++;
+    CHECK(!machines.AnnTakesOver());
     machines.Pass(NotYetSilent);
     CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent - NotYetSilent);
@@ -1316,6 +1317,8 @@ TEST_CASE(
     machines.Pass(LongSilence);
     CHECK(!machines.CatTakesOver());
     machines.ToCat.Away++;
+    CHECK(!machines.CatTakesOver());
+    machines.Pass(LongSilence);
     CHECK(machines.CatTakesOver());
 }
 
@@ -1368,6 +1371,42 @@ TEST_CASE(
     CHECK(!session.CatMachine.RollingOver());
 
     machines.ToAnn.Away++;
+    CHECK(!machines.AnnTakesOver());
+    machines.Pass(LongSilence);
+    CHECK(machines.AnnTakesOver());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's own line to the internet dropped for 4 seconds, its game alive all along: nothing
+/// came from it, and the service hears its socket close only as the line is back, before the players hear it again: its
+/// link sends what was lost again within about as long as the line was down (its tries' gaps double). The silence before
+/// the word is no proof with it, as one drop makes both; only one as long after it is.
+/// </summary>
+TEST_CASE("directplay: a host whose line dropped for 4 seconds, its socket to the service with it, keeps its session")
+{
+    constexpr auto LineDown = std::chrono::seconds(4);
+    // The try before the last just missed the line, the first of them 0.25 seconds after what was lost.
+    constexpr auto SentAgain = std::chrono::milliseconds(3750);
+    ClockedMachines machines(29736);
+    machines.OnInternet();
+    machines.HostIsHeard();
+    machines.Pass(LineDown);
+    machines.ToAnn.Away++;
+    machines.ToCat.Away++;
+    CHECK(!machines.AnnTakesOver());
+    CHECK(!machines.CatTakesOver());
+    machines.Pass(SentAgain);
+    CHECK(!machines.AnnTakesOver());
+    machines.HostIsHeard();
+    machines.Pass(LongSilence);
+    CHECK(!machines.AnnTakesOver());
+    CHECK(!machines.CatTakesOver());
+
+    // Gone at last.
+    machines.HostIsHeard();
+    machines.ToAnn.Away++;
+    CHECK(!machines.AnnTakesOver());
+    machines.Pass(Silent);
     CHECK(machines.AnnTakesOver());
 }
 
@@ -1405,6 +1444,7 @@ TEST_CASE(
     ThreeMachines& session = machines.Session;
     machines.HostIsHeard();
     machines.ToAnn.Away++;
+    CHECK(!machines.AnnTakesOver());
     machines.Pass(Silent);
     REQUIRE(machines.AnnTakesOver());
 

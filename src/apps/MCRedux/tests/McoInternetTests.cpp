@@ -241,6 +241,63 @@ namespace
             { return relay.Dial(); }, MCFakeMcoService::Content, PollLeast, PollMost);
     }
 
+    /// <summary>
+    /// MCO's word on why the player is out of its room (MCMcoSeen::Left) at the moment the match's link to the relay is
+    /// let go: what the game finds when it notices the lost link first. Kept from <see cref="Watch"/> on.
+    /// </summary>
+    class MCWordAtLinksEnd
+    {
+    public:
+        void Watch() { _Watching = true; }
+
+        std::string Heard() const
+        {
+            const std::scoped_lock lock(_Lock);
+            return _Heard;
+        }
+
+        void LinkEnds()
+        {
+            if (_Watching.exchange(false))
+            {
+                const std::scoped_lock lock(_Lock);
+                _Heard = MCMcoRooms::Now().Seen().Left;
+            }
+        }
+
+    private:
+        std::atomic<bool> _Watching = false;
+        mutable std::mutex _Lock;
+        std::string _Heard;
+    };
+
+    /// <summary>A link to the relay (<paramref name="link"/>) that tells <paramref name="word"/> as it's let go.</summary>
+    class MCToldStream final : public MCMcoBridge::MCStream
+    {
+    public:
+        MCToldStream(std::unique_ptr<MCMcoBridge::MCStream> link, MCWordAtLinksEnd& word)
+            : _Link(std::move(link)), _Word(word)
+        {
+        }
+
+        ~MCToldStream() override { _Word.LinkEnds(); }
+        MCToldStream(const MCToldStream&) = delete;
+        MCToldStream& operator=(const MCToldStream&) = delete;
+
+        MCSocket::Handle Socket() const override { return _Link->Socket(); }
+        bool Buffered() const override { return _Link->Buffered(); }
+        int Read(std::span<uint8_t> data) override { return _Link->Read(data); }
+
+        std::expected<void, std::string> Write(std::span<const uint8_t> data, int timeoutMs) override
+        {
+            return _Link->Write(data, timeoutMs);
+        }
+
+    private:
+        std::unique_ptr<MCMcoBridge::MCStream> _Link;
+        MCWordAtLinksEnd& _Word;
+    };
+
     bool Has(const Rows& rows, std::string_view row)
     {
         return std::ranges::find(rows, row) != rows.end();
@@ -509,6 +566,11 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     Shot("mco internet 8 back in room");
 }
 
+/// <summary>
+/// Removed in the match, the player's game may notice its lost link before anything else: MCO's word is there by then, so
+/// the one dialog says who removed them. Red before: the word came after the link's end, and a game quick to notice said
+/// it had lost the connection to BOB's game.
+/// </summary>
 TEST_CASE_ISOLATED("game: a player removed from a MechCommander Online room is told who removed them over INTERNET's "
                    "list, in the room or in its match, in one dialog")
 {
@@ -526,7 +588,19 @@ TEST_CASE_ISOLATED("game: a player removed from a MechCommander Online room is t
     ThreeRooms(mco);
     MCFakeMcoRelay::MCRelay relay;
     REQUIRE(relay.Port() != 0);
-    const MCMcoScope mcoScope(RelaySetup(mco, relay));
+    MCWordAtLinksEnd word;
+    MCMcoSetup setup = RelaySetup(mco, relay);
+    setup.Dial = [&](const MCMcoApi::MCMatch&) -> MCMcoBridge::MCDial
+    {
+        return [dial = relay.Dial(), &word]() -> std::expected<std::unique_ptr<MCMcoBridge::MCStream>, std::string>
+        {
+            return dial().transform(
+                [&word](std::unique_ptr<MCMcoBridge::MCStream> link) -> std::unique_ptr<MCMcoBridge::MCStream>
+                { return std::make_unique<MCToldStream>(std::move(link), word); });
+        };
+    };
+
+    const MCMcoScope mcoScope(std::move(setup));
     REQUIRE(MCTestGame::StartLogistics());
     MCGamesScreen& screen = OpenWithRooms(list, 4);
     screen.SetPlayerName("Hawkeye");
@@ -551,8 +625,10 @@ TEST_CASE_ISOLATED("game: a player removed from a MechCommander Online room is t
     mco.StartMatch(SolarisId);
     REQUIRE(SettleUntil([] { return InRoom(); }));
     REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::Playing; }));
+    word.Watch();
     mco.Kick(SolarisId, "Hawkeye", "BOB");
     REQUIRE(SettleUntil([] { return OnInternet() && !DialogText().empty(); }));
+    CHECK_EQ(word.Heard(), "BOB removed you from the room.");
     CHECK_EQ(DialogText(), "BOB removed you from the room.");
     CHECK(!screen.Seen().InRoom);
     CHECK(MultiPlayer() == nullptr || MultiPlayer()->SessionManager->CurrentSession() == nullptr);
@@ -1044,23 +1120,31 @@ TEST_CASE_ISOLATED("game: an internet game off MechCommander Online for its batt
     const auto off = [] { return !MCMcoRooms::Now().Seen().Room.has_value(); };
     const size_t others = rooms() - 1;
 
-    // The planning begun with none of its players in MCO's room: MCO can't start the match, and the game leaves it.
+    // The planning begun with none of its players in MCO's room: MCO can't start the match, and the game leaves it. It
+    // isn't asked for in the planning, nor in the load after it.
     MCMcoSeats::MatchStarts();
     MultiPlayer()->InLogistics = true;
     REQUIRE(SettleUntil([&] { return off() && rooms() == others; }));
-    MCMcoSeats::RehostDueForTests();
     constexpr int32_t Looks = 5;
 
-    for (int32_t look = 0; look < Looks; look++)
+    for (const bool loading : {false, true})
     {
-        Settle();
+        const MCTest::Scope scope(loading ? "in the load" : "in the planning");
+        MultiPlayer()->InLogistics = !loading;
+        MultiPlayer()->PrepareScenarioReceived = loading;
+        MCMcoSeats::RehostDueForTests();
+
+        for (int32_t look = 0; look < Looks; look++)
+        {
+            Settle();
+        }
+
+        CHECK_EQ(rooms(), others);
+        CHECK(off());
     }
 
-    CHECK_EQ(rooms(), others);
-    CHECK(off());
-
     // Back in the room, it's hosted there again.
-    MultiPlayer()->InLogistics = false;
+    MultiPlayer()->PrepareScenarioReceived = false;
     CHECK(!OwnMcoRoom(standIns.Mco).empty());
 }
 
