@@ -985,6 +985,10 @@ namespace
     constexpr std::string_view FailsBetween = "fails-between";
     /// <summary>A test whose process ends as if it had passed, before it does.</summary>
     constexpr std::string_view EndsEarly = "ends-early";
+    /// <summary>A test that holds the output's lock, and doesn't end.</summary>
+    constexpr std::string_view HoldsOutput = "holds-output";
+    /// <summary>A test that ends leaving a process of its own running, which holds its output.</summary>
+    constexpr std::string_view LeavesOne = "leaves-one";
     /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
     constexpr std::string_view SaysTime = "says-time";
     constexpr std::string_view AsksForLonger = "asks-for-longer";
@@ -1117,6 +1121,69 @@ TEST_CASE("tests: a test that never ends among those of the runner's own process
 
     CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
 }
+
+/// <summary>
+/// A test that holds the output's lock as it hangs is ended at its time all the same: what ends it waited for the lock to
+/// say so, as long as the test held it.
+/// </summary>
+TEST_CASE("tests: a test holding its output's lock is ended at its time too")
+{
+    constexpr std::string_view Outlasted = "it outlasted its time";
+
+    if (MCTest::Option(FaultOption) == HoldsOutput)
+    {
+#ifdef _WIN32
+        _lock_file(stdout);
+#else
+        flockfile(stdout);
+#endif
+        std::this_thread::sleep_for(FarPast);
+        std::cout << Outlasted << std::endl;
+#ifdef _WIN32
+        _unlock_file(stdout);
+#else
+        funlockfile(stdout);
+#endif
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(HoldsOutput)}},
+                          std::nullopt, ShortLife)
+            .get();
+    const bool ended = CHECK(!output.contains(Outlasted));
+
+    if (!CHECK(!passed) || !ended)
+    {
+        ShowRun(output);
+    }
+}
+
+#ifndef _WIN32
+/// <summary>
+/// A run waits for a test's process no longer than the test's time and a little: one that left a process of its own
+/// holding its output held the run as long as that one took. (Started by the shell, so not on Windows.)
+/// </summary>
+TEST_CASE_ISOLATED("tests: a run waits no longer than a test's time for what the test left running")
+{
+    if (MCTest::Option(FaultOption) == LeavesOne)
+    {
+        // Past what the run waits, and no longer: it holds this test's own output too.
+        CHECK_EQ(std::system("sleep 20 &"), 0);
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(LeavesOne)}}, ShortLife)
+            .get();
+    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName())));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
+}
+#endif
 
 namespace
 {

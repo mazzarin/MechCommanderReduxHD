@@ -290,6 +290,13 @@ namespace
     /// with <c>--only</c> has none: a sweep or a debugger takes as long as it takes.
     /// </summary>
     constexpr std::chrono::seconds TestLife{900};
+    /// <summary>The most a process out of time waits to say so: what hangs may hold its output too.</summary>
+    constexpr std::chrono::seconds LastWordsTime{2};
+    /// <summary>
+    /// How much longer than a test's time a run waits for a word of the process it runs in. That one ends itself, naming
+    /// it; this is for one that can't, or that left a process of its own holding its output.
+    /// </summary>
+    constexpr std::chrono::seconds RunsPatience{10};
     /// <summary>What starts a tool's name: a test that does nothing without its option, and hours of work with it.</summary>
     constexpr std::string_view ToolPrefix = "tool: ";
     /// <summary>
@@ -323,6 +330,8 @@ namespace
         return MCFileSystem::ToUtf8(full.lexically_normal());
     }
 
+    /// <summary>What starts the line a test's start prints, before its name.</summary>
+    constexpr std::string_view RunMark = "[ RUN  ] ";
     /// <summary>What starts the line a test's end prints, by whether it passed, failed or was skipped, and what ends
     /// it after its time.</summary>
     constexpr std::string_view PassedMark = "[   OK ] ";
@@ -401,10 +410,11 @@ namespace
         return std::format("--only \"{}\"", name);
     }
 
-    /// <summary>The time <paramref name="test"/> has where each has <paramref name="life"/>: a tool, all it needs.</summary>
-    std::optional<std::chrono::seconds> LifeOf(const MCTest::TestCase& test, std::optional<std::chrono::seconds> life)
+    /// <summary>The time the test <paramref name="name"/> has where each has <paramref name="life"/>: a tool, all it
+    /// needs.</summary>
+    std::optional<std::chrono::seconds> LifeOf(std::string_view name, std::optional<std::chrono::seconds> life)
     {
-        return test.Name.starts_with(ToolPrefix) ? std::nullopt : life;
+        return name.starts_with(ToolPrefix) ? std::nullopt : life;
     }
 
     /// <summary>
@@ -415,7 +425,7 @@ namespace
                                 const std::optional<std::filesystem::path>& tempFolder,
                                 std::optional<std::chrono::seconds> life)
     {
-        return ChildCommand(program, OnlyTest(test.Name), {}, tempFolder, LifeOf(test, life));
+        return ChildCommand(program, OnlyTest(test.Name), {}, tempFolder, LifeOf(test.Name, life));
     }
 
     /// <summary>
@@ -476,10 +486,12 @@ namespace
 
     /// <summary>
     /// Runs <paramref name="command"/> (UTF-8), keeping what it prints, and printing it as it comes when
-    /// <paramref name="echo"/> says.
+    /// <paramref name="echo"/> says; <paramref name="heard"/> is called with all of it so far as it starts and at each
+    /// word of it.
     /// </summary>
     /// <returns>Whether it exited 0, and its output (or why it couldn't start).</returns>
-    std::pair<bool, std::string> RunCaptured(const std::string& command, Echo echo)
+    std::pair<bool, std::string> RunCaptured(const std::string& command, Echo echo,
+                                             const std::function<void(std::string_view output)>& heard)
     {
         std::cout << std::flush;
 #ifdef _WIN32
@@ -497,10 +509,12 @@ namespace
 
         std::string output;
         std::array<char, OutputChunk> chunk{};
+        heard(output);
 
         for (size_t read = 0; (read = std::fread(chunk.data(), 1, chunk.size(), pipe)) > 0;)
         {
             output.append(chunk.data(), read);
+            heard(output);
 
             if (echo == Echo::Yes)
             {
@@ -579,6 +593,152 @@ namespace
         return run;
     }
 
+    /// <summary>
+    /// The clock of what this process is at (a test, or what comes before the first and after the last): once that has
+    /// had its time, the process ends as failed, naming it. Its thread keeps it, so it still runs while the program's
+    /// statics go.
+    /// </summary>
+    class RunClock : public std::enable_shared_from_this<RunClock>
+    {
+    public:
+        /// <summary>
+        /// Starts the clock again, for <paramref name="what"/>, which has <paramref name="life"/> (none: as long as it
+        /// takes).
+        /// </summary>
+        void Start(std::string_view what, std::optional<std::chrono::seconds> life)
+        {
+            {
+                const std::scoped_lock guard(_Lock);
+
+                // What came before had its time all the same, where the clock's thread is late to say so (a busy machine).
+                if (Up())
+                {
+                    End();
+                }
+
+                _What = what;
+                _Life = life;
+                _Started = std::chrono::steady_clock::now();
+            }
+
+            _Changed.notify_one();
+
+            if (life.has_value() && !std::exchange(_Watched, true))
+            {
+                std::thread([clock = shared_from_this()] { clock->Watch(); }).detach();
+            }
+        }
+
+        /// <summary>The time what the process is at has left, a second at least; none when it has as long as it takes.</summary>
+        std::optional<std::chrono::seconds> Left()
+        {
+            constexpr std::chrono::seconds Least{1};
+            const std::scoped_lock guard(_Lock);
+
+            if (!_Life.has_value())
+            {
+                return std::nullopt;
+            }
+
+            return std::max(
+                std::chrono::duration_cast<std::chrono::seconds>(_Started + *_Life - std::chrono::steady_clock::now()),
+                Least);
+        }
+
+    private:
+        /// <summary>Whether what the process is at has had its time.</summary>
+        bool Up() const { return _Life.has_value() && std::chrono::steady_clock::now() >= _Started + *_Life; }
+
+        /// <summary>Waits until what the process is at has had its time, and ends the process.</summary>
+        void Watch()
+        {
+            std::unique_lock guard(_Lock);
+
+            while (!Up())
+            {
+                if (_Life.has_value())
+                {
+                    const auto end = _Started + *_Life;
+                    _Changed.wait_until(guard, end);
+                }
+                else
+                {
+                    _Changed.wait(guard);
+                }
+            }
+
+            End();
+        }
+
+        /// <summary>
+        /// Ends the process as failed, naming what had its time as a run that ends by itself names what failed. Said by
+        /// a thread of its own, and not waited for past <see cref="LastWordsTime"/>: what hangs may hold the output's lock,
+        /// or nothing may read it.
+        /// </summary>
+        [[noreturn]] void End() const
+        {
+            std::promise<void> said;
+            std::thread(
+                [&]
+                {
+                    std::cout << std::format("  ended after its {0} seconds: {1}\n{2}{1}\n", _Life->count(), _What,
+                                             FailedLine)
+                              << std::flush;
+                    said.set_value();
+                })
+                .detach();
+            // (Said or not, the process ends.)
+            static_cast<void>(said.get_future().wait_for(LastWordsTime));
+            std::_Exit(EXIT_FAILURE);
+        }
+
+        std::mutex _Lock;
+        std::condition_variable _Changed;
+        std::string _What;
+        std::optional<std::chrono::seconds> _Life;
+        std::chrono::steady_clock::time_point _Started;
+        /// <summary>Whether its thread runs; the thread's alone that starts it.</summary>
+        bool _Watched = false;
+    };
+
+    /// <summary>
+    /// A run's clock on a process it started: at each word of it (<see cref="RunCaptured"/>'s heard) the clock starts again
+    /// for the test its lines say it's at, with <see cref="RunsPatience"/> past that test's time.
+    /// </summary>
+    class ProcessWatch
+    {
+    public:
+        /// <param name="what">What the process is for, until it says a test.</param>
+        /// <param name="life">The time each of its tests has.</param>
+        ProcessWatch(RunClock& clock, std::string_view what, std::optional<std::chrono::seconds> life)
+            : _Clock(clock), _At(what), _Life(life)
+        {
+        }
+
+        /// <summary>The process's output so far, <paramref name="output"/>.</summary>
+        void Heard(std::string_view output)
+        {
+            for (size_t end = 0; (end = output.find('\n', _Read)) != std::string_view::npos; _Read = end + 1)
+            {
+                if (const std::string_view line = output.substr(_Read, end - _Read); line.starts_with(RunMark))
+                {
+                    const std::string_view name = line.substr(RunMark.size());
+                    _At = name.ends_with('\r') ? name.substr(0, name.size() - 1) : name;
+                }
+            }
+
+            _Clock.Start(_At,
+                         LifeOf(_At, _Life).transform([](std::chrono::seconds time) { return time + RunsPatience; }));
+        }
+
+    private:
+        RunClock& _Clock;
+        std::string _At;
+        std::optional<std::chrono::seconds> _Life;
+        /// <summary>How much of the output is read, to the last line's end.</summary>
+        size_t _Read = 0;
+    };
+
     /// <summary>A command run beside the isolated tests' workers: what it is, and the name its output is printed under.</summary>
     struct BesideCommand
     {
@@ -635,12 +795,23 @@ namespace
             std::cout << ProcMark << name << "\n" << output << std::flush;
         };
 
+        // Each worker's process under a clock of the worker's own, stopped once it has none.
+        const auto runUnder = [life](RunClock& clock, const std::string& command, std::string_view name)
+        {
+            ProcessWatch watch(clock, name, life);
+            auto result = RunCaptured(command, Echo::No, [&](std::string_view output) { watch.Heard(output); });
+            clock.Start({}, std::nullopt);
+            return result;
+        };
+
         const auto work = [&](const std::filesystem::path& folder)
         {
+            const auto clock = std::make_shared<RunClock>();
+
             for (size_t i = next++; i < tests.size(); i = next++)
             {
                 const MCTest::TestCase& test = tests[i];
-                const auto [passed, output] = RunCaptured(IsolatedCommand(program, test, folder, life), Echo::No);
+                const auto [passed, output] = runUnder(*clock, IsolatedCommand(program, test, folder, life), test.Name);
                 run.Runs[i] = IsolatedRunOf(test, passed, output);
                 print(test.Name, output);
             }
@@ -654,7 +825,8 @@ namespace
             workers.emplace_back(
                 [&]
                 {
-                    auto result = RunCaptured(beside->Command, Echo::No);
+                    const auto clock = std::make_shared<RunClock>();
+                    auto result = runUnder(*clock, beside->Command, beside->Name);
                     print(beside->Name, result.second);
                     run.Beside = std::move(result);
                 });
@@ -681,85 +853,6 @@ namespace
         return error == std::errc() && end == text.data() + text.size() && count >= 1 ? std::optional(count)
                                                                                       : std::nullopt;
     }
-
-    /// <summary>
-    /// The clock of what this process is at (a test, or what comes before the first and after the last): once that has
-    /// had its time, the process ends as failed, naming it. Its thread keeps it, so it still runs while the program's
-    /// statics go.
-    /// </summary>
-    class RunClock : public std::enable_shared_from_this<RunClock>
-    {
-    public:
-        /// <summary>
-        /// Starts the clock again, for <paramref name="what"/>, which has <paramref name="life"/> (none: as long as it
-        /// takes).
-        /// </summary>
-        void Start(std::string_view what, std::optional<std::chrono::seconds> life)
-        {
-            {
-                const std::scoped_lock guard(_Lock);
-                _What = what;
-                _Life = life;
-                _Started = std::chrono::steady_clock::now();
-            }
-
-            _Changed.notify_one();
-
-            if (life.has_value() && !std::exchange(_Watched, true))
-            {
-                std::thread([clock = shared_from_this()] { clock->Watch(); }).detach();
-            }
-        }
-
-        /// <summary>The time what the process is at has left, a second at least; none when it has as long as it takes.</summary>
-        std::optional<std::chrono::seconds> Left()
-        {
-            constexpr std::chrono::seconds Least{1};
-            const std::scoped_lock guard(_Lock);
-
-            if (!_Life.has_value())
-            {
-                return std::nullopt;
-            }
-
-            return std::max(
-                std::chrono::duration_cast<std::chrono::seconds>(_Started + *_Life - std::chrono::steady_clock::now()),
-                Least);
-        }
-
-    private:
-        /// <summary>Waits until what the process is at has had its time, and ends the process.</summary>
-        void Watch()
-        {
-            std::unique_lock guard(_Lock);
-
-            while (!_Life.has_value() || std::chrono::steady_clock::now() < _Started + *_Life)
-            {
-                if (_Life.has_value())
-                {
-                    const auto end = _Started + *_Life;
-                    _Changed.wait_until(guard, end);
-                }
-                else
-                {
-                    _Changed.wait(guard);
-                }
-            }
-
-            // Named as a run that ends by itself names what failed.
-            std::cout << std::format("  ended after its {0} seconds: {1}\n{2}{1}\n", _Life->count(), _What, FailedLine)
-                      << std::flush;
-            std::_Exit(EXIT_FAILURE);
-        }
-
-        std::mutex _Lock;
-        std::condition_variable _Changed;
-        std::string _What;
-        std::optional<std::chrono::seconds> _Life;
-        std::chrono::steady_clock::time_point _Started;
-        /// <summary>Whether its thread runs; the main thread's alone.</summary>
-        bool _Watched = false;
-    };
 
     /// <summary>
     /// Makes <paramref name="folder"/> (UTF-8) this process's temporary folder (what temp_directory_path gives).
@@ -868,8 +961,9 @@ namespace
                 ? *tempFolder
                 : std::filesystem::temp_directory_path(error) / std::format("mc_tests_peer_{}", PeersStarted++);
         std::filesystem::create_directories(folder, error);
+        // (The test that waits for it has a clock.)
         return std::async(std::launch::async, [command = ChildCommand(ProgramPath(), selection, options, folder, life)]
-                          { return RunCaptured(command, Echo::No); });
+                          { return RunCaptured(command, Echo::No, [](std::string_view) {}); });
     }
 }
 
@@ -1140,18 +1234,17 @@ int main(int argc, char** argv)
     {
         if (test.Isolated && !only)
         {
-            // Its own process keeps its time.
-            clock->Start(test.Name, std::nullopt);
             std::cout << ProcMark << test.Name << std::endl;
-            const auto [passed, output] =
-                RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, life), Echo::Yes);
+            ProcessWatch watch(*clock, test.Name, life);
+            const auto [passed, output] = RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, life),
+                                                      Echo::Yes, [&](std::string_view said) { watch.Heard(said); });
             count(test, IsolatedRunOf(test, passed, output));
             continue;
         }
 
-        state.Life = only ? life : LifeOf(test, life);
+        state.Life = only ? life : LifeOf(test.Name, life);
         clock->Start(test.Name, state.Life);
-        std::cout << "[ RUN  ] " << test.Name << std::endl;
+        std::cout << RunMark << test.Name << std::endl;
         const size_t failuresBefore = state.Failures;
         const auto start = std::chrono::steady_clock::now();
         state.Current = test.Name;
@@ -1215,7 +1308,7 @@ int main(int argc, char** argv)
             sharing.empty() ? std::nullopt
                             : std::optional<BesideCommand>({.Command = InProcessCommand(arguments[0], filters, life),
                                                             .Name = std::format("the other {} tests", sharing.size())});
-        // Each of their processes keeps its own tests' time.
+        // Each of their processes keeps its own tests' time, and each worker its process's.
         clock->Start("the tests run at once", std::nullopt);
         const auto workers = RunIsolatedAtOnce(arguments[0], atOnce, jobs, life, besideCommand);
 
