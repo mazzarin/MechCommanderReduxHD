@@ -434,15 +434,27 @@ MCIceTransport::Reaching MCIceTransport::Reached(std::string_view host)
         return Reaching::Failed;
     }
 
-    const auto link = std::ranges::find_if(_Links, [&](const auto& entry)
-                                           { return entry.second.Guest && entry.second.Ip == ip->second; });
+    const std::optional<uint32_t> id = GuestLinkTo(ip->second);
 
-    if (link == _Links.end())
+    if (!id.has_value())
     {
         return Reaching::Failed;
     }
 
-    return IsOpen(link->second) ? Reaching::Open : Reaching::Opening;
+    return IsOpen(_Links.at(*id)) ? Reaching::Open : Reaching::Opening;
+}
+
+void MCIceTransport::LetGo(std::string_view host)
+{
+    const std::scoped_lock lock(_Lock);
+    const auto ip = _GameIps.find(host);
+    const std::optional<uint32_t> id = ip != _GameIps.end() ? GuestLinkTo(ip->second) : std::nullopt;
+
+    if (id.has_value())
+    {
+        const Link& link = _Links.at(*id);
+        EndLink(*id, IsOpen(link) ? MCTelemetry::MCLinkEnd::Unused : Unopened(link), "the game has a new host");
+    }
 }
 
 std::shared_ptr<MCCarriedLink> MCIceTransport::Carry(size_t streamsMost)
@@ -1565,6 +1577,13 @@ MCTelemetry::MCLinkEnd MCIceTransport::Unopened(const Link& link)
     return link.Heard ? MCTelemetry::MCLinkEnd::NoPath : MCTelemetry::MCLinkEnd::Unanswered;
 }
 
+std::optional<uint32_t> MCIceTransport::GuestLinkTo(uint32_t ip) const
+{
+    const auto link =
+        std::ranges::find_if(_Links, [&](const auto& entry) { return entry.second.Guest && entry.second.Ip == ip; });
+    return link != _Links.end() ? std::optional(link->first) : std::nullopt;
+}
+
 std::optional<uint32_t> MCIceTransport::LinkToGame(uint32_t ip)
 {
     const auto name = _GameNames.find(ip);
@@ -1574,12 +1593,9 @@ std::optional<uint32_t> MCIceTransport::LinkToGame(uint32_t ip)
         return std::nullopt;
     }
 
-    for (const auto& [id, link] : _Links)
+    if (const std::optional<uint32_t> open = GuestLinkTo(ip))
     {
-        if (link.Guest && link.Ip == ip)
-        {
-            return id;
-        }
+        return open;
     }
 
     std::unique_ptr<MCIceLink> ice = MCIceLink::Offer(_Signaling->LinkSettings(name->second));

@@ -4,6 +4,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "lib/MCRandomId.h"
 #include "network/MCInternetGame.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCNetSwitch.h"
 
@@ -478,6 +479,39 @@ TEST_CASE("internet game: a host coming back to its place tries again when its f
     CHECK(host->Refusal() == std::optional(MCServiceRefusal::Unreachable));
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): a connection over <paramref name="net"/> to the game at <paramref name="address"/> gets to
+    /// <paramref name="listener"/>, on <paramref name="port"/> of the machine <paramref name="hostNet"/> is, and carries
+    /// both ways.
+    /// </summary>
+    void CheckReaches(MCNetSwitch& net, uint32_t address, MCNetSwitch& hostNet, MCSocket::Handle listener,
+                      uint16_t port)
+    {
+        std::atomic<MCSocket::Handle> accepted = MCSocket::InvalidHandle;
+        std::jthread taker(
+            [&](std::stop_token stop)
+            {
+                while (!stop.stop_requested() && accepted == MCSocket::InvalidHandle)
+                {
+                    MCSocket::Address from;
+                    accepted = hostNet.AcceptTcp(listener, from);
+                    std::this_thread::sleep_for(StepWait);
+                }
+            });
+        const MCSocket::Handle stream = net.ConnectTcp({address, port}, ConnectMs);
+        taker.request_stop();
+        taker.join();
+        REQUIRE(stream != MCSocket::InvalidHandle);
+        REQUIRE(accepted != MCSocket::InvalidHandle);
+        REQUIRE_EQ(net.Send(stream, Bytes("back")), 4);
+        CHECK_EQ(Read(hostNet, accepted, 4), "back");
+        REQUIRE_EQ(hostNet.Send(accepted, Bytes("in")), 2);
+        CHECK_EQ(Read(net, stream, 2), "in");
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): the host's game leaves (SPEC-host-rollover.md): the service keeps the game, its guests told the
 /// host is away, and Ann's game, which the session rolled over to, takes it over as its host, the same code, its room
@@ -526,28 +560,49 @@ TEST_CASE("internet game: a guest takes the game over on the service as its host
     CHECK_EQ(room->at("public"), false);
 
     REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
-    std::atomic<MCSocket::Handle> accepted = MCSocket::InvalidHandle;
-    std::jthread taker(
-        [&](std::stop_token stop)
-        {
-            while (!stop.stop_requested() && accepted == MCSocket::InvalidHandle)
-            {
-                MCSocket::Address from;
-                accepted = annNet.AcceptTcp(annsListener, from);
-                std::this_thread::sleep_for(StepWait);
-            }
-        });
     const std::optional<uint32_t> address = catNet.Resolve(Code);
     REQUIRE(address.has_value());
-    const MCSocket::Handle stream = catNet.ConnectTcp({*address, annsPort}, ConnectMs);
-    taker.request_stop();
-    taker.join();
-    REQUIRE(stream != MCSocket::InvalidHandle);
-    REQUIRE(accepted != MCSocket::InvalidHandle);
-    REQUIRE_EQ(catNet.Send(stream, Bytes("back")), 4);
-    CHECK_EQ(Read(annNet, accepted, 4), "back");
-    REQUIRE_EQ(annNet.Send(accepted, Bytes("in")), 2);
-    CHECK_EQ(Read(catNet, stream, 2), "in");
+    CheckReaches(catNet, *address, annNet, annsListener, annsPort);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's game goes, and Ann's takes the game over, while Cat's link to the old host still looks
+/// open (a link's own end takes up to half a minute), kept by the socket her game searches with. She lets go of it as she
+/// reaches for the new host, and her connection gets to Ann's game's own listener; the link to Ann stays as she asks
+/// again. Red before: the old link was taken for the new host's, and her connection went to the game that's gone.
+/// </summary>
+TEST_CASE("internet game: a guest whose link to the old host still looks open reaches the new host over another")
+{
+    constexpr uint16_t annsPort = 28972;
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
+    REQUIRE(host != nullptr);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
+    REQUIRE(ann != nullptr);
+    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
+    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
+    REQUIRE(cat != nullptr);
+    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
+    const MCSocket::Handle annsListener = annNet.ListenTcp(annsPort);
+    REQUIRE(annsListener != MCSocket::InvalidHandle);
+    const std::optional<uint32_t> address = catNet.Resolve(Code);
+    REQUIRE(address.has_value());
+    const MCSocket::Handle search = catNet.OpenUdp(0);
+    REQUIRE(catNet.SendTo(search, {*address, GamePort}, Bytes("who hosts?")));
+
+    // The host's game stops, its end of each link left up, and answers no more.
+    service.LoseHost();
+    ann->TakeOver(Patience);
+    REQUIRE(Until(*ann, *cat, [&] { return ann->Place().has_value() && cat->HostWords()->Moved > 0; }));
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+    CheckReaches(catNet, *address, annNet, annsListener, annsPort);
+    CHECK(cat->HostReached());
 }
 
 /// <summary>
@@ -560,6 +615,7 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
           "service lets it")
 {
     constexpr int refusalsFirst = 2;
+    constexpr uint16_t annsPort = 28973;
     MCFakeGamesService service;
     const MCInternetSetupScope setup(service);
     MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
@@ -588,5 +644,10 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
     service.HostSilent = true;
     REQUIRE(Until(*ann, *cat, [&] { return ann->Place().has_value(); }));
     CHECK_EQ(ann->Place()->Code, std::string(Code));
+    const MCSocket::Handle annsListener = annNet.ListenTcp(annsPort);
+    REQUIRE(annsListener != MCSocket::InvalidHandle);
     REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+    const std::optional<uint32_t> address = catNet.Resolve(Code);
+    REQUIRE(address.has_value());
+    CheckReaches(catNet, *address, annNet, annsListener, annsPort);
 }
