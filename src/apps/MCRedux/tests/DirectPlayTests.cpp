@@ -1054,7 +1054,8 @@ TEST_CASE("directplay: an internet game rolled over, over its links, is found an
 /// <summary>
 /// Port-only (Redux HD): a player the host removes (REMOVE) is out of the machines a rollover picks from at once, though
 /// its link stays for the farewell's grace: should the host go meanwhile, the session goes on under the next machine
-/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it.
+/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it. Ann's own machine,
+/// told no more of the machines, takes nothing over either: the session ends for it. Red before: each took it over.
 /// </summary>
 TEST_CASE("directplay: a removed player's machine never takes the session over during its farewell's grace")
 {
@@ -1073,6 +1074,10 @@ TEST_CASE("directplay: a removed player's machine never takes the session over d
     CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
     const std::map<uint32_t, std::string> players{{session.Cat, "Cat"}};
     CHECK(Listed(session.CatMachine, false) == players);
+
+    const std::vector<uint32_t> ann = SystemTypes(Drain(session.AnnMachine, {session.CatMachine}));
+    CHECK(std::ranges::contains(ann, uint32_t{DPSYS_SESSIONLOST}));
+    CHECK(!std::ranges::contains(ann, uint32_t{DPSYS_HOST}));
 }
 
 /// <summary>

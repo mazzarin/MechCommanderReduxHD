@@ -3518,6 +3518,14 @@ bool MCDirectPlay::RemovePlayer(uint32_t playerID, std::chrono::milliseconds gra
     const uint64_t by = impl.NowMs() + static_cast<uint64_t>(std::max<int64_t>(grace.count(), 0));
     joiner.DropBy = std::min(joiner.DropBy.value_or(by), by);
 
+    // Port-only (Redux HD): the session ends for it, said right behind the word that it's removed: it goes by the machines
+    // as it last heard of them, itself the next in line perhaps, and would take the session over if the host went in the
+    // grace. (One without a link now, on its way back to a new hub, is told once its grace is up.)
+    if (joiner.Socket != MCSocket::InvalidHandle)
+    {
+        Impl::Queue(joiner, FrameType::Ending, Writer{});
+    }
+
     // Port-only (Redux HD): out of the machines a rollover picks from at once, its link alone kept for the farewell's
     // grace: should the host go meanwhile, the removed guest never takes the session over (nor comes back to the one
     // that does), even one that ignores its removal. It's told nothing more of them.

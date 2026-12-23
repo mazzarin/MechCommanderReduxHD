@@ -570,7 +570,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"), a host: the machine of player <paramref name="playerID"/>
     /// leaves the session <paramref name="grace"/> from now, if it hasn't by then (time for the host's word to reach it,
-    /// and for its game to leave on its own). Whether the player is a joiner's.
+    /// and for its game to leave on its own). The session ends for it whichever way its link does: should the host go
+    /// meanwhile, it takes nothing over. Whether the player is a joiner's.
     /// </summary>
     bool RemovePlayer(uint32_t playerID, std::chrono::milliseconds grace);
 
