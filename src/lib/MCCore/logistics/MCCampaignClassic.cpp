@@ -74,18 +74,15 @@ namespace
     constexpr std::array<uint32_t, Buttons> ButtonHelp = {0x286, 0x1e, 0x41, 0x42};
     constexpr uint32_t PointsHelp = 0x1f;
     constexpr int StringBuffer = 0xfe;
-    constexpr uint32_t ButtonSound = MCClassicParts::TabSound;
-    using MCClassicParts::PickedUpSound;
-    using MCClassicParts::PlacedSound;
-    using MCClassicParts::RefusedSound;
+    using MCMenuSounds::BeginRefusedBetty;
+    using MCMenuSounds::BeginSound;
+    using MCMenuSounds::IncomingBetty;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
+    using MCMenuSounds::TabSound;
+    using MCMenuSounds::TooHeavyBetty;
     constexpr uint32_t TooHeavyString = 0x4c;
-    constexpr uint32_t TooHeavyBetty = 0;
-    constexpr uint32_t LaunchRefusedBetty = 0x1b;
-    constexpr uint32_t IncomingBetty = 0x1a;
-    constexpr uint32_t BeginSound = 0x3a;
-
-    /// <summary>The slide between pages' sound (release 12's MCLogistics::Transition).</summary>
-    constexpr uint32_t SlideSound = 0x36;
 
     /// <summary>BRIEFING's pictures (release 12's MCBriefingScreen).</summary>
     constexpr std::string_view Background = MCClassicTokens::Campaign::Picture;
@@ -140,7 +137,7 @@ namespace
     constexpr std::string_view MessageMiddleArt = "art:dbox_middle";
     constexpr std::string_view MessageBottomArt = "art:dbox_bottom";
     constexpr std::string_view MessageOkArt = "art:bh_okay";
-    constexpr uint32_t MessageOkSound = MCClassicParts::PlacedSound;
+    constexpr uint32_t MessageOkSound = PlacedSound;
     /// <summary>The refit question (release 12's MCRefitDialog): its CANCEL, its words (string 0x54, then 0x62).</summary>
     constexpr std::string_view MessageCancelArt = "art:bh_cancl";
     constexpr uint32_t RefitQuestionString = 0x54;
@@ -820,7 +817,7 @@ bool MCCampaignClassic::BarClick(int x, int y)
         if (button == 0)
         {
             StopMovie();
-            PlayLogSound(ButtonSound);
+            PlayLogSound(TabSound);
             MCMenuScreens::LeaveCampaign();
             return true;
         }
@@ -1272,7 +1269,7 @@ void MCCampaignClassic::Launch()
         // down, as 1998's.
         if (MCDeploy::PickAgain())
         {
-            PlayLogSound(ButtonSound);
+            PlayLogSound(TabSound);
         }
 
         return;
@@ -1282,7 +1279,7 @@ void MCCampaignClassic::Launch()
     {
         if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
         {
-            sound->PlayBettySample(LaunchRefusedBetty);
+            sound->PlayBettySample(BeginRefusedBetty);
         }
 
         return;
@@ -1393,14 +1390,14 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     if (UpperTabClick.Holds(x, y))
     {
         // OB-191 (fixed in release 12): the tab restarts the video.
-        PlayLogSound(ButtonSound);
+        PlayLogSound(TabSound);
         StopMovie();
         _PlayMovie = false;
         SetUpOperation();
     }
     else if (LowerTabClick.Holds(x, y))
     {
-        PlayLogSound(ButtonSound);
+        PlayLogSound(TabSound);
         SetUpMission();
     }
     else if (LaunchClick.Holds(x, y))
@@ -1945,12 +1942,13 @@ void MCCampaignClassic::TakeAnswer()
 
     const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
 
-    if (!answered.has_value() || answered->Answer == MCCoopAnswer::Done || answered->Sentence.empty())
+    // (Only a refusal is answered: what the host did shows already.)
+    if (!answered.has_value())
     {
         return;
     }
 
-    PlayLogSound(MCClassicParts::RefusedSound);
+    PlayLogSound(RefusedSound);
     ShowMessage(answered->Sentence);
 }
 
@@ -2180,7 +2178,7 @@ void MCCampaignClassic::StartSlide(MCTab from)
     }
 
     _Slide = slide;
-    PlayLogSound(SlideSound);
+    PlayLogSound(TabSound);
 }
 
 double MCCampaignClassic::SlideShift(bool in, uint64_t elapsed, int width, double pixels)

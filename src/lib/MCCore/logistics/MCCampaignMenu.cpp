@@ -30,6 +30,7 @@
 #include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
+#include "sound/MCMenuSounds.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
@@ -110,14 +111,12 @@ namespace
     constexpr std::string_view BeginWord = "Begin mission";
     constexpr std::string_view PickAgainWord = "Pick again";
 
-    /// <summary>1998's sounds: a unit picked up and put down (MCMechBriefBlock's), BEGIN MISSION's, the units' limit's.</summary>
-    constexpr uint32_t PickedUpSound = 0x35;
-    constexpr uint32_t PlacedSound = 0x34;
-    constexpr uint32_t BeginSound = 0x3a;
-    constexpr uint32_t TooManySound = 0x33;
-    /// <summary>Betty's lines: a unit too heavy for the drop (1998's TooHeavy), BEGIN MISSION refused.</summary>
-    constexpr uint32_t TooHeavyBetty = 0;
-    constexpr uint32_t BeginRefusedBetty = 0x1b;
+    using MCMenuSounds::BeginRefusedBetty;
+    using MCMenuSounds::BeginSound;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
+    using MCMenuSounds::TooHeavyBetty;
     /// <summary>A game string's buffer, as the 1998 screens read theirs.</summary>
     constexpr int StringBuffer = 0xfe;
 
@@ -613,9 +612,9 @@ std::string MCCampaignScreen::StyleDocument() const
 
 bool MCCampaignScreen::SwitchesStyle() const
 {
-    // Nothing held half done, nor (a co-op guest's) an order the host hasn't answered: its answer is the style's that
-    // asked.
-    return SwitchesSoon() && !_WantedTab.has_value() && !_WantedKind.has_value() && !MCPlanningActions::Waiting();
+    // Nothing held half done. (An order the host hasn't answered holds nothing: a refusal is said by the style that's up
+    // when it comes, MCPlanningActions::TakeAnswer.)
+    return SwitchesSoon() && !_WantedTab.has_value() && !_WantedKind.has_value();
 }
 
 bool MCCampaignScreen::SwitchesSoon() const
@@ -2038,7 +2037,7 @@ void MCCampaignScreen::PressBegin()
         }
         case MCDeploy::MCBegin::TooManyUnits:
         {
-            Sound(TooManySound);
+            Sound(RefusedSound);
             MCRmlDialogs::Message(MCDeploy::TooManyUnitsText());
             break;
         }

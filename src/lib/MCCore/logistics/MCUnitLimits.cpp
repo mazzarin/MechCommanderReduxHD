@@ -5,6 +5,7 @@
 #include "network/MCMultiPlayer.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCLogisticsShared.h"
+#include "sound/MCMenuSounds.h"
 
 int GMoreUnits = 0;
 int32_t ResourcePoints = 0;
@@ -56,7 +57,7 @@ auto CheckMaxUnits() -> bool
         return false;
     }
 
-    PlayLogSound(0x33);
+    PlayLogSound(MCMenuSounds::RefusedSound);
     ShowLogMessage(0x374, true);
     return true;
 }
@@ -82,6 +83,6 @@ auto CheckNumUnits() -> void
         text = MCFormatPrintf(LoadGameString(0x372, 0xfe).c_str(), units, most);
     }
 
-    PlayLogSound(0x33);
+    PlayLogSound(MCMenuSounds::RefusedSound);
     ShowLogMessage(text, true);
 }

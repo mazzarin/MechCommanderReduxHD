@@ -41,15 +41,15 @@ namespace
     using MCClassicParts::MouseRelease;
     using MCClassicParts::MouseWheel;
     using MCClassicParts::NowMs;
-    using MCClassicParts::PickedUpSound;
-    using MCClassicParts::PilotPickedSpeech;
-    using MCClassicParts::PilotSpeech;
-    using MCClassicParts::PlacedSound;
     using MCClassicParts::PlayPilotSpeech;
-    using MCClassicParts::RefusedSound;
     using MCClassicParts::RightButton;
-    using MCClassicParts::TabSound;
     using MCClassicTokens::Scroll::RepeatMs;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PilotPickedSpeech;
+    using MCMenuSounds::PilotSpeech;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
+    using MCMenuSounds::TabSound;
 
     /// <summary>
     /// The page's picture (lsrbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
@@ -1367,10 +1367,10 @@ void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int
 
     const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::Fit(*target, part.MasterID);
 
-    // A co-op guest's sent: the part back on its row until the answer's lists come; refused here: back, refused.
+    // Not sent (a co-op guest's): the part back on its row, refused.
     if (!fitted.has_value())
     {
-        giveBack(fitted.error() == MCPlanningActions::MCAway::Sent ? PlacedSound : RefusedSound);
+        giveBack(RefusedSound);
         return;
     }
 

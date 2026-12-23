@@ -755,11 +755,6 @@ void MCPlanningActions::Reconcile(uint16_t order, MCCoopAnswer answer, bool repl
     }
 }
 
-std::string MCPlanningActions::WaitingOn()
-{
-    return TheOut.empty() ? std::string() : TheOut.front().Thing;
-}
-
 std::vector<MCCoopOrder> MCPlanningActions::OrdersOut()
 {
     std::vector<MCCoopOrder> orders;

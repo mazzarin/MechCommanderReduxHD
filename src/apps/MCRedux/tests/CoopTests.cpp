@@ -5813,7 +5813,7 @@ namespace
             shown();
         }
 
-        // F7 with the order out: the switch waits for its answer, not lost.
+        // F7 with the order out: the other look says its answer.
         const bool switched = SwitchesLooks && !MCRmlDialogs::Shown();
         const bool classic = MCMenusStyle::Classic();
 

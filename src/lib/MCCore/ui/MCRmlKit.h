@@ -3,6 +3,7 @@
 #include <RmlUi/Core/ObserverPtr.h>
 
 #include "lib/MCOptionalRef.h"
+#include "sound/MCMenuSounds.h"
 
 namespace Rml
 {
@@ -31,12 +32,12 @@ public:
     /// is also a switch's or a stepper's change, either way, as 1998's toggles, spinners and option lists played it
     /// (MCSessionScreen's tech base buttons and spinners, MCLogOptionList's change).
     /// </summary>
-    static constexpr uint32_t PressSound = 0x0f;
-    static constexpr uint32_t TabSound = 0x36;
+    static constexpr uint32_t PressSound = MCMenuSounds::ClickSound;
+    static constexpr uint32_t TabSound = MCMenuSounds::TabSound;
     /// <summary>A click on something off (a disabled button).</summary>
-    static constexpr uint32_t OffClickSound = 0x33;
+    static constexpr uint32_t OffClickSound = MCMenuSounds::RefusedSound;
     /// <summary>A refusal (<see cref="Refuse"/>).</summary>
-    static constexpr uint32_t RefuseSound = 0x46;
+    static constexpr uint32_t RefuseSound = MCMenuSounds::NotReadySound;
     /// <summary>
     /// A key's hint's turn to go when its hint line is too short for all it says (round 16), 1 first (ENTER, then SPACE:
     /// MCRmlScreen::ShowKeys); the mouse's hints go after every such key's, the rest stay (<see cref="Fit"/>).

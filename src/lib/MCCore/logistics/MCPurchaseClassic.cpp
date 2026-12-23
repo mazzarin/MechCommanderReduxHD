@@ -117,14 +117,6 @@ namespace
     constexpr std::array<uint32_t, 3> VariantHelp = {0x44, 0x45, 0x46};
     constexpr uint32_t RatingHelp = 0x37;
 
-    /// <summary>The sounds: the A W J's click, and the pages' own.</summary>
-    constexpr uint32_t ClickSound = 0xf;
-    using MCClassicParts::PickedUpSound;
-    using MCClassicParts::PilotPickedSpeech;
-    using MCClassicParts::PilotSpeech;
-    using MCClassicParts::PlacedSound;
-    using MCClassicParts::RefusedSound;
-    using MCClassicParts::TabSound;
     constexpr uint32_t TooPoorMessage = 0x4d;
     constexpr uint32_t ForceFullMessage = 0x374;
     constexpr uint32_t NearLimitMessage = 0x372;
@@ -159,6 +151,13 @@ namespace
     using MCClassicParts::PlayPilotSpeech;
     using MCClassicParts::RightButton;
     using MCClassicTokens::Scroll::RepeatMs;
+    using MCMenuSounds::ClickSound;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PilotPickedSpeech;
+    using MCMenuSounds::PilotSpeech;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
+    using MCMenuSounds::TabSound;
     constexpr int GrabbedInventory = 1;
     constexpr int GrabbedStore = 2;
 

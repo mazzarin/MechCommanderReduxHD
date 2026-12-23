@@ -38,10 +38,6 @@ namespace MCPlanningActions
     /// <summary>Why an action wasn't done here.</summary>
     enum class MCAway : uint8_t
     {
-        /// <summary>A co-op guest's: sent to the host as an order and not done here (none now: every order is shown at once).</summary>
-        Sent,
-        /// <summary>A co-op guest's: refused while an order was out (none now: orders go one after another).</summary>
-        Waiting,
         /// <summary>A co-op guest's: the thing isn't in its seat's lists (nothing to name in an order); nothing done or sent.</summary>
         NotHeld,
         /// <summary>The store doesn't take it now (MCStore::Offer says why): nothing done or sent.</summary>
@@ -151,9 +147,6 @@ namespace MCPlanningActions
     /// </summary>
     /// <param name="replaced">Whether the seat was replaced (else the orders still out stand as shown, not done again).</param>
     void Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced = true);
-
-    /// <summary>The thing the oldest order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
-    std::string WaitingOn();
 
     /// <summary>
     /// This game's orders out (a co-op guest's), oldest first: what the host has been asked and hasn't answered (the

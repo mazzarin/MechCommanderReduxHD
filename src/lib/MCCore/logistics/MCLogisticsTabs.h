@@ -238,9 +238,8 @@ public:
     /// <summary>A frame: the lists read again when the data changed; whether anything shown changed.</summary>
     bool OnFrame();
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered (every
-    /// frame, whichever tab shows): its thing no longer pending; done, what follows it (a 'Mech that joined the force
-    /// into the lab); refused, the refusal's sound and its sentence. Whether anything shown changed.
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op order the host refused (every
+    /// frame, whichever tab shows): the refusal's sound and its sentence. Whether anything shown changed.
     /// </summary>
     bool Answers();
     /// <summary>A press, release or move of the mouse over the document.</summary>
@@ -492,10 +491,6 @@ private:
     /// its name, nearest its row); one gone, with <paramref name="nearest"/>, the nearest row of its list; else none.
     /// </summary>
     std::optional<MCThing> Again(const MCThingKey& key, bool nearest) const;
-    /// <summary>Port-only: whether <paramref name="thing"/> waits on a co-op guest's order out (its card says so).</summary>
-    bool Pending(const MCThing& thing) const;
-    /// <summary>Port-only: <paramref name="thing"/> waits on the order just sent (none: the whole force's).</summary>
-    void Waits(const MCThing& thing);
     /// <summary>
     /// Port-only: the picks found again by their keys once a co-op seat's state has replaced the lists under the screen
     /// (MCPlanningActions::Replaced changed), and their keys kept as the lists stand (Fill's end).
@@ -507,15 +502,6 @@ private:
     /// left and the points paying: a co-op player may have bought while its window was open.
     /// </summary>
     static bool StillSold(const MCDeal& deal);
-    /// <summary>
-    /// Port-only: a co-op guest's order out (MCPlanningActions::Waiting): the move refused with its sound, nothing done.
-    /// </summary>
-    static bool Held();
-    /// <summary>
-    /// Port-only: what a planning action did: done here (true); sent to the co-op host (<paramref name="thing"/> shown
-    /// pending until its answer); refused while one is out (its sound). Whether it was done here.
-    /// </summary>
-    template <class T> bool Acted(const MCPlanningActions::MCActed<T>& acted, const MCThing& thing);
     /// <summary>A co-op guest's REFIT ALL or REFIT FORCE: its question asked first, the answer its one order.</summary>
     static void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
                            bool force);
@@ -624,8 +610,8 @@ private:
     std::vector<MCThing> _StockThings;
     std::vector<MCThing> _FitThings;
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the picks' keys as the lists last stood, the count of
-    /// the lists' replacements they were kept at, and a co-op guest's thing its order out is on (shown pending).
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the picks' keys as the lists last stood, and the count
+    /// of the lists' replacements they were kept at.
     /// </summary>
     std::optional<MCThingKey> _PickedKey;
     std::optional<MCThingKey> _InvPickedKey;
@@ -633,13 +619,7 @@ private:
     std::optional<MCThingKey> _DealKey;
     /// <summary>Port-only: each store 'Mech's shown variant, by its first variant's file (a co-op seat's state resets them).</summary>
     std::map<std::string, int32_t> _ShownVariants;
-    std::optional<MCThingKey> _PendingKey;
     uint64_t _Replaced = 0;
-    std::optional<MCThing> _Pending;
-    /// <summary>Port-only: the order out is a whole force's (REPAIR FORCE, REFIT FORCE): every force row waits on it.</summary>
-    bool _PendingForce = false;
-    /// <summary>Port-only: a slider of the 'Mech an order is out on, dragged on meanwhile: its last place (Answers sends it).</summary>
-    std::optional<std::pair<MCMechBay::MCKnob, int>> _KnobWanted;
     /// <summary>A refused move's reason under its card, and when it goes.</summary>
     std::optional<MCThing> _WhyThing;
     std::string _WhyText;

@@ -24,14 +24,12 @@
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlFlow.h"
 #include "main/MCLogisticsShared.h"
+#include "sound/MCMenuSounds.h"
 
 namespace
 {
     using MCScreenFlow::MCScreenId;
     using MCScreenFlow::MCScreenKind;
-
-    /// <summary>The campaign screens' MAIN MENU sound (the original's).</summary>
-    constexpr uint32_t MainMenuSample = 0x36;
 
     /// <summary>
     /// Whether logistics is on <paramref name="id"/> with no remade screen showing yet: a remade screen waits for its
@@ -418,7 +416,7 @@ auto MCMenuScreens::LeaveCampaign() -> void
     }
 
     // The original's at the press: the sound (the operation's video goes as the briefing hides).
-    PlayLogSound(MainMenuSample);
+    PlayLogSound(MCMenuSounds::TabSound);
     MCScreenFlow::Change("campaign back", [] { GlobalLog()->SetUpMainScreen(); });
 }
 

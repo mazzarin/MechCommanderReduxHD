@@ -3923,7 +3923,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's buy the host refused says why,
 /// as the host's shop and seat have it. It read "none left" whenever the points were there: with no room for a unit, and
 /// with some left but fewer than asked for. And two refused at once are both read in either look: the second took
-/// the first's place unread.
+/// the first's place unread. F7 doesn't wait for the host: a buy refused after it is read in the look it came to.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two refused are both read in each look")
 {
@@ -4017,6 +4017,16 @@ TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two r
         CHECK(read.contains(vehicle));
         CHECK(read.contains(part));
         CHECK(MCSaid::Words().empty());
+
+        guest.HostsSeat();
+        buyVehicles();
+        SwitchTo(!classic);
+        guest.HostsSeat(noneLeft);
+        MCGuestPlanning::Refuse();
+        Settle();
+        CHECK(MCSaid::Words().contains(vehicle));
+        RealKey(SDL_SCANCODE_RETURN);
+        Settle();
     }
 }
 
