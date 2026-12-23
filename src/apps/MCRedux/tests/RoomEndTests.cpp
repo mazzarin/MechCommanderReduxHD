@@ -2693,3 +2693,38 @@ TEST_CASE_ISOLATED("game: an internet host whose room another player's game took
         CHECK(!ann->Hosts());
     }
 }
+
+/// <summary>
+/// Port-only (Redux HD): the room this game hosts under its results for the rematch, taken over by another player's game
+/// while this one was off the service: it leaves it, its results staying up and saying why there's no REMATCH. Red before:
+/// it kept the room under them, a second one nobody could find, and REMATCH opened it.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: an internet host on its results whose next room another player's game "
+    "took over leaves it, its results saying so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession("127.0.0.1:29779", {"ANN"});
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(manager.BeginInternet(true, {}, false));
+    REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+    CHECK(Mission()->State == MCMissionState::Results);
+    service.GiveHostsGameAway();
+
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(!MCRoomEnd::InNextSession());
+    CHECK(!MCRoomEnd::OffersRematchAll());
+    CHECK_EQ(MCRoomEnd::ResultsLine(), std::string("The connection was lost for too long, so your room closed."));
+    IsMPlayerGame = false;
+}

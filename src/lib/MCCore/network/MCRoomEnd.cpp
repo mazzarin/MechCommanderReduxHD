@@ -1859,6 +1859,16 @@ auto MCRoomEnd::LeaveRoomSaying(std::string_view line) -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
+    // Port-only (SPEC-rematch.md): the room's next session, under the results: they stay, with this and no REMATCH.
+    if (game != nullptr && InNextSession() && AtResults())
+    {
+        NotHostedNext();
+        NextLine = std::string(line);
+        game->LeaveSession();
+        game->InMission = true;
+        return true;
+    }
+
     if (game == nullptr || GlobalLog() == nullptr)
     {
         return false;
