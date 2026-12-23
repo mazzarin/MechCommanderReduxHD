@@ -54,8 +54,8 @@ namespace
     }
 
     /// <summary>
-    /// Deletes an earlier save's pictures <paramref name="files"/>, which would show a map that has changed since, and says
-    /// what Redux HD shows for the map now: the 1998 pictures, or those of the files that couldn't be deleted.
+    /// Deletes the map's own pictures <paramref name="files"/>, which may be an earlier save's, of a map that has changed
+    /// since, and says what Redux HD shows for the map now: the 1998 pictures, or those of the files that couldn't be deleted.
     /// </summary>
     std::string withoutOldPictures(std::span<const std::string> files)
     {
@@ -70,7 +70,7 @@ namespace
         }
 
         return left.empty() ? "Redux HD shows the 1998 pictures for this map."
-                            : std::format("Redux HD still shows an earlier save's, as {} can't be deleted.", left);
+                            : std::format("Redux HD may show an earlier save's picture, as {} can't be deleted.", left);
     }
 
     /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>

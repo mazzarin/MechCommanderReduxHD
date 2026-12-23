@@ -18,8 +18,8 @@
 /// <param name="marks">The marks drawn on the 1998 briefing picture (EditorMap::briefingMarks).</param>
 /// <returns>
 /// Those of <paramref name="marks"/> the new briefing map leaves out, a line each (none: all drawn), when both pictures
-/// were written; otherwise what went wrong and what the game shows for the map now, in sentences: the 1998 pictures, any
-/// of an earlier save removed, or those that couldn't be.
+/// were written; otherwise what went wrong and what the game shows for the map now, in sentences: the 1998 pictures, its
+/// own removed, or perhaps an earlier save's, naming those that couldn't be.
 /// </returns>
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
                                                                       const char* tilesFile, bool gTiles,
