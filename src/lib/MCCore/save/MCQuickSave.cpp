@@ -30,21 +30,15 @@ namespace
     {
         return MultiPlayer() == nullptr && Mission() != nullptr ? Mission()->Launch() : std::nullopt;
     }
+}
 
-    /// <summary>
-    /// The keyboard's keys held let go, the platform's and the battle's: their release goes elsewhere (the load's fade, a
-    /// question), never to the battle, and a scroll key would scroll on after. Not the mouse's buttons: the battle takes
-    /// one let go here as its click's end, and a refusal or CANCEL hands the battle back (a strike aimed went off under
-    /// the words); a load's own lets them go behind its fade.
-    /// </summary>
-    void LetGoOfHeldKeys()
+auto MCQuickSave::LetGoOfHeldKeys() -> void
+{
+    MCInput::LetGoOfKeyboard();
+
+    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
-        MCInput::LetGoOfKeyboard();
-
-        if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
-        {
-            tactical->ReleaseHeldKeys();
-        }
+        tactical->ReleaseHeldKeys();
     }
 }
 

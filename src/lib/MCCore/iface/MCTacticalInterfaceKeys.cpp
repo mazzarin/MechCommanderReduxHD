@@ -693,6 +693,16 @@ auto MCTacticalInterface::ReleaseHeldKeys() -> void
         SetMode(MCInterfaceMode::None);
     }
 
+    // Port-only (Redux HD): a support armed by its key held, let go as the key's release lets it go: the next click would
+    // have called it. One armed by a click waits on for its target.
+    for (size_t index = 0; index < MCBattleModel::SupportCommands.size(); index++)
+    {
+        if (_Battle->Support(MCBattleModel::SupportCommands[index]).KeyArmed)
+        {
+            SupportKey(index, false);
+        }
+    }
+
     RangeRingsHeld = false;
     ScrollKeysHeld = {};
     TacScrollKeysHeld = {};

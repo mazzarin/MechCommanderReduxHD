@@ -2894,7 +2894,8 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK(!removed);
 
 #ifndef _WIN32
-    // One that's there but can't even be looked at isn't taken for none: a win doesn't write over it (red before).
+    // One that's there but can't even be looked at isn't taken for none: a win doesn't write over it (red before). Read
+    // again as the next is won, it keeps what it had with the run's wins (red before: neither was kept).
     const auto kept = [&winsPath]
     {
         std::ifstream file(winsPath, std::ios::binary);
@@ -2907,10 +2908,18 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     MCSoloMissions unread;
     std::filesystem::permissions(winsPath.parent_path(), std::filesystem::perms::none);
     unread.Won(MCSoloMissions::GoldFiles.front(), std::nullopt);
-    std::filesystem::permissions(winsPath.parent_path(), folder);
-    unread.Won(MCSoloMissions::GoldFiles.front(), std::nullopt);
     MCRegistry::WaitForSaves();
+    std::filesystem::permissions(winsPath.parent_path(), folder);
     CHECK_EQ(kept(), before);
+    unread.Won(MCSoloMissions::GoldFiles.at(1), std::nullopt);
+    MCRegistry::WaitForSaves();
+    const std::string all = kept();
+
+    for (const std::string_view file : MCSoloMissions::GoldFiles)
+    {
+        MCTest::Scope scope{std::string(file)};
+        CHECK(all.contains(std::format("\"{}\"", file)));
+    }
 #endif
 }
 

@@ -39,6 +39,14 @@ namespace MCQuickSave
     void Tend();
 
     /// <summary>
+    /// The keyboard's keys held let go, the platform's and the battle's: their release goes elsewhere (a quick load's
+    /// fade, a question over the battle), never to the battle, and a scroll key would scroll on after. Not the mouse's
+    /// buttons: the battle takes one let go here as its click's end, and a refusal or CANCEL hands the battle back (a
+    /// strike aimed went off under the words); a load's own lets them go behind its fade.
+    /// </summary>
+    void LetGoOfHeldKeys();
+
+    /// <summary>
     /// QUICK SAVE's or QUICK LOAD's key <paramref name="key"/> (as a menu over the battle gets it), done; false for any
     /// other.
     /// </summary>

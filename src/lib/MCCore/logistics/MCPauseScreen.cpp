@@ -2,6 +2,7 @@
 #include "logistics/MCPauseScreen.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
 #include "main/MCPreviewMap.h"
@@ -408,7 +409,18 @@ bool MCPauseScreen::KeyBoxShows()
 void MCPauseScreen::AskFromKeyBox()
 {
     const std::shared_ptr<MCPauseScreen> pause = KeptPause(MultiPlayer() != nullptr);
-    LetGoOfHeld();
+    MCQuickSave::LetGoOfHeldKeys();
+
+    // The mouse's buttons too, but for a support being aimed, which CANCEL hands back: its click let go here would call
+    // it under the question.
+    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+
+    if (tactical == nullptr || std::ranges::none_of(MCBattleModel::SupportCommands, [&tactical](int32_t support)
+                                                    { return tactical->HoldsSupport(support); }))
+    {
+        MCInput::LetGoOfKeys();
+    }
+
     pause->AskToLeave();
 }
 

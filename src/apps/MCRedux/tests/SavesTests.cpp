@@ -569,6 +569,50 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
 }
 
 /// <summary>
+/// The name the game's own save before a mission goes under is never one a save of the player's may have: a file there
+/// that can't be read now (held by another program, damaged) counts as someone's, and so does a numbered one the game
+/// doesn't say it made (0.9.4 let a player name one so between missions). Its own there is written again, not the next
+/// number every launch. Red before: the unread one's name given, and the player's numbered one's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the game's own save never takes a name a save of the player's may have")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::string name = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    const auto fileOf = [](std::string_view of) { return GamePath(SavePath, of, ".sav"); };
+    CHECK_EQ(MCSaves::GamesOwnName(name), name);
+
+    // Its own from the launch before: written over, as ever.
+    REQUIRE_EQ(MCLogistics::SaveCampaign(name), 0);
+    CHECK_EQ(MCSaves::GamesOwnName(name), name);
+
+    // One that can't be read: whose it is can't be told, so it's left alone.
+    PutFile(fileOf(name), "a battle's save, held by another program");
+    REQUIRE(!MCSaves::ReadSettings(fileOf(name)).has_value());
+    CHECK_EQ(MCSaves::GamesOwnName(name), name + " 2");
+
+    // The game's own under the number: the one it takes again at the next launch.
+    REQUIRE_EQ(MCLogistics::SaveCampaign(name + " 2"), 0);
+    CHECK_EQ(MCSaves::GamesOwnName(name), name + " 2");
+
+    // A player's campaign save under the number, made as SAVE GAME made it in 0.9.4: left alone too.
+    constexpr std::string_view Players = "Kaio";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Players), 0);
+    std::filesystem::copy_file(MCFileSystem::Resolve(fileOf(Players)), MCFileSystem::Resolve(fileOf(name + " 2")),
+                               std::filesystem::copy_options::overwrite_existing);
+    REQUIRE(MCSaves::ReadSettings(fileOf(name + " 2")).has_value());
+    CHECK_EQ(MCSaves::GamesOwnName(name), name + " 3");
+}
+
+/// <summary>
 /// OB-200 (fixed): a save written over another (SAVE GAME's OVERWRITE, the game's own before and after each mission) is
 /// packed in memory, written beside it and renamed over it once it's all on the disk, so the old save stays whole while
 /// it's written, and one that fails partway leaves it as it was. Port-only (Redux HD, the WIP 15 review's Other 3):

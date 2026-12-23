@@ -354,8 +354,8 @@ public:
     uint32_t Key(MCKeyCommand command) const { return Keys[static_cast<size_t>(command)]; }
 
     /// <summary>
-    /// Lets go of every held key: the scroll keys and RANGE RINGS (their key-ups never come once the window loses
-    /// focus).
+    /// Lets go of every held key: the scroll keys, RANGE RINGS, a forced order's, a mode's and a support's (their
+    /// key-ups never come once the window loses focus, or go to a menu over the battle).
     /// </summary>
     void ReleaseHeldKeys();
 
