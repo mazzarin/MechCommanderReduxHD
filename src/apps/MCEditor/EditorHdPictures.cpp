@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorHdPictures.h"
+#include "EditorFiles.h"
 #include "lib/packet.h"
 #include "terrain/MCMapPictures.h"
 
@@ -42,31 +43,41 @@ namespace
         return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     }
 
-    /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
-    std::vector<uint8_t> packetBytes(PacketFile& file, int32_t packet)
-    {
-        if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
-        {
-            return {};
-        }
-
-        std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
-        return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes
-                                                                                           : std::vector<uint8_t>{};
-    }
-
     /// <summary>Writes <paramref name="bytes"/> to <paramref name="path"/>; whether it was all written.</summary>
     bool writeBytes(const std::string& path, std::span<const uint8_t> bytes)
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
+        file.close();
         return file.good();
+    }
+
+    /// <summary>
+    /// Deletes an earlier save's pictures <paramref name="files"/>, which would show a map that has changed since, and says
+    /// what Redux HD shows for the map now: the 1998 pictures, or those of the files that couldn't be deleted.
+    /// </summary>
+    std::string withoutOldPictures(std::span<const std::string> files)
+    {
+        std::string left;
+
+        for (const std::string& file : files)
+        {
+            if (DeleteFileA(file.c_str()) == FALSE && GetLastError() != ERROR_FILE_NOT_FOUND)
+            {
+                left += (left.empty() ? "" : " and ") + file;
+            }
+        }
+
+        return left.empty() ? "Redux HD shows the 1998 pictures for this map."
+                            : std::format("Redux HD still shows an earlier save's, as {} can't be deleted.", left);
     }
 
     /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>
     std::expected<MCMapPictures::MCOwnPictures, std::string> drawnPictures(const std::string& base,
                                                                            const char* objectFile,
-                                                                           const char* tilesFile, bool gTiles)
+                                                                           const char* tilesFile, bool gTiles,
+                                                                           std::span<const std::string> marks)
     {
         constexpr size_t MAP_FILES = 5;
         const std::array<std::string, MAP_FILES> names = {
@@ -106,7 +117,7 @@ namespace
 
         for (int32_t block = 0; block < objects.getNumPackets(); block++)
         {
-            blocks.push_back(packetBytes(objects, block));
+            blocks.push_back(PacketBytes(objects, block));
         }
 
         objects.close();
@@ -132,7 +143,7 @@ namespace
             }
 
             const std::vector<uint8_t> packet =
-                typeNum >= 0 && typeNum < types.getNumPackets() ? packetBytes(types, typeNum) : std::vector<uint8_t>{};
+                typeNum >= 0 && typeNum < types.getNumPackets() ? PacketBytes(types, typeNum) : std::vector<uint8_t>{};
             const std::optional<MCMapPictures::MCObjectPlacing> placing = MCMapPictures::ObjectPlacingOf(
                 std::string_view(reinterpret_cast<const char*>(packet.data()), packet.size()));
             placings.emplace(typeNum, placing);
@@ -147,35 +158,34 @@ namespace
             return std::unexpected(std::format("the map's files: {}", read.error()));
         }
 
-        return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga);
+        return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks);
     }
 }
 
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
-                                                                      const char* tilesFile, bool gTiles)
+                                                                      const char* tilesFile, bool gTiles,
+                                                                      std::span<const std::string> marks)
 {
     const std::string path = base;
-    const std::string briefingName = MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION);
-    const std::string minimapName = MCMapPictures::OwnPictureFile(path + TGA_EXTENSION);
+    // The briefing map, then the minimap.
+    const std::array<std::string, 2> names = {MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION),
+                                              MCMapPictures::OwnPictureFile(path + TGA_EXTENSION)};
     const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
-        drawnPictures(path, objectFile, tilesFile, gTiles);
+        drawnPictures(path, objectFile, tilesFile, gTiles, marks);
     std::string problem;
 
     if (!pictures)
     {
         problem = pictures.error();
     }
-    else if (!writeBytes(briefingName, pictures->BriefingMap) || !writeBytes(minimapName, pictures->Minimap))
+    else if (!writeBytes(names[0], pictures->BriefingMap) || !writeBytes(names[1], pictures->Minimap))
     {
-        problem = std::format("{} or {} can't be written", briefingName, minimapName);
+        problem = std::format("{} or {} can't be written", names[0], names[1]);
     }
 
     if (!problem.empty())
     {
-        // An earlier save's pictures would show a map that has changed since: the 1998 pictures show instead.
-        DeleteFileA(briefingName.c_str());
-        DeleteFileA(minimapName.c_str());
-        return std::unexpected(problem);
+        return std::unexpected(std::format("{}. {}", problem, withoutOldPictures(names)));
     }
 
     return pictures->Notes;

@@ -1,7 +1,10 @@
 #pragma once
 
 #include <list>
+#include <string>
+#include <vector>
 
+#include "EditorFiles.h"
 #include "EditorTile.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
@@ -118,13 +121,23 @@ public:
     /// <remarks>Virtual table slot 6. Nothing in the editor calls it.</remarks>
     virtual int32_t maxPlayers() = 0;
     /// <summary>
+    /// Port-only (Redux HD): the files <see cref="saveMission"/> writes for mission <paramref name="name"/>, for the
+    /// document to check before its save writes any; the base's are the units' orders (<see cref="writeUnits"/>).
+    /// </summary>
+    virtual std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save);
+    /// <summary>
     /// Draws the mission's marks (its drop zones and the like) on the tactical map picture <paramref name="image"/>
     /// (<paramref name="width"/> x <paramref name="height"/>, 3 bytes a pixel).
     /// </summary>
+    /// <returns>
+    /// Port-only (Redux HD): the marks drawn, by what each says: a drop zone's tag F1 to F3, an objective's pin 1 to 6
+    /// (MCMapPictures::MCStampedMarks).
+    /// </returns>
     /// <remarks>Virtual table slot 7; the base draws none (0x00450de0).</remarks>
-    virtual void drawMissionMarks([[maybe_unused]] uint8_t* image, [[maybe_unused]] int32_t width,
-                                  [[maybe_unused]] int32_t height)
+    virtual std::vector<std::string> drawMissionMarks([[maybe_unused]] uint8_t* image, [[maybe_unused]] int32_t width,
+                                                      [[maybe_unused]] int32_t height)
     {
+        return {};
     }
 
     /// <summary>The tile at (<paramref name="col"/>, <paramref name="row"/>), or null outside the map.</summary>
@@ -258,8 +271,7 @@ public:
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>
-    /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written, or the last Quick Save's
-    /// couldn't be replaced.
+    /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.
     /// </remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
     /// <summary>
@@ -653,6 +665,12 @@ public:
     /// named it for <see cref="keepOrders"/>; not in the original's layout.
     /// </summary>
     CString quickOrdersPath;
+    /// <summary>
+    /// Port-only (Redux HD): the marks on the briefing picture <see cref="writeTacticalImages"/> last wrote
+    /// (<see cref="drawMissionMarks"/>'s), for its Redux HD one to name those it lacks; not in the original's
+    /// layout.
+    /// </summary>
+    std::vector<std::string> briefingMarks;
 
     /// <summary>
     /// The global map's area of the tile of cell (<paramref name="col"/>, <paramref name="row"/>): 0 without a global
@@ -768,6 +786,8 @@ public:
     /// it, on a file it can't write; the original stopped without a word or went on.
     /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
+    /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
+    std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>
     /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
     /// overlays) and hasn't too many game play objects.
@@ -782,7 +802,7 @@ public:
     /// <remarks>0x00471990. Port: throws as <see cref="saveMission"/> does.</remarks>
     void writeSave(const CString& name, const char* saveName);
     /// <remarks>0x00471d40.</remarks>
-    void drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
+    std::vector<std::string> drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 
     /// <summary>The ArtillerySmall setting (+0x7114).</summary>
     long artillerySmall = 0;

@@ -76,9 +76,12 @@ namespace MCMapPictureParts
     /// <summary>
     /// The 1998 briefing picture's marks (<paramref name="briefing"/>: its colours at 1x) drawn again over
     /// <paramref name="out"/> (render.original_marks: the objective zone, the route arrows, the tags and pins with their
-    /// letters); each mark that can't be read or fitted is left out with a line in <paramref name="notes"/>.
+    /// letters); a mark that can't be read or fitted is left out. <paramref name="notes"/> gets a line for each of
+    /// <paramref name="known"/>, the marks stamped on it, that isn't drawn; where they aren't known, for each found and
+    /// left out.
     /// </summary>
-    void Marked(MCImage& out, const MCRgbPicture& briefing, std::vector<std::string>& notes);
+    void Marked(MCImage& out, const MCRgbPicture& briefing, MCMapPictures::MCStampedMarks known,
+                std::vector<std::string>& notes);
 
     /// <summary>A drawing as bytes (rounded, clipped: the tools' saving of their float pictures).</summary>
     MCRgbPicture Rounded(const MCImage& image);

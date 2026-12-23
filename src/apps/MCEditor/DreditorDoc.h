@@ -150,6 +150,12 @@ public:
     /// <remarks>0x0044a880.</remarks>
     CString workingPath();
     /// <summary>
+    /// Port-only (Redux HD): whether every file a save of kind <paramref name="save"/> to <paramref name="path"/> writes
+    /// can be written (with <paramref name="withMission"/> the mission's too), so a save stops before its first, not
+    /// halfway through them; one that can't is named in a message box. Their missing folders are made.
+    /// </summary>
+    bool canWriteSave(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
     /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
@@ -171,10 +177,11 @@ public:
     /// <remarks>0x0044aa60, the view's timer's work (the view never starts the timer).</remarks>
     void autoSave();
     /// <summary>
-    /// The full save: makes Data\Missions and its WARRIORS folder, saves the map (<see cref="saveMap"/>), then writes
-    /// beside it the buildings (.bdg), the scenario and global maps rebuilt (.dat, .gmm), the tiles to preload (.pre)
-    /// and the tactical map pictures (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where
-    /// they can't move and writes the mission's .fit and ABL scripts (FitAbl) into Data\Missions.
+    /// The full save: makes Data\Missions and its WARRIORS folder, checks its files can be written
+    /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
+    /// the scenario and global maps rebuilt (.dat, .gmm), the tiles to preload (.pre) and the tactical map pictures
+    /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
+    /// mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
     /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
     /// <remarks>

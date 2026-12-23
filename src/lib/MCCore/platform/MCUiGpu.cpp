@@ -665,10 +665,20 @@ std::expected<void, std::string> MCUiGpu::DrawRuns(SDL_GPUCommandBuffer& command
     }
 
     SDL_EndGPURenderPass(render);
-    // The textures of pictures nothing holds any more are let go of (SDL keeps them until the GPU is done with them);
-    // the draws kept hold theirs.
-    std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
+    // The draws kept hold their pictures.
+    Prune();
     return {};
+}
+
+void MCUiGpu::Prune()
+{
+    std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
+}
+
+void MCUiGpu::ForgetDraws()
+{
+    _Packed = {};
+    Prune();
 }
 
 std::expected<void, std::string> MCUiGpu::UploadMovie(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture)

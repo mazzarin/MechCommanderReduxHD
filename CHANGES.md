@@ -848,11 +848,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Changing an objective's value no longer leaves it pointing at freed memory.
 - Saving no longer crashes on a guard or destroy order without a structure, a kill or escort order without a unit, an
   objective whose structure or unit is gone, or a Move to Area objective whose flag was erased.
-- Saving no longer quits the editor without a word when `Data\Savegame` is missing, or when a file for a distribution
-  file can't be opened. It also no longer writes to a path map or tactical map file that didn't open.
+- Saving makes `Data\Savegame` and the mission folders when they're missing, where the original quit without a word. It
+  no longer quits when a file for a distribution file can't be opened, nor writes to a path map or tactical map file that
+  didn't open.
 - The multiplayer save no longer overruns memory with a long description.
 - Opening a match map no longer loses the teams' resource points when its save's checksum or offsets have a certain byte
-  (1A), which the next save then wrote for good.
+  (1A), or its name has `FITend` in it, which the next save then wrote for good.
 - Reading a damaged Access database no longer reads past its pages, and a column name holding a bracket no longer
   breaks the import.
 - Pressing a tool's key while dragging on the map no longer leaves the view using a deleted tool.
@@ -865,8 +866,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
   closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
   cells.
-- A save that can't write one of its files (a read-only file, a full disk, a missing `Data\Savegame`) says which one and
-  fails. The original showed an empty box, stopped without a word or counted as saved, by the file.
+- A save that can't write one of its files says which one and fails: a read-only file, or one another program has open,
+  before any file is changed; a full disk, as it's met. The original showed an empty box, stopped without a word or
+  counted as saved, by the file. A solo mission's `.sol` is written beside the old one, which it replaces once it's
+  whole, and an empty or missing `issolo.pur` or `clansolo.pur` stops the save instead of leaving the player's
+  inventory out of it.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.

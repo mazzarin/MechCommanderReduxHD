@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <format>
+#include <system_error>
 
 namespace
 {
@@ -297,4 +299,28 @@ std::string MCMapNeedsOfPacket(std::string_view packet)
                        return false;
                    });
     return needs;
+}
+
+std::optional<long> MCMapNumberOfPacket(std::string_view packet, std::string_view key)
+{
+    std::optional<long> number;
+    ForEachKeyLine(packet,
+                   [&number, key](std::string_view /*block*/, std::string_view line)
+                   {
+                       if (!SameWord(KeyOf(line), key))
+                       {
+                           return true;
+                       }
+
+                       const std::string_view value = ValueOf(line);
+                       long read = 0;
+
+                       if (std::from_chars(value.data(), value.data() + value.size(), read).ec == std::errc())
+                       {
+                           number = read;
+                       }
+
+                       return false;
+                   });
+    return number;
 }

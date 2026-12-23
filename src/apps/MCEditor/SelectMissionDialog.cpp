@@ -14,10 +14,6 @@ namespace
     /// <summary>How many icons the list's image list starts with, and grows by.</summary>
     inline constexpr int ICON_COUNT = 2;
 
-    /// <summary>The files a mission is made of in Data\Missions, deleted with it.</summary>
-    inline constexpr const char* MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
-                                                            "_INIT.abi", "_STR.abi", "_Var.abi"};
-
     /// <summary>Loads icon <paramref name="id"/> at the list's size and adds it to <paramref name="images"/>.</summary>
     void addIcon(CImageList& images, HINSTANCE instance, UINT id)
     {
@@ -257,7 +253,7 @@ void SelectMissionDialog::deleteMission()
         DeleteFile(mapBase + extension);
     }
 
-    for (const char* suffix : MISSION_FILE_SUFFIXES)
+    for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
     {
         DeleteFile(missionBase + suffix);
     }

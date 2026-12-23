@@ -2193,14 +2193,25 @@ namespace MCMapPictureParts
         {
             return kind == MCMarkKind::Tag ? "drop zone tag" : "objective pin";
         }
+
+        /// <summary>The kind of the mark that says <paramref name="text"/>: no tag says what a pin does.</summary>
+        MCMarkKind KindSaying(std::string_view text)
+        {
+            const auto tag = [text](const MCMapPictureData::MCKnownMark& known)
+            { return known.Kind == MCMarkKind::Tag && known.Text == text; };
+            return std::ranges::any_of(MCMapPictureData::KnownMarks, tag) ? MCMarkKind::Tag : MCMarkKind::Pin;
+        }
     }
 
-    void Marked(MCImage& out, const MCRgbPicture& briefing, std::vector<std::string>& notes)
+    void Marked(MCImage& out, const MCRgbPicture& briefing, MCMapPictures::MCStampedMarks known,
+                std::vector<std::string>& notes)
     {
         const MCRgbPicture stamped = WithStampBlack(briefing);
         const MCArt art(stamped);
         std::vector<MCFitted> fits;
         MCMask stamps(art.Width(), art.Height());
+        // The marks found and left out, by their places.
+        std::vector<std::string> leftOut;
 
         for (MCMark& mark : Found(art))
         {
@@ -2208,8 +2219,8 @@ namespace MCMapPictureParts
 
             if (!text.has_value())
             {
-                notes.push_back(std::format("The {} at {}, {} can't be read.", KindName(mark.Kind), mark.Letters[0],
-                                            mark.Letters[1]));
+                leftOut.push_back(std::format("The {} at {}, {} can't be read.", KindName(mark.Kind), mark.Letters[0],
+                                              mark.Letters[1]));
                 continue;
             }
 
@@ -2218,8 +2229,8 @@ namespace MCMapPictureParts
 
             if (!fitted.has_value())
             {
-                notes.push_back(std::format("The {} {} at {}, {} isn't shaped as 1998's are.", KindName(mark.Kind),
-                                            mark.Text, mark.Anchor()[0], mark.Anchor()[1]));
+                leftOut.push_back(std::format("The {} {} at {}, {} isn't shaped as 1998's are.", KindName(mark.Kind),
+                                              mark.Text, mark.Anchor()[0], mark.Anchor()[1]));
                 continue;
             }
 
@@ -2238,6 +2249,22 @@ namespace MCMapPictureParts
 
             fits.push_back(std::move(*fitted));
         }
+
+        // Known marks: each that isn't here is named, one not even found (cut by the picture's edge) with the rest.
+        if (known.has_value())
+        {
+            leftOut.clear();
+
+            for (const std::string& text : *known)
+            {
+                if (std::ranges::none_of(fits, [&text](const MCFitted& fitted) { return fitted.Mark.Text == text; }))
+                {
+                    leftOut.push_back(std::format("The {} {} is left out.", KindName(KindSaying(text)), text));
+                }
+            }
+        }
+
+        notes.insert(notes.end(), leftOut.begin(), leftOut.end());
 
         if (const std::optional<MCMask> zone = Zone(art, stamps); zone.has_value())
         {

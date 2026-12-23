@@ -54,6 +54,11 @@ public:
 
     /// <summary>Lets go of every texture and the vertices kept: the next <see cref="Draw"/> makes them again.</summary>
     void Forget();
+    /// <summary>
+    /// Lets go of the draws and vertices kept, and of the textures of the pictures nothing else holds: a frame without
+    /// menus has no use for them.
+    /// </summary>
+    void ForgetDraws();
 
     /// <summary>How many draws were converted so far (tests: none again while they're the same).</summary>
     uint64_t Converted() const { return _Converted; }
@@ -113,6 +118,9 @@ private:
     /// to the renderer's largest texture when it's larger.
     /// </summary>
     std::expected<MCSdlHandle<SDL_Texture>, std::string> Upload(const MCUiTexture& picture, bool live);
+
+    /// <summary>Lets go of the textures of the pictures nothing holds any more.</summary>
+    void Prune();
 
     SDL_Renderer& _Renderer;
     std::unordered_map<uint64_t, MCKept> _Textures;

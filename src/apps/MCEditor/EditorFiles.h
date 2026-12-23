@@ -7,8 +7,11 @@
 
 #include "terrain/MCMapPictures.h"
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
+
+class PacketFile;
 
 /// <summary>
 /// The files a map is made of in Data\Terrain, deleted with it (SAVE AS's and SELECT MISSION's delete). Port-only
@@ -29,6 +32,31 @@ inline constexpr const char* EDITOR_MAP_FILE_EXTENSIONS[] = {".elv",
                                                              MCMapPictures::MinimapSuffix.data()};
 
 /// <summary>
+/// What follows a mission's name in its files in Data\Missions (its FIT, its script and the script's includes): FitAbl
+/// writes them at a full save, and they're deleted with it.
+/// </summary>
+inline constexpr const char* EDITOR_MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
+                                                               "_INIT.abi", "_STR.abi", "_Var.abi"};
+
+/// <summary>Port-only (Redux HD): how a save writes a file, so whether another program having it open stops it.</summary>
+enum class EditorFileWrite
+{
+    /// <summary>Written over, another program reading or writing it or not.</summary>
+    Shared,
+    /// <summary>Written over, no other program having it open.</summary>
+    Alone,
+    /// <summary>Written beside the old one, then moved into its place.</summary>
+    Replaced,
+};
+
+/// <summary>Port-only (Redux HD): a file a save writes, and how.</summary>
+struct EditorSaveFile
+{
+    CString path;
+    EditorFileWrite how = EditorFileWrite::Alone;
+};
+
+/// <summary>
 /// The game folder the editor works in, without a trailing backslash: the one <see cref="SetEditorDataPath"/> set, else
 /// the exe's own folder.
 /// </summary>
@@ -43,6 +71,16 @@ void SetEditorDataPath(const CString& folder);
 /// save's go to the file the game reads, Data\Missions\Warriors\&lt;script&gt;.fit.
 /// </summary>
 CString QuickOrdersPath(const CString& scriptName);
+
+/// <summary>
+/// Port-only (Redux HD): the first of <paramref name="files"/> a save couldn't write (it's read-only, or another program
+/// has it open, or its folder can't be made); none: it can write them all. Nothing in them is changed: a missing folder is
+/// made, and a missing file is made and deleted again.
+/// </summary>
+std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
+
+/// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
+std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);
 
 /// <summary>Whether <paramref name="folder"/> is a MechCommander Gold folder: one with SYSTEM.CFG.</summary>
 bool IsGameFolder(const CString& folder);

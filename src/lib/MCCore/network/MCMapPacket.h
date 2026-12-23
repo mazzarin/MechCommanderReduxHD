@@ -23,6 +23,8 @@ inline constexpr std::string_view MCMapOptionsBlock = "MatchOptions";
 inline constexpr std::string_view MCMissionNameKey = "MissionName";
 /// <summary>The room packet's [Multiplayer] key of the map's time limit, in seconds (none or 0: none).</summary>
 inline constexpr std::string_view MCMissionTimeKey = "MissionTime";
+/// <summary>The room packet's [ResourcePoints] keys of each team's resource points, team 1's first.</summary>
+inline constexpr std::array<std::string_view, 2> MCTeamPointsKeys = {"Team1Points", "Team2Points"};
 
 /// <summary>An on/off row's values in [MatchOptions], as its launcher flag takes them (ON, the original's).</summary>
 inline constexpr std::array<std::string_view, 2> MCOnOffWords = {"on", "off"};
@@ -132,3 +134,10 @@ std::vector<MCMapOptionValue> MCMapOptionsOfPacket(std::string_view packet);
 /// the mission its last full save wrote, which a Quick Save doesn't write again.
 /// </summary>
 std::string MCMapNeedsOfPacket(std::string_view packet);
+
+/// <summary>
+/// The number the room packet's text <paramref name="packet"/> gives <paramref name="key"/> (<c>ul Team1Points =
+/// 300000</c>: a team's points, the time limit), whichever block it's in; none where it gives none. The map editor reads
+/// a map's back when it opens.
+/// </summary>
+std::optional<long> MCMapNumberOfPacket(std::string_view packet, std::string_view key);

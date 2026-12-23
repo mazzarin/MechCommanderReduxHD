@@ -502,7 +502,8 @@ namespace MCMapPictures
     }
 
     std::expected<MCDrawn, std::string> DrawBriefingMap(const MCMapData& map, const MCTileTable& tiles,
-                                                        const MCRgbPicture& briefing, const MCRgbPicture& tactical)
+                                                        const MCRgbPicture& briefing, const MCRgbPicture& tactical,
+                                                        MCStampedMarks stamped)
     {
         if (const std::optional<std::string> unfit = Unfit(map); unfit.has_value())
         {
@@ -519,7 +520,7 @@ namespace MCMapPictures
         MCMapPictureRaster::MCImage out = MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map));
         MCMapPictureParts::Vignetted(out, BriefingVignette);
         MCDrawn drawn;
-        MCMapPictureParts::Marked(out, briefing, drawn.Notes);
+        MCMapPictureParts::Marked(out, briefing, stamped, drawn.Notes);
         drawn.Picture = MCMapPictureParts::Rounded(out);
         return drawn;
     }
@@ -608,7 +609,8 @@ namespace MCMapPictures
 
     std::expected<MCOwnPictures, std::string> DrawOwnPictures(const MCMapData& map, const MCTileTable& tiles,
                                                               std::span<const uint8_t> briefingTga,
-                                                              std::span<const uint8_t> tacticalTga)
+                                                              std::span<const uint8_t> tacticalTga,
+                                                              MCStampedMarks stamped)
     {
         const std::expected<MCIndexedPicture, std::string> briefing = ReadTga(briefingTga);
         const std::expected<MCIndexedPicture, std::string> tactical = ReadTga(tacticalTga);
@@ -648,7 +650,7 @@ namespace MCMapPictures
             std::async(std::launch::async,
                        [&] { return drawnAndPacked(DrawMinimap(map, tiles, tacticalColours), *tactical, "minimap"); });
         std::expected<MCDrawnFile, std::string> briefingFile = drawnAndPacked(
-            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours), *briefing, "briefing map");
+            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours, stamped), *briefing, "briefing map");
         std::expected<MCDrawnFile, std::string> minimapFile = minimapDrawing.get();
 
         if (!briefingFile)

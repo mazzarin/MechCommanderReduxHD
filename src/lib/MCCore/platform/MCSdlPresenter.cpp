@@ -400,6 +400,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     else
     {
         menusFailed = _MenusFailure.Noted("MCSdlPresenter", {});
+        ForgetOverlay();
     }
 
     PaceQueue();
@@ -572,6 +573,17 @@ std::expected<void, std::string> MCSdlPresenter::DrawOverlay(const std::shared_p
     SDL_RenderTexture(_Renderer.get(), _Overlay.get(), nullptr, &whole);
     ApplyPresentation(_View, _ViewComposited);
     return {};
+}
+
+void MCSdlPresenter::ForgetOverlay()
+{
+    if (_UiChip != nullptr)
+    {
+        _UiChip->ForgetDraws();
+    }
+
+    _Ui.Forget();
+    _OverlayDrawn.reset();
 }
 
 std::expected<void, std::string> MCSdlPresenter::UploadOverlay()

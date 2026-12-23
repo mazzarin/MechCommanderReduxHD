@@ -61,13 +61,24 @@ bool MCUiSdl::DrawsOnChip(SDL_Renderer& renderer)
 
 void MCUiSdl::Forget()
 {
+    ForgetDraws();
     _Textures.clear();
+}
+
+void MCUiSdl::ForgetDraws()
+{
     _ConvertedDraws.reset();
     _Kept.clear();
     _Starts.clear();
     _Vertices.clear();
     _Indices.clear();
     _Runs.clear();
+    Prune();
+}
+
+void MCUiSdl::Prune()
+{
+    std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
 }
 
 std::expected<void, MCUiSdl::MCFailure> MCUiSdl::Draw(const std::shared_ptr<const MCUiDraws>& draws, float shown)
@@ -88,7 +99,7 @@ std::expected<void, MCUiSdl::MCFailure> MCUiSdl::Draw(const std::shared_ptr<cons
 
         _ConvertedDraws = draws;
         // Pictures no longer drawn are let go of with their last draws (a live picture's texture with its last frame).
-        std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
+        Prune();
     }
 
     // Every run's texture found before any is drawn: none missing part way.

@@ -180,12 +180,20 @@ namespace MCMapPictures
     };
 
     /// <summary>
+    /// The names of the marks a 1998 briefing picture was stamped with, where the caller stamped them (the map editor):
+    /// a drop zone's tag's F1 to F3, an objective's pin's 1 to 6. A drawing then notes those it doesn't have, by name.
+    /// Nothing: not known, and it notes each mark it found and couldn't read, by its place.
+    /// </summary>
+    using MCStampedMarks = std::optional<std::span<const std::string>>;
+
+    /// <summary>
     /// The map's briefing map in Redux HD's look, at Scale times its 1998 briefing picture <paramref name="briefing"/>
-    /// (whose marks it draws again), registered against its 1998 tactical picture <paramref name="tactical"/>; what is
-    /// wrong with the map otherwise.
+    /// (whose marks it draws again, <paramref name="stamped"/>), registered against its 1998 tactical picture
+    /// <paramref name="tactical"/>; what is wrong with the map otherwise.
     /// </summary>
     std::expected<MCDrawn, std::string> DrawBriefingMap(const MCMapData& map, const MCTileTable& tiles,
-                                                        const MCRgbPicture& briefing, const MCRgbPicture& tactical);
+                                                        const MCRgbPicture& briefing, const MCRgbPicture& tactical,
+                                                        MCStampedMarks stamped = std::nullopt);
 
     /// <summary>
     /// The map's minimap in Redux HD's look (the briefing map's drawing without its marks or vignette, its forests' dots
@@ -216,12 +224,14 @@ namespace MCMapPictures
     /// The map's own Redux HD pictures, as the map editor writes them at each save beside the 1998 pictures it has just
     /// written: <paramref name="map"/>'s briefing map and minimap drawn (<see cref="DrawBriefingMap"/>,
     /// <see cref="DrawMinimap"/>) over its 1998 briefing picture's and tactical picture's TGA files
-    /// (<paramref name="briefingTga"/>, <paramref name="tacticalTga"/>), each packed (<see cref="PackedPicture"/>); what
-    /// is wrong otherwise, naming the picture.
+    /// (<paramref name="briefingTga"/>, <paramref name="tacticalTga"/>), each packed (<see cref="PackedPicture"/>), the
+    /// marks <paramref name="stamped"/> on the briefing picture noted where they're missing; what is wrong otherwise,
+    /// naming the picture.
     /// </summary>
     std::expected<MCOwnPictures, std::string> DrawOwnPictures(const MCMapData& map, const MCTileTable& tiles,
                                                               std::span<const uint8_t> briefingTga,
-                                                              std::span<const uint8_t> tacticalTga);
+                                                              std::span<const uint8_t> tacticalTga,
+                                                              MCStampedMarks stamped = std::nullopt);
 
     /// <summary>
     /// What the game reads of an object type to place it on the map (its packet's FIT text in object2.pak): its class

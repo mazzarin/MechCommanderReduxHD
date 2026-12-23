@@ -38,6 +38,8 @@ namespace
 {
     /// <summary>The filter of a mission's rows.</summary>
     const char* const MISSION_ID_FILTER = "[MissionID] = %ld";
+    /// <summary>The filter of a mission's row by its name.</summary>
+    const char* const MISSION_NAME_FILTER = "[MissionName] = '%s'";
     /// <summary>The filter of a structure's row.</summary>
     const char* const STRUCTURE_FILTER = "[MissionID] = %d AND [Block] = %d AND [Vertex] = %d AND [Number] = %d";
     /// <summary>A structure's identifier: its building type, block, vertex and number.</summary>
@@ -49,10 +51,11 @@ namespace
     /// <summary>What a mission's name takes for its script's (its warriors' orders file's).</summary>
     const char* const SCRIPT_FILE_SUFFIX = "Params";
     /// <summary>
-    /// Port-only (Redux HD): what a Quick Save's orders file is called until the save's rows are kept. One left by a save
-    /// that failed is never read, and the next Quick Save writes over it.
+    /// Port-only (Redux HD): what a file that replaces another is called until it does: a Quick Save's orders until the
+    /// save's rows are kept, a save game until it's whole. One left by a save that failed is never read, and the next
+    /// writes over it.
     /// </summary>
-    const char* const NEW_ORDERS_SUFFIX = ".new";
+    const char* const NEW_FILE_SUFFIX = ".new";
     /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
     inline constexpr long VARIANT_OFFSETS[] = {100, 400, 300};
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
@@ -77,29 +80,28 @@ namespace
         return EditorDataPath();
     }
 
-    /// <summary>
-    /// Port-only (Redux HD): whether <paramref name="path"/> can be replaced and deleted, or isn't there: it isn't
-    /// read-only, nor held open by another program.
-    /// </summary>
-    bool canReplace(const CString& path)
+    /// <summary>The file the orders of the units of the mission whose script is <paramref name="scriptName"/> are in.</summary>
+    CString ordersPathOf(const CString& scriptName)
     {
-        const HANDLE file =
-            CreateFileA(path, GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-
-        if (file == INVALID_HANDLE_VALUE)
-        {
-            return GetLastError() == ERROR_FILE_NOT_FOUND;
-        }
-
-        CloseHandle(file);
-        return true;
+        return dataPath() + "\\Data\\Missions\\Warriors\\" + scriptName + ".fit";
     }
 
-    /// <summary>Port-only (Redux HD): stops a save on <paramref name="path"/>, a file it can't replace.</summary>
-    [[noreturn]] void throwCannotReplace(const CString& path)
+    /// <summary>A solo mission's dispatch text.</summary>
+    CString dispatchPathOf(const CString& name)
     {
-        ThrowDaoException("Couldn't replace " + path + ".");
+        return dataPath() + "\\Data\\Missions\\" + name + ".txt";
+    }
+
+    /// <summary>A solo mission's campaign file. Original behaviour: under the current folder, not the data path.</summary>
+    CString campaignPathOf(const CString& name)
+    {
+        return "data\\missions\\campaign" + name + ".fit";
+    }
+
+    /// <summary>A solo mission's save game, <paramref name="name"/>.sol.</summary>
+    CString soloSavePathOf(const CString& name)
+    {
+        return dataPath() + "\\Data\\Savegame\\" + name + ".sol";
     }
 
     /// <summary>The objectives of <paramref name="map"/> that refer to <paramref name="mover"/>, by their index, in order.</summary>
@@ -139,37 +141,21 @@ namespace
     }
 
     /// <summary>
-    /// Builds packet file <paramref name="packetName"/> from the files <paramref name="responseName"/> lists, a line
-    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line; a blank line or "<NULL>"
-    /// leaves its packet empty.
+    /// The bytes of the files <paramref name="responseName"/> lists, a line each; none for a blank line or "<NULL>".
+    /// Port: throws, naming it, on a file it can't read whole, or that's empty.
     /// </summary>
-    /// <remarks>
-    /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
-    /// fatal error to the (missing) console and exits the editor; the port's answer is false.
-    /// </remarks>
-    /// <returns>Whether the packet file has every file listed.</returns>
-    bool buildPacketFile(const char* responseName, const char* packetName)
+    std::vector<std::vector<uint8_t>> listedFiles(const char* responseName)
     {
         File response;
 
-        if (response.open(responseName, READ, 50) != 0)
+        if (response.open(responseName, READ, 50) != NO_ERR)
         {
-            return false;
+            ThrowCannotRead(responseName);
         }
 
-        PacketFile packets;
+        std::vector<std::vector<uint8_t>> files(response.getNumLines());
 
-        if (packets.create(packetName) != 0)
-        {
-            response.close();
-            return false;
-        }
-
-        const uint32_t lines = response.getNumLines();
-        packets.reserve(static_cast<int32_t>(lines), 1);
-        bool whole = true;
-
-        for (uint32_t i = 0; i < lines; i++)
+        for (std::vector<uint8_t>& bytes : files)
         {
             char line[0x100] = {};
             response.readLine(reinterpret_cast<uint8_t*>(line), RESPONSE_LINE_SIZE);
@@ -181,31 +167,112 @@ namespace
 
             File source;
 
-            if (source.open(line, READ, 50) != 0)
+            if (source.open(line, READ, 50) != NO_ERR)
             {
-                whole = false;
-                continue;
+                ThrowCannotRead(line);
             }
 
-            const uint32_t size = source.fileSize();
+            bytes.resize(source.fileSize());
 
-            if (size == 0)
+            if (bytes.empty() ||
+                source.read(bytes.data(), static_cast<int32_t>(bytes.size())) != static_cast<int32_t>(bytes.size()))
             {
-                continue;
+                ThrowCannotRead(line);
             }
+        }
 
-            std::vector<uint8_t> data(size);
-            source.read(data.data(), static_cast<int32_t>(size));
+        return files;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="packets"/>, LZ packed, as the packet file at <paramref name="path"/>; whether each was
+    /// written. What closing it writes isn't known until it's read back (<see cref="holdsPackets"/>).
+    /// </summary>
+    bool writePackets(const CString& path, std::vector<std::vector<uint8_t>>& packets)
+    {
+        PacketFile file;
+
+        if (file.create(path) != NO_ERR)
+        {
+            return false;
+        }
+
+        file.reserve(static_cast<int32_t>(packets.size()), 1);
+        bool whole = true;
+
+        for (size_t i = 0; i < packets.size(); i++)
+        {
             // The bytes written: none when the packet couldn't be.
-            whole = packets.writePacket(static_cast<int32_t>(i), data.data(), static_cast<int32_t>(size),
-                                        STORAGE_TYPE_LZD) > 0 &&
+            whole = (packets[i].empty() ||
+                     file.writePacket(static_cast<int32_t>(i), packets[i].data(),
+                                      static_cast<int32_t>(packets[i].size()), STORAGE_TYPE_LZD) > 0) &&
                     whole;
         }
 
-        packets.close();
-        response.close();
+        file.close();
         return whole;
     }
+
+    /// <summary>
+    /// Whether the packet file at <paramref name="path"/> reads back as <paramref name="packets"/>, its checksum right.
+    /// </summary>
+    bool holdsPackets(const CString& path, const std::vector<std::vector<uint8_t>>& packets)
+    {
+        PacketFile file;
+
+        if (file.open(path) != NO_ERR || file.getNumPackets() != static_cast<int32_t>(packets.size()))
+        {
+            return false;
+        }
+
+        for (size_t i = 0; i < packets.size(); i++)
+        {
+            if (PacketBytes(file, static_cast<int32_t>(i)) != packets[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Builds packet file <paramref name="packetName"/> from the files <paramref name="responseName"/> lists, a line
+    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line; a blank line or "<NULL>"
+    /// leaves its packet empty.
+    /// </summary>
+    /// <remarks>
+    /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
+    /// fatal error to the (missing) console and exits the editor; the port throws, naming the file. Port: the files are
+    /// all read first, and the packet file is written beside the old one, which it replaces once it's whole; the original
+    /// emptied the old one first, and left out a file it couldn't read, or that was empty, without a word.
+    /// </remarks>
+    void buildPacketFile(const char* responseName, const CString& packetName)
+    {
+        std::vector<std::vector<uint8_t>> packets = listedFiles(responseName);
+        const CString newName = packetName + NEW_FILE_SUFFIX;
+
+        if (!writePackets(newName, packets) || !holdsPackets(newName, packets) ||
+            MoveFileExA(newName, packetName, MOVEFILE_REPLACE_EXISTING) == FALSE)
+        {
+            DeleteFileA(newName);
+            ThrowCannotWrite(packetName);
+        }
+    }
+
+    /// <summary>The save's working files, deleted once it's written or has failed.</summary>
+    struct SaveWorkFiles
+    {
+        SaveWorkFiles() = default;
+        SaveWorkFiles(const SaveWorkFiles&) = delete;
+        SaveWorkFiles& operator=(const SaveWorkFiles&) = delete;
+
+        ~SaveWorkFiles()
+        {
+            DeleteFileA(RESPONSE_FILE);
+            DeleteFileA(SAVE_WORK_FILE);
+        }
+    };
 
     /// <summary>
     /// Reports a database error while writing a structure (string 0xe012) and deletes it.
@@ -353,9 +420,6 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         mission.Update();
     }
 
-    CString warriorPath = dataPath() + "\\Data\\Missions\\Warriors\\";
-    warriorPath += mission.m_ScriptFileName;
-    warriorPath += ".fit";
     std::ostringstream warriors;
     warriors << "FITini\n";
 
@@ -458,16 +522,11 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     // written from the rows by a full save only; a Quick Save leaves the orders the last full save wrote beside it, so
     // a unit added or moved in the roster since doesn't take another's orders in play. Its own go to a file apart, which
     // the map opens with (loadAssignments) until the next full save. The last Quick Save's stay until this save's rows
-    // are kept (keepOrders), as they go with the rows a save that fails puts back; a file that couldn't be replaced then
-    // stops the save here.
+    // are kept (keepOrders), as they go with the rows a save that fails puts back; that they can be replaced is checked
+    // before the save (missionFiles).
     quickOrdersPath = QuickOrdersPath(mission.m_ScriptFileName);
-
-    if (!canReplace(quickOrdersPath))
-    {
-        throwCannotReplace(quickOrdersPath);
-    }
-
-    const CString ordersPath = save == MissionSave::Quick ? quickOrdersPath + NEW_ORDERS_SUFFIX : warriorPath;
+    const CString ordersPath =
+        save == MissionSave::Quick ? quickOrdersPath + NEW_FILE_SUFFIX : ordersPathOf(mission.m_ScriptFileName);
     std::ofstream orders(static_cast<LPCTSTR>(ordersPath));
     orders << warriors.str();
     orders.close();
@@ -485,13 +544,37 @@ void EditorMap::keepOrders(MissionSave save)
 {
     const bool kept =
         save == MissionSave::Quick
-            ? MoveFileExA(quickOrdersPath + NEW_ORDERS_SUFFIX, quickOrdersPath, MOVEFILE_REPLACE_EXISTING) != FALSE
+            ? MoveFileExA(quickOrdersPath + NEW_FILE_SUFFIX, quickOrdersPath, MOVEFILE_REPLACE_EXISTING) != FALSE
             : DeleteFileA(quickOrdersPath) != FALSE || GetLastError() == ERROR_FILE_NOT_FOUND;
 
     if (!kept)
     {
-        throwCannotReplace(quickOrdersPath);
+        ThrowDaoException("Couldn't replace " + quickOrdersPath + ".");
     }
+}
+
+std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
+{
+    // The script writeUnits names the orders after: a match map's row may have one of its own, which its save keeps.
+    CString script = name + SCRIPT_FILE_SUFFIX;
+
+    if (isMatchMap())
+    {
+        MissionRecordSet mission(&database);
+        mission.Open(dbOpenDynaset, nullptr, 0);
+        CString filter;
+        filter.Format(MISSION_NAME_FILTER, static_cast<LPCTSTR>(name));
+
+        if (mission.FindFirst(filter) && !mission.m_ScriptFileName.IsEmpty())
+        {
+            script = mission.m_ScriptFileName;
+        }
+    }
+
+    const CString quickOrders = QuickOrdersPath(script);
+    return {
+        {save == MissionSave::Quick ? quickOrders + NEW_FILE_SUFFIX : ordersPathOf(script), EditorFileWrite::Shared},
+        {quickOrders, EditorFileWrite::Replaced}};
 }
 
 bool EditorMap::isMatchMap() const
@@ -864,8 +947,7 @@ bool EditorMap::checkMissionSize()
 
 bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave save)
 {
-    const CString path = dataPath();
-    const CString dispatchPath = path + "\\Data\\Missions\\" + (name + ".txt");
+    const CString dispatchPath = dispatchPathOf(name);
 
     if (!missionText.write(dispatchPath, artillerySmall, artilleryLarge, artillerySensor, artilleryCamera))
     {
@@ -875,7 +957,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
-    filter.Format("[MissionName] = '%s'", static_cast<LPCTSTR>(name));
+    filter.Format(MISSION_NAME_FILTER, static_cast<LPCTSTR>(name));
 
     if (!mission.FindFirst(filter))
     {
@@ -917,9 +999,8 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     }
 
     // The campaign file: Teditor\campaign.txt with the mission's name in it.
-    const std::vector<char> campaign = readTemplate(path + "\\Teditor\\campaign.txt");
-    // Original behaviour: the campaign file goes under the current folder, not the data path.
-    const CString campaignPath = "data\\missions\\campaign" + name + ".fit";
+    const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
+    const CString campaignPath = campaignPathOf(name);
     FILE* file = std::fopen(campaignPath, "w+b");
 
     if (file == nullptr)
@@ -933,10 +1014,23 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     return true;
 }
 
+std::vector<EditorSaveFile> SingleMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
+{
+    std::vector<EditorSaveFile> files = EditorMap::missionFiles(database, name, save);
+    files.push_back({dispatchPathOf(name), EditorFileWrite::Alone});
+    files.push_back({campaignPathOf(name), EditorFileWrite::Shared});
+    files.push_back({SAVE_WORK_FILE, EditorFileWrite::Shared});
+    files.push_back({RESPONSE_FILE, EditorFileWrite::Alone});
+    files.push_back({soloSavePathOf(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
+    files.push_back({soloSavePathOf(name), EditorFileWrite::Replaced});
+    return files;
+}
+
 void SingleMap::writeSave(const CString& name, const char* saveName)
 {
     const CString path = dataPath();
     const std::vector<char> save = readTemplate(path + "\\Teditor\\sol.txt");
+    const SaveWorkFiles workFiles;
     FILE* file = std::fopen(SAVE_WORK_FILE, "w+b");
 
     if (file == nullptr)
@@ -966,13 +1060,5 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
         response.Close();
     }
 
-    const CString savePath = path + "\\Data\\Savegame\\" + (saveName != nullptr ? CString(saveName) : name) + ".sol";
-    const bool saved = buildPacketFile(RESPONSE_FILE, savePath);
-    DeleteFileA(RESPONSE_FILE);
-    DeleteFileA(SAVE_WORK_FILE);
-
-    if (!saved)
-    {
-        ThrowCannotWrite(savePath);
-    }
+    buildPacketFile(RESPONSE_FILE, soloSavePathOf(saveName != nullptr ? CString(saveName) : name));
 }

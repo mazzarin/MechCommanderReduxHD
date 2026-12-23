@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
+#include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
@@ -13,6 +14,9 @@
 #include "resource.h"
 
 #include <direct.h>
+#include <optional>
+#include <span>
+#include <vector>
 
 // The document's saves (0x00448670, 0x0044a700-0x0044c990, 0x0044d110-0x0044d950): the save commands, the working
 // files, the map's files, the pathfinding maps built from them and the mission's files.
@@ -40,6 +44,30 @@ namespace
     const char* const BDG_EXTENSION = ".bdg";
     const char* const TGA_EXTENSION = ".tga";
     const char* const LOGISTIC_TGA_EXTENSION = ".log.tga";
+
+    /// <summary>Port-only (Redux HD): one of the map's files, by its extension, and how a save writes it.</summary>
+    struct MapFile
+    {
+        const char* extension;
+        EditorFileWrite how;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): the map's files every save writes (saveMap), and those a full save adds (saveAll). Its Redux
+    /// HD pictures' suffixes' literals end in a null.
+    /// </summary>
+    const MapFile SAVED_MAP_FILES[] = {{ELV_EXTENSION, EditorFileWrite::Shared},
+                                       {OBJ_EXTENSION, EditorFileWrite::Alone},
+                                       {FIT_EXTENSION, EditorFileWrite::Alone}};
+    const MapFile FULL_SAVE_MAP_FILES[] = {{BDG_EXTENSION, EditorFileWrite::Alone},
+                                           {DAT_EXTENSION, EditorFileWrite::Alone},
+                                           {GMM_EXTENSION, EditorFileWrite::Alone},
+                                           {PRE_EXTENSION, EditorFileWrite::Alone},
+                                           {TGA_EXTENSION, EditorFileWrite::Alone},
+                                           {LOGISTIC_TGA_EXTENSION, EditorFileWrite::Alone},
+                                           {MCMapPictures::BriefingMapSuffix.data(), EditorFileWrite::Shared},
+                                           {MCMapPictures::MinimapSuffix.data(), EditorFileWrite::Shared}};
+
     /// <summary>The folders under the game folder the mission's files go to, and FitAbl's database.</summary>
     const char* const MISSIONS_FOLDER = "Data\\Missions";
     const char* const TEDITOR_FOLDER = "Teditor";
@@ -63,10 +91,10 @@ namespace
     /// say of the save's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
-    const char* const HD_PICTURES_FAILED =
-        "The Redux HD briefing map and minimap weren't drawn: %s. Redux HD shows the 1998 pictures for this map.";
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap weren't drawn: %s";
     const char* const HD_MARKS_LEFT_OUT =
-        "The Redux HD briefing map was saved without these marks. Marks that overlap can't be drawn.\n%s";
+        "The Redux HD briefing map was saved without these marks. Marks that overlap or pass the map's edge can't be "
+        "drawn.\n%s";
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -75,6 +103,12 @@ namespace
         return length >= EXTENSION_LENGTH && path[length - EXTENSION_LENGTH] == '.'
                    ? path.Left(length - EXTENSION_LENGTH)
                    : path;
+    }
+
+    /// <summary>The map's name: <paramref name="base"/> (its path without an extension) without its folder.</summary>
+    CString mapNameOf(const CString& base)
+    {
+        return base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
     }
 
     /// <summary>
@@ -118,10 +152,54 @@ CString DreditorDoc::workingPath()
     return workingName;
 }
 
+bool DreditorDoc::canWriteSave(const CString& path, bool withMission, MissionSave save)
+{
+    const CString base = withoutExtension(path);
+    std::vector<EditorSaveFile> files;
+    const auto addMapFiles = [&](std::span<const MapFile> mapFiles)
+    {
+        for (const MapFile& file : mapFiles)
+        {
+            files.push_back({base + file.extension, file.how});
+        }
+    };
+
+    addMapFiles(SAVED_MAP_FILES);
+
+    if (save == MissionSave::Full)
+    {
+        addMapFiles(FULL_SAVE_MAP_FILES);
+    }
+
+    if (withMission)
+    {
+        const CString name = mapNameOf(base);
+        const std::vector<EditorSaveFile> missionFiles = map->missionFiles(database, name, save);
+        files.insert(files.end(), missionFiles.begin(), missionFiles.end());
+
+        // The mission's FIT and script, FitAbl's files.
+        if (save == MissionSave::Full)
+        {
+            for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
+            {
+                files.push_back({dataPath + MISSIONS_FOLDER + "\\" + name + suffix, EditorFileWrite::Alone});
+            }
+        }
+    }
+
+    if (const std::optional<CString> unwritable = FirstUnwritable(files); unwritable.has_value())
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, *unwritable);
+        return false;
+    }
+
+    return true;
+}
+
 bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave save)
 {
     const CString base = withoutExtension(path);
-    CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
+    CString name = mapNameOf(base);
 
     if (withMission && !map->checkMission(database, name))
     {
@@ -273,13 +351,14 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
     try
     {
-        if (!saveMap(path, withMission, MissionSave::Full))
+        // Port-only (Redux HD): a file it couldn't write stops the save before the first is written, not halfway.
+        if (!canWriteSave(path, withMission, MissionSave::Full) || !saveMap(path, withMission, MissionSave::Full))
         {
             return false;
         }
 
         const CString base = withoutExtension(path);
-        const CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
+        const CString name = mapNameOf(base);
         const CString elvName = base + ELV_EXTENSION;
         const CString preName = base + PRE_EXTENSION;
         const CString bdgName = base + BDG_EXTENSION;
@@ -415,8 +494,9 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
-        base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE, tileSetStringOffset == GTILES_OFFSET);
+    const std::expected<std::vector<std::string>, std::string> leftOut =
+        writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
+                         tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {
@@ -581,12 +661,10 @@ void DreditorDoc::OnQuickSave()
         path = dialog.mapPath;
     }
 
-    // Port-only (Redux HD): the missions' folder, as a full save makes it: a new map's first save has files to put there.
-    CreateDirectoryA(dataPath + MISSIONS_FOLDER, nullptr);
-
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
-    if (saveMap(path, true, MissionSave::Quick))
+    // Checked first as a full save is, which also makes a new map's folders.
+    if (canWriteSave(path, true, MissionSave::Quick) && saveMap(path, true, MissionSave::Quick))
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).

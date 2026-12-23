@@ -28,6 +28,8 @@ public:
 [[noreturn]] void ThrowDaoException(const CString& description, int code = 0);
 /// <summary>Port: stops a save on <paramref name="path"/>, a file it couldn't write: the message it ends in names it.</summary>
 [[noreturn]] void ThrowCannotWrite(const CString& path);
+/// <summary>Port: stops a save on <paramref name="path"/>, a file it couldn't read, or that's empty.</summary>
+[[noreturn]] void ThrowCannotRead(const CString& path);
 
 /// <summary>The mission database: CDaoDatabase's calls over a SQLite file.</summary>
 class DaoDatabase : public CObject

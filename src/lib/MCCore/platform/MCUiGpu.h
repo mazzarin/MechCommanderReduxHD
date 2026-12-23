@@ -53,6 +53,12 @@ public:
                                               const std::shared_ptr<const MCUiDraws>& draws, bool clear,
                                               float shown = 1.0f);
 
+    /// <summary>
+    /// Port-only: lets go of the draws <see cref="DrawKept"/> kept, and of the textures of the pictures nothing else holds:
+    /// a frame without menus has no use for them.
+    /// </summary>
+    void ForgetDraws();
+
     /// <summary>The pictures' textures kept (each let go of once its picture is gone).</summary>
     size_t TexturesKept() const { return _Textures.size(); }
 
@@ -140,6 +146,10 @@ private:
     /// </summary>
     std::expected<void, std::string> Pack(SDL_GPUCommandBuffer& commands, uint32_t width, uint32_t height,
                                           const MCUiDraws& draws, size_t from);
+    /// <summary>
+    /// Lets go of the textures of the pictures nothing holds any more (SDL keeps them until the GPU is done with them).
+    /// </summary>
+    void Prune();
     /// <summary>
     /// The runs <see cref="_Packed"/> holds drawn over <paramref name="target"/>, their colours scaled by
     /// <paramref name="shown"/>.

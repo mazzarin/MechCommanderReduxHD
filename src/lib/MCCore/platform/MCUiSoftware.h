@@ -58,7 +58,10 @@ public:
     /// <summary>The boxes of the picture the last <see cref="Draw"/> drew (they may overlap); none: it's as it was.</summary>
     const std::vector<SDL_Rect>& Changed() const { return _Changed; }
 
-    /// <summary>The next <see cref="Draw"/> draws the whole picture.</summary>
+    /// <summary>
+    /// Lets go of the draws kept, and of the copies of pictures nothing else holds: the next <see cref="Draw"/> draws the
+    /// whole picture.
+    /// </summary>
     void Forget();
 
     /// <summary>The textures kept (tests: let go of with the pictures they copy).</summary>

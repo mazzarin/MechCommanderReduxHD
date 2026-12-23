@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorFiles.h"
 #include "InstallShieldCabinet.h"
+#include "lib/packet.h"
 
 #include <filesystem>
 #include <format>
@@ -158,6 +159,13 @@ namespace
     std::expected<void, std::string> makeFolder(const fs::path& folder)
     {
         std::error_code error;
+
+        // One that's there is left: Windows can refuse to make the folders above it again, a network share's among them.
+        if (fs::is_directory(folder, error))
+        {
+            return {};
+        }
+
         fs::create_directories(folder, error);
 
         if (error)
@@ -286,6 +294,53 @@ void SetEditorDataPath(const CString& folder)
 CString QuickOrdersPath(const CString& scriptName)
 {
     return EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + scriptName + QUICK_ORDERS_EXTENSION;
+}
+
+std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
+{
+    for (const EditorSaveFile& file : files)
+    {
+        // A file named without a folder is in the current one.
+        const fs::path folder = fs::path(static_cast<LPCTSTR>(file.path)).parent_path();
+
+        if (!folder.empty() && !makeFolder(folder))
+        {
+            return file.path;
+        }
+
+        const DWORD access = file.how == EditorFileWrite::Replaced ? GENERIC_WRITE | DELETE : GENERIC_WRITE;
+        const DWORD sharing =
+            file.how == EditorFileWrite::Alone ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        const HANDLE opened =
+            CreateFileA(file.path, access, sharing, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const bool made = GetLastError() != ERROR_ALREADY_EXISTS;
+
+        if (opened == INVALID_HANDLE_VALUE)
+        {
+            return file.path;
+        }
+
+        CloseHandle(opened);
+
+        if (made)
+        {
+            // One that can't be deleted again stays empty until the save writes it.
+            DeleteFileA(file.path);
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
+{
+    if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
+    {
+        return {};
+    }
+
+    std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
+    return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
 bool IsGameFolder(const CString& folder)
