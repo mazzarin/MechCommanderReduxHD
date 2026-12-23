@@ -435,11 +435,13 @@ TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it 
 }
 
 /// <summary>
-/// A 'Mech no frame has drawn yet (one the mission hasn't brought into play, as the canyon benchmark's battle has firing)
-/// has its first hot spot where its first frame does. Red before: it was read from in front of the gesture's hot spots
-/// (the memory checker stops the game at it), at the ground, about a 'Mech's height to its side.
+/// A 'Mech no frame has drawn yet (one the mission hasn't brought into play: the canyon benchmark's battle has three
+/// firing), or whose gesture has no frames (a mod's can), has its first hot spot at the three numbers in front of the
+/// gesture's packet: the end of its outline and two zeros, as in 0.9.4 and in 1998's heap. With its first frame's place
+/// instead, a hit of that battle landed sooner at 60 frames a second. (That they're read in range, only the memory
+/// checker shows.)
 /// </summary>
-TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot where that frame does")
+TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot at the numbers in front of its packet")
 {
     if (!MCTestGame::Available())
     {
@@ -454,41 +456,21 @@ TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot 
     auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
     actor.CurrentGesture = Standing;
     REQUIRE_EQ(actor.CurrentFrame[MCMechPart::Legs], -1);
-    const MCVector3D before = mech->GetPositionFromHS(0);
+    // The end of the outline the JagerMech stands with, in world units.
+    constexpr float InFront = 46.15274f;
+
+    const auto checkFirst = [&]
+    {
+        const MCVector3D at = mech->GetPositionFromHS(0) - mech->GetPosition();
+        CHECK_EQ(at.X, InFront);
+        CHECK_EQ(at.Y, 0.0f);
+        CHECK_EQ(at.Z, 0.0f);
+    };
+
+    checkFirst();
     actor.CurrentFrame = {};
-    const MCVector3D first = mech->GetPositionFromHS(0);
-    CHECK_EQ(before.X, first.X);
-    CHECK_EQ(before.Y, first.Y);
-    CHECK_EQ(before.Z, first.Z);
-}
-
-/// <summary>
-/// A gesture with no frames and nothing in its packet (none of the game's or the fan campaigns' 'Mechs has one; a mod's
-/// can) has every hot spot at the 'Mech's own place, and is read inside its packet.
-/// </summary>
-TEST_CASE_ISOLATED("game: a 'Mech whose gesture has no hot spots at all has them at its own place")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    REQUIRE(MCTestGame::StartMission(1));
-    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
-    REQUIRE(type != nullptr);
-    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
-    REQUIRE(mech != nullptr);
-    static_cast<MCMechActor&>(*mech->GetAppearance()).CurrentGesture = Standing;
     std::ranges::fill(type->NumFramesPerHotSpot, 0u);
-    type->LayOutHotSpotPackets(std::vector<std::vector<uint8_t>>(type->NumHotSpotPackets));
-
-    for (const uint32_t hotSpot : {0u, 1u})
-    {
-        const MCVector3D at = mech->GetPositionFromHS(hotSpot);
-        CHECK_EQ(at.X, mech->GetPosition().X);
-        CHECK_EQ(at.Y, mech->GetPosition().Y);
-        CHECK_EQ(at.Z, mech->GetPosition().Z);
-    }
+    checkFirst();
 }
 
 /// <summary>

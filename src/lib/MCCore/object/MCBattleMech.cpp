@@ -783,7 +783,6 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
     auto& actor = static_cast<MCMechActor&>(*Appearance);
     const uint32_t gesture = MCMechActor::GetHotSpotIndex(static_cast<uint32_t>(actor.CurrentGesture));
     int32_t frameNumber = actor.CurrentFrame[0];
-    const std::span<const float> offsets = mechType.GestureHotSpots(gesture);
     const int32_t numFrames = static_cast<int32_t>(mechType.NumFramesPerHotSpot[gesture]);
 
     if (numFrames <= frameNumber)
@@ -805,13 +804,10 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
         }
     }
 
-    // Port fix: a 'Mech whose first frame hasn't come (CurrentFrame -1: one the mission hasn't brought into play) read
-    // hot spot 0 from in front of the packet, and the original whatever lay there in the heap. Read its first frame's.
-    // (Another hot spot reads the last frame of the one before it, as the original did.)
-    const int32_t index = std::max(numFrames * static_cast<int32_t>(dataHotSpot) + frameNumber, 0);
-    const float offsetX = offsets[index * 3];
-    const float offsetY = offsets[index * 3 + 1];
-    const float offsetZ = offsets[index * 3 + 2];
+    // -1 for hot spot 0 of a 'Mech whose first frame hasn't come (one the mission hasn't brought into play), and for any
+    // of a gesture with no frames: the original read what its heap had before the packet, kept there for this.
+    const int32_t index = numFrames * static_cast<int32_t>(dataHotSpot) + frameNumber;
+    const MCVector3D offset = mechType.HotSpotOffset(gesture, index);
 
     // The body's facing, plus the torso's (and an arm's) for the weapons mounted on them.
     const double exactFacing = MCMoverMath::ExactFrameFacing(Frame);
@@ -840,7 +836,7 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
         turned = static_cast<double>(facing) + TorsoRotation;
     }
 
-    return PlaceHotSpot(offsetX, offsetY, offsetZ, turned);
+    return PlaceHotSpot(offset.X, offset.Y, offset.Z, turned);
 }
 
 auto MCBattleMech::MuzzleOf(const MCInventoryItem& item) const -> int32_t
