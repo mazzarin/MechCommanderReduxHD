@@ -48,9 +48,10 @@ jobs:
       - name: Build
         run: msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -m
 
-      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so.
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
+      # run's summary says how many were for want of the game and how many the runner can't run, and names them.
       - name: Test
-        run: src\build\bin\x64\Release\mc_tests.exe
+        run: src\build\bin\x64\Release\mc_tests.exe --skips-to $env:GITHUB_STEP_SUMMARY
 
   macos:
     # The Mac build (src/mac): the game and the tests with CMake on Apple Silicon, then the tests, as the build job does
@@ -73,4 +74,4 @@ jobs:
 
       # As on Windows, the game's tests are skipped without the retail install.
       - name: Test
-        run: src/mac/build/mc_tests
+        run: src/mac/build/mc_tests --skips-to "$GITHUB_STEP_SUMMARY"

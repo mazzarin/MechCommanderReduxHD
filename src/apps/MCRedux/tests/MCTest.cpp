@@ -15,6 +15,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -23,6 +24,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -41,6 +43,14 @@
 
 namespace
 {
+    /// <summary>Whether a test was skipped, and for want of what: the game's files, or something of this machine's.</summary>
+    enum class Skip : uint8_t
+    {
+        No,
+        NoGame,
+        Machine,
+    };
+
     struct RunState
     {
         std::vector<std::string> Scopes;
@@ -54,8 +64,8 @@ namespace
         size_t Failures = 0;
         /// <summary>The time the running test has (MCTest::TestTime).</summary>
         std::optional<std::chrono::seconds> Life;
-        /// <summary>Whether the running test said it can't run here (MCTest::ReportSkip).</summary>
-        bool Skipped = false;
+        /// <summary>Whether the running test said it can't run here (MCTest::ReportSkip, ReportMissingGame).</summary>
+        Skip Skipped = Skip::No;
     };
 
     RunState& State()
@@ -111,6 +121,26 @@ namespace
         std::ranges::transform(lower, lower.begin(),
                                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return lower;
+    }
+
+    /// <summary>
+    /// The running test skipped for want of <paramref name="what"/>, unless it is already (its helpers ask for what's
+    /// missing again); whether it wasn't.
+    /// </summary>
+    bool SkipFirst(Skip what)
+    {
+        if (State().Skipped != Skip::No)
+        {
+            return false;
+        }
+
+        State().Skipped = what;
+        return true;
+    }
+
+    void SaySkipped(std::string_view reason)
+    {
+        std::cout << "  (skipped: " << reason << ")\n";
     }
 
     /// <summary>Whether a test runs: no filters, or its name holds any filter, ignoring case.</summary>
@@ -182,25 +212,28 @@ namespace MCTest
 
     void ReportSkip(std::string_view reason)
     {
-        // Once a test: its helpers ask for what's missing again.
-        if (!std::exchange(State().Skipped, true))
+        if (SkipFirst(Skip::Machine))
         {
-            std::cout << "  (skipped: " << reason << ")\n";
+            SaySkipped(reason);
         }
     }
 
     void ReportMissingGame(std::string_view reason)
     {
-        RunState& state = State();
-
-        if (!Option(MissingGameOption).has_value())
+        if (!SkipFirst(Skip::NoGame))
         {
-            ReportSkip(reason);
+            return;
         }
-        else if (!std::exchange(state.Skipped, true))
+
+        if (Option(MissingGameOption).has_value())
         {
+            const RunState& state = State();
             ReportFailure(state.CurrentFile, state.CurrentLine,
                           std::format("the game's files are missing: {}", reason));
+        }
+        else
+        {
+            SaySkipped(reason);
         }
     }
 
@@ -280,6 +313,11 @@ namespace
     /// <summary>The runner's own option: the seconds a test has, after which its process ends as failed, naming it (a
     /// tool has as long as it needs: LifeOf). A run gives it to the processes it starts.</summary>
     constexpr std::string_view EndAfterOption = "--end-after";
+    /// <summary>
+    /// The runner's own option: a file the run adds the tests it skipped to, by name and by why, as Markdown: a GitHub
+    /// run's summary (GITHUB_STEP_SUMMARY), so tests that no longer run there show.
+    /// </summary>
+    constexpr std::string_view SkipsToOption = "--skips-to";
     /// <summary>The most a peer's process runs: past every wait of its test together, on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerLife{600};
     /// <summary>
@@ -332,11 +370,12 @@ namespace
 
     /// <summary>What starts the line a test's start prints, before its name.</summary>
     constexpr std::string_view RunMark = "[ RUN  ] ";
-    /// <summary>What starts the line a test's end prints, by whether it passed, failed or was skipped, and what ends
-    /// it after its time.</summary>
+    /// <summary>What starts the line a test's end prints, by whether it passed, failed or was skipped (for want of the
+    /// game's files, or by the machine), and what ends it after its time.</summary>
     constexpr std::string_view PassedMark = "[   OK ] ";
     constexpr std::string_view FailedMark = "[ FAIL ] ";
     constexpr std::string_view SkippedMark = "[ SKIP ] ";
+    constexpr std::string_view NoGameMark = "[ SKIP: no game ] ";
     constexpr std::string_view MsWords = " ms)";
     /// <summary>What starts each line the run's summary names a failure on.</summary>
     constexpr std::string_view FailedLine = "  FAILED: ";
@@ -448,7 +487,7 @@ namespace
 
     /// <summary>
     /// The names of the tests a run's output ends with <paramref name="mark"/> (<see cref="PassedMark"/>,
-    /// <see cref="SkippedMark"/>): its lines "[   OK ] name (n ms)".
+    /// <see cref="SkippedMark"/>, <see cref="NoGameMark"/>): its lines "[   OK ] name (n ms)".
     /// </summary>
     std::unordered_set<std::string> MarkedNames(std::string_view output, std::string_view mark)
     {
@@ -475,6 +514,22 @@ namespace
         }
 
         return names;
+    }
+
+    /// <summary>The tests a run's output says were skipped, by name, each with why.</summary>
+    std::unordered_map<std::string, Skip> SkippedNames(std::string_view output)
+    {
+        std::unordered_map<std::string, Skip> skipped;
+
+        for (const auto& [mark, why] : {std::pair{SkippedMark, Skip::Machine}, std::pair{NoGameMark, Skip::NoGame}})
+        {
+            for (const std::string& name : MarkedNames(output, mark))
+            {
+                skipped.emplace(name, why);
+            }
+        }
+
+        return skipped;
     }
 
     /// <summary>Whether a command's output is printed as it comes, as well as kept.</summary>
@@ -541,7 +596,7 @@ namespace
     {
         /// <summary>It failed nothing: passed, or skipped when <see cref="Skipped"/> says.</summary>
         bool Passed = false;
-        bool Skipped = false;
+        Skip Skipped = Skip::No;
         size_t Passes = 0;
         size_t Failures = 0;
     };
@@ -589,8 +644,59 @@ namespace
     IsolatedRun IsolatedRunOf(const MCTest::TestCase& test, bool passed, std::string_view output)
     {
         IsolatedRun run = RunOf(passed, output);
-        run.Skipped = run.Passed && MarkedNames(output, SkippedMark).contains(std::string(test.Name));
+        const std::unordered_map<std::string, Skip> skipped = SkippedNames(output);
+
+        if (const auto found = skipped.find(std::string(test.Name)); run.Passed && found != skipped.end())
+        {
+            run.Skipped = found->second;
+        }
+
         return run;
+    }
+
+    /// <summary>A test a run skipped, and for want of what.</summary>
+    using SkippedTest = std::pair<std::reference_wrapper<const MCTest::TestCase>, Skip>;
+
+    /// <summary>How many of <paramref name="skipped"/> were for want of the game's files, and how many by the machine.</summary>
+    std::string SkipCounts(std::span<const SkippedTest> skipped)
+    {
+        const auto noGame = static_cast<size_t>(std::ranges::count(skipped, Skip::NoGame, &SkippedTest::second));
+        return std::format("{} without the game's files, {} this machine can't run", noGame, skipped.size() - noGame);
+    }
+
+    /// <summary>
+    /// Adds a run's skipped tests to <paramref name="file"/> as Markdown (<see cref="SkipsToOption"/>): how many of its
+    /// <paramref name="selected"/> tests, by why, then each kind's names, folded away.
+    /// </summary>
+    /// <returns>Whether they were written.</returns>
+    bool WriteSkips(const std::filesystem::path& file, std::span<const SkippedTest> skipped, size_t selected)
+    {
+        std::ofstream to(file, std::ios::app);
+        to << std::format("### {} of {} tests skipped\n\n{}\n\n", skipped.size(), selected, SkipCounts(skipped));
+
+        for (const auto& [why, title] :
+             {std::pair{Skip::Machine, "This machine can't run"}, std::pair{Skip::NoGame, "Without the game's files"}})
+        {
+            if (!std::ranges::contains(skipped, why, &SkippedTest::second))
+            {
+                continue;
+            }
+
+            to << std::format("<details><summary>{}</summary>\n\n```\n", title);
+
+            for (const auto& [test, kind] : skipped)
+            {
+                if (kind == why)
+                {
+                    to << test.get().Name << "\n";
+                }
+            }
+
+            to << "```\n</details>\n\n";
+        }
+
+        to.close();
+        return !to.fail();
     }
 
     /// <summary>
@@ -991,8 +1097,8 @@ std::future<MCTest::PeerResult> MCTest::StartRun(std::string_view filter,
 /// the others beside them, in one process of their own (<c>--in-process</c>). Each test starts with a settings folder of
 /// its own, empty (<see cref="MCTest::SettingsFolder"/>). Any other <c>--name value</c> is an option the tests read
 /// (<see cref="MCTest::Option"/>). A test that can't run on this machine (no graphics chip, no game's files) is
-/// skipped, counted and listed apart from the passed ones; <c>--missing-game fail</c> fails one without the game's
-/// files. A test that runs past its time (<see cref="TestLife"/>, or <c>--end-after &lt;seconds&gt;</c>) ends its
+/// skipped, counted and listed apart from the passed ones (and added to a file with <c>--skips-to &lt;file&gt;</c>);
+/// <c>--missing-game fail</c> fails one without the game's files. A test that runs past its time (<see cref="TestLife"/>, or <c>--end-after &lt;seconds&gt;</c>) ends its
 /// process as failed, named. Exits 0 when no selected test failed; a filter or <c>--only</c> that names no test fails
 /// the run before any starts.
 /// </summary>
@@ -1038,6 +1144,7 @@ int main(int argc, char** argv)
     std::optional<std::string_view> only;
     int32_t jobs = 1;
     std::optional<std::chrono::seconds> life;
+    std::optional<std::filesystem::path> skipsTo;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -1078,6 +1185,10 @@ int main(int argc, char** argv)
             }
 
             life = std::chrono::seconds(*given);
+        }
+        else if (arg == SkipsToOption && i + 1 < argc)
+        {
+            skipsTo = MCFileSystem::FromUtf8(arguments[++i]);
         }
         else if (arg == TempFolderOption && i + 1 < argc)
         {
@@ -1167,7 +1278,7 @@ int main(int argc, char** argv)
 
     RunState& state = State();
     std::vector<std::reference_wrapper<const MCTest::TestCase>> failed;
-    std::vector<std::reference_wrapper<const MCTest::TestCase>> skipped;
+    std::vector<SkippedTest> skipped;
     // The isolated tests run by the workers, and the tests run here.
     std::vector<std::reference_wrapper<const MCTest::TestCase>> atOnce;
     std::vector<std::reference_wrapper<const MCTest::TestCase>> here;
@@ -1198,9 +1309,9 @@ int main(int argc, char** argv)
         {
             failed.emplace_back(test);
         }
-        else if (run.Skipped)
+        else if (run.Skipped != Skip::No)
         {
-            skipped.emplace_back(test);
+            skipped.emplace_back(test, run.Skipped);
         }
     };
 
@@ -1250,7 +1361,7 @@ int main(int argc, char** argv)
         state.Current = test.Name;
         state.CurrentFile = test.File;
         state.CurrentLine = test.Line;
-        state.Skipped = false;
+        state.Skipped = Skip::No;
 
         try
         {
@@ -1287,14 +1398,15 @@ int main(int argc, char** argv)
         {
             failed.emplace_back(test);
         }
-        else if (state.Skipped)
+        else if (state.Skipped != Skip::No)
         {
-            skipped.emplace_back(test);
+            skipped.emplace_back(test, state.Skipped);
         }
 
-        std::cout << (!passed         ? FailedMark
-                      : state.Skipped ? SkippedMark
-                                      : PassedMark)
+        std::cout << (!passed                          ? FailedMark
+                      : state.Skipped == Skip::NoGame  ? NoGameMark
+                      : state.Skipped == Skip::Machine ? SkippedMark
+                                                       : PassedMark)
                   << test.Name << " (" << ms << MsWords << std::endl;
     }
 
@@ -1332,14 +1444,14 @@ int main(int argc, char** argv)
             state.Passes += run.Passes;
             state.Failures += run.Failures;
             const std::unordered_set<std::string> passedNames = MarkedNames(output, PassedMark);
-            const std::unordered_set<std::string> skippedNames = MarkedNames(output, SkippedMark);
+            const std::unordered_map<std::string, Skip> skippedNames = SkippedNames(output);
             const size_t failedBefore = failed.size();
 
             for (const MCTest::TestCase& test : sharing)
             {
-                if (skippedNames.contains(std::string(test.Name)))
+                if (const auto found = skippedNames.find(std::string(test.Name)); found != skippedNames.end())
                 {
-                    skipped.emplace_back(test);
+                    skipped.emplace_back(test, found->second);
                 }
                 else if (!passedNames.contains(std::string(test.Name)))
                 {
@@ -1398,11 +1510,18 @@ int main(int argc, char** argv)
     std::cout << "\n"
               << selected.size() - failed.size() - skipped.size() << " of " << selected.size() << TestsPassedWords
               << state.Passes << ChecksPassedWords << state.Failures << FailedWords << totalMs << MsWords
-              << (skipped.empty() ? std::string() : std::format(", {} skipped", skipped.size())) << "\n";
+              << (skipped.empty() ? std::string()
+                                  : std::format(", {} skipped ({})", skipped.size(), SkipCounts(skipped)))
+              << "\n";
 
-    for (const MCTest::TestCase& test : skipped)
+    for (const auto& [test, why] : skipped)
     {
-        std::cout << SkippedLine << test.Name << "\n";
+        std::cout << SkippedLine << test.get().Name << "\n";
+    }
+
+    if (skipsTo.has_value() && !WriteSkips(*skipsTo, skipped, selected.size()))
+    {
+        std::cerr << "can't write the skipped tests to " << MCFileSystem::ToUtf8(*skipsTo) << "\n";
     }
 
     for (const MCTest::TestCase& test : failed)

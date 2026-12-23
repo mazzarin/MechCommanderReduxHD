@@ -1007,6 +1007,13 @@ namespace
 /// </summary>
 TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passed, and a name no test has fails")
 {
+    // In the run that counts the skipped by why, the one for want of the game.
+    if (MCTest::Option(FaultOption) == CantRun)
+    {
+        MCTest::ReportMissingGame("the test's own reason");
+        return;
+    }
+
     constexpr std::string_view GameTest = "game: mission 1's screen matches the recorded frames";
     const ScratchFolder noGame("no-game");
     const std::pair<std::string, std::string> game("game", MCFileSystem::ToUtf8(noGame.Path()));
@@ -1018,7 +1025,7 @@ TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passe
         const auto [passed, output] = MCTest::StartPeer(GameTest, {game}).get();
         const bool counted = output.contains("0 of 1 tests passed, 0 checks passed, 0 failed (") &&
                              output.contains(" ms), 1 skipped") && output.contains(skippedLine) &&
-                             output.contains(std::format("[ SKIP ] {} (", GameTest));
+                             output.contains(std::format("[ SKIP: no game ] {} (", GameTest));
 
         if (!CHECK(passed) || !CHECK(counted))
         {
@@ -1314,6 +1321,51 @@ TEST_CASE("tests: a test this machine can't run is skipped, not passed, nor fail
                          CHECK(output.contains(std::format("  SKIPPED: {}", MCTest::CurrentTestName())));
 
     if (!CHECK(passed) || !counted)
+    {
+        ShowRun(output);
+    }
+}
+
+namespace
+{
+    /// <summary>What the runner's own tests that are skipped have in their names, one of each kind.</summary>
+    constexpr std::string_view SkippedTests = "is skipped, not passed, ";
+    /// <summary>The runner's option for a file it says its skipped tests in, without its dashes.</summary>
+    constexpr std::string_view SkipsToOption = "skips-to";
+}
+
+/// <summary>
+/// A run says how many of its tests were skipped for want of the game's files and how many this machine can't run, last
+/// and in the file it's given (a GitHub run's summary), which names them: on a machine without the game a graphics
+/// chip's tests going too was a number a little higher among hundreds.
+/// </summary>
+TEST_CASE("tests: a run says how many of its tests were skipped, for want of the game or by the machine")
+{
+    // A run told to fail the tests without the game's files hands that to its peers: the machine's alone is skipped.
+    const bool gameNeeded = MCTest::Option("missing-game").has_value();
+    const std::string counts = std::format("{} without the game's files, 1 this machine can't run", gameNeeded ? 0 : 1);
+    const int32_t skipped = gameNeeded ? 1 : 2;
+    const ScratchFolder folder("skips-to");
+    const std::string file = folder / "summary.md";
+    WriteFile(folder.Path() / "summary.md", Bytes("before\n"));
+    const auto [passed, output] =
+        MCTest::StartRun(SkippedTests,
+                         {{std::string(FaultOption), std::string(CantRun)}, {std::string(SkipsToOption), file}},
+                         LongLife)
+            .get();
+    const bool counted = CHECK(output.contains(std::format(" ms), {} skipped ({})\n", skipped, counts)));
+    std::ifstream in(folder.Path() / "summary.md");
+    const std::string said((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string machines = "<details><summary>This machine can't run</summary>\n\n```\n"
+                                 "tests: a test this machine can't run is skipped, not passed, nor failed for the "
+                                 "game's files\n```\n</details>\n\n";
+    const std::string games = "<details><summary>Without the game's files</summary>\n\n```\n"
+                              "tests: a test without the game's files is skipped, not passed, and a name no test has "
+                              "fails\n```\n</details>\n\n";
+    CHECK_EQ(said, std::format("before\n### {} of 2 tests skipped\n\n{}\n\n{}{}", skipped, counts, machines,
+                               gameNeeded ? std::string() : games));
+
+    if (!CHECK_EQ(passed, !gameNeeded) || !counted)
     {
         ShowRun(output);
     }
