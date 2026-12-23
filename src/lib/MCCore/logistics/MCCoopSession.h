@@ -723,6 +723,8 @@ private:
     /// where it couldn't goes on with the campaign it had, or none.
     /// </summary>
     static bool HostMade(const std::shared_ptr<MCCoopSession>& made);
+    /// <summary>The host: player <paramref name="player"/>, gone from the room, is out of their seat, kept for its key, and its drop.</summary>
+    void LeaveSeat(uint32_t player);
     /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
     struct MCSeated
     {

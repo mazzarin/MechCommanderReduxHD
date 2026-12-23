@@ -185,6 +185,8 @@ namespace
     constexpr std::string_view HostLeavesLoadingPort = "29444";
     constexpr std::string_view UnlistedGuestPort = "29445";
     constexpr std::string_view CancelledMissionPort = "29494";
+    constexpr std::string_view ReturnedPort = "29692";
+    constexpr std::string_view ReturnedNewPort = "29693";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -2024,6 +2026,61 @@ TEST_CASE_ISOLATED("game: a new co-op campaign keeps a player's seat when they l
     CHECK(!seatOf(talon).has_value());
     CHECK(!RoomShown().Coop().Seen().CanBegin);
     CHECK(std::ranges::contains(RoomShown().Coop().Seen().Buttons, "Talon: Replace Kestrel"));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a co-op player who lost the connection and joined again before the room knew the old one was gone
+/// has their own seat back at once; the old one gone after takes nothing with it. Red before: a new campaign gave them a
+/// second seat, its start dealt among the two of them, and a kept one left them waiting for the host.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player back before their old connection is gone sits in their own seat")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::string secret = MCTestGuest::CoopSecretFor(IronsideSeat);
+
+    for (const bool fresh : {false, true})
+    {
+        const MCTest::Scope scope(fresh ? "a new campaign" : "a kept campaign");
+        const std::string_view port = fresh ? ReturnedNewPort : ReturnedPort;
+
+        if (fresh)
+        {
+            MCTestGuest::HostFromLan(std::format(HostAddressFormat, port), HostName, RoomGameName, RoomPlayers);
+            REQUIRE(SettleUntil(MCTestGuest::InRoom));
+            REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+            Settle();
+        }
+        else
+        {
+            HostKeptRoom(port, TwoSeats);
+        }
+
+        const std::unique_ptr<Guest> lost = JoinAndAsk(port, IronsideName, secret);
+        REQUIRE_EQ(Session().Campaign.SeatOf(lost->Id()), std::optional(IronsideSeat));
+        const std::unique_ptr<Guest> back = JoinAndAsk(port, IronsideName, secret);
+        CHECK_EQ(Session().Campaign.SeatOf(back->Id()), std::optional(IronsideSeat));
+        CHECK(!Session().Campaign.SeatOf(lost->Id()).has_value());
+        CHECK_EQ(Session().Campaign.Seats.size(), TwoSeats.size());
+
+        // This game's own seat is never another's to take, whatever key it asks with.
+        CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+
+        const uint32_t gone = lost->Id();
+        lost->Leave();
+        REQUIRE(SettleUntil([gone] { return !MCTestGuest::RoomShows(gone); }));
+        Settle();
+        CHECK_EQ(Session().Campaign.SeatOf(back->Id()), std::optional(IronsideSeat));
+        CHECK(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+        MCRoomEnd::Leave();
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
+    }
 }
 
 /// <summary>

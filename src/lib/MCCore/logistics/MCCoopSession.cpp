@@ -979,13 +979,7 @@ void MCCoopSession::TendRoom()
     {
         SDL_Log("Co-op: player %u left the room; seat %zu of campaign %s is kept for its key", player,
                 session.Campaign.SeatOf(player).value_or(0), session.Campaign.Id.c_str());
-
-        if (const std::optional<size_t> seat = session.Campaign.SeatOf(player); seat.has_value())
-        {
-            session.Drops.erase(*seat);
-        }
-
-        session.Campaign.Leave(player);
+        session.LeaveSeat(player);
         tell = true;
     }
 
@@ -1015,6 +1009,15 @@ void MCCoopSession::TendRoom()
     {
         session.SendTable();
         CheckRoom();
+    }
+}
+
+void MCCoopSession::LeaveSeat(uint32_t player)
+{
+    if (const std::optional<size_t> seat = Campaign.SeatOf(player); seat.has_value())
+    {
+        Drops.erase(*seat);
+        Campaign.Leave(player);
     }
 }
 
@@ -1216,8 +1219,23 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     MCGuest& guest = session._Guests[from];
+
     guest.Key = ask.Key;
     guest.Name = ask.Name;
+    const std::vector<MCSeated> before = session.SeatedNow();
+
+    // Port fix (Redux HD): its player back before the room knew their last connection was gone (up to half a minute): the
+    // old one leaves the key's seat at once. Another seat was dealt them, or none was left, and a game asks once. (This
+    // game's own seat is never given up: its key asked with is another game's of the same player's.)
+    if (const auto lost = std::ranges::find_if(
+            session.Campaign.Seats, [&](const MCCoopSeat& seat)
+            { return seat.Present && seat.Key == ask.Key && seat.Player != from && seat.Player != OwnId(); });
+        lost != session.Campaign.Seats.end())
+    {
+        SDL_Log("Co-op: player %u is player %u back: their seat in campaign %s is theirs again", from, lost->Player,
+                session.Campaign.Id.c_str());
+        session.LeaveSeat(lost->Player);
+    }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
     // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
@@ -1235,7 +1253,6 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
         return;
     }
 
-    const std::vector<MCSeated> before = session.SeatedNow();
     // (Neither is refused: the key's seat is free or theirs already, and there is room for a new one.)
     const size_t seat = kept ? session.Campaign.Seat(guest.Key, ask.Name, from).value_or(seats) : seats;
 
