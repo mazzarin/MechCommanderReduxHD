@@ -229,24 +229,41 @@ namespace MCEnumNames
         }(std::make_index_sequence<ValueCount>{});
     }
 
+    /// <summary>An enum's names in the order of their numbers from <see cref="FirstValue"/>, empty for a number without one.</summary>
+    template <typename T> inline constexpr auto Table = Names<T>();
+
+    /// <summary>The enum's own name, as the compiler spells it: "MCMoveState", "MCCameraDrone::MCState".</summary>
+    template <typename T> consteval std::string_view TypeName()
+    {
+#if defined(_MSC_VER) && !defined(__clang__)
+        constexpr std::string_view Whole = __FUNCSIG__;
+        constexpr std::string_view Before = "TypeName<enum ";
+        constexpr std::string_view After = ">(void)";
+#else
+        constexpr std::string_view Whole = __PRETTY_FUNCTION__;
+        constexpr std::string_view Before = "T = ";
+        constexpr std::string_view After = "]";
+#endif
+        constexpr size_t From = Whole.find(Before) + Before.size();
+        return Whole.substr(From, Whole.rfind(After) - From);
+    }
+
     template <typename T> std::string_view NameOf(T value)
     {
-        static constexpr auto Table = Names<T>();
         const int64_t index = static_cast<int64_t>(std::to_underlying(value)) - FirstValue;
-        return index >= 0 && index < static_cast<int64_t>(ValueCount) ? Table[static_cast<size_t>(index)]
+        return index >= 0 && index < static_cast<int64_t>(ValueCount) ? Table<T>[static_cast<size_t>(index)]
                                                                       : std::string_view{};
     }
 
     template <typename T> std::optional<T> ValueOf(std::string_view name)
     {
-        static constexpr auto Table = Names<T>();
-        const auto found = std::ranges::find(Table, name);
+        const auto found = std::ranges::find(Table<T>, name);
 
-        if (name.empty() || found == Table.end())
+        if (name.empty() || found == Table<T>.end())
         {
             return std::nullopt;
         }
 
-        return static_cast<T>(static_cast<int>(found - Table.begin()) + FirstValue);
+        return static_cast<T>(static_cast<int>(found - Table<T>.begin()) + FirstValue);
     }
 }

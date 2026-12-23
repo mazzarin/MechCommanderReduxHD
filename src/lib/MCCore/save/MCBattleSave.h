@@ -18,9 +18,9 @@ namespace MCBattleSave
         std::vector<std::string> Misfits;
     };
 
-    /// <summary>The battle under way.</summary>
+    /// <summary>The battle under way, the misfits in the log too.</summary>
     MCWritten Written();
-    /// <summary>Its text alone, the misfits in the log.</summary>
+    /// <summary>Its text alone.</summary>
     std::string Write();
 
     /// <summary>

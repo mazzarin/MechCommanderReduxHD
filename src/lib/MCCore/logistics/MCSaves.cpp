@@ -523,6 +523,15 @@ bool MCSaves::MCSave::IsQuick() const
 
 bool MCSaves::MadeInMission(std::string_view name, const std::optional<std::string>& package) const
 {
+    std::optional<MCFanCampaign::MCReader> reader = ReaderOf(package);
+    MCPacketFile packets;
+    MCFitIniFile settings;
+
+    if (OpenSettings(SaveFile(name), packets, settings, MCOptionalOf(reader.has_value() ? &*reader : nullptr)))
+    {
+        return InMissionOf(settings).has_value();
+    }
+
     const MCOptionalRef<const MCSave> save = Find(name, package);
     return save.has_value() && save->get().InMission.has_value();
 }
@@ -603,8 +612,9 @@ bool MCSaves::IsGamesName(std::string_view name, bool battle)
         }
     }
 
-    const auto numbered = [name](uint32_t format)
-    { return NumbersBy(name, LoadGameString(format, SaveNameLength)).has_value(); };
+    // Whatever its letters' case, as its file is found whatever its case.
+    const auto numbered = [&lowered](uint32_t format)
+    { return NumbersBy(lowered, Lowered(LoadGameString(format, SaveNameLength))).has_value(); };
     return battle && (std::ranges::any_of(BeforeNames, numbered) || std::ranges::any_of(AfterNames, numbered));
 }
 
@@ -887,6 +897,11 @@ auto MCSaves::InPlayCampaign() -> MCLookedCampaign
 bool MCSaves::InPlay(const std::optional<std::string>& package)
 {
     return MCFanCampaign::InPlayId() == package;
+}
+
+std::optional<MCFanCampaign::MCReader> MCSaves::ReaderOf(const std::optional<std::string>& package)
+{
+    return InPlay(package) ? std::nullopt : std::optional<MCFanCampaign::MCReader>(std::in_place, package);
 }
 
 auto MCSaves::KeptFacts(const MCLookedCampaign& campaign) -> MCFacts&
@@ -1673,6 +1688,18 @@ std::optional<MCSaves::MCWritten> MCSaves::Refusal(std::string_view name) const
     return std::nullopt;
 }
 
+std::optional<MCSaves::MCWritten> MCSaves::Refusal(std::string_view name, const MCMissionSaveFile& save) const
+{
+    if (!save.Misfits.empty())
+    {
+        SDL_Log("MCSaves: the battle isn't saved as %.*s: a load would refuse it (%zu values, named above)",
+                static_cast<int>(name.size()), name.data(), save.Misfits.size());
+        return MCWritten::Failed;
+    }
+
+    return Refusal(name);
+}
+
 std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
 {
     if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
@@ -1699,7 +1726,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
 
 std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view name, MCMissionSaveFile save, MCThen then)
 {
-    if (const std::optional<MCWritten> refused = Refusal(name); refused.has_value())
+    if (const std::optional<MCWritten> refused = Refusal(name, save); refused.has_value())
     {
         return refused;
     }
@@ -1714,7 +1741,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWriteMission(std::string_view na
 
 std::optional<MCSaves::MCWritten> MCSaves::BeginWriteQuick(const std::string& slot, MCMissionSaveFile save)
 {
-    if (const std::optional<MCWritten> refused = Refusal(slot); refused.has_value())
+    if (const std::optional<MCWritten> refused = Refusal(slot, save); refused.has_value())
     {
         return refused;
     }
@@ -2166,13 +2193,7 @@ int32_t MCSaves::RefusalAhead(std::string_view name, bool solo, std::span<const 
 std::expected<std::vector<uint8_t>, int32_t> MCSaves::ReadFile(std::string_view name,
                                                                const std::optional<std::string>& package)
 {
-    std::optional<MCFanCampaign::MCReader> reader;
-
-    if (!InPlay(package))
-    {
-        reader.emplace(package);
-    }
-
+    std::optional<MCFanCampaign::MCReader> reader = ReaderOf(package);
     MCFile file;
 
     if (const int32_t opened = OpenIn(file, SaveFile(name), MCOptionalOf(reader.has_value() ? &*reader : nullptr));

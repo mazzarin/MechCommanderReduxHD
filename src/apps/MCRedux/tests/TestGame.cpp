@@ -1183,6 +1183,7 @@ namespace MCTestGame
             // request, so what is on screen, and so updated, is the same every run.
             MCFixedZoomHeight = BootOptions.FixedZoomHeight;
             MCRmlArt::SetReadsAtOnce(BootOptions.PicturesAtOnce);
+            LoadFrameGapMs = 0;
             PaletteName = "palette.gif";
             MCGameContext::Current().SetGuiSystem(std::make_unique<MCGuiSystem>());
 

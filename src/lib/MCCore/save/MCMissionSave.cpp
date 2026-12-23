@@ -594,7 +594,9 @@ auto MCMissionSave::Take(MCMadeBy by) -> MCMissionSaveFile
     const MCMissionLaunch& launch = Mission()->Launch()->get();
     file.Header = Text(HeaderNow(launch, by), launch);
     launch.AddTo(file);
-    file.Add(BattlePart, MCBattleSave::Write());
+    MCBattleSave::MCWritten battle = MCBattleSave::Written();
+    file.Add(BattlePart, battle.Text);
+    file.Misfits = std::move(battle.Misfits);
     return file;
 }
 

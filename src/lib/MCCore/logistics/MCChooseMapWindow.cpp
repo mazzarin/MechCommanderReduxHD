@@ -395,7 +395,7 @@ void MCChooseMapWindow::OrderClassic()
         // 0.7.3's order: the files' names, in capitals as 1998's are.
         const auto name = [this](int at)
         {
-            std::string file = std::filesystem::path(_Maps[static_cast<size_t>(at)].File).stem().string();
+            std::string file = _Maps[static_cast<size_t>(at)].File;
             std::ranges::transform(file, file.begin(),
                                    [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
             return file;

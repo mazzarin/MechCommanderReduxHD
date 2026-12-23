@@ -272,6 +272,12 @@ namespace MCInput
     void SetDoubleClickTime(uint32_t milliseconds);
 
     /// <summary>
+    /// Port-only: which press in a row the mouse's last one was, as SDL counts them (1: on its own, 2: a double click's
+    /// second), those the menus took (SetEventLayer) among them: the double-click messages count the game's alone.
+    /// </summary>
+    uint8_t PressesInARow();
+
+    /// <summary>
     /// Translates one SDL event into messages and sends them, updating the key and mouse state. <see cref="PumpMessages"/>
     /// calls this for every event; tests call it with made-up events.
     /// </summary>
@@ -294,6 +300,12 @@ namespace MCInput
     /// keys (their release would never reach the game: a scroll key held as the pause opened would scroll on after).
     /// </summary>
     void LetGoOfKeys();
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="key"/> as the game's keys take it: on the Mac, Command is Ctrl, its key and
+    /// held with another (the user, 25 Nov: "Cmd as Ctrl on the Mac: yes"). Elsewhere the Windows key stays itself.
+    /// </summary>
+    SDL_KeyboardEvent CommandAsCtrl(SDL_KeyboardEvent key);
 
     /// <summary>
     /// Port-only (Redux HD): the keyboard's keys down taken as let go, the mouse's buttons left as they are, before a
@@ -363,6 +375,8 @@ namespace MCInput
 
     /// <summary>A key message's lParam bit 30: the key was down already (a held key's repeat, or any key-up).</summary>
     constexpr int32_t KeyWasDown = 1 << 30;
+    /// <summary>A key message's lParam bit 29: Alt was held.</summary>
+    constexpr int32_t AltHeld = 1 << 29;
 
     /// <summary>The lParam of a key message.</summary>
     /// <param name="scan">The key's scan code.</param>

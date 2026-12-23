@@ -17,6 +17,11 @@ struct MCMissionSaveFile
     std::vector<std::pair<std::string, std::vector<uint8_t>>> Parts;
     /// <summary>The parts that were there and can't be read (Read's).</summary>
     std::vector<std::string> Damaged;
+    /// <summary>
+    /// What in the battle a load of it would refuse, as it was taken (MCMissionSave::Take): the saves' list never puts such
+    /// a one over a good save.
+    /// </summary>
+    std::vector<std::string> Misfits;
 
     /// <summary>A part's bytes; none for one the file doesn't have, or has damaged.</summary>
     std::optional<std::span<const uint8_t>> Part(std::string_view name) const;

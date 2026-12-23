@@ -2536,6 +2536,16 @@ auto MCMission::Arrive() -> void
         MCScreenFlow::Noted();
     };
 
+    // Port-only (Redux HD): a loss's CHANGE FORCE has the drop the mission went in with back in its slots, to change, as
+    // RETRY puts it back (1998's briefing came back with none in it). Where one unit doesn't go back, none do.
+    const auto putDropBack = [this]
+    {
+        if (MCDeploy::Kept(CurrentScenario))
+        {
+            MCDeploy::PutBackKept();
+        }
+    };
+
     switch (WayOn())
     {
         case MCWayOn::NextMission:
@@ -2543,6 +2553,12 @@ auto MCMission::Arrive() -> void
         case MCWayOn::Retry:
         {
             ReadCampaignOn(StartLogistics());
+
+            if (WayOn() == MCWayOn::SameMission)
+            {
+                putDropBack();
+            }
+
             const MCFrameLog::Scope part("menus.briefing");
             // Port-only (SPEC-menus.md's stage 2): NEXT MISSION's briefing, or REPLAY MISSION's, the main menu under it.
             screens(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
@@ -2567,6 +2583,7 @@ auto MCMission::Arrive() -> void
             CurrentScenario = 0;
             CurrentMovie = 1;
             logistics.LoadCampaign("start1", StartFileExtension, true, false);
+            putDropBack();
             // Port-only (SPEC-menus.md's stage 2): its briefing again (REPLAY MISSION), the main menu under it.
             screens(MCMenuScreens::Campaign(), MCMenuScreens::MCBackWay::Shown);
             break;

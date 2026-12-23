@@ -4,8 +4,9 @@ How to install and run Redux HD, what its options do, how a launcher sets up a m
 [README](README.md) has the short version.
 
 - [The HD Options](#the-hd-options)
-- [Running the Game](#running-the-game): [Installing](#installing), [Command-Line Options](#command-line-options),
-  [Premade Matches](#premade-matches), [Saves and Settings](#saves-and-settings)
+- [Running the Game](#running-the-game): [Installing](#installing), [Keys](#keys),
+  [Command-Line Options](#command-line-options), [Premade Matches](#premade-matches),
+  [Saves and Settings](#saves-and-settings)
 - [Reports](#reports)
 - [Mission Editor](#mission-editor): [A Mission's Time of Day](#a-missions-time-of-day),
   [A Mission's Weather](#a-missions-weather), [Match Maps for Redux HD](#match-maps-for-redux-hd)
@@ -37,8 +38,8 @@ look back.
 
 ### Installing
 
-The installers aren't signed yet (by an Apple developer account, or a Windows code signing certificate), so macOS and
-Windows stop them the first time. Nothing is wrong with them: they stop any program that isn't signed.
+The Windows installer is signed. The Mac's isn't yet (by an Apple developer account), so macOS stops it the first time.
+Nothing is wrong with it: macOS stops any program that isn't signed.
 
 **On a Mac**, the [download](README.md#download)'s `.pkg`:
 
@@ -56,15 +57,10 @@ Windows stop them the first time. Nothing is wrong with them: they stop any prog
 
 1. If your browser says the file isn't commonly downloaded, keep it (in Edge: **...**, **Keep**, then **Show more**,
    **Keep anyway**).
-2. Run it. Windows shows *Windows protected your PC*: click **More info**, then **Run anyway**.
+2. Run it. If you still see *Windows protected your PC*, click **More info**, then **Run anyway**.
 3. Choose **Download it**, or **Use my copy of MechCommander Gold** and its folder (the one containing `SYSTEM.CFG`).
    Leave **Redux HD art, sound and movies** ticked for the HD pack, or untick it. Click **Next**, then **Install**; the
    setup downloads the game's files before it finishes.
-
-If Windows says *Smart App Control blocked* the setup instead, there's no Run anyway: Windows 11's Smart App Control
-runs only signed programs. It runs with Smart App Control off (Windows Security, **App & browser control**, **Smart App
-Control settings**, **Off**), but older versions of Windows 11 can't turn it back on without resetting Windows, so that
-choice is yours.
 
 Or [build it](BUILDING.md), then either put `MCRedux.exe` and `SDL3.dll` in your MechCommander Gold folder, or run it from
 anywhere with `--data` (see below). A build you make yourself reads the game's files only; it never changes them.
@@ -83,6 +79,22 @@ The game looks for its data in the first of these folders that contains `SYSTEM.
 
 If it finds several copies, or none, it asks which folder to play and remembers the answer. Hold Option (⌥) as the Mac
 app opens to choose again.
+
+### Keys
+
+The original's keys work as they did. Redux HD adds these:
+
+| Key      | With LAPTOP | What it does                                                                               |
+|----------|-------------|--------------------------------------------------------------------------------------------|
+| F6       | Ctrl+S      | Quick save, in a single-player battle                                                      |
+| F8       | Ctrl+L      | Quick load: back to the quick save                                                         |
+| V (hold) | V (hold)    | Shows how far the selected units' weapons reach                                            |
+| X        | X           | In co-op, marks the spot under the cursor for the other players                            |
+| N        | N           | Turns the selected units' headlights off or on ([night](#a-missions-time-of-day))          |
+| F7       | F7          | Switches the menus between CLASSIC, the original's look, and MODERN                        |
+
+CONTROLS, in Preferences, lists every battle key and changes any of them. LAPTOP there sets keys every laptop has, with
+no keypad or F-keys. On a Mac, Command works as Ctrl.
 
 ### Command-Line Options
 

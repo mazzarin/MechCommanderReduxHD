@@ -69,8 +69,11 @@ namespace MCScreenInput
     /// </summary>
     void PixelMove(float x, float y, float frame);
 
-    /// <summary>The mouse's button <paramref name="button"/> (SDL's) pressed or let go at (<paramref name="x"/>, <paramref name="y"/>).</summary>
-    void PixelButton(uint8_t button, bool down, float x, float y, float frame);
+    /// <summary>
+    /// The mouse's button <paramref name="button"/> (SDL's) pressed or let go at (<paramref name="x"/>,
+    /// <paramref name="y"/>); <paramref name="clicks"/> is SDL's count of presses in a row (2: a double click's second).
+    /// </summary>
+    void PixelButton(uint8_t button, bool down, float x, float y, float frame, uint8_t clicks = 1);
 
     /// <summary>
     /// A finger on the touch screen down, moved or up (<paramref name="type"/>, SDL's event) at

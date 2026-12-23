@@ -9,6 +9,7 @@
 #include "TestGame.h"
 #include "fakes/MCServiceScript.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
@@ -2520,6 +2521,131 @@ TEST_CASE_ISOLATED("game: a change of screen changes the campaign's data once da
     REQUIRE(MCFanCampaign::Change(std::nullopt));
 }
 
+/// <summary>
+/// RETURN TO GAME names the campaign it goes back to: a fan campaign by its own name, as CONTINUE does. Red before: by the
+/// slot it fills, "Original campaign".
+/// </summary>
+TEST_CASE_ISOLATED("game: RETURN TO GAME names the fan campaign it goes back to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    NewCampaign();
+    RunWhileChanging();
+    BackFromBriefing();
+    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Original campaign · Operation 1, Mission 1");
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // The package names its campaign alone, so the mission's data is the game's own still.
+    REQUIRE(MCFanCampaign::Change(std::string(SoloPackId)));
+    Panel(MCMainPanel::Main).Refresh();
+    SettleWindow();
+    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Solo's Own · Operation 1, Mission 1");
+    GlobalLog()->CurrentMission = -1;
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+}
+
+/// <summary>
+/// Any key or mouse button ends the intro movie, and the movies after it, as Escape does: the main menu's back, the press
+/// taking nothing on it. Not Shift, Ctrl, Alt, Command or the Windows key, which start another key's press, nor a key
+/// held since before the movie. Red before: Escape alone.
+/// </summary>
+TEST_CASE_ISOLATED("game: any key or click ends a movie, but no modifier key alone and no key held from before")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    // The tests' install has no intro: a pilot's radio movie in its place, in the user's folder.
+    constexpr std::string_view Extension = ".smk";
+    REQUIRE(!Mission()->Movies.empty());
+    const std::filesystem::path intro =
+        MCFileSystem::ResolveWrite(GamePath(CDmoviePath, Mission()->Movies[0], Extension));
+    std::filesystem::create_directories(intro.parent_path());
+    std::filesystem::copy_file(MCFileSystem::Resolve(GamePath(MoviePath, "PILOT00D", Extension)), intro,
+                               std::filesystem::copy_options::overwrite_existing);
+
+    const auto plays = [] { return GuiSystem().SmackerWindow != nullptr; };
+
+    // A double click on its button, the second press after the movie is up: it plays on (red before: the first press was
+    // the menus', so the second counted as a click of its own). The next press ends it.
+    {
+        ClickOn(MCMainPanel::Main, "cinema");
+        REQUIRE(MCTestGuest::SettleUntil(plays));
+        const std::optional<SDL_Point> button = MCInput::MousePixel();
+        REQUIRE(button.has_value());
+
+        for (const uint8_t clicks : {2, 3})
+        {
+            for (const bool down : {true, false})
+            {
+                MCScreenInput::PixelButton(SDL_BUTTON_LEFT, down, static_cast<float>(button->x),
+                                           static_cast<float>(button->y), FlowFrame, clicks);
+            }
+
+            CHECK_EQ(plays(), clicks == 2);
+        }
+
+        RunWhileChanging();
+        REQUIRE(MCTestGuest::SettleUntil([] { return OnMainMenu(); }));
+    }
+
+    const std::array<std::pair<std::string_view, std::function<void()>>, 5> presses{
+        {{"Space", [] { MCScreenInput::RealKey(SDL_SCANCODE_SPACE); }},
+         {"F10", [] { MCScreenInput::RealKey(SDL_SCANCODE_F10); }},
+         {"Escape", [] { MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE); }},
+         {"a click", [] { MCScreenInput::RealClick(MenuFrameWidth / 2, MenuFrameHeight / 2); }},
+         {"a right click", []
+          {
+              const float at = static_cast<float>(MenuFrameHeight) / 2.0f;
+              MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, true, at, at, FlowFrame);
+              MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, false, at, at, FlowFrame);
+          }}}};
+
+    for (const auto& [name, press] : presses)
+    {
+        MCTest::Scope scope{std::string(name)};
+        ClickOn(MCMainPanel::Main, "cinema");
+        REQUIRE(MCTestGuest::SettleUntil(plays));
+
+        for (const auto& [key, mod] :
+             {std::pair{SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT}, std::pair{SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL},
+              std::pair{SDL_SCANCODE_LALT, SDL_KMOD_LALT}, std::pair{SDL_SCANCODE_LGUI, SDL_KMOD_LGUI}})
+        {
+            MCScreenInput::SendKeyEvent(key, true, mod);
+            MCScreenInput::SendKeyEvent(key, false);
+        }
+
+        MCScreenInput::SendKeyEvent(SDL_SCANCODE_RETURN, true, SDL_KMOD_NONE, true);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(plays());
+        press();
+        CHECK(!plays());
+        RunWhileChanging();
+        REQUIRE(MCTestGuest::SettleUntil([] { return OnMainMenu(); }));
+    }
+
+    std::filesystem::remove(intro);
+}
+
 namespace
 {
     /// <summary>
@@ -2712,8 +2838,15 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK(solo.Rows().at(row).Won.empty());
     CHECK_EQ(solo.StepLine(), "3 missions");
 
-    // THEGUNS won, as a won single mission's end tells it (MCMission): its row and page say today.
-    MCSoloMissions::Game().Won(guns, std::nullopt);
+    // THEGUNS won, as a won single mission's end tells it (MCMission): its row and page say today. The mission's end
+    // waits for no disk: with it slow, the win isn't there yet.
+    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    {
+        const MCRegistry::MCSavesHeld held;
+        MCSoloMissions::Game().Won(guns, std::nullopt);
+        CHECK(!std::filesystem::exists(winsPath));
+    }
+
     SettleWindow();
     CHECK_EQ(solo.Rows().at(row).Won, "Today");
     CHECK_EQ(solo.StepLine(), "3 missions · 1 won");
@@ -2722,7 +2855,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK_EQ(MCRemadeTest::Words(solo, "page-won"), "Today");
 
     // Kept in the user folder: a list of its own, as the next start makes it, reads it.
-    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    MCRegistry::WaitForSaves();
     CHECK(std::filesystem::is_regular_file(winsPath));
     const auto wonAgain = [guns](MCSoloMissions& list)
     {
@@ -2753,6 +2886,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(asideFile), std::istreambuf_iterator<char>()), NotWins);
     asideFile.close();
     broken.Won(guns, std::nullopt);
+    MCRegistry::WaitForSaves();
     MCSoloMissions after;
     CHECK(wonAgain(after));
     std::error_code removed;

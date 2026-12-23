@@ -172,6 +172,23 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Preferences' HD tab, a player's own defaults on: ORIGINAL shows 1998's looks and leaves HD AUDIO, SOUND's, on; then
+/// DEFAULTS puts every setting back as it was. Red before: ORIGINAL turned HD AUDIO off, and HD's DEFAULTS left it so.
+/// </summary>
+TEST_CASE_ISOLATED("hd settings: HD's ORIGINAL then DEFAULTS leaves every setting as it was, HD AUDIO among them")
+{
+    UseHdByDefault();
+    MCHdSettings::UseDefaults();
+    REQUIRE_EQ(GHdAudio, static_cast<int>(HdAudioOn));
+    const std::vector<int32_t> was = MCHdSettings::Now();
+    MCSettingsModel::UseOriginal(false);
+    CHECK_EQ(GHdArt, 0);
+    CHECK_EQ(GHdAudio, static_cast<int>(HdAudioOn));
+    MCSettingsModel::UseDefaults(MCSettingsModel::MCSection::Hd, false);
+    CHECK(MCHdSettings::Now() == was);
+}
+
+/// <summary>
 /// PREFS keeps every HD setting: written at values other than their defaults, they read back; a PREFS without them
 /// reads the defaults; a value past a setting's choices is clamped.
 /// </summary>

@@ -302,6 +302,33 @@ namespace
     }
 }
 
+/// <summary>
+/// What a game that runs no more left beside a file of its own as it wrote it (SweepBeside: the settings', at a run's
+/// first save) is taken away, whatever else is beside it: a name the system's code page can't spell threw on Windows, on
+/// the settings writer's thread, which ended the game at every run's first save.
+/// </summary>
+TEST_CASE("update disk: a crash's leftover beside a file is taken away with any names beside it")
+{
+    // (No system gives a process this number.)
+    constexpr std::string_view NoProcess = "2147483644";
+    const MCScratchFolder folder(Group, "sweep");
+    const std::filesystem::path settings = folder.Path() / "prefs.cfg";
+    const std::filesystem::path left = folder.Path() / std::format("prefs.cfg.{}-0.tmp", NoProcess);
+    const std::filesystem::path other =
+        folder.Path() / MCFileSystem::FromUtf8("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \U0001f3ae.txt");
+
+    for (const std::filesystem::path& path : {settings, left, other})
+    {
+        Write(path, "text");
+        REQUIRE(std::filesystem::exists(path));
+    }
+
+    SweepBeside(settings);
+    CHECK(std::filesystem::exists(settings));
+    CHECK(!std::filesystem::exists(left));
+    CHECK(std::filesystem::exists(other));
+}
+
 TEST_CASE("content stage: the patch applied, files fetched from the zips holding them, checked, then swapped in")
 {
     MCRelease release(Group, "whole");

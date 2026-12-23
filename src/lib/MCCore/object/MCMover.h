@@ -193,6 +193,13 @@ public:
     /// enemy (MCMatchFeature::Renegades), the last whose mine they stepped on (<see cref="OnEnemyMine"/>).
     /// </summary>
     int32_t EnemyMineSide() const;
+    /// <summary>
+    /// This game's player's unit, while selected: its queued orders' waypoint markers, joined by lines when the queue is
+    /// drawn as a path.
+    /// </summary>
+    void DrawQueuedOrders();
+    /// <summary>A world point on <see cref="Eye"/>'s screen (the camera's inline projection).</summary>
+    static MCVector2D EyeProject(const MCVector3D& point);
     /// <summary>Whether the unit stands on an enemy's mine (<see cref="EnemyMineSide"/> says whose).</summary>
     bool OnEnemyMine(const MCScenarioMap& map);
     virtual void UpdateMovement() {}

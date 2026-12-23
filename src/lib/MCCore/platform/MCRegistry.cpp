@@ -4,8 +4,10 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCUtf8Path.h"
+#include "update/MCUpdateDisk.h"
 
 #include <condition_variable>
+#include <set>
 
 namespace
 {
@@ -77,23 +79,6 @@ namespace
         return text;
     }
 
-    /// <summary>Writes <paramref name="text"/> to the file <paramref name="path"/>, logging a failure.</summary>
-    void SaveStore(const std::filesystem::path& path, const std::string& text)
-    {
-        std::ofstream file(path, std::ios::trunc);
-
-        if (file)
-        {
-            file << text;
-            file.close();
-        }
-
-        if (!file)
-        {
-            SDL_Log("MCRegistry: couldn't save %s (%zu bytes)", MCFileSystem::ToUtf8(path).c_str(), text.size());
-        }
-    }
-
     /// <summary>
     /// The values as last read or written, for the folders they were read for, and the saves the saver's thread has
     /// still to write, under Lock.
@@ -110,6 +95,8 @@ namespace
         MCValues Values;
         /// <summary>Each file still to write and the text it's to hold: the newest only.</summary>
         std::map<std::filesystem::path, std::string> Saves;
+        /// <summary>The files whose leftovers of a crash (SweepBeside) are taken away this run: the saver's.</summary>
+        std::set<std::filesystem::path> Swept;
         /// <summary>Whether the saver's thread runs; it ends once no save is left.</summary>
         bool Saving = false;
         /// <summary>The tests' holds alive (MCSavesHeld): the saver waits while there are any.</summary>
@@ -144,8 +131,11 @@ namespace
         return store.Values;
     }
 
-    /// <summary>The saver's thread: writes the saves asked for, the newest of each file, until none is left.</summary>
-    void Save()
+    /// <summary>
+    /// The saver's thread: writes the saves asked for, the newest of each file, until none is left. Each is durable
+    /// (PutBytesDurably): a write cut short leaves the file as it was.
+    /// </summary>
+    void SaveAll()
     {
         MCStore& store = TheStore();
         std::unique_lock lock(store.Lock);
@@ -166,10 +156,32 @@ namespace
 
             for (const auto& [path, text] : saves)
             {
-                SaveStore(path, text);
+                if (store.Swept.insert(path).second)
+                {
+                    SweepBeside(path);
+                }
+
+                if (!PutBytesDurably(*MakeDisk(), path, text))
+                {
+                    SDL_Log("MCRegistry: couldn't save %s (%zu bytes)", MCFileSystem::ToUtf8(path).c_str(),
+                            text.size());
+                }
             }
 
             lock.lock();
+        }
+    }
+
+    /// <summary><paramref name="text"/> to be written to <paramref name="path"/> by the saver, the store's lock held.</summary>
+    void AskSave(MCStore& store, const std::filesystem::path& path, std::string text)
+    {
+        store.Saves[path] = std::move(text);
+
+        // Counted as running once started (it waits for the lock held here): a thread the system refuses leaves none.
+        if (!store.Saving)
+        {
+            MCThreadKeeper::Process().Keep(std::thread(SaveAll));
+            store.Saving = true;
         }
     }
 }
@@ -205,14 +217,14 @@ namespace MCRegistry
 
         values[key] = std::string(data);
         // The file found here, by the folders set now: the saver's thread only writes it.
-        store.Saves[MCFileSystem::ResolveWrite(StoreFileName)] = StoreText(values);
+        AskSave(store, MCFileSystem::ResolveWrite(StoreFileName), StoreText(values));
+    }
 
-        // Counted as running once started (it waits for the lock held here): a thread the system refuses leaves none.
-        if (!store.Saving)
-        {
-            MCThreadKeeper::Process().Keep(std::thread(Save));
-            store.Saving = true;
-        }
+    void Save(const std::filesystem::path& path, std::string text)
+    {
+        MCStore& store = TheStore();
+        const std::scoped_lock lock(store.Lock);
+        AskSave(store, path, std::move(text));
     }
 
     void WaitForSaves()

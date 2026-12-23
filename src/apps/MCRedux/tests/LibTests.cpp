@@ -1203,7 +1203,8 @@ TEST_CASE("file: deleting a save removes the install's copy too")
 /// <summary>
 /// The registry's values (registry.cfg) read back as soon as they're written, the file saved behind on a thread of its
 /// own, so the writer (a menu's button) waits for no disk; a value as stored already isn't saved again, and each user
-/// folder reads its own file.
+/// folder reads its own file. Each save is a new file put in the old one's place, so one cut short (a power cut) leaves
+/// the old values whole (red before: the file emptied, then written).
 /// </summary>
 TEST_CASE("file: the registry's values read back at once and are saved behind the writer")
 {
@@ -1247,6 +1248,21 @@ TEST_CASE("file: the registry's values read back at once and are saved behind th
 
     MCRegistry::WaitForSaves();
     CHECK_EQ(text(), stored(Name, Version));
+
+    // The file as it was, by another name: a save leaves it alone, as the new one is another file.
+    const std::filesystem::path before = folder.Path() / "before.cfg";
+    std::filesystem::create_hard_link(file, before);
+    MCRegistry::Write(Key, NameValue, Renamed);
+    MCRegistry::WaitForSaves();
+    CHECK_EQ(text(), stored(Renamed, Version));
+    {
+        std::ifstream in(before);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(in), {}), stored(Name, Version));
+    }
+
+    CHECK_EQ(std::ranges::distance(std::filesystem::directory_iterator(file.parent_path())), 1);
+    MCRegistry::Write(Key, NameValue, Name);
+    MCRegistry::WaitForSaves();
 
     // Another user folder reads its own file, and the first's values come back with it.
     MCFileSystem::SetUserRoot(folder.Path() / "other");

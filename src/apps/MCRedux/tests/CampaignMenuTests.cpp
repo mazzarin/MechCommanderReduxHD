@@ -2406,6 +2406,7 @@ TEST_CASE_ISOLATED("game: a mission played again still requires its required uni
         MCCampaignScreen& screen = Shown();
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         MCTestGame::RunFrame(FlowFrame);
+        CHECK(!GlobalLog()->RequiredAssigned());
         CHECK(!screen.CanBegin());
         size_t placed = 0;
 
@@ -2437,7 +2438,8 @@ TEST_CASE_ISOLATED("game: a mission played again still requires its required uni
     REQUIRE(GlobalLog() != nullptr);
     CHECK_EQ(GlobalLog()->CurrentMission, 0);
     CHECK(required() == both);
-    CHECK(!GlobalLog()->RequiredAssigned());
+    // The way back at once (CloseResultsScreen) puts the drop back too, the required units in it.
+    CHECK(GlobalLog()->RequiredAssigned());
 
     constexpr std::string_view Saved = "n12drequired";
     REQUIRE_EQ(MCLogistics::SaveCampaign(Saved), 0);
@@ -2582,7 +2584,7 @@ namespace
 /// showing between. The drop spans the three groups of the campaign's fifth mission, out of order, and its vehicle is the
 /// force's first while the second waits: the load of the mission's start file gives the force back in another order
 /// (each unit it reads at its list's front), so the drop goes back by its units, not their places. Lost again, CHANGE
-/// FORCE: its briefing, the campaign as RETRY SAME FORCE put it back, the drop empty, as before.
+/// FORCE: its briefing, the campaign as RETRY SAME FORCE put it back, the same drop in its slots to change.
 /// </summary>
 TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight back into it")
 {
@@ -2683,7 +2685,7 @@ TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight b
     CHECK(dropAgain == drop);
     REQUIRE(!campaignAgain.empty());
 
-    // Lost again, CHANGE FORCE: the briefing, the campaign as RETRY SAME FORCE put it back, the drop empty.
+    // Lost again, CHANGE FORCE: the briefing, the campaign as RETRY SAME FORCE put it back, the same drop with it.
     MCResultsScreen& again = LoseToResults();
     CHECK(again.RetryShown());
     MCTestGame::RunFrame(FlowFrame);
@@ -2692,7 +2694,8 @@ TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight b
     REQUIRE(MCCampaignMenu::Shown());
     CHECK_EQ(GlobalLog()->CurrentMission, ThreeGroups);
     CHECK_EQ(CampaignNow(), campaignAgain);
-    CHECK(std::ranges::all_of(DropNow(), [](const std::string& unit) { return unit == "-"; }));
+    CHECK(DropNow() == drop);
+    CHECK(Shown().CanBegin());
 }
 
 namespace

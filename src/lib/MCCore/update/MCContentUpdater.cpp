@@ -45,38 +45,64 @@ namespace
     constexpr std::string_view PlayerPicked = "player";
     constexpr uint64_t ChosenFormat = 1;
 
-    std::filesystem::path KeptPath(const MCSetup& setup)
+    std::filesystem::path KeptPath(const MCSetup& setup, std::string_view file)
     {
-        return setup.UserFolder / MCFileSystem::FromUtf8(MCReleaseFile::KeptFile);
+        return setup.UserFolder / MCFileSystem::FromUtf8(file);
+    }
+
+    /// <summary><c>update.json</c> and its copy, the copy first (<see cref="WriteKept"/>).</summary>
+    constexpr std::array KeptFiles{MCReleaseFile::KeptCopyFile, MCReleaseFile::KeptFile};
+
+    /// <summary>What <paramref name="file"/> of KeptFiles has: none where there's no file.</summary>
+    auto ReadKeptFile(const MCSetup& setup, MCUpdateDisk& disk, std::string_view file)
+    {
+        return MCUpdateJson::ReadFile(disk, KeptPath(setup, file), MCReleaseFile::ReadKept);
     }
 
     /// <summary>
     /// <c>update.json</c> as kept: none yet is new. One that can't be read, or isn't as it must be, is never taken for
-    /// none, which would lower the issues kept: the check stops, saying why, and the file stays as it is.
+    /// none, which would lower the issues kept: its copy, whose issues are as high, stands in for it until the next write;
+    /// with none to read, the check stops, saying why, and the file stays as it is.
     /// </summary>
     std::expected<MCReleaseFile::MCKept, std::string> ReadKept(const MCSetup& setup, MCUpdateDisk& disk)
     {
-        const std::filesystem::path path = KeptPath(setup);
-        const auto kept = MCUpdateJson::ReadFile(disk, path, MCReleaseFile::ReadKept);
+        const auto kept = ReadKeptFile(setup, disk, MCReleaseFile::KeptFile);
 
-        if (!kept)
+        if (kept)
         {
-            return std::unexpected(std::format("what updates keep can't be read ({}): {} is left as it is",
-                                               kept.error(), MCFileSystem::ToUtf8(path)));
+            return kept->value_or(MCReleaseFile::MCKept{});
         }
 
-        return kept->value_or(MCReleaseFile::MCKept{});
+        const std::string problem =
+            std::format("what updates keep can't be read ({}): {} is left as it is", kept.error(),
+                        MCFileSystem::ToUtf8(KeptPath(setup, MCReleaseFile::KeptFile)));
+        const auto copy = ReadKeptFile(setup, disk, MCReleaseFile::KeptCopyFile);
+
+        if (!copy || !copy->has_value())
+        {
+            return std::unexpected(problem);
+        }
+
+        SDL_Log("Updates: %s, its copy read in its place", problem.c_str());
+        return **copy;
     }
 
-    /// <summary>Writes <c>update.json</c> durably, its folder made.</summary>
+    /// <summary>
+    /// Writes <c>update.json</c> durably, its folder made, its copy first: the copy's issues are then never lower.
+    /// </summary>
     std::expected<void, std::string> WriteKept(const MCSetup& setup, MCUpdateDisk& disk,
                                                const MCReleaseFile::MCKept& kept)
     {
-        const std::filesystem::path path = KeptPath(setup);
+        const std::string text = MCReleaseFile::KeptText(kept);
 
-        if (!WriteDurably(disk, setup.UserFolder, path, MCReleaseFile::KeptText(kept)))
+        for (const std::string_view file : KeptFiles)
         {
-            return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+            const std::filesystem::path path = KeptPath(setup, file);
+
+            if (!WriteDurably(disk, setup.UserFolder, path, text))
+            {
+                return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+            }
         }
 
         return {};
@@ -476,7 +502,13 @@ namespace
 
         kept = MCReleaseFile::Keep(kept, *trusted);
 
-        if (kept != *before)
+        // Also when only a file of the two doesn't have it: no copy yet (a game from before it), or one damaged.
+        if (!std::ranges::all_of(KeptFiles,
+                                 [&](std::string_view file)
+                                 {
+                                     const auto has = ReadKeptFile(setup, disk, file);
+                                     return has && *has == kept;
+                                 }))
         {
             if (const auto written = WriteKept(setup, disk, kept); !written)
             {

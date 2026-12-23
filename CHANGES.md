@@ -136,6 +136,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   - zoom on = and -;
   - hold Ctrl, R or H to force an order, a run or a jump.
 - **Redux HD.** The CONTROLS, DEFAULTS, LAPTOP and DONE buttons are lettered as the game's own buttons are.
+- **Redux HD.** On a Mac, Command works as Ctrl does: with a click it forces an order, with F1 it makes a lance.
+- **Redux HD.** ABORT MISSION, and Enter while the Pause key has the mission paused, ask first. The original ended the
+  mission at once.
+- **Redux HD.** Any key or click ends a movie. In the original, only Escape did.
 - The system's input methods (an IME, or macOS's accent menu on a held letter) work in text fields only, so they no
   longer hold back or swallow mission keys.
 - The CONTROLS screen names keys as your keyboard types them: on a German keyboard the keys right of 0 show as ß and
@@ -373,6 +377,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Escape answers a yes-or-no question with CANCEL; it used to answer OK, so Escape on "Are you sure you want to exit?"
   left the game, and at the 'Mech bay's refit question took the damaged parts off (OB-074). A message with one button
   still closes with Escape.
+- **Redux HD.** CHANGE FORCE after a lost mission opens the briefing with the units you dropped still in their slots. The
+  original emptied them.
 - A campaign with weapons and sensors of its own (LosTech's) keeps the spare ones. A save, a mission's start and its
   results listed only the original's 50 parts, so the others were gone after each.
 - Dragging the scroll thumb of a logistics text box no longer crashes.
@@ -499,6 +505,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - A mission's countdowns stop while the game is paused, and go on with the time they had left (OB-295). The original's
   ran on, so a long pause in one of the 11 campaign missions that have them could lose you the time to act.
+- **Redux HD.** They stop too while another program is in front, as the single-player battle does.
 - A countdown that ends never holds the battle for a frame, and two that end together each go off once (OB-296). In the
   original, the battle stood still for a frame as the last one ended, and whether it did hung on the interface's timers.
 - A weapon that a 'Mech's file puts in none of its critical spaces, as some fan campaigns' do, fires from the same place

@@ -89,7 +89,10 @@
 
 namespace
 {
-    /// <summary>The names a class's saved fields have had in every save so far, with a space between them.</summary>
+    /// <summary>
+    /// The names a class's saved fields have had in every save so far, with a space between them; or an enum's values',
+    /// which a save has for the values themselves.
+    /// </summary>
     struct SavedNames
     {
         std::string_view Class;
@@ -107,15 +110,33 @@ namespace
         return reinterpret_cast<T&>(bytes);
     }
 
-    /// <summary>The names a class's saved fields have now, as a line of MissionSaveNames.inc has them.</summary>
-    template <typename T> std::string NamesNow(std::string_view name)
+    /// <summary>A line of MissionSaveNames.inc's names.</summary>
+    std::string LineOf(const std::set<std::string_view>& names)
+    {
+        std::string line;
+
+        for (const std::string_view name : names)
+        {
+            line += (line.empty() ? "" : " ") + std::string(name);
+        }
+
+        return line;
+    }
+
+    template <typename T> std::vector<MCFieldNote> NotesOf()
     {
         std::vector<MCFieldNote> notes;
         MCSaveArchive archive(notes);
         MCSaveFields::Fields(archive, Blank<T>());
+        return notes;
+    }
+
+    /// <summary>The names a class's saved fields have now.</summary>
+    template <typename T> std::string NamesNow(std::string_view name)
+    {
         std::set<std::string_view> saved;
 
-        for (const MCFieldNote& note : notes)
+        for (const MCFieldNote& note : NotesOf<T>())
         {
             if (note.Class == name && !note.Field.empty() && note.Mark == MCFieldMark::Saved)
             {
@@ -123,38 +144,115 @@ namespace
             }
         }
 
-        std::string line;
+        return LineOf(saved);
+    }
 
-        for (const std::string_view field : saved)
+    /// <summary>How many of <paramref name="now"/> aren't as MissionSaveNames.inc has them, each said as its line.</summary>
+    int32_t OtherThanInSaves(const std::map<std::string_view, std::string>& now)
+    {
+        int32_t wrong = 0;
+
+        for (const auto& [name, names] : now)
         {
-            line += (line.empty() ? "" : " ") + std::string(field);
+            const auto* listed = std::ranges::find(NamesInSaves, name, &SavedNames::Class);
+
+            if (listed == std::ranges::end(NamesInSaves) || listed->Names != names)
+            {
+                std::println("{{\"{}\", \"{}\"}},", name, names);
+                wrong++;
+            }
         }
 
-        return line;
+        return wrong;
     }
 }
 
 TEST_CASE("a battle's save: the names its values are saved under are the ones earlier saves have")
 {
-    int32_t wrong = 0;
-    const auto check = [&wrong](std::string_view name, const std::string& now)
-    {
-        const auto* listed = std::ranges::find(NamesInSaves, name, &SavedNames::Class);
-
-        if (listed == std::ranges::end(NamesInSaves) || listed->Names != now)
-        {
-            std::println("{{\"{}\", \"{}\"}},", name, now);
-            wrong++;
-        }
-    };
-#define MC_SAVE_NAMED(kind, name) check(#name, NamesNow<name>(#name));
+    std::map<std::string_view, std::string> now;
+#define MC_SAVE_NAMED(kind, name) now.emplace(#name, NamesNow<name>(#name));
     MC_SAVE_CLASSES(MC_SAVE_NAMED)
 #undef MC_SAVE_NAMED
 
     // A name gone or changed: an earlier save's value under it would be passed over without a word, and the battle play
     // on with the mission's own. It needs a step from the older saves (SPEC-mission-save.md, "After a new release"),
     // then the line above in MissionSaveNames.inc. A name that is only new needs the line alone.
-    CHECK_EQ(wrong, 0);
+    CHECK_EQ(OtherThanInSaves(now), 0);
+}
+
+/// <summary>
+/// A save has an enum's value by its name in the code (MCEnumNames), so renaming one is a change to the saves: a battle
+/// that holds the old name is refused. Red before: nothing said so.
+/// </summary>
+TEST_CASE("a battle's save: the names its enums' values are saved as are the ones earlier saves have")
+{
+    std::map<std::string_view, std::string> now;
+    const auto add = [&now](const std::vector<MCFieldNote>& notes)
+    {
+        for (const MCFieldNote& note : notes)
+        {
+            if (!note.Enum.empty())
+            {
+                std::set<std::string_view> names(note.EnumNames.begin(), note.EnumNames.end());
+                // (A number without a name.)
+                names.erase(std::string_view{});
+                now.emplace(note.Enum, LineOf(names));
+            }
+        }
+    };
+#define MC_SAVE_ENUMS(kind, name) add(NotesOf<name>());
+    MC_SAVE_CLASSES(MC_SAVE_ENUMS)
+#undef MC_SAVE_ENUMS
+
+    // As above: a name gone or changed needs a step from the older saves, one that is only new its line alone. The
+    // numbers behind the names may change.
+    CHECK(!now.empty());
+    CHECK_EQ(OtherThanInSaves(now), 0);
+}
+
+/// <summary>
+/// An enum's value without a name is saved as its number, and read as the number it is: also where a later build has
+/// given it a name since.
+/// </summary>
+TEST_CASE("a battle's save: an enum's value without a name is saved and read by its number")
+{
+    constexpr std::string_view Section = "battle";
+    constexpr std::string_view Named = "Named";
+    constexpr std::string_view Unnamed = "Unnamed";
+    constexpr auto NoName = static_cast<MCMoveState>(100);
+    const MCSaveKeys keys;
+    MCSaveWriter writer;
+    MCSaveArchive saved(writer, keys);
+    saved.Section(Section);
+    MCMoveState forward = MCMoveState::Forward;
+    MCMoveState noName = NoName;
+    saved.Value(Named, forward);
+    saved.Value(Unnamed, noName);
+    const std::string number = std::format("{}", std::to_underlying(MCMoveState::Forward));
+    CHECK(writer.Text().contains(std::format("{}=Forward", Named)));
+    CHECK(writer.Text().contains(std::format("{}=100", Unnamed)));
+
+    // As a save from before the value had a name.
+    writer.Line("Older", number);
+    MCSaveReader reader(writer.Text());
+    MCSaveArchive loaded(reader, keys);
+    REQUIRE(loaded.Section(Section));
+    MCMoveState read = MCMoveState::None;
+    loaded.Value(Named, read);
+    CHECK(read == MCMoveState::Forward);
+    loaded.Value(Unnamed, read);
+    CHECK(read == NoName);
+    loaded.Value("Older", read);
+    CHECK(read == MCMoveState::Forward);
+    CHECK(!loaded.Error().has_value());
+
+    // A name this build doesn't have is refused, not taken for another value.
+    writer.Line("Gone", "Sideways");
+    MCSaveReader later(writer.Text());
+    MCSaveArchive refused(later, keys);
+    REQUIRE(refused.Section(Section));
+    refused.Value("Gone", read);
+    CHECK(refused.Error().has_value());
 }
 
 #if defined(__clang__)
@@ -238,9 +336,7 @@ namespace
     template <typename T> void CheckClass(std::string_view name, std::vector<std::string>& wrong)
     {
         const CompilerFields fields = FieldsOf<T>();
-        std::vector<MCFieldNote> notes;
-        MCSaveArchive archive(notes);
-        MCSaveFields::Fields(archive, Blank<T>());
+        const std::vector<MCFieldNote> notes = NotesOf<T>();
         std::set<std::string_view> named;
 
         for (const MCFieldNote& note : notes)

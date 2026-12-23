@@ -1274,6 +1274,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
 
     const MCTestGame::KeepPrefs kept;
     HostRoom(MapsAddress, true);
+    // A map of the player's own whose file's name has a full stop in it: listed by its whole name.
+    constexpr std::string_view Dotted = "ZZTRIAL1.1";
+    const std::string dottedFile = GamePath(SavePath, Dotted, MCMatchMapExtension);
+    REQUIRE(MCFileSystem::CopyFile(GamePath(SavePath, "CPTRBASE", MCMatchMapExtension), dottedFile));
+    const std::unique_ptr<const std::string, void (*)(const std::string*)> takenAway(
+        &dottedFile, [](const std::string* file) { CHECK(MCFileSystem::RemoveFile(*file)); });
 
     for (const auto& [width, height] : Shapes)
     {
@@ -1282,6 +1288,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
         Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true});
         REQUIRE(ChooseMapWindowShown());
         MCChooseMapWindow& choose = *ChooseMapWindow();
+        REQUIRE(
+            SettleUntil([&choose, Dotted] { return std::ranges::contains(choose.Maps(), Dotted, &MCMatchMap::File); }));
         const auto seen = [&choose]
         {
             REQUIRE(choose.Classic().has_value());
@@ -1290,6 +1298,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
 
         const uint64_t orders = choose.ClassicOrders();
         const std::vector<std::string> rows = seen().Rows;
+        CHECK_EQ(std::ranges::count(rows, Dotted), 1);
         const auto heading = static_cast<int32_t>(std::ranges::find(rows, "COMMUNITY MAPS") - rows.begin());
         CHECK_EQ(rows.size(), choose.Maps().size() + (static_cast<size_t>(heading) < rows.size() ? 1 : 0));
         CHECK(std::ranges::is_sorted(rows.begin(), rows.begin() + heading));

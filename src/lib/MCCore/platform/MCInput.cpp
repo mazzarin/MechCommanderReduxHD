@@ -54,6 +54,8 @@ namespace
         int LastClickButton = -1;
         uint64_t LastClickTime = 0;
         MCPoint LastClickPos;
+        /// <summary>Port-only: SDL's count of the last button press (PressesInARow).</summary>
+        uint8_t PressesInARow = 0;
 
         /// <summary>Port-only (Redux HD): the mouse and keys held off the game, and what Escape does then (HoldInput).</summary>
         std::atomic<bool> Held = false;
@@ -610,9 +612,10 @@ namespace
         return keycodeCharacter(SDL_GetKeyFromScancode(key.scancode, key.mod, false));
     }
 
-    void handleKey(const SDL_KeyboardEvent& key, bool onlyState)
+    void handleKey(const SDL_KeyboardEvent& typed, bool onlyState)
     {
         MCInputState& input = state();
+        const SDL_KeyboardEvent key = MCInput::CommandAsCtrl(typed);
         bool numLock = (key.mod & SDL_KMOD_NUM) != 0;
         int vk = MCInput::VirtualKeyFromScancode(key.scancode, key.key, numLock);
 
@@ -648,11 +651,13 @@ namespace
 
         if (down && !system)
         {
-            int character = controlCharacter(vk, ctrlDown, altDown);
+            // Only Ctrl itself makes a letter a control character, which 1998's text fields take: the Mac's Command, Ctrl
+            // to the game's keys, types nothing.
+            int character = controlCharacter(vk, (typed.mod & SDL_KMOD_CTRL) != 0, altDown);
 
             // No text field has the keyboard: the key's own character (with it, SDL_EVENT_TEXT_INPUT brings the text).
             // Command (the Windows key) chords are the system's shortcuts, and type nothing.
-            if (character < 0 && !ctrlDown && (key.mod & SDL_KMOD_GUI) == 0 && !textInputActive())
+            if (character < 0 && !ctrlDown && (typed.mod & SDL_KMOD_GUI) == 0 && !textInputActive())
             {
                 character = typedCharacter(key, vk);
             }
@@ -1135,6 +1140,11 @@ namespace MCInput
         state().DoubleClickTime = milliseconds;
     }
 
+    uint8_t PressesInARow()
+    {
+        return state().PressesInARow;
+    }
+
     bool KeyUpAfterFocusLost(const SDL_Event& event)
     {
         return event.type == SDL_EVENT_KEY_UP && state().Active && SDL_GetKeyboardFocus() == nullptr;
@@ -1174,6 +1184,11 @@ namespace MCInput
                 default:
                     break;
             }
+        }
+
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+        {
+            input.PressesInARow = event.button.clicks;
         }
 
         // Port-only: the menus over the game take what they use (SetEventLayer). The game's cursor still follows the
@@ -1340,6 +1355,7 @@ namespace MCInput
         input.LastClickButton = -1;
         input.LastClickTime = 0;
         input.LastClickPos = {};
+        input.PressesInARow = 0;
         input.Held = false;
         input.HeldEscape = nullptr;
         input.Layer = nullptr;
@@ -1422,6 +1438,26 @@ namespace MCInput
         {
             down = false;
         }
+    }
+
+    SDL_KeyboardEvent CommandAsCtrl(SDL_KeyboardEvent key)
+    {
+#if defined(__APPLE__)
+        if ((key.mod & SDL_KMOD_GUI) != 0)
+        {
+            key.mod = static_cast<SDL_Keymod>((key.mod & ~SDL_KMOD_GUI) | SDL_KMOD_CTRL);
+        }
+
+        if (key.scancode == SDL_SCANCODE_LGUI)
+        {
+            key.scancode = SDL_SCANCODE_LCTRL;
+        }
+        else if (key.scancode == SDL_SCANCODE_RGUI)
+        {
+            key.scancode = SDL_SCANCODE_RCTRL;
+        }
+#endif
+        return key;
     }
 
     void LetGoOfKeyboard()
@@ -1760,7 +1796,7 @@ namespace MCInput
 
         if (altDown)
         {
-            value |= 1u << 29;
+            value |= static_cast<uint32_t>(AltHeld);
         }
 
         if (previousDown)

@@ -590,6 +590,22 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
     return 0;
 }
 
+void UpdateLoadDisplay(int32_t noiseChance, int32_t progress)
+{
+    constexpr int32_t FirstStep = 0;
+    constexpr int32_t LastStep = 100;
+    static uint32_t shown = 0;
+
+    if (progress != FirstStep && progress != LastStep && MCPort::Milliseconds() - shown < LoadFrameGapMs)
+    {
+        return;
+    }
+
+    UpdateDisplay(false, true, noiseChance, true, progress);
+    // From its end: a frame that waited long for the screen isn't followed by another at once.
+    shown = MCPort::Milliseconds();
+}
+
 void MouseTimerInit()
 {
     // timeGetDevCaps / timeBeginPeriod ("No Mouse Timer available") have no counterpart.

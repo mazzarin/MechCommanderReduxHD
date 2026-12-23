@@ -14,6 +14,7 @@
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCErrorReport.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "logistics/MCIdleCheck.h"
@@ -127,6 +128,12 @@ namespace
         return owner == modal;
     }
 
+    /// <summary>Whether single player's battle waits under the Pause key's box, whose keys are Escape and Enter.</summary>
+    bool UnderPauseKeyBox()
+    {
+        return Scenario() != nullptr && MultiPlayer() == nullptr && MCPauseScreen::KeyBoxShows();
+    }
+
     /// <summary>The global keys handled before a key-down event goes on (pause, escape, the debug and cheat keys).</summary>
     /// <returns>False when the event stops here.</returns>
     bool HandleGlobalKey(MCGuiEvent& event)
@@ -144,10 +151,15 @@ namespace
         {
             case VK_RETURN:
             {
-                // Port-only (Redux HD): a co-op guest's mission paused by its host is no pause of its own to abort.
-                if (Scenario() != nullptr && ((GamePaused && MultiPlayer() == nullptr) || GameAsked) &&
-                    event.CtrlKey == 0 && event.AltKey == 0)
+                if (UnderPauseKeyBox() && event.CtrlKey == 0 && event.AltKey == 0)
                 {
+                    // Port-only (Redux HD): asked first, as the pause menu's ABORT MISSION is.
+                    MCPauseScreen::AskFromKeyBox();
+                }
+                else if (Scenario() != nullptr && ((GamePaused && MCPreviewMap::Running()) || GameAsked) &&
+                         event.CtrlKey == 0 && event.AltKey == 0)
+                {
+                    // Port-only (Redux HD): a map's preview, paused with no box over it, has nothing to lose: at once.
                     Mission()->EndScenarioRequested = -1;
 
                     if (GameAsked)
@@ -185,11 +197,16 @@ namespace
             }
             case VK_ESCAPE:
             {
-                // Port-only (SPEC-menus.md, "A pause menu"): Escape opens the pause over the battlefield (1998's
-                // pause and its "EXIT MULTIPLAYER?" box went).
-                if (Scenario() != nullptr && EventsToMissionResultsScreen == 0 && Scenario()->StartingUp == 0 &&
-                    Scenario()->StartUpTurns < Turn)
+                if (UnderPauseKeyBox())
                 {
+                    // As the box says: "Press ESC to resume mission".
+                    GamePaused = false;
+                }
+                else if (Scenario() != nullptr && EventsToMissionResultsScreen == 0 && Scenario()->StartingUp == 0 &&
+                         Scenario()->StartUpTurns < Turn)
+                {
+                    // Port-only (SPEC-menus.md, "A pause menu"): Escape opens the pause over the battlefield (1998's
+                    // pause and its "EXIT MULTIPLAYER?" box went).
                     MCPauseScreen::OpenOverMission();
                 }
                 break;
@@ -914,6 +931,39 @@ auto ScrollScreen() -> void
     TacticalMap()->ScrollMap(mapDx, mapDy);
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether a message is the press of a key (<paramref name="key"/>) or mouse button that ends the movie playing, and
+    /// those after it (1998's was Escape alone). Not a modifier's or a lock's, nor a chord with Alt (Alt+Tab, Alt+Enter);
+    /// not a held key's repeat, nor a double click's second press: the first may have been the one that started the movie.
+    /// </summary>
+    bool EndsMovie(uint32_t message, uint32_t key, int32_t lParam)
+    {
+        constexpr std::array<uint32_t, 8> Modifiers = {VK_SHIFT, VK_CONTROL, VK_MENU,    VK_LWIN,
+                                                       VK_RWIN,  VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+        constexpr uint8_t DoubleClick = 2;
+
+        switch (message)
+        {
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+                return (lParam & (MCInput::KeyWasDown | MCInput::AltHeld)) == 0 &&
+                       !std::ranges::contains(Modifiers, key);
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+            case WM_RBUTTONDOWN:
+            case WM_RBUTTONDBLCLK:
+            case WM_MBUTTONDOWN:
+            case WM_MBUTTONDBLCLK:
+                // By SDL's count, not the message: the menus' button that started the movie took the first press.
+                return MCInput::PressesInARow() != DoubleClick;
+            default:
+                return false;
+        }
+    }
+}
+
 auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
 {
     // The GDI palette work (SelectPalette / RealizePalette on the desktop DC) and the window placement calls have no
@@ -987,6 +1037,13 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
             // middle of macOS's switch.
             if (MultiPlayer() == nullptr)
             {
+                // Port fix (OB-295's pause): single player's battle stood still while another window had the front, and
+                // its script's countdowns ran on by the wall clock.
+                if (wParam != 0 && !ApplicationActive && gui.TimerManager != nullptr)
+                {
+                    gui.TimerManager->PutScriptsOff();
+                }
+
                 ApplicationActive = wParam != 0;
             }
 
@@ -996,15 +1053,13 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
             }
             break;
         }
-        case WM_KEYDOWN:
-        {
-            if (wParam == VK_ESCAPE && gui.SmackerWindow != nullptr)
-            {
-                gui.SmackerWindow->EndSmackerMovie();
-                EscapedSmackerMovie = -1;
-            }
-            break;
-        }
+    }
+
+    if (gui.SmackerWindow != nullptr && EndsMovie(message, wParam, lParam))
+    {
+        gui.SmackerWindow->EndSmackerMovie();
+        EscapedSmackerMovie = -1;
+        return 0;
     }
 
     if (TranslateGuiMessage(message, wParam, lParam) != 0)

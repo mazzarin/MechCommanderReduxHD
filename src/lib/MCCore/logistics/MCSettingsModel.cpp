@@ -170,7 +170,10 @@ namespace
         /// <summary>The setting it needs on, and that setting's name in its line.</summary>
         std::string_view Needs;
         std::string_view NeedsName;
-        /// <summary>ORIGINAL turns it off (a look; not BRAKING, which is GAME's).</summary>
+        /// <summary>
+        /// ORIGINAL turns it off: a look, HD's. Not another tab's (BRAKING, HD AUDIO), which its button, on HD, would change
+        /// unseen.
+        /// </summary>
         bool Look = true;
     };
 
@@ -859,7 +862,8 @@ namespace
                                        .Group = HdPackGroup,
                                        .Name = "HD audio",
                                        .Key = HdAudioKey,
-                                       .Choices = {"Off", "On", "Orchestral"}});
+                                       .Choices = {"Off", "On", "Orchestral"},
+                                       .Look = false});
         // ORCHESTRAL only when the pack has orchestral music. Without it ORCHESTRAL plays the stereo music, as ON does:
         // it shows as ON, and stays the player's ORCHESTRAL (PREFS keeps it) unless they pick another.
         hdAudio.Choices = []

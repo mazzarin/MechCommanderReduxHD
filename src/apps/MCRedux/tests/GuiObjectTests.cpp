@@ -6,6 +6,8 @@
 #include "color/MCPalette.h"
 #include "color/MCWaterCycle.h"
 #include "gui/MCGuiButton.h"
+#include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiInput.h"
 #include "gui/MCGuiObject.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
@@ -455,6 +457,37 @@ TEST_CASE("gui: a timer on scenario time waits for the scenario's clock, not the
     screen.Frame(0);
     CHECK_EQ(target->Count(MCGuiEventType::Timer), 1);
     ScenarioTime = savedTime;
+}
+
+/// <summary>
+/// The wait behind another window is no part of a mission script's countdown, as a pause isn't (OB-295): the frames stop
+/// there in single player, and it goes on with the time it had. The interface's timers run on. Red before: it ran out.
+/// </summary>
+TEST_CASE("gui: a mission script's timer stands still while the game waits behind another window")
+{
+    constexpr int16_t ScriptTimer = 7;
+    constexpr int16_t OtherTimer = 99;
+    constexpr uint32_t Lasts = 100;
+    constexpr uint32_t Away = 60'000;
+    GuiScreen screen;
+    auto target = Make<MCEventRecorder>(0, 0, 10, 10, *ScreenWindow());
+    REQUIRE_EQ(screen.Gui->AddTimer(target, ScriptTimer, Lasts, MCScriptTimerEvent, 0, false), 0);
+    REQUIRE_EQ(screen.Gui->AddTimer(target, OtherTimer, Lasts, 0, 0, false), 0);
+    screen.Frame(Lasts / 2);
+
+    WindowProc(WM_ACTIVATEAPP, 0, 0);
+    REQUIRE(!ApplicationActive);
+    screen.Clock.Advance(static_cast<uint64_t>(Away) * SDL_NS_PER_MS);
+    WindowProc(WM_ACTIVATEAPP, 1, 0);
+    REQUIRE(ApplicationActive);
+
+    screen.Frame(0);
+    CHECK_EQ(target->Count(MCScriptTimerEvent), 0);
+    CHECK_EQ(target->Count(MCGuiEventType::Timer), 1);
+    screen.Frame(Lasts / 2);
+    CHECK_EQ(target->Count(MCScriptTimerEvent), 0);
+    screen.Frame(1);
+    CHECK_EQ(target->Count(MCScriptTimerEvent), 1);
 }
 
 TEST_CASE("gui: a timer's handler removes its own timer at once, and the next timer runs in the same frame (OB-296)")

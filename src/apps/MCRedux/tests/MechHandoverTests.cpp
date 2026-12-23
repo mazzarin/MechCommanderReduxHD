@@ -22,6 +22,7 @@
 #include "network/MCMultiPlayerMessages.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
+#include "object/MCGroundVehicle.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
@@ -612,6 +613,33 @@ TEST_CASE_ISOLATED("game: a dropped player's 'Mech shows its new player the wayp
         MCTestGame::RunFrame(1.0f / 15.0f);
         REQUIRE(mech->GetPilot()->GetTacOrderQueueSize() > 0);
         CHECK_EQ(markers(), static_cast<size_t>(mech->GetPilot()->GetTacOrderQueueSize()));
+    }
+
+    // (B1.) SALLY's, pointed at: her orders' waypoints are hers alone, her 'Mech's and her vehicle's. Red before: the
+    // vehicle's were drawn.
+    constexpr int32_t SallysMech = 896;
+    constexpr int32_t SallysVehicle = 908;
+    REQUIRE(std::dynamic_pointer_cast<MCGroundVehicle>(GetMoverFromPartId(SallysVehicle)) != nullptr);
+    iface->ClearMechSelection();
+
+    for (const int32_t part : {SallysMech, SallysVehicle})
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        const MCTest::Scope scope(std::format("SALLY's part {}", part));
+        Eye()->ChangeTarget(unit, true);
+        // As pointing at an enemy's unit does.
+        unit->SetSelected(1);
+        MCVector3D goal = unit->GetPosition();
+        goal.X += Aside;
+        goal.Z = MCTerrain::GetTerrainElevation(goal);
+        MCTacticalOrder order = MoveOrder(goal);
+        order.Pack();
+        REQUIRE_EQ(unit->GetPilot()->AddQueuedTacOrder(order), 0);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        REQUIRE(unit->GetPilot()->GetTacOrderQueueSize() > 0);
+        CHECK_EQ(markers(), size_t{0});
+        unit->SetSelected(0);
     }
 
     sally.Leave();

@@ -2202,6 +2202,50 @@ TEST_CASE("content updater: update.json that can't be read stops the check and a
 #endif
 }
 
+TEST_CASE(
+    "content updater: a damaged update.json is stood in for by its copy: updates and a skip go on, and nothing older "
+    "is taken")
+{
+    MCHostedRelease release("kept-copy");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    const std::filesystem::path kept = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptFile);
+    MCFolderSource source(release.Host.Path());
+    release.Publish(5, 2, RunningBuild);
+    REQUIRE(MCContentUpdater::Check(setup, *disk, source).has_value());
+    const std::string good = Read(kept);
+
+    // A game from before the copy left none: the next check makes it, though nothing else changed (red before: it waited
+    // for release.json's next issue, a release or a change of its share).
+    const std::filesystem::path copy = release.User.Path() / MCFileSystem::FromUtf8(MCReleaseFile::KeptCopyFile);
+    CHECK_EQ(Read(copy), good);
+    REQUIRE(std::filesystem::remove(copy));
+    REQUIRE(MCContentUpdater::Check(setup, *disk, source).has_value());
+    REQUIRE(std::filesystem::exists(copy));
+    CHECK_EQ(Read(copy), good);
+
+    // Red before: every check stopped at the damaged file, for good. The check puts it right.
+    const std::string damaged = R"({"keyListIssue": 1, "releaseIssue": )";
+    Write(kept, damaged);
+    const auto offer = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(offer.has_value());
+    CHECK(offer->has_value());
+    CHECK_EQ(Read(kept), good);
+
+    // The numbers it kept still stand: a release.json older than the last read is refused.
+    Write(kept, damaged);
+    release.Publish(4, 2, RunningBuild);
+    const auto older = MCContentUpdater::Check(setup, *disk, source);
+    REQUIRE(!older.has_value());
+    CHECK(older.error().find("older") != std::string::npos);
+
+    // A skip goes on from the copy too, and its write puts both right.
+    release.Publish(5, 2, RunningBuild);
+    REQUIRE(MCContentUpdater::Skip(setup, *disk, **offer).has_value());
+    REQUIRE(MCContentUpdater::ForgetSkip(setup, *disk).has_value());
+    CHECK_EQ(Read(kept), good);
+}
+
 TEST_CASE("content updater: REPAIR and the first start never install a release older than the one installed; after a "
           "stolen key's release numbered too high, the root's next epoch is taken over it")
 {

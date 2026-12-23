@@ -93,6 +93,11 @@ public:
     /// </summary>
     uint32_t ScriptClock() const;
     void LetScriptsGo();
+    /// <summary>
+    /// The script's timers put off by the time since the timers last ran, which is now: a pause's or a hold's each frame,
+    /// and the time the game waited behind another window, no frame of its running.
+    /// </summary>
+    void PutScriptsOff();
 
     /// <summary>The frame callback that runs the timers.</summary>
     std::shared_ptr<MCGuiCallback> RunTimersCallback = std::make_shared<MCGuiCallback>();
@@ -117,8 +122,6 @@ private:
     void UnlockTimers();
     /// <summary>Whether removing <paramref name="timer"/> is put off now.</summary>
     bool PutOff(const MCGuiTimer& timer) const { return _Locked && &timer != _LockedExcept.lock().get(); }
-    /// <summary>The script's timers put off by the time since the timers last ran, which is now.</summary>
-    void PutScriptsOff();
     /// <summary>Removes timer number <paramref name="index"/> now; the last one takes the frame callback away.</summary>
     void Erase(size_t index);
     /// <summary>Removes the timers of the object <paramref name="target"/> refers to (id -1: all of them).</summary>
