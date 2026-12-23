@@ -1728,6 +1728,18 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
           page.GetAbsoluteTop() + page.GetClientHeight() + 1.0f);
     CHECK((*newest)->GetAbsoluteTop() >= page.GetAbsoluteTop());
 
+    // A line said in MechCommander Online's room before the battle: its sayer's here too, as the room shows it. Red before:
+    // the whole line the game's, in grey.
+    MultiPlayer()->Chat.AddMcoLine("Clanner: Room for one more?");
+    Frames(2);
+    const std::vector<Rml::Element*> withMco = DeckElements(*deck, "line");
+    const auto clanner = std::ranges::find_if(withMco.rbegin(), withMco.rend(),
+                                              [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(clanner != withMco.rend());
+    REQUIRE((*clanner)->GetNumChildren() > 0);
+    CHECK_EQ((*clanner)->GetChild(0)->GetInnerRML(), "Clanner");
+    CHECK((*clanner)->GetChild(0)->IsClassSet("white"));
+
     // TEAM on: the next line to the team.
     const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
     REQUIRE(team.size() == 1u);

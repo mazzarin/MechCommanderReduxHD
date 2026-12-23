@@ -5,6 +5,8 @@
 // SMUTI colour codes read), the game's own lines (a join, a leave, the code, and its sentences a player's game sends) grey, a line to a team marked; what's typed
 // sent as the 1998 chat box (MCLogChatInput) sent it; whether a line came that the player hasn't seen.
 
+#include "logistics/MCLogChat.h"
+
 #include <cstdint>
 #include <optional>
 #include <memory>
@@ -12,7 +14,6 @@
 #include <string_view>
 #include <vector>
 
-class MCLogChat;
 enum class MCChatKind : uint8_t;
 class MCRmlModel;
 
@@ -66,13 +67,11 @@ public:
     static std::vector<MCLine> Read(const MCLogChat& chat);
 
     /// <summary>
-    /// Port-only (Redux HD): one chat line as the chat formatter wrote it (MCLogChat::HistoryLine's), as a remade
-    /// screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own; its
-    /// sayer as the session names them (<paramref name="sender"/>) and the kind its sender's game said
-    /// (<paramref name="kind"/>; none: by its text), as <see cref="Read"/> takes a lobby line's.
+    /// Port-only (Redux HD): one line of the chat, as a remade screen shows it: a player's "%fc&lt;colour&gt;name:
+    /// %fc&lt;colour&gt;text", its sayer as the session names them, one of MCO's room's, or the game's own (by the kind
+    /// its sender's game marked it, else by its text).
     /// </summary>
-    static MCLine ReadLine(std::string_view text, const std::optional<std::string>& sender,
-                           std::optional<MCChatKind> kind);
+    static MCLine ReadLine(const MCLogChat::HistoryLine& line);
 
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest): a game's notice sent as its player's line, as the game's own sentence in
@@ -143,14 +142,6 @@ public:
     static void SetUnread(bool unread);
 
 private:
-    /// <summary>
-    /// A line of a player's or the game's (<see cref="Read"/>'s, <see cref="ReadLine"/>'s): its sayer as the session
-    /// names them when known (<paramref name="sender"/>), and whether their game marked it a notice
-    /// (<paramref name="kind"/>; none: by its text).
-    /// </summary>
-    static MCLine LineOf(std::string_view text, const std::optional<std::string>& sender,
-                         std::optional<MCChatKind> kind);
-
     /// <summary><paramref name="typed"/> in the chat's 1998 bytes; a <paramref name="name"/>'s '%' kept as "%%".</summary>
     static std::string ChatBytesOf(std::string_view typed, bool name);
     std::string _Name;

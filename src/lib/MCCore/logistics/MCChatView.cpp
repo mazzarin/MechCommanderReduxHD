@@ -544,33 +544,28 @@ bool MCChatView::NewMatch()
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;
+    lines.reserve(chat.Lines.size());
+    std::ranges::transform(chat.Lines, std::back_inserter(lines), ReadLine);
+    return lines;
+}
+
+MCChatView::MCLine MCChatView::ReadLine(const MCLogChat::HistoryLine& line)
+{
+    const std::string_view text = line.Text;
+    const std::optional<std::string>& sender = line.Sender;
+
+    // Port-only (hotfix 0.8.1): a line of MCO's room, "name: text" (MCLogChat::AddMcoLine), its sayer's.
+    if (line.FromMco && sender.has_value())
+    {
+        const size_t said = text.find(NameEnd);
+        return MCLine{.Name = *sender,
+                      .Colour = McoNameColour(*sender),
+                      .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))};
+    }
 
     // A player's line is "%fc<their colour>name: %fc<text colour>text" (MCLogChat::ProcessChatString); the rest are the
     // game's own (who joined, who left, the code), as are the game's sentences sent as a player's line. Names, text and
     // the game's lines all in UTF-8: a name can hold the chat's accented bytes too (an MCO player's).
-    for (const MCLogChat::HistoryLine& history : chat.Lines)
-    {
-        const std::string_view text = history.Text;
-
-        // Port-only (hotfix 0.8.1): a line of MCO's room, "name: text" (MCLogChat::AddMcoLine), its sayer's.
-        if (history.FromMco && history.Sender.has_value())
-        {
-            const size_t said = text.find(NameEnd);
-            lines.push_back(MCLine{.Name = *history.Sender,
-                                   .Colour = McoNameColour(*history.Sender),
-                                   .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))});
-            continue;
-        }
-
-        lines.push_back(LineOf(text, history.Sender, history.Kind));
-    }
-
-    return lines;
-}
-
-MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional<std::string>& sender,
-                                      std::optional<MCChatKind> kind)
-{
     const std::optional<MCSaidLine> said = SaidLineOf(text, sender.has_value());
 
     if (!said.has_value())
@@ -585,7 +580,7 @@ MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional
 
     // The game's own sentence sent as its player's line: the game's. One that takes no name keeps its sayer's in front
     // ("FALCON is now the server."), its subject, as 1998's "FALCON: is now the server." did.
-    if (IsNotice(*said, kind))
+    if (IsNotice(*said, line.Kind))
     {
         const std::string sentence =
             IsSayersSentence(said->Text) ? std::format("{} {}", name, AsUtf8(said->Text)) : AsUtf8(said->Text);
@@ -612,12 +607,6 @@ std::optional<std::string> MCChatView::NoticeBytes(std::string_view text, const 
     }
 
     return std::format("{} {}", sender.has_value() ? AsNameBytes(*sender) : said->Name, said->Text);
-}
-
-MCChatView::MCLine MCChatView::ReadLine(std::string_view text, const std::optional<std::string>& sender,
-                                        std::optional<MCChatKind> kind)
-{
-    return LineOf(text, sender, kind);
 }
 
 std::string MCChatView::ColourOf(int32_t playerNumber)

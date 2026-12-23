@@ -438,8 +438,7 @@ namespace
         return std::ranges::count_if(MultiPlayer()->Chat.Lines,
                                      [text](const MCLogChat::HistoryLine& line)
                                      {
-                                         const MCChatView::MCLine read =
-                                             MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
+                                         const MCChatView::MCLine read = MCChatView::ReadLine(line);
                                          return read.Game && read.Text == text;
                                      });
     }
