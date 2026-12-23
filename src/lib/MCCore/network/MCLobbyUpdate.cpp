@@ -168,6 +168,11 @@ namespace
     /// </summary>
     std::vector<MCKept> KeptOnce;
     /// <summary>
+    /// Port fix (Redux HD): the session whose room those are: another numbers its players afresh, and has kept no one's
+    /// place (<see cref="KeptHere"/>).
+    /// </summary>
+    std::weak_ptr<MCFidpSession> KeptOnceIn;
+    /// <summary>
     /// The room (its session's instance) that has kept this guest's place once already: it said it restarts and called it
     /// off, or it is back from its update (the start with -rejoin). Its next update then installs after the match, as the
     /// room would keep no place for it. Another room has kept none: a restarted host's new one, a rematch's, the next one
@@ -333,13 +338,26 @@ namespace
                MCSameGuid(room->SessionDesc.guidInstance, *OwnPlaceKept);
     }
 
+    /// <summary>The guests whose places this session's room has kept (KeptOnce).</summary>
+    std::vector<MCKept>& KeptHere()
+    {
+        if (const std::shared_ptr<MCFidpSession> session = MultiPlayer()->SessionManager->CurrentSession();
+            KeptOnceIn.lock() != session)
+        {
+            KeptOnce.clear();
+            KeptOnceIn = session;
+        }
+
+        return KeptOnce;
+    }
+
     /// <summary>
     /// Whether the room has kept a place for <paramref name="player"/> before, by its id (moved to its new one on a
     /// recognised return). The WIP 16 review: by its name too, a second player of the name got no place kept.
     /// </summary>
     bool KeptBefore(const MCFidpPlayer& player)
     {
-        return std::ranges::any_of(KeptOnce, [&](const MCKept& kept) { return kept.Id == player.Id; });
+        return std::ranges::contains(KeptHere(), player.Id, &MCKept::Id);
     }
 
     /// <summary>Sends this game's <paramref name="type"/> (Updating or RestartOff, a header alone) to every player.</summary>
@@ -1185,7 +1203,7 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     }
 
     SDL_Log("Lobby updates: %s restarts into an update; the room keeps its place", player->Name.c_str());
-    KeptOnce.push_back({.Id = fromId, .Name = player->Name});
+    KeptHere().push_back({.Id = fromId, .Name = player->Name});
     Coming.push_back({.Id = fromId, .Name = player->Name, .Until = Now() + RejoinWait});
 
     if (game.IsHost)
@@ -1287,7 +1305,7 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was)
     Coming.erase(coming);
 
     // The place kept once is this player's under its new id.
-    for (MCKept& kept : KeptOnce)
+    for (MCKept& kept : KeptHere())
     {
         if (kept.Id == back.Id)
         {

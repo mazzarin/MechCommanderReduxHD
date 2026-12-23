@@ -955,6 +955,44 @@ TEST_CASE_ISOLATED("game: a rematch's room keeps a guest's place for its update,
 }
 
 /// <summary>
+/// Port fix (Redux HD): the places a room has kept are its session's: CAL, in this host's next session as the very number
+/// ANN had in the last, whose place was kept there, has his kept for his update. Red before: his Updating was ignored, as
+/// hers would have been.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's next session has kept nobody's place yet, whatever numbers its players have")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29563";
+    MCDirectPlay::SetIdsHighWordForTests(MCTestGuest::RecordedIdsHighWord);
+    Guest ann("ANN");
+    REQUIRE(HostLobbyRoom(Port, {ann}));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    ann.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
+    ann.SendUpdating(manager.MyPlayerID);
+    REQUIRE(SettleUntil([&ann] { return MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
+    ann.SendRestartOff(manager.MyPlayerID);
+    REQUIRE(SettleUntil([&ann] { return !MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
+    ann.Leave();
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(ann.Id()) == nullptr; }));
+
+    const std::string address = std::format("127.0.0.1:{}", Port);
+    MultiPlayer()->LeaveSession();
+    manager.ConnectTcp(address);
+    REQUIRE_EQ(MultiPlayer()->CreateSession("BOB'S NEXT GAME", "BOB", 4), 0);
+    Guest cal("CAL");
+    REQUIRE(cal.Join(*manager.DirectPlay, address));
+    REQUIRE_EQ(cal.Id(), ann.Id());
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(cal.Id()) != nullptr; }));
+    cal.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
+    cal.SendUpdating(manager.MyPlayerID);
+    CHECK(SettleUntil([&cal] { return MCLobbyUpdate::LeftToUpdate(cal.Id()); }));
+}
+
+/// <summary>
 /// START counts only the players there: a team of guests away updating alone grays it (the line says whom the room
 /// waits for), and with a player there on each team it asks before it starts without the guests away, naming them all.
 /// Its OK starts the match: they leave their teams before the teams are published, so the match's teams and their slots
