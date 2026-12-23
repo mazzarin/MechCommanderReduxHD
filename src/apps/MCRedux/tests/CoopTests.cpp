@@ -2147,7 +2147,7 @@ namespace
     /// <summary>The next-mission test's: the guest's results pressed on (its cards said), and its next mission's room.</summary>
     constexpr std::string_view CoopGuestOnFile = "guest-on";
     constexpr std::string_view CoopGuestNextRoomFile = "guest-next-room";
-    /// <summary>The next-mission test's: the host's room hosted again (the guest who chose DONE comes back to it).</summary>
+    /// <summary>The next-mission test's: the host's room open again (the guest who chose DONE comes back to it).</summary>
     constexpr std::string_view CoopHostAgainSignal = "host-again";
     /// <summary>The guest's word that its force for a campaign mission is made, before the mission's number.</summary>
     constexpr std::string_view CoopGuestForceFile = "guest-force-";
@@ -3411,7 +3411,18 @@ namespace
     }
 
     /// <summary>
-    /// The host's checks of a co-op mission's results, the campaign saved after it (the room hosted again): as the rules
+    /// Whether this game is in its room again after a co-op mission, in <paramref name="session"/>, the one the mission was
+    /// played in: from the menus as from a launcher, nobody leaves it (SPEC-coop.md, "After the mission").
+    /// </summary>
+    bool InRoomKept(const std::shared_ptr<MCFidpSession>& session)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return session != nullptr && GlobalLog() != nullptr && game != nullptr && game->InMission == 0 &&
+               game->SessionManager->CurrentSession() == session && MCTestGuest::InRoom();
+    }
+
+    /// <summary>
+    /// The host's checks of a co-op mission's results, the campaign saved after it (the room open again): as the rules
     /// say from the seats before it (<paramref name="before"/>) and its deal's turn: each seat's points its own plus its
     /// share of the earnings (split evenly among the finishers); each salvaged 'Mech in the seat of the unit that
     /// disabled it; the parts and the rest dealt in turn from the deal's turn; the turn a seat on; a MechWarrior's skills
@@ -4119,7 +4130,7 @@ namespace
                             std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result, played)));
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestSalvageFile, round), SalvageShown());
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
-            // The host's rematch (REPLAY MISSION after a loss): back in its room, a new session, the campaign's save
+            // The host's rematch (REPLAY MISSION after a loss): back in its room, the same session, the campaign's save
             // after the mission taken: a newer one after a win, the same after a loss, which keeps nothing.
             const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
             const bool won = run.Result >= MissionWonFrom;
@@ -4127,13 +4138,10 @@ namespace
                                [serial, won, &matchRoom]
                                {
                                    const uint32_t now = CoopSessionHeld().Campaign.Serial;
-                                   const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
                                    // (Read, not only told of: a loss's save is the one held before.)
                                    return HoldsHostsCampaign() && (won ? now > serial : now == serial) &&
-                                          GlobalLog() != nullptr &&
-                                          GlobalLog()->CurrentMission == CoopSessionHeld().Campaign.Mission &&
-                                          game->InMission == 0 && game->SessionManager->CurrentSession() != nullptr &&
-                                          game->SessionManager->CurrentSession() != matchRoom;
+                                          InRoomKept(matchRoom) &&
+                                          GlobalLog()->CurrentMission == CoopSessionHeld().Campaign.Mission;
                                });
             SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, round), CoopSaveMade());
         }
@@ -4146,7 +4154,7 @@ namespace
     /// <summary>
     /// The host's part of the campaign test, the room's first planning begun, round by round: 1-1 lost after its first
     /// seconds (<see cref="PlayLostRound"/>), played again to its end, then 1-2, a lost one played again; after each, the
-    /// room hosted again (REMATCH, or REPLAY MISSION after a loss) at the campaign's mission, the guest back in its seat,
+    /// room again in the same session (NEXT MISSION, or REPLAY MISSION after a loss) at the campaign's mission, the guest back in its seat,
     /// both games' saves byte for byte the same, and the results as the rules say (<see cref="CheckAfterMission"/>).
     /// </summary>
     void PlayCampaignAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
@@ -4210,7 +4218,7 @@ namespace
             CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), std::format("{}", run.Result));
 
             // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
-            // player chooses alone) from the results: the guest told, the room hosted again at the campaign's mission.
+            // player chooses alone) from the results: the guest told, the room again in its session at the campaign's mission.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
             const int32_t earned = CheckCoopResults(session, run.Result, played);
             const MCFieldedSkills ended = FieldedBattleSkills(session);
@@ -4245,12 +4253,7 @@ namespace
                                                                                     : MCResultsMenu::NextMissionWord));
             const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
             MCRoomEnd::Rematch();
-            MCTwoGames::PlayTo("the room again",
-                               [&]
-                               {
-                                   return GlobalLog() != nullptr && MCTestGuest::InRoom() &&
-                                          manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom;
-                               });
+            MCTwoGames::PlayTo("the room again", [&matchRoom] { return InRoomKept(matchRoom); });
             MCTwoGames::PlayTo("the guest back and seated",
                                []
                                {
@@ -4419,13 +4422,7 @@ namespace
 
         const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
         MCTwoGames::PlayTo("the host's room again",
-                           [&matchRoom]
-                           {
-                               const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-                               return HoldsHostsCampaign() && game->InMission == 0 &&
-                                      game->SessionManager->CurrentSession() != nullptr &&
-                                      game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
-                           });
+                           [&matchRoom] { return HoldsHostsCampaign() && InRoomKept(matchRoom); });
         // The win they had together isn't the campaign's: said to the guest too.
         MCTwoGames::PlayTo("the chat saying it",
                            []
@@ -4443,7 +4440,7 @@ namespace
     /// <summary>
     /// The host's part of the save-blocked test, the room's first planning begun: 1-1 played a few seconds, then its copy
     /// of the campaign made unwritable (a folder in its place, as a full disk refuses it) and the mission ended as a big
-    /// win. NEXT MISSION hosts the room again with the campaign where it was: its mission and serial the same, the copy
+    /// win. NEXT MISSION opens the room again with the campaign where it was: its mission and serial the same, the copy
     /// kept the one from before, the chat saying the campaign wasn't saved; the guest back in its seat holds the same save
     /// (red before: the campaign moved on to 1-2 and was sent, though no disk kept it).
     /// </summary>
@@ -4493,12 +4490,7 @@ namespace
 
         const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
         MCRoomEnd::Rematch();
-        MCTwoGames::PlayTo("the room again",
-                           [&]
-                           {
-                               return GlobalLog() != nullptr && MCTestGuest::InRoom() &&
-                                      manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom;
-                           });
+        MCTwoGames::PlayTo("the room again", [&matchRoom] { return InRoomKept(matchRoom); });
 
         // The win's results dropped: the campaign where it was, said in the chat.
         REQUIRE(session.AfterMission.has_value());
@@ -4540,7 +4532,7 @@ namespace
     /// waits, saying for whom (red before: DONE alone, which left the campaign); the host's NEXT MISSION takes it to the
     /// next mission's room, the campaign at 1-2 and this game in its seat. Choosing DONE instead
     /// (<paramref name="choosesDone"/>; in MODERN, its host in CLASSIC, as the 0.8.6 trial's playtest), once the host's
-    /// save is kept, it leaves for the LAN games, then joins the host's room hosted again and sits in its seat at once.
+    /// save is kept, it leaves for the LAN games, then joins the host's room, open again, and sits in its seat at once.
     /// </summary>
     void PlayNextMissionAsGuest(const std::filesystem::path& folder, std::string_view port, bool choosesDone)
     {
@@ -4585,7 +4577,7 @@ namespace
             MCTwoGames::Say(folder / CoopGuestOnFile, CardsShown());
             screen.MoveOn();
             MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
-            MCTwoGames::PlayTo("the host's room hosted again",
+            MCTwoGames::PlayTo("the host's room open again",
                                [&folder] { return std::filesystem::exists(folder / CoopHostAgainSignal); });
             MCGamesScreen& lan = MCTestGuest::ListOnLan(port, CoopGuestName);
             MCTwoGames::PlayTo("the room listed again",
@@ -4603,14 +4595,7 @@ namespace
             CHECK(screen.RematchChosen());
             CHECK(screen.ChoicesText().ends_with(std::format("Waiting for {}.", CoopHostName)));
             MCTwoGames::Say(folder / CoopGuestOnFile, CardsShown());
-            MCTwoGames::PlayTo("the host's room again",
-                               [&matchRoom]
-                               {
-                                   const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-                                   return game != nullptr && game->InMission == 0 &&
-                                          game->SessionManager->CurrentSession() != nullptr &&
-                                          game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
-                               });
+            MCTwoGames::PlayTo("the host's room again", [&matchRoom] { return InRoomKept(matchRoom); });
         }
 
         // The campaign's next mission, this game in its seat, in MODERN's room.
@@ -4631,7 +4616,7 @@ namespace
     /// <summary>
     /// The host's part of the next-mission test, the room's first planning begun: 1-1 played a few seconds, then ended
     /// as a big win. Its results show every player's MechWarriors, its own first, and NEXT MISSION, kept when the guest
-    /// chose DONE and left (<paramref name="guestDone"/>; red before: DONE alone). Pressed, the room is hosted again at
+    /// chose DONE and left (<paramref name="guestDone"/>; red before: DONE alone). Pressed, the room opens again at
     /// 1-2 and the guest is back in its seat: waiting on its results, or joining from the LAN games.
     /// </summary>
     void PlayNextMissionAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann, uint32_t guest,
@@ -4679,12 +4664,7 @@ namespace
         CHECK_EQ(screen.RematchWord(), std::string(MCResultsMenu::NextMissionWord));
         const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
         screen.Rematch();
-        MCTwoGames::PlayTo("the room again",
-                           [&]
-                           {
-                               return GlobalLog() != nullptr && MCTestGuest::InRoom() &&
-                                      manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom;
-                           });
+        MCTwoGames::PlayTo("the room again", [&matchRoom] { return InRoomKept(matchRoom); });
         CHECK_EQ(session.Campaign.Mission, played + 1);
         MCTwoGames::Say(folder / CoopHostAgainSignal, "1");
         MCTwoGames::PlayTo("the guest back and seated",
@@ -6794,7 +6774,7 @@ namespace
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
     }
 
-    /// <summary>An aborted mission's results left with REPLAY MISSION: its room again, in another session.</summary>
+    /// <summary>An aborted mission's results left with REPLAY MISSION: its room again, in the same session.</summary>
     void BackToTheMissionsRoom()
     {
         const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
@@ -6803,14 +6783,7 @@ namespace
         const int32_t played = CoopSessionHeld().Campaign.Mission;
         const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
         results->get().Rematch();
-        MCTwoGames::PlayTo("the mission's room again",
-                           [&matchRoom]
-                           {
-                               const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-                               return GlobalLog() != nullptr && game != nullptr && game->InMission == 0 &&
-                                      game->SessionManager->CurrentSession() != nullptr &&
-                                      game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
-                           });
+        MCTwoGames::PlayTo("the mission's room again", [&matchRoom] { return InRoomKept(matchRoom); });
         CHECK_EQ(CoopSessionHeld().Campaign.Mission, played);
     }
 
@@ -9032,8 +9005,8 @@ TEST_CASE_ISOLATED("game: co-op campaign: a 'Mech's hit and whole copies of one 
 /// repaired in the 'MECH BAY first (REPAIR ALL through its order, a guest's seat the same on both games after), boarded
 /// if their MechWarrior left them; 1-1 lost on the host after its first 30 s and played again (REPLAY MISSION), the
 /// campaign kept at its start; 1-2 played its first minute, then ended on the host as a big win.
-/// After each, the host's REMATCH hosts the room again at the campaign's next mission, the guest back in its seat by
-/// its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
+/// After each, the host's NEXT MISSION opens the room again in its session at the campaign's next mission, the guest back
+/// in its seat by its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
 /// earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest are dealt in turn
 /// from the deal's turn, which moves on a seat, and a MechWarrior's skills change only on the seat that fielded it; a
 /// loss keeps nothing.
@@ -9089,7 +9062,7 @@ TEST_CASE_ISOLATED("game: co-op campaign: past a won mission's results, both gam
 /// <summary>
 /// Port-only (the 0.8.6 trial's playtest, its order): as the test before, the host in CLASSIC and the guest in MODERN,
 /// the guest choosing DONE on its results once the host's save has come: the host's NEXT MISSION stays, alone (red
-/// before: both games' results DONE alone, the playtest's), and hosts the next mission's room in CLASSIC, where the
+/// before: both games' results DONE alone, the playtest's), and opens the next mission's room in CLASSIC, where the
 /// guest, joining from the LAN games, sits in its seat at once.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")

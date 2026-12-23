@@ -37,9 +37,10 @@
 //   GoesOn); each closes its results into its room in the session, and the host's close once every guest's room is
 //   open again (or it left), ReturnWait at most: its room opens again in the session, which takes joins again (a guest
 //   who dropped mid-mission comes back by its launcher), at the campaign's mission, every player seated again by key.
-//   DONE, and LEAVE in the room, end a launcher's game as before. A co-op host from the menus goes on so too while an
-//   MCO player let in is in its game (GoesOnInSession): that player's launcher's game can't join the room hosted again.
-//   Its MCO match stays open for them (KeepsMcoMatch), so MCO's other players wait for LET IN until it's over.
+//   DONE, and LEAVE in the room, end a launcher's game as before. A co-op host from the menus goes on so too, alone or
+//   with guests whose games all follow (GoesOnInSession): every one's from the menus since 0.9.3, and an MCO player's
+//   let in, whose launcher's can't join a room hosted again; its MCO match stays open for them (KeepsMcoMatch), so
+//   MCO's other players wait for LET IN until it's over. With an earlier build's guest the room is hosted again.
 
 class MCRoomModel;
 struct MCRoomPicks;
@@ -78,8 +79,8 @@ namespace MCRoomEnd
         /// </summary>
         Started = 3,
         /// <summary>
-        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT
-        /// MISSION, or one's from the menus with an MCO player let in: the room goes on in the same session; each guest's
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's NEXT MISSION, a
+        /// launcher's or one's from the menus whose guests can all stay: the room goes on in the same session; each guest's
         /// results close into its room there. An earlier build's game from the menus ignores it.
         /// </summary>
         GoesOn = 4,
@@ -155,12 +156,6 @@ namespace MCRoomEnd
     /// the screen waiting for it. Nothing happens without one.
     /// </summary>
     void FinishGoodbye(std::chrono::milliseconds internetWait);
-
-    /// <summary>
-    /// Port-only (SPEC-menus.md's stage 2): whether the host's REMATCH waits for its guests to leave: nothing more to
-    /// press on its room, though it's shown again (a guest's join).
-    /// </summary>
-    bool WaitsForGuests();
 
     /// <summary>The host tells player <paramref name="playerId"/> it removed it (MCHow::Removed).</summary>
     void TellRemoved(uint32_t playerId);
@@ -255,7 +250,7 @@ namespace MCRoomEnd
     /// the choice told to everyone, and the results close into the room once this game is in the room's next session.
     /// Otherwise, the host's: the room is told, and once its guests have left (<see cref="LeaveWait"/> at most) the
     /// results close and the room is hosted again (<see cref="AfterMatch"/>). Port-only (the workspace's SPEC-coop.md,
-    /// "After the mission"): a launcher's co-op host's NEXT MISSION: its guests told (<see cref="MCHow::GoesOn"/>), and
+    /// "After the mission"): a co-op host's NEXT MISSION in its session: its guests told (<see cref="MCHow::GoesOn"/>), and
     /// once each has its room open again (<see cref="RoomOpenedBy"/>) or has left, <see cref="ReturnWait"/> at most, the
     /// results close into the room in the same session.
     /// </summary>
@@ -263,7 +258,7 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest
-    /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a launcher's co-op host's NEXT
+    /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a co-op host's NEXT
     /// MISSION waits for it no longer, and its game is told the campaign's seats again.
     /// </summary>
     void RoomOpenedBy(uint32_t playerId);
