@@ -4616,6 +4616,12 @@ TEST_CASE_ISOLATED(
     const uint32_t bobId = host->Id;
     CHECK(GlobalLog()->Room.Team1Players[0] == bobId);
     CHECK(!MultiPlayer()->IsHost);
+    // Half a line for her team, CAT's, as BOB goes: the room is shown again on her side at once, her place never gone.
+    constexpr int ToTeam = 0;
+    constexpr std::string_view HalfLine = "Flank left";
+    MCTestGuest::RealClickOn(*MCTestGuest::ElementOf(*RoomScreen(), "to")->GetChild(ToTeam));
+    MCTestGuest::RealClickOn(*MCTestGuest::ElementOf(*RoomScreen(), "say"));
+    MCTestGuest::RealType(HalfLine);
     const int32_t catScreens = cat.SessionScreens();
     bob.Seen();
 
@@ -4640,6 +4646,9 @@ TEST_CASE_ISOLATED(
     // The new server's line shown under its name, its subject ("is now the server." alone read as no one's).
     CHECK(std::ranges::any_of(MCChatView::Read(MultiPlayer()->Chat),
                               [](const MCChatView::MCLine& line) { return line.Text == "ANN is now the server."; }));
+    CHECK_EQ(MCTestGuest::ElementOf(*RoomScreen(), "say")->GetAttribute<Rml::String>("value", ""),
+             std::string(HalfLine));
+    CHECK_EQ(MCRmlKit::Choice(*MCTestGuest::ElementOf(*RoomScreen(), "to")), ToTeam);
 
     // ANN's controls are the host's: CAT to team 1, and START plays, closing the room at the session's new hub.
     GlobalLog()->Room.AssignPlayer(cat.Id(), 1, 0, false);

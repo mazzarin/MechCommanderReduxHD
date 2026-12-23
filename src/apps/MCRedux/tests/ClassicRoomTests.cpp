@@ -97,6 +97,7 @@ namespace
     constexpr std::string_view MovedTeamsAddress = "127.0.0.1:29523";
     constexpr std::string_view UnnumberedAddress = "127.0.0.1:29525";
     constexpr std::string_view PlainSpeechAddress = "127.0.0.1:29527";
+    constexpr std::string_view RoomAgainPort = "29531";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1318,6 +1319,70 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
     REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
     Settle();
     CHECK_EQ(guest->ChatHeard(), (std::vector<std::string>{"Good luck", "Good luck"}));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a guest's room opens again under it as its host goes and another's game hosts it: everyone is on
+/// no team until the new host's places come. A line typed for the team goes to nobody meanwhile, and its box is empty;
+/// one for all stays. Red before: TEAM turned to ALL with the words still there, for Enter to say to everyone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody as a guest's room opens again, in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    Host bob;
+    bob.MakesGroups();
+    REQUIRE(bob.Open(RoomAgainPort, "Bob", "Steel Rain"));
+    MCTestGuest::JoinFromLan(RoomAgainPort, "Ann");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    bob.SendNumbers(ann, {bob.Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bob.Id() && manager.HasPlayerNumber && RoomScreenShown(); }));
+    bob.SendSetup(ann);
+    REQUIRE(SettleUntil([] { return MultiPlayer()->ClanGroupID != 0; }));
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+    const auto place = [&bob, ann]
+    {
+        bob.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
+        REQUIRE(SettleUntil([ann] { return TeamOf(ann) == MCRoomModel::Team2; }));
+    };
+
+    place();
+    InEachLook(
+        [&]
+        {
+            const size_t lines = said.size();
+
+            for (const bool toTeam : {true, false})
+            {
+                const MCTest::Scope reader(toTeam ? "to the team" : "to all");
+                constexpr std::string_view Line = "Flank left";
+                TypeInChat(Line, toTeam);
+                bob.SendRoomAgain(ann);
+                REQUIRE(SettleUntil([ann] { return TeamOf(ann) == MCRoomModel::NoTeam; }));
+                Settle();
+                CHECK_EQ(SayTyped(), std::string(toTeam ? std::string_view() : Line));
+                CHECK(!TeamOn());
+
+                // CLASSIC's room opens with no box given the keys (MCRoomScreen::FirstFocus): its box clicked again.
+                if (Screen().Classic().has_value())
+                {
+                    Click(ChatKeys());
+                }
+
+                MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                Settle();
+                CHECK_EQ(said.size(), toTeam ? lines : lines + 1);
+                place();
+            }
+        });
 }
 
 /// <summary>
