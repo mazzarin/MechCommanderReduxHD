@@ -2787,6 +2787,17 @@ TEST_CASE(
         CHECK(InstalledSets(release) == (hd ? WithHd : WithoutHd));
     }
 
+    // One chosen in an earlier run, stopped as the game quit: the start's check goes on with it.
+    {
+        REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd).has_value());
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        CHECK(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+        CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK(InstalledSets(release) == WithoutHd);
+    }
+
     // Skipped, the next start says nothing.
     {
         MCUpdaterScope scope(release, false);
