@@ -757,13 +757,15 @@ namespace
 
 void SweepBeside(const std::filesystem::path& path)
 {
-    const std::string stem = path.filename().string() + ".";
+    // UTF-8, as every name here is held: path::string throws on Windows for a name the system's code page can't spell
+    // (any file beside this one's), and the settings writer's thread, which calls this, has no one to catch it.
+    const std::string stem = MCFileSystem::ToUtf8(path.filename()) + ".";
     std::error_code error;
     std::filesystem::directory_iterator at(path.parent_path(), error);
 
     for (; !error && at != std::filesystem::directory_iterator(); at.increment(error))
     {
-        const std::string name = at->path().filename().string();
+        const std::string name = MCFileSystem::ToUtf8(at->path().filename());
 
         if (!name.starts_with(stem) || !name.ends_with(BesideSuffix) ||
             name.size() <= stem.size() + BesideSuffix.size())
