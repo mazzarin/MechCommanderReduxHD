@@ -1685,20 +1685,22 @@ auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool
 
         teamPlayers[slotIndex] = playerId;
         const uint32_t groupID = team == Team1 ? MultiPlayer()->InnerSphereGroupID : MultiPlayer()->ClanGroupID;
+        const bool mine = MultiPlayer()->SessionManager->MyPlayer()->Id == playerId;
 
         // Port fix (Redux HD): a group is the session's, so a guest's own drawing of its room put players on their last
-        // match's teams for everyone, wherever the host had them since.
-        if (!drawn)
+        // match's teams for everyone, wherever the host had them since. Its own player alone it still puts there, as each
+        // game does: what they say to their team before the host's room opens goes to that team, and not to everyone.
+        if (!drawn || mine)
         {
             MultiPlayer()->SessionManager->AddPlayerToGroup(groupID, playerId);
+        }
 
-            if (MultiPlayer()->SessionManager->MyPlayer()->Id == playerId)
-            {
-                MultiPlayer()->HomeTeam = team == Team1 ? 0 : 1;
-                MultiPlayer()->HomeTeamGroupID = groupID;
-                MultiPlayer()->EnemyTeamGroupID =
-                    team == Team1 ? MultiPlayer()->ClanGroupID : MultiPlayer()->InnerSphereGroupID;
-            }
+        if (mine)
+        {
+            MultiPlayer()->HomeTeam = team == Team1 ? 0 : 1;
+            MultiPlayer()->HomeTeamGroupID = groupID;
+            MultiPlayer()->EnemyTeamGroupID =
+                team == Team1 ? MultiPlayer()->ClanGroupID : MultiPlayer()->InnerSphereGroupID;
         }
 
         ToView([&seat, team, slot](MCRoomView& view) { view.NameToTeam(*seat, team, slot); });

@@ -2132,11 +2132,11 @@ TEST_CASE_ISOLATED("game: two players of one name keep their own teams as a matc
 
 /// <summary>
 /// Port fix (Redux HD): ANN's room, open on the rematch before BOB's, shows her and then him in their slots at once, as
-/// the match had them, but only shows them: on the session's teams each is where BOB's word puts them, here her off her
-/// team, then on his. Red before: her room put them on the match's teams for every game, BOB's too, whose START counted
-/// her on the team he had taken her off.
+/// the match had them, but only shows him there: on the session's teams she is on hers, by her own game, and he where his
+/// word puts him; it then puts her off her team, and on his. Red before: her room put them on the match's teams for every
+/// game, BOB's too, whose START counted a player on the team he had taken them off.
 /// </summary>
-TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from the match puts nobody on a team itself")
+TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from the match puts nobody else on a team")
 {
     if (!MCTestGame::Available())
     {
@@ -2154,7 +2154,7 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
     CHECK_EQ(room.Team2Players[0], ann);
     bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
     REQUIRE(SettleUntil([&] { return room.Team1Players[0] == bob->Id(); }));
-    CHECK(TeamsAre({}, {}));
+    CHECK(TeamsAre({}, {ann}));
 
     bob->SendJoinTeam(ann, ann, MCRoomModel::NoTeam, 0);
     REQUIRE(SettleUntil([&] { return room.Team2Players[0] == MCRoomModel::NoPlayer; }));
@@ -2164,6 +2164,43 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
     REQUIRE(SettleUntil([&] { return room.Team1Players[1] == ann; }));
     CHECK(TeamsAre({bob->Id(), ann}, {}));
     CHECK_EQ(MultiPlayer()->HomeTeamShares(), 2);
+}
+
+/// <summary>
+/// Port fix (Redux HD): ANN's and CAL's rooms, open on the rematch before BOB's, show them on the team they had: what she
+/// says to it there reaches CAL, and not DAN on the other. Red before: her room drew her on it and put her on none, so
+/// her line, TEAM on, went to everyone.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: what's said to a team in a guest's room drawn from the match goes to "
+    "that team alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29981";
+    const std::string address = std::format("127.0.0.1:{}", Port);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Host> bob = FollowBobsNextSession(
+        Port, [](Host& played) { SeatAtStart({played.Id()}, {MultiPlayer()->SessionManager->MyPlayerID}); });
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+    const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
+    cal->Watch(MCMPMessageType::Chat);
+    dan->Watch(MCMPMessageType::Chat);
+    // CAL's game puts him on their team as his room opens, as this one puts ANN.
+    REQUIRE(game.SessionManager->AddPlayerToGroup(game.ClanGroupID, cal->Id()));
+    OpenRematchRoom();
+    REQUIRE_EQ(GlobalLog()->Room.Team2Players[0], game.SessionManager->MyPlayerID);
+
+    CHECK(game.SayInChat("They'll come by the bridge.", true) == MCMultiPlayer::MCSent::Team);
+    CHECK(SettleUntil([&] { return !cal->Watched(MCMPMessageType::Chat).empty(); }));
+    Settle();
+    CHECK(dan->Watched(MCMPMessageType::Chat).empty());
 }
 
 /// <summary>

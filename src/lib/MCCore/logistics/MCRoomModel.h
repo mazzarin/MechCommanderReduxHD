@@ -494,7 +494,8 @@ public:
     /// <summary>
     /// Moves <paramref name="playerId"/> to team <paramref name="team"/> (0 = unassigned) at <paramref name="slot"/>;
     /// unless <paramref name="remote"/>, tells the other players. Port-only (Redux HD): <paramref name="drawn"/>: a guest
-    /// shows it there before its host's word, which alone puts it on the session's team.
+    /// shows it there before its host's word, which alone puts another player on the session's team; this game's own is on
+    /// it at once.
     /// </summary>
     void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn = false);
 
