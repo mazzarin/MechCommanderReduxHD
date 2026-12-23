@@ -1,4 +1,8 @@
 #include "stdafx.h"
+#include <array>
+#include <cstdlib>
+#include <fstream>
+#include <vector>
 #include "platform/MCPresenter.h"
 #include "platform/MCFrameLog.h"
 
@@ -139,8 +143,38 @@ double MCScreenPacing::HoldMs() const
     return _Unheld ? refreshMs * UnheldShare : 0.0;
 }
 
+// Probe, never merge: MC_QUEUE_LONG=<frames> for ClearForAfterShort (600: the old rule), MC_QUEUE_PIN=<1 or 2>,
+// MC_QUEUE_TRACE=<file>: each frame's work, taken gap and queue.
+namespace
+{
+    uint64_t ProbeNumber(const char* name, uint64_t otherwise)
+    {
+        const char* value = std::getenv(name);
+        return value != nullptr ? std::strtoull(value, nullptr, 10) : otherwise;
+    }
+
+    struct ProbeTrace
+    {
+        std::vector<std::array<float, 3>> Frames;
+
+        ~ProbeTrace()
+        {
+            if (const char* path = std::getenv("MC_QUEUE_TRACE"); path != nullptr)
+            {
+                std::ofstream out(path);
+                for (const auto& f : Frames) { out << f[0] << "," << f[1] << "," << f[2] << "\n"; }
+            }
+        }
+    };
+}
+
 uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double takenGapMs)
 {
+    static ProbeTrace trace;
+    static const uint64_t pin = ProbeNumber("MC_QUEUE_PIN", 0);
+    static const uint64_t longWait = ProbeNumber("MC_QUEUE_LONG", ClearForAfterShort);
+    trace.Frames.push_back({static_cast<float>(workMs), static_cast<float>(takenGapMs), static_cast<float>(_Frames)});
+    if (pin != 0) { _Frames = static_cast<uint32_t>(pin); return _Frames; }
     ++_Frame;
     const double refreshMs = 1000.0 / (refreshHz > 0.0 ? refreshHz : MCScreenPacing::FallbackHz);
     // The last frame, its work in time, taken a refresh late: not a load's frame nor a stall; only on a known refresh.
@@ -165,7 +199,7 @@ uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double take
     if (_Frames == Fewest && oldestNear != 0 && _Frame - oldestNear < NearWithin)
     {
         _Frames = Most;
-        _ClearWait = _FewestFrom.has_value() && _Frame - *_FewestFrom < LastedFor ? ClearForAfterShort : ClearFor;
+        _ClearWait = _FewestFrom.has_value() && _Frame - *_FewestFrom < LastedFor ? longWait : ClearFor;
     }
     else if (_Frames == Most && _Frame - _LastUnclear >= _ClearWait)
     {
