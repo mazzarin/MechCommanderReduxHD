@@ -3238,8 +3238,9 @@ namespace
         if (manager != nullptr && manager->CurrentSession() != nullptr)
         {
             const MCMultiPlayer& game = *MultiPlayer();
-            text += std::format(" options own={:x} match={:x} played={:x} server={}", game.OwnOptions.Rules.value_or(0),
-                                game.MatchOptions.Rules.value_or(0), game.Played.Rules.value_or(0), game.IsServer);
+            text += std::format(" options own={:x} match={:x} played={:x} server={} hostid={} serverid={}",
+                                game.OwnOptions.Rules.value_or(0), game.MatchOptions.Rules.value_or(0),
+                                game.Played.Rules.value_or(0), game.IsServer, game.HostID, game.ServerID);
         }
 
         if (const MCOptionalRef<MCCoopSession> coop = MCCoopSession::Current();
@@ -3573,6 +3574,13 @@ namespace
             MultiPlayer()->SendCoopEffects();
             constexpr uint32_t MissionWonBig = 5;
             ScenarioResult = MissionWonBig;
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+        else if (verb == "take")
+        {
+            // The match ended in the frame this game becomes its host: the shortest a player could give the others.
+            PlayerPlayTo("this game the match's host", [] { return MultiPlayer()->IsHost != 0 && MultiPlayer()->IsServer; });
+            ScenarioResult = BothSidesLost;
             MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
         }
         else if (verb == "abort")
