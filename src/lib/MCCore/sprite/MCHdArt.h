@@ -465,6 +465,14 @@ namespace MCHdArt
     bool NumberedFolders();
 
     /// <summary>
+    /// Port-only: whether the battlefield (its ground, mechs, objects and craters) is drawn from the pack: <see
+    /// cref="NumberedFolders"/>, and not by a display's software renderer, which draws the original's art there, so none
+    /// of the pack's is read or held for it. The menus' pictures and diagrams and the cursor are the pack's either way
+    /// (<see cref="Active"/>).
+    /// </summary>
+    bool BattlefieldDrawn();
+
+    /// <summary>
     /// Sets this game's sprite files (their names and sizes; the sprite manager, when it opens them), which
     /// <see cref="SpriteFiles"/> gives as a pack records them: <c>NAME=size;...</c>, names upper-case.
     /// </summary>
@@ -1413,8 +1421,9 @@ namespace MCHdArt
     constexpr uint64_t HoldRunBytes = uint64_t{4} << 20;
 
     /// <summary>
-    /// Port-only: whether a mission's art is held (<see cref="StartHold"/>): <see cref="ReaderSettings::Hold"/> when set
-    /// (the tests' and benchmarks' <c>-hdhold</c>; on, every byte, whatever the room), else always, as much as the plan's
+    /// Port-only: whether a mission's art is held (<see cref="StartHold"/>): never while a display's software renderer
+    /// draws the battlefield (<see cref="BattlefieldDrawn"/>); else <see cref="ReaderSettings::Hold"/> when set (the
+    /// tests' and benchmarks' <c>-hdhold</c>; on, every byte, whatever the room), else always, as much as the plan's
     /// room takes (<see cref="HoldRoom"/>).
     /// </summary>
     bool HoldWanted();

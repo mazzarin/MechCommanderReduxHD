@@ -42,7 +42,9 @@
 #include "sprite/MCSpriteManager.h"
 #include "sprite/MCSpriteMath.h"
 #include "sprite/MCSpriteTree.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCInput.h"
 #include "platform/MCMemoryLedger.h"
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCRenderer.h"
@@ -4393,6 +4395,97 @@ TEST_CASE("hd art: the hold keeps a mission's packet and heads streams as stored
         pack.CheckDrawnFromTheHold();
     }
 
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only: while the game's display draws in software (which draws the original's battlefield, never the pack's), a
+/// mission reads and holds none of the pack for it: no hold from its briefing or its load, <c>-hdhold on</c> or not, no
+/// archive opened for it, and no mech tied to its frames. The menus' diagrams still are.
+/// </summary>
+TEST_CASE_ISOLATED("hd art: a battle drawn in software reads and holds none of the pack")
+{
+    const ReaderScope readers({.Readers = 1});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces{{StreamKind::Packet}};
+    const HoldPack pack("software-battle", pieces);
+    const std::vector<uint8_t> table =
+        MCTestShapes::FramesTable(std::vector<MCTestShapes::TableFrame>{{0, 0, AheadWidth, AheadHeight, {}}});
+    const MCHdArt::MechShapeKey mech{"legs90", 1, 0};
+    const MCHdArt::IconShapeKey icon{"mi01"};
+
+    for (const std::filesystem::path& folder : {MCHdArt::FolderOf(mech), MCHdArt::FolderOf(icon)})
+    {
+        std::filesystem::create_directories(MCHdArt::PackFolder() / folder);
+    }
+
+    const auto shape = [&table, &mech]
+    {
+        MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
+        std::ranges::copy(table, block.Bytes().begin());
+        auto made = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
+        MCHdArt::Attach(made, mech);
+        return made;
+    };
+
+    // The pack's archive asked for and held from the mission's briefing, then its load.
+    const auto holdMission = [&pack]
+    {
+        constexpr std::string_view Mission = "SOFTWARE01";
+        std::vector<std::filesystem::path> folders;
+
+        for (const MCHdArt::PacketAhead& packet : pack.Packets())
+        {
+            folders.push_back(packet.Folder);
+        }
+
+        MCHdArt::StartBriefingHold(Mission, folders, false);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::WaitForHold();
+        MCHdArt::StartLoadFill(Mission);
+        MCHdArt::FinishLoadFill([] {});
+    };
+
+    // No display (the tools, most tests): the pack's, as ever.
+    CHECK(MCHdArt::BattlefieldDrawn());
+    CHECK(MCHdArt::HoldWanted());
+    CHECK(MCHdArt::Attached(shape()->FrameList()));
+
+    {
+        MCDisplayOptions options;
+        options.Renderer = MCRendererKind::Software;
+        options.Hidden = true;
+        auto made = MCDisplay::Create(options);
+        REQUIRE(made.has_value());
+        const std::shared_ptr<MCDisplay> display = std::move(*made);
+        MCInput::Attach(display);
+        CHECK(MCHdArt::Active());
+        CHECK(!MCHdArt::BattlefieldDrawn());
+        CHECK(!MCHdArt::HoldWanted());
+        CHECK(!MCHdArt::BriefingHoldWanted());
+
+        CHECK(!MCHdArt::Attached(shape()->FrameList()));
+        const auto owner = std::make_shared<const int>(0);
+        MCHdArt::Attach(table, owner, icon);
+        CHECK(MCHdArt::Attached(table));
+
+        for (const std::optional<bool> asked : {std::optional<bool>(), std::optional(true)})
+        {
+            MCHdArt::SetReaderSettings({.Readers = 1, .Hold = asked});
+            holdMission();
+            CHECK_EQ(MCHdArt::HeldBytes(), size_t{0});
+        }
+
+        MCInput::Attach({});
+    }
+
+    // The display gone, the same mission's is held: what was asked above would have been.
+    CHECK(MCHdArt::BattlefieldDrawn());
+    MCHdArt::SetReaderSettings({.Readers = 1});
+    holdMission();
+    CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+    MCHdArt::LetGoHold();
     GHdArt = previous;
 }
 
