@@ -2315,6 +2315,8 @@ struct MCDirectPlay::Impl
         // What it hadn't sent goes with it: the game sends its guaranteed messages again until they're answered.
         Server = Link{};
         Question = {};
+        // A goodbye read by now was the old hub's: the next one hands the session on as it goes, as any does.
+        Ending = false;
         std::erase_if(Machines, [&](const Machine& machine) { return machine.Id == gone; });
 
         if (mine)

@@ -1666,8 +1666,9 @@ TEST_CASE("directplay: a guest the service never gives its host's game asks ever
 /// <summary>
 /// Port-only (Redux HD): the service has given Bob's game to Ann, and says so to Cat, whose machine hears Bob still, or his
 /// goodbye (back too late, he leaves the room that's no longer his), or its link to him end, with it: she comes to Ann at
-/// once. Red before: his goodbye ended her session, the room going on under Ann, and heard, he kept her in a session of
-/// their own.
+/// once. Under Ann his goodbye is nothing: she leaves too, and Cat asks for the game as ever. Red before: his goodbye
+/// ended her session, the room going on under Ann, and heard, he kept her in a session of their own; read with the word,
+/// it was still held against Ann, whose leaving ended Cat's session.
 /// </summary>
 TEST_CASE("directplay: a guest told the game has a new host goes to it at once, whatever the old one says")
 {
@@ -1714,6 +1715,12 @@ TEST_CASE("directplay: a guest told the game has a new host goes to it at once, 
         machines.ToCat.Words.Moved++;
         CHECK(HubLeft(Drain(session.CatMachine, {session.AnnMachine}), session.Bob, session.Team));
         CHECK(session.CatMachine.IsSessionHostPlayer(session.Ann));
+
+        // What Bob said went with him: Ann leaves in her turn, and Cat, the next in line now, asks for the game.
+        CHECK_EQ(machines.ToCat.Asked, 0);
+        REQUIRE_EQ(session.AnnMachine.Leave(), DP_OK);
+        CHECK(machines.CatTakesOver());
+        CHECK_EQ(machines.ToCat.Asked, 1);
     }
 }
 
