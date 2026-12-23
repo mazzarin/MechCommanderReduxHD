@@ -829,6 +829,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   player moved while others were still on the results, or just as the host left, could count for both teams.
 - **Redux HD.** Two players with the same name keep their own teams when a match goes back from its planning to its
   room. Before, they could change teams.
+- **Redux HD.** A host's RESTART waits until every player's room has opened again after a match. Before, a player could be
+  told that the connection was lost.
 - **Redux HD.** When a rematch's room is left to a player still on the results, the others' screens stay as they are
   when someone joins, and its new host has RESTART. Before, everyone was shown the room again.
 

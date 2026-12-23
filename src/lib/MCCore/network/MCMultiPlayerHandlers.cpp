@@ -620,6 +620,8 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
     game.InMission = true;
     game.PrepareScenarioReceived = false;
+    // Port fix (Redux HD): every player's game has come this far, so nothing said of the last match is still to come.
+    MCRoomEnd::RoomsClose();
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
     game.CoopHostGone = false;
     // Port fix (Redux HD): the server gone as the battle loaded, the game that took over ran nobody's units.
@@ -2938,6 +2940,7 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             {
                 SDL_Log("MultiPlayer: %s's room is open, and seats a player who joins after it", guest->Name.c_str());
                 guest->SeatsInPlace = true;
+                guest->RoomClosed = false;
             }
 
             // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it. No

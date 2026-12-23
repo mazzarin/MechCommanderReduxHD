@@ -276,11 +276,10 @@ namespace MCRoomEnd
     void Rematch();
 
     /// <summary>
-    /// Port-only (Redux HD), the host: whether its co-op room opened again after the mission without guest
-    /// <paramref name="playerId"/>'s, which hasn't opened since (its results still up): until
-    /// <see cref="RoomOpenedBy"/>, or the next match's start.
+    /// Port fix (Redux HD): the match leaves the room: every player's is closed until its game says it's open again
+    /// (MCFidpPlayer::RoomClosed). At START, and as the battle starts, once what was on its way at START is in.
     /// </summary>
-    bool RoomYetToOpen(uint32_t playerId);
+    void RoomsClose();
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest

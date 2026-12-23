@@ -1989,6 +1989,7 @@ auto MCRoomEnd::MatchStarts() -> void
         // Port fix (Redux HD): the host this match loses, not one lost before it (its room's, or an earlier match's).
         game->HostLeft = false;
         game->NamesAtStart.clear();
+        RoomsClose();
 
         for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
         {
@@ -2401,9 +2402,23 @@ auto MCRoomEnd::Rematching() -> bool
            RematchAfterMatch() || GoingOn.has_value();
 }
 
-auto MCRoomEnd::RoomYetToOpen(uint32_t playerId) -> bool
+auto MCRoomEnd::RoomsClose() -> void
 {
-    return std::ranges::contains(LateBack, playerId);
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr)
+    {
+        return;
+    }
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
+    {
+        if (player != nullptr)
+        {
+            player->SeatsInPlace = false;
+            player->RoomClosed = true;
+        }
+    }
 }
 
 auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void

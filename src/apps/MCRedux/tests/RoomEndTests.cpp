@@ -2998,6 +2998,45 @@ TEST_CASE_ISOLATED("game: a room an older game left to this one is kept once eac
     IsMPlayerGame = false;
 }
 
+/// <summary>
+/// Port fix (Redux HD): the host's RESTART waits for CAL's room to open again as the match goes back from its planning to
+/// its room, in the same session: his pings of before START say nothing of it. Red before: RESTART at once, his game still
+/// on its way back missing the word and taking the host's leaving for a lost connection.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's restart waits for a guest whose room hasn't opened again since START")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29625";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    HostFromLan(Port);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    Guest cal("CAL", MCMatchRule::Supported);
+    cal.SayItHas(MCMatchFeature::Supported);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, std::format("127.0.0.1:{}", Port)));
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    UpdateReady();
+    REQUIRE(SettleUntil(MCLobbyUpdate::CanRestart));
+
+    MCRoomEnd::MatchStarts();
+    REQUIRE(MCRoomEnd::PlanningBackToRoom());
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    CHECK(!MCLobbyUpdate::ReadyText().empty());
+    cal.SendSeatsInPlace(manager.MyPlayerID);
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
+}
+
 namespace
 {
     /// <summary>

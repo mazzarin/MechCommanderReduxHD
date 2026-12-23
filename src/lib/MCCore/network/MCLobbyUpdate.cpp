@@ -293,15 +293,15 @@ namespace
     /// <summary>
     /// Whether every guest's game is up to hear the room's word: on the host, each has said its room's screen is up
     /// (MCFidpPlayer::HeardPing, SeatsInPlace). A joiner's game still opening the room would miss the host's restart, and
-    /// take its leave for a lost connection. Port fix (Redux HD): as would one still on its co-op mission's results, whose
-    /// word is of the room before it (MCRoomEnd::RoomYetToOpen).
+    /// take its leave for a lost connection. Port fix (Redux HD): as would one still on the match's results, whose word is
+    /// of the room before it (MCFidpPlayer::RoomClosed).
     /// </summary>
     bool GuestsUp()
     {
         return !MultiPlayer()->IsHost ||
-               std::ranges::all_of(
-                   MultiPlayer()->SessionManager->OtherPlayers(), [](const std::shared_ptr<MCFidpPlayer>& player)
-                   { return (player->HeardPing || player->SeatsInPlace) && !MCRoomEnd::RoomYetToOpen(player->Id); });
+               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
+                                   [](const std::shared_ptr<MCFidpPlayer>& player)
+                                   { return !player->RoomClosed && (player->HeardPing || player->SeatsInPlace); });
     }
 
     /// <summary>The room this guest is in has kept its place, now or as it came back to it (OwnPlaceKept).</summary>
