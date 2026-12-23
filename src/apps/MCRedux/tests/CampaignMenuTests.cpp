@@ -9370,6 +9370,15 @@ namespace
             Tab(screen, "PURCHASING to BRIEFING, 3rd", MCTab::Briefing);
             Tab(screen, "BRIEFING to MECH BAY, 3rd", MCTab::MechBay);
             Tab(screen, "MECH BAY to BRIEFING, 3rd", MCTab::Briefing);
+
+            // The screen kept hidden, then back, as after a battle or a screen over it.
+            for (const char* const name : {"hidden and shown again, 1st", "hidden and shown again, 2nd"})
+            {
+                screen.Hide();
+                Quiet();
+                Measure(name, [&screen] { screen.Show(); }, [] { return true; });
+                Quiet();
+            }
         }
 
         /// <summary>A match hosted in <paramref name="style"/>: the room's team moves, then the planning's tabs.</summary>
