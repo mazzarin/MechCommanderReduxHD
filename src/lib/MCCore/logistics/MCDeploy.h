@@ -235,7 +235,7 @@ namespace MCDeploy
     void SetLocked(bool locked);
 
     /// <summary>
-    /// A unit of the drop kept for a loss's RETRY (<see cref="Keep"/>), by what the mission's start file gives back, its
+    /// A unit of the drop kept for a loss's RETRY and CHANGE FORCE (<see cref="Keep"/>), by what the mission's start file gives back, its
     /// place in the force's lists aside (a load puts each unit it reads at its list's front): a 'Mech by its name and its
     /// pilot's (a pilot is in one 'Mech), a vehicle by its name, armour and structure (two alike are the same to the drop).
     /// </summary>
@@ -245,7 +245,7 @@ namespace MCDeploy
         std::string Key;
     };
 
-    /// <summary>The drop kept for RETRY: its mission, and each slot's unit.</summary>
+    /// <summary>The drop kept for RETRY and CHANGE FORCE: its mission, and each slot's unit.</summary>
     struct MCKeptDrop
     {
         int32_t Mission = -1;
@@ -267,7 +267,7 @@ namespace MCDeploy
     bool Kept(int32_t mission);
 
     /// <summary>
-    /// RETRY's drop, on REPLAY MISSION's load of the start file: each unit of the drop kept found in the force and put
+    /// RETRY's drop and CHANGE FORCE's, on REPLAY MISSION's load of the start file: each unit of the drop kept found in the force and put
     /// into its slot again, as the player put it (<see cref="Lift"/>, then <see cref="Place"/>). False when one doesn't
     /// go back (not in the force, its slot shut, or refused): those put back are taken out again, the drop empty.
     /// </summary>
