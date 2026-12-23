@@ -3512,10 +3512,10 @@ namespace
             REQUIRE(damaged != mechs.end());
             return MCCoopOrder{.Op = op,
                                .Index = static_cast<int16_t>(damaged - mechs.begin()),
-                               .Place = MCCoopBayList::Force,
-                               .Value = 1,
                                .Unit = (*damaged)->SeatNumber,
-                               .Name = (*damaged)->FileName};
+                               .Name = (*damaged)->FileName,
+                               .Place = MCCoopBayList::Force,
+                               .Value = 1};
         };
 
         return {

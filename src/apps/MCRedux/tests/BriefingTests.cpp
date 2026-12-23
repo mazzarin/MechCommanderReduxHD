@@ -592,8 +592,9 @@ namespace
 
 /// <summary>
 /// Port-only (F066; SPEC-memory.md's "Between missions"): a mission lost and replayed counts its lance's HD art for the
-/// play to come alone: the last play's mechs come off as it ends, and the lance is placed again at the briefing or by
-/// RETRY (each replay counted it once more, so its art never left the mission's size on the GPU).
+/// play to come alone: the last play's mechs come off as it ends, and the lance is placed again as the briefing puts the
+/// lost drop back (CHANGE FORCE) or by RETRY (each replay counted it once more, so its art never left the mission's
+/// size on the GPU).
 /// </summary>
 TEST_CASE_ISOLATED("game: a mission lost and replayed counts its lance's HD art once")
 {
@@ -630,8 +631,7 @@ TEST_CASE_ISOLATED("game: a mission lost and replayed counts its lance's HD art 
     CHECK_EQ(MCHdArt::MechFoldersPlaced(), lance);
     EndToResultsAndBack(Lost, false);
     CHECK(MCHdArt::HoldsFor(mission));
-    CHECK_EQ(MCHdArt::MechFoldersPlaced(), 0u);
-    CHECK_EQ(place(), lance);
+    CHECK_EQ(MCHdArt::MechFoldersPlaced(), lance);
 
     // RETRY puts the same force back itself.
     Mission()->RequestScenario(mission);
