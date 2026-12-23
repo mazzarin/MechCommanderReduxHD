@@ -1211,6 +1211,9 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     CHECK(host.Sent == std::vector{MCMPMessageType::MoverCriticalHitUpdate});
 
     // All of it at once, in the update's order.
+    const std::vector updateOrder = {MCMPMessageType::WorldStateUpdate, MCMPMessageType::MoverWeaponFireUpdate,
+                                     MCMPMessageType::TurretWeaponFireUpdate, MCMPMessageType::WeaponHitUpdate,
+                                     MCMPMessageType::MoverCriticalHitUpdate};
     host.PlayUpdate();
     CHECK(host.Sent.empty());
     mover->AddCriticalHitChunks(0, Critical);
@@ -1219,9 +1222,7 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     mover->AddWeaponFireChunks(0, Shot);
     game.WorldStateChunks.push_back(1);
     CHECK(isSoon(host.FramesToSend()));
-    CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate, MCMPMessageType::MoverWeaponFireUpdate,
-                                   MCMPMessageType::TurretWeaponFireUpdate, MCMPMessageType::WeaponHitUpdate,
-                                   MCMPMessageType::MoverCriticalHitUpdate});
+    CHECK(host.Sent == updateOrder);
 
     // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
     CHECK(game.NextEarlyShotsTime > 0.0f);
