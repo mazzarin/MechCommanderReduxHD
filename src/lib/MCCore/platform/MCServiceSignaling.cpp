@@ -767,6 +767,56 @@ bool MCServiceSignaling::HostAway(std::string_view game)
 bool MCServiceSignaling::TakeOver(std::string_view game, std::chrono::milliseconds wait)
 {
     const std::scoped_lock lock(_Lock);
+    const Clock::time_point until = Clock::now() + wait;
+
+    // Asked for already (AskToTakeOver), its session rolled over since: the service's yes stands, and one still to come is
+    // asked for again from here if it's a no.
+    if (_Host.has_value() && _Host->Code == game && !_Host->Refusal.has_value())
+    {
+        _Host->AsksOnce = false;
+
+        if (_Host->TakingOverUntil.has_value())
+        {
+            _Host->TakingOverUntil = until;
+        }
+
+        return true;
+    }
+
+    return BeginTakeover(game, until, false);
+}
+
+void MCServiceSignaling::AskToTakeOver(std::string_view game)
+{
+    const std::scoped_lock lock(_Lock);
+    BeginTakeover(game, Clock::now() + MCServiceTakeoverAnswer, true);
+}
+
+std::optional<bool> MCServiceSignaling::TakeoverAnswer()
+{
+    const std::scoped_lock lock(_Lock);
+
+    if (!_Host.has_value() || _Host->Refusal.has_value())
+    {
+        return false;
+    }
+
+    return _Host->Hosted ? std::optional(true) : std::nullopt;
+}
+
+void MCServiceSignaling::TakeBackTakeover()
+{
+    const std::scoped_lock lock(_Lock);
+
+    if (_Host.has_value())
+    {
+        _Host->Ws->Close();
+        _Host.reset();
+    }
+}
+
+bool MCServiceSignaling::BeginTakeover(std::string_view game, Clock::time_point until, bool once)
+{
     const auto found = _Games.find(game);
 
     if (found == _Games.end() || !found->second.In || found->second.Token.empty() || _Left)
@@ -786,7 +836,8 @@ bool MCServiceSignaling::TakeOver(std::string_view game, std::chrono::millisecon
                    .LastPing = now,
                    .Code = std::string(game),
                    .Token = joined.Token,
-                   .TakingOverUntil = now + wait,
+                   .TakingOverUntil = until,
+                   .AsksOnce = once,
                    .NextTry = now + MCServiceTakeoverEvery};
     _Guests.clear();
     _GuestSettings.clear();
@@ -1054,6 +1105,14 @@ void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time
     if (!game.empty() && _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value() &&
         _Host->Code == game)
     {
+        return;
+    }
+
+    // Port-only (Redux HD): the one question asked (AskToTakeOver) is closed with no answer: that's a no.
+    if (socket.TakingOverUntil.has_value() && socket.AsksOnce)
+    {
+        socket.TakingOverUntil.reset();
+        socket.Refusal = MCServiceRefusal::Unreachable;
         return;
     }
 
@@ -1340,8 +1399,16 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
     else if (type == HostInType && _Host->TakingOverUntil.has_value())
     {
         // Port-only (Redux HD): the game's host's socket still in to the service (its computer gone without a word
-        // looks in until it's been silent a while): the service closes this one, and Tend asks again.
-        SDL_Log("MCServiceSignaling: the service still has game \"%s\"'s host in; asking again", _Host->Code.c_str());
+        // looks in until it's been silent a while): the service closes this one, and Tend asks again; but once is once.
+        SDL_Log("MCServiceSignaling: the service still has game \"%s\"'s host in%s", _Host->Code.c_str(),
+                _Host->AsksOnce ? "" : "; asking again");
+
+        if (_Host->AsksOnce)
+        {
+            _Host->TakingOverUntil.reset();
+            _Host->Refusal = MCServiceRefusal::Refused;
+        }
+
         return;
     }
     else if (type == NameNotice)

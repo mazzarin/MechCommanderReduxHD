@@ -387,6 +387,27 @@ void MCInternetGame::TakeOver(std::chrono::milliseconds wait)
     }
 }
 
+void MCInternetGame::AskToTakeOver()
+{
+    if (!_Hosting && _Signaling != nullptr && _Stage == Stage::Ready)
+    {
+        _Signaling->AskToTakeOver(_Code);
+    }
+}
+
+std::optional<bool> MCInternetGame::TakeoverAnswer()
+{
+    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer() : false;
+}
+
+void MCInternetGame::TakeBackTakeover()
+{
+    if (!_Hosting && _Signaling != nullptr)
+    {
+        _Signaling->TakeBackTakeover();
+    }
+}
+
 bool MCInternetGame::TakingOver()
 {
     return _Hosting && _Signaling != nullptr && _Signaling->TakingOver();

@@ -25,9 +25,10 @@
 //   as themselves, their key proving it (an internet game's reach it by the game's name, MCIceTransport). Each game
 //   then hears the old hub's players leave (DPSYS_DESTROYPLAYERORGROUP, flagged DPPLAYER_SERVERPLAYER), and the new
 //   hub's DPSYS_HOST, as DirectPlay's did. What the old hub hadn't relayed is lost; the game sends its guaranteed
-//   messages again until answered. An internet game's joiner ends the link itself once the game's service says the hub
-//   has gone and nothing comes from it (SetHostWords), as the link's own end takes up to half a minute. A machine that
-//   can't reach the new hub in time, a session whose hub is an older build, and an older build's joiner lose the session
+//   messages again until answered. An internet game's joiner needn't wait for the link's own end, up to half a minute:
+//   the game's service says the hub is away, and once it has given the hub's game to the next in line, which asks it
+//   first, that one takes the session over and the others come to it (SetHostService). A machine that can't reach the
+//   new hub in time, a session whose hub is an older build, and an older build's joiner lose the session
 //   (DPSYS_SESSIONLOST), as before.
 // Differences from DirectPlay: every message is delivered in order (TCP), the guaranteed flag changes nothing; a host
 // that closes the session ends it for everyone (Leave hands it over); only the TCP/IP and IPX connections exist
@@ -39,6 +40,7 @@
 // precompiled header (the tests' MCTest.cpp, which reaches this through the campaign menu's headers).
 #include "platform/MCWin32Defs.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -53,6 +55,24 @@ struct MCHostWords
     int32_t Moved = 0;
 
     bool operator==(const MCHostWords&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): an internet game's service, as a guest goes by it when its host says nothing more
+/// (MCDirectPlay::SetHostService). The service settles who hosts a game: it gives it to no one while its host is in.
+/// </summary>
+struct MCHostService
+{
+    /// <summary>
+    /// What it has said of the host so far, asked at each pump; none while a silent host tells nothing.
+    /// </summary>
+    std::function<std::optional<MCHostWords>()> Words;
+    /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
+    std::function<void()> Ask;
+    /// <summary>Whether it has: none until it answers; false when it won't, or can't be asked.</summary>
+    std::function<std::optional<bool>()> Answer;
+    /// <summary>Takes the question back: the host is there after all.</summary>
+    std::function<void()> TakeBack;
 };
 
 /// <summary>DirectPlay's <c>DPNAME</c>: a player's or group's short and long name.</summary>
@@ -466,13 +486,13 @@ public:
     void SetRolloverReach(std::function<bool()> ready, std::chrono::milliseconds wait, std::chrono::milliseconds back);
 
     /// <summary>
-    /// Port-only (Redux HD), a joiner of an internet game: what the games service has said of the session's host so far
-    /// (<paramref name="words"/>, asked at each pump; none while a silent host tells nothing, or without a service). With
-    /// 3 seconds of silence from the host, a new word that another has the game ends the link to it at once, which its own
-    /// end takes up to half a minute to do; a word that it's away does with as much silence after that word as before it, 3
-    /// seconds at least. A word alone never does, nor silence alone.
+    /// Port-only (Redux HD), a joiner of an internet game: the games service that says who hosts it
+    /// (<paramref name="service"/>). Told the host is away, the next in line asks it for the game after 5 seconds without a
+    /// byte from the host, and takes the session over once it has it; the others let go of a host silent as long once told
+    /// another has the game. Until then nothing of the session changes: a host heard again, or a no, and the word is
+    /// forgotten. Neither the word alone nor silence alone does anything.
     /// </summary>
-    void SetHostWords(std::function<std::optional<MCHostWords>()> words);
+    void SetHostService(MCHostService service);
 
     /// <summary>
     /// Port-only (Redux HD), before a join: this machine never takes the session over (its join takes no connections),

@@ -131,10 +131,10 @@ namespace
     constexpr uint64_t LanRolloverTryEveryMs = 500;
     /// <summary>
     /// Port-only (Redux HD): how long a host must have been silent for the games service's word that it's gone to count
-    /// (MCDirectPlay::SetHostWords), at least. The word alone is no proof: a host's socket to the service can drop with
-    /// its game going on, and that game's pings come every 2 seconds.
+    /// (MCDirectPlay::SetHostService). The word alone is no proof: a host's socket to the service can drop with its game
+    /// going on, and is back in a few seconds; that game's pings come every 2.
     /// </summary>
-    constexpr uint64_t HostSilenceMs = 3000;
+    constexpr uint64_t HostSilenceMs = 5000;
     /// <summary>
     /// Port-only (Redux HD): how long after such a word the last bytes a host sent before it went may still come; any
     /// later are a live host's, and the word is spent.
@@ -729,17 +729,19 @@ struct MCDirectPlay::Impl
     /// <summary>How long a new hub keeps a machine's slot for it to come back to (MCDirectPlay::SetRolloverReach).</summary>
     uint64_t ReturnWait = RolloverWaitMs;
 
-    /// <summary>What the games service said of the hub (MCDirectPlay::SetHostWords), its silence yet to confirm it.</summary>
+    /// <summary>What the games service said of the hub (MCDirectPlay::SetHostService), its silence yet to confirm it.</summary>
     enum class HubWord
     {
         None,
         /// <summary>Its socket to the service has closed.</summary>
         Away,
+        /// <summary>The same, and this machine, the next in line, has asked the service for its game.</summary>
+        Asked,
         /// <summary>Another machine has taken the game over.</summary>
         Moved,
     };
 
-    std::function<std::optional<MCHostWords>()> HostWords;
+    std::optional<MCHostService> HostService;
     /// <summary>The service's words this machine has looked at.</summary>
     MCHostWords WordsSeen;
     HubWord Word = HubWord::None;
@@ -2086,7 +2088,7 @@ struct MCDirectPlay::Impl
         // (Once what had come is read: a hub is silent only if nothing was waiting.)
         if (!Server.Dead && HubGone())
         {
-            EndLink(Server, "the games service says its host has gone, and it's silent");
+            EndLink(Server, "the games service has given its host's game to another");
         }
 
         if (Server.Dead)
@@ -2107,16 +2109,17 @@ struct MCDirectPlay::Impl
     bool HandsOn() const { return !Ending && RollsOver && (Session.Desc.dwFlags & DPSESSION_MIGRATEHOST) != 0; }
 
     /// <summary>
-    /// Port-only (Redux HD), a joiner: whether the games service's word (<see cref="HostWords"/>) and the hub's own silence
-    /// say together that it's gone, long before the link's end would. That another machine has the game counts for every
-    /// joiner; that the hub is away from the service, for the next in line alone, which takes the session over, and only
-    /// with a silence after it as long as the one before it: a short drop of the hub's own line makes both that silence and
-    /// the word, which comes as the line is back, and the hub's link then sends again within about as long as the line was
-    /// down (its tries' gaps double). A hub heard after the word is alive, and it takes another word to doubt it again.
+    /// Port-only (Redux HD), a joiner: whether the hub's game is another's, or this machine's, by the games service
+    /// (<see cref="HostService"/>), long before the link's end would say the hub has gone. That another machine has it
+    /// counts for every joiner, once the hub has been silent (HostSilenceMs). That the hub is away from the service has the
+    /// next in line alone ask it for the game, once the hub has been silent as long after the word: the service, which has
+    /// the hub back within that time if only its socket dropped, then says no. Nothing of the session changes while the
+    /// answer is out. A no, or a hub heard after the word, and it takes another word to doubt it again.
     /// </summary>
     bool HubGone()
     {
-        const std::optional<MCHostWords> words = HostWords && HandsOn() ? HostWords() : std::nullopt;
+        const std::optional<MCHostWords> words =
+            HostService.has_value() && HandsOn() ? HostService->Words() : std::nullopt;
 
         if (!words.has_value())
         {
@@ -2125,9 +2128,7 @@ struct MCDirectPlay::Impl
 
         if (*words != WordsSeen)
         {
-            Word = words->Moved != WordsSeen.Moved || Word == HubWord::Moved ? HubWord::Moved : HubWord::Away;
-            WordAt = NowMs();
-            WordsSeen = *words;
+            HearHostWords(*words);
         }
 
         if (Word == HubWord::None)
@@ -2135,22 +2136,73 @@ struct MCDirectPlay::Impl
             return false;
         }
 
-        if (Server.HeardAt > WordAt + HostLastBytesMs)
+        const std::optional<bool> answer = Word == HubWord::Asked ? HostService->Answer() : std::nullopt;
+
+        if (answer == true)
         {
-            Word = HubWord::None;
+            return true;
+        }
+
+        if (answer == false || Server.HeardAt > WordAt + HostLastBytesMs)
+        {
+            ForgetWord();
             return false;
         }
 
         const uint64_t silentSince = Word == HubWord::Moved ? Server.HeardAt : std::max(Server.HeardAt, WordAt);
 
-        if (NowMs() - silentSince < std::max(HostSilenceMs, silentSince - Server.HeardAt))
+        if (Word == HubWord::Asked || NowMs() - silentSince < HostSilenceMs)
         {
             return false;
         }
 
+        if (Word == HubWord::Moved)
+        {
+            return true;
+        }
+
         const auto next = std::ranges::find_if(Machines, [&](const Machine& machine)
                                                { return machine.Id != HubMachine && machine.TakesOver(); });
-        return Word == HubWord::Moved || (next != Machines.end() && next->Id == SelfMachine);
+
+        if (next != Machines.end() && next->Id == SelfMachine)
+        {
+            SDL_Log("MCDirectPlay: the host of \"%s\" is away and silent; asking the games service for its game",
+                    Session.Name.c_str());
+            HostService->Ask();
+            Word = HubWord::Asked;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: takes the games service's further words of the hub in. That another machine has the
+    /// game stands over that the hub is away; an answer already asked for is waited for however often it's away.
+    /// </summary>
+    void HearHostWords(const MCHostWords& words)
+    {
+        const bool moved = words.Moved != WordsSeen.Moved || Word == HubWord::Moved;
+        WordsSeen = words;
+
+        if (!moved && Word == HubWord::Asked)
+        {
+            return;
+        }
+
+        ForgetWord();
+        Word = moved ? HubWord::Moved : HubWord::Away;
+        WordAt = NowMs();
+    }
+
+    /// <summary>Port-only (Redux HD), a joiner: the word on the hub is spent, its question to the service taken back.</summary>
+    void ForgetWord()
+    {
+        if (Word == HubWord::Asked)
+        {
+            HostService->TakeBack();
+        }
+
+        Word = HubWord::None;
     }
 
     /// <summary>
@@ -2159,8 +2211,8 @@ struct MCDirectPlay::Impl
     /// </summary>
     void SeeHostWords()
     {
-        WordsSeen = (HostWords ? HostWords() : std::nullopt).value_or(WordsSeen);
-        Word = HubWord::None;
+        WordsSeen = (HostService.has_value() ? HostService->Words() : std::nullopt).value_or(WordsSeen);
+        ForgetWord();
     }
 
     /// <summary>Joiner: the session is lost (DPSYS_SESSIONLOST): everything fails until Close.</summary>
@@ -2966,6 +3018,7 @@ struct MCDirectPlay::Impl
         Ending = false;
         ListenPort = 0;
         EndRollover();
+        Word = HubWord::None;
     }
 };
 
@@ -3367,9 +3420,9 @@ void MCDirectPlay::SetRolloverReach(std::function<bool()> ready, std::chrono::mi
     _Impl->ReturnWait = static_cast<uint64_t>(back.count());
 }
 
-void MCDirectPlay::SetHostWords(std::function<std::optional<MCHostWords>()> words)
+void MCDirectPlay::SetHostService(MCHostService service)
 {
-    _Impl->HostWords = std::move(words);
+    _Impl->HostService = std::move(service);
 }
 
 void MCDirectPlay::SetClockForTests(std::function<uint64_t()> clock)
