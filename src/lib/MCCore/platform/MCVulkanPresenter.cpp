@@ -2,6 +2,7 @@
 #include "platform/MCVulkanPresenter.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCVulkanShaders.h"
 #include "platform/MCWindowShade.h"
 #include "shaders/channels.hlsli"
@@ -895,14 +896,13 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
     auto presenter = std::make_unique<MCVulkanPresenter>(Key{});
     presenter->_Window = std::move(window);
     presenter->_Presentation = presentation;
-    SDL_GPUDevice* device = SDL_CreateGPUDevice(MCVulkanShaders::Format, false, MCVulkanShaders::Driver);
+    presenter->_Device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+    SDL_GPUDevice* device = presenter->_Device.get();
 
     if (device == nullptr)
     {
         return std::unexpected(SdlError(std::format("SDL_CreateGPUDevice({})", MCVulkanShaders::Driver)));
     }
-
-    presenter->_Device = std::shared_ptr<SDL_GPUDevice>(device, MCSdlDeleter{});
 
     // Port-only (SPEC-memory.md's upload slots): every upload's memory, made now and kept for the session (more while a
     // load's fill runs: MCVulkanRenderer::PlaceStagedPictures).

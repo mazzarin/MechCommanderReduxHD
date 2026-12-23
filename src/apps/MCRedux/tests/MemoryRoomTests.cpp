@@ -2,6 +2,7 @@
 #include "../MCMemorySystem.h"
 #include "MCTest.h"
 #include "fakes/MCFakeMemorySystem.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCVulkanShaders.h"
@@ -320,8 +321,7 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device(SDL_CreateGPUDevice(MCVulkanShaders::Format, false, MCVulkanShaders::Driver),
-                                          MCSdlDeleter{});
+    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
 
     if (device == nullptr)
     {
