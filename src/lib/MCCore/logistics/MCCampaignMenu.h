@@ -577,7 +577,7 @@ private:
     /// <summary>Sound <paramref name="sample"/> (1998's interface sounds).</summary>
     static void Sound(uint32_t sample);
     /// <summary>What a place or send did: its sounds and, refused, the reason under the card.</summary>
-    void Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part, std::optional<size_t> card);
+    void Answer(MCDeploy::MCRefusal refusal, const std::shared_ptr<MCLogPart>& part);
     /// <summary>The drop slot under the point (pixels), or with the keys' focus.</summary>
     std::optional<size_t> SlotAt(float x, float y) const;
     std::optional<size_t> FocusedSlot() const;
@@ -589,6 +589,8 @@ private:
     static std::optional<size_t> SlotToward(std::optional<size_t> from, int key);
     /// <summary>The card the element <paramref name="element"/> is in: a READY AREA card's index, or a slot's.</summary>
     static std::optional<std::pair<bool, size_t>> CardOf(MCOptionalRef<const Rml::Element> element);
+    /// <summary>The unit of <paramref name="card"/> (<see cref="CardOf"/>'s) as the cards stand; none on an empty slot.</summary>
+    std::shared_ptr<MCLogPart> UnitOf(const std::pair<bool, size_t>& card) const;
     /// <summary>The carried card's place over the drop (pixels from its corner).</summary>
     void PlaceCarried();
     /// <summary>
@@ -682,8 +684,8 @@ private:
     std::vector<std::weak_ptr<MCLogPart>> _ReadyUnits;
     std::optional<MCCarry> _Carry;
     uint64_t _Revision = 0;
-    /// <summary>A refused send's reason under its READY AREA card, and when it goes.</summary>
-    std::optional<size_t> _WhyCard;
+    /// <summary>A refused send's unit, the reason under its READY AREA card (wherever that is then), and when it goes.</summary>
+    MCPlanningActions::MCOpenUnit _WhyUnit;
     double _WhyUntil = 0;
     std::string _WhyText;
     /// <summary>The ramp's lit and cyan lengths as drawn (segments), moving to the weight's over its timings.</summary>

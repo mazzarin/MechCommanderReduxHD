@@ -1362,6 +1362,77 @@ TEST_CASE_ISOLATED("game: BRIEFING's 1, 2 and 3 send a unit to their group, pres
 }
 
 /// <summary>
+/// Port-only (0.9.5): a press with a unit in the keys' hand puts that unit back first, which fills its slot and moves
+/// READY AREA's cards up: the press is still for the unit clicked, by either button (the one after it was sent into the
+/// drop). A refused send's words are its unit's: the card that takes its place, once it's sent, has none.
+/// </summary>
+TEST_CASE_ISOLATED("game: BRIEFING presses the unit clicked with another in the keys' hand, a refusal its own unit's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    // Every group open, the drop's limit out of the way.
+    constexpr int32_t RoomyTons = 10000;
+    GlobalLog()->LocalDropSlot.fill(true);
+    MaxDeployTonnage = RoomyTons;
+    MCDeploy::Changed();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+    REQUIRE(ready.size() >= 3);
+    const auto carryFirst = [&screen, &ready]
+    {
+        ElementOf(screen, "slot0").Focus();
+        MCScreenInput::RealKey(SDL_SCANCODE_SPACE);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(screen.Carried() == ready[0]);
+    };
+
+    // The first in slot 0, picked up again by Space: dimmed before the others in READY AREA. The second right-clicked.
+    ClickOn(ElementOf(screen, "ready0"), SDL_BUTTON_RIGHT);
+    REQUIRE(MCDeploy::SlotUnit(0) == ready[0]);
+    carryFirst();
+    ClickOn(ElementOf(screen, "ready1"), SDL_BUTTON_RIGHT);
+    CHECK(MCDeploy::SlotUnit(0) == ready[0]);
+    CHECK(MCDeploy::SlotUnit(1) == ready[1]);
+    CHECK(ready[2]->Deployed == 0);
+
+    // The same with the left button: the unit clicked is the one the mouse carries.
+    REQUIRE(MCDeploy::SlotUnit(1) != nullptr);
+    REQUIRE(MCDeploy::TakeOut(1));
+    MCTestGame::RunFrame(FlowFrame);
+    carryFirst();
+    const Rml::Vector2f at = Middle(ElementOf(screen, "ready1"));
+    MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, at.x, at.y, FlowFrame);
+    CHECK(MCDeploy::SlotUnit(0) == ready[0]);
+    CHECK(screen.Carried() == ready[1]);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, at.x, at.y, FlowFrame);
+    REQUIRE(screen.Carried() == nullptr);
+
+    // Its own slot clicked, empty with it in the hand: put back, and nothing more.
+    carryFirst();
+    ClickOn(ElementOf(screen, "slot0"), SDL_BUTTON_RIGHT);
+    CHECK(MCDeploy::SlotUnit(0) == ready[0]);
+
+    // The second refused for its weight, then sent: the third's card in its place says nothing.
+    MaxDeployTonnage = CurDeployTonnage;
+    ClickOn(ElementOf(screen, "ready0"), SDL_BUTTON_RIGHT);
+    REQUIRE(ready[1]->Deployed == 0);
+    REQUIRE(screen.ReadyCards()[0].Refuse);
+    MaxDeployTonnage = RoomyTons;
+    ClickOn(ElementOf(screen, "ready0"), SDL_BUTTON_RIGHT);
+    REQUIRE(ready[1]->Deployed != 0);
+    REQUIRE(!screen.ReadyCards().empty());
+    CHECK(!screen.ReadyCards()[0].Refuse);
+    CHECK_EQ(screen.ReadyCards()[0].Why, std::string());
+}
+
+/// <summary>
 /// BRIEFING, with a unit in the drop, and with a unit held too heavy over a slot, on the software
 /// renderer, the whole window at 640x480, 1280x720 and 1280x1024 (the 1998 briefing map and the units' 1998 outlines and
 /// pilots among it), the hashes recorded: the Mac's and Windows' alike with the game's data. With <c>--shots</c> each is
@@ -6440,6 +6511,48 @@ TEST_CASE_ISOLATED("game: a FORCE card's MechWarrior leaves by their photo, drag
         CHECK_EQ(where + std::to_string(words->GetInnerRML().contains(PhotoHint)), where + "1");
         CHECK_EQ(where + MCRmlChecks::BoxProblems(context), where);
     }
+}
+
+/// <summary>
+/// Port-only (0.9.5): with a MechWarrior's photo dragged, the right button on a spare MechWarrior does nothing: they
+/// boarded the 'Mech the photo came off, and letting go moved them instead of the one in the hand.
+/// </summary>
+TEST_CASE_ISOLATED("game: the MECH BAY's other presses do nothing while a MechWarrior's photo is dragged")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = logistics->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 3);
+    const std::array pilots = {PilotOf(*mechs[0]), PilotOf(*mechs[1]), PilotOf(*mechs[2])};
+    REQUIRE(std::ranges::none_of(pilots, [](const std::shared_ptr<MCLogWarrior>& pilot) { return pilot == nullptr; }));
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    const auto card = [&tabs, &mechs](size_t mech) { return ForceCardOf(tabs, mechs[mech]); };
+
+    // The third's MechWarrior out: a spare. The first 'Mech is the one worked on.
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, card(2));
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(0));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(spares, pilots[2]));
+
+    // The first's photo dragged; the spare right-clicked under it; let go on the second's card.
+    DragTo(PhotoOf(screen, card(0)), ForceCard(screen, card(1)), false);
+    ClickOn(ElementOf(screen, std::format("stock{}", WarriorCard(pilots[2]))), SDL_BUTTON_RIGHT);
+    CHECK(PilotOf(*mechs[0]) == pilots[0]);
+    CHECK(std::ranges::contains(spares, pilots[2]));
+    LetGo(ForceCard(screen, card(1)));
+    CHECK(PilotOf(*mechs[1]) == pilots[0]);
+    CHECK(PilotOf(*mechs[0]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[1]));
+    CHECK(std::ranges::contains(spares, pilots[2]));
 }
 
 /// <summary>

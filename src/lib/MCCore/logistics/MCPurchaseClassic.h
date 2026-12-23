@@ -72,6 +72,8 @@ public:
     /// on <paramref name="tab"/>, both from the top, when MODERN changed the kind.
     /// </summary>
     void Resume(std::optional<MCTab> tab);
+    /// <summary>Port-only: each store 'Mech's variant shown as in <paramref name="shown"/> (MCStore::ShownVariants), and kept so.</summary>
+    void ShowVariants(const std::map<std::string, int32_t>& shown);
     /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
     bool HoldsPane() const;
     /// <summary>

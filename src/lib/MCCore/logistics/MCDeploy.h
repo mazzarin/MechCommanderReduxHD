@@ -248,6 +248,12 @@ namespace MCDeploy
     /// </summary>
     bool PickAgain();
 
+    /// <summary>
+    /// Port-only (Redux HD): a co-op guest who pressed BEGIN MISSION with orders the host hadn't answered says it's ready
+    /// once they are, its drop as they left it; one that can't begin any more is the player's again. Each frame
+    /// (MCPlanningActions::Tend).
+    /// </summary>
+    void ReadyOnceAnswered();
     /// <summary>Port-only (Redux HD): the host's answer to a guest's <see cref="PickAgain"/>; none asked for, or the start heard, nothing.</summary>
     void PickAgainAnswered();
 

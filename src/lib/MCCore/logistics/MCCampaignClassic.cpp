@@ -12,6 +12,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCSmuti.h"
+#include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogMech.h"
@@ -36,6 +37,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <map>
 #include <type_traits>
 
 namespace
@@ -375,6 +377,9 @@ void MCCampaignClassic::ShowPage(MCTab tab)
     if (_Page == MCTab::Briefing && tab != MCTab::Briefing)
     {
         StopMovie();
+        // Port-only: what's in hand goes back as BRIEFING is left (the page changing by itself, once its pictures are
+        // in): put back as BRIEFING returned, it had left the force by then, and went into the drop without it.
+        PutCarryBack();
     }
 
     if (_Page == MCTab::Purchasing)
@@ -453,6 +458,8 @@ void MCCampaignClassic::Resume(MCTab tab)
     const MCPlanningActions::MCOpenUnit boxed = Open().Unit;
     const auto kind = static_cast<MCClassicInventory::MCTab>(Open().Kind);
     const std::optional<MCClassicInventory::MCTab> turned = kind != KindShown() ? std::optional(kind) : std::nullopt;
+    // (PURCHASING set up afresh shows each 'Mech's first variant on sale: the one picked in the other look stays picked.)
+    const std::map<std::string, int32_t> variants = MCStore::ShownVariants();
 
     if (!SetUpOnce())
     {
@@ -475,6 +482,7 @@ void MCCampaignClassic::Resume(MCTab tab)
         MCDeploy::CountTons();
     }
 
+    _Purchase.ShowVariants(variants);
     ShowBox(boxed.Get());
     ListPagesPictures();
 }
