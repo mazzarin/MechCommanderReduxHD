@@ -488,6 +488,11 @@ public:
     std::vector<std::shared_ptr<MCFidpPlayer>> GetPlayerListForGroup(uint32_t groupID);
     /// <summary>The mean of the other players' average latencies (0 alone).</summary>
     uint32_t TallyLatencies();
+    /// <summary>
+    /// Port-only (Redux HD): the most of this machine's guaranteed messages one other player in the game has unverified
+    /// (from its oldest on) or waiting for it (<see cref="SendInTurn"/>); 0 alone.
+    /// </summary>
+    int32_t MostUnverified() const;
     /// <summary>Reports this machine's average latency to the server.</summary>
     void SendLatencyInfo();
     /// <summary>

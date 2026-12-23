@@ -1078,6 +1078,210 @@ TEST_CASE("network: the server sends a mover's next cells early once the move it
     CHECK(!game.MoverCellsAwaited());
 }
 
+namespace
+{
+    /// <summary>
+    /// A host in a running match with one guest: what it tells the guest is noted by its type, sent nowhere and
+    /// unverified until the test says otherwise. Its mover and turret updates are off.
+    /// </summary>
+    struct HostGame : ClientGame
+    {
+        HostGame()
+        {
+            constexpr uint32_t HostPlayer = 1;
+            constexpr uint32_t GuestPlayer = 2;
+            constexpr float NeverSeconds = 1.0e6f;
+            constexpr float WorldStateSeconds = 0.33f;
+            MCMultiPlayer& game = *Game;
+            REQUIRE_EQ(game.Start(), 0);
+            game.IsServer = true;
+            game.NextMoverUpdateTime = NeverSeconds;
+            game.NextTurretUpdateTime = NeverSeconds;
+            game.WorldStateUpdateFrequency = WorldStateSeconds;
+            MCSessionManager& session = *game.SessionManager;
+            session.HasPlayerNumber = true;
+            session.MyPlayerID = HostPlayer;
+
+            for (const uint32_t id : {HostPlayer, GuestPlayer})
+            {
+                session.Players.push_back(
+                    std::make_shared<MCFidpPlayer>(id, DPNAME{std::format("Player {}", id), std::nullopt}, 0));
+                session.Players.back()->PlayerNumber = static_cast<int32_t>(id - HostPlayer);
+            }
+
+            Guest = session.Players.back();
+            session.SendFault = [this](uint32_t, std::span<const uint8_t> message)
+            {
+                Sent.push_back(static_cast<MCMPMessageType>(message[0]));
+                return MCSessionManager::MCSendFault{.Lost = true};
+            };
+
+            ScenarioTime = BeganAt;
+            game.NextWorldStateUpdateTime = BeganAt + WorldStateSeconds;
+        }
+
+        ~HostGame() { ScenarioTime = SavedTime; }
+
+        /// <summary>
+        /// Plays frames until the host sends something: how many, <see cref="NothingSent"/> when it sends nothing before
+        /// its next world-state update is due.
+        /// </summary>
+        int32_t FramesToSend()
+        {
+            Sent.clear();
+
+            for (int32_t frame = 1; ScenarioTime + FrameSeconds < Game->NextWorldStateUpdateTime; ++frame)
+            {
+                ScenarioTime += FrameSeconds;
+                Game->UpdateClients();
+
+                if (!Sent.empty())
+                {
+                    return frame;
+                }
+            }
+
+            return NothingSent;
+        }
+
+        /// <summary>Plays on to the world-state update that's due next.</summary>
+        void PlayUpdate()
+        {
+            Sent.clear();
+            ScenarioTime = Game->NextWorldStateUpdateTime + FrameSeconds;
+            Game->UpdateClients();
+        }
+
+        static constexpr float FrameSeconds = 1.0f / 60.0f;
+        static constexpr float BeganAt = 100.0f;
+        static constexpr int32_t NothingSent = -1;
+        const float SavedTime = ScenarioTime;
+        std::shared_ptr<MCFidpPlayer> Guest;
+        /// <summary>The types of what was sent, in order.</summary>
+        std::vector<MCMPMessageType> Sent;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host sends its guests shots, hits and critical hits as they happen, not at the next
+/// world-state update's time, at most every MCMultiPlayer::EarlyShotsSeconds, with all else it holds in the update's
+/// order. The update keeps its own time, and what isn't a shot or a hit waits for it.
+/// </summary>
+TEST_CASE("network: a host sends its guests shots and hits as they happen")
+{
+    HostGame host;
+    MCMultiPlayer& game = *host.Game;
+    const auto mover = std::make_shared<FakeMover>();
+    const auto turret = std::make_shared<MCTurret>();
+    game.AddToMoverRoster(mover);
+    game.AddToTurretRoster(turret);
+    constexpr std::array<uint64_t, 1> Shot = {1};
+    constexpr std::array<uint8_t, 1> Critical = {1};
+    const auto spacing = static_cast<int32_t>(std::lround(MCMultiPlayer::EarlyShotsSeconds / HostGame::FrameSeconds));
+    const auto isSoon = [spacing](int32_t frames) { return frames >= 1 && frames <= spacing + 1; };
+
+    // Nothing held, and something that is no shot: the update's time.
+    CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
+    game.WorldStateChunks.push_back(1);
+    CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate});
+
+    // A shot straight after an update waits for the least time between two; the next, long after, goes at once.
+    const float updateDue = game.NextWorldStateUpdateTime;
+    mover->AddWeaponFireChunks(0, Shot);
+    CHECK_EQ(host.FramesToSend() / spacing, 1);
+    CHECK(host.Sent == std::vector{MCMPMessageType::MoverWeaponFireUpdate});
+    CHECK(!game.HoldsShots());
+    CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
+    ScenarioTime += MCMultiPlayer::EarlyShotsSeconds;
+    game.WeaponHitChunks.push_back(1);
+    CHECK_EQ(host.FramesToSend(), 1);
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+    CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
+
+    // A turret's shot and a critical hit alone too.
+    host.PlayUpdate();
+    turret->AddWeaponFireChunks(0, Shot);
+    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.Sent == std::vector{MCMPMessageType::TurretWeaponFireUpdate});
+    host.PlayUpdate();
+    mover->AddCriticalHitChunks(0, Critical);
+    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.Sent == std::vector{MCMPMessageType::MoverCriticalHitUpdate});
+
+    // All of it at once, in the update's order.
+    host.PlayUpdate();
+    CHECK(host.Sent.empty());
+    mover->AddCriticalHitChunks(0, Critical);
+    game.WeaponHitChunks.push_back(1);
+    turret->AddWeaponFireChunks(0, Shot);
+    mover->AddWeaponFireChunks(0, Shot);
+    game.WorldStateChunks.push_back(1);
+    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate, MCMPMessageType::MoverWeaponFireUpdate,
+                                   MCMPMessageType::TurretWeaponFireUpdate, MCMPMessageType::WeaponHitUpdate,
+                                   MCMPMessageType::MoverCriticalHitUpdate});
+
+    // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
+    game.InitStartupParameters();
+    CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+}
+
+/// <summary>
+/// Port-only (Redux HD): with a guest MCMultiPlayer::EarlyShotsMostUnverified messages behind, its host's shots wait for
+/// the world-state update, as 1998's did, so they bring it no nearer being removed; caught up, or gone, they go as they
+/// happen again.
+/// </summary>
+TEST_CASE("network: a host's shots wait for its update while a guest is behind")
+{
+    HostGame host;
+    MCMultiPlayer& game = *host.Game;
+    const MCSessionManager& session = *game.SessionManager;
+    const auto shotFrames = [&]
+    {
+        host.PlayUpdate();
+        game.WeaponHitChunks.push_back(1);
+        return host.FramesToSend();
+    };
+
+    CHECK_EQ(session.MostUnverified(), 0);
+    int32_t early = 0;
+
+    // Unverified, they mount up, one a shot, to the most.
+    while (early <= MCMultiPlayer::EarlyShotsMostUnverified && shotFrames() != HostGame::NothingSent)
+    {
+        early++;
+    }
+
+    CHECK_EQ(early, MCMultiPlayer::EarlyShotsMostUnverified);
+    CHECK_EQ(session.MostUnverified(), MCMultiPlayer::EarlyShotsMostUnverified);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // The three oldest verified: it's caught up enough.
+    const int32_t before = session.MostUnverified();
+
+    for (int32_t i = 0; i < 3; i++)
+    {
+        CHECK(host.Guest->RemoveFromVerifyList(host.Guest->SendCountOf(*host.Guest->VerifyList.front())) != nullptr);
+    }
+
+    CHECK_EQ(session.MostUnverified(), before - 3);
+    CHECK(shotFrames() != HostGame::NothingSent);
+
+    // What waits to be sent it counts too (a co-op campaign's save).
+    host.Guest->Waiting.resize(static_cast<size_t>(MCMultiPlayer::EarlyShotsMostUnverified));
+    CHECK(session.MostUnverified() > MCMultiPlayer::EarlyShotsMostUnverified);
+    host.Guest->Waiting.clear();
+
+    // Removed from the game, it holds no one up.
+    game.WeaponHitChunks.clear();
+    CHECK(session.MostUnverified() > 0);
+    host.Guest->HasPlayerNumber = false;
+    CHECK_EQ(session.MostUnverified(), 0);
+}
+
 /// <summary>
 /// Port-only (Redux HD): a match's host tells its guests what came of a player's order as soon as it's known, not at the
 /// next mover update's time: a 'Mech's way as it's planned, a group's later unit's once its time has come, a stop, a

@@ -1214,9 +1214,16 @@ public:
 
     /// <summary>
     /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
-    /// state, and the fire, hits and critical hits it holds.
+    /// state, and the fire, hits and critical hits it holds. Port-only (Redux HD): or as shots and hits happen
+    /// (<see cref="HoldsShots"/>).
     /// </summary>
     void SendHeldUpdates();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the server holds shots, hits or critical hits its guests haven't been sent. They
+    /// then go now, not at the world-state update's time, so a guest sees them sooner.
+    /// </summary>
+    bool HoldsShots() const;
 
     int PlayersInSession() const;
 
@@ -1545,6 +1552,19 @@ public:
     uint16_t TurretUpdateSequence = 0;
     float NextWorldStateUpdateTime = 0;
     float WorldStateUpdateFrequency = 0;
+    /// <summary>
+    /// Port-only (Redux HD): scenarioTime from which shots and hits (<see cref="HoldsShots"/>) go before the next
+    /// world-state update: <see cref="EarlyShotsSeconds"/> after the held updates last went.
+    /// </summary>
+    float NextEarlyShotsTime = 0;
+    /// <summary>Port-only (Redux HD): the least seconds from one sending of the held updates to an early one.</summary>
+    static constexpr float EarlyShotsSeconds = 0.1f;
+    /// <summary>
+    /// Port-only (Redux HD): with this many messages unverified by a guest or waiting for it, shots go at the
+    /// world-state update's time alone, as 1998's did: a guest that falls 128 behind is removed from the game
+    /// (MCFidpPlayer::IsVerifyListFull).
+    /// </summary>
+    static constexpr int32_t EarlyShotsMostUnverified = 24;
 
     /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's check, from its start.</summary>
     struct MCCoopCheck

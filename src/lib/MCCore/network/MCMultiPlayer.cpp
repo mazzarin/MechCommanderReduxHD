@@ -2271,6 +2271,7 @@ void MCMultiPlayer::ResetForNewGame()
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    NextEarlyShotsTime = 0.0f;
     CoopCheck = {};
     CoopDropTons.clear();
     CoopDropSent.reset();
@@ -2318,6 +2319,7 @@ void MCMultiPlayer::InitStartupParameters()
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    NextEarlyShotsTime = 0.0f;
     CoopCheck = {};
     CoopDropTons.clear();
     CoopDropSent.reset();

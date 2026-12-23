@@ -1610,8 +1610,39 @@ void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint3
     SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(size)), true);
 }
 
+bool MCMultiPlayer::HoldsShots() const
+{
+    if (!WeaponHitChunks.empty())
+    {
+        return true;
+    }
+
+    for (int32_t i = 0; i < NumMovers; i++)
+    {
+        const std::shared_ptr<MCMover> mover = RosterMover(i);
+
+        if (mover != nullptr && (mover->NumWeaponFireChunks[0] > 0 || mover->NumCriticalHitChunks[0] > 0))
+        {
+            return true;
+        }
+    }
+
+    for (int32_t i = 0; i < NumTurrets; i++)
+    {
+        const std::shared_ptr<MCTurret> turret = RosterTurret(i);
+
+        if (turret != nullptr && !turret->WeaponFireChunks[0].empty())
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void MCMultiPlayer::SendHeldUpdates()
 {
+    NextEarlyShotsTime = ScenarioTime + EarlyShotsSeconds;
     // Port-only (Redux HD): first, so a unit the script made is on the guests' maps before a strike or hit names it.
     SendCoopEffects();
     SendWorldStateUpdate();
@@ -1645,6 +1676,13 @@ int32_t MCMultiPlayer::UpdateClients()
             SendCoopDigest();
             CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
         }
+    }
+    else if (NextEarlyShotsTime <= ScenarioTime && HoldsShots() &&
+             SessionManager->MostUnverified() < EarlyShotsMostUnverified)
+    {
+        // Port-only (Redux HD): shots and hits go as they happen, with all else held, in the update's order. 1998's
+        // waited for the update's time, so a guest saw a shot, and its damage, up to a third of a second later still.
+        SendHeldUpdates();
     }
 
     if (NextMoverUpdateTime < ScenarioTime)
