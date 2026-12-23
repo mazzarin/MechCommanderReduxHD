@@ -96,7 +96,10 @@ public:
     /// </summary>
     MCVector3D RaisedArmOffset(uint32_t hotSpot, float raised) const;
     /// <summary>The hot spot offsets of <paramref name="gesture"/>: frames × hot spots × (x, y, z).</summary>
-    std::span<const float> GestureHotSpots(uint32_t gesture) const { return HotSpotPackets[gesture]; }
+    std::span<const float> GestureHotSpots(uint32_t gesture) const
+    {
+        return std::span<const float>(HotSpotPackets[gesture]).subspan(3);
+    }
 
     /// <summary>The outline packet of <paramref name="gesture"/> as floats (the jump and fall heights), empty where
     /// the gesture has none.</summary>
@@ -166,8 +169,8 @@ public:
     /// <summary>"ExplosionRadius".</summary>
     float ExplRad = 0.0f;
     /// <summary>
-    /// Each gesture's hot spot packet as the original read it: its offsets, then what lay past it, up to the declared
-    /// hot spots (see <see cref="LayOutHotSpotPackets"/>). The Commando's (cm.hsp)
+    /// Each gesture's hot spot packet as the original read it: three floats before it, then its offsets, then what
+    /// lay past it, up to the declared hot spots (see <see cref="LayOutHotSpotPackets"/>). The Commando's (cm.hsp)
     /// gestures 0-14 hold 3 hot spots, not numWeapons + numOthers = 6.
     /// </summary>
     std::vector<std::vector<float>> HotSpotPackets;
