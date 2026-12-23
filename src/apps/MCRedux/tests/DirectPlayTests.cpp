@@ -1759,6 +1759,35 @@ TEST_CASE(
 }
 
 /// <summary>
+/// Port-only (Redux HD): the same while the battle loads: Bob is heard after the service's word that he was away, and only
+/// then goes. The service's no comes before it has heard of that (his socket is still closing), and is no answer yet: Ann
+/// asks again as it says he's away. Red before: the word he had outlived made him a host back in, and her session was lost.
+/// </summary>
+TEST_CASE("directplay: a host heard as the battle loads is not away, and his going then has the service asked till it "
+          "knows")
+{
+    constexpr auto PastItsLastBytes = std::chrono::milliseconds(1500);
+    ClockedMachines machines(29781);
+    machines.OnInternet();
+    machines.ToAnn.Loading = true;
+    machines.HostIsHeard();
+    machines.ToAnn.Words.Away++;
+    machines.CheckNothingChanged();
+    machines.Pass(PastItsLastBytes);
+    machines.HostIsHeard();
+
+    machines.ToAnn.Answer = MCHostAnswer::Refused;
+    machines.CutAnnsLink();
+    machines.CheckAsItWas(machines.Session.AnnMachine);
+    machines.CheckAsItWas(machines.Session.AnnMachine);
+    CHECK_EQ(machines.ToAnn.Asked, 1);
+    machines.ToAnn.Answer = MCHostAnswer::Given;
+    machines.ToAnn.Words.Away++;
+    CHECK(machines.AnnTakesOver());
+    CHECK_EQ(machines.ToAnn.Asked, 2);
+}
+
+/// <summary>
 /// Port-only (Redux HD): the host's own line to the internet dropped for 4 seconds, its game alive all along: nothing
 /// came from it, and the service hears its socket close only as the line is back, before the players hear it again: its
 /// link sends what was lost again within about as long as the line was down (its tries' gaps double). The silence before
