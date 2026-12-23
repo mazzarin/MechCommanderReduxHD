@@ -9265,11 +9265,37 @@ namespace
             }
         }
 
+        /// <summary>The page left alone: its frames' times and parts, a frame.</summary>
+        void Rest(std::string_view name)
+        {
+            constexpr int32_t RestFrames = 90;
+            MCFrameLog::StartTally();
+            std::vector<double> frames;
+
+            for (int32_t frame = 0; frame < RestFrames; ++frame)
+            {
+                frames.push_back(Frame());
+            }
+
+            const MCFrameLog::MCTally tally = MCFrameLog::TakeTally();
+            std::ranges::sort(frames);
+            std::string text;
+
+            for (const auto& [part, ms] : tally.PartsMs)
+            {
+                text += std::format(" {} {:.3f};", part, ms / RestFrames);
+            }
+
+            Say(std::format("rest after {}: median {:.3f} ms, p90 {:.3f} ms; a frame:{}", name,
+                            frames[frames.size() / 2], frames[frames.size() * 9 / 10], text));
+        }
+
         void Tab(MCCampaignScreen& screen, std::string_view name, MCCampaignScreen::MCTab tab)
         {
             Measure(name, [&screen, tab] { screen.ChooseTab(tab); },
                     [&screen, tab] { return screen.Tab() == tab && !screen.WantedTab().has_value(); });
             Quiet();
+            Rest(name);
         }
 
         /// <summary>Three 'Mechs bought and two MechWarriors hired, as PURCHASING's deals do (the model's actions).</summary>
