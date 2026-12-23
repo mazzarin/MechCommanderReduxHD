@@ -146,6 +146,8 @@ namespace
         }
 
         const uint8_t key = event.Key;
+        // A pause is the press's, not the held key's repeats': an Escape held resumed and opened the pause menu at once.
+        const bool pressed = (event.LParam & MCInput::KeyWasDown) == 0;
 
         switch (key)
         {
@@ -153,11 +155,18 @@ namespace
             {
                 if (UnderPauseKeyBox() && event.CtrlKey == 0 && event.AltKey == 0)
                 {
-                    // Port-only (Redux HD): asked first, as the pause menu's ABORT MISSION is.
-                    MCPauseScreen::AskFromKeyBox();
+                    // Port-only (Redux HD): asked first, as the pause menu's ABORT MISSION is. The box's own: what the
+                    // player bound to Enter isn't done under the question.
+                    if (pressed)
+                    {
+                        MCPauseScreen::AskFromKeyBox();
+                    }
+
+                    return false;
                 }
-                else if (Scenario() != nullptr && ((GamePaused && MCPreviewMap::Running()) || GameAsked) &&
-                         event.CtrlKey == 0 && event.AltKey == 0)
+
+                if (Scenario() != nullptr && ((GamePaused && MCPreviewMap::Running()) || GameAsked) &&
+                    event.CtrlKey == 0 && event.AltKey == 0)
                 {
                     // Port-only (Redux HD): a map's preview, paused with no box over it, has nothing to lose: at once.
                     Mission()->EndScenarioRequested = -1;
@@ -183,7 +192,8 @@ namespace
             case VK_PAUSE:
             {
                 // Port-only: not under the touchpad notice, whose OK lets the battle go on (iface/MCTouchpadNotice.h).
-                if (Scenario() != nullptr && MultiPlayer() == nullptr && Turn > 0 && !MCTouchpadNotice::Shows())
+                if (pressed && Scenario() != nullptr && MultiPlayer() == nullptr && Turn > 0 &&
+                    !MCTouchpadNotice::Shows())
                 {
                     GamePaused = !GamePaused;
                 }
@@ -199,11 +209,13 @@ namespace
             {
                 if (UnderPauseKeyBox())
                 {
-                    // As the box says: "Press ESC to resume mission".
-                    GamePaused = false;
+                    // As the box says: "Press ESC to resume mission". The box's own, as its Enter is.
+                    GamePaused = !pressed;
+                    return false;
                 }
-                else if (Scenario() != nullptr && EventsToMissionResultsScreen == 0 && Scenario()->StartingUp == 0 &&
-                         Scenario()->StartUpTurns < Turn)
+
+                if (pressed && Scenario() != nullptr && EventsToMissionResultsScreen == 0 &&
+                    Scenario()->StartingUp == 0 && Scenario()->StartUpTurns < Turn)
                 {
                     // Port-only (SPEC-menus.md, "A pause menu"): Escape opens the pause over the battlefield (1998's
                     // pause and its "EXIT MULTIPLAYER?" box went).

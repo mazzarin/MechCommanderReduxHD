@@ -30,6 +30,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "save/MCQuickSave.h"
 #include "sound/MCHdAudio.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlDialog.h"
@@ -1104,6 +1105,66 @@ TEST_CASE_ISOLATED("game: the Pause key's box: Escape resumes, and Enter asks be
     CHECK(AbortQuestion() == nullptr);
     CHECK_EQ(Mission()->EndScenarioRequested, -1);
     CHECK(!GamePaused);
+}
+
+/// <summary>
+/// The Pause key's box takes its Enter and Escape for itself: what the player bound to Enter (QUICK LOAD, STOP) isn't
+/// done under its question, which left the battle for an earlier quick save, or gave the order, unanswered. Held,
+/// Escape resumes once, by its first press: its repeats don't open the pause menu.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Pause key's box takes Enter and Escape for itself, and a held Escape resumes once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t EnterKey = 0x1c;
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    StartBattle();
+    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+    REQUIRE(tactical != nullptr);
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+
+    for (const MCKeyCommand bound : {MCKeyCommand::QuickLoad, MCKeyCommand::Stop})
+    {
+        MCTest::Scope scope(bound == MCKeyCommand::Stop ? "STOP" : "QUICK LOAD");
+        uint32_t& key = tactical->Keys[static_cast<size_t>(bound)];
+        const uint32_t was = std::exchange(key, EnterKey);
+        MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+        REQUIRE(GamePaused);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_RETURN, true, SDL_KMOD_NONE);
+        CHECK(!MCScreenChange::Running());
+        CHECK(tactical->CurrentMode() != MCInterfaceMode::Stop);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_RETURN, false, SDL_KMOD_NONE);
+        REQUIRE(AbortQuestion() != nullptr);
+        CHECK_EQ(Mission()->EndScenarioRequested, 0);
+        PressEscape();
+        CHECK(AbortQuestion() == nullptr);
+        PressEscape();
+        CHECK(!GamePaused);
+        key = was;
+    }
+
+    // Escape held: the battle goes on, and the pause menu opens at the next press.
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_ESCAPE, true, SDL_KMOD_NONE);
+    CHECK(!GamePaused);
+
+    for (int repeat = 0; repeat < HeldKeyRepeats; repeat++)
+    {
+        MCScreenInput::SendKeyEvent(SDL_SCANCODE_ESCAPE, true, SDL_KMOD_NONE, true);
+        RunFrames(1);
+    }
+
+    CHECK(!GamePaused);
+    CHECK(!MCPauseScreen::Shows());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_ESCAPE, false, SDL_KMOD_NONE);
+    PressEscape();
+    CHECK(MCPauseScreen::Shows());
 }
 
 /// <summary>
