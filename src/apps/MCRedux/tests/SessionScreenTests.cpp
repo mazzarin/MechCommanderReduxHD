@@ -15,6 +15,7 @@
 #include "gui/MCScreenChange.h"
 #include "logistics/MCGamesScreen.h"
 #include "TestGame.h"
+#include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
@@ -5837,8 +5838,11 @@ TEST_CASE_ISOLATED("game: the chat names MCO's sayers and a sayer the room hasn'
     const int32_t number = host->PlayerNumber;
     host->PlayerNumber = -1;
     chat.ProcessChatString(host->Id, "Which team?", AllTextCode);
+    // The battle's chat too.
+    const std::string inBattle = MCGuiChatWindow::PlayerLine(host->Id, "Which team?", AllTextCode);
     host->PlayerNumber = number;
     CHECK_EQ(last(), (MCChatView::MCLine{.Name = "Bob", .Colour = "grey", .Text = "Which team?"}));
+    CHECK_EQ(inBattle, std::string("%fc0Bob: %fc6Which team?"));
 
     // Shown so: Clanner's name white, not the line grey.
     Settle();

@@ -37,6 +37,11 @@ namespace
     constexpr int32_t CaretColor = 0x1f;
     /// <summary>The text colour (the chat formatter's %fc) of a message to all, and of the game's own lines.</summary>
     constexpr int32_t ToAllColor = 6;
+    /// <summary>
+    /// OB-271 (fixed), as the menus' chat has it (MCLogChat): the name's colour of a sayer the room hasn't numbered yet,
+    /// none of the players'.
+    /// </summary>
+    constexpr int32_t UnnumberedColor = 0;
 
     /// <summary>Whether <paramref name="key"/> can be typed into a chat line ('%' is the chat formatter's code character).</summary>
     bool IsChatCharacter(uint8_t key)
@@ -346,7 +351,11 @@ auto MCGuiChatWindow::PlayerLine(uint32_t playerId, std::string_view text, int32
     }
 
     text = text.substr(0, text.find('\0'));
-    return std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text);
+    // (The original read before the colours for a player number of -1.)
+    const int32_t nameColor = playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColor.size()
+                                  ? PlayerColor[static_cast<size_t>(playerNumber)]
+                                  : UnnumberedColor;
+    return std::format("%fc{}{}: %fc{}{}", nameColor, name, color, text);
 }
 
 auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
