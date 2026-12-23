@@ -467,9 +467,8 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
     static const bool everyLayer = SDL_getenv("MC_REST_OFF") != nullptr;
     static const bool counted = SDL_getenv("MC_REST_COUNT") != nullptr;
     static uint32_t frames = 0;
-    const std::array<std::pair<MCRmlLayer*, const char*>, 3> layers = {{{_Deck.get(), "overlay.deck"},
-                                                                        {_Mission.get(), "overlay.mission"},
-                                                                        {_Menus.get(), "overlay.menus"}}};
+    const std::array<std::pair<MCRmlLayer*, const char*>, 3> layers = {
+        {{_Deck.get(), "overlay.deck"}, {_Mission.get(), "overlay.mission"}, {_Menus.get(), "overlay.menus"}}};
     constexpr uint32_t CountEvery = 600;
 
     if (counted && frames++ % CountEvery == 0)
