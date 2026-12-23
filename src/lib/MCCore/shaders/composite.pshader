@@ -1899,7 +1899,14 @@ float3 SnowAt(float3 color, float3 art, float2 texel, float4 specked)
         return color;
     }
 
-    const float3 under = print ? lerp(color, GroundRound(color, texel), filled) : color;
+    // Read only where something is printed: a ?: would read the ground round every pixel under the snow.
+    float3 under = color;
+
+    if (print)
+    {
+        under = lerp(color, GroundRound(color, texel), filled);
+    }
+
     const float shade = lerp(SnowShade(art, texel, SnowShadeSpan, specked), 1.0, print ? filled : 0.0);
     return lerp(under, SnowColour(shade) * FogEdgeShade(edge), amount);
 }
