@@ -80,6 +80,7 @@
 
 #include <charconv>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <set>
 
@@ -2234,24 +2235,24 @@ namespace
     /// <summary>The first 'Mech's weapons the refit's steps damage.</summary>
     constexpr size_t DamagedParts = 2;
 
-    /// <summary>The first 'Mech's weapons, its missile packs and its Laser.</summary>
-    constexpr size_t EveryWeapon = 5;
+    /// <summary>All the first 'Mech's weapons, however many are on it (the co-op test's has one taken out).</summary>
+    constexpr size_t EveryWeapon = std::numeric_limits<size_t>::max();
 
-    /// <summary>The first 'Mech's first weapons damaged, as a battle leaves them.</summary>
-    void DamageParts(size_t count = DamagedParts)
+    /// <summary>The first 'Mech's first weapons, <paramref name="most"/> of them, damaged as a battle leaves them.</summary>
+    void DamageParts(size_t most = DamagedParts)
     {
         size_t damaged = 0;
 
         for (const MCMechBay::MCFittedCopy& copy : MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()))
         {
-            if (damaged < count && IsWeapon(MasterComponentList[copy.Item->MasterID].Form))
+            if (damaged < most && IsWeapon(MasterComponentList[copy.Item->MasterID].Form))
             {
                 copy.Copy->Hits = PartHits;
                 ++damaged;
             }
         }
 
-        REQUIRE_EQ(damaged, count);
+        REQUIRE(damaged >= DamagedParts);
         MCDeploy::Changed();
     }
 
