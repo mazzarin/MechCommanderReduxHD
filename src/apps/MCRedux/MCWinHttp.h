@@ -77,6 +77,8 @@ namespace MCWinHttp
     /// <summary>
     /// A session with our user agent and the system's proxy, each step (resolve, connect, send, receive) waiting at
     /// most <paramref name="milliseconds"/>; <paramref name="flags"/> are WinHttpOpen's (WINHTTP_FLAG_ASYNC).
+    /// A host with IPv6 and IPv4 addresses is tried at the second soon after the first doesn't answer (RFC 8305), as
+    /// macOS does unasked: left alone, a network whose IPv6 is slow or broken holds a join up for the whole wait.
     /// </summary>
     /// <returns>The session, or none when it can't be opened (GetLastError says why).</returns>
     inline MCHandle OpenSession(int milliseconds, DWORD flags = 0)
@@ -87,6 +89,10 @@ namespace MCWinHttp
         if (session != nullptr)
         {
             WinHttpSetTimeouts(session.get(), milliseconds, milliseconds, milliseconds, milliseconds);
+
+            // Windows before 10's 1903 doesn't know the option and refuses it: its connections are made as before.
+            BOOL fastFallback = TRUE;
+            WinHttpSetOption(session.get(), WINHTTP_OPTION_IPV6_FAST_FALLBACK, &fastFallback, sizeof(fastFallback));
         }
 
         return session;
