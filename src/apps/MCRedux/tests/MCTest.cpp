@@ -534,11 +534,12 @@ namespace
 
     /// <summary>
     /// An isolated test's run, from whether its process exited 0 and its output: the checks its summary counts (the last
-    /// in the output). One that failed counts a check failed at least, as one that crashed before its summary does.
+    /// in the output). One without a summary didn't get to its end, so failed, whatever its process exited with. One that
+    /// failed counts a check failed at least.
     /// </summary>
     IsolatedRun RunOf(bool passed, std::string_view output)
     {
-        IsolatedRun run{.Passed = passed};
+        IsolatedRun run;
         const size_t summary = output.rfind(TestsPassedWords);
         std::string_view rest = summary == std::string_view::npos ? std::string_view() : output.substr(summary);
         // The number after `words` in what's left, if they come next, leaving what follows it.
@@ -561,11 +562,12 @@ namespace
         if (numberAfter(TestsPassedWords, passes) && numberAfter(ChecksPassedWords, failures) &&
             rest.starts_with(FailedWords))
         {
+            run.Passed = passed;
             run.Passes = passes;
             run.Failures = failures;
         }
 
-        run.Failures = passed ? run.Failures : std::max<size_t>(run.Failures, 1);
+        run.Failures = run.Passed ? run.Failures : std::max<size_t>(run.Failures, 1);
         return run;
     }
 
@@ -573,7 +575,7 @@ namespace
     IsolatedRun IsolatedRunOf(const MCTest::TestCase& test, bool passed, std::string_view output)
     {
         IsolatedRun run = RunOf(passed, output);
-        run.Skipped = passed && MarkedNames(output, SkippedMark).contains(std::string(test.Name));
+        run.Skipped = run.Passed && MarkedNames(output, SkippedMark).contains(std::string(test.Name));
         return run;
     }
 
@@ -1252,7 +1254,7 @@ int main(int argc, char** argv)
                 }
             }
 
-            if (!passed && failed.size() == failedBefore)
+            if (!run.Passed && failed.size() == failedBefore)
             {
                 failedPastTests.push_back(std::format("{}' process, which failed after them", besideCommand->Name));
             }
@@ -1290,6 +1292,12 @@ int main(int argc, char** argv)
     if (state.Failures != failuresBeforeEnd)
     {
         failedPastTests.emplace_back(RunsEnd);
+    }
+
+    // A check failed between two tests (a thread one left running, say) is in neither's count.
+    if (state.Failures != 0 && failed.empty() && failedPastTests.empty())
+    {
+        failedPastTests.emplace_back("between the tests");
     }
 
     const auto totalMs =

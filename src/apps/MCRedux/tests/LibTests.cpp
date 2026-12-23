@@ -981,6 +981,10 @@ namespace
     constexpr std::string_view CantRun = "cant-run";
     /// <summary>An assert after the last test.</summary>
     constexpr std::string_view FailsAtEnd = "fails-at-end";
+    /// <summary>An assert once a test has passed, before the next.</summary>
+    constexpr std::string_view FailsBetween = "fails-between";
+    /// <summary>A test whose process ends as if it had passed, before it does.</summary>
+    constexpr std::string_view EndsEarly = "ends-early";
     /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
     constexpr std::string_view SaysTime = "says-time";
     constexpr std::string_view AsksForLonger = "asks-for-longer";
@@ -1201,6 +1205,28 @@ TEST_CASE("tests: a test's peer has no more time than the test has left")
 }
 
 /// <summary>
+/// A test whose process ends as if all were well before the test does (a call of exit in what it tests) fails: the run
+/// took the process's word for it.
+/// </summary>
+TEST_CASE_ISOLATED("tests: a test whose process ends before it does fails")
+{
+    if (MCTest::Option(FaultOption) == EndsEarly)
+    {
+        std::_Exit(EXIT_SUCCESS);
+    }
+
+    const auto [passed, output] =
+        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(EndsEarly)}}, LongLife)
+            .get();
+    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName())));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>
 /// A test this machine can't run (no graphics chip, say) is skipped, not passed, and stays so where a release's run
 /// fails the tests without the game's files (--missing-game fail).
 /// </summary>
@@ -1226,6 +1252,66 @@ TEST_CASE("tests: a test this machine can't run is skipped, not passed, nor fail
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// The output, failing an assert the first time a test's line says it passed: past that test, before the next.
+    /// </summary>
+    class MCFailsOncePassed : public std::streambuf
+    {
+    public:
+        explicit MCFailsOncePassed(std::streambuf& to) : _To(to) {}
+
+    protected:
+        std::streamsize xsputn(const char* text, std::streamsize size) override
+        {
+            if (std::string_view(text, static_cast<size_t>(size)).starts_with("[   OK ]") &&
+                !std::exchange(_Failed, true))
+            {
+                Assert(false, 0, "a fault between two tests");
+            }
+
+            return _To.sputn(text, size);
+        }
+
+        int_type overflow(int_type letter) override
+        {
+            return traits_type::eq_int_type(letter, traits_type::eof()) ? traits_type::not_eof(letter)
+                                                                        : _To.sputc(traits_type::to_char_type(letter));
+        }
+
+        int sync() override { return _To.pubsync(); }
+
+    private:
+        std::streambuf& _To;
+        bool _Failed = false;
+    };
+}
+
+/// <summary>
+/// An assert between two tests, or between the last and the run's end (a thread a test left running), fails the run,
+/// which counted the check as failed and still passed.
+/// </summary>
+TEST_CASE("tests: an assert between two tests fails the run")
+{
+    if (MCTest::Option(FaultOption) == FailsBetween)
+    {
+        // The output's from here to the process's end.
+        static MCFailsOncePassed output(*std::cout.rdbuf());
+        std::cout.rdbuf(&output);
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(FailsBetween)}}).get();
+    const bool counted = CHECK(output.contains("1 of 1 tests passed, 0 checks passed, 1 failed ("));
+
+    if (!CHECK(!passed) || !counted)
+    {
+        ShowRun(output);
+    }
+}
+
 /// <summary>
 /// An assert after a run's last test (in the steps that end it: the menus stopped, the HD readers, the settings' last
 /// save) fails the run, which counted only its tests.
@@ -1241,6 +1327,26 @@ TEST_CASE("tests: an assert after the last test fails the run")
     const auto [passed, output] =
         MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(FailsAtEnd)}}).get();
     const bool named = CHECK(output.contains("  FAILED: the run's end\n"));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>The same in the process the tests sharing one run in beside the workers: the run they're of fails too, naming it.</summary>
+TEST_CASE_ISOLATED("tests: an assert after the last test fails the run beside whose workers it was")
+{
+    // (With the one above, whose fault it is, this one is the isolated test that has a run start workers.)
+    if (MCTest::Option(FaultOption) == FailsAtEnd)
+    {
+        return;
+    }
+
+    const auto [passed, output] = MCTest::StartRun("tests: an assert after the last test fails the run",
+                                                   {{std::string(FaultOption), std::string(FailsAtEnd)}}, LongLife)
+                                      .get();
+    const bool named = CHECK(output.contains("  FAILED: the other 1 tests' process, which failed after them\n"));
 
     if (!CHECK(!passed) || !named)
     {
