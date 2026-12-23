@@ -151,7 +151,7 @@ private:
     /// <summary>The most threads beside the game's that composite a scaled frame's rows.</summary>
     static constexpr size_t MostComposeHelpers = 3;
     /// <summary>Port-only: the threads that share a scaled frame's composite with the game's (MCComposeScaled).</summary>
-    MCWorkers _ComposeWorkers{MCWorkers::HelpersFor(MostComposeHelpers)};
+    MCWorkers _ComposeWorkers{MCWorkers::HelpersFor(MostComposeHelpers), MCWorkers::Priority::Drawing};
     /// <summary>
     /// Port-only: the menus' draws drawn by the graphics chip behind SDL's renderer, when it isn't SDL's software one
     /// (MCUiSdl::DrawsOnChip); none: by the CPU (<see cref="_Ui"/>), as after the chip failed to draw them, until a reset.

@@ -27,9 +27,11 @@ namespace
 
         MCWorkers& Helpers()
         {
-            return Workers.has_value() ? *Workers
-                                       : Workers.emplace(Bands.Helpers.value_or(
-                                             MCWorkers::HelpersFor(MCDrawRecorder::MCBands::MostHelpers)));
+            return Workers.has_value()
+                       ? *Workers
+                       : Workers.emplace(
+                             Bands.Helpers.value_or(MCWorkers::HelpersFor(MCDrawRecorder::MCBands::MostHelpers)),
+                             MCWorkers::Priority::Drawing);
         }
     };
 

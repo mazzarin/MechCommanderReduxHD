@@ -33,6 +33,11 @@ public:
         /// <summary>As the game's threads (work the game's thread waits for).</summary>
         Normal,
         /// <summary>
+        /// As the game's thread as it draws a frame on the CPU, which waits for them: a step up whenever it is
+        /// (MCRaiseDrawingThreads).
+        /// </summary>
+        Drawing,
+        /// <summary>
         /// Below them (work done ahead, which nothing waits for yet): a step below the thread they were made for, as HD
         /// art's readers run (see <see cref="LowerThisThread"/>).
         /// </summary>

@@ -56,6 +56,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   sweeps the camera round the map, the same on every computer, then quits, adding its result to `benchmarks.txt` in
   the saves folder (the slowest frames first). Words after it pick the weather, the time of day or the original's look
   (`-benchmark rain,night`).
+- **Redux HD.** On a Windows PC drawing without its graphics card, a mission stays smooth beside a program that keeps
+  the processor busy, such as OBS streaming it. Windows gave the game's core to the other program for 15-20 ms at a
+  time; the threads that draw the mission now run a step above it while the game is in front.
 
 ### Display
 

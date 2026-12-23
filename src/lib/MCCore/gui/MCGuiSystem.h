@@ -323,6 +323,11 @@ private:
     void LoadCursors();
     /// <summary>Hands <paramref name="count"/> shown colours from <paramref name="first"/> to the display.</summary>
     void ShowPalette(int32_t first, int32_t count);
+    /// <summary>
+    /// Port-only: runs the threads that draw a frame on the CPU a step up, or as they were (MCRaiseDrawingThreads), when
+    /// that changes.
+    /// </summary>
+    void SetDrawingRaised(bool raised);
 
     /// <summary>The display (DirectDraw's objects and the window in the original).</summary>
     /// <summary>The display; shared, so the input layer can refer to it (weak_ptr).</summary>
@@ -343,6 +348,8 @@ private:
     std::vector<std::weak_ptr<MCGuiCallback>> _Callbacks;
     /// <summary>Port-only: the <see cref="RunFrameCallbacks"/> under way; a callback removed meanwhile leaves its place.</summary>
     int32_t _CallbacksRunning = 0;
+    /// <summary>Port-only: whether the drawing threads were last told to run a step up (<see cref="SetDrawingRaised"/>).</summary>
+    bool _DrawingRaised = false;
     /// <summary>
     /// The cursor shapes by id. 128 are kept, though <c>cursors.pak</c> has fewer: the ids the game sets index the
     /// table, and an id past the file's shapes finds an empty slot.

@@ -13,8 +13,31 @@ struct MCThreadPriority
     bool operator==(const MCThreadPriority&) const = default;
 };
 
-/// <summary>Port-only: the calling thread's priority.</summary>
+/// <summary>
+/// Port-only: the calling thread's priority, without the drawing threads' step (<see cref="MCRaiseDrawingThreads"/>):
+/// what's run beside it or a step below it stays where it was.
+/// </summary>
 MCThreadPriority MCCurrentThreadPriority();
+
+/// <summary>Port-only: the calling thread's priority as the system has it now, the drawing threads' step included.</summary>
+MCThreadPriority MCSystemThreadPriority();
+
+/// <summary>
+/// Port-only: from now on the threads that draw a frame on the CPU run a step above their own priority, or at it again
+/// (<paramref name="raised"/>). At the same priority Windows gives a core to whatever else is ready for 15-20 ms at a
+/// time, and a video encoder beside the game (OBS) stopped its frames that long. The calling thread (the game's)
+/// follows at once, its helpers as they next start on a frame's work (<see cref="MCFollowDrawingThreads"/>). Windows
+/// only: elsewhere it does nothing.
+/// </summary>
+/// <returns>Whether the system took it.</returns>
+bool MCRaiseDrawingThreads(bool raised);
+
+/// <summary>
+/// Port-only: gives the calling thread the step the drawing threads have now, or takes it back; nothing when it has it
+/// right already.
+/// </summary>
+/// <returns>Whether the system took it (a step refused isn't asked for again until the next change).</returns>
+bool MCFollowDrawingThreads();
 
 /// <summary>
 /// Port-only: gives the calling thread <paramref name="like"/>'s priority, or (<paramref name="below"/>) the one below it

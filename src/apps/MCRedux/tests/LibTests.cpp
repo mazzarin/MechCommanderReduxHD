@@ -2224,6 +2224,69 @@ TEST_CASE("workers: low-priority helpers run a step below the thread they were m
 }
 
 /// <summary>
+/// Port-only: the drawing threads' step (Windows): the game's thread takes it at once and its drawing helpers with their
+/// next batch, other helpers never; what's run a step below the game's thread is measured from where it was without it;
+/// and both go back as they were.
+/// </summary>
+TEST_CASE("workers: the drawing helpers follow the game's thread a step up and back, the others don't")
+{
+    constexpr size_t Helpers = 2;
+    constexpr size_t Parts = 8;
+    constexpr auto PartTime = std::chrono::milliseconds(20);
+#ifdef _WIN32
+    constexpr int32_t Step = 1;
+#else
+    constexpr int32_t Step = 0;
+#endif
+    const std::thread::id caller = std::this_thread::get_id();
+    // The priorities the system gives the helpers that take a part of a batch.
+    const auto onHelpers = [&](MCWorkers& workers)
+    {
+        std::vector<std::optional<MCThreadPriority>> taken(Parts);
+        workers.Run(Parts,
+                    [&](size_t part)
+                    {
+                        std::this_thread::sleep_for(PartTime);
+
+                        if (std::this_thread::get_id() != caller)
+                        {
+                            taken[part] = MCSystemThreadPriority();
+                        }
+                    });
+        std::erase(taken, std::nullopt);
+        return taken;
+    };
+
+    const auto allAt = [&](MCWorkers& workers, int32_t value)
+    {
+        const auto taken = onHelpers(workers);
+        return !taken.empty() &&
+               std::ranges::all_of(taken, [&](const auto& priority) { return priority->Value == value; });
+    };
+
+    MCWorkers drawing(Helpers, MCWorkers::Priority::Drawing);
+    MCWorkers others(Helpers);
+    const int32_t game = MCSystemThreadPriority().Value;
+    int32_t helper = 0;
+    std::thread([&] { helper = MCSystemThreadPriority().Value; }).join();
+    CHECK(allAt(drawing, helper));
+
+    // Twice over: a step asked for again isn't a second one.
+    for (int32_t asked = 0; asked < 2; ++asked)
+    {
+        CHECK(MCRaiseDrawingThreads(true));
+        CHECK_EQ(MCSystemThreadPriority().Value, game + Step);
+        CHECK_EQ(MCCurrentThreadPriority().Value, game);
+        CHECK(allAt(drawing, helper + Step));
+        CHECK(allAt(others, helper));
+    }
+
+    CHECK(MCRaiseDrawingThreads(false));
+    CHECK_EQ(MCSystemThreadPriority().Value, game);
+    CHECK(allAt(drawing, helper));
+}
+
+/// <summary>
 /// The open list pops the smallest key first. Equal keys come out last in, first out (an insert climbs past equal
 /// parents), which decides between equally good path steps (rule R5).
 /// </summary>
