@@ -311,9 +311,15 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
         const DWORD access = file.how == EditorFileWrite::Replaced ? GENERIC_WRITE | DELETE : GENERIC_WRITE;
         const DWORD sharing =
             file.how == EditorFileWrite::Alone ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-        const HANDLE opened =
-            CreateFileA(file.path, access, sharing, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        const bool made = GetLastError() != ERROR_ALREADY_EXISTS;
+        HANDLE opened = CreateFileA(file.path, access, sharing, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+        if (opened == INVALID_HANDLE_VALUE)
+        {
+            // A missing one is made, and goes as it's closed. Where it couldn't go it isn't made: a Quick Save would take an
+            // empty .mpk for the last save. One that's there can't be made, and is named.
+            opened = CreateFileA(file.path, access, sharing, nullptr, CREATE_NEW,
+                                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        }
 
         if (opened == INVALID_HANDLE_VALUE)
         {
@@ -321,12 +327,6 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
         }
 
         CloseHandle(opened);
-
-        if (made)
-        {
-            // One that can't be deleted again stays empty until the save writes it.
-            DeleteFileA(file.path);
-        }
     }
 
     return std::nullopt;

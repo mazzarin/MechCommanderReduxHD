@@ -75,7 +75,7 @@ CString QuickOrdersPath(const CString& scriptName);
 /// <summary>
 /// Port-only (Redux HD): the first of <paramref name="files"/> a save couldn't write (it's read-only, or another program
 /// has it open, or its folder can't be made); none: it can write them all. Nothing in them is changed: a missing folder is
-/// made, and a missing file is made and deleted again.
+/// made, and a missing file is made and gone again, so one that couldn't be deleted counts as one it couldn't write.
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
 
