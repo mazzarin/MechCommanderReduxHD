@@ -144,6 +144,11 @@ public:
     /// screen (the session screen as it opens; an older build's ready room), so its game is up to be shown the room.
     /// </summary>
     bool HeardPing = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether its room is open and seats a player who joins after it, so nobody need be shown the
+    /// room again for one: said as it opens (MCMPMessageType::SeatsInPlace).
+    /// </summary>
+    bool SeatsInPlace = false;
     /// <summary>Base delay before an unverified message is resent, in ms.</summary>
     uint32_t ResendDelay = 1500;
     /// <summary>The player's physical memory (from its FISystemInfoMessage).</summary>

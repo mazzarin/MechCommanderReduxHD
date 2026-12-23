@@ -848,12 +848,6 @@ auto MCRoomModel::Activate(bool refresh) -> void
     NumPlayers = static_cast<int32_t>(players.size());
     StartOnceGone.reset();
 
-    // Port-only (Redux HD): a host's room opened alone (hosting) has heard no guest's word yet.
-    if (isHost && !refresh && players.size() == 1)
-    {
-        SeatingGuests.clear();
-    }
-
     // Port-only (Redux HD): the slots kept for guests back from an update, only while the host shows its room again.
     if (!isHost || refresh || players.size() == 1)
     {
@@ -881,7 +875,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     for (const auto& player : players)
     {
         // Port-only (SPEC-rematch.md): opened in place, a guest whose room is open (it seats in place) is up.
-        if (player->HeardPing || (inPlace && SeatingGuests.contains(player->Id)))
+        if (player->HeardPing || (inPlace && player->SeatsInPlace))
         {
             ShownReady.insert(player->Id);
         }
@@ -912,9 +906,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     // ping says its room is up.
     if (!isHost)
     {
-        MCFIGuaranteedMessageHeader seatsInPlace{};
-        seatsInPlace.Header = GuaranteedHeader(MCMPMessageType::SeatsInPlace);
-        MultiPlayer()->SessionManager->SendMessageToServerGuaranteed(LinkupBytes(seatsInPlace));
+        TellOpen();
     }
 
     if (!isHost || refresh)
@@ -1295,8 +1287,7 @@ auto MCRoomModel::WatchRoom() -> void
                                                 [&](const auto& player)
                                                 {
                                                     return player == nullptr || player->Id == manager.MyPlayerID ||
-                                                           !SeatIndexOf(player->Id).has_value() ||
-                                                           SeatingGuests.contains(player->Id);
+                                                           !SeatIndexOf(player->Id).has_value() || player->SeatsInPlace;
                                                 });
     std::vector<uint32_t> newcomers;
 
@@ -1313,7 +1304,7 @@ auto MCRoomModel::WatchRoom() -> void
 
         if (!SeatIndexOf(player->Id).has_value())
         {
-            if (guestsSeat && SeatingGuests.contains(player->Id))
+            if (guestsSeat && player->SeatsInPlace)
             {
                 newcomers.push_back(player->Id);
                 continue;
@@ -1448,15 +1439,11 @@ auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
     return true;
 }
 
-auto MCRoomModel::GuestSeatsInPlace(uint32_t playerId) -> void
+auto MCRoomModel::TellOpen() const -> void
 {
-    if (SeatingGuests.insert(playerId).second)
-    {
-        const MCOptionalRef<MCSessionManager> manager = Manager();
-        const std::shared_ptr<MCFidpPlayer> guest = manager.has_value() ? manager->get().GetPlayer(playerId) : nullptr;
-        SDL_Log("MultiPlayer: %s seats a player who joins after it",
-                guest != nullptr ? guest->Name.c_str() : std::format("player {}", playerId).c_str());
-    }
+    MCFIGuaranteedMessageHeader seatsInPlace{};
+    seatsInPlace.Header = GuaranteedHeader(MCMPMessageType::SeatsInPlace);
+    MultiPlayer()->SessionManager->SendMessageToServerGuaranteed(LinkupBytes(seatsInPlace));
 }
 
 auto MCRoomModel::SendPointsTo(uint32_t playerId) const -> void
@@ -1768,7 +1755,6 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     SeenSince.erase(playerId);
     PingedSince.erase(playerId);
     Inquiry.Newcomers.erase(playerId);
-    SeatingGuests.erase(playerId);
     CheckGoodToGo();
 
     // The mission's file asked of it: the answers go on without it (it may have been the last one waited for).

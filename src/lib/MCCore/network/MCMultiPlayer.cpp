@@ -2270,6 +2270,13 @@ void MCMultiPlayer::TakeSessionHost()
         }
     }
 
+    // Port fix (Redux HD): the new host is told this game's room is open, as the last one was: it may be on its results
+    // still, where no one's word had reached it.
+    if (!IsHost && MCMenuScreens::Top() == MCMenuScreens::Room())
+    {
+        GlobalLog()->Room.TellOpen();
+    }
+
     if (!IsHost || AllPlayerGroupID != 0)
     {
         return;

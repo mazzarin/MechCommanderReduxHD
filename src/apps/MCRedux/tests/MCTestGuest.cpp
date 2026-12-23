@@ -1047,7 +1047,7 @@ namespace MCTestGuest
         guest.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
         guest.SendSeatsInPlace(manager.MyPlayerID);
 
-        if (!SettleUntil([&] { return GlobalLog()->Room.SeatingGuests.contains(guest.Id()); }))
+        if (!SettleUntil([&] { return manager.GetPlayer(guest.Id())->SeatsInPlace; }))
         {
             return false;
         }

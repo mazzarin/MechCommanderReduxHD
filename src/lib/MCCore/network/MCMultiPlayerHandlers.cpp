@@ -554,7 +554,8 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
     }
 
     const auto options = ReadLinkupMessage<MCMPMatchOptionsMessage>(msg);
-    MCMatchOptions& match = Game().Played;
+    MCMultiPlayer& game = Game();
+    MCMatchOptions& match = game.Played;
     match.Weather = options.Weather >= 0 && options.Weather <= static_cast<int8_t>(MCWeatherKind::Blizzard)
                         ? std::optional(static_cast<MCWeatherKind>(options.Weather))
                         : std::nullopt;
@@ -2931,11 +2932,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::SeatsInPlace:
         {
-            // Port-only (Redux HD): the guest seats a newcomer itself (MCRoomModel::WatchRoom). Kept by its id: the word
-            // can come before the host has taken in the guest's arrival.
-            if (Game().SessionManager->IsHost && GlobalLog() != nullptr)
+            // Port-only (Redux HD): the guest's room is open, and seats a newcomer itself (MCRoomModel::WatchRoom). Port
+            // fix: kept on the player, so a host on its results, without a room, knows it once its own opens.
+            if (const std::shared_ptr<MCFidpPlayer> guest = Game().SessionManager->GetPlayer(fromID); guest != nullptr)
             {
-                GlobalLog()->Room.GuestSeatsInPlace(fromID);
+                SDL_Log("MultiPlayer: %s's room is open, and seats a player who joins after it", guest->Name.c_str());
+                guest->SeatsInPlace = true;
             }
 
             // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it. No

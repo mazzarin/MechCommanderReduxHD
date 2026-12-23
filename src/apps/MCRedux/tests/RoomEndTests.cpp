@@ -2998,6 +2998,125 @@ TEST_CASE_ISOLATED("game: a room an older game left to this one is kept once eac
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// BOB's next session (<see cref="FollowBobsNextSession"/>) left to this game, ANN's, still on its results, with CAT's
+    /// room open in it: her game tells this one so, as it told his.
+    /// </summary>
+    std::unique_ptr<Guest> TakeRoomWithCatsOpen(std::string_view port)
+    {
+        const std::unique_ptr<Host> bob = FollowBobsNextSession(port, [](Host&) {});
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        const uint32_t ann = manager.MyPlayerID;
+        auto cat = std::make_unique<Guest>("CAT", MCMatchRule::Supported);
+        cat->SayItHas(MCMatchFeature::Supported);
+        // Without the pings of a room just opened: hers has been open a while.
+        REQUIRE(cat->Join(*manager.DirectPlay, std::format("127.0.0.1:{}", port), false));
+        REQUIRE(SettleUntil([&] { return manager.GetPlayer(cat->Id()) != nullptr; }));
+        bob->SendNumbers(ann, {bob->Id(), ann, cat->Id()});
+        bob->HandOn();
+        REQUIRE(SettleUntil([&manager] { return manager.IsHost; }));
+        cat->SendRules(ann, MCMatchRule::Supported, MCMatchFeature::Supported);
+        cat->SendSeatsInPlace(ann);
+        Settle();
+        REQUIRE(Mission()->State == MCMissionState::Results);
+        return cat;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): the rematch's room left to this game on its results, CAT's room open: once this one's is too, DAN,
+/// the next to join, is seated in place, CAT's room as it was. Red before: no game at its results kept who had said its
+/// room is open, so CAT's was shown again, what she had open closed under her.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room left to a guest still on its results seats the next player, the others' rooms as they "
+                   "are")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29633";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    // The process's own network from here: DAN's search below reaches every machine on the port.
+    MCTestContextScope network;
+    network.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    const std::unique_ptr<Guest> cat = TakeRoomWithCatsOpen(Port);
+    OpenRematchRoom();
+    REQUIRE(MCTestGuest::RoomShows(cat->Id()));
+    const int32_t catScreens = cat->SessionScreens();
+
+    Guest dan("DAN", MCMatchRule::Supported);
+    dan.SayItHas(MCMatchFeature::Supported);
+    CHECK(MCTestGuest::JoinSeatingInPlace(dan, std::format("127.0.0.1:{}", Port)));
+    CHECK_EQ(cat->SessionScreens(), catScreens);
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same room has RESTART once it's open here, as CAT's is and she had said so. Red before: a room
+/// pings only as it opens, and her word wasn't kept, so RESTART never came.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room left to a guest still on its results has RESTART once its own is open too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Guest> cat = TakeRoomWithCatsOpen("29639");
+    OpenRematchRoom();
+    REQUIRE(MCTestGuest::RoomShows(cat->Id()));
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(*MultiPlayer()->SessionManager, bobsGame);
+    UpdateReady();
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
+}
+
+/// <summary>
+/// Port fix (Redux HD): BOB leaves his room, open here, to CAT's game: this one, ANN's, tells it that her room is open, as
+/// it told BOB's when it opened. Red before: nobody told the new host, whose game may be on its results still.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose room is open tells the room's new host so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29635";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    Host bob;
+    bob.MakesGroups();
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    Guest cat("CAT", MCMatchRule::Supported);
+    cat.SayItHas(MCMatchFeature::Supported);
+    MCDirectPlay noHostHere;
+    REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port)));
+    JoinFromLan(Port, "ANN");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    bob.SendNumbers(manager.MyPlayerID, {bob.Id(), cat.Id(), manager.MyPlayerID});
+    bob.SendSetup(manager.MyPlayerID);
+    REQUIRE(SettleUntil([&] { return !bob.SeatingGuests().empty(); }));
+    cat.Watch(MCMPMessageType::SeatsInPlace);
+
+    bob.HandOn();
+    REQUIRE(SettleUntil([&] { return manager.ServerID == cat.Id(); }));
+    CHECK(SettleUntil([&] { return !cat.Watched(MCMPMessageType::SeatsInPlace).empty(); }));
+}
+
 /// <summary>
 /// Port-only (Redux HD): the match's server moved to ANN's game, as a 0.9.3 host moves it to the machine with the most
 /// memory, and DAN, no host, leaves on the results: the room is BOB's still, its one host. Seen failing with every leave

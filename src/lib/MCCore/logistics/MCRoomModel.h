@@ -250,12 +250,10 @@ public:
     /// <summary>Port-only (Redux HD): the host's inquiry of the mission's file (<see cref="MCInquiry"/>).</summary>
     MCInquiry Inquiry;
     /// <summary>
-    /// Port-only (Redux HD): on the host, the guests whose games said they seat a newcomer themselves
-    /// (MCMPMessageType::SeatsInPlace), so a player joining after them need not have the room opened again for everyone.
+    /// Port-only (Redux HD): on a guest, tells the room's host that its room is open and seats a newcomer itself
+    /// (MCFidpPlayer::SeatsInPlace): as it opens, and as the room is left to another host.
     /// </summary>
-    std::set<uint32_t> SeatingGuests;
-    /// <summary>Port-only (Redux HD): the host told guest <paramref name="playerId"/>'s game seats a newcomer itself.</summary>
-    void GuestSeatsInPlace(uint32_t playerId);
+    void TellOpen() const;
     /// <summary>
     /// Port-only (Redux HD): on a guest, the host's moves (team and slot) of newcomers the session hasn't numbered yet,
     /// each made as the guest seats its player (at most one a player, and as many players as a room holds).
@@ -650,7 +648,7 @@ private:
     /// Port-only (the personal build): the host's watch on its room, each tick: a configured match's start, and a player
     /// who joined (or a guest whose game was not yet up when it was shown the room) given the room, as long as nothing is
     /// under way in it. Port-only (Redux HD): a newcomer whose game seats in place, in a room whose every guest does
-    /// (<see cref="SeatingGuests"/>), is given the room alone (<see cref="GiveNewcomerTheRoom"/>); otherwise
+    /// (MCFidpPlayer::SeatsInPlace), is given the room alone (<see cref="GiveNewcomerTheRoom"/>); otherwise
     /// everyone is shown the room again (<see cref="ShowRoomAgain"/>) once the newcomer's game is up (it pinged,
     /// <c>MCFidpPlayer::HeardPing</c>), or after <c>ShowAnywayMs</c>. A guest's own watch seats a newcomer itself
     /// (<see cref="SeatNewcomer"/>).
