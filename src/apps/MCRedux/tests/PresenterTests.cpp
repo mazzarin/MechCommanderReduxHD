@@ -944,10 +944,59 @@ TEST_CASE("presenter: the screen queues a second frame while the frames' work co
         CHECK_EQ(pacing.Worked(RefreshMs * 0.1, 0.0, RefreshMs * 1.8), MCFrameQueuePacing::Fewest);
     }
 
+    // The fewest lasted before this (MCFrameQueuePacing::LastedFor), so they're tried again as soon as ever.
+    CHECK_EQ(shown(0.1, 1.0, MCFrameQueuePacing::LastedFor), MCFrameQueuePacing::Fewest);
     CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::NearToQueue - 1), MCFrameQueuePacing::Fewest);
     CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Most);
     CHECK_EQ(shown(0.1, 1.8, MCFrameQueuePacing::ClearFor - 1), MCFrameQueuePacing::Most);
     CHECK_EQ(shown(0.1, 1.8, 1), MCFrameQueuePacing::Fewest);
+}
+
+/// <summary>
+/// Port-only (23 Dec): one frame queued that had to be given up before a minute was out is tried again only after a
+/// minute of clear frames, not ten seconds (each time costs a few late frames); once it lasts a minute, after ten seconds
+/// again. The start's own one frame isn't a try.
+/// </summary>
+TEST_CASE("presenter: one frame queued that didn't last waits a minute before it's tried again")
+{
+    MCFrameQueuePacing pacing;
+    constexpr double RefreshHz = 60.0;
+    constexpr double RefreshMs = 1000.0 / RefreshHz;
+    constexpr double Clear = 0.6;
+    constexpr double Near = 0.9;
+    const auto work = [&](double share, uint64_t frames)
+    {
+        for (uint64_t i = 0; i < frames; ++i)
+        {
+            pacing.Worked(RefreshMs * share, RefreshHz);
+        }
+
+        return pacing.Frames();
+    };
+
+    // Clear frames until one is queued again: exactly this many.
+    const auto waits = [&](uint64_t frames)
+    {
+        CHECK_EQ(work(Clear, frames - 1), MCFrameQueuePacing::Most);
+        CHECK_EQ(work(Clear, 1), MCFrameQueuePacing::Fewest);
+    };
+
+    // The start's: given up at once, tried after ten seconds.
+    CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
+    waits(MCFrameQueuePacing::ClearFor);
+
+    // Given up within the minute, each time: a minute, and it doesn't grow.
+    for (int i = 0; i < 2; ++i)
+    {
+        CHECK_EQ(work(Clear, MCFrameQueuePacing::LastedFor / 2), MCFrameQueuePacing::Fewest);
+        CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
+        waits(MCFrameQueuePacing::ClearForAfterShort);
+    }
+
+    // It lasts a minute: ten seconds again.
+    CHECK_EQ(work(Clear, MCFrameQueuePacing::LastedFor), MCFrameQueuePacing::Fewest);
+    CHECK_EQ(work(Near, MCFrameQueuePacing::NearToQueue), MCFrameQueuePacing::Most);
+    waits(MCFrameQueuePacing::ClearFor);
 }
 
 namespace
