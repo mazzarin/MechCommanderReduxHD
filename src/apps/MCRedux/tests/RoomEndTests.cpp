@@ -3207,6 +3207,36 @@ TEST_CASE_ISOLATED("game: a co-op host's restart waits for a guest whose room ha
 }
 
 /// <summary>
+/// Port-only (Redux HD): a co-op campaign's last mission won: its end movies, then the main menu, the room behind this
+/// game as after any way out of one. Red before: the match stayed for the next room (LeftBehind).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op campaign's end leaves nothing of its room for the next")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    HostMatchRoom("127.0.0.1:29498");
+    MultiPlayer()->Played.Features = MCCoopNeeds;
+    MCRoomEnd::MatchStarts();
+    MultiPlayer()->InMission = true;
+    IsMPlayerGame = true;
+    Mission()->GameOver = true;
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    CHECK(MCRoomEnd::LeftBehind());
+    results->MoveOn();
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Main()); }));
+    IsMPlayerGame = false;
+    CHECK(MultiPlayer() == nullptr);
+    CHECK(!MCRoomEnd::LeftBehind());
+}
+
+/// <summary>
 /// Port-only (the same): with a guest of 0.9.2 or earlier (no FromMenus), whose game doesn't go on in the session, the
 /// room is hosted again for everyone, as before: both guests told to join it again.
 /// </summary>
