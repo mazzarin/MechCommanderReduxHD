@@ -45,6 +45,18 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
+  <!-- Port-only: a work build (the Windows workflow's, MCTestsOptimization given) compiles the tests' own sources
+       unoptimized: they are most of its compiling, and the game they test (MCCore) stays optimized. -->
+  <ItemDefinitionGroup Condition="'$(MCTestsOptimization)'!=''">
+    <ClCompile>
+      <Optimization>$(MCTestsOptimization)</Optimization>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MCTestsDebug)'!=''">
+    <ClCompile>
+      <DebugInformationFormat>$(MCTestsDebug)</DebugInformationFormat>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\lib\SDL-release-3.4.12\VisualC\SDL\SDL.vcxproj">
       <Project>{81ce8daf-ebb2-4761-8e45-b71abcca8c68}</Project>

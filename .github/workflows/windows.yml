@@ -424,6 +424,42 @@ jobs:
 
       # The solution built the installer's program; this is its library, for a 32-bit setup of Inno's to load. Their hashes
       # are for the release tools, which keep one build of it (the pin there).
+      # A probe (never merged): the test program's compile alone, four ways, on one machine.
+      - name: Time the test program's builds
+        if: ${{ !inputs.commit }}
+        shell: pwsh
+        run: |
+          $common = @('-p:Configuration=Release', '-p:Platform=x64', '-p:PreferredToolArchitecture=x64', '-p:WholeProgramOptimization=false', '-p:LinkIncremental=false', '-p:BuildProjectReferences=false', "-p:SolutionDir=$pwd\src\", '-m', '-v:m')
+          $tests = 'src\apps\MCRedux\mc_tests.vcxproj'
+          $folder = 'src\build\intermediate\mc_tests'
+          $ways = [ordered]@{
+            'as today (O2, Zi)' = @()
+            'unoptimized, Zi' = @('-p:MCTestsOptimization=Disabled')
+            'unoptimized, Z7' = @('-p:MCTestsOptimization=Disabled', '-p:MCTestsDebug=OldStyle')
+            'unoptimized, no debug information' = @('-p:MCTestsOptimization=Disabled', '-p:MCTestsDebug=None')
+          }
+          foreach ($way in $ways.Keys) {
+            Remove-Item -LiteralPath $folder -Recurse -Force
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            msbuild $tests @common @($ways[$way]) | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$way failed" }
+            "PROBE $($way): $([int]$clock.Elapsed.TotalSeconds) s, exe $((Get-Item src\build\bin\x64\Release\mc_tests.exe).Length) bytes"
+          }
+          # Where one compile's time goes: each header's, for a small test file and a large one.
+          Remove-Item -LiteralPath $folder -Recurse -Force
+          $env:_CL_ = '/Bt+ /d1reportTime'
+          msbuild $tests @common '-p:MCTestsOptimization=Disabled' '-v:n' > "$env:RUNNER_TEMP\bt.txt"
+          Remove-Item Env:_CL_
+          Select-String -LiteralPath "$env:RUNNER_TEMP\bt.txt" -Pattern 'time\(.*c1xx|time\(.*c2\.dll' | ForEach-Object { "BT $($_.Line.Trim())" }
+          Compress-Archive -LiteralPath "$env:RUNNER_TEMP\bt.txt" -DestinationPath bt.zip
+
+      - name: Keep the probe's times
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-times
+          path: bt.zip
+          retention-days: 3
+
       - name: Shared installer
         if: ${{ !inputs.commit }}
         shell: pwsh
