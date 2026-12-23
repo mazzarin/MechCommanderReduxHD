@@ -526,6 +526,28 @@ TEST_CASE("linkup: a joiner joins the host's session, is numbered, verified, mad
 }
 
 /// <summary>
+/// Port fix (Redux HD): a game's free messages are topped up at each session it's in, as a rematch's rooms, each a
+/// session, follow one another. Red before: each session added 900 more (450 KB), which stayed until the game closed.
+/// </summary>
+TEST_CASE("linkup: a game's free messages stay as many however many sessions it's in")
+{
+    constexpr int32_t Sessions = 3;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+
+    for (int32_t session = 0; session < Sessions; session++)
+    {
+        host.ConnectTcp("127.0.0.1:29873");
+        MCFidpSession hosted(TestApplication);
+        hosted.SetName("Rematch");
+        REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+        CHECK_EQ(host.FreeMessages(), MCSessionManager::MessagesKeptFree);
+        CHECK(host.LeaveSession());
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): a host that ends its session (its battle over), its joiner sending on before it reads the
 /// end, over the system's own sockets (only they reset a link closed with bytes unread): the host's session manager
 /// keeps the joiner's link open after the session's DirectPlay object goes (MCSessionManager::PumpClosed), so the joiner
