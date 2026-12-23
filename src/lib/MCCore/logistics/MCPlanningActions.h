@@ -120,14 +120,13 @@ namespace MCPlanningActions
     /// </summary>
     void SendWaiting();
 
-    /// <summary>A co-op guest's order answered: what it was, the answer, and the sentence a refusal says.</summary>
+    /// <summary>A co-op guest's order refused (or whose thing wasn't there): what it was, and the sentence it says.</summary>
     struct MCAnswered
     {
         MCCoopOrder Order;
-        MCCoopAnswer Answer = MCCoopAnswer::None;
         /// <summary>
-        /// A refused order's (or one whose thing wasn't there) one sentence naming the thing ("Atlas AS7-D wasn't bought:
-        /// not enough RP."); empty when done.
+        /// One sentence naming the thing ("Atlas AS7-D wasn't bought: not enough RP."); of a deal in several orders the
+        /// host did part of, how many it didn't ("Medium Laser: 199 of the 200 weren't bought, not that many left.").
         /// </summary>
         std::string Sentence;
     };

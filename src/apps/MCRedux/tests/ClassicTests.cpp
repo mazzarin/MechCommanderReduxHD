@@ -110,6 +110,7 @@ namespace
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
+    constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4056,6 +4057,92 @@ TEST_CASE_ISOLATED("game: a co-op guest's buy of more units than an order counts
     }
 
     GMoreUnits = moreUnits;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's deal too big for one order, of
+/// which the host could do one part and not another: one message says how many weren't bought, and why, by the host's
+/// shop. It said the part wasn't bought, with one of them in the spares. The same with a window open as the answers came,
+/// where the reason was read off this game's own shop, its points already spent on them: "not enough RP". And one the
+/// host's state couldn't be read for gives no reason of this game's own. All refused, it's one message as any other's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's deal the host did part of says how many it didn't, and why, once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    enum class MCComes : uint8_t
+    {
+        AtOnce,
+        WithAWindowOpen,
+        Unread,
+    };
+
+    struct MCPartDeal
+    {
+        std::string_view What;
+        /// <summary>How many the host's shop has left as the orders come, and how the answers do.</summary>
+        int32_t Left = 0;
+        MCComes Comes = MCComes::AtOnce;
+        std::string_view Says;
+    };
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestPartDealAddress);
+    constexpr int32_t Many = MCStore::MostInADeal + 1;
+    // (More than it buys, so this game's own shop isn't what's short.)
+    constexpr int32_t InStock = 2 * Many;
+    constexpr std::array Deals = {
+        MCPartDeal{"one left", 1, MCComes::AtOnce, "{}: 199 of the 200 weren't bought, not that many left."},
+        MCPartDeal{"one left, a window open", 1, MCComes::WithAWindowOpen,
+                   "{}: 199 of the 200 weren't bought, none left."},
+        MCPartDeal{"none left", 0, MCComes::AtOnce, "{} wasn't bought: none left."},
+        MCPartDeal{"none left, a window open", 0, MCComes::WithAWindowOpen, "{} wasn't bought: none left."},
+        MCPartDeal{"none left, unread", 0, MCComes::Unread, "{} wasn't bought: the host refused it."},
+    };
+
+    for (const MCPartDeal& deal : Deals)
+    {
+        const MCTest::Scope scope(deal.What);
+        guest.HostsSeat([] { MCTestGame::StockStore(InStock); });
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        const uint8_t masterID = part.MasterID;
+        const MCMasterComponent& component = MasterComponentList[masterID];
+        ResourcePoints = Many * component.ResourcePoints;
+        MCCoopHostSide::MCHostsGame host;
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, Many, component.ResourcePoints, spare).has_value());
+        REQUIRE_EQ(ResourcePoints, 0);
+        // Another player's purchase, done first.
+        host.Change([&deal] { MCTestGame::StockStore(deal.Left); });
+
+        if (deal.Comes == MCComes::WithAWindowOpen)
+        {
+            MCPlanningActions::Busy();
+        }
+
+        static_cast<void>(host.AnswerAll(deal.Comes != MCComes::Unread));
+
+        // (The window closed: what came is taken as a frame ends with nothing held.)
+        for (int32_t frame = 0; deal.Comes == MCComes::WithAWindowOpen && frame < 2; ++frame)
+        {
+            CHECK(!MCPlanningActions::TakeAnswer().has_value());
+            MCPlanningActions::Tend();
+        }
+
+        CHECK(!MCPlanningActions::Waiting());
+        const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
+        REQUIRE(answered.has_value());
+        CHECK_EQ(answered->Sentence, std::vformat(deal.Says, std::make_format_args(component.Name)));
+        CHECK(!MCPlanningActions::TakeAnswer().has_value());
+
+        if (deal.Comes != MCComes::Unread)
+        {
+            CHECK_EQ(ResourcePoints, (Many - deal.Left) * component.ResourcePoints);
+        }
+    }
 }
 
 /// <summary>

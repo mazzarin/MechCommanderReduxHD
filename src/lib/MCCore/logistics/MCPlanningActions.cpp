@@ -25,6 +25,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -41,6 +42,15 @@ namespace
         /// <summary>What it acts on (a unit's file, a MechWarrior's callsign, a part's name), and what on (a 'Mech boarded).</summary>
         std::string Thing;
         std::string Other;
+        /// <summary>
+        /// A deal of more than one order counts goes in several (SendDeal), its refusal told once, as the last is
+        /// answered: how many the deal was for (0: one order's), whether the next order out is its next, how many of it
+        /// the host has refused so far, and why it refused the first.
+        /// </summary>
+        int32_t Asked = 0;
+        bool More = false;
+        int32_t Refused = 0;
+        std::string_view Why;
     };
 
     /// <summary>
@@ -237,6 +247,8 @@ namespace
             const int32_t count = std::min(left, MCStore::MostInADeal);
             order.Count = static_cast<int16_t>(count);
             Send(order, thing);
+            TheOut.back().Asked = quantity > MCStore::MostInADeal ? quantity : 0;
+            TheOut.back().More = left > count;
 
             if (bought)
             {
@@ -428,8 +440,12 @@ namespace
         return MCStore::MCRefusal::None;
     }
 
-    /// <summary>Why the host refused <paramref name="out"/>, as single player's rules would have (its likely why).</summary>
-    std::string_view RefusedWhy(const MCOut& out)
+    /// <summary>
+    /// Why the host refused <paramref name="out"/>, as single player's rules would have (its likely why). A buy's is read
+    /// off the seat and shop here only where they're the host's as it answered (<paramref name="hosts"/>): else they still
+    /// have what was refused bought, and the points for it spent.
+    /// </summary>
+    std::string_view RefusedWhy(const MCOut& out, bool hosts)
     {
         switch (out.Order.Op)
         {
@@ -438,7 +454,9 @@ namespace
             case MCCoopOp::BuyParts:
             case MCCoopOp::HirePilot:
             {
-                if (const std::string_view why = MCStore::ReasonWords(WhyNotBought(out.Order)); !why.empty())
+                if (const std::string_view why =
+                        hosts ? MCStore::ReasonWords(WhyNotBought(out.Order)) : std::string_view();
+                    !why.empty())
                 {
                     return why;
                 }
@@ -479,18 +497,28 @@ namespace
         return "the host refused it";
     }
 
-    /// <summary>The one sentence a refused <paramref name="out"/> says, naming its thing.</summary>
-    std::string Sentence(const MCOut& out, MCCoopAnswer answer)
+    /// <summary>
+    /// The one sentence a refused <paramref name="out"/> says, naming its thing: of a deal in several orders the host did
+    /// part of, how many it didn't.
+    /// </summary>
+    std::string Sentence(const MCOut& out)
     {
-        const std::string_view why = answer == MCCoopAnswer::NotThere ? "it isn't there any more" : RefusedWhy(out);
-        return std::format("{} {}: {}.", out.Thing, NotDone(out), why);
+        if (out.Refused < out.Asked)
+        {
+            return std::format("{}: {} of the {} {} {}, {}.", out.Thing, out.Refused, out.Asked,
+                               out.Refused == 1 ? "wasn't" : "weren't",
+                               out.Order.Op == MCCoopOp::SellParts ? "sold" : "bought", out.Why);
+        }
+
+        return std::format("{} {}: {}.", out.Thing, NotDone(out), out.Why);
     }
 
     /// <summary>
     /// Order <paramref name="order"/> answered (and any before it, whose answers this game missed): no longer out, a
-    /// refusal's sentence kept.
+    /// refusal's sentence kept, a deal's once its last order is answered. <paramref name="hosts"/>: whether this seat and
+    /// its shop are the host's as it answered (<see cref="RefusedWhy"/>).
     /// </summary>
-    void Answered(uint16_t order, MCCoopAnswer answer)
+    void Answered(uint16_t order, MCCoopAnswer answer, bool hosts)
     {
         if (std::ranges::none_of(TheOut, [order](const MCOut& out) { return out.Number == order; }))
         {
@@ -499,16 +527,30 @@ namespace
 
         while (!TheOut.empty())
         {
-            const MCOut out = std::move(TheOut.front());
+            MCOut out = std::move(TheOut.front());
             TheOut.pop_front();
+            const bool answered = out.Number == order;
 
-            if (out.Number == order)
+            if (answered && answer != MCCoopAnswer::Done)
             {
-                if (answer != MCCoopAnswer::Done)
-                {
-                    TheAnswers.push_back({.Order = out.Order, .Answer = answer, .Sentence = Sentence(out, answer)});
-                }
+                const std::string_view why =
+                    answer == MCCoopAnswer::NotThere ? "it isn't there any more" : RefusedWhy(out, hosts);
+                out.Refused += out.Order.Count;
+                out.Why = out.Why.empty() ? why : out.Why;
+            }
 
+            if (out.More && !TheOut.empty())
+            {
+                TheOut.front().Refused = out.Refused;
+                TheOut.front().Why = out.Why;
+            }
+            else if (!out.Why.empty())
+            {
+                TheAnswers.push_back({.Order = out.Order, .Sentence = Sentence(out)});
+            }
+
+            if (answered)
+            {
                 break;
             }
         }
@@ -728,7 +770,7 @@ void MCPlanningActions::Reconcile(const std::vector<std::pair<uint16_t, MCCoopAn
 {
     for (const auto& [order, answer] : answers)
     {
-        Answered(order, answer);
+        Answered(order, answer, replaced);
     }
 
     if (!replaced)
