@@ -20,6 +20,7 @@
 #include <string_view>
 
 class MCNetSwitch;
+struct MCHostWords;
 
 /// <summary>The internet games' service (tools/cloudflare/games in the workspace).</summary>
 inline constexpr std::string_view MCInternetService = "wss://mechcommander-redux-games.mazzarin.workers.dev";
@@ -192,6 +193,11 @@ public:
     /// game's new host is open, opening one once the service says the game has a new host.
     /// </summary>
     bool HostReached();
+    /// <summary>
+    /// Port-only (Redux HD), a guest: how often the service has said the game's host is away, and that it has a new one
+    /// (MCDirectPlay::SetHostWords); none for the host itself.
+    /// </summary>
+    std::optional<MCHostWords> HostWords();
 
     /// <summary>
     /// Ends it: its links close, and its sockets close as its player leaving (or as drops, its place kept:

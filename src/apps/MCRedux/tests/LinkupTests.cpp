@@ -1053,6 +1053,54 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
 }
 
 /// <summary>
+/// Port-only (Redux HD): the host gone, Ann's machine has the session at once, and Cat's comes back to it only later (a
+/// build that waits for its link's own end). A battle's messages to her pass the 128 a player is removed at meanwhile,
+/// for longer than the patience: they wait for her, none of that time counted, and she has them all in order once back.
+/// Red before: removed from the game, her units taken, while on her way.
+/// </summary>
+TEST_CASE("linkup: a player yet to come back to a new host isn't removed for the messages it can't have answered")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Count = 200;
+    constexpr uint64_t PatienceMs = 200;
+    constexpr std::string_view Address = "127.0.0.1:29730";
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    MCSessionManager ann(TestApplication);
+    MCSessionManager cat(TestApplication);
+    HostWithGuest(*host, ann, Address);
+    JoinSecond(*host, ann, cat, Address);
+    REQUIRE(Exchange(ann, cat,
+                     [&]
+                     {
+                         host->ProcessMessages();
+                         return cat.Players.size() == 3;
+                     }));
+    ann.StallPatienceMs = PatienceMs;
+    std::vector<uint32_t> received;
+    cat.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+
+    host.reset();
+    REQUIRE(Exchange(ann, ann, [&] { return ann.IsHost != 0; }));
+    const std::shared_ptr<MCFidpPlayer> catOnAnn = ann.GetPlayer(cat.MyPlayerID);
+    REQUIRE(catOnAnn != nullptr);
+    REQUIRE(ann.DirectPlay->ComingBack(cat.MyPlayerID));
+
+    for (uint32_t index = 0; index < Count; index++)
+    {
+        SendBurstMessage(ann, cat, index);
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(Exchange(ann, ann, [&]
+                     { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(3 * PatienceMs); }));
+    CHECK(catOnAnn->HasPlayerNumber);
+    REQUIRE(Exchange(ann, cat, [&] { return received.size() >= Count; }));
+    CHECK(received == InOrder(Count));
+    CHECK(catOnAnn->HasPlayerNumber);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): no more than MostWaiting messages ever wait for a player that answers
 /// slower than it's sent them: one more and it's removed from the game, its line dropped.
 /// </summary>

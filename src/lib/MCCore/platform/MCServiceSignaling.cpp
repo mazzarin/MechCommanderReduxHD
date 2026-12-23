@@ -809,6 +809,13 @@ int32_t MCServiceSignaling::HostMoves(std::string_view game)
     return found != _Games.end() ? found->second.HostMoves : 0;
 }
 
+int32_t MCServiceSignaling::HostDrops(std::string_view game)
+{
+    const std::scoped_lock lock(_Lock);
+    const auto found = _Games.find(game);
+    return found != _Games.end() ? found->second.HostDrops : 0;
+}
+
 bool MCServiceSignaling::GamePublic(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
@@ -1462,6 +1469,7 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
         SDL_Log("MCServiceSignaling: game \"%.*s\"'s host is away from the service", static_cast<int>(game.size()),
                 game.data());
         socket.HostAway = true;
+        socket.HostDrops++;
         TellGone(game, heard);
         return;
     }

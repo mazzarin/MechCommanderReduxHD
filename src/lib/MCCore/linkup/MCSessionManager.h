@@ -174,6 +174,12 @@ public:
     /// taking the game over on the service, then each guest's link to it through the relays.
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
+    /// <summary>
+    /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
+    /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
+    /// begins then.
+    /// </summary>
+    static constexpr std::chrono::milliseconds InternetReturnWait{45000};
 
     /// <summary>
     /// Makes the session manager for application <paramref name="appGUID"/>: creates the DirectPlay object and
@@ -464,6 +470,12 @@ public:
     void UpdateGuaranteedMessages();
     /// <summary>Port-only: sends <paramref name="player"/> what waits for it (<see cref="SendInTurn"/>) while it has room.</summary>
     void SendWaiting(MCFidpPlayer& player);
+    /// <summary>
+    /// Port-only (Redux HD): whether the next message to <paramref name="player"/> waits its turn: others wait for it
+    /// already, or it's yet to come back to this machine, the session's new host, with all the room it has taken. It
+    /// comes back up to InternetReturnWait later, and a battle's messages pass the 128 it's removed at within 20 s.
+    /// </summary>
+    bool WaitsInTurn(MCFidpPlayer& player) const;
     /// <summary>Port-only: the player removed from the game, what waits for it dropped, saying <paramref name="why"/>.</summary>
     void GiveUpOn(MCFidpPlayer& player, std::string_view why);
     /// <summary>Port-only: numbers (when <paramref name="firstSend"/>) and sends a guaranteed message at once, past any that wait.</summary>

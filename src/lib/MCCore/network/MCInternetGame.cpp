@@ -2,6 +2,7 @@
 #include "network/MCInternetGame.h"
 
 #include "network/MCInternetCopy.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCNetSwitch.h"
 #include "platform/MCNeverDestroyed.h"
 
@@ -418,6 +419,16 @@ bool MCInternetGame::HostReached()
     }
 
     return reached == MCIceTransport::Reaching::Open;
+}
+
+std::optional<MCHostWords> MCInternetGame::HostWords()
+{
+    if (_Hosting || _Signaling == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    return MCHostWords{.Away = _Signaling->HostDrops(_Code), .Moved = _Signaling->HostMoves(_Code)};
 }
 
 void MCInternetGame::End(std::chrono::milliseconds wait)

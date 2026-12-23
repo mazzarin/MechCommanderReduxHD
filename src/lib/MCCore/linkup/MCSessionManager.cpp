@@ -14,6 +14,7 @@
 #include "network/MCMcoApi.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCMultiPlayer.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
 #include "platform/MCNetSwitch.h"
@@ -910,7 +911,15 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     if (Internet != nullptr && DirectPlay != nullptr)
     {
         DirectPlay->SetRolloverReach([this] { return Internet != nullptr && Internet->HostReached(); },
-                                     InternetRolloverWait);
+                                     InternetRolloverWait, InternetReturnWait);
+        // Not as a battle loads: each game's thread stands still for seconds then, a live host's too.
+        DirectPlay->SetHostWords(
+            [this]() -> std::optional<MCHostWords>
+            {
+                const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+                const bool loading = match != nullptr && match->PrepareScenarioReceived && !match->InMission;
+                return Internet != nullptr && !loading ? Internet->HostWords() : std::nullopt;
+            });
     }
 
     return Internet != nullptr;

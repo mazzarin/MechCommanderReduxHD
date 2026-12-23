@@ -171,6 +171,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   or the match over: the chat says who is now the host, and everyone's picks stay. In the match's battle, every unit
   stops and waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
   ends as before.
+- **Redux HD.** When the host's game crashes in an internet game, another player's game takes over in about 5 seconds.
+  Before, everyone waited about half a minute. It takes the games service's word that the host has gone and 3 seconds
+  of silence from the host's game, so a host who is still there keeps the room.
+- **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
+  resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an

@@ -1403,6 +1403,85 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search f
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): this game in BOB's internet match, the next in line, as his game goes without a word: his
+    /// socket to the stand-in service closes with it, while his session's link stays up, silent, as a link does for up to
+    /// half a minute. The match is this game's within seconds; not while its battle loads (<paramref name="loading"/>),
+    /// when every game stands still for seconds, his too if it were alive. Played at the results, which outlast a match
+    /// of two with one gone.
+    /// </summary>
+    void CheckHostsGameGone(std::string_view port, bool loading)
+    {
+        // The silence, and the takeover's steps.
+        constexpr auto Soon = std::chrono::seconds(6);
+        constexpr auto Loading = std::chrono::seconds(4);
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        Host bob;
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+        MCSessionManager& manager = JoinBobsMatch(bob, port);
+        const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+        MCInternetSpots::MCBobsGame bobsGame;
+        REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                static_cast<void>(bobsGame.Game->Update());
+                return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+            }));
+        REQUIRE(PlayToResults() != nullptr);
+        match->PrepareScenarioReceived = loading;
+        match->InMission = !loading;
+
+        bobsGame.Game->KeepPlace(true);
+        bobsGame.Game->End();
+        auto since = std::chrono::steady_clock::now();
+
+        if (loading)
+        {
+            REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - since > Loading; }));
+            CHECK(!manager.Internet->Hosting());
+            match->PrepareScenarioReceived = false;
+            match->InMission = true;
+            since = std::chrono::steady_clock::now();
+        }
+
+        // The session rolled over to this game, and the service gave it Bob's.
+        REQUIRE(SettleUntil([&] { return manager.Internet->Place().has_value(); }));
+        CHECK(std::chrono::steady_clock::now() - since < Soon);
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet host's game crashed: the service says he's away, his game has been silent for 3
+/// seconds, and the next in line has his match. Red before: 31 seconds, his link's own end.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's game gone without a word, the next in line has his match within seconds")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostsGameGone("29731", false);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same as the match's battle loads: the word waits for the battle to start.</summary>
+TEST_CASE_ISOLATED(
+    "game: an internet host's game gone as the battle loads, his match is taken over once it has started")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostsGameGone("29732", true);
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): a guest still in battle as its host moves the room: BOB's word, then his leave, come
 /// before this game's results; its battle plays on to them, and it follows his room's next session once they show.
