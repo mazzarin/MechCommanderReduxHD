@@ -22,12 +22,11 @@ ControlLink::ControlLink(const EditorObject& controller)
 
 bool ControlLink::addLinked(const EditorObject& structure)
 {
-    for (const LinkedStructure& entry : linked)
+    // Port: the original compares the whole id, whose frame and damage change when the structure is turned or damaged, so
+    // linking it again listed it twice, which the mission's database refuses.
+    if (isLinked(structure))
     {
-        if (entry.cellCol == structure.cellCol && entry.cellRow == structure.cellRow && entry.id == structure.id)
-        {
-            return false;
-        }
+        return false;
     }
 
     linked.push_back({structure.id, structure.cellCol, structure.cellRow});
