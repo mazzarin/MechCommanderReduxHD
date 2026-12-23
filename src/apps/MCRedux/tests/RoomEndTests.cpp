@@ -3161,7 +3161,14 @@ TEST_CASE_ISOLATED("game: a choice held back across START isn't one in the match
     const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
     MCRoomEnd::MatchStarts();
     cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
-    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch; }));
+    cal->SendSeatsInPlace(manager.MyPlayerID);
+    const std::shared_ptr<MCFidpPlayer> calHere = manager.GetPlayer(cal->Id());
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            return MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch && calHere->SeatsInPlace &&
+                   !calHere->RoomClosed;
+        }));
     LeaveSession(*dan);
     REQUIRE(MCRematch::ChoiceOf("DAN") == MCRematch::MCChoice::Done);
 
@@ -3172,6 +3179,8 @@ TEST_CASE_ISOLATED("game: a choice held back across START isn't one in the match
     REQUIRE(SettleUntil([&game] { return game.InMission != 0; }));
     CHECK(MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::None);
     CHECK(MCRematch::ChoiceOf("DAN") == MCRematch::MCChoice::Done);
+    CHECK(!calHere->SeatsInPlace);
+    CHECK(calHere->RoomClosed);
     game.InMission = false;
 }
 
@@ -3379,8 +3388,13 @@ TEST_CASE_ISOLATED("game: a guest's restart waits for its host's room to open ag
     bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 
-    // The next match here, ANN's room open first: BOB's opens with his match options.
+    // The next match here, ANN's room open first: BOB's opens with his match options. (Said in the battle, they're a new
+    // host's, whose room is no more open than hers.)
     MCRoomEnd::MatchStarts();
+    MultiPlayer()->InMission = true;
+    BobsRoomOpens(*bob, manager);
+    Settle();
+    MultiPlayer()->InMission = false;
     CHECK(!MCLobbyUpdate::CanRestart());
     BobsRoomOpens(*bob, manager);
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
