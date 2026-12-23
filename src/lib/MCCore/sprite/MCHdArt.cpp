@@ -10009,6 +10009,10 @@ namespace
                 }
 
                 state.GpuAsked.clear();
+                // Its folders from the first again too, should the mission fit again: those whose reads were dropped.
+                state.GpuOrderAsked = 0;
+                state.BriefingFillAsked = 0;
+                state.LoadFoldersAsked = 0;
                 RewindOpening(state);
                 state.GpuLeaving = true;
             }

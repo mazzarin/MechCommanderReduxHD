@@ -5372,6 +5372,56 @@ TEST_CASE("hd art: a mission that no longer fits puts its opening on the GPU, a 
 }
 
 /// <summary>
+/// Port-only (SPEC-memory.md's plan, item 2): a mission that no longer fits, its reads dropped, and then fits again goes up
+/// whole: its folders are asked for again from the first (23 Dec: the fill went on from where it had got to, and those
+/// asked for before it was left never went up).
+/// </summary>
+TEST_CASE("hd art: a mission that no longer fits, then fits again, goes on the GPU whole")
+{
+    constexpr size_t Pieces = 16;
+    constexpr size_t MostFrames = 64;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces(Pieces, HoldPiece{StreamKind::Packet});
+    const HoldPack pack("gpu-fill-again", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    // An opening of one folder: the rest are the whole mission's alone.
+    const std::array<MCHdArt::OpeningPacket, 1> opening{
+        MCHdArt::OpeningPacket{PacketFolders(pack).back(), std::nullopt}};
+    const MCHdArt::GpuFill known = BriefWithNoRoom(pack, opening);
+
+    // In, every folder asked for (one a frame at least), none of them read yet.
+    MCHdArt::HoldReads(true);
+    MCHdArt::NoteGpuRoom(RoomWhole(known));
+
+    for (size_t frame = 0; frame < opening.size() + Pieces; ++frame)
+    {
+        MCHdArt::NextFrame(false);
+    }
+
+    REQUIRE(MCHdArt::GpuFillNow().Fits);
+
+    // Out, those reads dropped.
+    MCHdArt::NoteGpuRoom(RoomShort(known));
+    MCHdArt::NextFrame(false);
+    REQUIRE(!MCHdArt::GpuFillNow().Fits);
+    MCHdArt::HoldReads(false);
+
+    // In again.
+    MCHdArt::NoteGpuRoom(RoomWhole(known));
+    std::vector<MCHdArt::StagedPicture> up;
+    FramesUntilUpAndCopied(before + Pieces, MostFrames, up);
+    CHECK(MCHdArt::GpuFillNow().Fits);
+    CHECK_EQ(up.size(), Pieces);
+    CHECK_EQ(MCHdArt::GpuFillNow().Up, before + Pieces);
+    MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's plan, item 2): a mission up whole stays in once the load's fill is done, whatever its
 /// estimate (the bytes of its archives, some of which the GPU never takes): what's up is all of it (20 Nov, the A10's
 /// 4 GB card: whole missions ended 66-175 MB of the estimate over what went up, and 2x 21 and full 1 were counted out in
