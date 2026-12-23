@@ -793,6 +793,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** An internet room that comes back from a match's planning is listed as open after it's left to a player
   whose launcher started their game. Before, it was listed as in battle, and nobody could join.
 - **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
+- **Redux HD.** A player whose RESTART into an update was called off, as when the host's START came first, has RESTART
+  again in the rematch's room and in the next one they join. Before, they had none until they closed the game.
+- **Redux HD.** A co-op host's RESTART waits for a player still on the last mission's results. Before, that player could
+  be told that the connection was lost.
+- **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 
 ### Graphics and Text
 
