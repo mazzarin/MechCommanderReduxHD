@@ -105,6 +105,8 @@ public:
         std::string Help;
         bool TeamChat = false;
         int ChatOffset = 0;
+        /// <summary>The chat's tab lit behind MATCH OPTIONS' (it blinks for a line not seen).</summary>
+        bool ChatBlink = false;
         /// <summary>The times MATCH OPTIONS' rows were made.</summary>
         uint64_t OptionsMade = 0;
         /// <summary>The foot's box's lines, as drawn (UTF-8); none while it waits for nothing.</summary>

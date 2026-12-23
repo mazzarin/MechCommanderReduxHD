@@ -386,6 +386,13 @@ void MCRoomClassic::Take(bool optionsFront, bool teamChat, const std::string& ty
     _Box.Take(typed);
     Set("c_options_front", _OptionsFront, optionsFront);
     Set("c_team_chat", _TeamChat, teamChat);
+
+    // Port fix (Redux HD): what MODERN's room showed is seen: MULTIPLAYER CHAT's tab blinked behind MATCH OPTIONS for it,
+    // with nothing said too.
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
+    {
+        _ChatSeen = chat->get().Version;
+    }
 }
 
 void MCRoomClassic::OnShow()
@@ -967,6 +974,7 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .Help = _Help,
             .TeamChat = _TeamChat,
             .ChatOffset = _ChatScroll.Offset(),
+            .ChatBlink = _ChatBlink,
             .OptionsMade = _OptionsMade,
             .Waits = [this]
             {

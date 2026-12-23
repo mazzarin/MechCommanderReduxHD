@@ -741,6 +741,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   as said to the team, and not everyone got it.
 - **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
   Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
+- **Redux HD.** CLASSIC's MULTIPLAYER CHAT tab no longer blinks, after F7 from MODERN with MATCH OPTIONS in front, for
+  lines MODERN's room has shown.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while each team still has a player. Before, their games closed.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,

@@ -48,6 +48,7 @@
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <charconv>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -90,6 +91,7 @@ namespace
     constexpr std::string_view NoticesAddress = "127.0.0.1:29701";
     constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
     constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
+    constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1283,6 +1285,59 @@ TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab 
     Settle();
     SwitchStyle();
     CHECK(Classic().OptionsFront);
+}
+
+/// <summary>
+/// Port-only (Redux HD): CLASSIC's room taken from MODERN with MATCH OPTIONS in front: MULTIPLAYER CHAT's tab is still, for
+/// MODERN's room showed all that was said, or nothing was; a line said since blinks it. Red before: it blinked in a room
+/// where nobody had said anything.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's chat tab blinks for a line said since F7, not for what MODERN showed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(ChatTabAddress, false);
+    // Seen lit over more than its blink's whole second (MCRoomClassic's half seconds).
+    const auto blinks = []
+    {
+        constexpr auto Watched = std::chrono::milliseconds(1200);
+        const auto until = std::chrono::steady_clock::now() + Watched;
+        bool lit = false;
+
+        while (!lit && std::chrono::steady_clock::now() < until)
+        {
+            MCTestGuest::Step();
+            lit = Classic().ChatBlink;
+        }
+
+        return lit;
+    };
+
+    const auto toClassic = []
+    {
+        Screen().PressOptions();
+        Settle();
+        REQUIRE(MatchOptionsWindowShown());
+        SwitchStyle();
+        REQUIRE(Classic().OptionsFront);
+    };
+
+    REQUIRE(MultiPlayer()->Chat.Lines.empty());
+    toClassic();
+    CHECK(!blinks());
+
+    // Said in MODERN's room, which shows it.
+    SwitchStyle();
+    MultiPlayer()->Chat.AddLine("Ann is back.");
+    Settle();
+    toClassic();
+    CHECK(!blinks());
+    MultiPlayer()->Chat.AddLine("Bob is back.");
+    CHECK(blinks());
 }
 
 /// <summary>
