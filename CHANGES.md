@@ -756,8 +756,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Neither did anything.
 - **Redux HD.** A player removed from a MechCommander Online room during its match is told who removed them. Before,
   they could be told that the connection was lost.
-- **Redux HD.** A damaged co-op campaign with a 'Mech, vehicle or MechWarrior the game can't read is refused, and the
-  last good copy stays. Before, opening it, or getting it from a room's host, ended the game.
+- **Redux HD.** A damaged co-op campaign with a 'Mech, vehicle or MechWarrior the game can't read is refused. Before,
+  opening it, or getting it from a room's host, ended the game.
 - **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.
   Before, another letter showed in their place.
 - **Redux HD.** A player whose HOST GAME failed can join another's game after it. Before, their game took itself for
@@ -782,9 +782,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   gives a team none left that team nothing to buy with.
 - **Redux HD.** A player has one seat in a co-op campaign. Before, the host could give another to a connection its player
   had lost, or to another computer with a copy of the same user folder.
-- **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
 - **Redux HD.** An internet room that comes back from a match's planning is listed as open after it's left to a player
   whose launcher started their game. Before, it was listed as in battle, and nobody could join.
+- **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
 
 ### Graphics and Text
 
