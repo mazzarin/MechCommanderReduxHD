@@ -1152,6 +1152,36 @@ TEST_CASE("linkup: a host's last word while the window is held is acted on befor
 }
 
 /// <summary>
+/// Port-only (Redux HD): a guest leaves its session with what came while its window was held not acted on yet: none of it
+/// is, then or in the next session. Red before: the first of it was, with no session to act on it in.
+/// </summary>
+TEST_CASE("linkup: what came while the window was held goes with the session a guest leaves")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29142");
+    std::vector<uint32_t> received;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    SendBurstMessage(host, guest, 0);
+    SendBurstMessage(host, guest, 1);
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        host.ProcessMessages();
+        guest.HoldMessages();
+    }
+
+    REQUIRE(guestOnHost->VerifyList.empty());
+    CHECK_EQ(guest.HeldInOrder.size(), size_t{2});
+    REQUIRE(guest.LeaveSession());
+    guest.ProcessMessages();
+    CHECK(received.empty());
+    CHECK(guest.HeldInOrder.empty());
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): a player that stops answering holds up neither the host's frames nor the
 /// other player's messages; what waits for it never passes the room, and once it has verified nothing for the patience
 /// it's removed from the game. The host waited on it, 5 s a send, then passed the linkup's window.

@@ -118,8 +118,8 @@ bool MCSessionManager::ProcessHold()
         (system ? SystemMessages : ApplicationMessages).push_back(std::move(msg));
         const int processed = system ? ProcessSystemMessages() : ProcessApplicationMessages();
 
-        // The session ended, or this machine left it: what came behind it was that session's.
-        if (processed == -1 || MyPlayerID == 0)
+        // The session ended: what came behind it was that session's (one this machine left took it along: ForgetSession).
+        if (processed == -1)
         {
             HeldInOrder.clear();
             return false;

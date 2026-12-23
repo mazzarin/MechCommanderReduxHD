@@ -1651,6 +1651,8 @@ bool MCSessionManager::LeaveHandsOn() const
 bool MCSessionManager::ForgetSession()
 {
     MCInSession = false;
+    // Port-only (Redux HD, H010): what came of it while the window was held isn't the next session's.
+    HeldInOrder.clear();
 
     if (CurrentSession() == nullptr || MyPlayer() == nullptr)
     {
