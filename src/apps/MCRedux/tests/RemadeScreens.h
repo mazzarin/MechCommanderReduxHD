@@ -34,6 +34,8 @@ namespace MCRemadeTest
 {
     /// <summary>A test frame's length: the game's pace.</summary>
     inline constexpr float FrameSeconds = 1.0f / 15.0f;
+    /// <summary>A frame's length as the mouse moves over a remade screen, and is pressed: a screen's 60 a second.</summary>
+    inline constexpr float MouseFrame = 1.0f / 60.0f;
 
     /// <summary>The menus' layer, or the mission's (over the battlefield).</summary>
     enum class MCLayer : uint8_t
@@ -162,6 +164,63 @@ namespace MCRemadeTest
         }
 
         return true;
+    }
+
+    /// <summary>The element <paramref name="id"/> of <paramref name="screen"/>'s document, which must have it.</summary>
+    inline Rml::Element& ElementOf(const MCRmlScreen& screen, const std::string& id)
+    {
+        REQUIRE(screen.Document().has_value());
+        Rml::Element* element = screen.Document()->get().GetElementById(id);
+        REQUIRE(element != nullptr);
+        return *element;
+    }
+
+    /// <summary>
+    /// What <paramref name="selector"/> finds on row <paramref name="row"/> (round 15's rows hold their own buttons: a
+    /// store row's BUY, a force row's REFIT ALL and REPAIR ALL, its MechWarrior's photo).
+    /// </summary>
+    inline Rml::Element& OnRow(const MCRmlScreen& screen, const std::string& row, const std::string& selector)
+    {
+        Rml::Element* found = ElementOf(screen, row).QuerySelector(selector);
+        REQUIRE(found != nullptr);
+        return *found;
+    }
+
+    /// <summary>The middle of <paramref name="element"/>'s box, in the window's pixels.</summary>
+    inline Rml::Vector2f Middle(const Rml::Element& element)
+    {
+        auto& shown = const_cast<Rml::Element&>(element);
+        return shown.GetAbsoluteOffset(Rml::BoxArea::Border) + shown.GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+    }
+
+    /// <summary>A click of <paramref name="button"/> (SDL's) in the middle of <paramref name="element"/>.</summary>
+    inline void ClickOn(const Rml::Element& element, uint8_t button = SDL_BUTTON_LEFT)
+    {
+        const Rml::Vector2f at = Middle(element);
+        MCScreenInput::PixelMove(at.x, at.y, MouseFrame);
+        MCScreenInput::PixelButton(button, true, at.x, at.y, MouseFrame);
+        MCScreenInput::PixelButton(button, false, at.x, at.y, MouseFrame);
+    }
+
+    /// <summary>A left drag from <paramref name="from"/>'s middle to <paramref name="to"/>'s, held there for a frame.</summary>
+    inline void DragTo(const Rml::Element& from, const Rml::Element& to, bool release = true)
+    {
+        constexpr int32_t Steps = 4;
+        const Rml::Vector2f start = Middle(from);
+        const Rml::Vector2f end = Middle(to);
+        MCScreenInput::PixelMove(start.x, start.y, MouseFrame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, start.x, start.y, MouseFrame);
+
+        for (int32_t step = 1; step <= Steps; step++)
+        {
+            const Rml::Vector2f at = start + (end - start) * (static_cast<float>(step) / Steps);
+            MCScreenInput::PixelMove(at.x, at.y, MouseFrame);
+        }
+
+        if (release)
+        {
+            MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, end.x, end.y, MouseFrame);
+        }
     }
 
     /// <summary>

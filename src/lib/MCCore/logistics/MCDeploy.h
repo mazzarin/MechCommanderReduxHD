@@ -8,6 +8,10 @@
 // MISSION's checks. The moves change the deploy data as the original's did, and tell the other players in a match;
 // the sounds and the words are the caller's, since each screen says them its own way.
 
+#include <optional>
+
+#include "lib/MCOptionalRef.h"
+
 class MCLogMech;
 class MCLogPart;
 
@@ -26,9 +30,10 @@ namespace MCDeploy
 
     /// <summary>
     /// The units READY AREA lists, in the original's order: the force's mechs with a pilot not in the drop, then its
-    /// vehicles not in it (MCBriefingScreen::SetUpDeploy's pane).
+    /// vehicles not in it (MCBriefingScreen::SetUpDeploy's pane); <paramref name="carried"/>, picked up, in its place
+    /// among them too.
     /// </summary>
-    std::vector<std::shared_ptr<MCLogPart>> ReadyUnits();
+    std::vector<std::shared_ptr<MCLogPart>> ReadyUnits(MCOptionalRef<const MCLogPart> carried = std::nullopt);
     /// <summary>
     /// Port-only (the WIP 14 review): how many units <see cref="ReadyUnits"/> lists, counted without building the list
     /// (the campaign screen asks each frame).
@@ -134,6 +139,17 @@ namespace MCDeploy
     /// <summary>A lifted unit put nowhere: back in READY AREA, it and its pilot out of the drop (the original's drop).</summary>
     void Unlift(MCLogPart& part);
 
+    /// <summary>
+    /// A unit picked up to be carried: the player's from its slot <paramref name="slot"/> (out of the drop, its tons off,
+    /// marked as <see cref="Lift"/> marks one), else from READY AREA (<see cref="Lift"/>).
+    /// </summary>
+    MCRefusal PickUp(MCLogPart& part, std::optional<size_t> slot);
+    /// <summary>
+    /// A carried unit put down on slot <paramref name="slot"/> (<see cref="Place"/>); on none, or refused there, it's
+    /// back in READY AREA (<see cref="Unlift"/>). Escape, or its page left, puts it down on the slot it came from (its
+    /// tons were taken off it, so it fits).
+    /// </summary>
+    MCRefusal PutDown(MCLogPart& part, std::optional<size_t> slot);
     /// <summary>The group whose key is held (1, 2 or 3), for the right button's send to it; none with none held.</summary>
     std::optional<size_t> HeldGroup();
 
@@ -150,9 +166,9 @@ namespace MCDeploy
     MCRefusal Place(MCLogPart& part, size_t slot);
 
     /// <summary>
-    /// The right button's send: <paramref name="part"/> into the first open empty slot of group <paramref name="group"/>
-    /// (1, 2 or 3 held: up to its first closed slot), else of the whole drop; held by the ready lock as
-    /// <see cref="Place"/> is.
+    /// The right button's send: a lifted <paramref name="part"/> into the first open empty slot of group
+    /// <paramref name="group"/> (1, 2 or 3 held: up to its first closed slot), else of the whole drop; held by the ready
+    /// lock as <see cref="Place"/> is. Refused, it's back in READY AREA (<see cref="Unlift"/>).
     /// </summary>
     MCRefusal Send(MCLogPart& part, std::optional<size_t> group);
 
@@ -179,6 +195,10 @@ namespace MCDeploy
         Refused,
         /// <summary>The player owns more units than the limit (a mission's salvage): the original's string 0x373.</summary>
         TooManyUnits,
+        /// <summary>Port-only (Redux HD): a ready co-op player's press, taking it back (<see cref="PickAgain"/>).</summary>
+        PickedAgain,
+        /// <summary>A ready player's press that does nothing: the button stays down, as 1998's.</summary>
+        Held,
     };
 
     /// <summary>Whether BEGIN MISSION is lit (the original's launch button art): <see cref="MCBegin::Ready"/>'s first two.</summary>
@@ -187,7 +207,7 @@ namespace MCDeploy
     /// <summary>
     /// BEGIN MISSION pressed (the original's Launch, without its sounds or words): single player, the mission
     /// requested when the units are within their limit; a match, the player said ready (SendReadyForBattle and its chat
-    /// line). What it did.
+    /// line). Pressed by a ready player, it's taken back or stays down. What it did.
     /// </summary>
     MCBegin Begin();
 

@@ -772,7 +772,7 @@ void MCRmlScreen::EmptyChatBox(Rml::Element& box)
     }
 }
 
-bool MCRmlScreen::OnChangeIn(const std::string& id, std::function<void(const std::string& control, int value)> act)
+bool MCRmlScreen::OnChangeIn(const std::string& id, std::function<void(const Rml::Element& control, int value)> act)
 {
     const MCOptionalRef<Rml::Element> element = ElementById(id);
 
@@ -783,13 +783,15 @@ bool MCRmlScreen::OnChangeIn(const std::string& id, std::function<void(const std
     }
 
     // A control's change rises to it (RmlUi's change event bubbles), from its target.
-    auto action = std::make_shared<MCAction>(weak_from_this(),
-                                             [act = std::move(act)](Rml::Event& event)
-                                             {
-                                                 const Rml::Element* target = event.GetTargetElement();
-                                                 act(target != nullptr ? target->GetId() : Rml::String(),
-                                                     event.GetParameter<int>("value", 0));
-                                             });
+    auto action =
+        std::make_shared<MCAction>(weak_from_this(),
+                                   [act = std::move(act)](Rml::Event& event)
+                                   {
+                                       if (const Rml::Element* target = event.GetTargetElement(); target != nullptr)
+                                       {
+                                           act(*target, event.GetParameter<int>("value", 0));
+                                       }
+                                   });
     element->get().AddEventListener(Rml::EventId::Change, action.get());
     _Listening.push_back(MCListening{.Element = element->get().GetObserverPtr(),
                                      .Event = static_cast<int>(Rml::EventId::Change),

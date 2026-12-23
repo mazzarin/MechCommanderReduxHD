@@ -824,11 +824,46 @@ void MCMechBay::BuyForRefit(const MCRefitPlan& plan)
     for (const MCRefitBuy& buy : plan.Buys)
     {
         std::shared_ptr<MCLogInventoryItem> spare;
+        MCStore::BuyParts(*buy.StorePart, buy.Count, buy.Each, spare);
+    }
+}
 
-        // A spare new, or back from none, gets its row, as the store's BUY does.
-        if (MCStore::BuyParts(*buy.StorePart, buy.Count, buy.Each, spare) == MCStore::MCPartRow::Listed)
+MCMechBay::MCRefitAsk MCMechBay::RefitAsks(const MCRefitPlan& plan)
+{
+    if (!plan.Damaged)
+    {
+        return MCRefitAsk::Nothing;
+    }
+
+    if (plan.Cost > ResourcePoints)
+    {
+        return MCRefitAsk::Strip;
+    }
+
+    return plan.Cost == 0 && plan.Drops.empty() ? MCRefitAsk::AtOnce : MCRefitAsk::Buy;
+}
+
+void MCMechBay::RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const MCRefitPlan& plan, bool ok)
+{
+    switch (RefitAsks(plan))
+    {
+        case MCRefitAsk::Nothing:
+            break;
+        case MCRefitAsk::AtOnce:
+            static_cast<void>(RefitEach(mechs, false));
+            break;
+        case MCRefitAsk::Strip:
+            static_cast<void>(RefitEach(mechs, ok));
+            break;
+        case MCRefitAsk::Buy:
         {
-            GlobalLog()->ReIndexInventory();
+            if (ok)
+            {
+                BuyForRefit(plan);
+                static_cast<void>(RefitEach(mechs, true));
+            }
+
+            break;
         }
     }
 }
@@ -1001,6 +1036,23 @@ bool MCMechBay::Fit(MCLogMech& mech, uint8_t masterID)
     return true;
 }
 
+bool MCMechBay::FitSpare(MCLogMech& mech, MCLogInventoryItem& part)
+{
+    if (--part.Count == 0)
+    {
+        GlobalLog()->ReIndexInventory();
+    }
+
+    if (Fit(mech, part.MasterID))
+    {
+        return true;
+    }
+
+    ++part.Count;
+    GlobalLog()->ReIndexInventory();
+    return false;
+}
+
 namespace
 {
     /// <summary>
@@ -1078,6 +1130,7 @@ MCMechBay::MCSpareRow MCMechBay::ToSpares(const MCTaken& taken, std::shared_ptr<
     }
 
     spare->Count = 1;
+    GlobalLog()->ReIndexInventory();
     return MCSpareRow::Listed;
 }
 
@@ -1126,6 +1179,7 @@ std::shared_ptr<MCLogWarrior> MCMechBay::PilotOut(MCLogMech& mech)
     pilot->Assigned = false;
     logistics.SetPilot(mech.SlotIndex, -1);
     logistics.ReorderWarriors();
+    logistics.NumberPilots();
     mech.CalcBR();
     mech.CalcPilotModifier();
     return pilot;
@@ -1161,6 +1215,18 @@ void MCMechBay::Board(MCLogWarrior& warrior, MCLogMech& mech, int32_t row)
     // The repair block's battle rating paint worked it out (the row draws it each frame).
     mech.CalcBR();
     logistics.SetPilot(row, pilotRow);
+    logistics.NumberPilots();
+}
+
+void MCMechBay::BoardOver(MCLogWarrior& warrior, MCLogMech& mech)
+{
+    if (mech.PilotIndex >= 0)
+    {
+        PilotOut(mech);
+    }
+
+    Assign(warrior);
+    Board(warrior, mech, mech.SlotIndex);
 }
 
 void MCMechBay::MakeRoomInDrop(bool vehicle)
@@ -1190,11 +1256,13 @@ bool MCMechBay::JoinForce(MCLogMech& mech)
     // The original's pick-up assigns the mech; its drop on the force keeps it there unless the force is past its size.
     mech.Assigned = true;
     GlobalLog()->ReorderMechs();
+    GlobalLog()->NumberMechs();
 
     if (ForceFull())
     {
         mech.Assigned = false;
         GlobalLog()->ReorderMechs();
+        GlobalLog()->NumberMechs();
         return false;
     }
 
@@ -1206,11 +1274,13 @@ bool MCMechBay::JoinForce(MCLogVehicle& vehicle)
 {
     vehicle.Assigned = true;
     GlobalLog()->ReorderVehicles();
+    GlobalLog()->NumberVehicles();
 
     if (ForceFull())
     {
         vehicle.Assigned = false;
         GlobalLog()->ReorderVehicles();
+        GlobalLog()->NumberVehicles();
         return false;
     }
 
@@ -1239,6 +1309,7 @@ bool MCMechBay::LeaveForce(MCLogMech& mech)
         logistics.ShiftPilots(pilotIndex, -1);
         logistics.SetPilot(row, -1);
         logistics.ReorderWarriors();
+        logistics.NumberPilots();
     }
 
     // Off the drop slots (the original took the mech's briefing block off the screen or the deploy pane; the pane is
@@ -1266,6 +1337,7 @@ bool MCMechBay::LeaveForce(MCLogMech& mech)
     mech.Deployed = false;
     mech.Assigned = false;
     logistics.ReorderMechs();
+    logistics.NumberMechs();
     return freed;
 }
 
@@ -1276,6 +1348,7 @@ void MCMechBay::LeaveForce(MCLogVehicle& vehicle)
     vehicle.Deployed = false;
     vehicle.Assigned = false;
     logistics.ReorderVehicles();
+    logistics.NumberVehicles();
 }
 
 std::shared_ptr<MCLogInventoryItem> MCMechBay::AddSpare(uint8_t masterID)

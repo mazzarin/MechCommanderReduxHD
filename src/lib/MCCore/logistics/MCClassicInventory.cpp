@@ -116,11 +116,7 @@ int MCClassicInventory::ContentHeightOf(size_t rows)
 
 void MCClassicInventory::SetUp(MCTab tab, bool resetScroll, bool blank)
 {
-    if (GlobalLog() != nullptr)
-    {
-        GlobalLog()->CurrentInvTab = static_cast<int32_t>(tab);
-    }
-
+    _Host.Open().Kind = static_cast<int>(tab);
     ShowTab(tab, resetScroll, blank);
 }
 

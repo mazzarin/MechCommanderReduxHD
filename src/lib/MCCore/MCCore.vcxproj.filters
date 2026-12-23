@@ -3354,6 +3354,9 @@
     <ClInclude Include="sound\MCHdAudio.h">
       <Filter>sound</Filter>
     </ClInclude>
+    <ClInclude Include="sound\MCMenuSounds.h">
+      <Filter>sound</Filter>
+    </ClInclude>
     <ClInclude Include="sound\MCMusicAhead.h">
       <Filter>sound</Filter>
     </ClInclude>

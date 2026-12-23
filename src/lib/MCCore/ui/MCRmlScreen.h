@@ -339,9 +339,9 @@ protected:
     static void EmptyChatBox(Rml::Element& box);
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a change of any control inside element <paramref name="id"/> (rows put in
-    /// it again as the screen goes): <paramref name="act"/> with the control's id and its new choice.
+    /// it again as the screen goes): <paramref name="act"/> with the control and its new choice.
     /// </summary>
-    bool OnChangeIn(const std::string& id, std::function<void(const std::string& control, int value)> act);
+    bool OnChangeIn(const std::string& id, std::function<void(const Rml::Element& control, int value)> act);
     /// <summary>
     /// Calls <paramref name="act"/> with each <paramref name="event"/> on the element <paramref name="id"/> or under it
     /// (a list's clicks, a box's right-click); false without one. Taken off the element before the document closes.

@@ -260,7 +260,6 @@ auto MCLogistics::Start() -> void
     MCFilesAhead::StartNoting();
     AutoPlayMovie = false;
     NoteTop(MCScreenFlow::NoScreen);
-    CurrentInvTab = 0;
     CurrentMission = -1;
     NextWarriorID = 1;
     ResourcePoints = -9999;

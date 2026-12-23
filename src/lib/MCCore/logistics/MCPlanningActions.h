@@ -38,10 +38,6 @@ namespace MCPlanningActions
     /// <summary>Why an action wasn't done here.</summary>
     enum class MCAway : uint8_t
     {
-        /// <summary>A co-op guest's: sent to the host as an order and not done here (none now: every order is shown at once).</summary>
-        Sent,
-        /// <summary>A co-op guest's: refused while an order was out (none now: orders go one after another).</summary>
-        Waiting,
         /// <summary>A co-op guest's: the thing isn't in its seat's lists (nothing to name in an order); nothing done or sent.</summary>
         NotHeld,
         /// <summary>The store doesn't take it now (MCStore::Offer says why): nothing done or sent.</summary>
@@ -96,17 +92,6 @@ namespace MCPlanningActions
     };
 
     /// <summary>
-    /// Port-only (Redux HD): whether the store still sells <paramref name="quantity"/> of what the co-op host agreed to buy
-    /// (another player's order may have taken them while its window was open, or its row carried: the host's screens
-    /// aren't held back as a guest's are); when not, a refusal naming it is answered (<see cref="TakeAnswer"/>), as a
-    /// guest's is. Always outside a co-op host's planning.
-    /// </summary>
-    bool StillSold(const MCPurMech& purMech, int32_t quantity);
-    bool StillSold(const MCPurPilotData& pilot);
-    bool StillSold(const MCLogInventoryItem& part, int32_t quantity);
-    bool StillSold(const MCPurVehicle& purVehicle, int32_t quantity);
-
-    /// <summary>
     /// How many times what the planning's screens show has changed but by them: a co-op seat's state (or a save) read into
     /// the logistics, its lists and the shop's new ones, or a guest's order done on the host's shop (<see
     /// cref="ChangedElsewhere"/>). A screen holding a pick finds it again by what it was once this changes.
@@ -152,8 +137,11 @@ namespace MCPlanningActions
     /// <param name="replaced">Whether the seat was replaced (else the orders still out stand as shown, not done again).</param>
     void Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced = true);
 
-    /// <summary>The thing the oldest order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
-    std::string WaitingOn();
+    /// <summary>
+    /// This game's orders out (a co-op guest's), oldest first: what the host has been asked and hasn't answered (the
+    /// tests, which answer them themselves).
+    /// </summary>
+    std::vector<MCCoopOrder> OrdersOut();
 
     // ---- MCStore's (logistics/MCStore.h): a guest's, an order each ----
 
@@ -204,6 +192,8 @@ namespace MCPlanningActions
     int32_t PutDownSpare(MCLogInventoryItem& part, bool back);
     /// <summary>A part fitted (its spare's count the caller's, as MCMechBay's): a guest's order FitPart.</summary>
     MCActed<bool> Fit(MCLogMech& mech, uint8_t masterID);
+    /// <summary>A copy of a spare fitted whole, off its row or left on it (MCMechBay::FitSpare): a guest's order FitPart.</summary>
+    MCActed<bool> FitSpare(MCLogMech& mech, MCLogInventoryItem& part);
     /// <summary>1998's REFIT ALL (the spares alone): a guest's order RefitSpares; the parts with no spare are those left damaged.</summary>
     MCActed<std::string> Refit(MCLogMech& mech, std::vector<std::shared_ptr<MCLogInventoryItem>>& used);
     MCActed<void> StripUnrepaired(MCLogMech& mech);
@@ -220,13 +210,6 @@ namespace MCPlanningActions
     /// <summary>REPAIR FORCE (MCMechBay::RepairEach of MCMechBay::ForceToRepair()): a guest's order RepairForce.</summary>
     MCActed<bool> RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
     /// <summary>
-    /// The remade REFIT ALL's and REFIT FORCE's steps (MCMechBay::RefitEach, BuyForRefit), single player's and the host's:
-    /// a guest's refit is one order (<see cref="SendRefit"/>), so these send nothing there (NotHeld, logged).
-    /// </summary>
-    MCActed<std::vector<std::vector<std::string>>> RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs,
-                                                             bool strip);
-    MCActed<void> BuyForRefit(const MCMechBay::MCRefitPlan& plan);
-    /// <summary>
     /// The spare <paramref name="warrior"/> aboard <paramref name="mech"/>, one aboard to the spares first (MCMechBay's
     /// PilotOut, Assign and Board, the lists numbered): a guest's order BoardPilot.
     /// </summary>
@@ -237,12 +220,11 @@ namespace MCPlanningActions
     /// </summary>
     MCActed<void> MovePilot(MCLogMech& from, MCLogMech& to);
     /// <summary>
-    /// A guest's remade REFIT ALL on <paramref name="mech"/>, or REFIT FORCE (MCMechBay::ForceToRefit()) with none,
-    /// <paramref name="ok"/> the player's answer to its question: its order (RefitMech, RefitForce), which the host does as
-    /// the screen does (MCCoopOrders' DoRefit). Single player's and the host's the screen does itself, asking between its
-    /// steps; there this does nothing (NotHeld, logged).
+    /// The remade REFIT ALL (<paramref name="mechs"/> its one 'Mech) or REFIT FORCE (<paramref name="force"/>: MCMechBay's
+    /// ForceToRefit) done as the player answered its question, <paramref name="ok"/> (MCMechBay::RefitAnswered): a guest's
+    /// one order (RefitMech, RefitForce), which its host does the same way.
     /// </summary>
-    MCActed<void> SendRefit(MCOptionalRef<MCLogMech> mech, bool ok);
+    MCActed<void> RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool force, bool ok);
 
     // ---- A unit picked, found again once the lists are replaced (Replaced) ----
 
@@ -272,4 +254,47 @@ namespace MCPlanningActions
     /// its list (none when the list is empty).
     /// </summary>
     std::shared_ptr<MCLogPart> Find(const MCUnitKey& key, bool nearest = true);
+
+    /// <summary>
+    /// A unit a planning page has open, the same one once a co-op seat's lists are replaced under it (<see
+    /// cref="Replaced"/>).
+    /// </summary>
+    class MCOpenUnit
+    {
+    public:
+        MCOpenUnit() = default;
+        /// <summary>
+        /// Its key taken as it's opened, not only as it's next shown: a seat read back before a page's first frame found
+        /// none, and lost it.
+        /// </summary>
+        MCOpenUnit(const std::shared_ptr<MCLogPart>& unit);
+
+        std::shared_ptr<MCLogPart> Get() const { return _Unit.lock(); }
+        /// <summary>Each frame, before it's shown: found again by what it was if the lists were replaced.</summary>
+        void Follow();
+
+    private:
+        std::weak_ptr<MCLogPart> _Unit;
+        std::optional<MCUnitKey> _Key;
+        uint64_t _Replaced = 0;
+    };
+
+    /// <summary>
+    /// What the planning pages have open, one for both menu styles (MCCampaignScreen holds it; each reads it and writes
+    /// it), so F7 hands nothing over.
+    /// </summary>
+    struct MCOpen
+    {
+        /// <summary>The goods INVENTORY and PURCHASING's store list: 'Mechs, MechWarriors, components, vehicles (0 to 3).</summary>
+        int Kind = 0;
+        /// <summary>The unit BRIEFING's box (CLASSIC's) or foot row (MODERN's) shows.</summary>
+        MCOpenUnit Unit;
+        /// <summary>The unit the 'MECH BAY works on: a force's row picked, in MODERN one just out of the force too.</summary>
+        MCOpenUnit Worked;
+        /// <summary>
+        /// Whether a line typed in a match's chat goes to the team, or to all. Each style starts its own way: MODERN to the
+        /// team, CLASSIC to all, as release 12's TEAM starts out.
+        /// </summary>
+        bool ToTeam = false;
+    };
 }

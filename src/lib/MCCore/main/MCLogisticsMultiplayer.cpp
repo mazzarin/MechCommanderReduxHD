@@ -38,6 +38,7 @@
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMoverGroup.h"
+#include "sound/MCMenuSounds.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 
@@ -1089,7 +1090,7 @@ auto MCLogistics::HandlePrepareScenarioMessage() -> bool
         return false;
     }
 
-    SoundSystem()->PlayInterfaceSample(0x3a);
+    SoundSystem()->PlayInterfaceSample(MCMenuSounds::BeginSound);
     Mission()->RequestScenario(MpMissionName);
     return true;
 }

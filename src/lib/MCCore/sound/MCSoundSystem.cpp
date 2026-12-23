@@ -1422,6 +1422,11 @@ void MCSoundSystem::PutBackMusic(const MCPlayingMusic& music)
 
 int32_t MCSoundSystem::PlayBettySample(uint32_t bettyId)
 {
+    if (OnAsked)
+    {
+        OnAsked({.Kind = MCAskedSound::MCKind::Betty, .Id = bettyId});
+    }
+
     if (UseSound == 0 || bettyId >= BETTY_SAMPLES)
     {
         return -1;
@@ -1466,6 +1471,11 @@ int32_t MCSoundSystem::PlayDigitalSample(uint32_t sampleId, uint32_t, MCOptional
 
 int32_t MCSoundSystem::PlayInterfaceSample(uint32_t sampleId)
 {
+    if (OnAsked)
+    {
+        OnAsked({.Kind = MCAskedSound::MCKind::Interface, .Id = sampleId});
+    }
+
     return PlaySample(sampleId, std::nullopt, false, false, InterfaceLevel);
 }
 
@@ -1607,6 +1617,11 @@ void MCSoundSystem::StopDigitalMusic()
 
 int32_t MCSoundSystem::PlayPilotSpeech(std::string_view fileName, int32_t speechId)
 {
+    if (OnAsked)
+    {
+        OnAsked({.Kind = MCAskedSound::MCKind::PilotSpeech, .Id = static_cast<uint32_t>(speechId)});
+    }
+
     if (GlobalLog() == nullptr || !PilotLogisticsSpeech.empty())
     {
         return 0;

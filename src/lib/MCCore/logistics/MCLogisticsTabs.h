@@ -210,10 +210,10 @@ public:
     /// </summary>
     bool Holds() const { return _Deal.has_value() || _Hold.has_value() || !_Lifted.empty(); }
     /// <summary>
-    /// Port-only: the kind of goods and the lab's unit as CLASSIC leaves them, before the tabs show again: a kind it
-    /// didn't change keeps what was picked here.
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): back from CLASSIC, before the lists are filled: what was picked among
+    /// goods or in a 'Mech it has turned from is let go.
     /// </summary>
-    void Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab);
+    void Resume();
 
     /// <summary>PURCHASING (or the 'MECH BAY) shown: everything read afresh.</summary>
     void Show(MCCampaignScreen::MCTab tab);
@@ -238,9 +238,8 @@ public:
     /// <summary>A frame: the lists read again when the data changed; whether anything shown changed.</summary>
     bool OnFrame();
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered (every
-    /// frame, whichever tab shows): its thing no longer pending; done, what follows it (a 'Mech that joined the force
-    /// into the lab); refused, the refusal's sound and its sentence. Whether anything shown changed.
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op order the host refused (every
+    /// frame, whichever tab shows): the refusal's sound and its sentence. Whether anything shown changed.
     /// </summary>
     bool Answers();
     /// <summary>A press, release or move of the mouse over the document.</summary>
@@ -280,7 +279,7 @@ public:
     /// A control in a row changed (OnChangeIn): a store row's A W J (<c>variants3</c>), the picked force row's sliders
     /// (<c>armor</c>, <c>structure</c>, <c>engine</c>).
     /// </summary>
-    void RowChange(const std::string& control, int choice);
+    void RowChange(const Rml::Element& control, int choice);
     /// <summary>A click in the rows: the picked store row's BUY, a force row's REFIT ALL or REPAIR ALL (its 'Mech's).</summary>
     void RowClick(Rml::Event& event);
     /// <summary>
@@ -314,7 +313,7 @@ public:
     void RefitForce();
 
     /// <summary>What shows (the tests read it).</summary>
-    MCKind Kind() const { return static_cast<MCKind>(_Kind); }
+    MCKind Kind() const;
     /// <summary>The 'MECH BAY's force rows, in the force's order.</summary>
     const std::vector<MCCampaignScreen::MCUnitRow>& Rows() const { return _Rows; }
     /// <summary>INVENTORY INFORMATION: whether it shows, its name, its fields, SELL's price and whether it sells.</summary>
@@ -344,7 +343,7 @@ public:
     const MCRepair& StructureRepair() const { return _Structure; }
     const MCRepair& EngineRepair() const { return _Engine; }
     /// <summary>The unit the lab shows, the unit or thing picked.</summary>
-    std::shared_ptr<MCLogPart> LabUnit() const { return _LabPart.lock(); }
+    std::shared_ptr<MCLogPart> LabUnit() const;
     /// <summary>The unit a card stands for (<paramref name="place"/> Force or Stored), if any.</summary>
     std::shared_ptr<MCLogPart> UnitAt(MCPlace place, size_t index) const;
     /// <summary>Whether the lab's 'Mech can be repaired here (a force 'Mech's, outside a match): sliders, not meters.</summary>
@@ -354,6 +353,8 @@ public:
     /// of one, a repair slider), which BRIEFING hides.
     /// </summary>
     bool FocusInRows() const;
+    /// <summary>Whether the mouse holds one of the 'MECH BAY's sliders pressed (Port-only, co-op).</summary>
+    bool SliderHeld() const;
     /// <summary>REPAIR FORCE: whether anything in the force needs it, and its price ("" when it costs nothing).</summary>
     bool CanRepairForce() const { return _CanRepairForce; }
     const std::string& RepairForcePrice() const { return _RepairForcePrice; }
@@ -490,10 +491,6 @@ private:
     /// its name, nearest its row); one gone, with <paramref name="nearest"/>, the nearest row of its list; else none.
     /// </summary>
     std::optional<MCThing> Again(const MCThingKey& key, bool nearest) const;
-    /// <summary>Port-only: whether <paramref name="thing"/> waits on a co-op guest's order out (its card says so).</summary>
-    bool Pending(const MCThing& thing) const;
-    /// <summary>Port-only: <paramref name="thing"/> waits on the order just sent (none: the whole force's).</summary>
-    void Waits(const MCThing& thing);
     /// <summary>
     /// Port-only: the picks found again by their keys once a co-op seat's state has replaced the lists under the screen
     /// (MCPlanningActions::Replaced changed), and their keys kept as the lists stand (Fill's end).
@@ -505,18 +502,6 @@ private:
     /// left and the points paying: a co-op player may have bought while its window was open.
     /// </summary>
     static bool StillSold(const MCDeal& deal);
-    /// <summary>
-    /// Port-only: a co-op guest's order out (MCPlanningActions::Waiting): the move refused with its sound, nothing done.
-    /// </summary>
-    static bool Held();
-    /// <summary>
-    /// Port-only: what a planning action did: done here (true); sent to the co-op host (<paramref name="thing"/> shown
-    /// pending until its answer); refused while one is out (its sound). Whether it was done here.
-    /// </summary>
-    template <class T> bool Acted(const MCPlanningActions::MCActed<T>& acted, const MCThing& thing);
-    /// <summary>A co-op guest's REFIT ALL or REFIT FORCE: its question asked first, the answer its one order.</summary>
-    static void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                           bool force);
     /// <summary>The refit window's text: the price of the store's parts, then what comes off (MCMechBay::PlanRefit's).</summary>
     static std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force);
     /// <summary>
@@ -567,6 +552,8 @@ private:
     /// button and drags.
     /// </summary>
     void MoveUnit(const MCThing& thing);
+    /// <summary>1998's pick-up's sound, for a thing not in hand already (a drag's was heard as it began).</summary>
+    void PlayPickedUp() const;
     /// <summary>A unit in or out of the force (1998's drag between the force and the inventory).</summary>
     /// <returns>Whether it joined (else the force is full, said as 1998's).</returns>
     bool IntoForce(MCLogPart& unit);
@@ -591,6 +578,9 @@ private:
     /// The lab's mech when it is one the player can work on (a force mech, not one stored in the INVENTORY).
     /// </summary>
     std::shared_ptr<MCLogMech> WorkedMech() const;
+    /// <summary><paramref name="unit"/> the one worked on, a 'Mech's sliders' floor and scale its own (<see cref="ReadKnobs"/>).</summary>
+    void WorkOn(const std::shared_ptr<MCLogPart>& unit);
+    void ReadKnobs();
     /// <summary>Every binding marked changed; or the one bound as <paramref name="name"/>.</summary>
     void Changed();
     void Changed(const std::string& name);
@@ -611,7 +601,9 @@ private:
     std::optional<MCHold> _Hold;
     /// <summary>The FORCE card a held MechWarrior would board (edged cyan).</summary>
     std::optional<size_t> _Landing;
-    std::weak_ptr<MCLogPart> _LabPart;
+    /// <summary>What was open as the lists were last filled: CLASSIC may have turned to other goods or another 'Mech since.</summary>
+    MCKind _ListedKind = MCKind::Mechs;
+    std::weak_ptr<MCLogPart> _ListedLab;
     /// <summary>The lab mech's knobs (where it arrived), read as it is picked.</summary>
     MCMechBay::MCKnobs _Knobs;
     std::vector<MCThing> _ForceThings;
@@ -620,29 +612,21 @@ private:
     std::vector<MCThing> _StockThings;
     std::vector<MCThing> _FitThings;
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the picks' keys as the lists last stood, the count of
-    /// the lists' replacements they were kept at, and a co-op guest's thing its order out is on (shown pending).
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the picks' keys as the lists last stood, and the count
+    /// of the lists' replacements they were kept at.
     /// </summary>
     std::optional<MCThingKey> _PickedKey;
     std::optional<MCThingKey> _InvPickedKey;
-    std::optional<MCThingKey> _LabKey;
     std::optional<MCThingKey> _DealKey;
     /// <summary>Port-only: each store 'Mech's shown variant, by its first variant's file (a co-op seat's state resets them).</summary>
     std::map<std::string, int32_t> _ShownVariants;
-    std::optional<MCThingKey> _PendingKey;
     uint64_t _Replaced = 0;
-    std::optional<MCThing> _Pending;
-    /// <summary>Port-only: the order out is a whole force's (REPAIR FORCE, REFIT FORCE): every force row waits on it.</summary>
-    bool _PendingForce = false;
-    /// <summary>Port-only: a slider of the 'Mech an order is out on, dragged on meanwhile: its last place (Answers sends it).</summary>
-    std::optional<std::pair<MCMechBay::MCKnob, int>> _KnobWanted;
     /// <summary>A refused move's reason under its card, and when it goes.</summary>
     std::optional<MCThing> _WhyThing;
     std::string _WhyText;
     double _WhyUntil = 0;
 
     // The model's values.
-    int _Kind = 0;
     /// <summary>What the INVENTORY shows (an MCStock): the kind's.</summary>
     int _StockKind = 0;
     std::string _StockCount;
@@ -667,6 +651,8 @@ private:
     std::vector<MCGood> _StockGoods;
     /// <summary>The card a drag holds (one or none), and where it is (pixels).</summary>
     std::vector<MCGood> _Lifted;
+    /// <summary>What's moved now was dragged: its drop is on (<see cref="PlayPickedUp"/>).</summary>
+    bool _InHand = false;
     std::string _LiftedLeft;
     std::string _LiftedTop;
     bool _DealOpen = false;
@@ -702,9 +688,6 @@ private:
     /// spares alone, then 1998's question whether to take off what is still damaged.
     /// </summary>
     static void Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
-    /// <summary>The refit with the spares alone, then 1998's question (the store's parts, <paramref name="cost"/> RP, not paid for).</summary>
-    static void RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                int32_t cost, bool force);
 };
 
 namespace MCLogisticsTabsWords

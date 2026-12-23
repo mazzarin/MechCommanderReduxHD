@@ -74,17 +74,15 @@ namespace
     constexpr std::array<uint32_t, Buttons> ButtonHelp = {0x286, 0x1e, 0x41, 0x42};
     constexpr uint32_t PointsHelp = 0x1f;
     constexpr int StringBuffer = 0xfe;
-    constexpr uint32_t ButtonSound = MCClassicParts::TabSound;
-    using MCClassicParts::PickedUpSound;
-    using MCClassicParts::PlacedSound;
-    using MCClassicParts::RefusedSound;
+    using MCMenuSounds::BeginRefusedBetty;
+    using MCMenuSounds::BeginSound;
+    using MCMenuSounds::IncomingBetty;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
+    using MCMenuSounds::TabSound;
+    using MCMenuSounds::TooHeavyBetty;
     constexpr uint32_t TooHeavyString = 0x4c;
-    constexpr uint32_t TooHeavyBetty = 0;
-    constexpr uint32_t LaunchRefusedBetty = 0x1b;
-    constexpr uint32_t IncomingBetty = 0x1a;
-
-    /// <summary>The slide between pages' sound (release 12's MCLogistics::Transition).</summary>
-    constexpr uint32_t SlideSound = 0x36;
 
     /// <summary>BRIEFING's pictures (release 12's MCBriefingScreen).</summary>
     constexpr std::string_view Background = MCClassicTokens::Campaign::Picture;
@@ -139,7 +137,7 @@ namespace
     constexpr std::string_view MessageMiddleArt = "art:dbox_middle";
     constexpr std::string_view MessageBottomArt = "art:dbox_bottom";
     constexpr std::string_view MessageOkArt = "art:bh_okay";
-    constexpr uint32_t MessageOkSound = MCClassicParts::PlacedSound;
+    constexpr uint32_t MessageOkSound = PlacedSound;
     /// <summary>The refit question (release 12's MCRefitDialog): its CANCEL, its words (string 0x54, then 0x62).</summary>
     constexpr std::string_view MessageCancelArt = "art:bh_cancl";
     constexpr uint32_t RefitQuestionString = 0x54;
@@ -436,13 +434,12 @@ bool MCCampaignClassic::Holds() const
     return _Carry.has_value() || _Message.has_value() || _Slide.has_value() || _Purchase.Holds() || _MechBay.Holds();
 }
 
-MCCampaignClassic::MCHandover MCCampaignClassic::Leave()
+void MCCampaignClassic::Leave()
 {
     OnHide();
     _Model.reset();
     // The mouse is over nothing here as it comes back.
     _Ticker.clear();
-    return {.Kind = KindShown(), .Unit = _BoxUnit.lock(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
 }
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
@@ -450,45 +447,36 @@ MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
     return _Page == MCTab::MechBay ? _MechBay.ShownTab() : _Purchase.StoreTab();
 }
 
-void MCCampaignClassic::Resume(MCTab tab, const MCHandover& from)
+void MCCampaignClassic::Resume(MCTab tab)
 {
-    const bool changed = from.Kind != KindShown();
+    // (A page set up afresh empties the box.)
+    const MCPlanningActions::MCOpenUnit boxed = Open().Unit;
+    const auto kind = static_cast<MCClassicInventory::MCTab>(Open().Kind);
+    const std::optional<MCClassicInventory::MCTab> turned = kind != KindShown() ? std::optional(kind) : std::nullopt;
 
-    if (changed && GlobalLog() != nullptr)
+    if (!SetUpOnce())
     {
-        GlobalLog()->CurrentInvTab = static_cast<int32_t>(from.Kind);
+        SetUp(tab);
     }
-
-    if (tab != _Page)
+    else if (tab != _Page)
     {
         ShowPage(tab);
     }
     else if (tab == MCTab::Purchasing)
     {
-        _Purchase.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+        _Purchase.Resume(turned);
     }
     else if (tab == MCTab::MechBay)
     {
-        _MechBay.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+        _MechBay.Resume(turned);
     }
     else
     {
         MCDeploy::CountTons();
     }
 
-    Take(from);
+    ShowBox(boxed.Get());
     ListPagesPictures();
-}
-
-void MCCampaignClassic::Take(const MCHandover& from)
-{
-    _TeamChat = from.ToTeam;
-    _MechBay.PickUnit(from.Worked);
-
-    if (from.Unit != nullptr)
-    {
-        ShowBox(from.Unit);
-    }
 }
 
 void MCCampaignClassic::LetGoColumns()
@@ -509,7 +497,7 @@ void MCCampaignClassic::PutCarryBack()
 
     if (const std::shared_ptr<MCLogPart> part = _Carry->Part.lock(); part != nullptr)
     {
-        MCDeploy::Unlift(*part);
+        static_cast<void>(MCDeploy::PutDown(*part, _Carry->FromSlot));
     }
 
     _Carry.reset();
@@ -525,8 +513,16 @@ bool MCCampaignClassic::Back()
         return true;
     }
 
-    if (_Page == MCTab::Purchasing && _Purchase.Key(false))
+    // (What's in hand is put back where it was picked up, as on the remade pages: it left the campaign with it.)
+    if ((_Page == MCTab::Purchasing && _Purchase.Back()) || (_Page == MCTab::MechBay && _MechBay.Back()))
     {
+        return true;
+    }
+
+    if (_Carry.has_value())
+    {
+        PutCarryBack();
+        PlayLogSound(PlacedSound);
         return true;
     }
 
@@ -537,6 +533,16 @@ bool MCCampaignClassic::Back()
     }
 
     return false;
+}
+
+MCPlanningActions::MCOpen& MCCampaignClassic::Open() const
+{
+    return _Screen.Open();
+}
+
+std::shared_ptr<MCLogPart> MCCampaignClassic::BoxUnit() const
+{
+    return Open().Unit.Get();
 }
 
 std::string MCCampaignClassic::MessageWords() const
@@ -567,7 +573,7 @@ bool MCCampaignClassic::OnKey(int key)
         return true;
     }
 
-    return _Page == MCTab::Purchasing && _Purchase.Key(true);
+    return _Page == MCTab::Purchasing && _Purchase.Accept();
 }
 
 void MCCampaignClassic::ShowInventory(MCClassicInventory::MCTab tab)
@@ -811,7 +817,7 @@ bool MCCampaignClassic::BarClick(int x, int y)
         if (button == 0)
         {
             StopMovie();
-            PlayLogSound(ButtonSound);
+            PlayLogSound(TabSound);
             MCMenuScreens::LeaveCampaign();
             return true;
         }
@@ -1031,7 +1037,7 @@ void MCCampaignClassic::BriefingSetUp()
     _ReadyScroll.SetScrollPos(0.0f);
     MCDeploy::CountTons();
     const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
-    _BoxUnit.reset();
+    Open().Unit = {};
     _BoxLines = -1;
 
     if (!ready.empty())
@@ -1119,12 +1125,13 @@ void MCCampaignClassic::StopMovie()
 
 void MCCampaignClassic::ShowBox(const std::shared_ptr<MCLogPart>& part)
 {
-    if (part == _BoxUnit.lock())
+    if (part == _BoxListed.lock() && part == BoxUnit())
     {
         return;
     }
 
-    _BoxUnit = part;
+    Open().Unit = part;
+    _BoxListed = part;
     _BoxLines = -1;
     _BoxScroll = MCClassicParts::MCScroll(BoxListHeight);
 }
@@ -1179,16 +1186,7 @@ void MCCampaignClassic::PickUp(const std::shared_ptr<MCLogPart>& part, std::opti
 
     PlayLogSound(PickedUpSound);
 
-    if (slot.has_value())
-    {
-        if (!MCDeploy::TakeOut(*slot))
-        {
-            return;
-        }
-
-        static_cast<void>(MCDeploy::Lift(*part));
-    }
-    else if (const MCDeploy::MCRefusal refusal = MCDeploy::Lift(*part); refusal != MCDeploy::MCRefusal::None)
+    if (const MCDeploy::MCRefusal refusal = MCDeploy::PickUp(*part, slot); refusal != MCDeploy::MCRefusal::None)
     {
         if (const std::optional<uint32_t> string = MCDeploy::RefusalString(refusal); string.has_value())
         {
@@ -1216,21 +1214,12 @@ void MCCampaignClassic::Drop(int x, int y)
         return;
     }
 
-    // A right-button drop from READY AREA goes to a free slot; a left-button drop to the slot under the mouse, whatever
-    // was there going back to READY AREA.
-    MCDeploy::MCRefusal placed = MCDeploy::MCRefusal::NoSlot;
-
-    if (carry.Right)
-    {
-        if (!carry.FromSlot.has_value())
-        {
-            placed = MCDeploy::Send(*part, std::nullopt);
-        }
-    }
-    else if (const std::optional<size_t> slot = SlotAt(x - _Extra, y); slot.has_value())
-    {
-        placed = MCDeploy::Place(*part, *slot);
-    }
+    // A right-button drop from READY AREA goes to a free slot, of the group whose key (1, 2 or 3) is held; a left-button
+    // drop to the slot under the mouse, whatever was there going back to READY AREA. Nowhere to go: back to READY AREA.
+    const MCDeploy::MCRefusal placed =
+        carry.Right && !carry.FromSlot.has_value()
+            ? MCDeploy::Send(*part, MCDeploy::HeldGroup())
+            : MCDeploy::PutDown(*part, carry.Right ? std::nullopt : SlotAt(x - _Extra, y));
 
     if (placed == MCDeploy::MCRefusal::None)
     {
@@ -1248,43 +1237,50 @@ void MCCampaignClassic::Drop(int x, int y)
         }
     }
 
-    // Nowhere to go: back to READY AREA (a refusal's sound when dropped off it).
+    // A refusal's sound when dropped off READY AREA.
     const bool overPane =
         x > ReadyLeft && x < ReadyLeft + ReadyWidth + _Extra && y > ReadyTop && y < ReadyTop + ReadyHeight;
     PlayLogSound(!carry.FromSlot.has_value() && !overPane ? RefusedSound : PlacedSound);
-    MCDeploy::Unlift(*part);
 }
 
 void MCCampaignClassic::Launch()
 {
-    if (MCDeploy::Locked())
+    _LaunchPressed = _LaunchPressed || (!MCDeploy::Locked() && MCDeploy::CanBegin());
+
+    switch (MCDeploy::Begin())
     {
-        // Port-only (Redux HD): a ready co-op player's comes up again, the drop the player's to change. A match's stays
-        // down, as 1998's.
-        if (MCDeploy::PickAgain())
+        case MCDeploy::MCBegin::Ready:
         {
-            PlayLogSound(ButtonSound);
+            if (MultiPlayer() == nullptr)
+            {
+                PlayLogSound(BeginSound);
+            }
+
+            break;
         }
-
-        return;
-    }
-
-    if (!MCDeploy::CanBegin())
-    {
-        if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
+        case MCDeploy::MCBegin::Refused:
         {
-            sound->PlayBettySample(LaunchRefusedBetty);
+            if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
+            {
+                sound->PlayBettySample(BeginRefusedBetty);
+            }
+
+            break;
         }
-
-        return;
-    }
-
-    _LaunchPressed = true;
-
-    if (MCDeploy::Begin() == MCDeploy::MCBegin::TooManyUnits)
-    {
-        PlayLogSound(RefusedSound);
-        ShowMessage(MCDeploy::TooManyUnitsText());
+        case MCDeploy::MCBegin::TooManyUnits:
+        {
+            PlayLogSound(RefusedSound);
+            ShowMessage(MCDeploy::TooManyUnitsText());
+            break;
+        }
+        case MCDeploy::MCBegin::PickedAgain:
+        {
+            // Port-only (Redux HD): the button comes up again.
+            PlayLogSound(TabSound);
+            break;
+        }
+        case MCDeploy::MCBegin::Held:
+            break;
     }
 }
 
@@ -1363,7 +1359,7 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     // A match's TEAM, pressed in or out (release 12's MCLogToolButton, a toggle).
     if (ChatOpen() && TeamZone.Holds(x, y))
     {
-        _TeamChat = !_TeamChat;
+        Open().ToTeam = !Open().ToTeam;
         return;
     }
 
@@ -1378,14 +1374,14 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     if (UpperTabClick.Holds(x, y))
     {
         // OB-191 (fixed in release 12): the tab restarts the video.
-        PlayLogSound(ButtonSound);
+        PlayLogSound(TabSound);
         StopMovie();
         _PlayMovie = false;
         SetUpOperation();
     }
     else if (LowerTabClick.Holds(x, y))
     {
-        PlayLogSound(ButtonSound);
+        PlayLogSound(TabSound);
         SetUpMission();
     }
     else if (LaunchClick.Holds(x, y))
@@ -1450,7 +1446,7 @@ MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
 bool MCCampaignClassic::Shows(MCPane pane) const
 {
     return (pane != MCPane::Mission || !_OperationTab) && (pane != MCPane::Chat || ChatOpen()) &&
-           (pane != MCPane::Box || !_BoxUnit.expired());
+           (pane != MCPane::Box || BoxUnit() != nullptr);
 }
 
 MCCampaignClassic::MCPane MCCampaignClassic::PaneAt(int x, int y) const
@@ -1592,6 +1588,12 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
 
 void MCCampaignClassic::BriefingFrame()
 {
+    // Port-only (co-op): a carried unit holds the host's seat state back until it's put down, as on the other pages.
+    if (_Carry.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
+
     // Release 12's Display: the video played once by itself, the frame after the first; a video over closes.
     if (_MovieOver == 0 && MultiPlayer() == nullptr && GlobalLog() != nullptr && GlobalLog()->AutoPlayMovie &&
         MCCampaignMenu::AutoPlaysVideo)
@@ -1691,16 +1693,9 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     }
 
     // BEGIN MISSION: pressed while clicked or locked, lit when the drop can go.
-    bool ready = CurDeployTonnage >= 1;
-
-    if (ready && (over || GlobalLog() == nullptr || !GlobalLog()->RequiredAssigned()))
-    {
-        ready = hammer;
-    }
-
     right.Picture(LaunchLeft, LaunchTop, LaunchWidth, LaunchHeight,
                   _LaunchPressed || MCDeploy::Locked() ? LaunchPressedArt
-                  : ready                              ? LaunchReadyArt
+                  : MCDeploy::CanBegin()               ? LaunchReadyArt
                                                        : LaunchOffArt);
     right.Picture(TabLeft, TabTop, TabWidth, TabHeight,
                   _OperationTab ? (multiplayer ? ChatTabArt : OperationTabArt)
@@ -1751,7 +1746,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     }
 
     // The box: the unit shown, darkened (#box-fade: release 12's darkening as its GPU drew it), or blank.
-    const std::shared_ptr<MCLogPart> shown = _BoxUnit.lock();
+    const std::shared_ptr<MCLogPart> shown = BoxUnit();
     const std::shared_ptr<MCLogMech> mech = MechOf(shown);
 
     if (mech != nullptr)
@@ -1872,7 +1867,7 @@ void MCCampaignClassic::Said(const std::string& line) const
     const std::vector<MCRoomModel::MCPlayer> players =
         logistics != nullptr ? logistics->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
     const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-    MCChatView::Say(line, _TeamChat && me != players.end() && me->Team != MCRoomModel::NoTeam);
+    MCChatView::Say(line, Open().ToTeam && me != players.end() && me->Team != MCRoomModel::NoTeam);
 }
 
 void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
@@ -1914,20 +1909,23 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
 
 void MCCampaignClassic::TakeAnswer()
 {
-    // A message or question open holds the host's seat state back until it's answered (its OK may act on its thing).
+    // A message or question open holds the host's seat state back until it's answered (its OK may act on its thing), and
+    // the next refusal, which would take its place unread.
     if (_Message.has_value())
     {
         MCPlanningActions::Busy();
+        return;
     }
 
     const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
 
-    if (!answered.has_value() || answered->Answer == MCCoopAnswer::Done || answered->Sentence.empty())
+    // (Only a refusal is answered: what the host did shows already.)
+    if (!answered.has_value())
     {
         return;
     }
 
-    PlayLogSound(MCClassicParts::RefusedSound);
+    PlayLogSound(RefusedSound);
     ShowMessage(answered->Sentence);
 }
 
@@ -1944,9 +1942,9 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
                                               .Runs = _ChatRuns,
                                               .Scroll = _ChatScroll,
                                               .Box = _Box,
-                                              .Team = _TeamChat  ? Pressed
-                                                      : _TeamLit ? Lit
-                                                                 : Up});
+                                              .Team = Open().ToTeam ? Pressed
+                                                      : _TeamLit    ? Lit
+                                                                    : Up});
 }
 
 void MCCampaignClassic::PaintLights(MCPainter& painter) const
@@ -2052,7 +2050,7 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     PaintBriefingLook(painter);
     Keep(model, "c_look", _Look, std::move(look));
     Keep(model, "c_box_fade", _BoxFade,
-         _BoxUnit.lock() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
+         BoxUnit() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
 
     std::vector<MCDrawn> mission;
     MCPainter missionPainter(mission);
@@ -2157,7 +2155,7 @@ void MCCampaignClassic::StartSlide(MCTab from)
     }
 
     _Slide = slide;
-    PlayLogSound(SlideSound);
+    PlayLogSound(TabSound);
 }
 
 double MCCampaignClassic::SlideShift(bool in, uint64_t elapsed, int width, double pixels)
@@ -2271,7 +2269,7 @@ void MCCampaignClassic::PaintBriefingPicture(MCPainter& stage, int x, int y, int
     stage.Fill(x, y, width, height, Wiped);
     PaintBriefingLook(stage);
 
-    if (_BoxUnit.lock() != nullptr)
+    if (BoxUnit() != nullptr)
     {
         stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
     }
@@ -2611,6 +2609,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
                                                                  : std::vector<MCClassicMatch::MCLight>();
     FollowChat(model);
     TakeAnswer();
+    Open().Unit.Follow();
 
     if (_Page == MCTab::Purchasing)
     {

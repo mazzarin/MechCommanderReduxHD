@@ -335,17 +335,31 @@ namespace
 
 namespace
 {
+    /// <summary><paramref name="part"/> and its pilot marked in the drop, or out of it.</summary>
+    void MarkInDrop(MCLogPart& part, bool inDrop)
+    {
+        TheRevision++;
+        part.Deployed = inDrop;
+
+        if (const std::shared_ptr<MCLogMech> mech = AsMech(part); mech != nullptr)
+        {
+            Logistics().AssignedWarriorList->SetDeployed(mech->PilotIndex, inDrop);
+        }
+    }
+
     /// <summary>
     /// <paramref name="each"/> told of the units READY AREA lists, in its order: the force's mechs with a pilot not in
-    /// the drop, then its vehicles not in it.
+    /// the drop, then its vehicles not in it, <paramref name="carried"/> among them.
     /// </summary>
-    template <typename Each> void ForEachReady(Each each)
+    template <typename Each> void ForEachReady(Each each, MCOptionalRef<const MCLogPart> carried = std::nullopt)
     {
         const MCLogistics& logistics = Logistics();
+        const auto waits = [carried](const MCLogPart& unit)
+        { return unit.Deployed == 0 || (carried.has_value() && &carried->get() == &unit); };
 
         for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
         {
-            if (mech->PilotIndex >= 0 && !mech->Deployed)
+            if (mech->PilotIndex >= 0 && waits(*mech))
             {
                 each(mech);
             }
@@ -353,7 +367,7 @@ namespace
 
         for (const std::shared_ptr<MCLogVehicle>& vehicle : logistics.ForceVehicleList->Vehicles)
         {
-            if (vehicle->Deployed == 0)
+            if (waits(*vehicle))
             {
                 each(vehicle);
             }
@@ -361,10 +375,10 @@ namespace
     }
 }
 
-auto MCDeploy::ReadyUnits() -> std::vector<std::shared_ptr<MCLogPart>>
+auto MCDeploy::ReadyUnits(MCOptionalRef<const MCLogPart> carried) -> std::vector<std::shared_ptr<MCLogPart>>
 {
     std::vector<std::shared_ptr<MCLogPart>> units;
-    ForEachReady([&units](const auto& unit) { units.push_back(unit); });
+    ForEachReady([&units](const auto& unit) { units.push_back(unit); }, carried);
     return units;
 }
 
@@ -615,26 +629,51 @@ auto MCDeploy::Lift(MCLogPart& part) -> MCRefusal
         return refusal;
     }
 
-    TheRevision++;
-    part.Deployed = true;
-
-    if (const std::shared_ptr<MCLogMech> mech = AsMech(part); mech != nullptr)
-    {
-        Logistics().AssignedWarriorList->SetDeployed(mech->PilotIndex, true);
-    }
-
+    MarkInDrop(part, true);
     return MCRefusal::None;
 }
 
 auto MCDeploy::Unlift(MCLogPart& part) -> void
 {
-    TheRevision++;
-    part.Deployed = false;
+    MarkInDrop(part, false);
+}
 
-    if (const std::shared_ptr<MCLogMech> mech = AsMech(part); mech != nullptr)
+auto MCDeploy::PickUp(MCLogPart& part, std::optional<size_t> slot) -> MCRefusal
+{
+    if (!slot.has_value())
     {
-        Logistics().AssignedWarriorList->SetDeployed(mech->PilotIndex, false);
+        return Lift(part);
     }
+
+    if (part.LocalPart == 0)
+    {
+        return MCRefusal::NotOwn;
+    }
+
+    if (Locked())
+    {
+        return MCRefusal::Locked;
+    }
+
+    if (!TakeOut(*slot))
+    {
+        return MCRefusal::NoSlot;
+    }
+
+    MarkInDrop(part, true);
+    return MCRefusal::None;
+}
+
+auto MCDeploy::PutDown(MCLogPart& part, std::optional<size_t> slot) -> MCRefusal
+{
+    const MCRefusal refusal = slot.has_value() ? Place(part, *slot) : MCRefusal::NoSlot;
+
+    if (refusal != MCRefusal::None)
+    {
+        Unlift(part);
+    }
+
+    return refusal;
 }
 
 auto MCDeploy::HeldGroup() -> std::optional<size_t>
@@ -728,12 +767,20 @@ auto MCDeploy::Send(MCLogPart& part, std::optional<size_t> group) -> MCRefusal
             const bool placed = PlaceInEmpty(part, slot);
             // Port-only (Redux HD): as Place's.
             TellCoopDrop();
-            return placed ? MCRefusal::None : MCRefusal::TooHeavy;
+
+            if (!placed)
+            {
+                Unlift(part);
+                return MCRefusal::TooHeavy;
+            }
+
+            return MCRefusal::None;
         }
     }
 
     // Port fix (OB-083): with no group asked for and no free slot the original searched a fourth group past the end of
     // the slot tables.
+    Unlift(part);
     return MCRefusal::NoSlot;
 }
 
@@ -777,6 +824,13 @@ auto MCDeploy::CanBegin() -> bool
 
 auto MCDeploy::Begin() -> MCBegin
 {
+    // Said ready already: a match's button takes no more presses, as 1998's (another would send the ready word and its
+    // line again); a co-op player's takes it back.
+    if (Locked())
+    {
+        return PickAgain() ? MCBegin::PickedAgain : MCBegin::Held;
+    }
+
     if (!CanBegin())
     {
         return MCBegin::Refused;

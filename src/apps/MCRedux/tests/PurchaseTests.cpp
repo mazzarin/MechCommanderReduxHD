@@ -318,7 +318,7 @@ TEST_CASE("logistics: the unit limit caps a purchase at the room left")
     CHECK_EQ(MaxPurchase(5), 5);
     // Unlimited stock (-1) is capped by the room.
     CHECK_EQ(MaxPurchase(-1), 5);
-    CHECK(!CheckMaxUnits());
+    CHECK(NumUnits() < MaxUnits());
     FillShop(shop, 35);
     CHECK_EQ(MaxPurchase(10), 0);
 }

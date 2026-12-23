@@ -3,14 +3,17 @@
 #include "main/MCLogistics.h"
 #include "main/MCGameStrings.h"
 #include "network/MCMultiPlayer.h"
-#include "logistics/MCMenuDialog.h"
-#include "main/MCLogisticsShared.h"
 
 int GMoreUnits = 0;
 int32_t ResourcePoints = 0;
 
 namespace
 {
+    /// <summary>The game's strings the limit's words are, and the buffer the original read them into.</summary>
+    constexpr uint32_t LimitString = 0x374;
+    constexpr uint32_t NearLimitString = 0x372;
+    constexpr int StringBuffer = 0xfe;
+
     /// <summary>
     /// Whether the raised limit applies: MoreUnits, in every kind of game. A shared game's purchases are each game's own
     /// (a match's) or the co-op host's (MCCoopOrders), so the game that makes a purchase decides it.
@@ -49,39 +52,21 @@ auto MaxPurchase(int32_t available) -> int32_t
     return room;
 }
 
-auto CheckMaxUnits() -> bool
+auto UnitLimitText() -> std::string
 {
-    if (NumUnits() < MaxUnits())
-    {
-        return false;
-    }
-
-    PlayLogSound(0x33);
-    ShowLogMessage(0x374, true);
-    return true;
+    return LoadGameString(LimitString, StringBuffer);
 }
 
-auto CheckNumUnits() -> void
+auto UnitWarningText() -> std::string
 {
     const int32_t units = NumUnits();
 
     if (units < UnitWarning())
     {
-        return;
+        return {};
     }
 
     const int32_t most = MaxUnits();
-    std::string text;
-
-    if (units == most)
-    {
-        text = LoadGameString(0x374, 0xfe);
-    }
-    else
-    {
-        text = MCFormatPrintf(LoadGameString(0x372, 0xfe).c_str(), units, most);
-    }
-
-    PlayLogSound(0x33);
-    ShowLogMessage(text, true);
+    return units == most ? UnitLimitText()
+                         : MCFormatPrintf(LoadGameString(NearLimitString, StringBuffer).c_str(), units, most);
 }

@@ -21,6 +21,7 @@
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
+#include "sound/MCMenuSounds.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
@@ -99,6 +100,8 @@ namespace
     constexpr const char* ButtonClass = "button";
     constexpr const char* SwitchClass = "switch";
     constexpr std::string_view InputTag = "input";
+    /// <summary>RmlUi's mark on what the mouse holds pressed.</summary>
+    constexpr const char* PressedClass = "active";
     /// <summary>The 'MECH BAY's picked row's sliders (their ids) and the repair each moves.</summary>
     constexpr std::array<std::pair<std::string_view, MCMechBay::MCKnob>, 3> SliderIds = {
         {{"armor", MCMechBay::MCKnob::Armor},
@@ -117,14 +120,13 @@ namespace
     constexpr int LeftButton = 0;
     constexpr int RightButton = 1;
 
-    /// <summary>1998's sounds: a pick-up, a put-down, a refusal.</summary>
-    constexpr uint32_t PickedSound = 0x35;
-    constexpr uint32_t PlacedSound = 0x34;
-    constexpr uint32_t RefusedSound = 0x33;
-    /// <summary>1998's click: the purchase dialog's arrows, a store 'Mech's variant chosen.</summary>
-    constexpr uint32_t ClickSound = 0xf;
+    using MCClassicParts::Done;
+    using MCMenuSounds::ClickSound;
+    using MCMenuSounds::PickedUpSound;
+    using MCMenuSounds::PilotSpeech;
+    using MCMenuSounds::PlacedSound;
+    using MCMenuSounds::RefusedSound;
     /// <summary>1998's messages: too poor, the force full, too heavy, short of points to repair; the refit's question.</summary>
-    constexpr uint32_t TooPoorMessage = 0x4d;
     constexpr uint32_t ForceFullMessage = 0x285;
     constexpr uint32_t TooHeavyMessage = 99;
     constexpr uint32_t ShortOfPointsMessage = 0x57;
@@ -134,8 +136,6 @@ namespace
     constexpr uint32_t RankStrings = 0x70;
     constexpr int32_t HighestRank = 3;
     constexpr int StringBuffer = 0xfe;
-    /// <summary>The pilot's speech when boarding or leaving a 'Mech, and when hired or sold.</summary>
-    constexpr int32_t PilotSpeech = 2;
 
     /// <summary>1998's purchase dialog's types: a buy is even, a sale odd; the arrows work for buys and a part's sale.</summary>
     constexpr int32_t BuyMechType = 0;
@@ -200,11 +200,6 @@ namespace
     constexpr std::string_view BuyWord = "Buy";
     constexpr std::string_view SellWord = "Sell";
     constexpr std::string_view RequiredWhy = "The mission needs it";
-    /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's thing whose order is out,
-    /// under its card until the host's answer.
-    /// </summary>
-    constexpr std::string_view PendingWhy = "Waiting for the host";
     constexpr std::string_view SoldOutNote = "0 left";
     constexpr std::string_view LeftFormat = "{} left";
     constexpr std::string_view OwnedNote = "owned";
@@ -710,10 +705,8 @@ namespace
         return std::ranges::any_of(list, [&thing](const std::shared_ptr<Listed>& in) { return in.get() == &thing; });
     }
 
-    /// <summary>
-    /// A unit or a MechWarrior the store refuses, as 1998's drop: too poor, its message; sold out, its refusal sound.
-    /// </summary>
-    bool Refused(MCStore::MCRefusal refusal)
+    /// <summary>A purchase the store refuses, heard and said (MCStore::RefusalText).</summary>
+    bool Refused(MCStore::MCRefusal refusal, std::string_view thing, std::string_view notDone = MCStore::NotBought)
     {
         if (refusal == MCStore::MCRefusal::None)
         {
@@ -721,13 +714,18 @@ namespace
         }
 
         PlayLogSound(RefusedSound);
-
-        if (refusal == MCStore::MCRefusal::TooPoor)
-        {
-            ShowLogMessage(TooPoorMessage);
-        }
-
+        ShowLogMessage(MCStore::RefusalText(refusal, thing, notDone));
         return true;
+    }
+
+    /// <summary>1998's warning after units are bought: the limit near or reached; nothing with neither.</summary>
+    void WarnNearLimit()
+    {
+        if (const std::string warning = UnitWarningText(); !warning.empty())
+        {
+            PlayLogSound(RefusedSound);
+            ShowLogMessage(warning);
+        }
     }
 
     /// <summary>1998's refit question: what the store's parts would have cost, then what the spares left damaged.</summary>
@@ -788,17 +786,6 @@ namespace
     }
 
     /// <summary>
-    /// A co-op guest's refit sent from its window (which holds no tabs): the 'Mech it was on, none for the force's; the
-    /// tabs' next frame (Answers) shows it waiting.
-    /// </summary>
-    struct MCRefitSent
-    {
-        std::optional<MCPlanningActions::MCUnitKey> Mech;
-    };
-
-    std::optional<MCRefitSent> TheRefitSent;
-
-    /// <summary>
     /// The row of the list whose cards' ids start <paramref name="prefix"/> (force3, store0) that holds
     /// <paramref name="focus"/> (it or one of its own), if one does.
     /// </summary>
@@ -843,50 +830,6 @@ MCLogisticsTabs::~MCLogisticsTabs() = default;
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op seat's planning. A guest's moves go to
 // the host as orders (MCPlanningActions), each shown here at once (the user's, 9 Dec: "show it now"); the answer's seat
 // state replaces the lists under the screen, and the picks are found again by what they were.
-
-bool MCLogisticsTabs::Held()
-{
-    // A guest's moves are no longer held while an order is out: each is shown at once, its order after the last.
-    return false;
-}
-
-void MCLogisticsTabs::Waits(const MCThing& thing)
-{
-    _Pending = thing;
-    _PendingForce = thing.Gone();
-    _PendingKey = KeyOf(thing);
-    _Due = true;
-}
-
-template <class T> bool MCLogisticsTabs::Acted(const MCPlanningActions::MCActed<T>& acted, const MCThing& thing)
-{
-    if (acted.has_value())
-    {
-        return true;
-    }
-
-    if (acted.error() == MCPlanningActions::MCAway::Sent)
-    {
-        Waits(thing);
-    }
-    else
-    {
-        PlayLogSound(RefusedSound);
-    }
-
-    return false;
-}
-
-bool MCLogisticsTabs::Pending(const MCThing& thing) const
-{
-    if (!_Pending.has_value())
-    {
-        return false;
-    }
-
-    // A whole force's order (REPAIR FORCE, REFIT FORCE): every force row waits on it.
-    return _PendingForce ? thing.Place == MCPlace::Force : _Pending->Same(thing);
-}
 
 MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
 {
@@ -1093,25 +1036,13 @@ void MCLogisticsTabs::CatchUp()
     MCStore::ShowVariants(_ShownVariants);
 
     // The lab's 'Mech first: a payload's pick is one of its parts.
-    if (const std::optional<MCThing> lab = _LabKey.has_value() ? Again(*_LabKey, true) : std::nullopt; lab.has_value())
-    {
-        _LabPart = lab->Unit;
-
-        // Its sliders' floor and scale its own (the one found again may be another 'Mech, the old one gone).
-        if (const std::shared_ptr<MCLogPart> unit = lab->Unit.lock(); unit != nullptr && unit->PartType == MechPart)
-        {
-            _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-        }
-    }
-    else
-    {
-        _LabPart.reset();
-    }
-
+    _Screen.Open().Worked.Follow();
+    // Its sliders' floor and scale its own (the one found again may be another 'Mech, the old one gone).
+    ReadKnobs();
     _Picked = _PickedKey.has_value() ? Again(*_PickedKey, true) : std::nullopt;
     _InvPicked = _InvPickedKey.has_value() ? Again(*_InvPickedKey, true) : std::nullopt;
 
-    // The deal window's thing exactly (its price was its), else no deal; the order out's, its card waiting.
+    // The deal window's thing exactly (its price was its), else no deal.
     if (_Deal.has_value())
     {
         if (const std::optional<MCThing> dealt = _DealKey.has_value() ? Again(*_DealKey, false) : std::nullopt;
@@ -1125,11 +1056,6 @@ void MCLogisticsTabs::CatchUp()
         }
     }
 
-    if (_Pending.has_value() && !_PendingForce)
-    {
-        _Pending = _PendingKey.has_value() ? Again(*_PendingKey, false) : std::nullopt;
-    }
-
     _WhyThing.reset();
     _WhyUntil = 0;
 }
@@ -1138,8 +1064,7 @@ void MCLogisticsTabs::KeepKeys()
 {
     const auto keep = [this](const std::optional<MCThing>& thing)
     { return thing.has_value() ? std::optional(KeyOf(*thing)) : std::nullopt; };
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
-    _LabKey = lab != nullptr ? keep(MCThing{.Unit = lab}) : std::nullopt;
+    _Screen.Open().Worked.Follow();
     _PickedKey = keep(_Picked);
     _InvPickedKey = keep(_InvPicked);
     _DealKey = _Deal.has_value() ? keep(_Deal->Thing) : std::nullopt;
@@ -1150,83 +1075,30 @@ bool MCLogisticsTabs::Answers()
 {
     CatchUp();
 
-    // Port-only (the user's, 9 Dec): the deal's window or a card dragged holds the host's seat state back until done.
-    if (_DealOpen || !_Lifted.empty())
+    // Port-only (the user's, 9 Dec): the deal's window, a card dragged or a slider held holds the host's seat state back
+    // until done.
+    if (_DealOpen || !_Lifted.empty() || SliderHeld())
     {
         MCPlanningActions::Busy();
     }
 
-    // A refit sent from its window: its 'Mech's row (or the force's) waits.
-    if (const std::optional<MCRefitSent> sent = std::exchange(TheRefitSent, std::nullopt);
-        sent.has_value() && MCPlanningActions::Waiting())
+    // The next refusal waits till a window open is answered: it would take its place unread.
+    if (MCRmlDialogs::Shown())
     {
-        const std::shared_ptr<MCLogPart> mech =
-            sent->Mech.has_value() ? MCPlanningActions::Find(*sent->Mech, false) : nullptr;
-        Waits(mech != nullptr ? MCThing{.Unit = mech, .Place = MCPlace::Force} : MCThing{});
+        return false;
     }
 
     const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
 
+    // (Only a refusal is answered: what the host did shows already.)
     if (!answered.has_value())
     {
-        // Nothing out any more, no answer taken (the planning left): nothing waits.
-        if (!_Pending.has_value() || MCPlanningActions::Waiting())
-        {
-            return false;
-        }
-
-        _Pending.reset();
-        _PendingKey.reset();
-        _PendingForce = false;
-        _Due = true;
-        return true;
+        return false;
     }
 
-    _Pending.reset();
-    _PendingKey.reset();
-    _PendingForce = false;
+    PlayLogSound(RefusedSound);
+    ShowLogMessage(answered->Sentence);
     _Due = true;
-    const std::optional<std::pair<MCMechBay::MCKnob, int>> wanted = std::exchange(_KnobWanted, std::nullopt);
-
-    // Refused: said in a sentence naming the thing.
-    if (answered->Answer != MCCoopAnswer::Done)
-    {
-        PlayLogSound(RefusedSound);
-        ShowLogMessage(answered->Sentence);
-        return true;
-    }
-
-    // A slider dragged on meanwhile: its last place, the next order.
-    if (wanted.has_value())
-    {
-        Refill();
-        MoveSlider(wanted->first, wanted->second);
-        return true;
-    }
-
-    PlayLogSound(PlacedSound);
-
-    // A unit that joined the force: the lab's, its knobs where it arrived (MoveUnit's).
-    if (answered->Order.Op == MCCoopOp::JoinForce)
-    {
-        if (const std::shared_ptr<MCLogPart> unit =
-                MCPlanningActions::Find({.Mech = answered->Order.Kind == MCCoopUnitKind::Mech,
-                                         .Force = true,
-                                         .Row = std::numeric_limits<size_t>::max(),
-                                         .File = answered->Order.Name,
-                                         .Number = answered->Order.Unit},
-                                        false);
-            unit != nullptr)
-        {
-            _LabPart = unit;
-
-            if (unit->PartType == MechPart)
-            {
-                _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-            }
-        }
-    }
-
     return true;
 }
 
@@ -1391,7 +1263,7 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
         logistics.ForceMechList->Mechs, [&mech](const std::shared_ptr<MCLogMech>& in) { return in.get() == &mech; });
     const std::shared_ptr<MCLogMech> own =
         inForce != logistics.ForceMechList->Mechs.end() && mech.LocalPart != 0 ? *inForce : nullptr;
-    const bool lab = _LabPart.lock().get() == &unit;
+    const bool lab = LabUnit().get() == &unit;
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op campaign's too.
     row.Buttons = own != nullptr && MCPlanningActions::Repairs();
     row.Live = row.Buttons && lab && _Screen.Tab() == MCTab::MechBay;
@@ -1449,27 +1321,33 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     return row;
 }
 
-void MCLogisticsTabs::Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab)
+void MCLogisticsTabs::Resume()
 {
-    if (static_cast<int>(kind) != _Kind)
+    if (_ListedKind != Kind())
     {
-        _Kind = static_cast<int>(kind);
         _Picked.reset();
         _InvPicked.reset();
     }
 
-    if (lab == nullptr || lab == _LabPart.lock())
+    if (_ListedLab.lock() != LabUnit())
     {
-        return;
+        _Picked.reset();
+        ReadKnobs();
     }
+}
 
-    _Picked.reset();
-    _LabPart = lab;
-
-    if (lab->PartType == MechPart)
+void MCLogisticsTabs::ReadKnobs()
+{
+    if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
     {
-        _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*lab));
+        _Knobs = MCMechBay::KnobsOf(*mech);
     }
+}
+
+void MCLogisticsTabs::WorkOn(const std::shared_ptr<MCLogPart>& unit)
+{
+    _Screen.Open().Worked = unit;
+    ReadKnobs();
 }
 
 void MCLogisticsTabs::Show(MCTab tab)
@@ -1478,15 +1356,13 @@ void MCLogisticsTabs::Show(MCTab tab)
     FocusOffHidden(tab);
 
     // The 'MECH BAY opens on the force's first 'Mech, as 1998's did; PURCHASING on nothing picked.
-    if (tab == MCTab::MechBay && _LabPart.expired())
+    if (tab == MCTab::MechBay && LabUnit() == nullptr)
     {
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
         if (logistics != nullptr && !logistics->ForceMechList->Mechs.empty())
         {
-            const std::shared_ptr<MCLogMech>& first = logistics->ForceMechList->Mechs.front();
-            _LabPart = first;
-            _Knobs = MCMechBay::KnobsOf(*first);
+            WorkOn(logistics->ForceMechList->Mechs.front());
         }
     }
 
@@ -1722,12 +1598,8 @@ void MCLogisticsTabs::Fill()
     ++_Fills;
     CatchUp();
 
-    // A 'Mech in the lab that left (sold): the lab empty.
-    if (const std::shared_ptr<MCLogPart> lab = _LabPart.lock(); lab == nullptr)
-    {
-        _LabPart.reset();
-    }
-
+    _ListedKind = Kind();
+    _ListedLab = LabUnit();
     _StockKind = static_cast<int>(Shelf());
     FillUnits();
     FillForceRepair();
@@ -1751,7 +1623,8 @@ void MCLogisticsTabs::MarkSwitches() const
     }
 
     // The switches as the lists stand, however they were chosen (a click, the tests).
-    for (const auto& [id, choice] : {std::pair{"kinds", _Kind}, std::pair{"stock-kinds", _StockKind}})
+    for (const auto& [id, choice] :
+         {std::pair{"kinds", static_cast<int>(Kind())}, std::pair{"stock-kinds", _StockKind}})
     {
         if (Rml::Element* control = document->get().GetElementById(id);
             control != nullptr && MCRmlKit::Choice(*control) != choice)
@@ -1776,7 +1649,7 @@ void MCLogisticsTabs::FillUnits()
         _Rows.clear();
     }
 
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
 
     const auto add = [&](const std::shared_ptr<MCLogPart>& part, MCPlace place)
     {
@@ -1791,14 +1664,6 @@ void MCLogisticsTabs::FillUnits()
             card.Why = _WhyText;
         }
 
-        // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's unit its order out is on.
-        const bool pending = Pending(thing);
-
-        if (pending)
-        {
-            card.Why = std::string(PendingWhy);
-        }
-
         // The FORCE card a held MechWarrior would board, edged cyan; the 'MECH BAY's force a row each.
         card.Target = place == MCPlace::Force && _Landing == _Force.size();
 
@@ -1807,12 +1672,6 @@ void MCLogisticsTabs::FillUnits()
             MCCampaignScreen::MCUnitRow row = UnitRow(*part);
             row.Picked = card.Picked;
             row.Target = card.Target;
-
-            if (pending)
-            {
-                row.What = std::string(PendingWhy);
-            }
-
             _Rows.push_back(std::move(row));
         }
 
@@ -1869,10 +1728,36 @@ void MCLogisticsTabs::FocusOffHidden(MCTab tab) const
     }
 }
 
+bool MCLogisticsTabs::SliderHeld() const
+{
+    // The press gives the keys to the slider's track or knob (its own elements), and RmlUi marks what's pressed until the
+    // button's release, wherever that is.
+    const Rml::Element* pressed = _Screen.Layer().Context().GetFocusElement();
+
+    if (pressed == nullptr || !pressed->IsPseudoClassSet(PressedClass))
+    {
+        return false;
+    }
+
+    const Rml::Element* slider = pressed->GetTagName() == InputTag ? pressed : pressed->GetParentNode();
+    return slider != nullptr &&
+           std::ranges::contains(SliderIds, slider->GetId(), &std::pair<std::string_view, MCMechBay::MCKnob>::first);
+}
+
 bool MCLogisticsTabs::FocusInRows() const
 {
     Rml::Element* focus = _Screen.Layer().Context().GetFocusElement();
     return RowHolding(focus, ForcePrefix) != nullptr || RowHolding(focus, StorePrefix) != nullptr;
+}
+
+MCLogisticsTabs::MCKind MCLogisticsTabs::Kind() const
+{
+    return static_cast<MCKind>(_Screen.Open().Kind);
+}
+
+std::shared_ptr<MCLogPart> MCLogisticsTabs::LabUnit() const
+{
+    return _Screen.Open().Worked.Get();
 }
 
 MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
@@ -1909,13 +1794,6 @@ void MCLogisticsTabs::FillStore()
         thing.Place = MCPlace::Store;
         good.Picked = _Picked.has_value() && _Picked->Same(thing);
         good.Long = LongName(good);
-
-        // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's buy or hire out.
-        if (Pending(thing))
-        {
-            good.Why = std::string(PendingWhy);
-        }
-
         _Store.push_back(std::move(good));
         _StoreThings.push_back(std::move(thing));
     };
@@ -2082,13 +1960,6 @@ void MCLogisticsTabs::FillStock()
             good.Off = true;
         }
 
-        // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's MechWarrior or part its order out
-        // is on.
-        if (Pending(thing))
-        {
-            good.Why = std::string(PendingWhy);
-        }
-
         _StockGoods.push_back(std::move(good));
         _StockThings.push_back(std::move(thing));
     };
@@ -2143,7 +2014,7 @@ void MCLogisticsTabs::FillStock()
 
 std::shared_ptr<MCLogMech> MCLogisticsTabs::WorkedMech() const
 {
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (lab == nullptr || lab->PartType != MechPart || logistics == nullptr ||
@@ -2243,7 +2114,7 @@ void MCLogisticsTabs::FillLab()
     _Fits.clear();
     _FitThings.clear();
 
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
 
     if (Purchasing() || lab == nullptr || lab->PartType != MechPart)
     {
@@ -2484,7 +2355,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                 if (!_Hold->Dragging && std::hypot(x - _Hold->StartX, y - _Hold->StartY) >= DragPixels)
                 {
                     _Hold->Dragging = true;
-                    PlayLogSound(PickedSound);
+                    PlayLogSound(PickedUpSound);
                     using MCGoods = MCOptionalRef<const std::vector<MCGood>>;
                     const MCGoods goods = _Hold->From == MCPlace::Store   ? MCGoods(_Store)
                                           : _Hold->From == MCPlace::Stock ? MCGoods(_StockGoods)
@@ -2579,8 +2450,11 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
             else if (hold.Dragging)
             {
                 const std::optional<MCSpot> spot = SpotAt(x, y);
+                // Its pick-up was heard as the drag began.
+                _InHand = true;
                 Drop(hold.From, hold.Index, spot.has_value() ? std::optional(spot->Place) : std::nullopt,
                      spot.has_value() ? spot->Card : std::nullopt);
+                _InHand = false;
             }
             else
             {
@@ -2744,7 +2618,7 @@ bool MCLogisticsTabs::Back()
 
 void MCLogisticsTabs::StartAtMechs()
 {
-    _Kind = static_cast<int>(MCKind::Mechs);
+    _Screen.Open().Kind = static_cast<int>(MCKind::Mechs);
     _Picked.reset();
     _InvPicked.reset();
     _Due = true;
@@ -2752,7 +2626,7 @@ void MCLogisticsTabs::StartAtMechs()
 
 void MCLogisticsTabs::ChooseKind(MCKind kind)
 {
-    _Kind = static_cast<int>(kind);
+    _Screen.Open().Kind = static_cast<int>(kind);
     _Picked.reset();
     _InvPicked.reset();
     // The WIP 16 review: a hold (a drag begun) is let go of as the list changes under it, as a tab's change does
@@ -2788,7 +2662,7 @@ void MCLogisticsTabs::ChooseStock(MCStock stock)
         return;
     }
 
-    _Kind = static_cast<int>(kind);
+    _Screen.Open().Kind = static_cast<int>(kind);
     _InvPicked.reset();
     Refill();
 }
@@ -2834,17 +2708,12 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
 
             PlayLogSound(PlacedSound);
 
-            if (unit != _LabPart.lock())
+            if (unit != LabUnit())
             {
                 _Picked.reset();
             }
 
-            _LabPart = unit;
-
-            if (unit->PartType == MechPart)
-            {
-                _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-            }
+            WorkOn(unit);
 
             break;
         }
@@ -2973,10 +2842,9 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
             return;
         }
 
-        if (fitted != _LabPart.lock())
+        if (fitted != LabUnit())
         {
-            _LabPart = fitted;
-            _Knobs = MCMechBay::KnobsOf(*fitted);
+            WorkOn(fitted);
             _Picked.reset();
         }
 
@@ -3033,89 +2901,60 @@ void MCLogisticsTabs::MoveUnit(const MCThing& thing)
     else if (IntoForce(*unit))
     {
         // Into the lab, its knobs where it arrived, to be worked on.
-        _LabPart = unit;
+        WorkOn(unit);
+    }
+}
 
-        if (unit->PartType == MechPart)
-        {
-            _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-        }
+void MCLogisticsTabs::PlayPickedUp() const
+{
+    if (!_InHand)
+    {
+        PlayLogSound(PickedUpSound);
     }
 }
 
 bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
 {
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const MCPlanningActions::MCActed<bool> acted = unit.PartType == MechPart
                                                        ? MCPlanningActions::JoinForce(static_cast<MCLogMech&>(unit))
                                                        : MCPlanningActions::JoinForce(static_cast<MCLogVehicle&>(unit));
 
-    if (!Acted(acted, MCThing{.Unit = unit.shared_from_this(), .Place = MCPlace::Stored}))
+    if (!Done(acted))
     {
         return false;
     }
 
-    const bool joined = *acted;
-
-    if (!joined)
+    if (*acted)
+    {
+        PlayLogSound(PlacedSound);
+    }
+    else
     {
         PlayLogSound(RefusedSound);
         ShowLogMessage(ForceFullMessage);
     }
-    else
-    {
-        PlayLogSound(PlacedSound);
-    }
 
-    if (unit.PartType == MechPart)
-    {
-        GlobalLog()->NumberMechs();
-    }
-    else
-    {
-        GlobalLog()->NumberVehicles();
-    }
-
-    return joined;
+    return *acted;
 }
 
 void MCLogisticsTabs::OutOfForce(MCLogPart& unit)
 {
     PlayLogSound(PlacedSound);
-    const MCThing thing{.Unit = unit.shared_from_this(), .Place = MCPlace::Force};
 
     if (unit.PartType == MechPart)
     {
         auto& mech = static_cast<MCLogMech&>(unit);
         static_cast<void>(MCPlanningActions::OutOfDrop(mech));
-        const MCPlanningActions::MCActed<bool> freed = MCPlanningActions::LeaveForce(mech);
-
-        if (!Acted(freed, thing))
-        {
-            return;
-        }
-
-        if (*freed)
-        {
-            GlobalLog()->NumberPilots();
-        }
-
-        GlobalLog()->NumberMechs();
+        static_cast<void>(Done(MCPlanningActions::LeaveForce(mech)));
         return;
     }
 
-    if (Acted(MCPlanningActions::LeaveForce(static_cast<MCLogVehicle&>(unit)), thing))
-    {
-        GlobalLog()->NumberVehicles();
-    }
+    static_cast<void>(Done(MCPlanningActions::LeaveForce(static_cast<MCLogVehicle&>(unit))));
 }
 
 void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
 {
-    if (Held())
-    {
-        return;
-    }
-
     MCLogInventoryItem& part = *spare;
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
     const MCMechBay::MCFit why =
@@ -3132,30 +2971,17 @@ void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
     // back. Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's copy
     // too, as CLASSIC's pick-up takes it, so the copy fitted can't be fitted again before the host's answer; one the
     // host refuses comes back with its seat's state.
-    PlayLogSound(PickedSound);
-    const auto giveBack = [&part]
-    {
-        ++part.Count;
-        GlobalLog()->ReIndexInventory();
-    };
+    PlayPickedUp();
+    const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::FitSpare(*mech, part);
 
-    if (--part.Count == 0)
+    if (!Done(fitted))
     {
-        GlobalLog()->ReIndexInventory();
-    }
-
-    const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::Fit(*mech, part.MasterID);
-
-    if (!Acted(fitted, MCThing{.Part = spare, .Place = MCPlace::Stock}))
-    {
-        giveBack();
         return;
     }
 
     if (!*fitted)
     {
         ShowLogMessage(TooHeavyMessage);
-        giveBack();
         PlayLogSound(RefusedSound);
         return;
     }
@@ -3169,43 +2995,37 @@ void MCLogisticsTabs::TakeOutPart(size_t fitted)
     const std::optional<MCThing> thing = ThingAt(MCPlace::Fitted, fitted);
     const std::shared_ptr<MCLogInventoryItem> item = thing.has_value() ? thing->Part.lock() : nullptr;
 
-    if (mech == nullptr || item == nullptr || Held())
+    if (mech == nullptr || item == nullptr)
     {
         PlayLogSound(RefusedSound);
         return;
     }
 
-    PlayLogSound(PickedSound);
-    const MCThing worked{.Unit = mech, .Place = MCPlace::Force};
+    PlayPickedUp();
     const MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> taken =
         MCPlanningActions::TakeOut(*mech, *item, thing->ItemNum);
 
-    if (!Acted(taken, worked) || !taken->has_value())
+    if (!Done(taken) || !taken->has_value())
     {
         return;
     }
 
-    // Into the component inventory (a damaged part is thrown away): a spare back from none gets its row again.
+    // Into the component inventory (a damaged part is thrown away).
     static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
     PlayLogSound(PlacedSound);
     std::shared_ptr<MCLogInventoryItem> spare;
     const MCPlanningActions::MCActed<MCMechBay::MCSpareRow> row = MCPlanningActions::ToSpares(**taken, spare);
 
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's pick-up not sent is put back.
-    if (!row.has_value() && row.error() != MCPlanningActions::MCAway::Sent)
+    if (!Done(row))
     {
         static_cast<void>(MCPlanningActions::PutBack(*mech, **taken));
-    }
-
-    if (Acted(row, worked) && *row == MCMechBay::MCSpareRow::Listed)
-    {
-        GlobalLog()->ReIndexInventory();
     }
 }
 
 void MCLogisticsTabs::BoardPilot(const std::shared_ptr<MCLogWarrior>& warrior, MCLogMech& mech)
 {
-    if (!MCMechBay::CanBoard(mech) || Held())
+    if (!MCMechBay::CanBoard(mech))
     {
         PlayLogSound(RefusedSound);
         return;
@@ -3213,9 +3033,9 @@ void MCLogisticsTabs::BoardPilot(const std::shared_ptr<MCLogWarrior>& warrior, M
 
     // 1998's pick-up assigns the MechWarrior; its drop on the 'Mech boards it. One aboard goes back to the INVENTORY
     // first (1998 took only an empty 'Mech: its pilot was dragged off before).
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
 
-    if (Acted(MCPlanningActions::BoardPilot(*warrior, mech), MCThing{.Warrior = warrior, .Place = MCPlace::Stock}))
+    if (Done(MCPlanningActions::BoardPilot(*warrior, mech)))
     {
         SoundSystem()->PlayPilotSpeech(warrior->PilotAudio, PilotSpeech);
     }
@@ -3224,17 +3044,16 @@ void MCLogisticsTabs::BoardPilot(const std::shared_ptr<MCLogWarrior>& warrior, M
 void MCLogisticsTabs::PilotLeaves(MCLogMech& mech)
 {
     // 1998's pilot spot lifts only a 'Mech's own MechWarrior (MCMechRepairBlock: PilotIndex checked first).
-    if (mech.PilotIndex < 0 || Held())
+    if (mech.PilotIndex < 0)
     {
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const MCPlanningActions::MCActed<std::shared_ptr<MCLogWarrior>> pilot = MCPlanningActions::PilotOut(mech);
 
-    if (Acted(pilot, MCThing{.Unit = mech.shared_from_this(), .Place = MCPlace::Force}) && *pilot != nullptr)
+    if (Done(pilot) && *pilot != nullptr)
     {
-        GlobalLog()->NumberPilots();
         SoundSystem()->PlayPilotSpeech((*pilot)->PilotAudio, PilotSpeech);
     }
 }
@@ -3246,16 +3065,15 @@ void MCLogisticsTabs::MovePilot(MCLogMech& from, MCLogMech& to)
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): one step (a co-op guest's one order).
     const std::shared_ptr<MCLogWarrior> pilot = AboardOf(*GlobalLog(), from);
 
-    if (&from == &to || pilot == nullptr || !MCMechBay::CanBoard(from) || !MCMechBay::CanBoard(to) || Held())
+    if (&from == &to || pilot == nullptr || !MCMechBay::CanBoard(from) || !MCMechBay::CanBoard(to))
     {
         PlayLogSound(RefusedSound);
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
 
-    if (Acted(MCPlanningActions::MovePilot(from, to),
-              MCThing{.Unit = from.shared_from_this(), .Place = MCPlace::Force}))
+    if (Done(MCPlanningActions::MovePilot(from, to)))
     {
         SoundSystem()->PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
     }
@@ -3338,7 +3156,7 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
 
     if (const MCPlanningActions::MCActed<std::optional<int32_t>> moved =
             MCPlanningActions::MoveKnob(*mech, _Knobs, knob, place);
-        Acted(moved, MCThing{.Unit = mech, .Place = MCPlace::Force}) && !moved->has_value())
+        Done(moved) && !moved->has_value())
     {
         PlayLogSound(RefusedSound);
     }
@@ -3358,16 +3176,16 @@ void MCLogisticsTabs::RepairAll()
     const std::shared_ptr<MCLogMech> mech = WorkedMech();
 
     // Asked here, not of the lab as last filled: BRIEFING's button repairs too, after PURCHASING (which has no lab).
-    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::StructureDamaged(*mech) || Held())
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::StructureDamaged(*mech))
     {
         return;
     }
 
     static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
-    PlayLogSound(PickedSound);
+    PlayLogSound(PickedUpSound);
 
     if (const MCPlanningActions::MCActed<bool> shortOfPoints = MCPlanningActions::RepairAll(*mech);
-        Acted(shortOfPoints, MCThing{.Unit = mech, .Place = MCPlace::Force}) && *shortOfPoints)
+        Done(shortOfPoints) && *shortOfPoints)
     {
         ShowLogMessage(ShortOfPointsMessage);
         PlayLogSound(RefusedSound);
@@ -3405,14 +3223,14 @@ void MCLogisticsTabs::FillForceRepair()
 
 void MCLogisticsTabs::RepairForce()
 {
-    if (!_ForceRepairs || !_CanRepairForce || Held())
+    if (!_ForceRepairs || !_CanRepairForce)
     {
         return;
     }
 
     // Each damaged force 'Mech's REPAIR ALL in the force's order (each out of the drop, as its own), until the points
     // run short: then 1998's message once, as REPAIR ALL's, and the rest left as they are.
-    PlayLogSound(PickedSound);
+    PlayLogSound(PickedUpSound);
 
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's drop is its own: out of it as the
     // host's REPAIR FORCE takes them, each until the points run short.
@@ -3436,7 +3254,7 @@ void MCLogisticsTabs::RepairForce()
     }
 
     if (const MCPlanningActions::MCActed<bool> shortOfPoints = MCPlanningActions::RepairEach(mechs);
-        Acted(shortOfPoints, MCThing{}) && *shortOfPoints)
+        Done(shortOfPoints) && *shortOfPoints)
     {
         ShowLogMessage(ShortOfPointsMessage);
         PlayLogSound(RefusedSound);
@@ -3451,7 +3269,7 @@ void MCLogisticsTabs::RefitAll()
 
     // Only with a weapon, equipment or jammer damaged, as 1998's button (its CanRepairItems): otherwise nothing, the
     // mech left in the drop. Whether the 'Mechs are repaired here is asked as RepairAll asks it.
-    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::ItemsDamaged(*mech) || Held())
+    if (mech == nullptr || !MCPlanningActions::Repairs() || !MCMechBay::ItemsDamaged(*mech))
     {
         return;
     }
@@ -3462,7 +3280,7 @@ void MCLogisticsTabs::RefitAll()
 
 void MCLogisticsTabs::RefitForce()
 {
-    if (!_ForceRepairs || !_CanRefitForce || Held())
+    if (!_ForceRepairs || !_CanRefitForce)
     {
         return;
     }
@@ -3480,61 +3298,64 @@ std::string MCLogisticsTabs::MechName(const MCLogMech& mech)
 void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
                             bool force)
 {
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's refit is the host's, one order.
-    if (MCPlanningActions::Guest())
-    {
-        GuestRefit(mechs, heading, force);
-        return;
-    }
+    using MCRefitAsk = MCMechBay::MCRefitAsk;
+    MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+    const MCRefitAsk asks = MCMechBay::RefitAsks(plan);
 
-    const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
-
-    if (!plan.Damaged)
+    if (asks == MCRefitAsk::Nothing)
     {
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayLogSound(PickedUpSound);
+    const bool strip = asks == MCRefitAsk::Strip;
 
-    // The resource points don't pay for the store's parts: the spares alone, then 1998's question (the user's, 27 Nov).
-    if (plan.Cost > ResourcePoints)
+    // Nothing to buy and nothing coming off: refitted at once, no window (the user's). Short of the store's price: the
+    // spares in as the button is pressed, 1998's question after (the user's, 27 Nov); a co-op guest's go with the
+    // answer, its one order (the workspace's SPEC-coop.md, "Between missions").
+    if (asks == MCRefitAsk::AtOnce || (strip && !MCPlanningActions::Guest()))
     {
-        RefitFromSpares(mechs, heading, plan.Cost, force);
-        return;
-    }
-
-    // Nothing to buy and nothing coming off: refitted at once, no window (the user's).
-    if (plan.Cost == 0 && plan.Drops.empty())
-    {
-        static_cast<void>(MCPlanningActions::RefitEach(mechs, false));
+        const bool done = Done(MCPlanningActions::RefitAnswered(mechs, force, false));
         // The lists filled again (Refill's mark), here and below: a window's answer holds no tabs.
         MCDeploy::Changed();
-        return;
+
+        if (!done || !strip)
+        {
+            return;
+        }
+
+        plan = MCMechBay::PlanRefit(mechs);
     }
 
-    MCRmlDialogs::Show(
-        MCRmlDialog::MCSay{.Heading = heading,
-                           .Text = RefitQuestion(plan, force),
-                           .Main = std::string(RefitWord),
-                           .Other = std::string(CancelWord),
-                           .OnMain = [keys = KeysOf(mechs), quote = MCMechBay::RefitQuote(plan), heading, force]
-                           {
-                               // Planned again on the answer: a co-op player may have bought the store's
-                               // part or spent the points meanwhile. Not what was answered: asked again.
-                               const std::vector<std::shared_ptr<MCLogMech>> mechs = FoundAgain(keys);
-                               const MCMechBay::MCRefitPlan again = MCMechBay::PlanRefit(mechs);
+    const auto answer = [heading, force, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
+    {
+        const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
 
-                               if (MCMechBay::RefitQuote(again) != quote)
-                               {
-                                   Refit(mechs, heading, force);
-                                   return;
-                               }
+        // Planned again on the answer: a co-op player may have bought the store's part or spent the points meanwhile.
+        // Not what was answered: asked again.
+        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
+        {
+            Refit(again, heading, force);
+            return;
+        }
 
-                               static_cast<void>(MCPlanningActions::BuyForRefit(again));
-                               static_cast<void>(MCPlanningActions::RefitEach(mechs, true));
-                               // The lists filled again (Refill's mark: the window holds no tabs).
-                               MCDeploy::Changed();
-                           }});
+        static_cast<void>(Done(MCPlanningActions::RefitAnswered(again, force, ok)));
+        MCDeploy::Changed();
+    };
+
+    MCRmlDialogs::Show(MCRmlDialog::MCSay{
+        .Heading = heading,
+        .Text = strip ? RefitShortText(plan.Cost, MissingLines(plan.Unspared, force)) : RefitQuestion(plan, force),
+        .Main = std::string(strip ? OkWord : RefitWord),
+        .Other = std::string(CancelWord),
+        .OnMain = [answer] { answer(true); },
+        // Cancelled, a purchase isn't made; the spares go in whatever is answered.
+        .OnOther = strip ? std::function<void()>([answer] { answer(false); }) : std::function<void()>()});
+
+    if (strip)
+    {
+        PlayLogSound(RefusedSound);
+    }
 }
 
 std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force)
@@ -3591,145 +3412,10 @@ std::vector<std::string> MCLogisticsTabs::MissingLines(const std::vector<MCMechB
     return lines;
 }
 
-void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                      int32_t cost, bool force)
-{
-    const MCPlanningActions::MCActed<std::vector<std::vector<std::string>>> missing =
-        MCPlanningActions::RefitEach(mechs, false);
-
-    if (!missing.has_value())
-    {
-        return;
-    }
-
-    std::vector<MCMechBay::MCRefitDrop> left;
-
-    for (size_t at = 0; at < mechs.size() && at < missing->size(); at++)
-    {
-        left.push_back({.Mech = mechs[at], .Parts = (*missing)[at]});
-    }
-
-    const std::vector<std::string> lines = MissingLines(left, force);
-    MCDeploy::Changed();
-
-    // A store's part costs only where there was no spare, so one is always missing; nothing asked otherwise.
-    if (lines.empty())
-    {
-        return;
-    }
-
-    // 1998's refit dialog, what the store's parts would have cost first: whether to strip the damaged parts left.
-    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                          .Text = RefitShortText(cost, lines),
-                                          .Main = std::string(OkWord),
-                                          .Other = std::string(CancelWord),
-                                          .OnMain = [keys = KeysOf(mechs)]
-                                          {
-                                              for (const std::shared_ptr<MCLogMech>& mech : FoundAgain(keys))
-                                              {
-                                                  static_cast<void>(MCPlanningActions::StripUnrepaired(*mech));
-                                              }
-
-                                              GlobalLog()->ReIndexInventory();
-                                              // The lists filled again (Refill's mark: the window holds no tabs).
-                                              MCDeploy::Changed();
-                                          }});
-    PlayLogSound(RefusedSound);
-}
-
-void MCLogisticsTabs::GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                 bool force)
-{
-    const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
-
-    if (!plan.Damaged || Held())
-    {
-        return;
-    }
-
-    PlayLogSound(PickedSound);
-
-    // The answer's order: the host refits as this screen would (MCCoopOrders' DoRefit), the 'Mechs out of this game's
-    // own drop as the refit takes them.
-    const auto send = [force, heading, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
-    {
-        const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
-
-        // Another player bought the store's part or spent the points while the question stood: asked again.
-        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
-        {
-            GuestRefit(again, heading, force);
-            return;
-        }
-
-        if (again.empty())
-        {
-            SDL_Log("Planning: a refit's order not sent (%zu of %zu 'Mechs found)", again.size(), keys.size());
-            PlayLogSound(RefusedSound);
-            return;
-        }
-
-        for (const std::shared_ptr<MCLogMech>& mech : again)
-        {
-            static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
-        }
-
-        if (const MCPlanningActions::MCActed<void> sent =
-                MCPlanningActions::SendRefit(force ? MCOptionalRef<MCLogMech>() : MCOptionalOf(again.front()), ok);
-            !sent.has_value() && sent.error() == MCPlanningActions::MCAway::Sent)
-        {
-            TheRefitSent = MCRefitSent{.Mech = force ? std::nullopt : std::optional(keys.front())};
-        }
-
-        // The lists filled again (Refill's mark: the window holds no tabs).
-        MCDeploy::Changed();
-    };
-
-    // Short of the store's price: the spares alone, then 1998's question whether to strip what they leave damaged, asked
-    // here first (its answer is the order's).
-    if (plan.Cost > ResourcePoints)
-    {
-        const std::vector<std::string> lines = MissingLines(plan.Unspared, force);
-
-        if (lines.empty())
-        {
-            send(false);
-            return;
-        }
-
-        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                              .Text = RefitShortText(plan.Cost, lines),
-                                              .Main = std::string(OkWord),
-                                              .Other = std::string(CancelWord),
-                                              .OnMain = [send] { send(true); },
-                                              .OnOther = [send] { send(false); }});
-        PlayLogSound(RefusedSound);
-        return;
-    }
-
-    if (plan.Cost == 0 && plan.Drops.empty())
-    {
-        send(false);
-        return;
-    }
-
-    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                          .Text = RefitQuestion(plan, force),
-                                          .Main = std::string(RefitWord),
-                                          .Other = std::string(CancelWord),
-                                          .OnMain = [send] { send(true); }});
-}
-
 // The deal window
 
 void MCLogisticsTabs::OfferDeal(const MCThing& offered)
 {
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): none while a co-op guest's order is out.
-    if (Held())
-    {
-        return;
-    }
-
     // A unit picked in the INVENTORY that the 'MECH BAY has since put in the force (and BRIEFING in the drop) is the
     // force's: it doesn't sell.
     const MCThing thing = Now(offered);
@@ -3741,8 +3427,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         const MCOptionalRef<const MCPurMechData> shownData = ShownVariant(*purMech);
 
-        // 1998's pick-up refuses with the force at its size; its drop refuses when the points don't pay.
-        if (!shownData.has_value() || Refused(MCStore::WhyNotBuy(*purMech)) || CheckMaxUnits())
+        if (!shownData.has_value() || Refused(MCStore::WhyNotBuy(shownData->get(), 1), shownData->get().Name))
         {
             return;
         }
@@ -3759,7 +3444,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
-        if (Refused(MCStore::WhyNotHire(*pilot)))
+        if (Refused(MCStore::WhyNotHire(*pilot), pilot->Callsign, MCStore::NotHired))
         {
             return;
         }
@@ -3773,7 +3458,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         const MCPurVehicleData& data = *purVehicle->Data;
 
-        if (Refused(MCStore::WhyNotBuy(*purVehicle)) || CheckMaxUnits())
+        if (Refused(MCStore::WhyNotBuy(data, 1), data.Name))
         {
             return;
         }
@@ -3792,11 +3477,8 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
 
         if (thing.Place == MCPlace::Store)
         {
-            // 1998's part store says it can't be bought however it can't (sold out too).
-            if (MCStore::WhyNotBuy(*part) != MCStore::MCRefusal::None)
+            if (Refused(MCStore::WhyNotBuy(*part), component.Name))
             {
-                PlayLogSound(RefusedSound);
-                ShowLogMessage(TooPoorMessage);
                 return;
             }
 
@@ -3943,28 +3625,29 @@ void MCLogisticsTabs::DealCancel()
 
 bool MCLogisticsTabs::StillSold(const MCDeal& deal)
 {
-    const auto sold = [&deal](int32_t each, int32_t most)
-    { return each == deal.Each && deal.Count <= most && static_cast<int64_t>(each) * deal.Count <= ResourcePoints; };
+    const auto sold = [&deal](int32_t each, MCStore::MCRefusal why)
+    { return each == deal.Each && why == MCStore::MCRefusal::None; };
 
     if (const std::shared_ptr<MCPurMech> purMech = deal.Thing.StoreMech.lock(); purMech != nullptr)
     {
         const MCOptionalRef<const MCPurMechData> data = ShownVariant(*purMech);
         return data.has_value() && purMech->CurVariant == deal.Variant &&
-               sold(data->get().Cost, MaxPurchase(data->get().NumAvailable));
+               sold(data->get().Cost, MCStore::WhyNotBuy(data->get(), deal.Count));
     }
 
     if (const std::shared_ptr<MCPurPilotData> pilot = deal.Thing.StorePilot.lock(); pilot != nullptr)
     {
-        return pilot->Status == MCPurPilotData::ForHire && sold(pilot->Cost, 1);
+        return sold(pilot->Cost, MCStore::WhyNotHire(*pilot));
     }
 
     if (const std::shared_ptr<MCPurVehicle> purVehicle = deal.Thing.StoreVehicle.lock(); purVehicle != nullptr)
     {
-        return sold(purVehicle->Data->Cost, MaxPurchase(purVehicle->Data->NumAvailable));
+        return sold(purVehicle->Data->Cost, MCStore::WhyNotBuy(*purVehicle->Data, deal.Count));
     }
 
     const std::shared_ptr<MCLogInventoryItem> part = deal.Thing.Part.lock();
-    return part != nullptr && sold(MasterComponentList[part->MasterID].ResourcePoints, MCStore::MostParts(part->Count));
+    return part != nullptr &&
+           sold(MasterComponentList[part->MasterID].ResourcePoints, MCStore::WhyNotBuy(*part, deal.Count));
 }
 
 void MCLogisticsTabs::DealConfirm()
@@ -3995,21 +3678,19 @@ void MCLogisticsTabs::DealConfirm()
         return;
     }
 
-    // Each through the planning's actions (Port-only: a co-op guest's an order, its thing waiting on the host's
-    // answer; the workspace's SPEC-coop.md, "Between missions").
+    // Each through the planning's actions (Port-only: a co-op guest's an order; the workspace's SPEC-coop.md, "Planning
+    // orders").
     if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
     {
-        if (Acted(MCPlanningActions::BuyMechs(*purMech, deal.Count, deal.Each), thing))
+        if (Done(MCPlanningActions::BuyMechs(*purMech, deal.Count, deal.Each)))
         {
-            GlobalLog()->NumberMechs();
-            CheckNumUnits();
+            WarnNearLimit();
         }
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
-        if (Acted(MCPlanningActions::HirePilot(*pilot, deal.Each), thing))
+        if (Done(MCPlanningActions::HirePilot(*pilot, deal.Each)))
         {
-            GlobalLog()->NumberPilots();
             SoundSystem()->PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
 
             if (_Picked.has_value() && _Picked->Same(thing))
@@ -4020,10 +3701,9 @@ void MCLogisticsTabs::DealConfirm()
     }
     else if (const std::shared_ptr<MCPurVehicle> purVehicle = thing.StoreVehicle.lock(); purVehicle != nullptr)
     {
-        if (Acted(MCPlanningActions::BuyVehicles(*purVehicle, deal.Count, deal.Each), thing))
+        if (Done(MCPlanningActions::BuyVehicles(*purVehicle, deal.Count, deal.Each)))
         {
-            GlobalLog()->NumberVehicles();
-            CheckNumUnits();
+            WarnNearLimit();
         }
     }
     else if (const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock(); part != nullptr)
@@ -4031,30 +3711,23 @@ void MCLogisticsTabs::DealConfirm()
         if (!deal.Sale)
         {
             std::shared_ptr<MCLogInventoryItem> spare;
-
-            // A spare new, or back from none, gets its row; a counted one keeps its own.
-            if (const MCPlanningActions::MCActed<MCStore::MCPartRow> row =
-                    MCPlanningActions::BuyParts(*part, deal.Count, deal.Each, spare);
-                Acted(row, thing) && *row == MCStore::MCPartRow::Listed)
-            {
-                GlobalLog()->ReIndexInventory();
-            }
+            static_cast<void>(Done(MCPlanningActions::BuyParts(*part, deal.Count, deal.Each, spare)));
         }
         else
         {
-            static_cast<void>(Acted(MCPlanningActions::SellParts(*part, deal.Count), thing));
+            static_cast<void>(Done(MCPlanningActions::SellParts(*part, deal.Count)));
         }
     }
     else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
-        if (Acted(MCPlanningActions::FirePilot(*warrior), thing))
+        if (Done(MCPlanningActions::FirePilot(*warrior)))
         {
             SoundSystem()->PlayPilotSpeech(warrior->PilotAudio, PilotSpeech);
         }
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
-        static_cast<void>(Acted(MCPlanningActions::SellUnit(*unit), thing));
+        static_cast<void>(Done(MCPlanningActions::SellUnit(*unit)));
     }
 
     Refill();
@@ -4081,10 +3754,12 @@ void MCLogisticsTabs::Sell()
     }
 }
 
-void MCLogisticsTabs::RowChange(const std::string& control, int choice)
+void MCLogisticsTabs::RowChange(const Rml::Element& control, int choice)
 {
+    const std::string& changed = control.GetId();
+
     // A store row's A W J: its switch's choice is its row's variant's place among those shown.
-    if (const std::optional<size_t> row = MCCampaignMenu::NumberAfter(control, VariantsPrefix); row.has_value())
+    if (const std::optional<size_t> row = MCCampaignMenu::NumberAfter(changed, VariantsPrefix); row.has_value())
     {
         if (*row < _Store.size() && choice >= 0 && static_cast<size_t>(choice) < _Store[*row].Variants.size())
         {
@@ -4097,9 +3772,16 @@ void MCLogisticsTabs::RowChange(const std::string& control, int choice)
     // The picked force row's sliders.
     for (const auto& [id, knob] : SliderIds)
     {
-        if (control == id)
+        if (changed == id)
         {
-            MoveSlider(knob, choice);
+            // Its row's 'Mech the one worked on. (The force's rows moved up, one's sliders are still the picked row's as
+            // they're set for the 'Mech now there: taken for the player's, they repaired the one worked on, for RP.)
+            if (const std::optional<std::pair<MCPlace, size_t>> card = CardOf(std::cref(control));
+                card.has_value() && ForceMechAt(card->second) == WorkedMech())
+            {
+                MoveSlider(knob, choice);
+            }
+
             return;
         }
     }
@@ -4179,10 +3861,9 @@ void MCLogisticsTabs::FootClick(Rml::Event& event, const std::shared_ptr<MCLogPa
 
 void MCLogisticsTabs::Mend(const std::shared_ptr<MCLogMech>& mech, bool refit)
 {
-    if (mech != _LabPart.lock())
+    if (mech != LabUnit())
     {
-        _LabPart = mech;
-        _Knobs = MCMechBay::KnobsOf(*mech);
+        WorkOn(mech);
         _Picked.reset();
         Refill();
     }

@@ -133,15 +133,17 @@ void MCMatchOptionsWindow::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(DoneId, [this] { PressDone(); });
     OnChange(TabsId, [this](int tab) { ShowTab(static_cast<MCTab>(std::clamp(tab, 0, 2))); });
     OnChangeIn(RowsId,
-               [this](const std::string& control, int choice)
+               [this](const Rml::Element& control, int choice)
                {
-                   if (!control.starts_with(ControlPrefix))
+                   const std::string& id = control.GetId();
+
+                   if (!id.starts_with(ControlPrefix))
                    {
                        return;
                    }
 
                    int32_t row = -1;
-                   const std::string_view number = std::string_view(control).substr(ControlPrefix.size());
+                   const std::string_view number = std::string_view(id).substr(ControlPrefix.size());
 
                    if (std::from_chars(number.data(), number.data() + number.size(), row).ec == std::errc())
                    {

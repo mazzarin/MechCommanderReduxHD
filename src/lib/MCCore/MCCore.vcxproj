@@ -1211,6 +1211,7 @@
     <ClInclude Include="save\MCSaveFieldsParts.h" />
     <ClInclude Include="save\MCSaveText.h" />
     <ClInclude Include="sound\MCHdAudio.h" />
+    <ClInclude Include="sound\MCMenuSounds.h" />
     <ClInclude Include="sound\MCMusicAhead.h" />
     <ClInclude Include="sound\MCRadio.h" />
     <ClInclude Include="sound\MCRadioMessage.h" />

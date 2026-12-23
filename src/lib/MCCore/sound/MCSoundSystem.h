@@ -4,6 +4,7 @@
 #include "platform/MCAudio.h"
 #include "sound/MCRadio.h"
 #include "sound/MCRadioMessage.h"
+#include <functional>
 
 class MCAudioStream;
 class MCFlac;
@@ -135,6 +136,23 @@ extern int32_t FriendlyDestroyed;
 /// <summary>Music state: an enemy unit was destroyed.</summary>
 extern int32_t EnemyDestroyed;
 
+/// <summary>Port-only: a sound the logistics' screens asked for (<see cref="MCSoundSystem::OnAsked"/>).</summary>
+struct MCAskedSound
+{
+    enum class MCKind : uint8_t
+    {
+        /// <summary>A click, a pick-up, a refusal (PlayInterfaceSample): its sound bite.</summary>
+        Interface,
+        /// <summary>Betty's (PlayBettySample): her sample.</summary>
+        Betty,
+        /// <summary>A MechWarrior's (PlayPilotSpeech): the speech's packet.</summary>
+        PilotSpeech,
+    };
+
+    MCKind Kind = MCKind::Interface;
+    uint32_t Id = 0;
+};
+
 /// <summary>Whether <paramref name="data"/> starts with a RIFF WAVE header.</summary>
 bool IsWaveImage(std::span<const uint8_t> data);
 /// <summary>
@@ -247,6 +265,11 @@ public:
     /// stream fading takes it at its next step (UpdateStreamFade reads the level).
     /// </summary>
     void ApplyMusicLevel();
+    /// <summary>
+    /// Port-only: called with each sound the logistics' screens ask for, played or not (the tests' ears: they run with the
+    /// sound off, when nothing plays); empty in play.
+    /// </summary>
+    std::function<void(const MCAskedSound&)> OnAsked;
     /// <summary>Plays Betty sample <paramref name="bettyId"/> on her channel.</summary>
     /// <returns>Her channel, or -1.</returns>
     int32_t PlayBettySample(uint32_t bettyId);

@@ -43,12 +43,6 @@ namespace
         return index >= 0 && static_cast<size_t>(index) < items.size() ? items[static_cast<size_t>(index)] : nullptr;
     }
 
-    /// <summary>Whether <paramref name="each"/> times <paramref name="count"/> is no more than the resource points.</summary>
-    bool Pays(int32_t each, int32_t count)
-    {
-        return static_cast<int64_t>(each) * count <= ResourcePoints;
-    }
-
     /// <summary>The store's 'Mech <paramref name="order"/> buys (a buy of <see cref="MCCoopOp::BuyMechs"/>).</summary>
     MCCoopAnswer DoBuyMechs(MCLogistics& logistics, const MCCoopOrder& order)
     {
@@ -63,7 +57,7 @@ namespace
 
         const MCPurMechData& data = *purMech->Variants[static_cast<size_t>(order.Other)];
 
-        if (data.NumAvailable == 0 || MaxPurchase(data.NumAvailable) < order.Count || !Pays(data.Cost, order.Count))
+        if (MCStore::WhyNotBuy(data, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
@@ -73,7 +67,6 @@ namespace
         purMech->CurVariant = order.Other;
         MCStore::BuyMechs(*purMech, order.Count, data.Cost);
         purMech->CurVariant = shown;
-        logistics.NumberMechs();
         return MCCoopAnswer::Done;
     }
 
@@ -89,13 +82,12 @@ namespace
 
         const MCPurVehicleData& data = *purVehicle->Data;
 
-        if (data.NumAvailable == 0 || MaxPurchase(data.NumAvailable) < order.Count || !Pays(data.Cost, order.Count))
+        if (MCStore::WhyNotBuy(data, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
 
         MCStore::BuyVehicles(*purVehicle, order.Count, data.Cost);
-        logistics.NumberVehicles();
         return MCCoopAnswer::Done;
     }
 
@@ -109,22 +101,13 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        const int32_t each = MasterComponentList[part->MasterID].ResourcePoints;
-
-        if (MCStore::WhyNotBuy(*part) != MCStore::MCRefusal::None || MCStore::MostParts(part->Count) < order.Count ||
-            !Pays(each, order.Count))
+        if (MCStore::WhyNotBuy(*part, order.Count) != MCStore::MCRefusal::None)
         {
             return MCCoopAnswer::Refused;
         }
 
         std::shared_ptr<MCLogInventoryItem> spare;
-
-        // A spare new, or back from none, gets its row; a counted one keeps its own.
-        if (MCStore::BuyParts(*part, order.Count, each, spare) == MCStore::MCPartRow::Listed)
-        {
-            logistics.ReIndexInventory();
-        }
-
+        MCStore::BuyParts(*part, order.Count, MasterComponentList[part->MasterID].ResourcePoints, spare);
         return MCCoopAnswer::Done;
     }
 
@@ -144,7 +127,6 @@ namespace
         }
 
         MCStore::HirePilot(*pilot, pilot->Cost);
-        logistics.NumberPilots();
         return MCCoopAnswer::Done;
     }
 
@@ -226,9 +208,7 @@ namespace
                 return MCCoopAnswer::NotThere;
             }
 
-            const bool joined = MCMechBay::JoinForce(*mech);
-            logistics.NumberMechs();
-            return joined ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
+            return MCMechBay::JoinForce(*mech) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
         }
 
         const std::shared_ptr<MCLogVehicle> vehicle = At(logistics.VehicleList->Vehicles, order.Index);
@@ -238,9 +218,7 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        const bool joined = MCMechBay::JoinForce(*vehicle);
-        logistics.NumberVehicles();
-        return joined ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
+        return MCMechBay::JoinForce(*vehicle) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
     }
 
     /// <summary>The force's unit <paramref name="order"/> takes out of the force.</summary>
@@ -256,13 +234,7 @@ namespace
             }
 
             MCMechBay::OutOfDrop(*mech);
-
-            if (MCMechBay::LeaveForce(*mech))
-            {
-                logistics.NumberPilots();
-            }
-
-            logistics.NumberMechs();
+            static_cast<void>(MCMechBay::LeaveForce(*mech));
             return MCCoopAnswer::Done;
         }
 
@@ -274,24 +246,7 @@ namespace
         }
 
         MCMechBay::LeaveForce(*vehicle);
-        logistics.NumberVehicles();
         return MCCoopAnswer::Done;
-    }
-
-    /// <summary>
-    /// The spare <paramref name="warrior"/> aboard the force's <paramref name="mech"/> (MCLogisticsTabs::BoardPilot's),
-    /// one already aboard back to the spares first.
-    /// </summary>
-    void Aboard(MCLogistics& logistics, MCLogWarrior& warrior, MCLogMech& mech)
-    {
-        if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
-        {
-            logistics.NumberPilots();
-        }
-
-        MCMechBay::Assign(warrior);
-        MCMechBay::Board(warrior, mech, mech.SlotIndex);
-        logistics.NumberPilots();
     }
 
     /// <summary>
@@ -314,7 +269,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        Aboard(logistics, *warrior, *mech);
+        MCMechBay::BoardOver(*warrior, *mech);
         return MCCoopAnswer::Done;
     }
 
@@ -346,8 +301,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        logistics.NumberPilots();
-        Aboard(logistics, *pilot, *to);
+        MCMechBay::BoardOver(*pilot, *to);
         return MCCoopAnswer::Done;
     }
 
@@ -366,7 +320,6 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        logistics.NumberPilots();
         return MCCoopAnswer::Done;
     }
 
@@ -464,58 +417,23 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="mechs"/> refitted as MCLogisticsTabs::Refit does it, <paramref name="ok"/> the player's answer
-    /// to its question: the store's parts too dear, the spares alone, then on OK what they didn't refit comes off;
-    /// nothing to buy and nothing coming off, refitted at once (no question); else on OK the store's parts bought and
-    /// what neither had comes off, on CANCEL nothing. An OK to a question whose plan has changed since
-    /// (<paramref name="quote"/>, MCMechBay::RefitQuote's; empty: any) is refused: it would take off what the player
-    /// was told is bought.
+    /// <paramref name="mechs"/> refitted as the screen's own refit is (MCMechBay::RefitAnswered), <paramref name="ok"/> the
+    /// player's answer to its question. An OK to a question whose plan has changed since (<paramref name="quote"/>,
+    /// MCMechBay::RefitQuote's; empty: any) is refused: it would take off what the player was told is bought.
     /// </summary>
-    MCCoopAnswer DoRefit(MCLogistics& logistics, const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool ok,
-                         std::string_view quote)
+    MCCoopAnswer DoRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool ok, std::string_view quote)
     {
+        using MCRefitAsk = MCMechBay::MCRefitAsk;
         const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+        const MCRefitAsk asks = MCMechBay::RefitAsks(plan);
 
-        if (ok && !quote.empty() && quote != MCMechBay::RefitQuote(plan))
+        if (asks == MCRefitAsk::Nothing || (asks == MCRefitAsk::Buy && !ok) ||
+            (ok && !quote.empty() && quote != MCMechBay::RefitQuote(plan)))
         {
             return MCCoopAnswer::Refused;
         }
 
-        if (!plan.Damaged)
-        {
-            return MCCoopAnswer::Refused;
-        }
-
-        if (plan.Cost > ResourcePoints)
-        {
-            static_cast<void>(MCMechBay::RefitEach(mechs, false));
-
-            if (ok)
-            {
-                for (const std::shared_ptr<MCLogMech>& mech : mechs)
-                {
-                    MCMechBay::StripUnrepaired(*mech);
-                }
-
-                logistics.ReIndexInventory();
-            }
-
-            return MCCoopAnswer::Done;
-        }
-
-        if (plan.Cost == 0 && plan.Drops.empty())
-        {
-            static_cast<void>(MCMechBay::RefitEach(mechs, false));
-            return MCCoopAnswer::Done;
-        }
-
-        if (!ok)
-        {
-            return MCCoopAnswer::Refused;
-        }
-
-        MCMechBay::BuyForRefit(plan);
-        static_cast<void>(MCMechBay::RefitEach(mechs, true));
+        MCMechBay::RefitAnswered(mechs, plan, ok);
         return MCCoopAnswer::Done;
     }
 
@@ -535,7 +453,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        return DoRefit(logistics, {*mech}, order.Value != 0, order.OtherName);
+        return DoRefit({*mech}, order.Value != 0, order.OtherName);
     }
 
     /// <summary>REFIT FORCE (MCLogisticsTabs::RefitForce): the force 'Mechs with a part damaged.</summary>
@@ -548,7 +466,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        return DoRefit(logistics, damaged, order.Value != 0, order.OtherName);
+        return DoRefit(damaged, order.Value != 0, order.OtherName);
     }
 
     /// <summary>The spare part <paramref name="order"/> fits into its 'Mech (MCLogisticsTabs::FitPart).</summary>
@@ -576,21 +494,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        // 1998's pick-up takes one copy off the row (the last one's row goes); its drop on the 'Mech fits it, or gives it
-        // back.
-        if (--part->Count == 0)
-        {
-            logistics.ReIndexInventory();
-        }
-
-        if (!MCMechBay::Fit(**mech, part->MasterID))
-        {
-            ++part->Count;
-            logistics.ReIndexInventory();
-            return MCCoopAnswer::Refused;
-        }
-
-        return MCCoopAnswer::Done;
+        return MCMechBay::FitSpare(**mech, *part) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
     }
 
     /// <summary>The fitted copy <paramref name="order"/> takes out of its 'Mech to the spares (MCLogisticsTabs::TakeOutPart).</summary>
@@ -627,15 +531,10 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        // Into the component inventory (a damaged part is thrown away): a spare back from none gets its row again.
+        // Into the component inventory (a damaged part is thrown away).
         MCMechBay::OutOfDrop(**mech);
         std::shared_ptr<MCLogInventoryItem> spare;
-
-        if (MCMechBay::ToSpares(*taken, spare) == MCMechBay::MCSpareRow::Listed)
-        {
-            logistics.ReIndexInventory();
-        }
-
+        MCMechBay::ToSpares(*taken, spare);
         return MCCoopAnswer::Done;
     }
 
@@ -668,7 +567,6 @@ namespace
         }
 
         MCMechBay::StripUnrepaired(**mech);
-        logistics.ReIndexInventory();
         return MCCoopAnswer::Done;
     }
 

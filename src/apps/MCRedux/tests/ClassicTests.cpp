@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
+#include "ClassicLooksLog.h"
 #include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiPort.h"
@@ -29,6 +31,7 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPlanningActions.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCPurchaseClassic.h"
@@ -54,6 +57,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 #include "platform/MCRenderer.h"
+#include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
@@ -64,6 +68,7 @@
 #include "ui/MCRmlArt.h"
 #include "MCScratchFolder.h"
 #include "MCTestArchive.h"
+#include "fakes/MCManualClock.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCShapeFile.h"
 
@@ -97,6 +102,12 @@ namespace
     /// <summary>The CLASSIC co-op planning's test's host address, its room's game, players and campaign mission.</summary>
     constexpr std::string_view ClassicPickAddress = "127.0.0.1:29413";
     constexpr std::string_view ClassicCarryAddress = "127.0.0.1:29415";
+    constexpr std::string_view ClassicGuestAddress = "127.0.0.1:29438";
+    constexpr std::string_view GuestDealsAddress = "127.0.0.1:29551";
+    constexpr std::string_view GuestRefusedAddress = "127.0.0.1:29553";
+    constexpr std::string_view GuestReplacedAddress = "127.0.0.1:29555";
+    constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
+    constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -1302,6 +1313,9 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
     const MCTestGame::KeepPrefs kept;
     std::optional<MCTestGame::PinnedSaves> saves;
     StartSales(MCInterfaceStyle::Classic, saves);
+    // One of each to sell, and the points for it: a new campaign's first 'Mech opens no sale's window (sold out, too dear).
+    MCTestGame::StockStore(1);
+    ResourcePoints = EnoughPoints;
     MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
     const auto press = []
     {
@@ -1342,14 +1356,11 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
         screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Store, 0);
         screen.Logistics().PressDeal();
         SettleSales();
-
-        if (screen.Logistics().DealOpen())
-        {
-            press();
-            CHECK(!screen.Classic().has_value());
-            screen.Logistics().DealCancel();
-            SettleSales();
-        }
+        REQUIRE(screen.Logistics().DealOpen());
+        press();
+        CHECK(!screen.Classic().has_value());
+        screen.Logistics().DealCancel();
+        SettleSales();
 
         // The 'MECH BAY: the one worked on.
         screen.ChooseTab(MCTab::MechBay);
@@ -1386,14 +1397,13 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
 namespace
 {
     using MCShelf = MCClassicInventory::MCTab;
+    using MCPlanningTab = MCCampaignScreen::MCTab;
 
-    /// <summary>The points, stock and 'Mech damage the two looks' script begins with.</summary>
+    /// <summary>The points and stock the two looks' script begins with.</summary>
     constexpr int32_t SwitchPoints = 2'000'000;
     constexpr int32_t SwitchStock = 5;
     /// <summary>More than any location's armour: the slider's floor at its left.</summary>
     constexpr uint8_t SwitchArmourCut = 250;
-    /// <summary>Where the script drags the armour's slider, and its repair taken back.</summary>
-    constexpr int32_t SwitchKnob = (MCMechBay::KnobLeft + MCMechBay::KnobRight) / 2;
     /// <summary>A place on CLASSIC's INVENTORY a part off a 'Mech is let go of over: to the spares.</summary>
     constexpr int32_t SparesX = 100;
     constexpr int32_t SparesY = 200;
@@ -1407,20 +1417,24 @@ namespace
         return MCCampaignMenu::Screen()->get();
     }
 
+    bool InClassic()
+    {
+        return SwitchScreen().Classic().has_value();
+    }
+
     /// <summary>The other look by F7, no frame but the switch's own before the next thing done.</summary>
     void SwitchTo(bool classic)
     {
-        if (SwitchScreen().Classic().has_value() != classic)
+        if (InClassic() != classic)
         {
             RealKey(SDL_SCANCODE_F7);
-            REQUIRE_EQ(SwitchScreen().Classic().has_value(), classic);
+            REQUIRE_EQ(InClassic(), classic);
         }
     }
 
     /// <summary>A page's INVENTORY (and PURCHASING's store) on <paramref name="shelf"/>, in the look shown.</summary>
-    void OpenShelf(MCCampaignScreen::MCTab page, MCShelf shelf)
+    void OpenShelf(MCPlanningTab page, MCShelf shelf)
     {
-        using MCKind = MCLogisticsTabs::MCKind;
         MCCampaignScreen& screen = SwitchScreen();
 
         if (screen.Tab() != page)
@@ -1429,119 +1443,256 @@ namespace
             SettleSales();
         }
 
-        if (screen.Classic().has_value())
+        if (InClassic())
         {
             constexpr int32_t TabX = 202;
             constexpr std::array<std::pair<MCShelf, int32_t>, 4> TabYs = {
                 {{MCShelf::Mechs, 125}, {MCShelf::Pilots, 180}, {MCShelf::Components, 265}, {MCShelf::Vehicles, 335}}};
             StageClick(TabX, std::ranges::find(TabYs, shelf, &std::pair<MCShelf, int32_t>::first)->second);
+            return;
         }
-        else
-        {
-            screen.Logistics().ChooseKind(shelf == MCShelf::Mechs        ? MCKind::Mechs
-                                          : shelf == MCShelf::Pilots     ? MCKind::MechWarriors
-                                          : shelf == MCShelf::Components ? MCKind::Components
-                                                                         : MCKind::Vehicles);
-            MCTestGame::RunFrame(Frame);
-        }
+
+        constexpr std::array Choices = {MCShelf::Mechs, MCShelf::Pilots, MCShelf::Components, MCShelf::Vehicles};
+        REQUIRE(MCRemadeTest::ClickChoice(screen, page == MCPlanningTab::Purchasing ? "kinds" : "stock-kinds",
+                                          static_cast<int>(std::ranges::find(Choices, shelf) - Choices.begin())));
+        MCTestGame::RunFrame(Frame);
     }
+
+    /// <summary>
+    /// A thing on a planning page in each look: CLASSIC's stage pixel (<paramref name="Centred"/>, one of a box a wide
+    /// stage centres), and MODERN's element (what <paramref name="Within"/> finds on it, or the element itself).
+    /// </summary>
+    struct MCOnPage
+    {
+        std::pair<int32_t, int32_t> Stage;
+        std::string Id;
+        std::string Within;
+        bool Centred = false;
+    };
+
+    /// <summary>MODERN's element for <paramref name="at"/>, scrolled into its list's view.</summary>
+    Rml::Element& RemadeAt(const MCOnPage& at)
+    {
+        MCCampaignScreen& screen = SwitchScreen();
+        Rml::Element& found =
+            at.Within.empty() ? MCRemadeTest::ElementOf(screen, at.Id) : MCRemadeTest::OnRow(screen, at.Id, at.Within);
+        found.ScrollIntoView({Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest});
+        MCTestGame::RunFrame(Frame);
+        return found;
+    }
+
+    void Click(const MCOnPage& at)
+    {
+        if (InClassic())
+        {
+            StageClick(at.Stage.first, at.Stage.second, at.Centred);
+            return;
+        }
+
+        MCRemadeTest::ClickOn(RemadeAt(at));
+    }
+
+    void RightClick(const MCOnPage& at)
+    {
+        if (InClassic())
+        {
+            StageRightClick(at.Stage.first, at.Stage.second);
+            return;
+        }
+
+        MCRemadeTest::ClickOn(RemadeAt(at), SDL_BUTTON_RIGHT);
+    }
+
+    /// <summary>A left drag from one place to another, the button still down there when <paramref name="release"/> is false.</summary>
+    void Drag(const MCOnPage& from, const MCOnPage& to, bool release = true)
+    {
+        if (InClassic())
+        {
+            StageDrag(from.Stage.first, from.Stage.second, to.Stage.first, to.Stage.second, LogisticsDragFrames,
+                      release);
+            return;
+        }
+
+        static_cast<void>(RemadeAt(to));
+        MCRemadeTest::DragTo(RemadeAt(from), RemadeAt(to), release);
+    }
+
+    /// <summary>The left button let go where <see cref="Drag"/> left it.</summary>
+    void LetGo(const MCOnPage& at)
+    {
+        if (InClassic())
+        {
+            StageLetGo(at.Stage.first, at.Stage.second);
+            return;
+        }
+
+        const Rml::Vector2f middle = MCRemadeTest::Middle(RemadeAt(at));
+        PixelButton(SDL_BUTTON_LEFT, false, middle.x, middle.y, Frame);
+    }
+
+    /// <summary>The store's first row, its column, and INVENTORY's.</summary>
+    const MCOnPage StoreRow = {.Stage = {StoreDropX, StoreDropY}, .Id = "store0"};
+    const MCOnPage StoreColumn = {.Stage = {StoreDropX, StoreDropY}, .Id = "store"};
+    const MCOnPage InventoryColumn = {.Stage = {SparesX, SparesY}, .Id = "inventory"};
+    /// <summary>INVENTORY's first row: a unit, and a part or a MechWarrior.</summary>
+    const MCOnPage SpareUnit = {.Stage = {FirstRowX, FirstRowY}, .Id = "stored0"};
+    const MCOnPage SpareGood = {.Stage = {FirstRowX, FirstRowY}, .Id = "stock0"};
+    /// <summary>The bar over the page, where nothing carried lands.</summary>
+    const MCOnPage Nowhere = {.Stage = {100, 95}, .Id = "topbar"};
+    /// <summary>The deal's window: its OK, its Cancel, and its arrows.</summary>
+    const MCOnPage DealOk = {.Stage = {AcceptX, AcceptY}, .Id = "deal-confirm", .Centred = true};
+    const MCOnPage DealCancel = {
+        .Stage = {MCClassicTokens::Purchase::DialogLeft + 0x8a, AcceptY}, .Id = "deal-cancel", .Centred = true};
+    const MCOnPage DealMore = {.Stage = {379, 248}, .Id = "deal-count", .Within = ".arrow:last-child", .Centred = true};
+    const MCOnPage DealFewer = {
+        .Stage = {379, 256}, .Id = "deal-count", .Within = ".arrow:first-child", .Centred = true};
+
+    /// <summary>A point of CLASSIC's force row <paramref name="row"/>, from the row's left and top.</summary>
+    std::pair<int32_t, int32_t> OnForceRow(size_t row, int32_t x, int32_t y)
+    {
+        const auto [stageX, stageY] = OnFirstRow(x, y);
+        return {stageX, stageY + static_cast<int32_t>(row) * MCClassicTokens::MechBay::UnitRowHeight};
+    }
+
+    /// <summary>The 'MECH BAY's force row <paramref name="row"/>: its unit, its MechWarrior, and its two buttons.</summary>
+    MCOnPage ForceUnit(size_t row)
+    {
+        constexpr int32_t UnitX = 150;
+        constexpr int32_t UnitY = 50;
+        return {.Stage = OnForceRow(row, UnitX, UnitY), .Id = std::format("force{}", row), .Within = ".u-name"};
+    }
+
+    /// <summary>The force's first vehicle, under its 'Mechs.</summary>
+    MCOnPage FirstForceVehicle()
+    {
+        return ForceUnit(GlobalLog()->ForceMechList->Mechs.size());
+    }
+
+    MCOnPage ForcePilot(size_t row)
+    {
+        constexpr int32_t PilotX = 50;
+        constexpr int32_t PilotY = 60;
+        return {.Stage = OnForceRow(row, PilotX, PilotY), .Id = std::format("force{}", row), .Within = ".photo"};
+    }
+
+    MCOnPage ForceButton(size_t row, const std::pair<int, int>& rows, std::string_view selector)
+    {
+        constexpr int32_t ButtonX = MCClassicTokens::MechBay::ButtonsRight - 20;
+        return {.Stage = OnForceRow(row, ButtonX, (rows.first + rows.second) / 2),
+                .Id = std::format("force{}", row),
+                .Within = std::string(selector)};
+    }
+
+    MCOnPage RepairAllOf(size_t row)
+    {
+        return ForceButton(row, MCClassicTokens::MechBay::RepairRows, ".repair");
+    }
+
+    MCOnPage RefitAllOf(size_t row)
+    {
+        return ForceButton(row, MCClassicTokens::MechBay::RefitRows, ".refit");
+    }
+
+    /// <summary>BRIEFING's READY AREA card <paramref name="card"/>, its pane, drop slot <paramref name="slot"/>, and BEGIN MISSION.</summary>
+    MCOnPage ReadyCard(size_t card)
+    {
+        using namespace MCClassicTokens::Campaign;
+        constexpr int32_t InTile = 20;
+        return {.Stage = {ReadyLeft + ReadyInLeft + static_cast<int32_t>(card) * ReadyColumnWidth + InTile,
+                          ReadyTop + ReadyInTop + InTile},
+                .Id = std::format("ready{}", card)};
+    }
+
+    MCOnPage DropSlot(size_t slot)
+    {
+        using namespace MCClassicTokens::Campaign;
+        constexpr int32_t InTile = 20;
+        return {.Stage = {(slot % 2 != 0 ? OddSlotLeft : EvenSlotLeft) + InTile, SlotTops[slot / 2] + InTile},
+                .Id = std::format("slot{}", slot)};
+    }
+
+    const MCOnPage ReadyArea = {.Stage = {60, 440}, .Id = "bf-ready"};
+    const MCOnPage BriefingMap = {.Stage = {480, 180}, .Id = "bf-map"};
+    const MCOnPage BeginMission = {.Stage = {570, 339}, .Id = "begin"};
 
     /// <summary>The store's first row bought, or the INVENTORY's first sold, by the look shown, as its player does.</summary>
     void DealOne(MCShelf shelf, bool sale)
     {
-        OpenShelf(MCCampaignScreen::MCTab::Purchasing, shelf);
-
-        if (SwitchScreen().Classic().has_value())
-        {
-            if (sale)
-            {
-                StageDrag(FirstRowX, FirstRowY, StoreDropX, StoreDropY, LogisticsDragFrames);
-            }
-            else
-            {
-                DragToInventory();
-            }
-
-            StageClick(AcceptX, AcceptY, true);
-            return;
-        }
-
-        using MCPlace = MCLogisticsTabs::MCPlace;
-        MCLogisticsTabs& tabs = SwitchScreen().Logistics();
+        OpenShelf(MCPlanningTab::Purchasing, shelf);
         const bool unit = shelf == MCShelf::Mechs || shelf == MCShelf::Vehicles;
-        tabs.Pick(!sale ? MCPlace::Store : unit ? MCPlace::Stored : MCPlace::Stock, 0);
-
-        if (sale)
-        {
-            tabs.Sell();
-        }
-        else
-        {
-            tabs.PressDeal();
-        }
-
-        REQUIRE(tabs.DealOpen());
-        tabs.DealConfirm();
+        Drag(sale ? (unit ? SpareUnit : SpareGood) : StoreRow, sale ? StoreColumn : InventoryColumn);
+        Click(DealOk);
     }
 
-    /// <summary>The 'MECH BAY, the force's first 'Mech the one worked on.</summary>
-    MCLogMech& WorkOnFirst(MCShelf shelf)
+    /// <summary>The 'MECH BAY shown, the force's first 'Mech made the one worked on.</summary>
+    MCLogMech& WorkOnFirst()
     {
-        OpenShelf(MCCampaignScreen::MCTab::MechBay, shelf);
         const std::shared_ptr<MCLogMech> first = GlobalLog()->ForceMechList->Mechs.front();
+        const MCOptionalRef<MCCampaignClassic> classic = SwitchScreen().Classic();
+        const std::shared_ptr<MCLogPart> worked =
+            classic.has_value() ? classic->get().MechBay().PickedUnit() : SwitchScreen().Logistics().LabUnit();
 
-        if (const MCOptionalRef<MCCampaignClassic> classic = SwitchScreen().Classic(); !classic.has_value())
+        if (worked != first)
         {
-            SwitchScreen().Logistics().Pick(MCLogisticsTabs::MCPlace::Force, 0);
+            Click(ForceUnit(0));
             MCTestGame::RunFrame(Frame);
-        }
-        else if (classic->get().MechBay().PickedMech() != first)
-        {
-            StageClick(ForceFirstRowX, ForceFirstRowY);
         }
 
         return *first;
     }
 
-    void SlideArmour(int32_t knob)
+    /// <summary>The INVENTORY's first 'Mech into the force, or the force's first (just joined) back out.</summary>
+    void MoveMech(bool in)
     {
-        const MCLogMech& mech = WorkOnFirst(MCShelf::Components);
-
-        if (!SwitchScreen().Classic().has_value())
+        if (in)
         {
-            SwitchScreen().Logistics().MoveSlider(MCMechBay::MCKnob::Armor, knob);
+            OpenShelf(MCPlanningTab::MechBay, MCShelf::Mechs);
+            Drag(SpareUnit, ForceUnit(0));
             return;
         }
 
-        constexpr auto Row = MCClassicTokens::MechBay::KnobRows.front();
-        constexpr int32_t Middle = (Row.first + Row.second) / 2;
-        const auto [x, y] = OnFirstRow(MCMechBay::KnobAt(mech, MCMechBay::MCKnob::Armor), Middle);
-        StageDrag(x, y, MCClassicTokens::MechBay::UnitsLeft + knob, y, LogisticsDragFrames);
+        OpenShelf(MCPlanningTab::MechBay, MCShelf::Mechs);
+        static_cast<void>(WorkOnFirst());
+        Drag(ForceUnit(0), InventoryColumn);
     }
 
-    void RepairFirst()
+    /// <summary>
+    /// The first 'Mech's slider <paramref name="knob"/>, worked on, taken to its right end (repaired whole) or its left (as
+    /// it arrived): CLASSIC's knob dragged there, MODERN's stepped by the keys and past its end by none.
+    /// </summary>
+    void SlideKnob(MCMechBay::MCKnob knob, bool right)
     {
-        static_cast<void>(WorkOnFirst(MCShelf::Components));
+        const MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+        const auto at = static_cast<size_t>(knob);
 
-        if (!SwitchScreen().Classic().has_value())
+        if (InClassic())
         {
-            SwitchScreen().Logistics().RepairAll();
+            const auto [top, bottom] = MCClassicTokens::MechBay::KnobRows[at];
+            const auto [x, y] = OnFirstRow(MCMechBay::KnobAt(mech, knob), (top + bottom) / 2);
+            StageDrag(x, y, MCClassicTokens::MechBay::UnitsLeft + (right ? MCMechBay::KnobRight : MCMechBay::KnobLeft),
+                      y, LogisticsDragFrames);
             return;
         }
 
-        constexpr auto Rows = MCClassicTokens::MechBay::RepairRows;
-        constexpr int32_t ButtonX = MCClassicTokens::MechBay::ButtonsRight - 20;
-        const auto [x, y] = OnFirstRow(ButtonX, (Rows.first + Rows.second) / 2);
-        StageClick(x, y);
+        constexpr std::array Sliders = {"armor", "structure", "engine"};
+        constexpr int32_t Steps = MCMechBay::KnobRight - MCMechBay::KnobLeft;
+        constexpr int32_t EngineSteps = MCMechBay::MostEngineHits;
+        REQUIRE(MCRemadeTest::KeyOn(SwitchScreen(), Sliders[at], right ? SDL_SCANCODE_RIGHT : SDL_SCANCODE_LEFT,
+                                    knob == MCMechBay::MCKnob::Engine ? EngineSteps : Steps));
+    }
+
+    /// <summary>The line of CLASSIC's weapon list <paramref name="line"/> on the first row.</summary>
+    std::pair<int32_t, int32_t> WeaponLine(int32_t line)
+    {
+        constexpr int32_t ListX = MCClassicTokens::UnitRow::RowListLeft + 20;
+        const int32_t lineHeight = GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap;
+        return OnFirstRow(ListX, MCClassicTokens::UnitRow::RowListTop + line * lineHeight + lineHeight / 2);
     }
 
     /// <summary>The line of CLASSIC's weapon list <paramref name="line"/>, on the first row, dragged to the spares.</summary>
     void DragWeaponLine(int32_t line)
     {
-        constexpr int32_t ListX = MCClassicTokens::UnitRow::RowListLeft + 20;
-        const int32_t lineHeight = GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap;
-        const auto [x, y] =
-            OnFirstRow(ListX, MCClassicTokens::UnitRow::RowListTop + line * lineHeight + lineHeight / 2);
+        const auto [x, y] = WeaponLine(line);
         StageDrag(x, y, SparesX, SparesY, LogisticsDragFrames);
     }
 
@@ -1553,10 +1704,10 @@ namespace
         return static_cast<uint8_t>(found - MasterComponentList.begin());
     }
 
-    /// <summary>The weapon on the first line of CLASSIC's list of the first 'Mech, off to the spares.</summary>
-    void TakeWeaponOff()
+    /// <summary>The weapon on the first line of CLASSIC's list of the first 'Mech, worked on: the same copy in both looks.</summary>
+    MCOnPage FittedWeapon()
     {
-        const MCLogMech& mech = WorkOnFirst(MCShelf::Components);
+        const MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
         // The first line that isn't a heading.
         const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(mech);
         int32_t line = 0;
@@ -1568,130 +1719,1323 @@ namespace
 
         const std::optional<MCClassicParts::MCListedCopy> copy = MCClassicParts::CopyAtLine(mech, lists, line);
         REQUIRE(copy.has_value());
-
-        if (SwitchScreen().Classic().has_value())
-        {
-            DragWeaponLine(line);
-            return;
-        }
-
         const std::vector<MCMechBay::MCFittedCopy> fitted = MCMechBay::FittedCopies(mech);
         const auto at =
             std::ranges::find_if(fitted, [&copy](const MCMechBay::MCFittedCopy& held)
                                  { return held.Item == copy->Item && held.Copy->ItemNum == copy->ItemNum; });
         REQUIRE(at != fitted.end());
-        SwitchScreen().Logistics().Send(MCLogisticsTabs::MCPlace::Fitted, static_cast<size_t>(at - fitted.begin()));
+        return {.Stage = WeaponLine(line), .Id = std::format("fit{}", at - fitted.begin())};
+    }
+}
+
+namespace
+{
+    /// <summary>What the looks' script leaves after a step: each thing of the company by its place, and what it is.</summary>
+    using MCPlanningState = std::vector<std::pair<std::string, std::string>>;
+
+    /// <summary>FNV-1a of <paramref name="values"/>' bytes: a line of the log says many numbers in one.</summary>
+    template <typename Range> uint32_t HashOf(const Range& values)
+    {
+        constexpr uint32_t Basis = 2166136261u;
+        constexpr uint32_t Prime = 16777619u;
+        uint32_t hash = Basis;
+
+        for (const auto& value : values)
+        {
+            hash = (hash ^ static_cast<uint8_t>(value)) * Prime;
+        }
+
+        return hash;
     }
 
-    /// <summary>The INVENTORY's first spare part, the weapon taken off, put back on.</summary>
-    void PutWeaponOn()
+    std::string PilotText(int32_t row)
     {
-        static_cast<void>(WorkOnFirst(MCShelf::Components));
+        std::shared_ptr<MCLogWarrior> pilot;
 
-        if (SwitchScreen().Classic().has_value())
+        if (row >= 0)
         {
-            StageDrag(FirstRowX, FirstRowY, ForceFirstRowX, ForceFirstRowY, LogisticsDragFrames);
-            return;
+            GlobalLog()->AssignedWarriorList->GetWarriorInfo(row, pilot);
         }
 
-        SwitchScreen().Logistics().Send(MCLogisticsTabs::MCPlace::Stock, 0);
+        return std::format("{}={}", row, pilot != nullptr ? pilot->Callsign : "-");
     }
 
-    /// <summary>The INVENTORY's first 'Mech into the force, or the force's first (just joined) back out.</summary>
-    void MoveMech(bool in)
+    std::string MechText(const MCLogMech& mech)
     {
-        OpenShelf(MCCampaignScreen::MCTab::MechBay, MCShelf::Mechs);
+        std::vector<uint8_t> armour;
+        int32_t points = 0;
 
-        if (!in)
+        for (const std::span<const MCLogMech::ArmorPoints> each :
+             {std::span<const MCLogMech::ArmorPoints>(mech.Armor),
+              std::span<const MCLogMech::ArmorPoints>(mech.Internals)})
         {
-            static_cast<void>(WorkOnFirst(MCShelf::Mechs));
+            for (const MCLogMech::ArmorPoints& location : each)
+            {
+                armour.push_back(location.CurArmor);
+                points += location.CurArmor;
+            }
         }
 
-        if (!SwitchScreen().Classic().has_value())
+        std::string parts;
+        size_t copies = 0;
+
+        for (const MCMechBay::MCFittedCopy& copy : MCMechBay::FittedCopies(mech))
         {
-            SwitchScreen().Logistics().Send(in ? MCLogisticsTabs::MCPlace::Stored : MCLogisticsTabs::MCPlace::Force, 0);
-            return;
+            parts += std::format("{}:{} ", copy.Item->MasterID, copy.Copy->Hits);
+            ++copies;
         }
 
-        constexpr int32_t MechX = 260;
-        constexpr int32_t InventoryY = 200;
-
-        if (in)
-        {
-            StageDrag(FirstRowX, FirstRowY, ForceFirstRowX, AbovePaneCut(ForceFirstRowX), LogisticsDragFrames);
-        }
-        else
-        {
-            StageDrag(MechX, ForceFirstRowY, FirstRowX, InventoryY, LogisticsDragFrames);
-        }
+        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
+        return std::format("{} list {} slot {} MechWarrior {} armour {} #{:08x} engine {} parts {} #{:08x}{}",
+                           mech.FileName, mech.ListIndex, mech.SlotIndex, PilotText(mech.PilotIndex), points,
+                           HashOf(armour), engine != nullptr ? engine->Hits : 0, copies, HashOf(parts),
+                           mech.Deployed ? " deployed" : "");
     }
 
-    /// <summary>What the two looks' script does, each step on what an earlier one left.</summary>
-    struct MCSwitchStep
+    /// <summary>A unit by where it stands: the force's or the spares', its row.</summary>
+    std::string UnitText(const std::shared_ptr<MCLogPart>& unit)
     {
-        std::string_view Name;
-        std::function<void()> Act;
+        const MCLogistics& logistics = *GlobalLog();
+        const auto place = [&unit](const auto& list, std::string_view word) -> std::string
+        {
+            const auto found = std::ranges::find_if(list, [&unit](const auto& each) { return each == unit; });
+            return found != list.end() ? std::format("{} {}", word, found - list.begin()) : std::string();
+        };
+
+        for (const std::string& at :
+             {place(logistics.ForceMechList->Mechs, "force"), place(logistics.MechList->Mechs, "spare"),
+              place(logistics.ForceVehicleList->Vehicles, "force vehicle"),
+              place(logistics.VehicleList->Vehicles, "spare vehicle")})
+        {
+            if (!at.empty())
+            {
+                return at;
+            }
+        }
+
+        return "-";
+    }
+
+    /// <summary>The company the logistics holds, as its save's bytes.</summary>
+    std::vector<uint8_t> CompanyImage()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        MCCoopCompany company;
+        company.SwapWith(logistics);
+        std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+        company.SwapWith(logistics);
+        REQUIRE(image.has_value());
+        return std::move(*image);
+    }
+
+    /// <summary>
+    /// The company as it stands: the points, every list in its own order with each thing's own number in it, the store's
+    /// stock, the drop, and the company's save (a hash of its bytes).
+    /// </summary>
+    MCPlanningState CompanyNow()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        MCPlanningState state;
+        const auto add = [&state](std::string key, std::string value)
+        { state.emplace_back(std::move(key), std::move(value)); };
+        add("points", std::to_string(ResourcePoints));
+
+        for (const auto& [word, list] :
+             {std::pair{"force", logistics.ForceMechList.get()}, std::pair{"spare", logistics.MechList.get()}})
+        {
+            for (size_t at = 0; at < list->Mechs.size(); ++at)
+            {
+                add(std::format("{} {}", word, at), MechText(*list->Mechs[at]));
+            }
+        }
+
+        for (const auto& [word, list] : {std::pair{"force vehicle", logistics.ForceVehicleList.get()},
+                                         std::pair{"spare vehicle", logistics.VehicleList.get()}})
+        {
+            for (size_t at = 0; at < list->Vehicles.size(); ++at)
+            {
+                const MCLogVehicle& vehicle = *list->Vehicles[at];
+                add(std::format("{} {}", word, at),
+                    std::format("{} list {} slot {}{}", vehicle.FileName, vehicle.ListIndex, vehicle.SlotIndex,
+                                vehicle.Deployed ? " deployed" : ""));
+            }
+        }
+
+        // (The row of one aboard is only the count of MechWarriors this game has made.)
+        for (const auto& [word, list, rows] : {std::tuple{"aboard", logistics.AssignedWarriorList.get(), false},
+                                               std::tuple{"spare MechWarrior", logistics.WarriorList.get(), true}})
+        {
+            for (size_t at = 0; at < list->Warriors.size(); ++at)
+            {
+                const MCLogWarrior& warrior = *list->Warriors[at];
+                add(std::format("{} {}", word, at),
+                    std::format("{}{}{}{}", warrior.Callsign, rows ? std::format(" list {}", warrior.ListIndex) : "",
+                                warrior.Assigned ? " assigned" : "", warrior.Deployed ? " deployed" : ""));
+            }
+        }
+
+        for (const auto& [word, list] : {std::pair{"spare part", logistics.ComponentInventory.get()},
+                                         std::pair{"store part", logistics.PurchaseComponents.get()}})
+        {
+            for (const std::shared_ptr<MCLogInventoryItem>& item : list->Items)
+            {
+                if (item->Count != 0)
+                {
+                    add(std::format("{} {}", word, MasterComponentList[item->MasterID].Name),
+                        std::format("x{} list {} row {}", item->Count, item->ListIndex, item->InventoryIndex));
+                }
+            }
+        }
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            for (const std::unique_ptr<MCPurMechData>& data : mech->Variants)
+            {
+                if (data != nullptr)
+                {
+                    add(std::format("store {}", data->FileName), std::format("x{}", data->NumAvailable));
+                }
+            }
+        }
+
+        for (const std::shared_ptr<MCPurVehicle>& vehicle : logistics.PurVehicleList->Vehicles)
+        {
+            add(std::format("store {}", vehicle->Data->FileName), std::format("x{}", vehicle->Data->NumAvailable));
+        }
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
+        {
+            add(std::format("store {}", pilot->FileName), std::format("status {}", pilot->Status));
+        }
+
+        std::string drop = std::format("{} tons:", CurDeployTonnage);
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
+        {
+            if (const std::shared_ptr<MCLogPart> unit = MCDeploy::SlotUnit(slot); unit != nullptr)
+            {
+                drop += std::format(" {}={}", slot, UnitText(unit));
+            }
+        }
+
+        add("drop", drop);
+        add("save", std::format("#{:08x}", HashOf(CompanyImage())));
+        return state;
+    }
+
+    /// <summary><see cref="PageNow"/>'s keys.</summary>
+    constexpr std::string_view WorkedOnKey = "worked on";
+    constexpr std::string_view InHandKey = "in hand";
+
+    /// <summary>What the page shown works on, and whether it holds something.</summary>
+    MCPlanningState PageNow()
+    {
+        MCPlanningState state;
+        MCCampaignScreen& screen = SwitchScreen();
+        const MCOptionalRef<MCCampaignClassic> classic = screen.Classic();
+        const bool briefing = screen.Tab() == MCPlanningTab::Briefing;
+
+        if (screen.Tab() != MCPlanningTab::Purchasing)
+        {
+            state.emplace_back(WorkedOnKey,
+                               UnitText(classic.has_value() ? (briefing ? classic->get().BoxUnit()
+                                                                        : classic->get().MechBay().PickedUnit())
+                                        : briefing          ? screen.PickedUnit()
+                                                            : screen.Logistics().LabUnit()));
+        }
+
+        if (classic.has_value() ? classic->get().Holds() && classic->get().MessageWords().empty()
+                                : screen.Logistics().Holds() || screen.Carried() != nullptr)
+        {
+            state.emplace_back(InHandKey, "yes");
+        }
+
+        return state;
+    }
+
+    /// <summary>The lines of <paramref name="now"/> that aren't <paramref name="before"/>'s, and the ones gone.</summary>
+    std::string Changes(const MCPlanningState& before, const MCPlanningState& now)
+    {
+        const std::map<std::string, std::string> was(before.begin(), before.end());
+        const std::map<std::string, std::string> is(now.begin(), now.end());
+        std::string text;
+
+        for (const auto& [key, value] : now)
+        {
+            if (const auto old = was.find(key); old == was.end() || old->second != value)
+            {
+                text += std::format("{}: {}\n", key, value);
+            }
+        }
+
+        for (const auto& [key, value] : before)
+        {
+            if (!is.contains(key))
+            {
+                text += std::format("{}: gone\n", key);
+            }
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// What a player hears and reads while a step goes: each sound asked for in its order (the same one asked twice in a
+    /// frame is heard once: the second finds it playing), and each message as it's read.
+    /// </summary>
+    class MCSaid
+    {
+    public:
+        MCSaid()
+        {
+            SoundSystem()->OnAsked = [this](const MCAskedSound& sound) { Hear(sound); };
+        }
+
+        ~MCSaid() { SoundSystem()->OnAsked = nullptr; }
+
+        MCSaid(const MCSaid&) = delete;
+        MCSaid& operator=(const MCSaid&) = delete;
+
+        /// <summary>The words shown now: a message over the page, or MODERN's reason under a card.</summary>
+        void Read()
+        {
+            if (const std::string words = Words(); !words.empty() && words != _Read)
+            {
+                _Text += std::format("says \"{}\"\n", words);
+                _Read = words;
+            }
+        }
+
+        /// <summary>What was heard and read since the last time.</summary>
+        std::string Take()
+        {
+            _Read.clear();
+            return std::exchange(_Text, std::string());
+        }
+
+        static std::string Words()
+        {
+            MCCampaignScreen& screen = SwitchScreen();
+
+            if (const MCOptionalRef<MCCampaignClassic> classic = screen.Classic(); classic.has_value())
+            {
+                return classic->get().MessageWords();
+            }
+
+            if (const std::string words = MCTestGuest::DialogText(); !words.empty())
+            {
+                return words;
+            }
+
+            const auto why = std::ranges::find_if(screen.ReadyCards(), [](const MCCampaignScreen::MCCard& card)
+                                                  { return !card.Why.empty(); });
+            return why != screen.ReadyCards().end() ? why->Why : std::string();
+        }
+
+    private:
+        void Hear(const MCAskedSound& sound)
+        {
+            const uint64_t now = dynamic_cast<const MCManualClock&>(MCGameContext::Current().Clock()).Nanoseconds();
+            const std::string name = sound.Kind == MCAskedSound::MCKind::Interface ? std::format("{:#x}", sound.Id)
+                                     : sound.Kind == MCAskedSound::MCKind::Betty
+                                         ? std::format("Betty {}", sound.Id)
+                                         : std::format("MechWarrior {}", sound.Id);
+
+            if (now == _HeardAt && std::ranges::contains(_HeardNow, name))
+            {
+                return;
+            }
+
+            if (now != _HeardAt)
+            {
+                _HeardNow.clear();
+            }
+
+            _HeardAt = now;
+            _HeardNow.push_back(name);
+            _Text += std::format("sounds {}\n", name);
+        }
+
+        std::string _Text;
+        std::string _Read;
+        uint64_t _HeardAt = 0;
+        std::vector<std::string> _HeardNow;
     };
 
-    std::vector<MCSwitchStep> SwitchScript()
+    /// <summary>
+    /// The campaign's way out by Escape noted for the log, not taken (CLASSIC's Escape with something in hand is the
+    /// page's, so it leaves), while it stands.
+    /// </summary>
+    class MCLeavingNoted
+    {
+    public:
+        MCLeavingNoted()
+        {
+            const MCOptionalRef<const MCScreenFlow::MCScreenKind> kind = MCScreenFlow::Kind(MCScreenFlow::Shown());
+            REQUIRE(kind.has_value());
+            _Kind = kind->get();
+            MCScreenFlow::MCScreenKind noted = _Kind;
+            noted.Leave = [this] { _Left = true; };
+            MCScreenFlow::Register(std::move(noted));
+        }
+
+        ~MCLeavingNoted() { MCScreenFlow::Register(_Kind); }
+
+        MCLeavingNoted(const MCLeavingNoted&) = delete;
+        MCLeavingNoted& operator=(const MCLeavingNoted&) = delete;
+
+        bool Take() { return std::exchange(_Left, false); }
+
+    private:
+        MCScreenFlow::MCScreenKind _Kind;
+        bool _Left = false;
+    };
+
+    /// <summary>What the script's steps share: what a step hears and reads, said as it goes.</summary>
+    struct MCScriptRun
+    {
+        MCSaid Said;
+        MCLeavingNoted Leaving;
+        MCScrollClock Clock;
+    };
+
+    /// <summary>
+    /// A step of the script: what its player does, on what an earlier one left and what is made ready for it (the kind of
+    /// goods shown, the company changed, the unit worked on, the first with none named), none of that in the log.
+    /// </summary>
+    struct MCScriptStep
+    {
+        std::string_view Name;
+        std::function<void(MCScriptRun& run)> Act;
+        std::optional<MCShelf> Shelf;
+        std::function<void()> Ready;
+        /// <summary>Whether it starts from the chapter's own company (the two looks left a step before differently).</summary>
+        bool Afresh = false;
+        std::function<MCOnPage()> WorkedOn;
+    };
+
+    /// <summary>
+    /// A chapter of the script: a page, the company it starts with (every chapter from the same one, so a look's own
+    /// difference in one doesn't carry over to the next), and its steps.
+    /// </summary>
+    struct MCScriptChapter
+    {
+        std::string_view Name;
+        MCPlanningTab Page = MCPlanningTab::Purchasing;
+        std::function<void()> SetUp;
+        std::vector<MCScriptStep> Steps;
+    };
+
+    /// <summary>The force's 'Mechs the script keeps, and the points short of a REPAIR ALL's cost.</summary>
+    constexpr size_t ScriptForce = 3;
+    constexpr int32_t ShortPoints = 500;
+    /// <summary>The hits a part of the first 'Mech is damaged by, its structure's points gone at each location, its engine's.</summary>
+    constexpr uint8_t PartHits = 2;
+    constexpr uint8_t StructureCut = 1;
+    constexpr uint8_t EngineHits = 2;
+    /// <summary>The first 'Mech's weapons the refit's steps damage.</summary>
+    constexpr size_t DamagedParts = 2;
+
+    /// <summary>The first 'Mech's first weapons damaged, as a battle leaves them.</summary>
+    void DamageParts()
+    {
+        size_t damaged = 0;
+
+        for (const MCMechBay::MCFittedCopy& copy : MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()))
+        {
+            if (damaged < DamagedParts && IsWeapon(MasterComponentList[copy.Item->MasterID].Form))
+            {
+                copy.Copy->Hits = PartHits;
+                ++damaged;
+            }
+        }
+
+        REQUIRE_EQ(damaged, DamagedParts);
+        MCDeploy::Changed();
+    }
+
+    /// <summary>A spare for each of the first 'Mech's damaged parts.</summary>
+    void SpareEachDamaged()
+    {
+        for (const MCMechBay::MCFittedCopy& copy : MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()))
+        {
+            if (copy.Copy->Hits != 0)
+            {
+                ++MCMechBay::AddSpare(copy.Item->MasterID)->Count;
+            }
+        }
+
+        GlobalLog()->ReIndexInventory();
+        MCDeploy::Changed();
+    }
+
+    /// <summary>No spare parts.</summary>
+    void NoSpareParts()
+    {
+        for (const std::shared_ptr<MCLogInventoryItem>& spare : GlobalLog()->ComponentInventory->Items)
+        {
+            spare->Count = 0;
+        }
+
+        GlobalLog()->ReIndexInventory();
+    }
+
+    /// <summary>The spares one part alone: the heaviest weapon there is.</summary>
+    void HeavySpareOnly()
+    {
+        NoSpareParts();
+        uint8_t heaviest = 0;
+
+        for (size_t part = 0; part < MasterComponentList.size(); ++part)
+        {
+            const auto id = static_cast<uint8_t>(part);
+
+            if (IsWeapon(MasterComponentList[part].Form) &&
+                (!IsWeapon(MasterComponentList[heaviest].Form) ||
+                 MCMechBay::FittedTons(id) > MCMechBay::FittedTons(heaviest)))
+            {
+                heaviest = id;
+            }
+        }
+
+        MCMechBay::AddSpare(heaviest)->Count = 1;
+        GlobalLog()->ReIndexInventory();
+        MCDeploy::Changed();
+    }
+
+    /// <summary>One of the store's MechWarriors not yet in it put up for hire.</summary>
+    void MechWarriorForHire()
+    {
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto hire = std::ranges::find(pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+        REQUIRE(hire != pilots.end());
+        (*hire)->Status = MCPurPilotData::ForHire;
+    }
+
+    /// <summary>The store's first vehicle bought for nothing, and its first 'Mech.</summary>
+    void OwnSpareVehicle()
+    {
+        MCStore::BuyVehicles(*GlobalLog()->PurVehicleList->Vehicles.front(), 1, 0);
+    }
+
+    void OwnSpareMech()
+    {
+        MCStore::BuyMechs(*GlobalLog()->PurMechList->Mechs.front(), 1, 0);
+    }
+
+    /// <summary>The force as many units as it takes, vehicles, and a spare vehicle besides.</summary>
+    void FillForce()
+    {
+        MCLogistics& logistics = *GlobalLog();
+
+        do
+        {
+            OwnSpareVehicle();
+        } while (MCMechBay::JoinForce(*logistics.VehicleList->Vehicles.front()));
+
+        logistics.NumberHoldings();
+        MCDeploy::Changed();
+    }
+
+    /// <summary>The 'MECH BAY's chapter's spares: a 'Mech, a vehicle and a MechWarrior; its first 'Mech as a battle left it.</summary>
+    void SetUpMechBay()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        OwnSpareMech();
+        OwnSpareVehicle();
+        const auto hire =
+            std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::ForHire, &MCPurPilotData::Status);
+        REQUIRE(hire != logistics.PurPilotList->Pilots.end());
+        MCStore::HirePilot(**hire, 0);
+        MCLogMech& first = *logistics.ForceMechList->Mechs.front();
+
+        for (MCLogMech::ArmorPoints& points : first.Armor)
+        {
+            points.CurArmor = static_cast<uint8_t>(points.CurArmor - std::min(points.CurArmor, SwitchArmourCut));
+        }
+
+        for (MCLogMech::ArmorPoints& points : first.Internals)
+        {
+            // (A location keeps a point: one at none is destroyed.)
+            points.CurArmor = std::max<uint8_t>(points.CurArmor, StructureCut + 1) - StructureCut;
+        }
+
+        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(first);
+        REQUIRE(engine != nullptr);
+        engine->Hits = EngineHits;
+        MCMechBay::PlaceKnobs(first);
+        first.TakeArrivalState();
+    }
+
+    /// <summary>The first 'Mech's MechWarrior out of it, to the spares.</summary>
+    void EmptyFirst()
+    {
+        if (MCMechBay::PilotOut(*GlobalLog()->ForceMechList->Mechs.front()) != nullptr)
+        {
+            GlobalLog()->NumberPilots();
+        }
+    }
+
+    using MCScriptAct = std::function<void(MCScriptRun&)>;
+
+    /// <summary>Escape with what <paramref name="from"/> starts in hand over nothing, then the button let go there.</summary>
+    MCScriptAct EscapeCarrying(const MCOnPage& from)
+    {
+        return [from](MCScriptRun&)
+        {
+            const MCOnPage& nowhere = SwitchScreen().Tab() == MCPlanningTab::Briefing ? BriefingMap : Nowhere;
+            Drag(from, nowhere, false);
+            RealKey(SDL_SCANCODE_ESCAPE);
+            LetGo(nowhere);
+        };
+    }
+
+    MCScriptAct Dragged(const MCOnPage& from, const MCOnPage& to)
+    {
+        return [from, to](MCScriptRun&) { Drag(from, to); };
+    }
+
+    MCScriptAct Clicked(const MCOnPage& at)
+    {
+        return [at](MCScriptRun&) { Click(at); };
+    }
+
+    MCScriptAct RightClicked(const MCOnPage& at)
+    {
+        return [at](MCScriptRun&) { RightClick(at); };
+    }
+
+    /// <summary>What <paramref name="from"/> starts let go on the other side, its deal's count up by <paramref name="more"/>, OK.</summary>
+    MCScriptAct Dealt(const MCOnPage& from, const MCOnPage& to, int32_t more = 0)
+    {
+        return [from, to, more](MCScriptRun&)
+        {
+            Drag(from, to);
+
+            for (int32_t press = 0; press < more; ++press)
+            {
+                Click(DealMore);
+            }
+
+            Click(DealOk);
+        };
+    }
+
+    std::vector<MCScriptStep> PurchasingSteps()
+    {
+        const MCScriptAct buy = Dragged(StoreRow, InventoryColumn);
+        const auto entered = [](const MCOnPage& at, int32_t more)
+        {
+            return [at, more](MCScriptRun&)
+            {
+                RightClick(at);
+
+                for (int32_t press = 0; press < more; ++press)
+                {
+                    Click(DealMore);
+                }
+
+                RealKey(SDL_SCANCODE_RETURN);
+            };
+        };
+
+        const auto pastEnds = [](MCScriptRun&)
+        {
+            Drag(StoreRow, InventoryColumn);
+
+            for (const MCOnPage& arrow : {DealMore, DealFewer})
+            {
+                for (int32_t press = 0; press < SwitchStock; ++press)
+                {
+                    Click(arrow);
+                }
+            }
+
+            Click(DealCancel);
+        };
+
+        const auto thenKey = [](const MCOnPage& from, const MCOnPage& to, SDL_Scancode key)
+        {
+            return [from, to, key](MCScriptRun&)
+            {
+                Drag(from, to);
+                RealKey(key);
+            };
+        };
+
+        const auto cancelled = [](MCScriptRun&)
+        {
+            Drag(SpareUnit, StoreColumn);
+            Click(DealCancel);
+        };
+
+        const auto missionsOwn = [] { GlobalLog()->MechList->Mechs.front()->Required = true; };
+        const auto noPoints = [] { ResourcePoints = 0; };
+        const auto points = [] { ResourcePoints = SwitchPoints; };
+        const auto noneLeft = [points]
+        {
+            points();
+            MCTestGame::StockStore(0);
+        };
+
+        const auto oneShort = [points]
+        {
+            points();
+            MCTestGame::StockStore(SwitchStock);
+            MCTestGame::OwnUnits(OriginalMaxUnits - 1);
+            GlobalLog()->NumberHoldings();
+        };
+
+        using enum MCShelf;
+
+        return {
+            {"a 'Mech bought", Dealt(StoreRow, InventoryColumn), Mechs},
+            {"two more bought, right button, arrow and Enter", entered(StoreRow, 1), Mechs},
+            {"a buy's count past its most and under one, then cancelled", pastEnds, Mechs},
+            {"a buy left with Escape", thenKey(StoreRow, InventoryColumn, SDL_SCANCODE_ESCAPE), Mechs},
+            {"a store 'Mech let go back on the store", Dragged(StoreRow, StoreColumn), Mechs},
+            {"a store 'Mech let go nowhere", Dragged(StoreRow, Nowhere), Mechs},
+            {"Escape with a store 'Mech in hand", EscapeCarrying(StoreRow), Mechs},
+            {"a 'Mech sold", Dealt(SpareUnit, StoreColumn), Mechs},
+            {"a 'Mech sold, right button and Enter", entered(SpareUnit, 0), Mechs},
+            {"a sale cancelled", cancelled, Mechs},
+            {"a spare 'Mech let go back in INVENTORY", Dragged(SpareUnit, InventoryColumn), Mechs},
+            {"a spare 'Mech let go nowhere", Dragged(SpareUnit, Nowhere), Mechs},
+            {"Escape with a spare 'Mech in hand", EscapeCarrying(SpareUnit), Mechs},
+            {"the mission's own 'Mech not sold", Dragged(SpareUnit, StoreColumn), Mechs, missionsOwn},
+            {"a vehicle bought", Dealt(StoreRow, InventoryColumn), Vehicles},
+            {"the vehicle sold", Dealt(SpareUnit, StoreColumn), Vehicles},
+            {"three of a part bought", Dealt(StoreRow, InventoryColumn, 2), Components},
+            {"two of the part sold", Dealt(SpareGood, StoreColumn, 1), Components},
+            {"Escape with a spare part in hand", EscapeCarrying(SpareGood), Components},
+            {"the last of the part sold", Dealt(SpareGood, StoreColumn), Components},
+            {"a MechWarrior hired", Dealt(StoreRow, InventoryColumn), Pilots},
+            {"Escape with a spare MechWarrior in hand", EscapeCarrying(SpareGood), Pilots},
+            {"a MechWarrior let go nowhere", Dragged(SpareGood, Nowhere), Pilots},
+            {"the MechWarrior dismissed", Dealt(SpareGood, StoreColumn), Pilots},
+            {"no points for a 'Mech", buy, Mechs, noPoints},
+            {"no points for a vehicle", buy, Vehicles, noPoints},
+            {"no points for a part", buy, Components, noPoints},
+            {"no points for a MechWarrior", buy, Pilots, MechWarriorForHire},
+            {"a 'Mech none are left of", buy, Mechs, noneLeft},
+            {"a vehicle none are left of", buy, Vehicles, noneLeft},
+            {"a part none are left of", buy, Components, noneLeft},
+            {"a 'Mech none are left of, and no points", buy, Mechs, noPoints},
+            {"a buy that takes the units to their limit", Dealt(StoreRow, InventoryColumn), Mechs, oneShort},
+            {"a 'Mech with no room for a unit", buy, Mechs},
+            {"a vehicle with no room for a unit", buy, Vehicles},
+            {"a 'Mech with no room and no points", buy, Mechs, noPoints},
+        };
+    }
+
+    /// <summary>The 'MECH BAY's units in and out of the force.</summary>
+    std::vector<MCScriptStep> ForceSteps()
+    {
+        const auto vehicleOut = [](MCScriptRun&) { Drag(FirstForceVehicle(), InventoryColumn); };
+        const auto vehicleOutRight = [](MCScriptRun&) { RightClick(FirstForceVehicle()); };
+        const auto second = [] { return ForceUnit(1); };
+        // A whole 'Mech first in the force, then the damaged one worked on.
+        const auto joined = []
+        {
+            MCMechBay::JoinForce(*GlobalLog()->MechList->Mechs.front());
+            GlobalLog()->NumberHoldings();
+        };
+
+        using enum MCShelf;
+
+        return {
+            {"the second 'Mech worked on", Clicked(ForceUnit(1)), Mechs},
+            {"the first 'Mech worked on", Clicked(ForceUnit(0)), Mechs, {}, false, second},
+            {"a 'Mech into the force", Dragged(SpareUnit, ForceUnit(0)), Mechs},
+            {"the 'Mech out of it", Dragged(ForceUnit(0), InventoryColumn), Mechs},
+            {"a 'Mech into the force, right button", RightClicked(SpareUnit), Mechs},
+            {"the 'Mech out of it, right button", RightClicked(ForceUnit(0)), Mechs},
+            {"a spare 'Mech let go nowhere", Dragged(SpareUnit, Nowhere), Mechs},
+            {"Escape with a spare 'Mech in hand", EscapeCarrying(SpareUnit), Mechs},
+            {"a force 'Mech let go nowhere", Dragged(ForceUnit(0), Nowhere), Mechs},
+            {"Escape with a force 'Mech in hand", EscapeCarrying(ForceUnit(0)), Mechs},
+            {"a vehicle into the force", Dragged(SpareUnit, ForceUnit(0)), Vehicles},
+            {"the vehicle out of it", vehicleOut, Vehicles, {}, false, FirstForceVehicle},
+            {"a vehicle into the force, right button", RightClicked(SpareUnit), Vehicles},
+            {"the vehicle out of it, right button", vehicleOutRight, Vehicles, {}, false, FirstForceVehicle},
+            {"Escape with a spare vehicle in hand", EscapeCarrying(SpareUnit), Vehicles},
+            {"a 'Mech into a full force", Dragged(SpareUnit, ForceUnit(0)), Mechs, FillForce},
+            {"a vehicle into a full force", Dragged(SpareUnit, ForceUnit(0)), Vehicles},
+            {"the 'Mech over the one worked on out", Dragged(ForceUnit(0), InventoryColumn), Mechs, joined, true,
+             second},
+            {"a 'Mech with its MechWarrior out of the force",
+             Dragged(ForceUnit(1), InventoryColumn),
+             Mechs,
+             {},
+             true,
+             second},
+        };
+    }
+
+    /// <summary>Its MechWarriors in and out of the 'Mechs.</summary>
+    std::vector<MCScriptStep> BoardingSteps()
+    {
+        using enum MCShelf;
+
+        return {
+            {"a 'Mech's MechWarrior out", Dragged(ForcePilot(0), InventoryColumn), Pilots},
+            {"a MechWarrior aboard the empty 'Mech", Dragged(SpareGood, ForceUnit(0)), Pilots},
+            {"a 'Mech's MechWarrior out, right button", RightClicked(ForcePilot(0)), Pilots},
+            {"a MechWarrior aboard the 'Mech worked on, right button", RightClicked(SpareGood), Pilots},
+            {"a 'Mech's MechWarrior let go nowhere", Dragged(ForcePilot(0), Nowhere), Pilots},
+            {"Escape with a 'Mech's MechWarrior in hand", EscapeCarrying(ForcePilot(0)), Pilots},
+            {"a spare MechWarrior let go nowhere", Dragged(SpareGood, Nowhere), Pilots, EmptyFirst},
+            {"Escape with a spare MechWarrior in hand", EscapeCarrying(SpareGood), Pilots, EmptyFirst},
+            {"a MechWarrior aboard a 'Mech with one", Dragged(SpareGood, ForceUnit(0)), Pilots, {}, true},
+            {"a 'Mech's MechWarrior let go on another 'Mech", Dragged(ForcePilot(0), ForceUnit(1)), Pilots, {}, true},
+        };
+    }
+
+    /// <summary>Its parts on and off the 'Mech worked on, its repairs and its refits.</summary>
+    std::vector<MCScriptStep> PartsSteps()
+    {
+        const auto weaponTo = [](const MCOnPage& to) { return [to](MCScriptRun&) { Drag(FittedWeapon(), to); }; };
+        const auto offThenNowhere = [weaponTo](MCScriptRun& run)
+        {
+            weaponTo(InventoryColumn)(run);
+            Drag(SpareGood, Nowhere);
+        };
+
+        const auto slid = [](MCMechBay::MCKnob knob, bool right)
+        { return [knob, right](MCScriptRun&) { SlideKnob(knob, right); }; };
+        const auto refitThen = [](SDL_Scancode key)
+        {
+            return [key](MCScriptRun& run)
+            {
+                Click(RefitAllOf(0));
+                run.Said.Read();
+                RealKey(key);
+            };
+        };
+
+        const auto points = [] { ResourcePoints = SwitchPoints; };
+        const auto damagedNoSpares = []
+        {
+            NoSpareParts();
+            DamageParts();
+        };
+
+        const auto damagedWithSpares = [damagedNoSpares]
+        {
+            damagedNoSpares();
+            SpareEachDamaged();
+        };
+
+        using enum MCMechBay::MCKnob;
+        constexpr MCShelf Parts = MCShelf::Components;
+
+        return {
+            {"a weapon off", weaponTo(InventoryColumn), Parts},
+            {"the weapon on again", Dragged(SpareGood, ForceUnit(0)), Parts},
+            {"a weapon let go nowhere", weaponTo(Nowhere), Parts},
+            {"Escape with a weapon in hand", [](MCScriptRun& run) { EscapeCarrying(FittedWeapon())(run); }, Parts},
+            {"a weapon off, then let go nowhere", offThenNowhere, Parts},
+            {"Escape with a spare part in hand", EscapeCarrying(SpareGood), Parts},
+            {"the part on, right button", RightClicked(SpareGood), Parts},
+            {"a part too heavy for the 'Mech", Dragged(SpareGood, ForceUnit(0)), Parts, HeavySpareOnly},
+            {"the armour's slider to its end", slid(Armor, true), Parts},
+            {"the armour's slider back", slid(Armor, false), Parts},
+            {"the structure's slider to its end", slid(Internal, true), Parts},
+            {"the structure's slider back", slid(Internal, false), Parts},
+            {"the engine's slider to its end", slid(Engine, true), Parts},
+            {"the engine's slider back", slid(Engine, false), Parts},
+            {"REPAIR ALL short of points", Clicked(RepairAllOf(0)), Parts, [] { ResourcePoints = ShortPoints; }},
+            {"REPAIR ALL", Clicked(RepairAllOf(0)), Parts, points, true},
+            {"REFIT ALL with a spare for each", Clicked(RefitAllOf(0)), Parts, damagedWithSpares},
+            {"REFIT ALL with no spares, cancelled", refitThen(SDL_SCANCODE_ESCAPE), Parts, damagedNoSpares},
+            {"REFIT ALL with no spares, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts, damagedNoSpares},
+        };
+    }
+
+    /// <summary>The drop as a step of BRIEFING's finds it: the force's 'Mechs, in its order, in <paramref name="slots"/>.</summary>
+    std::function<void()> DropIn(std::vector<size_t> slots)
+    {
+        return [slots = std::move(slots)]
+        {
+            for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
+            {
+                MCDeploy::TakeOut(slot);
+            }
+
+            const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+            REQUIRE(slots.size() < force.size());
+
+            for (size_t at = 0; at < slots.size(); ++at)
+            {
+                REQUIRE(MCDeploy::Lift(*force[at]) == MCDeploy::MCRefusal::None);
+                REQUIRE(MCDeploy::Place(*force[at], slots[at]) == MCDeploy::MCRefusal::None);
+            }
+        };
+    }
+
+    std::vector<MCScriptStep> BriefingSteps()
+    {
+        const auto sentHolding = [](SDL_Scancode key)
+        {
+            return [key](MCScriptRun&)
+            {
+                RealKeyEvent(key, true, SDL_KMOD_NONE);
+                RightClick(ReadyCard(0));
+                RealKeyEvent(key, false, SDL_KMOD_NONE);
+            };
+        };
+
+        const auto heavy = [](const std::function<void()>& act)
+        {
+            const int32_t most = std::exchange(MaxDeployTonnage, 1);
+            MCDeploy::Changed();
+            act();
+            MaxDeployTonnage = most;
+            MCDeploy::Changed();
+        };
+
+        const auto damagedEngine = [](MCScriptRun&)
+        {
+            const std::shared_ptr<MCLogPart> unit = MCDeploy::ReadyUnits().front();
+            const std::shared_ptr<MCLogInventoryStat> engine =
+                MCMechBay::EngineOf(static_cast<const MCLogMech&>(*unit));
+            REQUIRE(engine != nullptr);
+            engine->Hits = 1;
+            Drag(ReadyCard(0), DropSlot(1));
+            engine->Hits = 0;
+        };
+
+        const auto noSlotOpen = [](MCScriptRun&)
+        {
+            // The first slot, filled, the only one the player can fill.
+            auto& open = GlobalLog()->LocalDropSlot;
+            const auto were = open;
+            open.fill(false);
+            open.front() = true;
+            RightClick(ReadyCard(0));
+            open = were;
+        };
+
+        constexpr size_t SecondGroup = MCDeploy::GroupSlots;
+
+        const auto tooHeavy = [heavy](const MCScriptAct& act)
+        { return [heavy, act](MCScriptRun& run) { heavy([&] { act(run); }); }; };
+        const auto tooManyUnits = []
+        {
+            DropIn({0})();
+            MCTestGame::OwnUnits(OriginalMaxUnits + 1);
+        };
+
+        const MCScriptAct begin = Clicked(BeginMission);
+        const MCScriptAct first = Dragged(ReadyCard(0), DropSlot(0));
+
+        return {
+            {"BEGIN MISSION with nothing in the drop", begin, {}, DropIn({})},
+            {"a ready 'Mech clicked", Clicked(ReadyCard(1)), {}, DropIn({})},
+            {"a ready 'Mech into a slot", first, {}, DropIn({})},
+            {"a ready one onto another", first, {}, DropIn({0})},
+            {"a slot's moved to another slot", Dragged(DropSlot(0), DropSlot(1)), {}, DropIn({0})},
+            {"one slot's onto another's", Dragged(DropSlot(0), DropSlot(1)), {}, DropIn({0, 1})},
+            {"a slot's let go back in its slot", Dragged(DropSlot(0), DropSlot(0)), {}, DropIn({0, 1})},
+            {"a ready one sent, right button", RightClicked(ReadyCard(0)), {}, DropIn({})},
+            {"a ready one sent holding 1", sentHolding(SDL_SCANCODE_1), {}, DropIn({0})},
+            {"a ready one sent holding 2", sentHolding(SDL_SCANCODE_2), {}, DropIn({})},
+            {"a ready one sent holding 3", sentHolding(SDL_SCANCODE_3), {}, DropIn({})},
+            {"a ready one let go nowhere", Dragged(ReadyCard(0), BriefingMap), {}, DropIn({})},
+            {"a ready one let go back in READY AREA", Dragged(ReadyCard(0), ReadyArea), {}, DropIn({})},
+            {"Escape with a ready one in hand", EscapeCarrying(ReadyCard(0)), {}, DropIn({})},
+            {"a slot's let go nowhere", Dragged(DropSlot(1), BriefingMap), {}, DropIn({0, 1})},
+            {"Escape with a slot's in hand", EscapeCarrying(DropSlot(1)), {}, DropIn({0, 1})},
+            {"a slot's back to READY AREA", Dragged(DropSlot(0), ReadyArea), {}, DropIn({0, 1})},
+            {"a slot's sent back, right button", RightClicked(DropSlot(SecondGroup)), {}, DropIn({0, SecondGroup})},
+            {"one too heavy into a slot", tooHeavy(first), {}, DropIn({})},
+            {"one too heavy sent, right button", tooHeavy(RightClicked(ReadyCard(0))), {}, DropIn({})},
+            {"one too heavy onto another", tooHeavy(first), {}, DropIn({0})},
+            {"one with a damaged engine", damagedEngine, {}, DropIn({})},
+            {"one sent with no slot open", noSlotOpen, {}, DropIn({0})},
+            {"BEGIN MISSION with the drop too heavy", tooHeavy(begin), {}, DropIn({0})},
+            {"BEGIN MISSION with more units than allowed", begin, {}, tooManyUnits},
+        };
+    }
+
+    std::vector<MCScriptChapter> LooksScript()
     {
         return {
-            {"a 'Mech bought", [] { DealOne(MCShelf::Mechs, false); }},
-            {"another 'Mech bought", [] { DealOne(MCShelf::Mechs, false); }},
-            {"one sold", [] { DealOne(MCShelf::Mechs, true); }},
-            {"a vehicle bought", [] { DealOne(MCShelf::Vehicles, false); }},
-            {"the vehicle sold", [] { DealOne(MCShelf::Vehicles, true); }},
-            {"a part bought", [] { DealOne(MCShelf::Components, false); }},
-            {"the part sold", [] { DealOne(MCShelf::Components, true); }},
-            {"a MechWarrior hired", [] { DealOne(MCShelf::Pilots, false); }},
-            {"the MechWarrior dismissed", [] { DealOne(MCShelf::Pilots, true); }},
-            {"the armour's slider moved", [] { SlideArmour(SwitchKnob); }},
-            {"the repair taken back", [] { SlideArmour(MCMechBay::KnobLeft); }},
-            {"REPAIR ALL", [] { RepairFirst(); }},
-            {"a weapon off", [] { TakeWeaponOff(); }},
-            {"the weapon on again", [] { PutWeaponOn(); }},
-            {"the 'Mech into the force", [] { MoveMech(true); }},
-            {"the 'Mech out of it", [] { MoveMech(false); }},
-            {"the 'Mech sold", [] { DealOne(MCShelf::Mechs, true); }},
+            {"PURCHASING", MCPlanningTab::Purchasing, {}, PurchasingSteps()},
+            {"the 'MECH BAY's force", MCPlanningTab::MechBay, SetUpMechBay, ForceSteps()},
+            {"the 'MECH BAY's MechWarriors", MCPlanningTab::MechBay, SetUpMechBay, BoardingSteps()},
+            {"the 'MECH BAY's parts and repairs", MCPlanningTab::MechBay, SetUpMechBay, PartsSteps()},
+            {"BRIEFING", MCPlanningTab::Briefing, [] { GlobalLog()->LocalDropSlot.fill(true); }, BriefingSteps()},
         };
+    }
+
+    /// <summary>The company every chapter starts from made the logistics': its save's bytes.</summary>
+    std::vector<uint8_t> StartingCompany()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        ResourcePoints = SwitchPoints;
+        MCTestGame::StockStore(SwitchStock);
+
+        // The force three 'Mechs, the company's spares none (what is bought is the first), a MechWarrior for hire.
+        while (logistics.ForceMechList->Mechs.size() > ScriptForce)
+        {
+            static_cast<void>(MCMechBay::LeaveForce(*logistics.ForceMechList->Mechs.back()));
+        }
+
+        while (!logistics.ForceVehicleList->Vehicles.empty())
+        {
+            MCMechBay::LeaveForce(*logistics.ForceVehicleList->Vehicles.back());
+        }
+
+        logistics.MechList->Clear();
+        logistics.VehicleList->Vehicles.clear();
+        logistics.WarriorList->Warriors.clear();
+
+        for (const std::shared_ptr<MCLogInventoryItem>& spare : logistics.ComponentInventory->Items)
+        {
+            spare->Count = 0;
+        }
+
+        MechWarriorForHire();
+        logistics.NumberHoldings();
+        logistics.ReIndexInventory();
+        return CompanyImage();
     }
 
     /// <summary>Which look does step <c>step</c>.</summary>
     using MCLookOf = std::function<bool(size_t step)>;
 
-    /// <summary>The script from the company <paramref name="image"/> holds: the books after each step.</summary>
-    std::vector<std::string> RunSwitchScript(std::span<const uint8_t> image, const MCLookOf& classicAt)
+    /// <summary>Longer than a refusal's reason shows under its card: none left from a step before.</summary>
+    constexpr double ReasonGoneSeconds = 10.0;
+
+    /// <summary>The company <paramref name="image"/> holds (its store with it) made the logistics', as the chapter starts.</summary>
+    void StartCompany(std::span<const uint8_t> image, const MCScriptChapter& chapter)
     {
         std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
         REQUIRE(company.has_value());
         company->SwapWith(*GlobalLog());
-        SettleSales();
-        std::vector<std::string> books;
-        const std::vector<MCSwitchStep> script = SwitchScript();
 
-        for (size_t step = 0; step < script.size(); ++step)
+        if (chapter.SetUp)
         {
-            const bool classic = classicAt(step);
-            const MCTest::Scope scope(std::format("{}, {}", script[step].Name, classic ? "CLASSIC" : "MODERN"));
-            SwitchTo(classic);
-            script[step].Act();
-            // A frame for the change, then the next look has it at once.
-            MCTestGame::RunFrame(Frame);
-            CHECK(MCTestGuest::DialogText().empty());
-            books.push_back(MCTestGame::BooksOf(*GlobalLog()));
+            chapter.SetUp();
         }
 
-        return books;
+        GlobalLog()->NumberHoldings();
+        GlobalLog()->ReIndexInventory();
+        MCDeploy::CountTons();
+        MCDeploy::Changed();
+    }
+
+    /// <summary>What a step did: to the company, to its page, and what its player heard and read.</summary>
+    struct MCStepLog
+    {
+        std::string Company;
+        std::string Page;
+        std::string Said;
+
+        std::string Text() const { return Company + Page + Said; }
+    };
+
+    /// <summary>The step ready to do, in the look shown: its company, its goods shown, the 'MECH BAY on its first 'Mech.</summary>
+    void ReadyStep(std::span<const uint8_t> image, const MCScriptChapter& chapter, const MCScriptStep& step)
+    {
+        if (step.Afresh)
+        {
+            StartCompany(image, chapter);
+            MCTestGame::RunFrame(Frame);
+        }
+
+        if (step.Shelf.has_value())
+        {
+            OpenShelf(chapter.Page, *step.Shelf);
+        }
+
+        if (step.Ready)
+        {
+            step.Ready();
+            MCDeploy::Changed();
+            MCTestGame::RunFrame(Frame);
+        }
+
+        if (chapter.Page == MCPlanningTab::MechBay)
+        {
+            static_cast<void>(WorkOnFirst());
+        }
+
+        if (step.WorkedOn)
+        {
+            Click(step.WorkedOn());
+        }
+
+        MCTestGame::RunFrame(Frame);
+    }
+
+    /// <summary>
+    /// The chapter <paramref name="chapter"/> from the company <paramref name="image"/> holds, each step in the look <paramref
+    /// name="classicAt"/> names: what each did. <paramref name="after"/> is called as each step is done.
+    /// </summary>
+    std::vector<MCStepLog> PlayChapter(std::span<const uint8_t> image, const MCScriptChapter& chapter,
+                                       const MCLookOf& classicAt, const std::function<void()>& after = {})
+    {
+        const auto showPage = [](MCPlanningTab page)
+        {
+            SwitchScreen().ChooseTab(page);
+            SettleSales();
+        };
+
+        // Another page meanwhile: the chapter's opens afresh on its own company.
+        showPage(chapter.Page == MCPlanningTab::Briefing ? MCPlanningTab::MechBay : MCPlanningTab::Briefing);
+        StartCompany(image, chapter);
+        showPage(chapter.Page);
+
+        MCScriptRun run;
+        std::vector<MCStepLog> logs;
+        logs.reserve(chapter.Steps.size());
+
+        for (size_t at = 0; at < chapter.Steps.size(); ++at)
+        {
+            const MCScriptStep& step = chapter.Steps[at];
+            const bool classic = classicAt(at);
+            const MCTest::Scope scope(
+                std::format("{}: {}, {}", chapter.Name, step.Name, classic ? "CLASSIC" : "MODERN"));
+            SwitchTo(classic);
+            ReadyStep(image, chapter, step);
+
+            if (!MCSaid::Words().empty())
+            {
+                run.Clock.Run(ReasonGoneSeconds);
+            }
+
+            static_cast<void>(run.Said.Take());
+            const MCPlanningState company = CompanyNow();
+            const MCPlanningState page = PageNow();
+            step.Act(run);
+            // A frame for the change, then the next look has it at once.
+            MCTestGame::RunFrame(Frame);
+            run.Said.Read();
+            logs.push_back({.Company = Changes(company, CompanyNow()),
+                            .Page = Changes(page, PageNow()),
+                            .Said = run.Said.Take() + (run.Leaving.Take() ? "leaves the campaign\n" : "")});
+
+            // Read, and put away.
+            if (!MCSaid::Words().empty())
+            {
+                RealKey(SDL_SCANCODE_ESCAPE);
+                SettleSales();
+                static_cast<void>(run.Leaving.Take());
+            }
+
+            if (after)
+            {
+                after();
+            }
+        }
+
+        return logs;
+    }
+
+    /// <summary>ClassicLooksLog.h round its steps.</summary>
+    constexpr std::string_view LooksLogHead = R"(#pragma once
+
+#include <array>
+#include <string_view>
+
+// What each planning page's step changed, sounded and said, as game: "buys, sales, repairs, refits and the drop come out
+// as recorded whichever look does each" (ClassicTests.cpp) checks it. Recorded from 0.9.4, before the two looks' rules
+// were made one; a step whose text has changed since changed on purpose. Written afresh with that test's --looks-log.
+namespace MCLooksLog
+{
+    struct MCStep
+    {
+        std::string_view Chapter;
+        std::string_view Name;
+        std::string_view Modern;
+        /// <summary>CLASSIC's, or <see cref="SameAsModern"/>.</summary>
+        std::string_view Classic;
+    };
+
+    inline constexpr std::string_view SameAsModern = "=";
+
+    // clang-format off
+    inline constexpr auto Steps = std::to_array<MCStep>({
+)";
+    constexpr std::string_view LooksLogFoot = R"(    });
+    // clang-format on
+}
+)";
+
+    /// <summary>--looks-log &lt;file&gt;: ClassicLooksLog.h written from what each look does now, <paramref name="file"/>.</summary>
+    void WriteLooksLog(const std::filesystem::path& file, const std::vector<MCScriptChapter>& script,
+                       const std::vector<std::array<std::vector<MCStepLog>, 2>>& logs)
+    {
+        std::ofstream out(file, std::ios::binary);
+        REQUIRE(out.good());
+        out << LooksLogHead;
+
+        for (size_t chapter = 0; chapter < script.size(); ++chapter)
+        {
+            const auto& [modern, classic] = logs[chapter];
+
+            for (size_t step = 0; step < modern.size(); ++step)
+            {
+                const std::string text = modern[step].Text();
+                const std::string other = classic[step].Text();
+                out << std::format("        {{\"{}\", \"{}\",\n         R\"({})\",\n         {}}},\n",
+                                   script[chapter].Name, script[chapter].Steps[step].Name, text,
+                                   text == other ? "SameAsModern" : std::format("R\"({})\"", other));
+            }
+        }
+
+        out << LooksLogFoot;
+        std::cout << std::format("  {} written\n", file.string());
+    }
+
+    /// <summary>
+    /// What ClassicLooksLog.h has for each step of <paramref name="script"/> in the look <paramref name="classic"/>, a
+    /// chapter's steps together: the very script, or the test fails.
+    /// </summary>
+    std::vector<std::vector<std::string_view>> RecordedLog(const std::vector<MCScriptChapter>& script, bool classic)
+    {
+        std::vector<std::vector<std::string_view>> recorded;
+        size_t at = 0;
+
+        for (const MCScriptChapter& chapter : script)
+        {
+            std::vector<std::string_view>& steps = recorded.emplace_back();
+
+            for (const MCScriptStep& step : chapter.Steps)
+            {
+                REQUIRE(at < MCLooksLog::Steps.size());
+                const MCLooksLog::MCStep& was = MCLooksLog::Steps[at++];
+                REQUIRE_EQ(was.Chapter, chapter.Name);
+                REQUIRE_EQ(was.Name, step.Name);
+                steps.push_back(classic && was.Classic != MCLooksLog::SameAsModern ? was.Classic : was.Modern);
+            }
+        }
+
+        REQUIRE_EQ(at, MCLooksLog::Steps.size());
+        return recorded;
+    }
+
+    /// <summary>A step's log <paramref name="text"/> without what its page works on and holds (PageNow's).</summary>
+    std::string WithoutPage(std::string_view text)
+    {
+        std::string left;
+
+        for (const auto& part : std::views::split(text, '\n'))
+        {
+            const std::string_view line(part);
+
+            if (!line.empty() && !line.starts_with(WorkedOnKey) && !line.starts_with(InHandKey))
+            {
+                left += std::format("{}\n", line);
+            }
+        }
+
+        return left;
+    }
+
+    /// <summary>The script's game: MODERN's planning pages, their company <see cref="StartingCompany"/>.</summary>
+    std::vector<uint8_t> StartScript(std::optional<MCTestGame::PinnedSaves>& saves)
+    {
+        StartSales(MCInterfaceStyle::Modern, saves);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+        return StartingCompany();
     }
 }
 
 /// <summary>
-/// Port-only (SPEC-menus.md's INTERFACE STYLE): what one look changes the other works on at once. A 'Mech, a vehicle, a
-/// part and a MechWarrior bought and sold, a slider moved and taken back, REPAIR ALL, a weapon swapped, a 'Mech in and out
-/// of the force: all in MODERN, all in CLASSIC, and each step in the other look than the last, both ways, give the same
-/// points, force, spares and store after every step.
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): the planning pages do the same whichever look does it. Every buy, sale,
+/// move, repair, refit and drop, each way its player does it (dragged, the right button, let go nowhere, Escape with it
+/// in hand) and each refusal, by the real mouse and keys: what a step changes (every list in its own order, each thing's
+/// number in it, the drop, the company's save), the sounds heard and the words read are the ones ClassicLooksLog.h has
+/// (0.9.4's, recorded before the two looks' rules were made one), in each look; where the two differ, it says so.
 /// </summary>
-TEST_CASE_ISOLATED("game: buys, sales, repairs and refits come out the same whichever look does each")
+TEST_CASE_ISOLATED("game: buys, sales, repairs, refits and the drop come out as recorded whichever look does each")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    const std::vector<uint8_t> image = StartScript(saves);
+    const std::vector<MCScriptChapter> script = LooksScript();
+    std::vector<std::array<std::vector<MCStepLog>, 2>> logs;
+
+    for (const MCScriptChapter& chapter : script)
+    {
+        logs.push_back({PlayChapter(image, chapter, [](size_t) { return false; }),
+                        PlayChapter(image, chapter, [](size_t) { return true; })});
+    }
+
+    if (const std::optional<std::string_view> file = MCTest::Option("looks-log"); file.has_value())
+    {
+        WriteLooksLog(MCFileSystem::FromUtf8(*file), script, logs);
+        return;
+    }
+
+    for (const bool classic : {false, true})
+    {
+        const std::vector<std::vector<std::string_view>> recorded = RecordedLog(script, classic);
+
+        for (size_t chapter = 0; chapter < script.size(); ++chapter)
+        {
+            for (size_t step = 0; step < script[chapter].Steps.size(); ++step)
+            {
+                const MCTest::Scope scope(std::format("{}: {}, {}", script[chapter].Name,
+                                                      script[chapter].Steps[step].Name,
+                                                      classic ? "CLASSIC" : "MODERN"));
+                CHECK_EQ(logs[chapter][classic ? 1 : 0][step].Text(), recorded[chapter][step]);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): the same script with F7 pressed before each step, both ways: each step
+/// does to the company, sounds and says what it does in its own look alone. (What the page works on is the look's own,
+/// and is handed over.)
+/// </summary>
+TEST_CASE_ISOLATED("game: buys, sales, repairs, refits and the drop come out as recorded with F7 before each")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    const std::vector<uint8_t> image = StartScript(saves);
+    const std::vector<MCScriptChapter> script = LooksScript();
+    const std::array<std::vector<std::vector<std::string_view>>, 2> recorded = {RecordedLog(script, false),
+                                                                                RecordedLog(script, true)};
+
+    for (const bool classicFirst : {false, true})
+    {
+        const auto look = [classicFirst](size_t step) { return (step % 2 == 0) == classicFirst; };
+
+        for (size_t chapter = 0; chapter < script.size(); ++chapter)
+        {
+            const std::vector<MCStepLog> logs = PlayChapter(image, script[chapter], look);
+
+            for (size_t step = 0; step < logs.size(); ++step)
+            {
+                const MCTest::Scope scope(std::format("{}: {}, {} after the other", script[chapter].Name,
+                                                      script[chapter].Steps[step].Name,
+                                                      look(step) ? "CLASSIC" : "MODERN"));
+                CHECK_EQ(WithoutPage(logs[step].Text()), WithoutPage(recorded[look(step) ? 1 : 0][chapter][step]));
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): the very 'Mech picked in one look sold in the other: gone from the
+/// first, nothing left picked to sell again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech picked in one look and sold in the other is gone from both")
 {
     if (!MCTestGame::Available())
     {
@@ -1705,67 +3049,8 @@ TEST_CASE_ISOLATED("game: buys, sales, repairs and refits come out the same whic
     MCLogistics& logistics = *GlobalLog();
     ResourcePoints = SwitchPoints;
     MCTestGame::StockStore(SwitchStock);
-    // The company's spares none, so what is bought is the first; a MechWarrior for hire; the first 'Mech's armour worn.
     logistics.MechList->Clear();
-    logistics.VehicleList->Vehicles.clear();
-    logistics.WarriorList->Warriors.clear();
 
-    for (const std::shared_ptr<MCLogInventoryItem>& spare : logistics.ComponentInventory->Items)
-    {
-        spare->Count = 0;
-    }
-
-    const auto hire =
-        std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
-    REQUIRE(hire != logistics.PurPilotList->Pilots.end());
-    (*hire)->Status = MCPurPilotData::ForHire;
-
-    for (MCLogMech::ArmorPoints& points : logistics.ForceMechList->Mechs.front()->Armor)
-    {
-        points.CurArmor = static_cast<uint8_t>(points.CurArmor - std::min(points.CurArmor, SwitchArmourCut));
-    }
-
-    logistics.ForceMechList->Mechs.front()->TakeArrivalState();
-    logistics.NumberHoldings();
-    logistics.ReIndexInventory();
-    std::vector<uint8_t> image;
-    {
-        MCCoopCompany company;
-        company.SwapWith(logistics);
-        const std::expected<std::vector<uint8_t>, std::string> made = company.Image();
-        company.SwapWith(logistics);
-        REQUIRE(made.has_value());
-        image = *made;
-    }
-
-    const std::vector<std::string> modern = RunSwitchScript(image, [](size_t) { return false; });
-    const std::vector<MCSwitchStep> script = SwitchScript();
-
-    // Each step does something: no look's miss passes as both having done nothing.
-    for (size_t step = 1; step < modern.size(); ++step)
-    {
-        const MCTest::Scope scope{std::string(script[step].Name)};
-        CHECK(modern[step] != modern[step - 1]);
-    }
-
-    const std::pair<std::string_view, MCLookOf> ways[] = {
-        {"all in CLASSIC", [](size_t) { return true; }},
-        {"MODERN first, then each in the other", [](size_t step) { return step % 2 == 1; }},
-        {"CLASSIC first, then each in the other", [](size_t step) { return step % 2 == 0; }}};
-
-    for (const auto& [name, way] : ways)
-    {
-        const MCTest::Scope scope{std::string(name)};
-        const std::vector<std::string> books = RunSwitchScript(image, way);
-
-        for (size_t step = 0; step < books.size(); ++step)
-        {
-            const MCTest::Scope at{std::string(script[step].Name)};
-            CHECK_EQ(books[step], modern[step]);
-        }
-    }
-
-    // The very 'Mech picked in one look sold in the other: gone from the first, nothing left picked to sell again.
     for (const bool first : {false, true})
     {
         const MCTest::Scope scope(first ? "picked in CLASSIC" : "picked in MODERN");
@@ -1828,7 +3113,8 @@ TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLA
         const MCTest::Scope scope(inClassicFirst ? "picked in CLASSIC first" : "picked in MODERN");
         SwitchTo(inClassicFirst);
         const std::shared_ptr<MCLogPart> sent = logistics.ForceMechList->Mechs.front();
-        static_cast<void>(WorkOnFirst(MCShelf::Mechs));
+        OpenShelf(MCPlanningTab::MechBay, MCShelf::Mechs);
+        static_cast<void>(WorkOnFirst());
         SettleSales();
         SwitchTo(false);
         SwitchScreen().Logistics().Send(MCPlace::Force, 0);
@@ -1925,7 +3211,8 @@ TEST_CASE_ISOLATED(
     REQUIRE(shown.has_value());
     CHECK_EQ(shown->ItemNum, lasers->Stats[1]->ItemNum);
 
-    static_cast<void>(WorkOnFirst(MCShelf::Components));
+    OpenShelf(MCPlanningTab::MechBay, MCShelf::Components);
+    static_cast<void>(WorkOnFirst());
     DragWeaponLine(hitLine);
     SettleSales();
     REQUIRE_EQ(lasers->Stats.size(), 1u);
@@ -2341,6 +3628,611 @@ namespace
         SettleSlid();
         return *current;
     }
+}
+
+namespace
+{
+    /// <summary>A unit put in the drop and BEGIN MISSION pressed in <paramref name="look"/>: its sound, once, no word.</summary>
+    void CheckBeginSound(MCInterfaceStyle look)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        const MCTestGame::KeepPrefs kept;
+        std::optional<MCTestGame::PinnedSaves> saves;
+        StartSales(look, saves);
+        SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+        SettleSales();
+        const std::shared_ptr<MCLogMech> dropped = GlobalLog()->ForceMechList->Mechs.front();
+        MaxDeployTonnage = static_cast<int32_t>(dropped->CurTonnage);
+        DropIn({0})();
+        MCDeploy::Changed();
+        SettleSales();
+        REQUIRE(MCDeploy::CanBegin());
+        MCSaid said;
+        Click(BeginMission);
+        said.Read();
+        // MODERN's buttons click as they're pressed.
+        CHECK_EQ(said.Take(),
+                 std::string(look == MCInterfaceStyle::Classic ? "sounds 0x3a\n" : "sounds 0xf\nsounds 0x3a\n"));
+    }
+
+    /// <summary>The longest a repair's slider's last order waits to go (it goes at most every quarter second), in SDL's milliseconds.</summary>
+    constexpr uint64_t MostKnobWaitMs = 2000;
+
+    /// <summary>What a step of a guest's leaves for its host: its orders, and the books they should come to.</summary>
+    struct MCGuestStep
+    {
+        std::vector<MCCoopOrder> Orders;
+        std::string Books;
+    };
+
+    /// <summary>
+    /// The guest's orders out (its slider's last place too) taken as the host takes them, all done: the seat stays as the
+    /// guest shows it.
+    /// </summary>
+    std::vector<MCCoopOrder> TakeOrders(MCCoopSession& session)
+    {
+        std::vector<MCCoopOrder> taken;
+        const auto answer = [&session, &taken]
+        {
+            for (MCCoopOrder& order : MCPlanningActions::OrdersOut())
+            {
+                session.OrdersAnswered = order.Number;
+                MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Done, false);
+                taken.push_back(std::move(order));
+            }
+
+            return !MCPlanningActions::AheadOfHost();
+        };
+
+        RunFramesFor(MostKnobWaitMs, answer);
+        CHECK(answer());
+        return taken;
+    }
+
+    /// <summary>
+    /// A co-op guest's planning under CLASSIC: the lone host's (<see cref="CoopHostOnClassicMechBay"/>), its campaign made
+    /// a guest's copy, on the looks' script's company. Hands the session; the host's again when done.
+    /// </summary>
+    class MCGuestPlanning
+    {
+    public:
+        explicit MCGuestPlanning(std::string_view address) : _Session(CoopHostOnClassicMechBay(_Saves, address))
+        {
+            REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+            Image = StartingCompany();
+            _Session.Hosting = false;
+        }
+
+        ~MCGuestPlanning() { _Session.Hosting = true; }
+
+        MCGuestPlanning(const MCGuestPlanning&) = delete;
+        MCGuestPlanning& operator=(const MCGuestPlanning&) = delete;
+
+        /// <summary>
+        /// The seat the host's as the script begins, changed by <paramref name="change"/> (what another player's order,
+        /// done first, leaves it), the company's lists all new ones.
+        /// </summary>
+        void HostsSeat(const std::function<void()>& change = {}) const
+        {
+            StartCompany(Image, MCScriptChapter{});
+
+            if (change)
+            {
+                change();
+            }
+        }
+
+        /// <summary>Every order out refused by the host, the oldest first, on its seat as <see cref="HostsSeat"/> has it.</summary>
+        static void Refuse()
+        {
+            for (const MCCoopOrder& order : MCPlanningActions::OrdersOut())
+            {
+                MCCoopSession::Current()->get().OrdersAnswered = order.Number;
+                MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Refused, false);
+            }
+        }
+
+        std::vector<uint8_t> Image;
+
+    private:
+        std::optional<MCTestGame::PinnedSaves> _Saves;
+        MCCoopSession& _Session;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"; the two looks' script): a co-op guest's
+/// PURCHASING and 'MECH BAY do, in each look, what the host's do there, step for step: the same changes shown at once, the
+/// same sounds and words. And the orders each step sends, done on the company as it was, give the host the same books. One
+/// game: the host's, its campaign made a guest's copy, its orders answered as the host's game would.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's planning pages do as the host's in each look, and its orders do so there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    MCCoopSession& session = CoopHostOnClassicMechBay(saves, ClassicGuestAddress);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+    const std::vector<uint8_t> image = StartingCompany();
+
+    for (const MCScriptChapter& chapter : LooksScript())
+    {
+        // (The drop is each game's own: no order.)
+        if (chapter.Page == MCPlanningTab::Briefing)
+        {
+            continue;
+        }
+
+        for (const bool classic : {false, true})
+        {
+            const MCTest::Scope look(classic ? "CLASSIC" : "MODERN");
+            const auto inLook = [classic](size_t) { return classic; };
+            session.Hosting = true;
+            const std::vector<MCStepLog> host = PlayChapter(image, chapter, inLook);
+            session.Hosting = false;
+            std::vector<MCGuestStep> steps;
+            const std::vector<MCStepLog> guest =
+                PlayChapter(image, chapter, inLook,
+                            [&session, &steps]
+                            {
+                                std::vector<MCCoopOrder> orders = TakeOrders(session);
+                                steps.push_back({std::move(orders), MCTestGame::BooksOf(*GlobalLog())});
+                            });
+            REQUIRE_EQ(guest.size(), host.size());
+
+            for (size_t at = 0; at < guest.size(); ++at)
+            {
+                const MCTest::Scope scope(std::format("{}: {}", chapter.Name, chapter.Steps[at].Name));
+                CHECK_EQ(guest[at].Text(), host[at].Text());
+            }
+
+            // The same orders on the company as each step found it, its things numbered as the guest's were: the host's
+            // books.
+            session.Hosting = true;
+            StartCompany(image, chapter);
+            GlobalLog()->GiveSeatNumbers();
+
+            for (size_t at = 0; at < steps.size(); ++at)
+            {
+                const MCTest::Scope scope(std::format("{}: {}, on the host", chapter.Name, chapter.Steps[at].Name));
+
+                if (chapter.Steps[at].Afresh)
+                {
+                    StartCompany(image, chapter);
+                }
+
+                if (chapter.Steps[at].Ready)
+                {
+                    chapter.Steps[at].Ready();
+                }
+
+                GlobalLog()->GiveSeatNumbers();
+                // (A join to a full force is sent all the same: the host refuses it too.)
+                const bool full = steps[at].Orders.size() == 1 && steps[at].Orders.front().Op == MCCoopOp::JoinForce &&
+                                  !guest[at].Said.empty() && guest[at].Company.empty();
+
+                for (const MCCoopOrder& order : steps[at].Orders)
+                {
+                    CHECK(MCCoopOrders::Apply(order) == (full ? MCCoopAnswer::Refused : MCCoopAnswer::Done));
+                }
+
+                CHECK_EQ(MCTestGame::BooksOf(*GlobalLog()), steps[at].Books);
+            }
+        }
+    }
+
+    session.Hosting = true;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's deal of more than one order can
+/// count (MCStore::MostInADeal: a host refuses to read one of more) goes in as many as it takes, a sale and a buy, and
+/// done by the host they come to what the guest shows. The whole deal went in one, which the host never read: nothing
+/// was sold, and the guest's planning waited on it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes to the host in several")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestDealsAddress);
+    constexpr int32_t Many = 2 * MCStore::MostInADeal + 1;
+    const auto stocked = []
+    {
+        MCTestGame::StockStore(Many);
+        const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+        const uint8_t part = GlobalLog()->PurchaseComponents->Items.front()->MasterID;
+        const std::shared_ptr<MCLogInventoryItem> spare = own.GetItemInfo(own.GetIndexFromMasterID(part));
+        (spare != nullptr ? spare : MCMechBay::AddSpare(part))->Count = Many;
+        GlobalLog()->ReIndexInventory();
+    };
+
+    for (const bool sale : {true, false})
+    {
+        const MCTest::Scope scope(sale ? "sold" : "bought");
+        guest.HostsSeat(stocked);
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        const int32_t price = MasterComponentList[part.MasterID].ResourcePoints;
+        const auto spares = [&part]
+        {
+            const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+            const std::shared_ptr<MCLogInventoryItem> spare = own.GetItemInfo(own.GetIndexFromMasterID(part.MasterID));
+            return spare != nullptr ? spare->Count : 0;
+        };
+
+        if (sale)
+        {
+            const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+            REQUIRE(MCPlanningActions::SellParts(*own.GetItemInfo(own.GetIndexFromMasterID(part.MasterID)), Many)
+                        .has_value());
+            CHECK_EQ(spares(), 0);
+        }
+        else
+        {
+            ResourcePoints = Many * price;
+            std::shared_ptr<MCLogInventoryItem> spare;
+            REQUIRE(MCPlanningActions::BuyParts(part, Many, price, spare).has_value());
+            CHECK_EQ(spares(), 2 * Many);
+        }
+
+        const int32_t shown = spares();
+        const std::vector<MCCoopOrder> orders = MCPlanningActions::OrdersOut();
+        int32_t dealt = 0;
+
+        for (const MCCoopOrder& order : orders)
+        {
+            CHECK(order.Op == (sale ? MCCoopOp::SellParts : MCCoopOp::BuyParts));
+            CHECK(order.Count <= MCStore::MostInADeal);
+            dealt += order.Count;
+        }
+
+        CHECK_EQ(dealt, Many);
+
+        // The host does them on its own copy of the seat.
+        guest.HostsSeat(stocked);
+
+        if (!sale)
+        {
+            ResourcePoints = Many * price;
+        }
+
+        for (const MCCoopOrder& order : orders)
+        {
+            CHECK(MCCoopOrders::Apply(order) == MCCoopAnswer::Done);
+            MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Done, false);
+        }
+
+        const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+        const std::shared_ptr<MCLogInventoryItem> spare =
+            own.GetItemInfo(own.GetIndexFromMasterID(orders.front().Index));
+        CHECK_EQ(spare != nullptr ? spare->Count : 0, shown);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's buy the host refused says why,
+/// as the host's shop and seat have it. It read "none left" whenever the points were there: with no room for a unit, and
+/// with some left but fewer than asked for. And two refused at once are both read in either look: the second took
+/// the first's place unread. F7 doesn't wait for the host: a buy refused after it is read in the look it came to.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two refused are both read in each look")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestRefusedAddress);
+    constexpr int32_t Two = 2;
+    const auto noPoints = [] { ResourcePoints = 0; };
+    const auto noneLeft = [] { MCTestGame::StockStore(0); };
+    const auto oneLeft = [] { MCTestGame::StockStore(1); };
+    const auto full = [] { MCTestGame::OwnUnits(OriginalMaxUnits); };
+    const auto buyMechs = []
+    {
+        MCPurMech& mech = *GlobalLog()->PurMechList->Mechs.front();
+        REQUIRE(MCPlanningActions::BuyMechs(mech, Two, mech.Variants[static_cast<size_t>(mech.CurVariant)]->Cost));
+    };
+
+    const auto buyVehicles = []
+    {
+        MCPurVehicle& vehicle = *GlobalLog()->PurVehicleList->Vehicles.front();
+        REQUIRE(MCPlanningActions::BuyVehicles(vehicle, Two, vehicle.Data->Cost));
+    };
+
+    const auto buyParts = []
+    {
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, Two, MasterComponentList[part.MasterID].ResourcePoints, spare));
+    };
+
+    struct MCRefusedBuy
+    {
+        std::string_view What;
+        std::function<void()> Buy;
+        std::function<void()> Changed;
+        std::string_view Why;
+    };
+
+    const std::vector<MCRefusedBuy> buys = {
+        {"'Mechs, no room", buyMechs, full, "no room for more units."},
+        {"'Mechs, none left", buyMechs, noneLeft, "none left."},
+        {"'Mechs, one left", buyMechs, oneLeft, "not that many left."},
+        {"'Mechs, no points", buyMechs, noPoints, "not enough RP."},
+        {"vehicles, no room", buyVehicles, full, "no room for more units."},
+        {"vehicles, one left", buyVehicles, oneLeft, "not that many left."},
+        {"parts, none left", buyParts, noneLeft, "none left."},
+        {"parts, one left", buyParts, oneLeft, "not that many left."},
+        {"parts, no points", buyParts, noPoints, "not enough RP."},
+    };
+
+    for (const MCRefusedBuy& buy : buys)
+    {
+        const MCTest::Scope scope(buy.What);
+        guest.HostsSeat();
+        buy.Buy();
+        guest.HostsSeat(buy.Changed);
+        MCGuestPlanning::Refuse();
+        const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
+        REQUIRE(answered.has_value());
+        CHECK(answered->Sentence.ends_with(std::format("wasn't bought: {}", buy.Why)));
+    }
+
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope scope(classic ? "CLASSIC" : "MODERN");
+        SwitchTo(classic);
+        OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+        guest.HostsSeat();
+        buyVehicles();
+        buyParts();
+        guest.HostsSeat(noneLeft);
+        const std::string vehicle = GlobalLog()->PurVehicleList->Vehicles.front()->Data->Name;
+        const std::string part = MasterComponentList[GlobalLog()->PurchaseComponents->Items.front()->MasterID].Name;
+        MCGuestPlanning::Refuse();
+        Settle();
+        std::string read;
+
+        for (int32_t message = 0; message < Two; ++message)
+        {
+            const std::string words = MCSaid::Words();
+            CHECK(!words.empty());
+            read += words;
+            RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+        }
+
+        CHECK(read.contains(vehicle));
+        CHECK(read.contains(part));
+        CHECK(MCSaid::Words().empty());
+
+        guest.HostsSeat();
+        buyVehicles();
+        SwitchTo(!classic);
+        guest.HostsSeat(noneLeft);
+        MCGuestPlanning::Refuse();
+        Settle();
+        CHECK(MCSaid::Words().contains(vehicle));
+        RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host's seat state replaces a co-op guest's
+/// lists under its planning. It waits for a unit carried on BRIEFING in either look and for a slider held in MODERN's
+/// 'MECH BAY, as it did for the other things in hand (the unit was dropped, the slider sprang back). CLASSIC's BRIEFING
+/// goes on with the unit its box shows (it emptied), and its PURCHASING with each store 'Mech's own outline (one could
+/// show another's, kept by where the 'Mech stood in memory).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's planning keeps what's held, boxed and pictured when the host's state comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestReplacedAddress);
+    const auto letGoNow = []
+    {
+        // (What the last frame held counts for one more.)
+        MCTestGame::RunFrame(Frame);
+        MCTestGame::RunFrame(Frame);
+        return !MCPlanningActions::Holding();
+    };
+
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope scope(classic ? "CLASSIC" : "MODERN");
+        SwitchTo(classic);
+        guest.HostsSeat();
+        SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+        SettleSlid();
+        CHECK(letGoNow());
+        Drag(ReadyCard(0), BriefingMap, false);
+        CHECK(MCPlanningActions::Holding());
+        MCTestGame::RunFrame(Frame);
+        CHECK(MCPlanningActions::Holding());
+        LetGo(BriefingMap);
+        CHECK(letGoNow());
+    }
+
+    // MODERN's slider, pressed and held, the mouse off it.
+    guest.HostsSeat(SetUpMechBay);
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    static_cast<void>(WorkOnFirst());
+    CHECK(letGoNow());
+    const Rml::Vector2f slider = MCRemadeTest::Middle(MCRemadeTest::OnRow(SwitchScreen(), "force0", "#armor"));
+    PixelMove(slider.x, slider.y, Frame);
+    PixelButton(SDL_BUTTON_LEFT, true, slider.x, slider.y, Frame);
+    CHECK(MCPlanningActions::Holding());
+    const Rml::Vector2f away = MCRemadeTest::Middle(RemadeAt(Nowhere));
+    PixelMove(away.x, away.y, Frame);
+    MCTestGame::RunFrame(Frame);
+    CHECK(MCPlanningActions::Holding());
+    PixelButton(SDL_BUTTON_LEFT, false, away.x, away.y, Frame);
+    CHECK(letGoNow());
+    static_cast<void>(TakeOrders(*MCCoopSession::Current()));
+
+    // CLASSIC's box.
+    SwitchTo(true);
+    guest.HostsSeat();
+    SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+    SettleSlid();
+    Click(ReadyCard(1));
+    MCTestGame::RunFrame(Frame);
+    const std::shared_ptr<MCLogMech> second = GlobalLog()->ForceMechList->Mechs[1];
+    REQUIRE(ClassicPages().BoxUnit() == second);
+    guest.HostsSeat();
+    MCTestGame::RunFrame(Frame);
+    REQUIRE(GlobalLog()->ForceMechList->Mechs[1] != second);
+    CHECK(ClassicPages().BoxUnit() == GlobalLog()->ForceMechList->Mechs[1]);
+
+    // CLASSIC's store: each list the host sends made of new 'Mechs, some where another stood.
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    const auto outlines = []
+    {
+        std::vector<std::string> shown;
+        Rml::Context& context = SwitchScreen().Layer().Context();
+
+        for (int document = 0; document < context.GetNumDocuments(); ++document)
+        {
+            Rml::ElementList pictures;
+            context.GetDocument(document)->GetElementsByTagName(pictures, "img");
+
+            for (const Rml::Element* picture : pictures)
+            {
+                const auto source = picture->GetAttribute<Rml::String>("src", "");
+
+                if (picture->IsVisible(true) && source.starts_with(MCRmlArt::ClassicDiagramScheme))
+                {
+                    shown.push_back(source);
+                }
+            }
+        }
+
+        return shown;
+    };
+
+    const std::vector<std::string> before = outlines();
+    REQUIRE(!before.empty());
+    constexpr int32_t States = 8;
+
+    for (int32_t state = 0; state < States; ++state)
+    {
+        guest.HostsSeat();
+        MCTestGame::RunFrame(Frame);
+        MCTestGame::RunFrame(Frame);
+        CHECK(outlines() == before);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the WIP 15 review): a line typed in CLASSIC's BRIEFING's chat box and left unsent goes with its
+/// room, as the remade pages' does: the next match's box is empty. It stood there, a keypress from being sent to other
+/// players.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the next match's box")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(UnsentLineAddress);
+    constexpr int32_t SayX = 60;
+    constexpr int32_t SayY = 310;
+    StageClick(SayX, SayY);
+    Settle();
+    MCTestGuest::RealType("Meet at the bridge");
+    Settle();
+    const auto typed = []
+    {
+        const Rml::Element* say = MCRemadeTest::Find(SwitchScreen(), MCCampaignMenu::ClassicSayId);
+        REQUIRE(say != nullptr);
+        return say->GetAttribute<Rml::String>("value", "");
+    };
+
+    REQUIRE_EQ(typed(), std::string("Meet at the bridge"));
+    // The room left (MCSessionManager's), the page still up.
+    GlobalLog()->ClearChat();
+    Settle();
+    CHECK(typed().empty());
+
+    // What's typed next is its own line, sent whole.
+    MCTestGuest::RealType("Hello");
+    Settle();
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Hello"); }));
+    CHECK(!ChatEndsWith("bridge"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-menus.md, INTERFACE STYLE): who a match's chat line goes to, the team or
+/// all, is one choice for both looks: made in either, the other has it after F7.
+/// </summary>
+TEST_CASE_ISOLATED("game: who a line on BRIEFING goes to, chosen in one look, holds in the other")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(ChatTargetAddress);
+    // CLASSIC's TEAM starts out, as release 12's.
+    CHECK(!SwitchScreen().ToTeam());
+    constexpr int32_t TeamX = 13;
+    constexpr int32_t TeamY = 310;
+    StageClick(TeamX, TeamY);
+    Settle();
+    CHECK(SwitchScreen().ToTeam());
+
+    SwitchTo(false);
+    Settle();
+    CHECK(SwitchScreen().ToTeam());
+    constexpr int AllChoice = 1;
+    Rml::Element& target = MCRemadeTest::ElementOf(SwitchScreen(), "to-brief");
+    REQUIRE_EQ(MCRmlKit::Choice(target), 0);
+    REQUIRE(target.GetNumChildren() > AllChoice);
+    MCRemadeTest::ClickOn(*target.GetChild(AllChoice));
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+
+    SwitchTo(true);
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+}
+
+/// <summary>
+/// 1998's BEGIN MISSION sounded as it sent the player's units off (interface sound 0x3a): it does in both looks (CLASSIC
+/// was silent). One look a test: a mission begun leaves the planning.
+/// </summary>
+TEST_CASE_ISOLATED("game: BEGIN MISSION is heard in CLASSIC as the mission begins")
+{
+    CheckBeginSound(MCInterfaceStyle::Classic);
+}
+
+TEST_CASE_ISOLATED("game: BEGIN MISSION is heard in MODERN as the mission begins")
+{
+    CheckBeginSound(MCInterfaceStyle::Modern);
 }
 
 /// <summary>

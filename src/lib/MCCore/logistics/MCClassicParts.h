@@ -11,6 +11,7 @@
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCSmuti.h"
 #include "main/MCLogisticsShared.h"
+#include "sound/MCMenuSounds.h"
 
 #include <cstdint>
 #include <functional>
@@ -42,6 +43,8 @@ public:
     virtual bool BarHover(int x, int y) = 0;
     /// <summary>The bar's buttons pressed: whether one took it.</summary>
     virtual bool BarClick(int x, int y) = 0;
+    /// <summary>What the planning pages have open, MODERN's too (MCCampaignScreen's).</summary>
+    virtual MCPlanningActions::MCOpen& Open() const = 0;
     /// <summary>Release 12's ShowLogMessage: its message box, which takes every event till its OK.</summary>
     virtual void ShowMessage(std::string text) = 0;
     /// <summary>
@@ -98,22 +101,17 @@ namespace MCClassicParts
     inline constexpr int WheelParts = 16;
     inline constexpr int LeftButton = 0;
     inline constexpr int RightButton = 1;
-    /// <summary>Release 12's logistics sounds: a pick-up, a put-down, a refusal, a tab or button.</summary>
-    inline constexpr uint32_t PickedUpSound = 0x35;
-    inline constexpr uint32_t PlacedSound = 0x34;
-    inline constexpr uint32_t RefusedSound = 0x33;
-    inline constexpr uint32_t TabSound = 0x36;
 
     /// <summary>
-    /// Port-only (co-op in CLASSIC; the workspace's SPEC-coop.md, "Between missions"): whether a planning action
-    /// (MCPlanningActions) was done here. A co-op guest's sent to the host isn't yet (its answer comes); one refused here
-    /// (an order still out, or its thing not in the seat's lists) plays release 12's refused sound.
+    /// Port-only (co-op; the workspace's SPEC-coop.md, "Between missions"): whether a planning action (MCPlanningActions)
+    /// was done here; one that wasn't (its thing not in the seat's lists, or the store without it) plays the refused
+    /// sound. Both looks'.
     /// </summary>
     template <class T> bool Done(const MCPlanningActions::MCActed<T>& acted)
     {
-        if (!acted.has_value() && acted.error() != MCPlanningActions::MCAway::Sent)
+        if (!acted.has_value())
         {
-            PlayLogSound(RefusedSound);
+            PlayLogSound(MCMenuSounds::RefusedSound);
         }
 
         return acted.has_value();
@@ -125,9 +123,6 @@ namespace MCClassicParts
     /// campaign. Another player's order done on the host changes the shop's stock alone (MCPlanningActions::Replaced).
     /// </summary>
     bool ListsReplaced(uint64_t& seen);
-    /// <summary>A MechWarrior's speech when picked up, and when placed.</summary>
-    inline constexpr int32_t PilotPickedSpeech = 10;
-    inline constexpr int32_t PilotSpeech = 2;
 
     /// <summary>The clock the pages' repeats and blinks run on, in milliseconds.</summary>
     uint64_t NowMs();
