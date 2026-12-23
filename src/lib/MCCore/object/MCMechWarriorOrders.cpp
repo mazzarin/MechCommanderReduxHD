@@ -27,6 +27,25 @@
 
 namespace
 {
+    /// <summary>
+    /// Whether an order of <paramref name="code"/> given with a delay (a group's later units') starts only once it's over
+    /// (MCTacticalOrder::Execute); any other starts at once, its delay left as it was.
+    /// </summary>
+    bool StartsWhenDue(MCTacticalOrderCode code)
+    {
+        switch (code)
+        {
+            case MCTacticalOrderCode::MoveToPoint:
+            case MCTacticalOrderCode::JumpToPoint:
+            case MCTacticalOrderCode::JumpToObject:
+            case MCTacticalOrderCode::PowerUp:
+            case MCTacticalOrderCode::PowerDown:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Whether movement cell (cellR, cellC) of tile (tileR, tileC) can be entered.</summary>
     bool CellPassable(int32_t tileR, int32_t tileC, int32_t cellR, int32_t cellC)
     {
@@ -436,6 +455,13 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
 
         SetCurTacOrder(newOrder);
         TimeOfLastOrders = -1.0f;
+
+        // Port-only (Redux HD): the guests are told of a player's order (numbered only in a match) once it has something
+        // to tell, not at the next update's time (MCMultiPlayer::MoverCellsAwaited).
+        if (newOrder.Origin == MCOrderOrigin::Player && newOrder.Id != 0)
+        {
+            UntoldTacOrderId = newOrder.Id;
+        }
     }
 
     NewTacOrderReceivedOf(MCOrderState::General) = 0;
@@ -443,6 +469,24 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
     NewTacOrderReceivedOf(MCOrderState::Alarm) = 0;
     UpdateActions();
     return 0;
+}
+
+auto MCMechWarrior::HasOrderToTell() const -> bool
+{
+    if (UntoldTacOrderId == 0 || MovePathRequest.lock() != nullptr)
+    {
+        return false;
+    }
+
+    // One that has ended since (a stop, a jump refused) left its unit as it now is.
+    if (CurTacOrder.Id != UntoldTacOrderId)
+    {
+        return true;
+    }
+
+    const bool waitsForItsTime = StartsWhenDue(CurTacOrder.Code) && ScenarioTime < CurTacOrder.DelayedTime;
+    const bool waitsToJump = CurTacOrder.IsJumpOrder() && IsJumping() == 0;
+    return !waitsForItsTime && !waitsToJump;
 }
 
 auto MCMechWarrior::OrderWait(int unitOrder, MCOrderOrigin origin, int32_t seconds, int clearLastTarget) -> int32_t

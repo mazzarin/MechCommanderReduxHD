@@ -129,6 +129,13 @@ public:
     /// <summary>Plays radio message <paramref name="messageId"/> on this game, skipping repeats too soon after the last.</summary>
     void PlayRadioLine(int32_t messageId);
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a player's order the pilot has taken has something to tell the guests that no mover
+    /// update has: its way planned (or none found), its unit stopped or its jump begun. One waiting for its time (a
+    /// group's later units') or for its way has nothing yet.
+    /// </summary>
+    bool HasOrderToTell() const;
+
     /// <summary>The aggressiveness; halfway to 100 while on a combat order when <paramref name="current"/>.</summary>
     int32_t GetAggressiveness(int current) const;
     /// <summary>Queues a player order (0; 2 when full); starts it when it is the only one.</summary>
@@ -523,6 +530,11 @@ public:
     /// (UpdateClientOrderQueue); started and ended between two updates, it stayed on the ordering player's queue.
     /// </summary>
     int32_t RefusedTacOrderId = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the id of a player's order the pilot has taken in a match that no mover update has told of
+    /// yet (<see cref="HasOrderToTell"/>); 0 for none.
+    /// </summary>
+    int32_t UntoldTacOrderId = 0;
     /// <summary>Movement orders.</summary>
     MCMoveOrders MoveOrders;
     /// <summary>Attack orders.</summary>
