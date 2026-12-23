@@ -17,6 +17,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCObjectSystem.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
@@ -126,6 +127,58 @@ namespace
         }
 
         return showing;
+    }
+
+    /// <summary>
+    /// How thick the line in <paramref name="color"/> is at <paramref name="x"/>, <paramref name="y"/> of the window's
+    /// picture <paramref name="window"/> (its pixels, across or down, whichever is less); none where it isn't within
+    /// <paramref name="near"/> pixels.
+    /// </summary>
+    std::optional<int32_t> LineThickness(const MCDisplay::MCShownScreen& window, int32_t x, int32_t y, SDL_Color color,
+                                         int32_t near)
+    {
+        constexpr int32_t Most = 16;
+        const auto is = [&](int32_t atX, int32_t atY)
+        {
+            if (atX < 0 || atX >= window.Width || atY < 0 || atY >= window.Height)
+            {
+                return false;
+            }
+
+            const SDL_Color& shown =
+                window.Pixels[static_cast<size_t>(atY) * static_cast<size_t>(window.Width) + static_cast<size_t>(atX)];
+            return shown.r == color.r && shown.g == color.g && shown.b == color.b;
+        };
+
+        // From a pixel of the line, how far it goes each way.
+        const auto through = [&](int32_t fromX, int32_t fromY, int32_t stepX, int32_t stepY)
+        {
+            int32_t length = 1;
+
+            for (const int32_t way : {-1, 1})
+            {
+                for (int32_t step = 1; step < Most && is(fromX + way * step * stepX, fromY + way * step * stepY);
+                     step++)
+                {
+                    length++;
+                }
+            }
+
+            return length;
+        };
+
+        for (int32_t dy = -near; dy <= near; dy++)
+        {
+            for (int32_t dx = -near; dx <= near; dx++)
+            {
+                if (is(x + dx, y + dy))
+                {
+                    return std::min(through(x + dx, y + dy, 1, 0), through(x + dx, y + dy, 0, 1));
+                }
+            }
+        }
+
+        return std::nullopt;
     }
 }
 
@@ -488,4 +541,139 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     MCFixedZoomHeight = zoomWas;
     MCInput::SetCapture();
     GRangeRings = 0;
+}
+
+namespace
+{
+    /// <summary>
+    /// In a 1080-line window without HD art, drawn as <paramref name="drawing"/> says: the selected 'Mech's ring at each
+    /// zoom, about two of the window's pixels thick all round, however many of them a pixel of the world's picture
+    /// takes. With --shots, the window at the furthest and the closest.
+    /// </summary>
+    void RingsShowThick(MCGpuDrawing drawing)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        constexpr int WindowWidth = 1920;
+        constexpr int WindowHeight = 1080;
+        constexpr float FrameSeconds = 1.0f / 15.0f;
+        constexpr int32_t SettleFrames = 4;
+        constexpr int32_t Samples = 64;
+        // Lines of the world shown: the furthest zoom, twice the closest, a pixel to a pixel, the closest.
+        constexpr auto Zooms =
+            std::to_array<float>({MCViewWindow::ZoomFurthest, 1440.0f, 1080.0f, 720.0f, MCViewWindow::ZoomClosest});
+        // On average: at some zooms a pixel of the world's picture is one of the window's here and two there.
+        constexpr float Thinnest = 1.25f;
+        constexpr float Thickest = 3.0f;
+        // How far off a ring's worked out place its line may be drawn (pixels of the world's picture).
+        constexpr float PlaceOff = 2.0f;
+
+        MCTestGame::BootOptions.WindowWidth = WindowWidth;
+        MCTestGame::BootOptions.WindowHeight = WindowHeight;
+        MCTestGame::BootOptions.FixedZoomHeight = MCViewWindow::ZoomFurthest;
+        MCRenderer::RequestGpuDrawing(drawing);
+        REQUIRE(MCTestGame::StartMission(1));
+
+        if (MCRenderer::GpuDrawing() != drawing)
+        {
+            std::cout << "  no GPU to draw with\n";
+            return;
+        }
+
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        const auto lead = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId));
+        REQUIRE(lead != nullptr);
+        iface->ClearMechSelection();
+        iface->SelectMech(lead->PartId);
+        iface->CommandParser->AddSubject(lead->PartId);
+        Eye()->ChangeTarget(lead, true);
+        GRangeRings = 1;
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+        const MCRing ring = MCRangeRings::RingsOf(*lead).front();
+        const uint8_t color = MCRangeRings::ColorOf(ring.Band);
+
+        for (const float zoom : Zooms)
+        {
+            MCTest::Scope scope(std::format("{} lines of the world", zoom));
+            MCFixedZoomHeight = zoom;
+
+            for (int32_t frame = 0; frame < SettleFrames; frame++)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+            }
+
+            REQUIRE(MCRangeRings::Shown());
+            const std::shared_ptr<MCViewWindow> view = MCMainView();
+            const auto window = MCInput::Display()->ReadWindow();
+            REQUIRE(window.has_value());
+            std::array<SDL_Color, 256> colors{};
+            MCInput::Display()->GetShownColors(colors);
+            const float toWindow = static_cast<float>(window->Width) / static_cast<float>(ScreenWindow()->Width());
+            const auto near = static_cast<int32_t>(std::ceil(PlaceOff * view->WorldScaleY() * toWindow));
+            int32_t looked = 0;
+            int32_t showing = 0;
+            int32_t across = 0;
+
+            for (int32_t sample = 0; sample < Samples; sample++)
+            {
+                MCVector3D point = RoundPoint(lead->Position, ring.Radius, SampleAngle(sample, Samples));
+                point.Z = MCTerrain::GetTerrainElevation(point);
+                const MCVector2D at = view->WorldToScreen(Eye()->Project(point));
+
+                // Off the view, or under the interface.
+                if (ScreenWindow()->FindObject(static_cast<int32_t>(at.X), static_cast<int32_t>(at.Y)) != view)
+                {
+                    continue;
+                }
+
+                looked++;
+
+                if (const std::optional<int32_t> thickness =
+                        LineThickness(*window, static_cast<int32_t>(at.X * toWindow),
+                                      static_cast<int32_t>(at.Y * toWindow), colors[color], near);
+                    thickness.has_value())
+                {
+                    showing++;
+                    across += *thickness;
+                }
+            }
+
+            MCTest::Scope found(
+                std::format("{} of {} places on it show it, {} pixels thick in all", showing, looked, across));
+            // Trees and units stand over some of it.
+            CHECK(looked > 0);
+            CHECK(showing * 10 >= looked * 9);
+            CHECK(static_cast<float>(across) >= Thinnest * static_cast<float>(showing));
+            CHECK(static_cast<float>(across) <= Thickest * static_cast<float>(showing));
+
+            if (zoom == Zooms.front() || zoom == Zooms.back())
+            {
+                MCScreenInput::SaveWindowShot(
+                    std::format("rings_{}_{}", drawing == MCGpuDrawing::Off ? "software" : "gpu", zoom));
+            }
+        }
+
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+        GRangeRings = 0;
+    }
+}
+
+/// <summary>
+/// Without HD art a ring is about two pixels thick on the screen at every zoom. Red before: a pixel of the world's
+/// picture, half a pixel of a 1080-line window at the furthest zoom, so half the ring was lost as the picture was drawn
+/// smaller, and what was left was faint.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "range rings: without HD art a ring is about two pixels thick on the screen at every zoom, in software")
+{
+    RingsShowThick(MCGpuDrawing::Off);
+}
+
+TEST_CASE_ISOLATED(
+    "range rings: without HD art a ring is about two pixels thick on the screen at every zoom, on the GPU")
+{
+    RingsShowThick(MCGpuDrawing::On);
 }
