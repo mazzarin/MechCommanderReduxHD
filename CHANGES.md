@@ -754,6 +754,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the old one's mission, and could start it.
 - **Redux HD.** A co-op player who loses the connection and joins again at once sits in their own seat. Before, they
   got another seat, or waited for the host to seat them.
+- **Redux HD.** A player whose own room once came back from an update can follow another host through one. Before, their
+  game looked for their old room by its name, and never found the host's.
 
 ### Graphics and Text
 

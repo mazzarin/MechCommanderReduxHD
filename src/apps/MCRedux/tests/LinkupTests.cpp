@@ -9,6 +9,7 @@
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
+#include "network/MCLobbyUpdate.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 
@@ -594,6 +595,41 @@ TEST_CASE("linkup: a game that couldn't host then joins another's session as a g
     CHECK(Exchange(host, guest, [&] { return guest.HasPlayerNumber; }));
     CHECK_EQ(guest.ServerID, host.MyPlayerID);
     CHECK_EQ(guest.MyPlayer()->PlayerNumber, 1);
+}
+
+/// <summary>
+/// Port fix (Redux HD): the game back in a room its menus opened (after an update) is the menus' again: the next room it
+/// joins, as after a rematch another player hosts, is found whatever its name. Red before: only one named as the first
+/// host's was, so the join never found it.
+/// </summary>
+TEST_CASE("linkup: a room the menus opened doesn't leave its name on the next room's join")
+{
+    constexpr std::string_view address = "127.0.0.1:29691";
+    constexpr int32_t MostTries = 200;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    const MCLobbyLaunchArgs kept = LobbyLaunchArgs;
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Ann's game");
+    REQUIRE_EQ(host.HostSession(hosted, "Ann"), 0);
+
+    LobbyLaunchArgs = {.Active = true, .SessionName = "Bob's game", .Rejoin = true, .FromMenus = true};
+    MCLobbyUpdate::BackToMenus();
+    MCSessionManager guest(TestApplication);
+    guest.ConnectTcp(address);
+    MCLobbyJoin tried = MCLobbyJoin::NoRoom;
+
+    for (int32_t tries = 0; tries < MostTries && tried != MCLobbyJoin::Joined; tries++)
+    {
+        host.DirectPlay->Pump();
+        tried = guest.TryLobbyJoin("Guest", false);
+        SDL_Delay(1);
+    }
+
+    CHECK(tried == MCLobbyJoin::Joined);
+    LobbyLaunchArgs = kept;
 }
 
 /// <summary>

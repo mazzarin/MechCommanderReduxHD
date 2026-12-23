@@ -1363,6 +1363,8 @@ auto MCLobbyUpdate::BackToMenus() -> void
     LobbyLaunchArgs.Active = false;
     LobbyLaunchArgs.FromMenus = false;
     LobbyLaunchArgs.Place.reset();
+    // Port fix (Redux HD): and the next room it joins is another (TryLobbyJoin looks for the one named).
+    LobbyLaunchArgs.SessionName.clear();
 }
 
 auto MCLobbyUpdate::KeepsPlaceOf(std::string_view name) -> bool
