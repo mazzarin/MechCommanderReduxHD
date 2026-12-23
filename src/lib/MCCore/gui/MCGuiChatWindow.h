@@ -33,6 +33,8 @@ public:
     bool DrawsLive() override { return true; }
     /// <summary>Typing, editing keys, and Enter (sends the line to the chat window).</summary>
     void HandleEvent(MCGuiEvent& event) override;
+    /// <summary>Port-only (Redux HD): an emoji typed, said as its words, as the other chat boxes say it.</summary>
+    bool TakeText(std::string_view text) override;
 
     /// <summary>
     /// With <paramref name="maxLines"/> 0, draws the text wrapped over lines (the first leaves room for the team
@@ -51,7 +53,7 @@ public:
 
     /// <summary>The "to team only" toggle.</summary>
     MCGuiHandle<MCGuiToolButton> TeamButton;
-    /// <summary>The text typed (the caret is at its end).</summary>
+    /// <summary>The text typed, as the line is sent (MCChatView::AsChatBytes); the caret is at its end.</summary>
     std::string Text;
     /// <summary>The caret's x (0x15 by init), set by <see cref="SetCursorPos"/>.</summary>
     int32_t CursorX = 0;
@@ -61,6 +63,20 @@ public:
     bool CursorVisible = false;
     /// <summary>The text's font (the white one).</summary>
     std::shared_ptr<MCGuiFont> InputFont;
+
+private:
+    /// <summary>
+    /// Adds <paramref name="text"/> (UTF-8) to the line's end, unless the chat takes none of it or a third row would
+    /// start.
+    /// </summary>
+    void Add(std::string_view text);
+    /// <summary>Takes the line's last character, or an emoji's words whole, back.</summary>
+    void TakeBack();
+    /// <summary>The caret at the line's end, shown.</summary>
+    void EndCaret();
+
+    /// <summary>Port-only (Redux HD): the line as it was typed (UTF-8), which <see cref="Text"/> is made from.</summary>
+    std::string _Typed;
 };
 
 /// <summary>The in-game chat window: the incoming lines and the <see cref="MCGuiChatInput"/> under them.</summary>

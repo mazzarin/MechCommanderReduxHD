@@ -36,10 +36,10 @@ namespace
     /// <summary>The typed line's caret's colour, the palette's white.</summary>
     constexpr int32_t CaretColor = 0x1f;
 
-    /// <summary>Whether <paramref name="key"/> can be typed into a chat line ('%' is the chat formatter's code character).</summary>
-    bool IsChatCharacter(uint8_t key)
+    /// <summary>Whether <paramref name="byte"/> goes on with a UTF-8 character begun before it.</summary>
+    bool ContinuesUtf8(char byte)
     {
-        return ((key > 0x1f && key < 0x7f) || (key > 0xbe && key < 0xfe)) && key != '%';
+        return (static_cast<uint8_t>(byte) & 0xc0) == 0x80;
     }
 
     /// <summary>
@@ -89,6 +89,7 @@ auto MCGuiChatInput::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t hei
     if (!newText.empty())
     {
         Text = newText.substr(0, MaxLength);
+        _Typed = MCChatView::AsUtf8(Text);
     }
 
     InputFont = WhiteFont;
@@ -208,12 +209,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
 
             if (key == '\b')
             {
-                if (!Text.empty())
-                {
-                    Text.pop_back();
-                    SetCursorPos(static_cast<int32_t>(Text.size()));
-                    ShowCaret();
-                }
+                TakeBack();
             }
             else if (key == '\r')
             {
@@ -229,24 +225,15 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                 }
 
                 Text.clear();
+                _Typed.clear();
                 SetCursorPos(0);
                 GuiSystem().ReleaseText();
                 CursorVisible = true;
             }
-            else if (Text.size() < MaxLength && IsChatCharacter(key))
+            else
             {
-                Text.push_back(static_cast<char>(key));
-
-                if (DrawAndCheck(2))
-                {
-                    SetCursorPos(static_cast<int32_t>(Text.size()));
-                    ShowCaret();
-                }
-                else
-                {
-                    // A third line: take it back.
-                    Text.pop_back();
-                }
+                const char character = static_cast<char>(key);
+                Add(MCChatView::AsUtf8({&character, 1}));
             }
             break;
         }
@@ -277,6 +264,78 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
     }
 
     MCGuiObject::HandleEvent(event);
+}
+
+auto MCGuiChatInput::TakeText(std::string_view text) -> bool
+{
+    if (EventsToMissionResultsScreen == 0)
+    {
+        Add(text);
+    }
+
+    return true;
+}
+
+auto MCGuiChatInput::Add(std::string_view text) -> void
+{
+    // Port-only (Redux HD): the whole line made again as every other chat box makes it, so an emoji's words stand apart
+    // from the words beside them as they do there. No longer than it was: nothing the chat takes ('%', its formatter's
+    // code character), or a full line.
+    std::string typed = _Typed;
+    typed += text;
+    std::string line = MCChatView::AsChatBytes(typed);
+
+    if (line.size() <= Text.size())
+    {
+        return;
+    }
+
+    std::swap(Text, line);
+
+    if (!DrawAndCheck(2))
+    {
+        // A third line: take it back.
+        std::swap(Text, line);
+        return;
+    }
+
+    _Typed = std::move(typed);
+    EndCaret();
+}
+
+auto MCGuiChatInput::TakeBack() -> void
+{
+    if (Text.empty())
+    {
+        return;
+    }
+
+    // An emoji may be several characters, a skin tone the line doesn't say among them: taken until the line is another.
+    std::string line;
+
+    do
+    {
+        while (!_Typed.empty() && ContinuesUtf8(_Typed.back()))
+        {
+            _Typed.pop_back();
+        }
+
+        if (!_Typed.empty())
+        {
+            _Typed.pop_back();
+        }
+
+        line = MCChatView::AsChatBytes(_Typed);
+    } while (!_Typed.empty() && line == Text);
+
+    Text = std::move(line);
+    EndCaret();
+}
+
+auto MCGuiChatInput::EndCaret() -> void
+{
+    SetCursorPos(static_cast<int32_t>(Text.size()));
+    ShowCaret();
 }
 
 auto MCGuiChatInput::SetCursorPos(int32_t pos) -> void

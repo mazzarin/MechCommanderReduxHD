@@ -1568,6 +1568,55 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
 }
 
 /// <summary>
+/// Port-only (Redux HD): CLASSIC's chat box in a battle takes what every other chat box does, and says it as they do: an
+/// accent as itself, no '%' (the chat formatter's code), an emoji as its words, which Backspace takes back whole. Red
+/// before: an emoji typed there was lost, and the room's box said it.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's battle chat says an accent, a '%' and an emoji as the room's does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29506";
+    constexpr int32_t Places = 2;
+    // A thumbs up with a skin tone, one emoji of two code points.
+    constexpr std::string_view ThumbsUp = "\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd";
+    constexpr std::string_view Before = "Ol\xc3\xa9, 50% ready";
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "BATTLECHAT", Places) != nullptr);
+    // CLASSIC's map made in the match, which gives it its chat.
+    TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    Frames(2);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    const MCGuiHandle<MCGuiChatInput> input = TacticalMap()->ChatWindow->ChatInput;
+    REQUIRE(GuiSystem().HasText(*input));
+
+    MCTestGuest::RealType(Before);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready"));
+    MCTestGuest::RealType(ThumbsUp);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready (thumbs up)"));
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK_EQ(input->Text, std::string("Ol\xe9, 50 ready"));
+    MCTestGuest::RealType(ThumbsUp);
+    MCTestGuest::RealType("go");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    CHECK(input->Text.empty());
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    const std::string said = MultiPlayer()->Chat.Lines.back().Text;
+    CHECK(said.ends_with("Ol\xe9, 50 ready (thumbs up) go"));
+
+    // The same typed in the room's box, which says it so (MCRoomScreen::Say).
+    MCChatView::Say(std::string(Before) + std::string(ThumbsUp) + "go", false);
+    CHECK_EQ(MultiPlayer()->Chat.Lines.back().Text, said);
+}
+
+/// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
 /// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
 /// back with the battle; the game's own sentence typed is still the player's line; TEAM sends the next to the team;
