@@ -2116,7 +2116,8 @@ namespace
 
             if (const MCOptionalRef<MCCampaignClassic> classic = screen.Classic(); classic.has_value())
             {
-                return classic->get().MessageWords();
+                // (The box's words are 1998's bytes, as its font draws them.)
+                return MCChatView::AsUtf8(classic->get().MessageWords());
             }
 
             if (const std::string words = MCTestGuest::DialogText(); !words.empty())
@@ -2233,21 +2234,24 @@ namespace
     /// <summary>The first 'Mech's weapons the refit's steps damage.</summary>
     constexpr size_t DamagedParts = 2;
 
+    /// <summary>The first 'Mech's weapons, its missile packs and its Laser.</summary>
+    constexpr size_t EveryWeapon = 5;
+
     /// <summary>The first 'Mech's first weapons damaged, as a battle leaves them.</summary>
-    void DamageParts()
+    void DamageParts(size_t count = DamagedParts)
     {
         size_t damaged = 0;
 
         for (const MCMechBay::MCFittedCopy& copy : MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()))
         {
-            if (damaged < DamagedParts && IsWeapon(MasterComponentList[copy.Item->MasterID].Form))
+            if (damaged < count && IsWeapon(MasterComponentList[copy.Item->MasterID].Form))
             {
                 copy.Copy->Hits = PartHits;
                 ++damaged;
             }
         }
 
-        REQUIRE_EQ(damaged, DamagedParts);
+        REQUIRE_EQ(damaged, count);
         MCDeploy::Changed();
     }
 
@@ -2623,6 +2627,38 @@ namespace
             SpareEachDamaged();
         };
 
+        const auto damagedNoneSold = [damagedNoSpares]
+        {
+            damagedNoSpares();
+            MCTestGame::StockStore(0);
+        };
+
+        const auto damagedOneSold = [damagedNoSpares]
+        {
+            damagedNoSpares();
+            MCTestGame::StockStore(1);
+        };
+
+        const auto damagedNoPacksSold = []
+        {
+            NoSpareParts();
+            DamageParts(EveryWeapon);
+
+            for (const std::shared_ptr<MCLogInventoryItem>& part : GlobalLog()->PurchaseComponents->Items)
+            {
+                if (part->MasterID == ComponentNamed("SR Missile Pack"))
+                {
+                    part->Count = 0;
+                }
+            }
+        };
+
+        const auto damagedShort = [damagedNoSpares]
+        {
+            damagedNoSpares();
+            ResourcePoints = ShortPoints;
+        };
+
         using enum MCMechBay::MCKnob;
         constexpr MCShelf Parts = MCShelf::Components;
 
@@ -2646,6 +2682,18 @@ namespace
             {"REFIT ALL with a spare for each", Clicked(RefitAllOf(0)), Parts, damagedWithSpares},
             {"REFIT ALL with no spares, cancelled", refitThen(SDL_SCANCODE_ESCAPE), Parts, damagedNoSpares},
             {"REFIT ALL with no spares, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts, damagedNoSpares},
+            {"REFIT ALL with none in the store, cancelled", refitThen(SDL_SCANCODE_ESCAPE), Parts, damagedNoneSold,
+             true},
+            {"REFIT ALL with none in the store, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts, damagedNoneSold,
+             true},
+            {"REFIT ALL with one of two in the store, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts,
+             damagedOneSold, true},
+            {"REFIT ALL with its Laser in the store and no missile packs, answered yes", refitThen(SDL_SCANCODE_RETURN),
+             Parts, damagedNoPacksSold, true},
+            {"REFIT ALL short of the store's price, cancelled", refitThen(SDL_SCANCODE_ESCAPE), Parts, damagedShort,
+             true},
+            {"REFIT ALL short of the store's price, answered yes", refitThen(SDL_SCANCODE_RETURN), Parts, damagedShort,
+             true},
         };
     }
 

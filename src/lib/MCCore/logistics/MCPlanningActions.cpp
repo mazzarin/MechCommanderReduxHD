@@ -1547,6 +1547,46 @@ MCPlanningActions::MCActed<void> MCPlanningActions::RefitAnswered(const std::vec
     return {};
 }
 
+std::function<void(bool ok)> MCPlanningActions::RefitAnswer(const MCRefitMechs& mechs,
+                                                            const MCMechBay::MCRefitPlan& plan, bool force,
+                                                            std::function<void(const MCRefitMechs& again)> ask,
+                                                            std::function<void(const MCActed<void>& refitted)> answered)
+{
+    std::vector<MCUnitKey> keys;
+
+    for (const std::shared_ptr<MCLogMech>& mech : mechs)
+    {
+        if (std::optional<MCUnitKey> key = KeyOf(*mech); key.has_value())
+        {
+            keys.push_back(std::move(*key));
+        }
+    }
+
+    return [keys = std::move(keys), quote = MCMechBay::RefitQuote(plan), force, ask = std::move(ask),
+            answered = std::move(answered)](bool ok)
+    {
+        MCRefitMechs again;
+
+        for (const MCUnitKey& key : keys)
+        {
+            if (const std::shared_ptr<MCLogPart> unit = Find(key, false);
+                unit != nullptr && unit->PartType == MCLogPart::MechPart)
+            {
+                again.push_back(std::static_pointer_cast<MCLogMech>(unit));
+            }
+        }
+
+        // Planned again on the answer: not what was answered, asked again.
+        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
+        {
+            ask(again);
+            return;
+        }
+
+        answered(RefitAnswered(again, force, ok));
+    };
+}
+
 // A unit picked
 
 std::optional<MCPlanningActions::MCUnitKey> MCPlanningActions::KeyOf(const MCLogPart& unit)

@@ -867,8 +867,7 @@ sounds 0x35
 says "Buy 2 parts for 820 RP."
 )",
          R"(sounds 0x35
-sounds 0x33
-says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+says "Buy 2 parts for 820 RP."
 )"},
         {"the 'MECH BAY's parts and repairs", "REFIT ALL with no spares, answered yes",
          R"(points: 1992480
@@ -880,8 +879,105 @@ sounds 0x35
 says "Buy 2 parts for 820 RP."
 sounds 0xf
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 4 #11071bc9
-save: #2f797f97
+         R"(points: 1992480
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+store part SR Missile Pack: x3 list 0 row 2
+save: #4a4b935c
+sounds 0x35
+says "Buy 2 parts for 820 RP."
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with none in the store, cancelled",
+         R"(sounds 0xf
+sounds 0x35
+says "Not in the store, so these come off:
+SR Missile Pack ×2"
+)",
+         R"(sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with none in the store, answered yes",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #3a49252c
+sounds 0xf
+sounds 0x35
+says "Not in the store, so these come off:
+SR Missile Pack ×2"
+sounds 0xf
+)",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #3a49252c
+sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with one of two in the store, answered yes",
+         R"(points: 1999590
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
+save: #1ebb9bbf
+store part SR Missile Pack: gone
+sounds 0xf
+sounds 0x35
+says "Buy 1 part for 410 RP.
+Not in the store, so these come off:
+SR Missile Pack"
+sounds 0xf
+)",
+         R"(points: 1999590
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
+save: #1ebb9bbf
+store part SR Missile Pack: gone
+sounds 0x35
+says "Buy 1 part for 410 RP. Not in the store, so these come off: SR Missile Pack"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL with its Laser in the store and no missile packs, answered yes",
+         R"(points: 1998940
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 2 #685896d9
+store part Laser: x4 list 0 row 4
+save: #93f2150c
+sounds 0xf
+sounds 0x35
+says "Buy 1 part for 1,060 RP.
+Not in the store, so these come off:
+SR Missile Pack ×4"
+sounds 0xf
+)",
+         R"(points: 1998940
+force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 2 #685896d9
+store part Laser: x4 list 0 row 4
+save: #93f2150c
+sounds 0x35
+says "Buy 1 part for 1,060 RP. Not in the store, so these come off: SR Missile Pack ×4"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL short of the store's price, cancelled",
+         R"(sounds 0xf
+sounds 0x35
+sounds 0x33
+says "Not enough RP for the store's parts (820 RP).
+The following components could not be replaced:
+SR Missile Pack
+SR Missile Pack
+Do you wish to remove these damaged components?"
+)",
+         R"(sounds 0x35
+sounds 0x33
+says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"
+)"},
+        {"the 'MECH BAY's parts and repairs", "REFIT ALL short of the store's price, answered yes",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #129b5f90
+sounds 0xf
+sounds 0x35
+sounds 0x33
+says "Not enough RP for the store's parts (820 RP).
+The following components could not be replaced:
+SR Missile Pack
+SR Missile Pack
+Do you wish to remove these damaged components?"
+sounds 0xf
+)",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 4 #11071bc9
+save: #129b5f90
 sounds 0x35
 sounds 0x33
 says "The following components could not be replaced: SR Missile Pack SR Missile Pack Do you wish to remove these damaged components?"

@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "logistics/MCMechBayClassic.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCLogisticsTabs.h"
 #include "MCPort.h"
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCGameStrings.h"
@@ -997,6 +999,30 @@ void MCMechBayClassic::RepairAll(const std::shared_ptr<MCLogMech>& mech)
 void MCMechBayClassic::RefitAll(const std::shared_ptr<MCLogMech>& mech)
 {
     PlayLogSound(PickedUpSound);
+    const MCPlanningActions::MCRefitMechs mechs{mech};
+
+    // Port-only (Redux HD; the user's, 23 Dec): what the spares don't mend and the store can is offered at its price, as
+    // MODERN's REFIT ALL offers it, in release 12's box: nothing changes before its OK. With nothing of it in the store, or
+    // the points short, release 12's own question, below.
+    if (const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+        plan.Cost > 0 && MCMechBay::RefitAsks(plan) == MCMechBay::MCRefitAsk::Buy)
+    {
+        // The box takes the button's release. (It and the page live and go together, as the question below.)
+        _ButtonHeld.reset();
+        _Host.Ask(
+            MCFontGlyphs::TextOf(MCLogisticsTabs::RefitQuestion(plan, false)),
+            [answer = MCPlanningActions::RefitAnswer(
+                 mechs, plan, false, [this](const MCPlanningActions::MCRefitMechs& again) { RefitAll(again.front()); },
+                 [this](const MCPlanningActions::MCActed<void>& refitted)
+                 {
+                     if (Done(refitted))
+                     {
+                         _Inventory.SetUp(MCTab::Components, false, true);
+                     }
+                 })] { answer(true); });
+        return;
+    }
+
     std::vector<std::shared_ptr<MCLogInventoryItem>> used;
     MCPlanningActions::MCActed<std::string> refit = MCPlanningActions::Refit(*mech, used);
 

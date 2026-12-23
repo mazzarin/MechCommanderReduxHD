@@ -231,7 +231,10 @@ private:
     bool JoinForce(const MCClassicInventory::MCRow& row, bool placedSound);
     /// <summary>The force full: the refusal, the inventory's tab set up again, the message.</summary>
     void RefuseJoin(MCTab tab);
-    /// <summary>Release 12's RepairStructure (REPAIR ALL) and RepairItems (REFIT ALL).</summary>
+    /// <summary>
+    /// Release 12's RepairStructure (REPAIR ALL) and RepairItems (REFIT ALL); Port-only (Redux HD): parts with no spare
+    /// offered from the store first, as MODERN's (MCMechBay::PlanRefit).
+    /// </summary>
     void RepairAll(const std::shared_ptr<MCLogMech>& mech);
     void RefitAll(const std::shared_ptr<MCLogMech>& mech);
 

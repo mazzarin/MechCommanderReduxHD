@@ -75,8 +75,7 @@ public:
     bool Back();
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
     bool OnKey(int key);
-    /// <summary>Release 12's two-button message box (its CheckExit's): <paramref name="ok"/> done on its OK.</summary>
-    void Ask(std::string text, std::function<void()> ok);
+    void Ask(std::string text, std::function<void()> ok) override;
     /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
     bool ChatOpen() const;
     /// <summary>A line sent from the chat's box: to the team while TEAM is pressed in (release 12's MCLogChatInput).</summary>

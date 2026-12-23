@@ -511,6 +511,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** CLASSIC's pictures of a 'Mech or a vehicle show its damage as it is now. PURCHASING kept the first
   picture it drew of one in the inventory, so a 'Mech since repaired still looked damaged there. SELL BATTLEMECH and the
   other boxes like it leave more room between the picture and the name.
+- **Redux HD.** REFIT ALL in CLASSIC's 'MECH BAY offers to buy the parts you have no spare for from the store, at the
+  price it names, as MODERN's does; a part the store is out of comes off, as it says. CANCEL leaves everything as it was.
+  With nothing to buy there, or too few points, it asks what it always did: whether the damaged parts come off.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
