@@ -278,6 +278,13 @@ public:
     /// <returns>Whether a session was left.</returns>
     bool LeaveSession();
     /// <summary>
+    /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
+    /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.
+    /// Not once the match has started, which plays on over its links with whoever stayed.
+    /// </summary>
+    bool RoomTaken() const;
+
+    /// <summary>
     /// Port-only (Redux HD), a host: its leave hands the session on (<see cref="HandsOn"/>) and a machine takes it over
     /// (MCDirectPlay::HasSuccessor).
     /// </summary>
@@ -723,6 +730,12 @@ private:
     int32_t EndJoin(uint32_t result, uint32_t playerID);
     /// <summary>This machine's player made (<see cref="MyPlayerID"/>): its messages, its number on the host, the session's players and groups read.</summary>
     void PlayerCreated();
+
+    /// <summary>
+    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
+    /// host it came from): in battle to the service's list, which nobody who picks it could join.
+    /// </summary>
+    bool Started(const MCFidpSession& session) const;
 
     /// <summary>The closed sessions' links pumped, each dropped once its joiners have closed theirs.</summary>
     void PumpClosedLinks();

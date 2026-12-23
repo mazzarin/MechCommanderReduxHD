@@ -1465,7 +1465,12 @@ namespace
         if (how == MCBobGoes::LineDropped)
         {
             service.LoseHost();
-            REQUIRE(SettleUntil([&] { return service.TakeoversRefused() > 0; }));
+            REQUIRE(SettleUntil(
+                [&]
+                {
+                    static_cast<void>(bobsGame.Game->Update());
+                    return service.TakeoversRefused() > 0;
+                }));
             Settle();
             CHECK(!manager.Internet->Hosting());
             CHECK(manager.DirectPlay->IsSessionHostPlayer(bob.Id()));
@@ -2630,4 +2635,57 @@ TEST_CASE_ISOLATED("game: BACK on INTERNET after a match goes to MULTIPLAYER")
     MCRoomEnd::MatchStarts();
     DoneThenBack(MCGamesWhere::Internet, MCLeaveBy::Click);
     bob.Close();
+}
+
+/// <summary>
+/// Port-only (Redux HD): this game hosts an internet room, its line and its socket to the service both down long enough
+/// for another player's game to take the room over. Back, the service says its place is gone: it leaves the room, over for
+/// ANN too, who is still in it (she doesn't take it over in her turn), and is at the games, saying so. Red before: it
+/// stayed in the room, a second one nobody could find. A match already on plays on.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host whose room another player's game took over leaves it, back at the games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    for (const bool started : {true, false})
+    {
+        const std::string address = std::format("127.0.0.1:{}", started ? 29775 : 29776);
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        REQUIRE(MCTestGame::StartLogistics());
+        MCSessionManager& manager = HostMatchRoom(address);
+        const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+        REQUIRE(manager.BeginInternet(true, {}, false));
+        REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+
+        if (started)
+        {
+            REQUIRE(manager.LockSession());
+        }
+
+        service.GiveHostsGameAway();
+
+        if (started)
+        {
+            REQUIRE(SettleUntil([&] { return manager.Internet->Refusal() == MCServiceRefusal::PlaceGone; }));
+            Settle();
+            CHECK(InSession());
+            CHECK(!ann->Lost());
+            // (Before the stand-in service goes: its game's sockets are to it.)
+            manager.LeaveSession();
+            continue;
+        }
+
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnInternet(); }));
+        Settle();
+        CHECK(!InSession());
+        CHECK_EQ(DialogText(), std::string("Lost the connection to COMMANDER's game."));
+        CHECK(SettleUntil([&] { return ann->Lost(); }));
+        CHECK(!ann->Hosts());
+    }
 }

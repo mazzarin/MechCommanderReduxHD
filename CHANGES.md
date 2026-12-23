@@ -174,7 +174,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When the host's game crashes in an internet game, another player's game takes over in about 6 seconds.
   Before, everyone waited about half a minute. After 5 seconds of silence from a host the games service has lost, the
   next player's game asks the service for the room, and nothing changes until it says yes: a host whose connection only
-  dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a minute.
+  dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a minute. A host cut off for
+  so long that another player's game took its room over leaves the room once it's back.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
 - **Redux HD.** A game that crashes in a room or its battle closes at once, with no message box; its report is sent at

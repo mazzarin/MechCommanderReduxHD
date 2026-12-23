@@ -114,6 +114,22 @@ namespace MCFakeGames
             }
         }
 
+        /// <summary>
+        /// Port-only (Redux HD): the host's socket is lost, and another guest's game has taken its game over before it's
+        /// back: its place is gone (expired).
+        /// </summary>
+        void GiveHostsGameAway()
+        {
+            const std::scoped_lock lock(_Lock);
+
+            if (const MCOptionalRef<Line> host = HostLine())
+            {
+                LoseHost(*host);
+                host->get().KeptPlace = false;
+                host->get().Token.clear();
+            }
+        }
+
         MCWebSocketOpener Opener()
         {
             return [this](const std::string& url) -> std::unique_ptr<MCWebSocket>
