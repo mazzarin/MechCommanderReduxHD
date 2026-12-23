@@ -369,6 +369,8 @@ namespace MCInput
 
     /// <summary>A key message's lParam bit 30: the key was down already (a held key's repeat, or any key-up).</summary>
     constexpr int32_t KeyWasDown = 1 << 30;
+    /// <summary>A key message's lParam bit 29: Alt was held.</summary>
+    constexpr int32_t AltHeld = 1 << 29;
 
     /// <summary>The lParam of a key message.</summary>
     /// <param name="scan">The key's scan code.</param>

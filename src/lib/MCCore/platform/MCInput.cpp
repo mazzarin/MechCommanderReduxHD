@@ -1783,7 +1783,7 @@ namespace MCInput
 
         if (altDown)
         {
-            value |= 1u << 29;
+            value |= static_cast<uint32_t>(AltHeld);
         }
 
         if (previousDown)

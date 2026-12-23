@@ -931,6 +931,34 @@ auto ScrollScreen() -> void
     TacticalMap()->ScrollMap(mapDx, mapDy);
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether a message is the press of a key (<paramref name="key"/>) or mouse button that ends the movie playing, and
+    /// those after it (1998's was Escape alone). Not a modifier's or a lock's, nor a chord with Alt (Alt+Tab, Alt+Enter);
+    /// not a held key's repeat, nor a double click's second press: the first may have been the one that started the movie.
+    /// </summary>
+    bool EndsMovie(uint32_t message, uint32_t key, int32_t lParam)
+    {
+        constexpr std::array<uint32_t, 8> Modifiers = {VK_SHIFT, VK_CONTROL, VK_MENU,    VK_LWIN,
+                                                       VK_RWIN,  VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+
+        switch (message)
+        {
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+                return (lParam & (MCInput::KeyWasDown | MCInput::AltHeld)) == 0 &&
+                       !std::ranges::contains(Modifiers, key);
+            case WM_LBUTTONDOWN:
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+                return true;
+            default:
+                return false;
+        }
+    }
+}
+
 auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
 {
     // The GDI palette work (SelectPalette / RealizePalette on the desktop DC) and the window placement calls have no
@@ -1004,6 +1032,13 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
             // middle of macOS's switch.
             if (MultiPlayer() == nullptr)
             {
+                // Port fix (OB-295's pause): single player's battle stood still while another window had the front, and
+                // its script's countdowns ran on by the wall clock.
+                if (wParam != 0 && !ApplicationActive && gui.TimerManager != nullptr)
+                {
+                    gui.TimerManager->PutScriptsOff();
+                }
+
                 ApplicationActive = wParam != 0;
             }
 
@@ -1013,15 +1048,13 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
             }
             break;
         }
-        case WM_KEYDOWN:
-        {
-            if (wParam == VK_ESCAPE && gui.SmackerWindow != nullptr)
-            {
-                gui.SmackerWindow->EndSmackerMovie();
-                EscapedSmackerMovie = -1;
-            }
-            break;
-        }
+    }
+
+    if (gui.SmackerWindow != nullptr && EndsMovie(message, wParam, lParam))
+    {
+        gui.SmackerWindow->EndSmackerMovie();
+        EscapedSmackerMovie = -1;
+        return 0;
     }
 
     if (TranslateGuiMessage(message, wParam, lParam) != 0)
@@ -1032,13 +1065,6 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
     // Alt+Enter switches between full screen and a window (not during a movie). Port-only (hotfix 0.8.1): once a press,
     // not again at each of a held Enter's repeats.
     if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (lParam & MCInput::KeyWasDown) == 0 &&
-                // Port fix (OB-295's pause): single player's battle stood still while another window had the front, and
-                // its script's countdowns ran on by the wall clock.
-                if (wParam != 0 && !ApplicationActive && gui.TimerManager != nullptr)
-                {
-                    gui.TimerManager->PutScriptsOff();
-                }
-
         AllowMagicWindowSwitching && gui.DisplayReady() && gui.SmackerWindow == nullptr)
     {
         if (GFullScreen != 0)

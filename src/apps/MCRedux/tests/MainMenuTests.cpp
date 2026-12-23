@@ -9,6 +9,7 @@
 #include "TestGame.h"
 #include "fakes/MCServiceScript.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
@@ -2563,6 +2564,70 @@ TEST_CASE_ISOLATED("game: RETURN TO GAME names the fan campaign it goes back to"
     CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Solo's Own · Operation 1, Mission 1");
     GlobalLog()->CurrentMission = -1;
     REQUIRE(MCFanCampaign::Change(std::nullopt));
+}
+
+/// <summary>
+/// Any key or mouse button ends the intro movie, and the movies after it, as Escape does: the main menu's back, the press
+/// taking nothing on it. Not Shift, Ctrl, Alt, Command or the Windows key, which start another key's press, nor a key
+/// held since before the movie. Red before: Escape alone.
+/// </summary>
+TEST_CASE_ISOLATED("game: any key or click ends a movie, but no modifier key alone and no key held from before")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    // The tests' install has no intro: a pilot's radio movie in its place, in the user's folder.
+    constexpr std::string_view Extension = ".smk";
+    REQUIRE(!Mission()->Movies.empty());
+    const std::filesystem::path intro =
+        MCFileSystem::ResolveWrite(GamePath(CDmoviePath, Mission()->Movies[0], Extension));
+    std::filesystem::create_directories(intro.parent_path());
+    std::filesystem::copy_file(MCFileSystem::Resolve(GamePath(MoviePath, "PILOT00D", Extension)), intro,
+                               std::filesystem::copy_options::overwrite_existing);
+
+    const auto plays = [] { return GuiSystem().SmackerWindow != nullptr; };
+    const std::array<std::pair<std::string_view, std::function<void()>>, 5> presses{
+        {{"Space", [] { MCScreenInput::RealKey(SDL_SCANCODE_SPACE); }},
+         {"F10", [] { MCScreenInput::RealKey(SDL_SCANCODE_F10); }},
+         {"Escape", [] { MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE); }},
+         {"a click", [] { MCScreenInput::RealClick(MenuFrameWidth / 2, MenuFrameHeight / 2); }},
+         {"a right click", []
+          {
+              const float at = static_cast<float>(MenuFrameHeight) / 2.0f;
+              MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, true, at, at, FlowFrame);
+              MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, false, at, at, FlowFrame);
+          }}}};
+
+    for (const auto& [name, press] : presses)
+    {
+        MCTest::Scope scope{std::string(name)};
+        ClickOn(MCMainPanel::Main, "cinema");
+        REQUIRE(MCTestGuest::SettleUntil(plays));
+
+        for (const auto& [key, mod] :
+             {std::pair{SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT}, std::pair{SDL_SCANCODE_RCTRL, SDL_KMOD_RCTRL},
+              std::pair{SDL_SCANCODE_LALT, SDL_KMOD_LALT}, std::pair{SDL_SCANCODE_LGUI, SDL_KMOD_LGUI}})
+        {
+            MCScreenInput::SendKeyEvent(key, true, mod);
+            MCScreenInput::SendKeyEvent(key, false);
+        }
+
+        MCScreenInput::SendKeyEvent(SDL_SCANCODE_RETURN, true, SDL_KMOD_NONE, true);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(plays());
+        press();
+        CHECK(!plays());
+        RunWhileChanging();
+        REQUIRE(MCTestGuest::SettleUntil([] { return OnMainMenu(); }));
+    }
+
+    std::filesystem::remove(intro);
 }
 
 namespace
