@@ -748,6 +748,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, opening it, or getting it from a room's host, ended the game.
 - **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.
   Before, another letter showed in their place.
+- **Redux HD.** A player whose HOST GAME failed can join another's game after it. Before, their game took itself for
+  that room's host.
 
 ### Graphics and Text
 

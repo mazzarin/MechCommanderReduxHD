@@ -1386,7 +1386,6 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
     Assert(DirectPlay != nullptr, 0, "Can't host session.  No DirectPlayObject");
     // Port-only (Redux HD): the last room's goodbye ends first: it holds the port, which this session may take.
     EndGoodbye();
-    IsHost = true;
     // Port-only (Redux HD): a room hosted again for a rematch (MCRoomEnd) is listed out of battle, as its guests can
     // join it: the last match's start was that session's, and its mission too.
     GameStarted = false;
@@ -1397,6 +1396,9 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
         return -1;
     }
 
+    // Port fix (Redux HD): a host only once there's a session to host. One whose port was taken stayed a host in name,
+    // and joined the next room as if it were its own: numbered 0, deaf to the room's host.
+    IsHost = true;
     // Port: the game's say on each player who joins, at the door, and (Port-only, Redux HD) the name it's told.
     DirectPlay->SetAdmission(Admission);
     DirectPlay->SetJoinName(JoinName);
@@ -1405,6 +1407,7 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
 
     if (CreatePlayer(playerName) != 0)
     {
+        IsHost = false;
         return -2;
     }
 

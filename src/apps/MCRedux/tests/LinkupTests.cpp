@@ -567,6 +567,36 @@ TEST_CASE("linkup: a host that ends its session keeps its joiner's link until th
 }
 
 /// <summary>
+/// Port fix (Redux HD): a game whose HOST GAME failed (another program holds the port) then joins a room as its guest.
+/// Red before: it still took itself for a host, so it gave itself the host's number and heard nothing the host said: the
+/// room looked joined, and never worked.
+/// </summary>
+TEST_CASE("linkup: a game that couldn't host then joins another's session as a guest")
+{
+    constexpr std::string_view address = "127.0.0.1:29690";
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Port taken");
+    REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+
+    MCSessionManager guest(TestApplication);
+    guest.ConnectTcp(address);
+    REQUIRE(guest.HostSession(hosted, "Guest") != 0);
+    CHECK(!guest.IsHost);
+
+    const std::shared_ptr<MCFidpSession> found = FindSession(host, guest);
+    REQUIRE(found != nullptr);
+    const _GUID instance = found->SessionDesc.guidInstance;
+    REQUIRE_EQ(WhilePumping(host, [&] { return guest.JoinSession(instance, "Guest"); }), 0);
+    CHECK(Exchange(host, guest, [&] { return guest.HasPlayerNumber; }));
+    CHECK_EQ(guest.ServerID, host.MyPlayerID);
+    CHECK_EQ(guest.MyPlayer()->PlayerNumber, 1);
+}
+
+/// <summary>
 /// A session holds six players, so only a host that breaks the rules can announce a seventh: a joiner leaves it out and
 /// plays on. The original ended the game ("Could not connect to game."); fuzzing the joiner found it (4 Nov).
 /// </summary>
