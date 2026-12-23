@@ -14,6 +14,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -190,6 +191,9 @@ namespace
     constexpr std::string_view PickAgainFromModernPort = "29488";
     constexpr std::string_view SwitchedShopPort = "29489";
     constexpr std::string_view HostLeavesLoadingPort = "29444";
+    constexpr std::string_view HostGoneAndLostPort = "29710";
+    constexpr std::string_view LoadingGoneAndLostPort = "29711";
+    constexpr std::string_view LoadingLostPort = "29715";
     constexpr std::string_view UnlistedGuestPort = "29445";
     constexpr std::string_view CancelledMissionPort = "29494";
     constexpr std::string_view AskedAgainPort = "29688";
@@ -6048,6 +6052,141 @@ TEST_CASE_ISOLATED("game: a ready co-op guest picks again till the host starts t
     CHECK(MCDeploy::Locked());
 }
 
+namespace
+{
+    /// <summary>This game made a guest of <paramref name="host"/>'s for good: its leaving is then the host's.</summary>
+    void MakeGuestOf(const Guest& host)
+    {
+        MCMultiPlayer& game = *MultiPlayer();
+        game.HostID = host.Id();
+        game.ServerID = host.Id();
+        game.SessionManager->ServerID = host.Id();
+        game.IsHost = false;
+        game.IsServer = false;
+    }
+
+    /// <summary>
+    /// This game told that its host <paramref name="gone"/> (if any) has left and that its session is lost, in one
+    /// frame.
+    /// </summary>
+    void LoseSession(MCOptionalRef<const Guest> gone)
+    {
+        const auto say = [](auto words)
+        {
+            auto message = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(words)));
+            message->SetMessageBuffer(LinkupBytes(words));
+            MultiPlayer()->SessionManager->SystemMessages.push_back(std::move(message));
+        };
+
+        if (gone.has_value())
+        {
+            say(DPMSG_DESTROYPLAYERORGROUP{
+                .dwType = DPSYS_DESTROYPLAYERORGROUP, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = gone->get().Id()});
+        }
+
+        say(DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST});
+        MCTestGuest::Step();
+    }
+
+    /// <summary>
+    /// Fox's and Ironside's co-op mission on <paramref name="port"/> begun, both ready, its load yet to come: Ironside's
+    /// game, this one the guest from here on.
+    /// </summary>
+    std::unique_ptr<Guest> BeginAsGuestOfIronside(std::string_view port)
+    {
+        std::unique_ptr<Guest> ironside = PlanWithIronside(port);
+        DropOne();
+        MaxDeployTonnage = CurDeployTonnage + GuestDropTons;
+        GuestDrop(*ironside, GuestDropTons, true);
+        MCCampaignMenu::Screen()->get().PressBegin();
+        REQUIRE(SettleUntil([] { return MultiPlayer()->PrepareScenarioReceived; }));
+        REQUIRE(Scenario() == nullptr);
+        MakeGuestOf(*ironside);
+        return ironside;
+    }
+
+    /// <summary>Whether this game is back at the LAN games, a line over them.</summary>
+    bool BackAtLanGames()
+    {
+        return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty();
+    }
+
+    /// <summary>The mission lost before its load loads on, and ends at the LAN games, saying whose it was.</summary>
+    void LoadsOnToLanGames()
+    {
+        REQUIRE(SettleUntil(BackAtLanGames));
+        Settle();
+        CHECK(MCTestGuest::OnLan());
+        CHECK(Scenario() == nullptr);
+        CHECK_EQ(MCTestGuest::DialogText(), std::format("Lost the connection to {}'s game.", IronsideName));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op guest told in one frame that its planning's
+/// host has left and that the session is lost (the game that takes it over goes as well, its planning ended too) goes
+/// back to the LAN games, told who left. Red before: the loss was acted on in the session the leave had this game
+/// leave, which has no players to ask (an assertion).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op planning whose host leaves as the session is lost ends at the LAN games, saying who")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(HostGoneAndLostPort);
+    MakeGuestOf(*ironside);
+    LoseSession(*ironside);
+    REQUIRE(SettleUntil(BackAtLanGames));
+    Settle();
+    CHECK(MCTestGuest::OnLan());
+    CHECK_EQ(MCTestGuest::DialogText(), std::format("{} has left the game.", IronsideName));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the same told between the mission's start and its
+/// load: the mission loads on and goes back to the LAN games, saying whose game was lost. Red before: the loss ended a
+/// mission not made yet (a crash).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op mission whose host leaves as the session is lost, before it loads, goes to the LAN games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = BeginAsGuestOfIronside(LoadingGoneAndLostPort);
+    LoseSession(*ironside);
+    LoadsOnToLanGames();
+}
+
+/// <summary>
+/// Port-only (Redux HD): the session's loss alone there (this player's own connection gone) does the same. Red before,
+/// as the test above.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission whose session is lost before it loads goes to the LAN games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = BeginAsGuestOfIronside(LoadingLostPort);
+    LoseSession(std::nullopt);
+    LoadsOnToLanGames();
+}
+
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission's host leaving as it loads: this game,
 /// its guest's, loads on and goes back to the LAN games, saying whose game was lost. Ironside, whose game the
@@ -6073,12 +6212,9 @@ TEST_CASE_ISOLATED("game: a co-op mission whose host leaves as it loads goes bac
     REQUIRE(game.PrepareScenarioReceived);
     REQUIRE(SettleUntil([] { return Scenario() != nullptr && GlobalLog() == nullptr; }));
     REQUIRE(!game.InMission);
-    game.HostID = ironside->Id();
-    game.ServerID = ironside->Id();
-    game.IsHost = false;
-    game.IsServer = false;
+    MakeGuestOf(*ironside);
     ironside->Leave();
-    REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty(); }));
+    REQUIRE(SettleUntil(BackAtLanGames));
     CHECK(Scenario() == nullptr);
     CHECK_EQ(MCTestGuest::DialogText(), std::format("Lost the connection to {}'s game.", IronsideName));
 }

@@ -483,10 +483,11 @@ public:
     /// <summary>Port-only (Redux HD): whether a closed session's joiners' links are still held open (PumpClosed).</summary>
     bool KeepsClosedLinks() const;
     /// <summary>Handles the queued DirectPlay system messages.</summary>
-    /// <returns>How many were handled, -1 when the session was lost.</returns>
+    /// <returns>How many were handled, -1 when the session was lost, or left on one of them.</returns>
     int ProcessSystemMessages();
     /// <summary>Handles the queued application messages, then each player's in-order guaranteed ones.</summary>
-    /// <returns>How many were queued, -1 when this machine was removed from the game.</returns>
+    /// <returns>How many were queued, -1 when this machine was removed from the game, or left it on one of
+    /// them.</returns>
     int ProcessApplicationMessages();
     /// <summary>The receive pass: sorts every received message into its queue, then sends the verifies.</summary>
     int ReceiveThread();
@@ -820,6 +821,12 @@ private:
     bool TakeMessages();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
+    /// <summary>
+    /// Port-only (Redux HD): whether the game has left the session it was in as player <paramref name="playerId"/>, on
+    /// the message just handled. What came behind that one was the session's, and goes with it: nothing is acted on in
+    /// a session left, nor in the next.
+    /// </summary>
+    bool LeftSince(uint32_t playerId);
     /// <summary>
     /// Whether player <paramref name="fromID"/> may send a linkup message of <paramref name="type"/>: only the server
     /// names the next server, and only <see cref="SpeaksForSession"/> numbers players, fills groups, starts the game or

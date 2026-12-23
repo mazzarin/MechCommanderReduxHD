@@ -2302,7 +2302,13 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
 
         case DPSYS_SESSIONLOST:
         {
-            if (Scenario() == nullptr || Scenario()->StartingUp == 0)
+            // Port fix (Redux HD): it waits too once the host's start is heard, its scenario not made yet, as a co-op
+            // host's leaving does (PlayerLeftGame): taken at once, it ended a mission that wasn't there (a crash).
+            const bool starts = Scenario() != nullptr
+                                    ? Scenario()->StartingUp != 0
+                                    : Game().InLogistics && Game().PrepareScenarioReceived && !Game().InMission;
+
+            if (!starts)
             {
                 HandleLocalPlayerRemoved();
             }

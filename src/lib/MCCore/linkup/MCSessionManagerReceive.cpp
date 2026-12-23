@@ -126,9 +126,22 @@ bool MCSessionManager::TakeMessages()
     return true;
 }
 
+bool MCSessionManager::LeftSince(uint32_t playerId)
+{
+    if (MyPlayerID == playerId)
+    {
+        return false;
+    }
+
+    SystemMessages.clear();
+    ApplicationMessages.clear();
+    return true;
+}
+
 int MCSessionManager::ProcessSystemMessages()
 {
     const size_t numMessages = SystemMessages.size();
+    const uint32_t playerId = MyPlayerID;
     size_t i = 0;
 
     for (; i < numMessages && !SystemMessages.empty(); i++)
@@ -142,14 +155,21 @@ int MCSessionManager::ProcessSystemMessages()
             SystemCallback(*msg);
         }
 
+        const bool lost = SystemTypeOf(*msg) == DPSYS_SESSIONLOST;
+
         // Original behaviour: the "session lost" message is not returned to the free queue.
-        if (SystemTypeOf(*msg) == DPSYS_SESSIONLOST)
+        if (!lost)
+        {
+            HandlePostSystemMessage(*msg);
+            AddMessageToEmptyQueue(std::move(msg));
+        }
+
+        // Port fix (Redux HD): the session's loss, heard in the same pass as its host's leaving, which ends a co-op
+        // planning and leaves the session, asked the session gone for its players.
+        if (LeftSince(playerId) || lost)
         {
             return -1;
         }
-
-        HandlePostSystemMessage(*msg);
-        AddMessageToEmptyQueue(std::move(msg));
     }
 
     return static_cast<int>(i);
@@ -157,6 +177,8 @@ int MCSessionManager::ProcessSystemMessages()
 
 void MCSessionManager::ProcessGuaranteedMessages()
 {
+    const uint32_t playerId = MyPlayerID;
+
     for (size_t i = 0; i < Players.size(); i++)
     {
         const std::shared_ptr<MCFidpPlayer> player = Players[i];
@@ -170,7 +192,7 @@ void MCSessionManager::ProcessGuaranteedMessages()
         {
             HandleApplicationMessage(msg);
 
-            if (msg->Type() == PlayerRemovedType)
+            if (LeftSince(playerId) || msg->Type() == PlayerRemovedType)
             {
                 return;
             }
@@ -181,6 +203,7 @@ void MCSessionManager::ProcessGuaranteedMessages()
 int MCSessionManager::ProcessApplicationMessages()
 {
     const int numMessages = static_cast<int>(ApplicationMessages.size());
+    const uint32_t playerId = MyPlayerID;
 
     while (!ApplicationMessages.empty())
     {
@@ -198,7 +221,8 @@ int MCSessionManager::ProcessApplicationMessages()
         HandleApplicationMessage(msg);
 
         // Original behaviour: the "removed" message stays at the head of the queue (it is back in the free queue too).
-        if (msg->Type() == PlayerRemovedType)
+        // Port fix (Redux HD): not once the game has left on it: the next session's messages all waited behind it.
+        if (LeftSince(playerId) || msg->Type() == PlayerRemovedType)
         {
             return -1;
         }
