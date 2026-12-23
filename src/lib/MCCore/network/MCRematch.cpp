@@ -4,6 +4,7 @@
 #include "linkup/MCSessionManager.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCRoomEnd.h"
 #include <algorithm>
 #include <utility>
 
@@ -156,6 +157,17 @@ auto MCRematch::MatchStarts(std::vector<MCPlayer> players) -> void
     ChangeCount++;
 }
 
+auto MCRematch::BattleStarts() -> void
+{
+    for (MCPlayer& player : Match)
+    {
+        if (player.Me || InSession(player.HeardFrom))
+        {
+            Set(player, MCChoice::None);
+        }
+    }
+}
+
 auto MCRematch::Forget() -> void
 {
     if (Begun)
@@ -205,6 +217,13 @@ auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
         return;
     }
 
+    // Port-only (Redux HD): read after its leave, which comes first: gone from a kept room it isn't coming along.
+    if (MCRoomEnd::KeepsRoom() && !InSession(playerId))
+    {
+        SDL_Log("Rematch: a choice of %s's, who has left the room, ignored", player->Name.c_str());
+        return;
+    }
+
     if (!SpeaksFor(*player, playerId))
     {
         return;
@@ -218,9 +237,10 @@ auto MCRematch::PlayerLeft(uint32_t playerId) -> void
 {
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
-    if (player != nullptr && !player->Me && player->Choice != MCChoice::Rematch && SpeaksFor(*player, playerId))
+    if (player != nullptr && !player->Me && (player->Choice != MCChoice::Rematch || MCRoomEnd::KeepsRoom()) &&
+        SpeaksFor(*player, playerId))
     {
-        SDL_Log("Rematch: %s left without REMATCH", player->Name.c_str());
+        SDL_Log("Rematch: %s left, done", player->Name.c_str());
         Set(*player, MCChoice::Done);
     }
 }

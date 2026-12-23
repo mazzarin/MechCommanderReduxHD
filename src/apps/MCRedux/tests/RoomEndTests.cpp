@@ -3049,6 +3049,92 @@ TEST_CASE_ISOLATED("game: a host's restart waits for a guest whose room hasn't o
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 }
 
+/// <summary>
+/// Port fix (Redux HD): what CAL's game said of the last match, read only once the next one has begun (his REMATCH, his
+/// room open), is not of this one: as its battle starts he has chosen nothing. DAN, gone in the planning, stays done. Red
+/// before: the next results showed CAL's REMATCH before he had seen his own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a choice held back across START isn't one in the match it starts")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:29627";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCSessionManager& manager = HostMatchRoom(address);
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+    const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
+    MCRoomEnd::MatchStarts();
+    cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch; }));
+    LeaveSession(*dan);
+    REQUIRE(MCRematch::ChoiceOf("DAN") == MCRematch::MCChoice::Done);
+
+    MCMultiPlayer& game = *MultiPlayer();
+    game.HandleOwnMessages = true;
+    game.SendStartScenario(game.PlayerCheckedIn, "");
+    game.HandleOwnMessages = false;
+    REQUIRE(SettleUntil([&game] { return game.InMission != 0; }));
+    CHECK(MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::None);
+    CHECK(MCRematch::ChoiceOf("DAN") == MCRematch::MCChoice::Done);
+    game.InMission = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match whose room is kept, a player who leaves its session is gone, whatever it chose: DAN
+/// after his REMATCH was read, CAL with his read only after his leave (the session's own word comes first). In any other
+/// room a leaver may be following the host to the next session, and keeps its REMATCH.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player who leaves a kept room's session after REMATCH is done, their word read before the "
+                   "leave or after it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    for (const bool kept : {true, false})
+    {
+        const SaysKeepsRoom says;
+        const MCTestGame::SaveGameCleanup saves;
+        const std::string address = kept ? "127.0.0.1:29629" : "127.0.0.1:29631";
+        REQUIRE(MCTestGame::StartLogistics());
+        MCSessionManager& manager = HostMatchRoom(address);
+        const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+        const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
+        const uint32_t features = kept ? WithRoomKept : MCMatchFeature::Supported;
+        cal->SendRules(manager.MyPlayerID, MCMatchRule::Supported, features);
+        dan->SendRules(manager.MyPlayerID, MCMatchRule::Supported, features);
+        Settle();
+        HostStarts();
+        REQUIRE_EQ(MCRoomEnd::KeepsRoom(), kept);
+
+        dan->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
+        REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("DAN") == MCRematch::MCChoice::Rematch; }));
+        LeaveSession(*dan);
+        CHECK(MCRematch::ChoiceOf("DAN") == (kept ? MCRematch::MCChoice::Done : MCRematch::MCChoice::Rematch));
+
+        // CAL's word and his leave, both here before the game reads either.
+        cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
+        cal->Leave();
+
+        while (manager.SystemMessages.empty())
+        {
+            manager.HoldMessages();
+        }
+
+        REQUIRE(!manager.ApplicationMessages.empty());
+        Settle();
+        REQUIRE(manager.GetPlayer(cal->Id()) == nullptr);
+        CHECK(MCRematch::ChoiceOf("CAL") == (kept ? MCRematch::MCChoice::Done : MCRematch::MCChoice::Rematch));
+        MultiPlayer()->LeaveSession();
+    }
+}
+
 namespace
 {
     /// <summary>
