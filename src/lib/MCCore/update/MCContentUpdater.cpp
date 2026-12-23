@@ -50,6 +50,15 @@ namespace
         return setup.UserFolder / MCFileSystem::FromUtf8(file);
     }
 
+    /// <summary><c>update.json</c> and its copy, the copy first (<see cref="WriteKept"/>).</summary>
+    constexpr std::array KeptFiles{MCReleaseFile::KeptCopyFile, MCReleaseFile::KeptFile};
+
+    /// <summary>What <paramref name="file"/> of KeptFiles has: none where there's no file.</summary>
+    auto ReadKeptFile(const MCSetup& setup, MCUpdateDisk& disk, std::string_view file)
+    {
+        return MCUpdateJson::ReadFile(disk, KeptPath(setup, file), MCReleaseFile::ReadKept);
+    }
+
     /// <summary>
     /// <c>update.json</c> as kept: none yet is new. One that can't be read, or isn't as it must be, is never taken for
     /// none, which would lower the issues kept: its copy, whose issues are as high, stands in for it until the next write;
@@ -57,9 +66,7 @@ namespace
     /// </summary>
     std::expected<MCReleaseFile::MCKept, std::string> ReadKept(const MCSetup& setup, MCUpdateDisk& disk)
     {
-        const auto read = [&](std::string_view file)
-        { return MCUpdateJson::ReadFile(disk, KeptPath(setup, file), MCReleaseFile::ReadKept); };
-        const auto kept = read(MCReleaseFile::KeptFile);
+        const auto kept = ReadKeptFile(setup, disk, MCReleaseFile::KeptFile);
 
         if (kept)
         {
@@ -69,7 +76,7 @@ namespace
         const std::string problem =
             std::format("what updates keep can't be read ({}): {} is left as it is", kept.error(),
                         MCFileSystem::ToUtf8(KeptPath(setup, MCReleaseFile::KeptFile)));
-        const auto copy = read(MCReleaseFile::KeptCopyFile);
+        const auto copy = ReadKeptFile(setup, disk, MCReleaseFile::KeptCopyFile);
 
         if (!copy || !copy->has_value())
         {
@@ -88,7 +95,7 @@ namespace
     {
         const std::string text = MCReleaseFile::KeptText(kept);
 
-        for (const std::string_view file : {MCReleaseFile::KeptCopyFile, MCReleaseFile::KeptFile})
+        for (const std::string_view file : KeptFiles)
         {
             const std::filesystem::path path = KeptPath(setup, file);
 
@@ -495,7 +502,13 @@ namespace
 
         kept = MCReleaseFile::Keep(kept, *trusted);
 
-        if (kept != *before)
+        // Also when only a file of the two doesn't have it: no copy yet (a game from before it), or one damaged.
+        if (!std::ranges::all_of(KeptFiles,
+                                 [&](std::string_view file)
+                                 {
+                                     const auto has = ReadKeptFile(setup, disk, file);
+                                     return has && *has == kept;
+                                 }))
         {
             if (const auto written = WriteKept(setup, disk, kept); !written)
             {
