@@ -790,6 +790,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** An internet room that comes back from a match's planning is listed as open after it's left to a player
   whose launcher started their game. Before, it was listed as in battle, and nobody could join.
 - **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
+- **Redux HD.** A player hears the host's REMATCH, REMOVE or LEAVE even when the host's game goes at once after it.
+  Before, a game that got both together said only that the connection was lost, and wasn't taken along to a rematch.
 
 ### Graphics and Text
 

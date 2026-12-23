@@ -471,14 +471,15 @@ public:
 
     /// <summary>
     /// The per-frame pump: pings when due, receives, resends unverified messages and processes the system and
-    /// application queues.
+    /// application queues. Port-only (Redux HD): the session's end goes behind both, where it was the first of them: what its
+    /// host said last came before it, and can come in the same pass.
     /// </summary>
     void ProcessMessages();
     /// <summary>
     /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
     /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
     /// frame's <see cref="ProcessMessages"/>, which acts on it as the frames held would have: a pass's system messages,
-    /// then its application messages, then the next pass's. The session's end among them ends it.
+    /// then its application messages, then the next pass's. The session's end, behind its pass's others, ends it.
     /// </summary>
     void HoldMessages();
 
@@ -627,7 +628,7 @@ public:
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
     /// <summary>
     /// Port-only (Redux HD, H010): what came while the window was held (<see cref="HoldMessages"/>), system and
-    /// application messages in the order to act on them.
+    /// application messages in the order to act on them; and the session's end, behind its pass's.
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> HeldInOrder;
     /// <summary>
@@ -829,6 +830,10 @@ private:
     /// when due, receives, verifies and resends. Whether this machine is in a session.
     /// </summary>
     bool TakeMessages();
+    /// <summary>
+    /// Port-only (Redux HD): the session's end (DPSYS_SESSIONLOST), off the system messages, if this pass brought it.
+    /// </summary>
+    std::shared_ptr<MCFidpMessage> TakeSessionEnd();
     /// <summary>
     /// Port-only (Redux HD, H010): acts on what came while the window was held (<see cref="HeldInOrder"/>). False when it
     /// ended the session.

@@ -1152,6 +1152,67 @@ TEST_CASE("linkup: a host's last word while the window is held is acted on befor
 }
 
 /// <summary>
+/// Port-only (Redux HD): the same with the word and the session's end read in one pass, the window held or not: the word is
+/// acted on, then the end, unless the word had the guest leave, whose session is over then without it. Red before: a
+/// pass's system messages all went first, the session's end with them, and the word went unread.
+/// </summary>
+TEST_CASE("linkup: a host's last word read together with the end of its session is acted on before it")
+{
+    enum class Guest
+    {
+        Plays,
+        HoldsItsWindow,
+        LeavesOnTheWord,
+    };
+
+    for (const Guest how : {Guest::Plays, Guest::HoldsItsWindow, Guest::LeavesOnTheWord})
+    {
+        MCTestContextScope scope;
+        scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        std::optional<MCSessionManager> host(std::in_place, TestApplication);
+        MCSessionManager guest(TestApplication);
+        HostWithGuest(*host, guest, "127.0.0.1:29144");
+        std::vector<uint32_t> received;
+        std::vector<size_t> receivedAtEnd;
+        guest.ApplicationCallback = [&](MCFidpMessage& msg)
+        {
+            KeepBurstValue(msg, received);
+
+            if (how == Guest::LeavesOnTheWord)
+            {
+                guest.LeaveSession();
+            }
+        };
+
+        guest.SystemCallback = [&](MCFidpMessage& msg)
+        {
+            if (ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType == DPSYS_SESSIONLOST)
+            {
+                receivedAtEnd.push_back(received.size());
+            }
+        };
+
+        // All of it waits for the guest's next pass.
+        SendBurstMessage(*host, guest, 0);
+        host->ProcessMessages();
+        host->HandsOn = false;
+        host->LeaveSession();
+        host.reset();
+
+        if (how == Guest::HoldsItsWindow)
+        {
+            guest.HoldMessages();
+            CHECK(received.empty());
+            CHECK(receivedAtEnd.empty());
+        }
+
+        guest.ProcessMessages();
+        CHECK(received == InOrder(1));
+        CHECK((receivedAtEnd == (how == Guest::LeavesOnTheWord ? std::vector<size_t>{} : std::vector<size_t>{1})));
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): a guest leaves its session with what came while its window was held not acted on yet: none of it
 /// is, then or in the next session. Red before: the first of it was, with no session to act on it in.
 /// </summary>
