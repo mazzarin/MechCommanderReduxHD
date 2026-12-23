@@ -1,6 +1,8 @@
 #pragma once
 
 #include <list>
+#include <string>
+#include <vector>
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
@@ -127,10 +129,15 @@ public:
     /// Draws the mission's marks (its drop zones and the like) on the tactical map picture <paramref name="image"/>
     /// (<paramref name="width"/> x <paramref name="height"/>, 3 bytes a pixel).
     /// </summary>
+    /// <returns>
+    /// Port-only (Redux HD): the marks drawn, by what each says: a drop zone's tag F1 to F3, an objective's pin 1 to 6
+    /// (MCMapPictures::MCStampedMarks).
+    /// </returns>
     /// <remarks>Virtual table slot 7; the base draws none (0x00450de0).</remarks>
-    virtual void drawMissionMarks([[maybe_unused]] uint8_t* image, [[maybe_unused]] int32_t width,
-                                  [[maybe_unused]] int32_t height)
+    virtual std::vector<std::string> drawMissionMarks([[maybe_unused]] uint8_t* image, [[maybe_unused]] int32_t width,
+                                                      [[maybe_unused]] int32_t height)
     {
+        return {};
     }
 
     /// <summary>The tile at (<paramref name="col"/>, <paramref name="row"/>), or null outside the map.</summary>
@@ -658,6 +665,12 @@ public:
     /// named it for <see cref="keepOrders"/>; not in the original's layout.
     /// </summary>
     CString quickOrdersPath;
+    /// <summary>
+    /// Port-only (Redux HD): the marks on the briefing picture <see cref="writeTacticalImages"/> last wrote
+    /// (<see cref="drawMissionMarks"/>'s), for its Redux HD one to name those it lacks; not in the original's
+    /// layout.
+    /// </summary>
+    std::vector<std::string> briefingMarks;
 
     /// <summary>
     /// The global map's area of the tile of cell (<paramref name="col"/>, <paramref name="row"/>): 0 without a global
@@ -789,7 +802,7 @@ public:
     /// <remarks>0x00471990. Port: throws as <see cref="saveMission"/> does.</remarks>
     void writeSave(const CString& name, const char* saveName);
     /// <remarks>0x00471d40.</remarks>
-    void drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
+    std::vector<std::string> drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 
     /// <summary>The ArtillerySmall setting (+0x7114).</summary>
     long artillerySmall = 0;

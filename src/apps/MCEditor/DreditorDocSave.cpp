@@ -93,7 +93,8 @@ namespace
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
     const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap weren't drawn: %s";
     const char* const HD_MARKS_LEFT_OUT =
-        "The Redux HD briefing map was saved without these marks. Marks that overlap can't be drawn.\n%s";
+        "The Redux HD briefing map was saved without these marks. Marks that overlap or pass the map's edge can't be "
+        "drawn.\n%s";
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -493,8 +494,9 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
-        base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE, tileSetStringOffset == GTILES_OFFSET);
+    const std::expected<std::vector<std::string>, std::string> leftOut =
+        writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
+                         tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {

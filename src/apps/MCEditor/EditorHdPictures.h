@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,10 +15,12 @@
 /// <param name="objectFile">The game's object types (object2.pak), as the object library reads them.</param>
 /// <param name="tilesFile">The editor's tile table (Teditor\Tiles.csv).</param>
 /// <param name="gTiles">The map uses the GTiles terrain set, whose missions take the palettex palette.</param>
+/// <param name="marks">The marks drawn on the 1998 briefing picture (EditorMap::briefingMarks).</param>
 /// <returns>
-/// The marks of the 1998 briefing picture the new one leaves out, a line each (none: all drawn), when both pictures
+/// Those of <paramref name="marks"/> the new briefing map leaves out, a line each (none: all drawn), when both pictures
 /// were written; otherwise what went wrong and what the game shows for the map now, in sentences: the 1998 pictures, any
 /// of an earlier save removed, or those that couldn't be.
 /// </returns>
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
-                                                                      const char* tilesFile, bool gTiles);
+                                                                      const char* tilesFile, bool gTiles,
+                                                                      std::span<const std::string> marks);

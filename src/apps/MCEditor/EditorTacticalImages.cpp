@@ -11,6 +11,7 @@
 #include "resource.h"
 
 #include <bit>
+#include <format>
 
 // The mission's tactical map pictures, written with the save (0x00457e10, 0x004589d0, 0x0045d140, 0x00471d40,
 // 0x00472100, 0x004723b0): the map a pixel a cell, turned 45 degrees and smoothed, as Targa files, with the drop zones'
@@ -479,7 +480,7 @@ bool EditorMap::writeTacticalImages(const uint8_t* palette, const char* tgaName,
         writeTga(tgaName, image.data(), size, size, left, left, cropWidth, cropHeight, palette);
     }
 
-    drawMissionMarks(image.data(), size, size);
+    briefingMarks = drawMissionMarks(image.data(), size, size);
 
     if (logisticName != nullptr)
     {
@@ -495,7 +496,7 @@ bool EditorMap::writeTacticalImages(const uint8_t* palette, const char* tgaName,
     return true;
 }
 
-void SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
+std::vector<std::string> SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
 {
     const HDC dc = GetDC(nullptr);
     const HINSTANCE instance = GetModuleHandleA(nullptr);
@@ -506,6 +507,7 @@ void SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
     ReleaseDC(nullptr, dc);
     std::vector<uint8_t> picture(image, image + static_cast<size_t>(width) * height * 3);
     std::list<RECT> placed;
+    std::vector<std::string> drawn;
 
     // EB-121 fixed: the original takes the marks on past its bitmaps for more than three drop zones or six
     // objectives; the port draws no more.
@@ -525,6 +527,7 @@ void SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
         placeMark(picture, width, height, zoneMarks.data() + zoneMark * zoneMarkBytes, ZONE_MARK_WIDTH,
                   ZONE_MARK_HEIGHT, placed, x, y);
         zoneMark++;
+        drawn.push_back(std::format("F{}", zoneMark));
     }
 
     // Each objective has a mark (used or not); one with a marker shows it at its first value with a position.
@@ -562,6 +565,7 @@ void SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
                 cellToTactical(col, row, &x, &y);
                 placeMark(picture, width, height, objectiveMarks.data() + objectiveMark * objectiveMarkBytes,
                           OBJECTIVE_MARK_SIZE, OBJECTIVE_MARK_SIZE, placed, x, y);
+                drawn.push_back(std::format("{}", objectiveMark + 1));
                 break;
             }
         }
@@ -570,4 +574,5 @@ void SingleMap::drawMissionMarks(uint8_t* image, int32_t width, int32_t height)
     }
 
     std::memcpy(image, picture.data(), picture.size());
+    return drawn;
 }

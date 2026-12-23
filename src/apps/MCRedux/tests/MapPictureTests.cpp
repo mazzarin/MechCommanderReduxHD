@@ -1266,36 +1266,76 @@ namespace
         return picture;
     }
 
-    /// <summary>
-    /// Each of the map editor's <paramref name="numbers"/> marks of a kind is read and drawn again on the HD briefing
-    /// map, on every side of its point: nothing is left out, and no two read as the same mark, whose drawings on the
-    /// first side would be alike.
-    /// </summary>
-    void CheckEditorMarks(std::span<const std::string_view> marks, int32_t width, int32_t height, int32_t numbers)
+    /// <summary>A kind of the map editor's marks, and what goes before each one's number in its name.</summary>
+    struct MCEditorMarkKind
     {
-        std::vector<std::vector<double>> firstSides;
+        std::span<const std::string_view> Marks;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Numbers = 0;
+        std::string_view NamePrefix;
+    };
 
-        for (int32_t number = 0; number < numbers; ++number)
+    constexpr MCEditorMarkKind EditorTags = {MCEditorZoneMarks, MCEditorZoneMarkWidth, MCEditorZoneMarkHeight, 3, "F"};
+    constexpr MCEditorMarkKind EditorPins = {MCEditorObjectiveMarks, MCEditorObjectiveMarkWidth,
+                                             MCEditorObjectiveMarkHeight, 6, ""};
+
+    /// <summary>
+    /// What <paramref name="picture"/>'s marks drawn again note, the map editor having stamped <paramref name="name"/>
+    /// alone on it; the drawing, in <paramref name="out"/>.
+    /// </summary>
+    std::vector<std::string> StampedNotes(const MCMapPictures::MCRgbPicture& picture, const std::string& name,
+                                          MCMapPictureRaster::MCImage& out)
+    {
+        const std::array<std::string, 1> stamped = {name};
+        std::vector<std::string> notes;
+        out = MCMapPictureRaster::MCImage(picture.Width * MCMapPictures::Scale, picture.Height * MCMapPictures::Scale);
+        MCMapPictureParts::Marked(out, picture, stamped, notes);
+        return notes;
+    }
+
+    /// <summary>
+    /// Each of the map editor's marks of <paramref name="kind"/> is read and drawn again on the HD briefing map, on every
+    /// side of its point: as itself, nothing left out, and no two drawn alike on a side.
+    /// </summary>
+    void CheckEditorMarks(const MCEditorMarkKind& kind)
+    {
+        std::array<std::vector<std::vector<double>>, EditorMarkSides> drawn;
+
+        for (int32_t number = 0; number < kind.Numbers; ++number)
         {
+            const std::string name = std::format("{}{}", kind.NamePrefix, number + 1);
+
             for (int32_t side = 0; side < EditorMarkSides; ++side)
             {
-                MCTest::Scope scope(std::format("mark {}, side {}", number + 1, side));
-                MCMapPictureRaster::MCImage out(MarkedSize * MCMapPictures::Scale, MarkedSize * MCMapPictures::Scale);
-                std::vector<std::string> notes;
-                MCMapPictureParts::Marked(out, EditorMarked(marks, width, height, number, side), notes);
+                MCTest::Scope scope(std::format("mark {}, side {}", name, side));
+                MCMapPictureRaster::MCImage out;
 
-                for (const std::string& note : notes)
+                for (const std::string& note :
+                     StampedNotes(EditorMarked(kind.Marks, kind.Width, kind.Height, number, side), name, out))
                 {
                     FAIL_CHECK(note);
                 }
 
-                if (side == 0)
-                {
-                    CHECK(!std::ranges::contains(firstSides, out.Rgb));
-                    firstSides.push_back(std::move(out.Rgb));
-                }
+                std::vector<std::vector<double>>& others = drawn[static_cast<size_t>(side)];
+                CHECK(!std::ranges::contains(others, out.Rgb));
+                others.push_back(std::move(out.Rgb));
             }
         }
+    }
+
+    /// <summary>The left <paramref name="width"/> columns of <paramref name="picture"/>.</summary>
+    MCMapPictures::MCRgbPicture LeftPart(const MCMapPictures::MCRgbPicture& picture, int32_t width)
+    {
+        MCMapPictures::MCRgbPicture part{width, picture.Height, {}};
+
+        for (int32_t y = 0; y < picture.Height; ++y)
+        {
+            const auto row = picture.Rgb.begin() + static_cast<std::ptrdiff_t>(y) * picture.Width * RgbBytes;
+            part.Rgb.insert(part.Rgb.end(), row, row + static_cast<std::ptrdiff_t>(width) * RgbBytes);
+        }
+
+        return part;
     }
 }
 
@@ -1306,10 +1346,35 @@ namespace
 /// </summary>
 TEST_CASE("map pictures: the map editor's own drop zone tags and objective pins are drawn again on the HD briefing map")
 {
-    constexpr int32_t Tags = 3;
-    constexpr int32_t Pins = 6;
-    CheckEditorMarks(MCEditorZoneMarks, MCEditorZoneMarkWidth, MCEditorZoneMarkHeight, Tags);
-    CheckEditorMarks(MCEditorObjectiveMarks, MCEditorObjectiveMarkWidth, MCEditorObjectiveMarkHeight, Pins);
+    CheckEditorMarks(EditorTags);
+    CheckEditorMarks(EditorPins);
+}
+
+/// <summary>
+/// F070: a mark the map editor stamped and the HD briefing map hasn't is named after the save, one the drawing doesn't take
+/// for a mark at all among them: the editor's picture is cut to the map after its marks go on, so a tag or pin near the
+/// edge may be cut in half, which was left out without a word.
+/// </summary>
+TEST_CASE("map pictures: a mark of the map editor's cut by the picture's edge is named as missing")
+{
+    constexpr int32_t Number = 1;
+
+    for (const MCEditorMarkKind& kind : {EditorTags, EditorPins})
+    {
+        const std::string name = std::format("{}{}", kind.NamePrefix, Number + 1);
+        const MCTest::Scope scope(name);
+        const MCMapPictures::MCRgbPicture cut =
+            LeftPart(EditorMarked(kind.Marks, kind.Width, kind.Height, Number, 0), MarkedAt + kind.Width / 2);
+        MCMapPictureRaster::MCImage out;
+        const std::vector<std::string> notes = StampedNotes(cut, name, out);
+        REQUIRE_EQ(notes.size(), 1u);
+        CHECK(notes.front().find(std::format(" {} ", name)) != std::string::npos);
+
+        // A picture whose marks aren't known (a fan's): nothing there is taken for a mark, so nothing is said.
+        std::vector<std::string> unknown;
+        MCMapPictureParts::Marked(out, cut, std::nullopt, unknown);
+        CHECK(unknown.empty());
+    }
 }
 
 /// <summary>

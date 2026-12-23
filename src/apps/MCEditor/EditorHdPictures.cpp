@@ -76,7 +76,8 @@ namespace
     /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>
     std::expected<MCMapPictures::MCOwnPictures, std::string> drawnPictures(const std::string& base,
                                                                            const char* objectFile,
-                                                                           const char* tilesFile, bool gTiles)
+                                                                           const char* tilesFile, bool gTiles,
+                                                                           std::span<const std::string> marks)
     {
         constexpr size_t MAP_FILES = 5;
         const std::array<std::string, MAP_FILES> names = {
@@ -157,19 +158,20 @@ namespace
             return std::unexpected(std::format("the map's files: {}", read.error()));
         }
 
-        return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga);
+        return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks);
     }
 }
 
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
-                                                                      const char* tilesFile, bool gTiles)
+                                                                      const char* tilesFile, bool gTiles,
+                                                                      std::span<const std::string> marks)
 {
     const std::string path = base;
     // The briefing map, then the minimap.
     const std::array<std::string, 2> names = {MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION),
                                               MCMapPictures::OwnPictureFile(path + TGA_EXTENSION)};
     const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
-        drawnPictures(path, objectFile, tilesFile, gTiles);
+        drawnPictures(path, objectFile, tilesFile, gTiles, marks);
     std::string problem;
 
     if (!pictures)
