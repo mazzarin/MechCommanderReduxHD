@@ -2114,8 +2114,9 @@ struct MCDirectPlay::Impl
     /// counts for every joiner, once the hub has been silent (HostSilenceMs). That the hub is away from the service has the
     /// next in line alone ask it for the game, once the hub has been silent as long after the word: the service, which has
     /// the hub back within that time if only its socket dropped, then says no. Nothing of the session changes while the
-    /// answer is out. A no, or a hub heard after the word, and it takes another word to doubt it again. While the battle
-    /// loads, the words are taken in and wait.
+    /// answer is out, and the answer alone counts from there: a yes has taken the game from a hub heard again meanwhile
+    /// too, and let go it would leave the game no host. A no, or a hub heard after the word before it's asked, and it
+    /// takes another word to doubt it again. While the battle loads, the words are taken in and wait.
     /// </summary>
     bool HubGone()
     {
@@ -2137,14 +2138,19 @@ struct MCDirectPlay::Impl
             return false;
         }
 
-        const std::optional<bool> answer = Word == HubWord::Asked ? HostService->Answer() : std::nullopt;
-
-        if (answer == true)
+        if (Word == HubWord::Asked)
         {
-            return true;
+            const std::optional<bool> answer = HostService->Answer();
+
+            if (answer == false)
+            {
+                ForgetWord();
+            }
+
+            return answer == true;
         }
 
-        if (answer == false || Server.HeardAt > WordAt + HostLastBytesMs)
+        if (Server.HeardAt > WordAt + HostLastBytesMs)
         {
             ForgetWord();
             return false;
@@ -2152,7 +2158,7 @@ struct MCDirectPlay::Impl
 
         const uint64_t silentSince = Word == HubWord::Moved ? Server.HeardAt : std::max(Server.HeardAt, WordAt);
 
-        if (Word == HubWord::Asked || NowMs() - silentSince < HostSilenceMs)
+        if (NowMs() - silentSince < HostSilenceMs)
         {
             return false;
         }
@@ -2195,7 +2201,7 @@ struct MCDirectPlay::Impl
         WordAt = NowMs();
     }
 
-    /// <summary>Port-only (Redux HD), a joiner: the word on the hub is spent, its question to the service taken back.</summary>
+    /// <summary>Port-only (Redux HD), a joiner: the word on the hub is spent, its question to the service let go.</summary>
     void ForgetWord()
     {
         if (Word == HubWord::Asked)

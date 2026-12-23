@@ -205,7 +205,7 @@ public:
     void AskToTakeOver();
     /// <summary>Port-only (Redux HD): whether it has (<see cref="AskToTakeOver"/>): none until the service answers.</summary>
     std::optional<bool> TakeoverAnswer();
-    /// <summary>Port-only (Redux HD): the question (<see cref="AskToTakeOver"/>) taken back: the host is there after all.</summary>
+    /// <summary>Port-only (Redux HD): the question (<see cref="AskToTakeOver"/>) let go, answered no or no longer wanted.</summary>
     void TakeBackTakeover();
 
     /// <summary>

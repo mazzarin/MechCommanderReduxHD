@@ -1372,9 +1372,10 @@ TEST_CASE(
 
 /// <summary>
 /// Port-only (Redux HD): the service settles who hosts a game, so nothing of the session changes before it has said yes:
-/// Ann's machine asks once and stays a joiner under Bob, however long the answer takes. The link's own end needs no
-/// answer: the session goes on under Ann, as it does without a service. Red before: she took the session over first and
-/// asked after, which made two hosts of a room whose first was alive.
+/// Ann's machine asks once and stays a joiner under Bob, however long the answer takes, and whether or not he's heard
+/// again meanwhile: a yes has taken the game from him already, and taken back it would have left the room no host at all.
+/// The link's own end needs no answer: the session goes on under Ann, as it does without a service. Red before: she took
+/// the session over first and asked after, which made two hosts of a room whose first was alive; then she let a yes go.
 /// </summary>
 TEST_CASE("directplay: the next in line asks the service for its silent host's game, and nothing changes till its yes")
 {
@@ -1391,6 +1392,8 @@ TEST_CASE("directplay: the next in line asks the service for its silent host's g
         machines.CheckNothingChanged();
         CHECK_EQ(machines.ToAnn.Asked, 1);
         machines.Pass(LongSilence);
+        machines.CheckNothingChanged();
+        machines.HostIsHeard();
         machines.CheckNothingChanged();
         CHECK_EQ(machines.ToAnn.Asked, 1);
         CHECK_EQ(machines.ToCat.Asked, 0);
@@ -1411,43 +1414,34 @@ TEST_CASE("directplay: the next in line asks the service for its silent host's g
 }
 
 /// <summary>
-/// Port-only (Redux HD): the service won't give the game (the host's socket is in again), or the host is heard while the
-/// answer is out: the session is as it was, the word forgotten and the question taken back, and only a further word asks
-/// again. Red before: the service was asked only once the session had been taken over, whatever it then said.
+/// Port-only (Redux HD): the service won't give the game (the host's socket is in again): the session is as it was, the
+/// word forgotten and the question's socket let go, and only a further word asks again. Red before: the service was asked
+/// only once the session had been taken over, whatever it then said.
 /// </summary>
-TEST_CASE("directplay: a no from the service, or its host heard meanwhile, and the next in line leaves the session be")
+TEST_CASE("directplay: a no from the service, and the next in line leaves the session be until its host is away again")
 {
-    for (const bool refused : {true, false})
-    {
-        ClockedMachines machines(refused ? 29739 : 29740);
-        machines.OnInternet();
-        machines.ToAnn.Answer = refused ? std::optional(false) : std::nullopt;
-        machines.HostIsHeard();
-        machines.ToAnn.Words.Away++;
-        machines.CheckNothingChanged();
-        machines.Pass(Silent);
-        machines.CheckNothingChanged();
-        CHECK_EQ(machines.ToAnn.Asked, 1);
+    ClockedMachines machines(29739);
+    machines.OnInternet();
+    machines.ToAnn.Answer = false;
+    machines.HostIsHeard();
+    machines.ToAnn.Words.Away++;
+    machines.CheckNothingChanged();
+    machines.Pass(Silent);
+    machines.CheckNothingChanged();
+    CHECK_EQ(machines.ToAnn.Asked, 1);
+    CHECK_EQ(machines.ToAnn.TakenBack, 1);
+    // A yes too late is no one's.
+    machines.ToAnn.Answer = true;
+    machines.Pass(LongSilence);
+    machines.CheckNothingChanged();
+    machines.HostIsHeard();
+    CHECK_EQ(machines.ToAnn.Asked, 1);
 
-        if (!refused)
-        {
-            machines.HostIsHeard();
-        }
-
-        CHECK_EQ(machines.ToAnn.TakenBack, 1);
-        // A yes too late is no one's.
-        machines.ToAnn.Answer = true;
-        machines.Pass(LongSilence);
-        machines.CheckNothingChanged();
-        machines.HostIsHeard();
-        CHECK_EQ(machines.ToAnn.Asked, 1);
-
-        machines.ToAnn.Words.Away++;
-        machines.CheckNothingChanged();
-        machines.Pass(Silent);
-        CHECK(machines.AnnTakesOver());
-        CHECK_EQ(machines.ToAnn.Asked, 2);
-    }
+    machines.ToAnn.Words.Away++;
+    machines.CheckNothingChanged();
+    machines.Pass(Silent);
+    CHECK(machines.AnnTakesOver());
+    CHECK_EQ(machines.ToAnn.Asked, 2);
 }
 
 /// <summary>

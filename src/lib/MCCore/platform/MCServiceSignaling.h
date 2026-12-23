@@ -330,7 +330,7 @@ public:
     /// it answers; false for a no, no answer within <see cref="MCServiceTakeoverAnswer"/>, or nothing asked.
     /// </summary>
     std::optional<bool> TakeoverAnswer();
-    /// <summary>Port-only (Redux HD): what <see cref="AskToTakeOver"/> asked is taken back, its socket closed.</summary>
+    /// <summary>Port-only (Redux HD): what <see cref="AskToTakeOver"/> asked is let go, its socket closed.</summary>
     void TakeBackTakeover();
     /// <summary>Port-only (Redux HD): whether a takeover (<see cref="TakeOver"/>) is still waiting for the service.</summary>
     bool TakingOver();

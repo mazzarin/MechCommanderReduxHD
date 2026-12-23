@@ -74,7 +74,7 @@ struct MCHostService
     std::function<void()> Ask;
     /// <summary>Whether it has: none until it answers; false when it won't, or can't be asked.</summary>
     std::function<std::optional<bool>()> Answer;
-    /// <summary>Takes the question back: the host is there after all.</summary>
+    /// <summary>Lets the question go: the answer was no, or it's no longer wanted.</summary>
     std::function<void()> TakeBack;
 };
 
@@ -492,8 +492,8 @@ public:
     /// Port-only (Redux HD), a joiner of an internet game: the games service that says who hosts it
     /// (<paramref name="service"/>). Told the host is away, the next in line asks it for the game after 5 seconds without a
     /// byte from the host, and takes the session over once it has it; the others let go of a host silent as long once told
-    /// another has the game. Until then nothing of the session changes: a host heard again, or a no, and the word is
-    /// forgotten. Neither the word alone nor silence alone does anything.
+    /// another has the game. Until then nothing of the session changes: a host heard again before it's asked, or a no, and
+    /// the word is forgotten. Neither the word alone nor silence alone does anything.
     /// </summary>
     void SetHostService(MCHostService service);
 
