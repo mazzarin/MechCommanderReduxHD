@@ -2959,10 +2959,15 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
                 GlobalLog()->Room.GuestSeatsInPlace(fromID);
             }
 
-            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it.
-            MCRematch::RoomOpenedBy(fromID);
-            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest back in
-            // its room after its host's NEXT MISSION.
+            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it. No
+            // choice in co-op, whose host's results may wait for another guest's room yet.
+            if (!MCCoopIds::Played())
+            {
+                MCRematch::RoomOpenedBy(fromID);
+            }
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op guest back in its room after
+            // its host's NEXT MISSION.
             MCRoomEnd::RoomOpenedBy(fromID);
             MCRoomEnd::SeatArrivals();
 
