@@ -141,37 +141,21 @@ namespace
     }
 
     /// <summary>
-    /// Builds packet file <paramref name="packetName"/> from the files <paramref name="responseName"/> lists, a line
-    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line; a blank line or "<NULL>"
-    /// leaves its packet empty.
+    /// The bytes of the files <paramref name="responseName"/> lists, a line each; none for a blank line or "<NULL>".
+    /// Port: throws, naming it, on a file it can't read whole, or that's empty.
     /// </summary>
-    /// <remarks>
-    /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
-    /// fatal error to the (missing) console and exits the editor; the port's answer is false.
-    /// </remarks>
-    /// <returns>Whether the packet file has every file listed.</returns>
-    bool buildPacketFile(const char* responseName, const char* packetName)
+    std::vector<std::vector<uint8_t>> listedFiles(const char* responseName)
     {
         File response;
 
-        if (response.open(responseName, READ, 50) != 0)
+        if (response.open(responseName, READ, 50) != NO_ERR)
         {
-            return false;
+            ThrowCannotRead(responseName);
         }
 
-        PacketFile packets;
+        std::vector<std::vector<uint8_t>> files(response.getNumLines());
 
-        if (packets.create(packetName) != 0)
-        {
-            response.close();
-            return false;
-        }
-
-        const uint32_t lines = response.getNumLines();
-        packets.reserve(static_cast<int32_t>(lines), 1);
-        bool whole = true;
-
-        for (uint32_t i = 0; i < lines; i++)
+        for (std::vector<uint8_t>& bytes : files)
         {
             char line[0x100] = {};
             response.readLine(reinterpret_cast<uint8_t*>(line), RESPONSE_LINE_SIZE);
@@ -183,31 +167,112 @@ namespace
 
             File source;
 
-            if (source.open(line, READ, 50) != 0)
+            if (source.open(line, READ, 50) != NO_ERR)
             {
-                whole = false;
-                continue;
+                ThrowCannotRead(line);
             }
 
-            const uint32_t size = source.fileSize();
+            bytes.resize(source.fileSize());
 
-            if (size == 0)
+            if (bytes.empty() ||
+                source.read(bytes.data(), static_cast<int32_t>(bytes.size())) != static_cast<int32_t>(bytes.size()))
             {
-                continue;
+                ThrowCannotRead(line);
             }
+        }
 
-            std::vector<uint8_t> data(size);
-            source.read(data.data(), static_cast<int32_t>(size));
+        return files;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="packets"/>, LZ packed, as the packet file at <paramref name="path"/>; whether each was
+    /// written. What closing it writes isn't known until it's read back (<see cref="holdsPackets"/>).
+    /// </summary>
+    bool writePackets(const CString& path, std::vector<std::vector<uint8_t>>& packets)
+    {
+        PacketFile file;
+
+        if (file.create(path) != NO_ERR)
+        {
+            return false;
+        }
+
+        file.reserve(static_cast<int32_t>(packets.size()), 1);
+        bool whole = true;
+
+        for (size_t i = 0; i < packets.size(); i++)
+        {
             // The bytes written: none when the packet couldn't be.
-            whole = packets.writePacket(static_cast<int32_t>(i), data.data(), static_cast<int32_t>(size),
-                                        STORAGE_TYPE_LZD) > 0 &&
+            whole = (packets[i].empty() ||
+                     file.writePacket(static_cast<int32_t>(i), packets[i].data(),
+                                      static_cast<int32_t>(packets[i].size()), STORAGE_TYPE_LZD) > 0) &&
                     whole;
         }
 
-        packets.close();
-        response.close();
+        file.close();
         return whole;
     }
+
+    /// <summary>
+    /// Whether the packet file at <paramref name="path"/> reads back as <paramref name="packets"/>, its checksum right.
+    /// </summary>
+    bool holdsPackets(const CString& path, const std::vector<std::vector<uint8_t>>& packets)
+    {
+        PacketFile file;
+
+        if (file.open(path) != NO_ERR || file.getNumPackets() != static_cast<int32_t>(packets.size()))
+        {
+            return false;
+        }
+
+        for (size_t i = 0; i < packets.size(); i++)
+        {
+            if (PacketBytes(file, static_cast<int32_t>(i)) != packets[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Builds packet file <paramref name="packetName"/> from the files <paramref name="responseName"/> lists, a line
+    /// each (the game's makepak): each file's bytes, LZ packed, as the packet of its line; a blank line or "<NULL>"
+    /// leaves its packet empty.
+    /// </summary>
+    /// <remarks>
+    /// 0x0047de60. EB-119 fixed: when the list doesn't open or the packet file can't be made, the original prints a
+    /// fatal error to the (missing) console and exits the editor; the port throws, naming the file. Port: the files are
+    /// all read first, and the packet file is written beside the old one, which it replaces once it's whole; the original
+    /// emptied the old one first, and left out a file it couldn't read, or that was empty, without a word.
+    /// </remarks>
+    void buildPacketFile(const char* responseName, const CString& packetName)
+    {
+        std::vector<std::vector<uint8_t>> packets = listedFiles(responseName);
+        const CString newName = packetName + NEW_FILE_SUFFIX;
+
+        if (!writePackets(newName, packets) || !holdsPackets(newName, packets) ||
+            MoveFileExA(newName, packetName, MOVEFILE_REPLACE_EXISTING) == FALSE)
+        {
+            DeleteFileA(newName);
+            ThrowCannotWrite(packetName);
+        }
+    }
+
+    /// <summary>The save's working files, deleted once it's written or has failed.</summary>
+    struct SaveWorkFiles
+    {
+        SaveWorkFiles() = default;
+        SaveWorkFiles(const SaveWorkFiles&) = delete;
+        SaveWorkFiles& operator=(const SaveWorkFiles&) = delete;
+
+        ~SaveWorkFiles()
+        {
+            DeleteFileA(RESPONSE_FILE);
+            DeleteFileA(SAVE_WORK_FILE);
+        }
+    };
 
     /// <summary>
     /// Reports a database error while writing a structure (string 0xe012) and deletes it.
@@ -956,7 +1021,8 @@ std::vector<EditorSaveFile> SingleMap::missionFiles(DaoDatabase& database, const
     files.push_back({campaignPathOf(name), EditorFileWrite::Shared});
     files.push_back({SAVE_WORK_FILE, EditorFileWrite::Shared});
     files.push_back({RESPONSE_FILE, EditorFileWrite::Alone});
-    files.push_back({soloSavePathOf(name), EditorFileWrite::Alone});
+    files.push_back({soloSavePathOf(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
+    files.push_back({soloSavePathOf(name), EditorFileWrite::Replaced});
     return files;
 }
 
@@ -964,6 +1030,7 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
 {
     const CString path = dataPath();
     const std::vector<char> save = readTemplate(path + "\\Teditor\\sol.txt");
+    const SaveWorkFiles workFiles;
     FILE* file = std::fopen(SAVE_WORK_FILE, "w+b");
 
     if (file == nullptr)
@@ -993,13 +1060,5 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
         response.Close();
     }
 
-    const CString savePath = soloSavePathOf(saveName != nullptr ? CString(saveName) : name);
-    const bool saved = buildPacketFile(RESPONSE_FILE, savePath);
-    DeleteFileA(RESPONSE_FILE);
-    DeleteFileA(SAVE_WORK_FILE);
-
-    if (!saved)
-    {
-        ThrowCannotWrite(savePath);
-    }
+    buildPacketFile(RESPONSE_FILE, soloSavePathOf(saveName != nullptr ? CString(saveName) : name));
 }

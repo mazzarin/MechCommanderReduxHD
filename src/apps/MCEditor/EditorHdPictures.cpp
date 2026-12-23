@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorHdPictures.h"
+#include "EditorFiles.h"
 #include "lib/packet.h"
 #include "terrain/MCMapPictures.h"
 
@@ -40,19 +41,6 @@ namespace
         }
 
         return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
-
-    /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
-    std::vector<uint8_t> packetBytes(PacketFile& file, int32_t packet)
-    {
-        if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
-        {
-            return {};
-        }
-
-        std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
-        return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes
-                                                                                           : std::vector<uint8_t>{};
     }
 
     /// <summary>Writes <paramref name="bytes"/> to <paramref name="path"/>; whether it was all written.</summary>
@@ -106,7 +94,7 @@ namespace
 
         for (int32_t block = 0; block < objects.getNumPackets(); block++)
         {
-            blocks.push_back(packetBytes(objects, block));
+            blocks.push_back(PacketBytes(objects, block));
         }
 
         objects.close();
@@ -132,7 +120,7 @@ namespace
             }
 
             const std::vector<uint8_t> packet =
-                typeNum >= 0 && typeNum < types.getNumPackets() ? packetBytes(types, typeNum) : std::vector<uint8_t>{};
+                typeNum >= 0 && typeNum < types.getNumPackets() ? PacketBytes(types, typeNum) : std::vector<uint8_t>{};
             const std::optional<MCMapPictures::MCObjectPlacing> placing = MCMapPictures::ObjectPlacingOf(
                 std::string_view(reinterpret_cast<const char*>(packet.data()), packet.size()));
             placings.emplace(typeNum, placing);

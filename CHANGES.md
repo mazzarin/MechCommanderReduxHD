@@ -829,7 +829,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   cells.
 - A save that can't write one of its files says which one and fails: a read-only file, or one another program has open,
   before any file is changed; a full disk, as it's met. The original showed an empty box, stopped without a word or
-  counted as saved, by the file.
+  counted as saved, by the file. A solo mission's `.sol` is written beside the old one, which it replaces once it's
+  whole, and an empty or missing `issolo.pur` or `clansolo.pur` stops the save instead of leaving the player's
+  inventory out of it.
 - **File > Open** asks to save the open mission's changes first, and a map opened with **Load Map Only** asks for a name
   when it's saved. The original dropped the changes without asking, and saved the map over the mission that was open
   before.

@@ -251,6 +251,11 @@ void ThrowCannotWrite(const CString& path)
     ThrowDaoException("Couldn't write " + path + ".");
 }
 
+void ThrowCannotRead(const CString& path)
+{
+    ThrowDaoException("Couldn't read " + path + ".");
+}
+
 std::string ToUtf8(const char* text, UINT codePage)
 {
     const int wideLength = MultiByteToWideChar(codePage, 0, text, -1, nullptr, 0);

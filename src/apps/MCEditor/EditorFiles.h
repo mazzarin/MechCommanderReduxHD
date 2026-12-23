@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+class PacketFile;
+
 /// <summary>
 /// The files a map is made of in Data\Terrain, deleted with it (SAVE AS's and SELECT MISSION's delete). Port-only
 /// (Redux HD): one list for both, with its own briefing map and minimap (MCMapPictures' files; their suffixes' literals
@@ -76,6 +78,9 @@ CString QuickOrdersPath(const CString& scriptName);
 /// made, and a missing file is made and deleted again.
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
+
+/// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
+std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);
 
 /// <summary>Whether <paramref name="folder"/> is a MechCommander Gold folder: one with SYSTEM.CFG.</summary>
 bool IsGameFolder(const CString& folder);

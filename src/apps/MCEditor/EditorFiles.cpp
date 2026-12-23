@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorFiles.h"
 #include "InstallShieldCabinet.h"
+#include "lib/packet.h"
 
 #include <filesystem>
 #include <format>
@@ -322,6 +323,17 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
     }
 
     return std::nullopt;
+}
+
+std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
+{
+    if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
+    {
+        return {};
+    }
+
+    std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
+    return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
 bool IsGameFolder(const CString& folder)
