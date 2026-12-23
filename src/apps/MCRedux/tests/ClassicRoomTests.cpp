@@ -46,6 +46,7 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <charconv>
@@ -2267,7 +2268,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
 /// <summary>
 /// Port fix (Redux HD): what another player's game sends as their line is what they could have typed: at most its 255
 /// characters, no control characters, and a '%' only itself, never the chat formatter's code, so it's one line in one
-/// colour, and the same in both looks. An ordinary line, and a game's notice with a '%' in its name, are as they were.
+/// colour, and the same in both looks, MODERN's screen taking no markup from it. An ordinary line (an accent, an emoji's
+/// words), and a game's notice with a '%' in its name, are as they were.
 /// Red before: CLASSIC took the codes (the colour, a second line that looked another player's), MODERN left the colour's
 /// out and showed the rest, and both showed as much as was sent; a notice's '%' was two in MODERN.
 /// </summary>
@@ -2284,8 +2286,25 @@ TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text
     const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
     MCLogChat& chat = MultiPlayer()->Chat;
     constexpr size_t Most = MCLogChat::MaxLength;
+    // (About as long as a message goes: MCDirectPlay drops one past 0x200 bytes.)
     constexpr size_t TooLong = 450;
     const std::string longest(Most, 'x');
+    // A code at every other character, cut between a '%' and its letter.
+    std::string codes;
+
+    while (codes.size() < TooLong)
+    {
+        codes += "%n";
+    }
+
+    // Each control character with a letter after it.
+    std::string controls;
+    constexpr char LastControl = 0x1f;
+
+    for (char control = 1; control <= LastControl; ++control)
+    {
+        controls += {control, 'a'};
+    }
 
     // What's sent, and what each look shows after its sayer's name.
     struct MCSent
@@ -2294,13 +2313,18 @@ TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text
         std::string Shown;
     };
 
-    const std::array<MCSent, 6> lines = {{
+    const std::array<MCSent, 10> lines = {{
         {.Text = "Hold the ridge, 5 to 1", .Shown = "Hold the ridge, 5 to 1"},
         {.Text = "%fc2Red alert", .Shown = "%fc2Red alert"},
         {.Text = "Hi%nCommander: %fc6I give up", .Shown = "Hi%nCommander: %fc6I give up"},
         {.Text = "One\ttwo\nthree\x7f\x01", .Shown = "Onetwothree"},
         {.Text = "100% sure, 50%% more, %", .Shown = "100% sure, 50% more, %"},
+        {.Text = controls, .Shown = std::string(LastControl, 'a')},
+        {.Text = "<b>Red</b> {{line.name}} </div>", .Shown = "<b>Red</b> {{line.name}} </div>"},
+        // The bytes past ASCII, the name's own (a ™) and the fonts' last too.
+        {.Text = "Caf\xe9 \x99 (thumbs up) :) \xff", .Shown = "Caf\xe9 \x99 (thumbs up) :) \xff"},
         {.Text = std::string(TooLong, 'x'), .Shown = longest},
+        {.Text = codes, .Shown = codes.substr(0, Most)},
     }};
 
     for (const std::optional<MCChatKind> kind : {std::optional(MCChatKind::Said), std::optional<MCChatKind>()})
@@ -2314,12 +2338,12 @@ TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text
             REQUIRE(SettleUntil([&chat, before] { return chat.Lines.size() > before; }));
             const MCChatView::MCLine modern = MCChatView::ReadLine(chat.Lines.back());
             CHECK_EQ(modern.Name, std::string(GuestName));
-            CHECK_EQ(modern.Text, line.Shown);
+            CHECK_EQ(modern.Text, MCChatView::AsUtf8(line.Shown));
             const std::vector<std::string> classic = ClassicRows(chat);
             std::string shown;
             std::ranges::for_each(classic | std::views::drop(rows), [&shown](const std::string& row) { shown += row; });
             CHECK_EQ(shown, std::format("{}: {}", GuestName, line.Shown));
-            CHECK(line.Shown == longest || classic.size() == rows + 1);
+            CHECK((line.Shown.size() == Most || classic.size() == rows + 1));
 
             // CLASSIC's: the name in its player's colour, then the text in one, all's.
             MCLogChat alone;
@@ -2330,6 +2354,24 @@ TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text
             CHECK(std::ranges::is_partitioned(runs, [](const auto& piece) { return piece.Run.Font != WhiteFont; }));
         }
     }
+
+    // MODERN's screen: each a line of its own, the words as they are.
+    SwitchStyle();
+    Rml::ElementList shown;
+    Screen().Document()->get().QuerySelectorAll(shown, "#talk .chat-line");
+    std::erase_if(shown, [](const Rml::Element* line) { return !line->IsVisible(); });
+    REQUIRE_EQ(shown.size(), chat.Lines.size());
+
+    for (size_t at = 0; at < lines.size(); ++at)
+    {
+        Rml::Element& row = *shown[shown.size() - lines.size() + at];
+        const auto* words = dynamic_cast<const Rml::ElementText*>(row.GetChild(row.GetNumChildren() - 1));
+        REQUIRE(words != nullptr);
+        CHECK_EQ(words->GetText(), MCChatView::AsUtf8(lines[at].Shown));
+        CHECK(row.GetScrollWidth() <= row.GetClientWidth());
+    }
+
+    SwitchStyle();
 
     // A game's notices, sent as its player's line or said by this game alone, with a '%' in a name.
     chat.ProcessChatString(guest->Id(), "Ace%% has left the game.", ChatToAll, MCChatKind::Notice);
