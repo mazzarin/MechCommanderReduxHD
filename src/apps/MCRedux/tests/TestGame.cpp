@@ -1229,23 +1229,38 @@ namespace MCTestGame
         }
     }
 
-    bool FinishChanges()
+    bool FinishChanges(float frameSeconds)
     {
-        // Ten seconds at 15 frames a second: a change's fades take 0.3 s, its work a few frames.
-        constexpr int32_t MostFrames = 150;
+        // A change's fades take 0.3 s of the game's clock and its work a few frames. Past this and MostChangeWait, it
+        // never ends.
+        constexpr float MostGameSeconds = 20.0f;
+        const auto start = std::chrono::steady_clock::now();
 
-        for (int32_t frame = 0; frame < MostFrames; frame++)
+        for (float played = 0.0f; played < MostGameSeconds || std::chrono::steady_clock::now() - start < MostChangeWait;
+             played += frameSeconds)
         {
             if (!MCScreenChange::Running() && !MCScreenFlow::Waiting())
             {
                 return true;
             }
 
-            RunFrame(1.0f / 15.0f);
+            RunFrame(frameSeconds);
         }
 
         std::cout << std::format("  the change of screen {} never ended\n", MCScreenChange::Name());
         return false;
+    }
+
+    void RunWhileChanging(float frameSeconds)
+    {
+        // A press's change starts with the frame after it, as one queued behind another does.
+        constexpr int32_t Changes = 2;
+
+        for (int32_t change = 0; change < Changes; change++)
+        {
+            REQUIRE(FinishChanges(frameSeconds));
+            RunFrame(frameSeconds);
+        }
     }
 
     std::string ClassicProblems(Rml::Context& context)

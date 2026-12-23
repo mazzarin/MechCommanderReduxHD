@@ -885,18 +885,10 @@ namespace
     constexpr float FlowFrame = 1.0f / 60.0f;
     constexpr int32_t MostChangeFrames = 600;
 
-    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            MCTestGame::RunFrame(FlowFrame);
-        }
+        MCTestGame::RunWhileChanging(FlowFrame);
     }
 
     /// <summary>The id of what has the keys' focus on <paramref name="screen"/>'s layer; empty for none.</summary>

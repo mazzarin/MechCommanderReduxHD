@@ -45,21 +45,10 @@ namespace
     /// <summary>A test frame's length: the game's pace.</summary>
     constexpr float FrameSeconds = 1.0f / 15.0f;
 
-    /// <summary>Runs frames until no change of screen runs and none waits (at most <see cref="MostFrames"/>).</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
-
-        // A change queued behind the last starts the frame after it.
-        MCTestGame::RunFrame(FrameSeconds);
-
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
+        MCTestGame::RunWhileChanging(FrameSeconds);
     }
 
     /// <summary>The stack, as ids.</summary>

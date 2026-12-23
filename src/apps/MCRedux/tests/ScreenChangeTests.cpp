@@ -282,6 +282,41 @@ TEST_CASE_ISOLATED("screen change: a job runs live before the fade-out, and can 
 }
 
 /// <summary>
+/// The tests' wait for a change of screen (MCTestGame::RunWhileChanging) fails its test when the change never ends,
+/// naming it: each file's own wait ran out of frames and carried on, and the next check failed instead.
+/// </summary>
+TEST_CASE_ISOLATED("game: a change of screen that never ends fails the test that waits for it, named")
+{
+    constexpr std::string_view StuckOption = "stuck-change";
+    constexpr std::string_view StuckName = "a test's stuck change";
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (MCTest::Option(StuckOption).has_value())
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGame::RunWhileChanging(1.0f / 15.0f);
+        const MCScreenChange::MCPiece never{.Part = {}, .Run = {}, .Until = [] { return false; }};
+        REQUIRE(MCScreenChange::Start({.Name = std::string(StuckName), .Job = {never}}));
+        MCTestGame::MostChangeWait = {};
+        MCTestGame::RunWhileChanging(1.0f / 15.0f);
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(StuckOption), "yes"}}).get();
+    const bool named = CHECK(output.contains(std::format("the change of screen {} never ended", StuckName)));
+
+    if (!CHECK(!passed) || !named)
+    {
+        std::cout << "  the game's process:\n" << output;
+    }
+}
+
+/// <summary>
 /// BEGIN MISSION fades the briefing out live (it keeps drawing), straight into the loading screen fading in, without a
 /// dark frame between; the save, the menus' teardown and the load run behind the loading screen (the next change's job,
 /// live), which then fades out,

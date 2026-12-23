@@ -3,6 +3,7 @@
 #include "iface/MCInterfaceTypes.h"
 #include "main/MCLogistics.h"
 #include "lib/MCVector3D.h"
+#include <chrono>
 #include <functional>
 #include <utility>
 
@@ -311,10 +312,22 @@ namespace MCTestGame
     inline constexpr std::string_view NoGpuRenderer = "no GPU renderer on this machine";
 
     /// <summary>
-    /// Runs frames until no change of screen runs or waits (a press's fade out, its work, the fade in), for a few
-    /// seconds of game time at most; whether they ended.
+    /// The machine's time a change of screen has before it's said never to end (<see cref="FinishChanges"/>), for a wait
+    /// of its own (a thread's work, a picture's read) beside other tests. The test of that shortens it.
     /// </summary>
-    bool FinishChanges();
+    inline std::chrono::seconds MostChangeWait{20};
+
+    /// <summary>
+    /// Runs frames of <paramref name="frameSeconds"/> until no change of screen runs or waits (a press's fade out, its
+    /// work, the fade in), for longer than any takes at most; whether they ended.
+    /// </summary>
+    bool FinishChanges(float frameSeconds = 1.0f / 15.0f);
+
+    /// <summary>
+    /// Runs frames of <paramref name="frameSeconds"/> until the change of screen just asked for, and one queued behind
+    /// it, are done, and one more. One that never ends ends the test, named: it showed later as another failure.
+    /// </summary>
+    void RunWhileChanging(float frameSeconds);
 
     /// <summary>
     /// Called on every present after the boot (from MCDisplay::OnPresent, which the boot takes over). A test that

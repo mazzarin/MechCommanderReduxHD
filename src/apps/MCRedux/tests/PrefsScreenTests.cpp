@@ -118,21 +118,10 @@ namespace
         }
     }
 
-    /// <summary>Runs frames until no change of screen runs and none waits (at most <see cref="MostFrames"/>).</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
-
-        // A change queued behind the last starts the frame after it.
-        MCTestGame::RunFrame(FrameSeconds);
-
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
+        MCTestGame::RunWhileChanging(FrameSeconds);
     }
 
     std::vector<MCScreenId> StackNow()

@@ -32,7 +32,6 @@ namespace
 {
     constexpr float FrameSeconds = 1.0f / 15.0f;
     constexpr int32_t SettleFrames = 3;
-    constexpr int32_t MostFrames = 300;
 
     struct MCWindowSize
     {
@@ -55,16 +54,12 @@ namespace
         {
             MCTestGame::RunFrame(FrameSeconds);
         }
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     }
 
     void RunWhileChanging()
     {
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
-
-        MCTestGame::RunFrame(FrameSeconds);
+        MCTestGame::RunWhileChanging(FrameSeconds);
     }
 
     MCRmlMenus& Menus()

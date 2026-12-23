@@ -33,8 +33,6 @@ namespace
     using MCUpdateWork::MCFailureKind;
 
     constexpr float FrameSeconds = 1.0f / 15.0f;
-    /// <summary>The most frames a change of screen may take (20 seconds).</summary>
-    constexpr int32_t MostFrames = 300;
     /// <summary>Frames a change takes to show (the menus' layout, then the presenter's frame).</summary>
     constexpr int32_t SettleFrames = 3;
 
@@ -63,19 +61,10 @@ namespace
         }
     }
 
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
-
-        MCTestGame::RunFrame(FrameSeconds);
-
-        for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-        {
-            MCTestGame::RunFrame(FrameSeconds);
-        }
+        MCTestGame::RunWhileChanging(FrameSeconds);
     }
 
     std::vector<MCScreenId> StackNow()

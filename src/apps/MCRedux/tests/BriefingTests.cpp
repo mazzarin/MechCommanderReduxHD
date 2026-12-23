@@ -3200,21 +3200,11 @@ namespace
     /// <summary>The 'Mech and MechWarrior a solo mission's force gets when it has none to deploy (Gold's own files).</summary>
     constexpr std::string_view SoloStandInMech = "PM206100";
     constexpr std::string_view SoloStandInPilot = "PMW00074";
-    /// <summary>The most frames a change of screen (and one queued behind it) takes before a tool goes on.</summary>
-    constexpr int32_t MostChangeFrames = 600;
 
-    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(ToolFrameSeconds);
-            }
-
-            MCTestGame::RunFrame(ToolFrameSeconds);
-        }
+        MCTestGame::RunWhileChanging(ToolFrameSeconds);
     }
 
     /// <summary>The longest a tool waits for SOLO MISSIONS after its click (far past any disk's).</summary>

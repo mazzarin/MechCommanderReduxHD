@@ -128,18 +128,10 @@ namespace
                                                "%fc2*Clan ULLER OmniMech reported in area.%n%n\r\n"
                                                "%fc6<<<<END DISPATCH\r\n";
 
-    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            MCTestGame::RunFrame(FlowFrame);
-        }
+        MCTestGame::RunWhileChanging(FlowFrame);
     }
 
     /// <summary>The remade screen, which must show.</summary>

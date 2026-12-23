@@ -62,18 +62,10 @@ namespace
         return MCInput::GuardEdges(*picture);
     }
 
-    /// <summary>Frames while a change of screen runs, then one (a change queued behind it starts), then its own.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            MCTestGame::RunFrame(FlowFrame);
-        }
+        MCTestGame::RunWhileChanging(FlowFrame);
     }
 }
 

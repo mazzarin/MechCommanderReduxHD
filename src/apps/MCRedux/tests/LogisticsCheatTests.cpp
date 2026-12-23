@@ -34,7 +34,6 @@
 namespace
 {
     constexpr float FlowFrame = 1.0f / 60.0f;
-    constexpr int32_t MostChangeFrames = 600;
     /// <summary>POUNDOFFLESH's resource points.</summary>
     constexpr int32_t MillionPoints = 1000000;
     /// <summary>BRIEFING's Ctrl+Alt+= resource points.</summary>
@@ -74,18 +73,10 @@ namespace
     constexpr std::array<MCCampaignScreen::MCTab, 3> Tabs = {
         MCCampaignScreen::MCTab::Briefing, MCCampaignScreen::MCTab::Purchasing, MCCampaignScreen::MCTab::MechBay};
 
-    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            MCTestGame::RunFrame(FlowFrame);
-        }
+        MCTestGame::RunWhileChanging(FlowFrame);
     }
 
     /// <summary>What the player sees the screen's keys change: the tab, the INVENTORY's and the store's lists, the video.</summary>

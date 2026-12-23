@@ -98,18 +98,10 @@ namespace
     /// <summary>The newer version the fake updater finds.</summary>
     constexpr std::string_view NewVersion = "0.2.2 (480)";
 
-    /// <summary>Frames while a change of screen runs, and two after: the change's last fade drawn.</summary>
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
-        for (int32_t pass = 0; pass < 2; pass++)
-        {
-            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
-            {
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            MCTestGame::RunFrame(FlowFrame);
-        }
+        MCTestGame::RunWhileChanging(FlowFrame);
     }
 
     void SettleWindow()
