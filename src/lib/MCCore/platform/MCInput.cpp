@@ -2,6 +2,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
+#include <exception>
 
 namespace
 {
@@ -74,6 +75,86 @@ namespace
         static MCInputState instance;
         return instance;
     }
+
+    /// <summary>
+    /// Port fix (Redux HD, H010): calls its work while the system holds the pump (<see cref="MCInput::PumpMessages"/>'s
+    /// held), for as long as it lives. In Windows' own loops for a move, a resize or a menu SDL's timer (every 10 ms)
+    /// sends the window an exposed event (SDL_OnWindowLiveResizeUpdate), which reaches SDL's watches at once and the
+    /// pump only after the loop ends.
+    /// </summary>
+    class MCHeldPump
+    {
+    public:
+        explicit MCHeldPump(const std::function<void()>& held) : _Held(held)
+        {
+            _Watching = _Held && SDL_AddEventWatch(Watch, this);
+
+            if (_Held && !_Watching)
+            {
+                SDL_Log("MCInput: no watch on SDL's events (%s): the game stands still while its window is held",
+                        SDL_GetError());
+            }
+        }
+
+        ~MCHeldPump()
+        {
+            if (_Watching)
+            {
+                SDL_RemoveEventWatch(Watch, this);
+            }
+        }
+
+        MCHeldPump(const MCHeldPump&) = delete;
+        MCHeldPump& operator=(const MCHeldPump&) = delete;
+
+        /// <summary>Throws what the work threw, if anything: not through SDL and the system's loop, which it was called from.</summary>
+        void Rethrow()
+        {
+            if (_Thrown != nullptr)
+            {
+                std::rethrow_exception(std::exchange(_Thrown, nullptr));
+            }
+        }
+
+    private:
+        /// <summary>The exposed event's data1 from SDL's timer; a plain expose's is 0.</summary>
+        static constexpr int32_t FromHeldLoop = 1;
+
+        static bool SDLCALL Watch(void* self, SDL_Event* event)
+        {
+            // Another thread's events come through here too, on that thread: nothing of the pump's is read for them.
+            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != FromHeldLoop)
+            {
+                return true;
+            }
+
+            auto& pump = *static_cast<MCHeldPump*>(self);
+
+            if (pump._Running || pump._Thrown != nullptr)
+            {
+                return true;
+            }
+
+            pump._Running = true;
+
+            try
+            {
+                pump._Held();
+            }
+            catch (...)
+            {
+                pump._Thrown = std::current_exception();
+            }
+
+            pump._Running = false;
+            return true;
+        }
+
+        const std::function<void()>& _Held;
+        bool _Watching = false;
+        bool _Running = false;
+        std::exception_ptr _Thrown;
+    };
 
     /// <summary>The first printable character: WM_CHAR below it is a control character.</summary>
     constexpr int FirstPrintable = 0x20;
@@ -800,7 +881,7 @@ namespace MCInput
         state().TextInput = on;
     }
 
-    bool PumpMessages()
+    bool PumpMessages(const std::function<void()>& held)
     {
         // Port-only: a check for the frame presented ahead before the input is read (MCDisplay::ShowBeforeInput).
         if (const std::shared_ptr<MCDisplay> display = Display(); display != nullptr)
@@ -830,6 +911,7 @@ namespace MCInput
         // Between the batches of keys SDL reads (see SetTextInput).
         applyTextInput();
         followLayer();
+        MCHeldPump heldPump(held);
         SDL_Event event;
 
         while (SDL_PollEvent(&event))
@@ -837,6 +919,7 @@ namespace MCInput
             HandleEvent(event);
         }
 
+        heldPump.Rethrow();
         applyTextInput();
         return !input.Quit;
     }

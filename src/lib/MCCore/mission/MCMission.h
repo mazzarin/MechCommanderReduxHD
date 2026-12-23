@@ -146,6 +146,14 @@ public:
     int32_t Run();
 
     /// <summary>
+    /// Port fix (Redux HD, H010): a multiplayer game's messages taken and answered between frames, while the system holds
+    /// the window (<see cref="MCInput::PumpMessages"/>): a player who held its title bar long enough answered nothing and
+    /// was dropped, and a host's guests heard nothing from it. Only where a frame would take them (<see cref="Run"/>,
+    /// MCScenario::Run): not in a load or a change of screen, nor before a room is up. The battle itself stands still.
+    /// </summary>
+    void TendNetwork();
+
+    /// <summary>
     /// Leaves logistics and starts scenario <paramref name="scenarioName"/>: creates the results screen and the
     /// scenario, and hooks <c>PlayScenario</c> and the interface callback. Port-only: <see cref="LoadScenario"/>, then
     /// <see cref="EnterScenario"/>, at once (a game segment's start, the tests'); from a briefing they come in a change

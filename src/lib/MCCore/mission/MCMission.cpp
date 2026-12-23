@@ -777,6 +777,22 @@ auto MCMission::Shutdown() -> void
     State = MCMissionState::Start;
 }
 
+auto MCMission::TendNetwork() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || MCScreenChange::Dark() || LoadingScreenUp)
+    {
+        return;
+    }
+
+    if ((State == MCMissionState::Logistics && Logistics != nullptr) || State == MCMissionState::Results ||
+        (State == MCMissionState::Scenario && Scenario() != nullptr))
+    {
+        game->ProcessReceiveList();
+    }
+}
+
 auto MCMission::Run() -> int32_t
 {
     KeepScreenBlack = false;
