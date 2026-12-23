@@ -37,6 +37,8 @@ namespace
     constexpr std::string_view NeedsPackageFormat = "This save needs {}.";
     constexpr std::string_view BattleGoneText = "This battle can't be restored.";
     constexpr std::string_view StartMissionWord = "Start mission";
+    /// <summary>Asked before a load takes down a battle that couldn't come back if it failed.</summary>
+    constexpr std::string_view LoadOverUnsavedText = "This battle can't be saved. Load anyway?";
     constexpr std::string_view CancelWord = "Cancel";
 
     constexpr std::string_view SavedChange = "to a saved battle";
@@ -316,6 +318,21 @@ namespace
     }
 
     /// <summary>
+    /// The battle up paused under words said over it; what's returned lets it go on. One already paused stays so after.
+    /// </summary>
+    std::function<void()> HoldBattle()
+    {
+        const bool pauses = Scenario() != nullptr && !std::exchange(GamePaused, true);
+        return [pauses]
+        {
+            if (pauses)
+            {
+                GamePaused = false;
+            }
+        };
+    }
+
+    /// <summary>
     /// Says why a save isn't loaded, over the menus or the battle, which waits meanwhile; one whose battle is gone offers
     /// START MISSION, <paramref name="save"/>'s mission from its briefing. The reports say it too, the file by its
     /// <paramref name="kind"/>.
@@ -326,16 +343,7 @@ namespace
         MCTelemetry::LoadRefused(
             {.Reason = refused.Reason, .Kind = std::string(kind), .Player = true, .Save = refused.Detail});
         const bool inBattle = Scenario() != nullptr;
-        // A battle already paused stays so after.
-        const bool pauses = inBattle && !std::exchange(GamePaused, true);
-        const auto goOn = [pauses]
-        {
-            if (pauses)
-            {
-                GamePaused = false;
-            }
-        };
-
+        const std::function<void()> goOn = HoldBattle();
         MCRmlDialog::MCSay say{.Eyebrow = std::string(SayEyebrow), .OnMain = goOn};
 
         switch (refused.Refusal)
@@ -538,6 +546,41 @@ namespace
                                               [enter, keys] { enter(*keys); }, tell);
                  }
              }});
+    }
+
+    /// <summary>
+    /// <paramref name="save"/>'s way (<see cref="Start"/>), asked about first where the battle up couldn't come back if it
+    /// failed: one whose save its own load would refuse (<see cref="MCMissionSaveFile::Misfits"/>).
+    /// </summary>
+    void StartOrAsk(const std::shared_ptr<const MCMissionSave::MCChecked>& save, MCWay way)
+    {
+        if (!MCMissionSave::CanSave() || MCMissionSave::Take().Misfits.empty())
+        {
+            Start(save, way);
+            return;
+        }
+
+        // Asked already: pressed again, it stands as it is.
+        if (MCRmlDialogs::Shown())
+        {
+            return;
+        }
+
+        SDL_Log("Mission save: the battle up can't be saved: asked before another is loaded in its place");
+        const std::function<void()> goOn = HoldBattle();
+        MCRmlDialogs::Show({.Eyebrow = std::string(SayEyebrow),
+                            .Text = std::string(LoadOverUnsavedText),
+                            .Main = std::string(MCSavesMenu::LoadWord),
+                            .Other = std::string(CancelWord),
+                            .OnMain =
+                                [save, way, goOn]
+                            {
+                                goOn();
+                                Start(save, way);
+                            },
+                            .OnOther = goOn,
+                            .Leaves = true},
+                           MCRmlFlow::MCOn::Mission);
     }
 }
 
@@ -802,7 +845,7 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
         }
     }
 
-    Start(save, comesIn == MCComesIn::PlayingOn ? MCWay::IntoTheBattlePlayingOn : MCWay::IntoTheBattle);
+    StartOrAsk(save, comesIn == MCComesIn::PlayingOn ? MCWay::IntoTheBattlePlayingOn : MCWay::IntoTheBattle);
 }
 
 auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<std::string>& package) -> void
@@ -834,5 +877,5 @@ auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<
         }
     }
 
-    Start(save, MCWay::ToItsBriefing);
+    StartOrAsk(save, MCWay::ToItsBriefing);
 }

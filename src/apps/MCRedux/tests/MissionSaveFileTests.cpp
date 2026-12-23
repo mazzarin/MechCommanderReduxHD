@@ -714,6 +714,64 @@ TEST_CASE_ISOLATED("game: a battle its own load would refuse is never saved over
     CHECK(BytesOf(QuickSaveFile()) != good);
 }
 
+/// <summary>
+/// A battle that couldn't come back if the load in its place failed (a save of it is one its load would refuse) is asked
+/// about before it's left: CANCEL, the answer it opens on, goes on with it; LOAD loads. Red before: left unasked, and
+/// lost where the save loaded was bad too.
+/// </summary>
+TEST_CASE_ISOLATED("game: loading over a battle that can't be saved asks first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const int32_t savedTurn = Turn;
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    static_cast<void>(Play(SavedAfter, 15));
+    const int32_t turn = Turn;
+
+    // The value wrong only as it's looked at, never as a frame draws.
+    const auto load = []
+    {
+        int32_t& zoom = TacticalInterface()->Battle().Minimap().Zoom;
+        const int32_t was = std::exchange(zoom, MCMinimap::MostZoom + 1);
+        MCQuickSave::Load();
+        zoom = was;
+        CHECK(!MCScreenChange::Running());
+        CHECK(GamePaused);
+        const std::shared_ptr<MCRmlDialog> asked = MCRemadeTest::OnTop<MCRmlDialog>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(asked != nullptr);
+        CHECK_EQ(MCRemadeTest::Words(*asked, "say"), std::string("This battle can't be saved. Load anyway?"));
+        CHECK_EQ(MCRemadeTest::Words(*asked, "main"), std::string("Load"));
+        CHECK_EQ(MCRemadeTest::Words(*asked, "other"), std::string("Cancel"));
+        return asked;
+    };
+
+    // Enter, on the answer it opens on: the battle goes on.
+    load();
+    MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+    MCScreenInput::SaveWindowShot("load_over_unsaved");
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(!MCScreenChange::Running());
+    CHECK(!GamePaused);
+    CHECK(Turn >= turn);
+
+    load()->PressMain();
+    ComesInPlayingOn();
+    CHECK_EQ(Turn, savedTurn);
+
+    // One that can be saved loads at once, as ever.
+    Press(SDL_SCANCODE_F8);
+    ComesInPlayingOn();
+}
+
 /// <summary>The battle stands still as the screen goes dark for a quick load: no 1998 pause box shows over it meanwhile.</summary>
 TEST_CASE_ISOLATED("game: a quick load's way out shows no pause box")
 {
