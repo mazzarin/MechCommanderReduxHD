@@ -200,10 +200,6 @@ namespace
     constexpr std::string_view BuyWord = "Buy";
     constexpr std::string_view SellWord = "Sell";
     constexpr std::string_view RequiredWhy = "The mission needs it";
-    /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's thing whose order is out,
-    /// under its card until the host's answer.
-    /// </summary>
     constexpr std::string_view SoldOutNote = "0 left";
     constexpr std::string_view LeftFormat = "{} left";
     constexpr std::string_view OwnedNote = "owned";
@@ -3682,8 +3678,8 @@ void MCLogisticsTabs::DealConfirm()
         return;
     }
 
-    // Each through the planning's actions (Port-only: a co-op guest's an order, its thing waiting on the host's
-    // answer; the workspace's SPEC-coop.md, "Between missions").
+    // Each through the planning's actions (Port-only: a co-op guest's an order; the workspace's SPEC-coop.md, "Planning
+    // orders").
     if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
     {
         if (Done(MCPlanningActions::BuyMechs(*purMech, deal.Count, deal.Each)))

@@ -276,7 +276,7 @@ private:
     /// <summary>Port-only: the kind of goods the page shows, or (BRIEFING) PURCHASING last did.</summary>
     MCClassicInventory::MCTab KindShown() const;
     void BriefingSetUp();
-    /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::PutBack), the carry ended.</summary>
+    /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::PutDown), the carry ended.</summary>
     void PutCarryBack();
     /// <summary>BRIEFING's columns let go (one held when the page is left draws its arrow up again on its return).</summary>
     void LetGoColumns();
