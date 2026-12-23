@@ -17,6 +17,7 @@
 #include "object/MCTerrainObjectType.h"
 #include "object/MCTree.h"
 #include "object/MCTreeType.h"
+#include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteMath.h"
@@ -591,7 +592,6 @@ auto MCDrawDamageBar(const MCAppearance& appearance, std::shared_ptr<MCAppearanc
     data.FadeTable = std::nullopt;
     data.Translate = false;
     data.StatusBar = true;
-    data.BarColor = 0x101;
     data.Vertices[0].X = static_cast<int32_t>(barX - 1.0f);
     data.Vertices[0].Y = static_cast<int32_t>(barY - 1.0f);
     data.Vertices[1].X = static_cast<int32_t>(barX + barWidth + 1.0f);
@@ -602,6 +602,10 @@ auto MCDrawDamageBar(const MCAppearance& appearance, std::shared_ptr<MCAppearanc
         static_cast<float>(static_cast<int32_t>(static_cast<MCTreeBuildingType&>(*obj->GetObjectType()).DmgLevel));
     const float remaining = std::max(dmgLevel - obj->GetDamage(), 0.0f);
     const float ratio = remaining / dmgLevel;
+    // Port-only (Redux HD; the user's, 23 Dec): with HD art a building's bar turns yellow and red as every other health
+    // bar does; without it, green to the end, as 1998's. (Doubles, as theirs: exactly a fifth left is red.)
+    data.BarColor =
+        GHdArt != 0 ? MCHealthBarColor(static_cast<double>(remaining) / static_cast<double>(dmgLevel)) : HealthBarGreen;
     float barLength = ratio * barWidth;
 
     // A building that isn't quite destroyed shows at least one pixel.

@@ -6373,17 +6373,32 @@ namespace
         CHECK(!MCMechBay::StructureDamaged(FirstForceMech()));
         CHECK(ResourcePoints < points - ClassicEngineHits * engineCost);
 
-        // No spare for the weapon: the question, its OK taking the weapon off.
+        // No spare for the weapon: the store's offered at its price. Cancelled, nothing changed; its OK buys and fits it.
         REQUIRE(MCMechBay::ItemsDamaged(FirstForceMech()));
         const size_t fitted = MCMechBay::FittedCopies(FirstForceMech()).size();
-        ClickClassicButton(MCClassicTokens::MechBay::RefitRows);
-        // (A guest's answers wait for the question to close.)
+        const int32_t before = ResourcePoints;
+        const int32_t price = MCMechBay::PlanRefit({GlobalLog()->ForceMechList->Mechs.front()}).Cost;
+        REQUIRE(price > 0);
+        const auto ask = []
+        {
+            ClickClassicButton(MCClassicTokens::MechBay::RefitRows);
+            // (A guest's answers wait for the question to close.)
+            MCTwoGames::PacedFrame();
+            return CampaignScreenHeld().Classic()->get().MessageWords();
+        };
+
+        const std::string offer = std::format("Buy 1 part for {} RP?", MCGroupedPoints(price));
+        CHECK_EQ(ask(), offer);
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         MCTwoGames::PacedFrame();
-        REQUIRE(!CampaignScreenHeld().Classic()->get().MessageWords().empty());
+        CHECK(MCMechBay::ItemsDamaged(FirstForceMech()));
+        CHECK_EQ(ResourcePoints, before);
+        CHECK_EQ(ask(), offer);
         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
-        settled("REFIT ALL and its question's OK");
+        settled("REFIT ALL and its offer's OK");
         CHECK(!MCMechBay::ItemsDamaged(FirstForceMech()));
-        CHECK_EQ(MCMechBay::FittedCopies(FirstForceMech()).size(), fitted - 1);
+        CHECK_EQ(MCMechBay::FittedCopies(FirstForceMech()).size(), fitted);
+        CHECK_EQ(ResourcePoints, before - price);
     }
 
     /// <summary>

@@ -92,6 +92,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** DISPLAY's SMOOTH FONT (on by default) draws the words of CLASSIC's menus and battle smooth over the HD art, as
   they were. Off, they are the original fonts' own pixels, in the menus and the pictures' labels too: each a whole number of
   the window's where one is near its size (at 1080, 1440 and 1600 lines), its shape kept at 4K, and smooth elsewhere.
+- **Redux HD.** With HD art, a building's health bar turns yellow below half its health and red at a fifth, as a mech's
+  and a vehicle's do. The original's stays green until the building falls, and does without HD art.
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
@@ -158,6 +160,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - LAN games are found automatically. Internet games connect by `host:port`; the default port is 28800.
 - **Redux HD.** A player whose computer drops out (switched off, asleep, off the network) leaves the game within half a minute, as
   DirectPlay dropped them. The players' computers check, not the games, so a slow or loading game never drops out.
+- **Redux HD.** When nothing has come from the host's game for three seconds, a battle's chat says so, once: "Waiting for
+  BOB's game." The units just stood still before, with no word why. An ordinary slow line's gaps don't show it.
 - **Redux HD.** A player who drops out of a battle leaves no dead weight: their mechs and vehicles go to a teammate
   still playing, the one with the fewest units (on a tie, the first to join), who commands them as their own. They
   join the end of the teammate's mech bar, and keep their last orders until given new ones. Any that don't fit (a
@@ -509,6 +513,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** CLASSIC's pictures of a 'Mech or a vehicle show its damage as it is now. PURCHASING kept the first
   picture it drew of one in the inventory, so a 'Mech since repaired still looked damaged there. SELL BATTLEMECH and the
   other boxes like it leave more room between the picture and the name.
+- **Redux HD.** REFIT ALL in CLASSIC's 'MECH BAY offers to buy the parts you have no spare for from the store, at the
+  price it names, as MODERN's does; a part the store is out of comes off, as it says. CANCEL leaves everything as it was.
+  With nothing to buy there, or too few points, it asks what it always did: whether the damaged parts come off.
+- **Redux HD.** In CLASSIC's 'MECH BAY one press on a 'Mech you haven't picked works its REPAIR ALL, REFIT ALL, sliders and
+  weapon list, and one drag moves it, its MechWarrior or a weapon. The first press used to pick the 'Mech and do nothing
+  else, and with a vehicle too. The right button's first press still only picks.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every

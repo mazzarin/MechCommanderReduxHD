@@ -316,6 +316,11 @@ public:
     void RepairForce();
     /// <summary>The FORCE's REFIT FORCE (the user's, 27 Nov): each damaged force 'Mech's REFIT ALL, in the force's order.</summary>
     void RefitForce();
+    /// <summary>
+    /// A refit's question, both looks': the price of the store's parts, then what comes off (MCMechBay::PlanRefit's), each
+    /// 'Mech's on its own line when <paramref name="force"/>.
+    /// </summary>
+    static std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force);
 
     /// <summary>What shows (the tests read it).</summary>
     MCKind Kind() const;
@@ -503,8 +508,6 @@ private:
     /// left and the points paying: a co-op player may have bought while its window was open.
     /// </summary>
     static bool StillSold(const MCDeal& deal);
-    /// <summary>The refit window's text: the price of the store's parts, then what comes off (MCMechBay::PlanRefit's).</summary>
-    static std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force);
     /// <summary>
     /// 1998's refit question's lines, what the spares didn't mend: a part a line, or the force's a 'Mech a line with its
     /// parts after its name.
