@@ -804,7 +804,7 @@ void MCCampaignScreen::SetUp(MCTab tab)
 {
     _ParkedClassic.reset();
     _Carry.reset();
-    _WhyCard.reset();
+    _WhyUnit = {};
     _WantedTab.reset();
     _WantedKind.reset();
     _SetUpWaits = false;
@@ -1195,7 +1195,15 @@ void MCCampaignScreen::FillCards()
     // A carried unit's card is there, dim, as the frames show it lifted off its list.
     const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits(MCOptionalOf(carried));
 
-    const bool whyShows = _WhyCard.has_value() && RmlNow() < _WhyUntil;
+    // A refused unit's words are its own: once it has left READY AREA they're gone, not the next card's.
+    _WhyUnit.Follow();
+
+    if (RmlNow() >= _WhyUntil || !std::ranges::contains(units, _WhyUnit.Get()))
+    {
+        _WhyUnit = {};
+    }
+
+    const std::shared_ptr<MCLogPart> refused = _WhyUnit.Get();
     // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's. (Found again
     // first: a co-op seat may have replaced the lists since the last frame.)
     _Open.Unit.Follow();
@@ -1232,7 +1240,7 @@ void MCCampaignScreen::FillCards()
         card.Off = units[at] == carried;
         card.Picked = units[at] == picked;
 
-        if (whyShows && *_WhyCard == at)
+        if (units[at] == refused)
         {
             card.Refuse = true;
             card.Why = _WhyText;
@@ -1727,7 +1735,7 @@ void MCCampaignScreen::ShowTab(MCTab tab)
     }
 }
 
-void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part, std::optional<size_t> card)
+void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const std::shared_ptr<MCLogPart>& part)
 {
     switch (refusal)
     {
@@ -1742,7 +1750,7 @@ void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part
             SoundSystem()->PlayBettySample(TooHeavyBetty);
             Layer().Kit().Refuse();
             const float over =
-                static_cast<float>(MCDeploy::TeamTons()) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
+                static_cast<float>(MCDeploy::TeamTons()) + part->CurTonnage - static_cast<float>(MaxDeployTonnage);
             _WhyText = std::format(MCCampaignMenu::TooHeavyFormat, MCCampaignMenu::TonsText(Tons(over)));
             break;
         }
@@ -1768,7 +1776,7 @@ void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part
             return;
     }
 
-    _WhyCard = card;
+    _WhyUnit = part;
     _WhyUntil = RmlNow() + WhySeconds;
 }
 
@@ -1783,11 +1791,11 @@ void MCCampaignScreen::SendReady(size_t ready, std::optional<size_t> group)
 
     if (const MCDeploy::MCRefusal lifted = MCDeploy::PickUp(*part, std::nullopt); lifted != MCDeploy::MCRefusal::None)
     {
-        Answer(lifted, *part, ready);
+        Answer(lifted, part);
         return;
     }
 
-    Answer(MCDeploy::Send(*part, group), *part, ready);
+    Answer(MCDeploy::Send(*part, group), part);
     FillCards();
     FillWeight();
     Changed();
@@ -1830,7 +1838,7 @@ void MCCampaignScreen::PickUpReady(size_t ready, bool byKeys)
 
     if (lifted != MCDeploy::MCRefusal::None)
     {
-        Answer(lifted, *part, ready);
+        Answer(lifted, part);
         FillCards();
         Changed();
         return;
@@ -1901,10 +1909,7 @@ void MCCampaignScreen::PutDown()
             MCDeploy::PutDown(*part, carry.Over.has_value() && MCDeploy::Open(*carry.Over) ? carry.Over : std::nullopt);
         placed == MCDeploy::MCRefusal::TooHeavy)
     {
-        const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
-        const auto at = std::ranges::find(units, part);
-        Answer(placed, *part,
-               at != units.end() ? std::optional(static_cast<size_t>(at - units.begin())) : std::nullopt);
+        Answer(placed, part);
     }
     else
     {
@@ -2003,6 +2008,18 @@ void MCCampaignScreen::DockVideo() const
     const Rml::Vector2f corner = orders->GetAbsoluteOffset(Rml::BoxArea::Border);
     const Rml::Vector2f size = orders->GetBox().GetSize(Rml::BoxArea::Border);
     window->get().DockAt(corner.x, size.x, corner.y + size.y);
+}
+
+std::shared_ptr<MCLogPart> MCCampaignScreen::UnitOf(const std::pair<bool, size_t>& card) const
+{
+    const auto [ready, index] = card;
+
+    if (!ready)
+    {
+        return MCDeploy::SlotUnit(index);
+    }
+
+    return index < _ReadyUnits.size() ? _ReadyUnits[index].lock() : nullptr;
 }
 
 std::optional<std::pair<bool, size_t>> MCCampaignScreen::CardOf(MCOptionalRef<const Rml::Element> element)
@@ -2183,26 +2200,40 @@ void MCCampaignScreen::OnMouse(Rml::Event& event)
         return;
     }
 
-    // A press: a carry by the keys is put back first.
-    if (_Carry.has_value())
-    {
-        if (!_Carry->ByKeys)
-        {
-            return;
-        }
-
-        PutBack();
-    }
-
-    Rml::Element* target = event.GetTargetElement();
-    const std::optional<std::pair<bool, size_t>> card = CardOf(MCOptionalOf(target));
-
-    if (!card.has_value())
+    // A press while the mouse carries does nothing.
+    if (_Carry.has_value() && !_Carry->ByKeys)
     {
         return;
     }
 
-    const auto [ready, index] = *card;
+    Rml::Element* target = event.GetTargetElement();
+    const std::optional<std::pair<bool, size_t>> card = CardOf(MCOptionalOf(target));
+    const std::shared_ptr<MCLogPart> clicked = card.has_value() ? UnitOf(*card) : nullptr;
+
+    // Port-only: a carry by the keys is put back first, which fills its slot and moves READY AREA's cards: the press is
+    // for the unit clicked, wherever its card is then (the one after it was sent), and for none when an empty slot was.
+    PutBack();
+
+    if (clicked == nullptr)
+    {
+        return;
+    }
+
+    const bool ready = card->first;
+    size_t index = card->second;
+
+    if (ready)
+    {
+        const auto at = std::ranges::find_if(_ReadyUnits, [&clicked](const std::weak_ptr<MCLogPart>& unit)
+                                             { return unit.lock() == clicked; });
+
+        if (at == _ReadyUnits.end())
+        {
+            return;
+        }
+
+        index = static_cast<size_t>(at - _ReadyUnits.begin());
+    }
 
     if (button == RightButton)
     {
@@ -2531,13 +2562,8 @@ void MCCampaignScreen::OnFrame()
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op seat's lists replaced (its units new).
     revision = revision * 31 + MCPlanningActions::Replaced();
 
-    if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
+    if (revision != _Revision || (_WhyUnit.Get() != nullptr && now >= _WhyUntil))
     {
-        if (_WhyCard.has_value() && now >= _WhyUntil)
-        {
-            _WhyCard.reset();
-        }
-
         _Revision = revision;
 
         // A carried unit gone (sold, a match's end): nothing carried.
@@ -2565,9 +2591,7 @@ void MCCampaignScreen::OnFrame()
                 CardOf(MCOptionalOf(Layer().Context().GetFocusElement()));
             card.has_value())
         {
-            const std::shared_ptr<MCLogPart> unit =
-                card->first ? (card->second < _ReadyUnits.size() ? _ReadyUnits[card->second].lock() : nullptr)
-                            : MCDeploy::SlotUnit(card->second);
+            const std::shared_ptr<MCLogPart> unit = UnitOf(*card);
             changed = (unit != nullptr && PickUnit(unit)) || changed;
         }
     }
