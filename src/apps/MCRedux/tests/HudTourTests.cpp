@@ -1988,6 +1988,17 @@ TEST_CASE_ISOLATED(
     // At the window's left edge, as 1998's and 0.7.3's: 1998's glyphs leave their first column blank.
     CHECK_EQ(history->first, 1);
 
+    // Port fix (Redux HD): a sayer the room hasn't numbered yet: their name grey, as MODERN shows it. Red before: in the
+    // letters of no player's colour, black on the box's black.
+    constexpr uint8_t Grey = 0x15;
+    MCLogChat unnumbered;
+    unnumbered.AddLine("%fc0HHH: %fc6HHH");
+    chat->Read(unnumbered);
+    Frames(1);
+    const auto sayer = FirstDrawn(*chat, 0, Grey);
+    REQUIRE(sayer.has_value());
+    CHECK_EQ(sayer->first, 1);
+
     // The caret of an empty line, then the line's letters a pixel under it.
     const auto caret = FirstDrawn(input, TypedLeft, White);
     REQUIRE(caret.has_value());

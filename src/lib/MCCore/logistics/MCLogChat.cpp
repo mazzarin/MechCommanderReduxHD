@@ -8,11 +8,6 @@
 
 namespace
 {
-    /// <summary>
-    /// OB-271 (fixed): the name's colour code of a sayer the room hasn't numbered yet: none of the players'
-    /// colours (MCLogChat::PlayerColours), so the remade chat shows the name as no player's (MCChatView::Read).
-    /// </summary>
-    constexpr int32_t UnnumberedColour = 0;
     /// <summary>Between a name and its text in a line of MCO's room, as MCMcoSeats words it ("Clanner: text").</summary>
     constexpr std::string_view McoNameEnd = ": ";
 }

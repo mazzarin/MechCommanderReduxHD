@@ -609,6 +609,19 @@ std::optional<std::string> MCChatView::NoticeBytes(std::string_view text, const 
     return std::format("{} {}", sender.has_value() ? AsNameBytes(*sender) : said->Name, said->Text);
 }
 
+std::string MCChatView::ClassicBytes(const MCLogChat::HistoryLine& line)
+{
+    std::string text = NoticeBytes(line.Text, line.Sender, line.Kind).value_or(line.Text);
+
+    if (const std::string unnumbered = std::format("{}{}", ColourCode, MCLogChat::UnnumberedColour);
+        text.starts_with(unnumbered))
+    {
+        text.replace(0, unnumbered.size(), std::format("{}{}", ColourCode, MCLogChat::GreyColour));
+    }
+
+    return text;
+}
+
 std::string MCChatView::ColourOf(int32_t playerNumber)
 {
     return playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColours.size()

@@ -323,7 +323,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   target, no longer reads its pictures from past the end of its art, which lists frames it doesn't hold. The part is
   drawn from the nearest art the mech has: the fall from standing, or the arm's next facing (OB-190).
 - A line said in the chat by a player the room hasn't numbered yet no longer reads past the players' colours. The name
-  shows in no player's colour (OB-271).
+  shows in grey (OB-271).
 - **Redux HD.** A match map whose ready-made force names a mech version the game doesn't have no longer ends the game
   as planning begins. The mech's standard version takes its place.
 - The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly

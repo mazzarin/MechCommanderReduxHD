@@ -52,6 +52,12 @@ public:
     static constexpr std::string_view ColourCode = "%fc";
     /// <summary>The colour of each player number's name in the chat's lines (1998's).</summary>
     static constexpr std::array<int32_t, 6> PlayerColours = {1, 3, 4, 2, 6, 5};
+    /// <summary>
+    /// OB-271 (fixed): the name's colour of a sayer the room hasn't numbered yet: none of the players', so each chat shows
+    /// the name as no player's, in <see cref="GreyColour"/> (its own letters are black, as CLASSIC's boxes are).
+    /// </summary>
+    static constexpr int32_t UnnumberedColour = 0;
+    static constexpr int32_t GreyColour = 5;
     /// <summary>The colour of a line's text: to everyone, and to the sender's team.</summary>
     static constexpr int32_t ToAllColour = 6;
     static constexpr int32_t ToTeamColour = 4;

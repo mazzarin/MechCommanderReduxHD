@@ -53,7 +53,7 @@ std::vector<MCClassicMatch::MCHistoryRun> MCClassicMatch::HistoryRuns(const MCLo
         // Port-only (the 0.8.6 trial's playtest): a game's notice sent as its player's line ("MAZZARIN2: is now the
         // server.") drawn as the game's own lines are, no sayer in front, as the remade chat shows it.
         const MCLogChat::HistoryLine& line = chat.Lines[at];
-        const std::string text = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind).value_or(line.Text);
+        const std::string text = MCChatView::ClassicBytes(line);
         const int32_t used = formatter.Process(text, std::nullopt, width, 0);
         const int32_t bottom = height - 1 - moved;
         const int32_t top = bottom - used;

@@ -50,14 +50,8 @@ namespace
     /// </summary>
     std::string DrawnText(const MCLogChat::HistoryLine& line)
     {
-        const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
-
-        if (notice.has_value())
-        {
-            return MCGuiChatWindow::NoticeLine(*notice);
-        }
-
-        return line.Text.starts_with(MCLogChat::ColourCode) ? line.Text : MCGuiChatWindow::NoticeLine(line.Text);
+        const std::string text = MCChatView::ClassicBytes(line);
+        return text.starts_with(MCLogChat::ColourCode) ? text : MCGuiChatWindow::NoticeLine(text);
     }
 }
 

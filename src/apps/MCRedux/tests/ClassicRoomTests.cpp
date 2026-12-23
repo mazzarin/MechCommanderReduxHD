@@ -6,6 +6,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCGuiGlobals.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -2035,6 +2036,15 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK_EQ(last[2], entered);
     CHECK(last[3].starts_with(std::format("{}:", HostName)));
     CHECK(last[3].ends_with(ChatLine));
+
+    // Port fix (Redux HD): a sayer the room hasn't numbered yet: their name grey, as MODERN shows it, never the black
+    // letters it was in, on black.
+    MCLogChat unnumbered;
+    unnumbered.AddLine("%fc0Bob: %fc6Which team?");
+    const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(unnumbered, WideHistory, 0);
+    REQUIRE(!runs.empty());
+    CHECK(std::ranges::any_of(runs, [](const auto& piece) { return piece.Run.Font == GreyFont; }));
+    CHECK(std::ranges::none_of(runs, [](const auto& piece) { return piece.Run.Font == BlackFont; }));
 
     // The match's chat box: the line as the battle has it, the game's own notice line.
     const std::string battleLine = MCLogChat::PlayerLine(me, "is now the server.", ChatToAll).Text;
