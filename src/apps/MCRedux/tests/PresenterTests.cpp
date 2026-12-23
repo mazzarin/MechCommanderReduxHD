@@ -1785,6 +1785,8 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         bool OwnPixels = true;
         int ScreenWidth = 0;
         int ScreenHeight = 0;
+        int LeastStretch = 1;
+        bool FillsWindow = false;
     };
 
     const MCWholeCase cases[] = {
@@ -1817,6 +1819,35 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         {2560, 1369, MCDisplay::AutoInterface, false, 1010, 540},
         {1280, 1440, MCDisplay::AutoInterface, false, 640, 540},
         {1440, 900, MCDisplay::AutoInterface, false, 768, 480},
+        // Just under 720 lines the nearest is one each: the window's own lines; HD art with SMOOTH FONT off keeps AUTO's 480,
+        // as at 720, and its two each and more.
+        {1280, 719, MCDisplay::AutoInterface, true, 1280, 719},
+        {1280, 719, MCDisplay::AutoInterface, true, 855, 480, 2},
+        {1280, 720, MCDisplay::AutoInterface, true, 853, 480, 2},
+        {1920, 1200, MCDisplay::AutoInterface, true, 960, 600, 2},
+        // Shorter windows: AUTO's quarter steps, as with SMOOTH FONT on (125 percent from 601 to 659 lines).
+        {1280, 600, MCDisplay::AutoInterface, true, 1024, 480, 2},
+        {1280, 601, MCDisplay::AutoInterface, true, 1024, 481, 2},
+        {1280, 659, MCDisplay::AutoInterface, true, 1024, 527, 2},
+        {1280, 659, MCDisplay::AutoInterface, false, 1024, 527, 2},
+        {1280, 660, MCDisplay::AutoInterface, true, 931, 480, 2},
+        // Too narrow for AUTO's lines (under 640 columns): the window's own, not a smaller view with nothing larger.
+        {640, 600, MCDisplay::AutoInterface, true, 640, 600, 2},
+        {640, 719, MCDisplay::AutoInterface, true, 640, 719, 2},
+        {640, 719, MCDisplay::AutoInterface, true, 640, 719, 2, true},
+        {720, 640, MCDisplay::AutoInterface, true, 720, 640, 2},
+        {720, 640, MCDisplay::AutoInterface, true, 720, 640, 2, true},
+        {799, 640, MCDisplay::AutoInterface, true, 799, 640, 2},
+        {800, 640, MCDisplay::AutoInterface, true, 640, 512, 2},
+        {1281, 1200, MCDisplay::AutoInterface, true, 640, 600, 2, true},
+        {1280, 1101, MCDisplay::AutoInterface, true, 640, 550, 2, true},
+        // Shown over the whole window (StretchToFit): smaller only where the window is a whole number of it both ways.
+        {1920, 1200, MCDisplay::AutoInterface, true, 960, 600, 2, true},
+        {1921, 1200, MCDisplay::AutoInterface, true, 864, 540, 2, true},
+        {1920, 1201, MCDisplay::AutoInterface, true, 863, 540, 2, true},
+        {1921, 1200, MCDisplay::AutoInterface, true, 960, 600, 2, false},
+        // A bigger one as ever.
+        {2560, 1440, MCDisplay::AutoInterface, true, 853, 480, 2, true},
         // A size chosen: as before, either way.
         {2560, 1440, 1.5f, true, 1280, 720},
         {2560, 1440, 1.5f, false, 1280, 720},
@@ -1824,10 +1855,14 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
 
     for (const MCWholeCase& wholeCase : cases)
     {
-        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}", wholeCase.WindowWidth,
-                                        wholeCase.WindowHeight, wholeCase.InterfaceScale, wholeCase.OwnPixels));
-        const MCScreenFit fit{
-            .MaxHeight = MaxUiResolution, .InterfaceScale = wholeCase.InterfaceScale, .OwnPixels = wholeCase.OwnPixels};
+        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}, least {}, fills {}", wholeCase.WindowWidth,
+                                        wholeCase.WindowHeight, wholeCase.InterfaceScale, wholeCase.OwnPixels,
+                                        wholeCase.LeastStretch, wholeCase.FillsWindow));
+        const MCScreenFit fit{.MaxHeight = MaxUiResolution,
+                              .InterfaceScale = wholeCase.InterfaceScale,
+                              .OwnPixels = wholeCase.OwnPixels,
+                              .LeastStretch = wholeCase.LeastStretch,
+                              .FillsWindow = wholeCase.FillsWindow};
         const SDL_Point screen =
             MCDisplay::FollowingScreenSize(wholeCase.WindowWidth, wholeCase.WindowHeight, 1.0f, fit);
         CHECK_EQ(screen.x, wholeCase.ScreenWidth);
