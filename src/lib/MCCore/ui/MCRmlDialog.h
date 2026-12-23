@@ -160,7 +160,10 @@ namespace MCRmlDialogs
     /// <summary>A wait with no way out (ShowWaitingDialog: "Opening your room again...") over the screens.</summary>
     void Waiting(std::string_view text);
 
-    /// <summary>The 1998 dialog's capitals in sentence case: "BOB CLOSED THE GAME." to "Bob closed the game.".</summary>
+    /// <summary>
+    /// The 1998 dialog's capitals in sentence case: "BOB CLOSED THE GAME." to "Bob closed the game."; a point in a number
+    /// starts none ("VERSION 0.9.6 IS OUT" to "Version 0.9.6 is out").
+    /// </summary>
     std::string SentenceCase(std::string_view text);
 
     /// <summary>Text in the 1998 dialog's capitals (no small letter) in sentence case; a sentence already, as it is.</summary>

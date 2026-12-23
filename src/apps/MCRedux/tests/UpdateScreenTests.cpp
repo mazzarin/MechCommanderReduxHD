@@ -19,6 +19,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "ui/MCRmlChecks.h"
+#include "ui/MCRmlDialog.h"
 
 // Port-only (SPEC-menus.md's stage 6, "UPDATE"): the UPDATE page remade, opened from the main menu's UPDATE through the
 // screens' flow; its words for each of the updater's states, its buttons, and its way back.
@@ -133,6 +134,14 @@ namespace
             MCScreenInput::SaveWindowShot(std::format("update_{}_{}x{}", name, window.Width, window.Height));
         }
     }
+}
+
+TEST_CASE("update screen: capitals turned to a sentence keep its words small after a version's number")
+{
+    CHECK_EQ(MCRmlDialogs::AsSentence("VERSION 0.9.6 IS OUT"), "Version 0.9.6 is out");
+    CHECK_EQ(MCRmlDialogs::AsSentence("VERSION 0.9.6 (2050) IS READY TO INSTALL"),
+             "Version 0.9.6 (2050) is ready to install");
+    CHECK_EQ(MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT."), "Downloaded. Restart to install it.");
 }
 
 /// <summary>

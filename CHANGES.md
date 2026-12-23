@@ -527,6 +527,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of
   kinds, so a part outside the sort file's places, or one past that count, shared the first row.
+- **Redux HD.** The room's line about an update reads "Version 0.9.5 is out". Before, it read "Is out", as the points in
+  the version's number were taken for a sentence's end.
 
 ### Mission Scripts
 
