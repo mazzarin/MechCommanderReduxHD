@@ -983,8 +983,10 @@ namespace
     constexpr std::string_view FailsAtEnd = "fails-at-end";
     /// <summary>An assert once a test has passed, before the next.</summary>
     constexpr std::string_view FailsBetween = "fails-between";
-    /// <summary>A test whose process ends as if it had passed, before it does.</summary>
+    /// <summary>A test whose process ends as if it had passed, before it does; and one that first prints what another
+    /// process of the same test said, which did pass (a game's guest).</summary>
     constexpr std::string_view EndsEarly = "ends-early";
+    constexpr std::string_view EndsAfterPeer = "ends-after-peer";
     /// <summary>A test that holds the output's lock, and doesn't end.</summary>
     constexpr std::string_view HoldsOutput = "holds-output";
     /// <summary>A test that ends leaving a process of its own running, which holds its output (not on Windows).</summary>
@@ -1338,23 +1340,43 @@ TEST_CASE("tests: a process that has ended isn't waited for as long as one start
 
 /// <summary>
 /// A test whose process ends as if all were well before the test does (a call of exit in what it tests) fails: the run
-/// took the process's word for it.
+/// took the process's word for it, then the last line of the guest whose output it had printed for its own.
 /// </summary>
 TEST_CASE_ISOLATED("tests: a test whose process ends before it does fails")
 {
-    if (MCTest::Option(FaultOption) == EndsEarly)
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    const std::optional<std::string_view> asked = MCTest::Option(FaultOption);
+
+    if (asked == EndsAfterPeer)
+    {
+        std::cout << MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}})
+                         .get()
+                         .second
+                  << std::flush;
+    }
+
+    if (asked == EndsEarly || asked == EndsAfterPeer)
     {
         std::_Exit(EXIT_SUCCESS);
     }
 
-    const auto [passed, output] =
-        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(EndsEarly)}}, LongLife)
-            .get();
-    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName())));
-
-    if (!CHECK(!passed) || !named)
+    for (const std::string_view fault : {EndsEarly, EndsAfterPeer})
     {
-        ShowRun(output);
+        const MCTest::Scope scope(fault);
+        const auto [passed, output] =
+            MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(fault)}}, LongLife)
+                .get();
+        const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName()))) &&
+                           CHECK_EQ(output.contains("1 of 1 tests passed, "), fault == EndsAfterPeer);
+
+        if (!CHECK(!passed) || !named)
+        {
+            ShowRun(output);
+        }
     }
 }
 
