@@ -739,10 +739,10 @@ private:
     std::optional<std::string> PlayedScenario() const;
     /// <summary>The host: player <paramref name="player"/>, gone from the room, is out of their seat, kept for its key, and its drop.</summary>
     void LeaveSeat(uint32_t player);
-    /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
+    /// <summary>A player in a seat: which one (never by its key: an earlier build could save two under one), and who sits in it.</summary>
     struct MCSeated
     {
-        std::string Key;
+        size_t Seat = 0;
         uint32_t Player = 0;
     };
 

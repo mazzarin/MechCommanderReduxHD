@@ -188,6 +188,7 @@ namespace
     constexpr std::string_view AskedAgainPort = "29688";
     constexpr std::string_view ReturnedPort = "29692";
     constexpr std::string_view ReturnedNewPort = "29693";
+    constexpr std::string_view SharedKeyPort = "29875";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -2117,6 +2118,73 @@ TEST_CASE_ISOLATED("game: a co-op player back before their old connection is gon
         CHECK_EQ(keys.size(), saved->Seats.size());
         MCRoomEnd::Leave();
         REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a campaign an earlier build saved with two seats under one key (two computers with one copied
+/// user folder) seats both its players, each in a seat of theirs, a name asked again among them; a CHANGE that fails
+/// leaves both there. Red before: the second to ask put the first out of the campaign, and the CHANGE put the first in
+/// both seats.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op campaign saved with two seats under one key keeps both its players seated")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::string id = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, RoomMission);
+    std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::ReadCopy(id).and_then(
+        [](const std::vector<uint8_t>& copy) { return MCCoopCampaign::FromImage(copy); });
+    REQUIRE(campaign.has_value());
+    campaign->Seats[KestrelSeat].Key = campaign->Seats[IronsideSeat].Key;
+    campaign->Serial++;
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign->Image();
+    REQUIRE(image.has_value());
+    REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+    // As the main menu leaves the game (MCTestGuest::KeepCoopCopy).
+    GlobalLog()->CurrentMission = -1;
+
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, SharedKeyPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    const std::string_view start = MCSaves::StartFileOf(MCSaves::MCCampaign::Original);
+    REQUIRE(MCCoopSession::HostInRoom(start, id));
+    Settle();
+
+    const std::string secret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::unique_ptr<Guest> ironside = JoinAndAsk(SharedKeyPort, IronsideName, secret);
+    const std::unique_ptr<Guest> kestrel = JoinAndAsk(SharedKeyPort, KestrelName, secret);
+    const auto checkSeated = [&]
+    {
+        CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+        CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
+        CHECK(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+    };
+
+    {
+        const MCTest::Scope scope("both here");
+        checkSeated();
+    }
+
+    {
+        const MCTest::Scope scope("another name asked");
+        ironside->AskSeat(MultiPlayer()->SessionManager->MyPlayerID,
+                          MCCoopSignedAsk(Session().TableShown(), secret, TalonName, ironside->Id()));
+        REQUIRE(SettleUntil([] { return Session().Campaign.Seats[IronsideSeat].Name == TalonName; }));
+        checkSeated();
+    }
+
+    {
+        const MCTest::Scope scope("a CHANGE that fails");
+        CHECK(!MCCoopSession::HostInRoom(start, MCRandomId()));
+        Settle();
+        checkSeated();
     }
 }
 

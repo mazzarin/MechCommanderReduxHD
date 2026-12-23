@@ -1278,11 +1278,12 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
 
     // Port fix (Redux HD): its player back before the room knew their last connection was gone (up to half a minute): the
     // old one leaves the key's seat at once. Another seat was dealt them, or none was left, and a game asks once. (This
-    // game's own seat is never given up: its key asked with is another game's of the same player's.)
+    // game's own seat is never given up: its key asked with is another game's of the same player's. Nor is any while the
+    // key has a seat for this player: an earlier build could save two under one key, each a player's.)
     if (const auto lost = std::ranges::find_if(
             session.Campaign.Seats, [&](const MCCoopSeat& seat)
             { return seat.Present && seat.Key == ask.Key && seat.Player != from && seat.Player != OwnId(); });
-        lost != session.Campaign.Seats.end())
+        lost != session.Campaign.Seats.end() && !session.Campaign.KeptFor(ask.Key, from))
     {
         SDL_Log("Co-op: player %u is player %u back: their seat in campaign %s is theirs again", from, lost->Player,
                 session.Campaign.Id.c_str());
@@ -1336,11 +1337,11 @@ std::vector<MCCoopSession::MCSeated> MCCoopSession::SeatedNow() const
 {
     std::vector<MCSeated> seated;
 
-    for (const MCCoopSeat& seat : Campaign.Seats)
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
     {
-        if (seat.Present)
+        if (Campaign.Seats[seat].Present)
         {
-            seated.push_back({.Key = seat.Key, .Player = seat.Player});
+            seated.push_back({.Seat = seat, .Player = Campaign.Seats[seat].Player});
         }
     }
 
@@ -1370,11 +1371,12 @@ void MCCoopSession::UndoSeating(const std::vector<MCSeated>& seated)
         RaiseNextNumber(seat, next[seat]);
     }
 
-    for (MCCoopSeat& seat : Campaign.Seats)
+    // Each seat as it was before the change: the save holds them in the same order.
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
     {
-        const auto was = std::ranges::find(seated, seat.Key, &MCSeated::Key);
-        seat.Present = was != seated.end();
-        seat.Player = was != seated.end() ? was->Player : 0;
+        const auto was = std::ranges::find(seated, seat, &MCSeated::Seat);
+        Campaign.Seats[seat].Present = was != seated.end();
+        Campaign.Seats[seat].Player = was != seated.end() ? was->Player : 0;
     }
 
     SDL_Log("Co-op: campaign %s's seats put back as last saved (serial %u)", Campaign.Id.c_str(), Campaign.Serial);
