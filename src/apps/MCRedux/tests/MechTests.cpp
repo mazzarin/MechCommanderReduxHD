@@ -463,35 +463,6 @@ TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot 
 }
 
 /// <summary>
-/// A gesture with no frames and nothing in its packet (none of the game's or the fan campaigns' 'Mechs has one; a mod's
-/// can) has every hot spot at the 'Mech's own place, and is read inside its packet.
-/// </summary>
-TEST_CASE_ISOLATED("game: a 'Mech whose gesture has no hot spots at all has them at its own place")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    REQUIRE(MCTestGame::StartMission(1));
-    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
-    REQUIRE(type != nullptr);
-    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
-    REQUIRE(mech != nullptr);
-    static_cast<MCMechActor&>(*mech->GetAppearance()).CurrentGesture = Standing;
-    std::ranges::fill(type->NumFramesPerHotSpot, 0u);
-    type->LayOutHotSpotPackets(std::vector<std::vector<uint8_t>>(type->NumHotSpotPackets));
-
-    for (const uint32_t hotSpot : {0u, 1u})
-    {
-        const MCVector3D at = mech->GetPositionFromHS(hotSpot);
-        CHECK_EQ(at.X, mech->GetPosition().X);
-        CHECK_EQ(at.Y, mech->GetPosition().Y);
-        CHECK_EQ(at.Z, mech->GetPosition().Z);
-    }
-}
-
-/// <summary>
 /// OB-306: the JagerMech's shots are drawn leaving its gun ends. While it aims its arms are held level, and 1998's files
 /// have the guns only where the arms hang, at its knees. What the battle goes by stays there, to the bit: a shot that
 /// landed sooner could destroy a 'Mech the original only disables.

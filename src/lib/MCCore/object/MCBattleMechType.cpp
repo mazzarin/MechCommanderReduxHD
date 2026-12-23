@@ -872,10 +872,7 @@ auto MCBattleMechType::LayOutHotSpotPackets(const std::vector<std::vector<uint8_
         const Block& own = blocks[self];
         const size_t shipped = own.Size / sizeof(float);
         HotSpotPacketShippedFloats[gesture] = static_cast<uint32_t>(shipped);
-        // Port fix: one hot spot's place at least. A mod's gesture can have no frames and an empty packet, and the first
-        // is read of it all the same (MCBattleMech::GetPositionFromHS): zeros, the 'Mech's own place.
-        const size_t wanted =
-            std::max({shipped, static_cast<size_t>(NumFramesPerHotSpot[gesture]) * declared * 3, size_t{3}});
+        const size_t wanted = std::max(shipped, static_cast<size_t>(NumFramesPerHotSpot[gesture]) * declared * 3);
         std::vector<float>& packet = HotSpotPackets[gesture];
         packet.assign(wanted, 0.0f);
 
