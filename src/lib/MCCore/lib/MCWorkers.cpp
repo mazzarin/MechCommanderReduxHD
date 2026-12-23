@@ -124,6 +124,12 @@ auto MCWorkers::Help(std::stop_token stop) -> void
         const size_t parts = _Parts;
         ++_Inside;
         lock.unlock();
+
+        if (_Priority == Priority::Drawing && !MCFollowDrawingThreads())
+        {
+            SDL_Log("MCWorkers: could not change a drawing thread's priority; it runs as it was");
+        }
+
         TakeParts(work, parts);
         lock.lock();
         --_Inside;

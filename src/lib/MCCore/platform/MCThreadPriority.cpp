@@ -4,6 +4,8 @@
 #include "platform/MCThreadPriority.h"
 
 #include <algorithm>
+#include <atomic>
+#include <optional>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -13,7 +15,74 @@
 #include <pthread/qos.h>
 #endif
 
+#ifdef _WIN32
+namespace
+{
+    /// <summary>Whether the drawing threads have their step now (MCRaiseDrawingThreads).</summary>
+    std::atomic<bool> DrawingRaised{false};
+
+    /// <summary>This thread's own priority while it has the drawing threads' step; none while it hasn't.</summary>
+    thread_local std::optional<int> BeforeStep;
+}
+#endif
+
 MCThreadPriority MCCurrentThreadPriority()
+{
+#ifdef _WIN32
+    return BeforeStep.has_value() ? MCThreadPriority{*BeforeStep} : MCSystemThreadPriority();
+#else
+    return MCSystemThreadPriority();
+#endif
+}
+
+bool MCRaiseDrawingThreads(bool raised)
+{
+#ifdef _WIN32
+    DrawingRaised.store(raised);
+#else
+    (void)raised;
+#endif
+    return MCFollowDrawingThreads();
+}
+
+bool MCFollowDrawingThreads()
+{
+#ifdef _WIN32
+    const bool raised = DrawingRaised.load();
+
+    if (raised == BeforeStep.has_value())
+    {
+        return true;
+    }
+
+    if (!raised)
+    {
+        // Its own is forgotten only once it's back: a second step would be measured from the first.
+        if (SetThreadPriority(GetCurrentThread(), *BeforeStep) == 0)
+        {
+            return false;
+        }
+
+        BeforeStep.reset();
+        return true;
+    }
+
+    const int own = GetThreadPriority(GetCurrentThread());
+
+    if (own == THREAD_PRIORITY_ERROR_RETURN)
+    {
+        return false;
+    }
+
+    // One up, never past the highest (time-critical is a class of its own), nor down from it.
+    BeforeStep = own;
+    return own >= THREAD_PRIORITY_HIGHEST || SetThreadPriority(GetCurrentThread(), own + 1) != 0;
+#else
+    return true;
+#endif
+}
+
+MCThreadPriority MCSystemThreadPriority()
 {
 #ifdef _WIN32
     return {GetThreadPriority(GetCurrentThread())};

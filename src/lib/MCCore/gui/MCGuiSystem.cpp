@@ -37,6 +37,7 @@
 #include "platform/MCSharpPictures.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
+#include "platform/MCThreadPriority.h"
 #include "save/MCQuickSave.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSmacker.h"
@@ -91,6 +92,19 @@ namespace
         }
 
         return RefreshOf(display);
+    }
+
+    /// <summary>
+    /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
+    /// is played (not behind the loading screen, where a match waits for its players), in front, with vsync on, whose
+    /// waits leave the cores to the rest.
+    /// </summary>
+    bool RaisesDrawing(const MCDisplay& display)
+    {
+        const bool played = Scenario() != nullptr && Mission() != nullptr &&
+                            Mission()->State == MCMissionState::Scenario && !LoadingScreenUp && !MCScreenChange::Dark();
+        return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
+               (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
     /// <summary>
@@ -608,6 +622,7 @@ auto MCGuiSystem::Run() -> void
     {
         PerfStartTime = MCPort::PerformanceCounter();
         MCFrameLog::NextFrame(MCFrameLog::Enabled() && _Display != nullptr ? FrameLogRefresh(*_Display) : 0.0, GVSync);
+        SetDrawingRaised(_Display != nullptr && RaisesDrawing(*_Display));
         // Port-only (HD weather's snow): whether the last frame threw the weather's pieces.
         const bool drewWeather = MCWeather::TakeSnowDrawn();
 
@@ -742,10 +757,34 @@ auto MCGuiSystem::Run() -> void
         }
     } while (!quit);
 
+    SetDrawingRaised(false);
+
     // Port-only: the last frame presented ahead is shown before the game goes on.
     if (_Display != nullptr)
     {
         _Display->ShowPresented();
+    }
+}
+
+auto MCGuiSystem::SetDrawingRaised(bool raised) -> void
+{
+    if (raised == _DrawingRaised)
+    {
+        return;
+    }
+
+    _DrawingRaised = raised;
+    const MCThreadPriority before = MCSystemThreadPriority();
+
+    if (!MCRaiseDrawingThreads(raised))
+    {
+        SDL_Log("MCGuiSystem: could not %s the game's thread's priority; it runs as it was",
+                raised ? "raise" : "lower");
+    }
+
+    if (MCSystemThreadPriority() != before)
+    {
+        MCFrameLog::Note(raised ? "drawing threads: a step up" : "drawing threads: as they were");
     }
 }
 
