@@ -28,6 +28,10 @@
 #include <unordered_set>
 #include <utility>
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
@@ -315,6 +319,11 @@ namespace
     /// tool has as long as it needs: LifeOf). A run gives it to the processes it starts.</summary>
     constexpr std::string_view EndAfterOption = "--end-after";
     /// <summary>
+    /// The runner's own option: what starts this run's last line, by which the run that started it knows the line from
+    /// that of another process it printed (<see cref="NewEndMark"/>); without, nothing.
+    /// </summary>
+    constexpr std::string_view EndMarkOption = "--end-mark";
+    /// <summary>
     /// The runner's own option: a file the run adds the tests it skipped to, by name and by why, as Markdown: a GitHub
     /// run's summary (GITHUB_STEP_SUMMARY), so tests that no longer run there show.
     /// </summary>
@@ -330,6 +339,8 @@ namespace
     constexpr std::chrono::seconds TestLife{900};
     /// <summary>The most a process out of time waits to say so: what hangs may hold its output too.</summary>
     constexpr std::chrono::seconds LastWordsTime{2};
+    /// <summary>What a process out of time exits with (as the command timeout does), and no other end of one.</summary>
+    constexpr int OutOfTimeStatus = 124;
     /// <summary>
     /// How much longer than a test's time a run waits for a word of the process it runs in. That one ends itself, naming
     /// it; this is for one that can't, or that left a process of its own holding its output.
@@ -402,11 +413,13 @@ namespace
     /// The command (UTF-8) running this program again, its output and errors together: with
     /// <paramref name="selection"/> (the runner's arguments choosing its tests), the run's options and
     /// <paramref name="options"/> (in place of the run's of the same name), in <paramref name="tempFolder"/> when given,
-    /// each test ended after <paramref name="life"/> when given.
+    /// each test ended after <paramref name="life"/> when given, its last line started with <paramref name="mark"/> when
+    /// given.
     /// </summary>
     std::string ChildCommand(std::string_view program, std::string_view selection, const OptionList& options,
                              const std::optional<std::filesystem::path>& tempFolder,
-                             std::optional<std::chrono::seconds> life)
+                             std::optional<std::chrono::seconds> life,
+                             std::optional<std::string_view> mark = std::nullopt)
     {
         std::string command = std::format("\"{}\" {}", program, selection);
 
@@ -433,11 +446,23 @@ namespace
             command += std::format(" {} {}", EndAfterOption, life->count());
         }
 
+        if (mark.has_value())
+        {
+            command += std::format(" {} {}", EndMarkOption, *mark);
+        }
+
 #ifdef _WIN32
         // cmd.exe drops the first and last quote of a command that starts with one.
         command = "\"" + command + "\"";
 #endif
         return command + " 2>&1";
+    }
+
+    /// <summary>A mark (<see cref="EndMarkOption"/>) no other process running has: this one's id and a number.</summary>
+    std::string NewEndMark()
+    {
+        static std::atomic<int32_t> given = 0;
+        return std::format("run-{}.{}:", MCPort::ProcessId(), given++);
     }
 
     /// <summary>The runner's arguments choosing the one test named.</summary>
@@ -459,9 +484,9 @@ namespace
     /// </summary>
     std::string IsolatedCommand(std::string_view program, const MCTest::TestCase& test,
                                 const std::optional<std::filesystem::path>& tempFolder,
-                                std::optional<std::chrono::seconds> life)
+                                std::optional<std::chrono::seconds> life, std::string_view mark)
     {
-        return ChildCommand(program, OnlyTest(test.Name), {}, tempFolder, LifeOf(test.Name, life));
+        return ChildCommand(program, OnlyTest(test.Name), {}, tempFolder, LifeOf(test.Name, life), mark);
     }
 
     /// <summary>
@@ -470,7 +495,7 @@ namespace
     /// and the run's name filters.
     /// </summary>
     std::string InProcessCommand(std::string_view program, std::span<const std::string> filters,
-                                 std::optional<std::chrono::seconds> life)
+                                 std::optional<std::chrono::seconds> life, std::string_view mark)
     {
         std::string selection(InProcessOption);
 
@@ -479,7 +504,7 @@ namespace
             selection += " " + Quoted(filter);
         }
 
-        return ChildCommand(program, selection, {}, std::nullopt, life);
+        return ChildCommand(program, selection, {}, std::nullopt, life, mark);
     }
 
     /// <summary>
@@ -602,8 +627,17 @@ namespace
 #ifdef _WIN32
         const int status = _pclose(pipe);
 #else
-        const int status = pclose(pipe);
+        const int ended = pclose(pipe);
+        const int status = WIFEXITED(ended) ? WEXITSTATUS(ended) : ended;
 #endif
+
+        // It may not have got to say so itself (LastWordsTime).
+        if (status == OutOfTimeStatus)
+        {
+            output += "  (its process was ended by its own clock)\n";
+            passOn();
+        }
+
         return {status == 0, std::move(output)};
     }
 
@@ -624,15 +658,17 @@ namespace
     };
 
     /// <summary>
-    /// An isolated test's run, from whether its process exited 0 and its output: the checks its summary counts (the last
-    /// in the output). One without a summary didn't get to its end, so failed, whatever its process exited with. One that
-    /// failed counts a check failed at least.
+    /// An isolated test's run, from whether its process exited 0 and its output: the checks its summary counts (the line
+    /// <paramref name="mark"/> starts: a game's host prints its guest's too). One without a summary didn't get to its end,
+    /// so failed, whatever its process exited with. One that failed counts a check failed at least.
     /// </summary>
-    IsolatedRun RunOf(bool passed, std::string_view output)
+    IsolatedRun RunOf(bool passed, std::string_view output, std::string_view mark)
     {
         IsolatedRun run;
-        const size_t summary = output.rfind(TestsPassedWords);
-        std::string_view rest = summary == std::string_view::npos ? std::string_view() : output.substr(summary);
+        const size_t own = output.rfind(mark);
+        std::string_view rest =
+            own == std::string_view::npos ? std::string_view() : output.substr(own, output.find('\n', own) - own);
+        rest.remove_prefix(std::min(rest.find(TestsPassedWords), rest.size()));
         // The number after `words` in what's left, if they come next, leaving what follows it.
         const auto numberAfter = [&](std::string_view words, size_t& number)
         {
@@ -663,9 +699,9 @@ namespace
     }
 
     /// <summary>The isolated test <paramref name="test"/>'s run: <see cref="RunOf"/>, and whether it was skipped.</summary>
-    IsolatedRun IsolatedRunOf(const MCTest::TestCase& test, bool passed, std::string_view output)
+    IsolatedRun IsolatedRunOf(const MCTest::TestCase& test, bool passed, std::string_view output, std::string_view mark)
     {
-        IsolatedRun run = RunOf(passed, output);
+        IsolatedRun run = RunOf(passed, output, mark);
         const std::unordered_map<std::string, Skip> skipped = SkippedNames(output);
 
         if (const auto found = skipped.find(std::string(test.Name)); run.Passed && found != skipped.end())
@@ -817,7 +853,7 @@ namespace
                 .detach();
             // (Said or not, the process ends.)
             static_cast<void>(said.get_future().wait_for(LastWordsTime));
-            std::_Exit(EXIT_FAILURE);
+            std::_Exit(OutOfTimeStatus);
         }
 
         std::mutex _Lock;
@@ -939,8 +975,10 @@ namespace
             for (size_t i = next++; i < tests.size(); i = next++)
             {
                 const MCTest::TestCase& test = tests[i];
-                const auto [passed, output] = runUnder(*clock, IsolatedCommand(program, test, folder, life), test.Name);
-                run.Runs[i] = IsolatedRunOf(test, passed, output);
+                const std::string mark = NewEndMark();
+                const auto [passed, output] =
+                    runUnder(*clock, IsolatedCommand(program, test, folder, life, mark), test.Name);
+                run.Runs[i] = IsolatedRunOf(test, passed, output, mark);
                 print(test.Name, output);
             }
         };
@@ -1167,6 +1205,7 @@ int main(int argc, char** argv)
     int32_t jobs = 1;
     std::optional<std::chrono::seconds> life;
     std::optional<std::filesystem::path> skipsTo;
+    std::string endMark;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -1207,6 +1246,10 @@ int main(int argc, char** argv)
             }
 
             life = std::chrono::seconds(*given);
+        }
+        else if (arg == EndMarkOption && i + 1 < argc)
+        {
+            endMark = arguments[++i] + " ";
         }
         else if (arg == SkipsToOption && i + 1 < argc)
         {
@@ -1369,9 +1412,10 @@ int main(int argc, char** argv)
         {
             std::cout << ProcMark << test.Name << std::endl;
             ProcessWatch watch(*clock, test.Name, life);
-            const auto [passed, output] = RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, life),
+            const std::string mark = NewEndMark();
+            const auto [passed, output] = RunCaptured(IsolatedCommand(arguments[0], test, std::nullopt, life, mark),
                                                       Echo::Yes, [&](std::string_view said) { watch.Heard(said); });
-            count(test, IsolatedRunOf(test, passed, output));
+            count(test, IsolatedRunOf(test, passed, output, mark));
             continue;
         }
 
@@ -1438,10 +1482,12 @@ int main(int argc, char** argv)
 
     if (!atOnce.empty())
     {
+        const std::string mark = NewEndMark();
         const std::optional<BesideCommand> besideCommand =
-            sharing.empty() ? std::nullopt
-                            : std::optional<BesideCommand>({.Command = InProcessCommand(arguments[0], filters, life),
-                                                            .Name = std::format("the other {} tests", sharing.size())});
+            sharing.empty()
+                ? std::nullopt
+                : std::optional<BesideCommand>({.Command = InProcessCommand(arguments[0], filters, life, mark),
+                                                .Name = std::format("the other {} tests", sharing.size())});
         // Each of their processes keeps its own tests' time, and each worker its process's.
         clock->Start("the tests run at once", std::nullopt);
         const auto workers = RunIsolatedAtOnce(arguments[0], atOnce, jobs, life, besideCommand);
@@ -1462,7 +1508,7 @@ int main(int argc, char** argv)
             // Their checks by their process's summary; a test failed unless its line says it passed or was skipped (so
             // all those after a crash fail too).
             const auto& [passed, output] = *workers->Beside;
-            const IsolatedRun run = RunOf(passed, output);
+            const IsolatedRun run = RunOf(passed, output, mark);
             state.Passes += run.Passes;
             state.Failures += run.Failures;
             const std::unordered_set<std::string> passedNames = MarkedNames(output, PassedMark);
@@ -1530,8 +1576,9 @@ int main(int argc, char** argv)
     const auto totalMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - runStart).count();
     std::cout << "\n"
-              << selected.size() - failed.size() - skipped.size() << " of " << selected.size() << TestsPassedWords
-              << state.Passes << ChecksPassedWords << state.Failures << FailedWords << totalMs << MsWords
+              << endMark << selected.size() - failed.size() - skipped.size() << " of " << selected.size()
+              << TestsPassedWords << state.Passes << ChecksPassedWords << state.Failures << FailedWords << totalMs
+              << MsWords
               << (skipped.empty() ? std::string()
                                   : std::format(", {} skipped ({})", skipped.size(), SkipCounts(skipped)))
               << "\n";
