@@ -410,7 +410,7 @@ int MCPurchaseClassic::PictureIndexOf(const MCPurMech& purMech)
 {
     // The picture and the diagram keep the variant the row first showed (release 12's PictureIndex).
     const auto [at, made] = _PictureIndex.try_emplace(
-        &purMech, purMech.Variants[static_cast<size_t>(std::max(purMech.CurVariant, 0))]->NameIndex);
+        MCStore::MechFile(purMech), purMech.Variants[static_cast<size_t>(std::max(purMech.CurVariant, 0))]->NameIndex);
     return at->second;
 }
 
@@ -1225,14 +1225,35 @@ void MCPurchaseClassic::CloseDeal(bool accepted)
     _Deal.reset();
 }
 
-bool MCPurchaseClassic::Key(bool accept)
+bool MCPurchaseClassic::Accept()
 {
     if (!_Deal.has_value())
     {
         return false;
     }
 
-    CloseDeal(accept);
+    CloseDeal(true);
+    return true;
+}
+
+bool MCPurchaseClassic::Back()
+{
+    if (_Deal.has_value())
+    {
+        CloseDeal(false);
+        return true;
+    }
+
+    if (!_Carry.has_value())
+    {
+        return false;
+    }
+
+    // Nothing has left its list but its row's drawing.
+    _Carry.reset();
+    _Inventory.Unlift();
+    _Inventory.SetUp(_Inventory.Tab(), false, true);
+    PlayLogSound(PlacedSound);
     return true;
 }
 
@@ -1731,7 +1752,7 @@ void MCPurchaseClassic::PaintAll(MCPainter& painter) const
             // Each variant shown, its picture taken from it (as a row first showing it would).
             for (size_t variant = 0; variant < row.Mech->Variants.size(); ++variant)
             {
-                scratch._PictureIndex[row.Mech.get()] = row.Mech->Variants[variant]->NameIndex;
+                scratch._PictureIndex[MCStore::MechFile(*row.Mech)] = row.Mech->Variants[variant]->NameIndex;
                 scratch.PaintMechRow(painter, *row.Mech, variant);
             }
         }

@@ -637,6 +637,14 @@ auto MCDeploy::Unlift(MCLogPart& part) -> void
     }
 }
 
+auto MCDeploy::PutBack(MCLogPart& part, std::optional<size_t> slot) -> void
+{
+    if (!slot.has_value() || Place(part, *slot) != MCRefusal::None)
+    {
+        Unlift(part);
+    }
+}
+
 auto MCDeploy::HeldGroup() -> std::optional<size_t>
 {
     for (size_t group = 0; group < GroupKeys.size(); group++)

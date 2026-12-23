@@ -44,6 +44,8 @@ public:
     /// <summary>Port-only: the unit picked, and <paramref name="unit"/> picked (MODERN's one worked on).</summary>
     std::shared_ptr<MCLogPart> PickedUnit() const;
     void PickUnit(const std::shared_ptr<MCLogPart>& unit);
+    /// <summary>Escape: what's carried back where it was; whether anything was.</summary>
+    bool Back();
     /// <summary>The page left: anything carried put back, a knob let go.</summary>
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>

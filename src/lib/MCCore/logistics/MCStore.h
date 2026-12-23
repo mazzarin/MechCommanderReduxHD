@@ -12,8 +12,10 @@
 class MCLogPart;
 class MCLogWarrior;
 class MCPurMech;
+class MCPurMechData;
 class MCPurPilotData;
 class MCPurVehicle;
+class MCPurVehicleData;
 struct MCLogInventoryItem;
 
 namespace MCStore
@@ -29,6 +31,8 @@ namespace MCStore
         Full,
         /// <summary>The store has none left.</summary>
         SoldOut,
+        /// <summary>The store has some left, but fewer than asked for.</summary>
+        FewerLeft,
         /// <summary>The mission requires the unit: the original never offers its sale.</summary>
         Required,
         /// <summary>
@@ -113,6 +117,14 @@ namespace MCStore
 
     /// <summary>Why <paramref name="purVehicle"/> can't be bought, without the unit limit's warning.</summary>
     MCRefusal WhyNotBuy(const MCPurVehicle& purVehicle);
+
+    /// <summary>
+    /// Why <paramref name="quantity"/> of a 'Mech's variant, a vehicle or a part can't be bought now, in one order: no room
+    /// for that many units (CheckMaxUnits' limit), none left, fewer left than that, too dear.
+    /// </summary>
+    MCRefusal WhyNotBuy(const MCPurMechData& variant, int32_t quantity);
+    MCRefusal WhyNotBuy(const MCPurVehicleData& vehicle, int32_t quantity);
+    MCRefusal WhyNotBuy(const MCLogInventoryItem& part, int32_t quantity);
 
     /// <summary>
     /// Port-only: what the store gives for a thing of the player's (<see cref="Offer"/>), or why it doesn't sell.

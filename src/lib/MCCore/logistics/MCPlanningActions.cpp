@@ -39,8 +39,6 @@ namespace
         /// <summary>What it acts on (a unit's file, a MechWarrior's callsign, a part's name), and what on (a 'Mech boarded).</summary>
         std::string Thing;
         std::string Other;
-        /// <summary>A buy's or a hire's price, all told: whether the points paid for it is the refusal's likely why.</summary>
-        int64_t Cost = 0;
     };
 
     /// <summary>
@@ -203,9 +201,9 @@ namespace
 
     /// <summary>
     /// A guest's order sent to the host, numbered, kept as out with its things' names (<paramref name="thing"/>,
-    /// <paramref name="other"/>) and price (<paramref name="cost"/>) until its answer.
+    /// <paramref name="other"/>) until its answer.
     /// </summary>
-    void SendNow(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
+    void SendNow(MCCoopOrder order, std::string thing, std::string other = {})
     {
         MCCoopSession& session = *Planning();
         order = MCCoopOrders::Numbered(std::move(order));
@@ -213,11 +211,8 @@ namespace
         order.Number = session.OrdersSent;
         SDL_Log("Planning: order %u (operation %u on %s) sent to the co-op host", order.Number,
                 static_cast<uint32_t>(order.Op), thing.c_str());
-        TheOut.push_back(MCOut{.Number = order.Number,
-                               .Order = std::move(order),
-                               .Thing = std::move(thing),
-                               .Other = std::move(other),
-                               .Cost = cost});
+        TheOut.push_back(MCOut{
+            .Number = order.Number, .Order = std::move(order), .Thing = std::move(thing), .Other = std::move(other)});
     }
 
     /// <summary>Whether <paramref name="order"/> was made on the seat this game plans now (the host may have moved its player).</summary>
@@ -239,10 +234,24 @@ namespace
     }
 
     /// <summary>A guest's order sent as <see cref="SendNow"/>, after the knob's last place if one waits.</summary>
-    void Send(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
+    void Send(MCCoopOrder order, std::string thing, std::string other = {})
     {
         SendKnob();
-        SendNow(std::move(order), std::move(thing), std::move(other), cost);
+        SendNow(std::move(order), std::move(thing), std::move(other));
+    }
+
+    /// <summary>
+    /// A guest's buy or sale (<paramref name="op"/>) of <paramref name="quantity"/> of <paramref name="part"/>, in as many
+    /// orders as it takes: a host reads no order for more than a deal's most (MCStore::MostInADeal).
+    /// </summary>
+    void SendParts(MCCoopOp op, const MCLogInventoryItem& part, int32_t quantity)
+    {
+        for (int32_t left = quantity; left > 0; left -= MCStore::MostInADeal)
+        {
+            const int32_t count = std::min(left, MCStore::MostInADeal);
+            Send(MCCoopOrder{.Op = op, .Index = part.MasterID, .Count = static_cast<int16_t>(count)},
+                 MasterComponentList[part.MasterID].Name);
+        }
     }
 
     /// <summary>A guest's action on a thing its seat's lists don't hold: nothing sent (logged).</summary>
@@ -350,6 +359,71 @@ namespace
         return "wasn't changed";
     }
 
+    /// <summary>
+    /// Why the buy <paramref name="order"/> can't be made, asked of this game's shop and seat: the host's own, as its answer
+    /// left them (Reconcile); none when they'd allow it now, or have no such thing.
+    /// </summary>
+    MCStore::MCRefusal WhyNotBought(const MCCoopOrder& order)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        const auto row = static_cast<size_t>(order.Index);
+
+        if (order.Op == MCCoopOp::BuyMechs && row < logistics.PurMechList->Mechs.size())
+        {
+            const auto& variants = logistics.PurMechList->Mechs[row]->Variants;
+            const auto variant = static_cast<size_t>(order.Other);
+
+            if (variant < variants.size() && variants[variant] != nullptr)
+            {
+                return MCStore::WhyNotBuy(*variants[variant], order.Count);
+            }
+        }
+        else if (order.Op == MCCoopOp::BuyVehicles && row < logistics.PurVehicleList->Vehicles.size() &&
+                 logistics.PurVehicleList->Vehicles[row]->Data != nullptr)
+        {
+            return MCStore::WhyNotBuy(*logistics.PurVehicleList->Vehicles[row]->Data, order.Count);
+        }
+        else if (order.Op == MCCoopOp::BuyParts)
+        {
+            const MCInventoryList& parts = *logistics.PurchaseComponents;
+
+            if (const std::shared_ptr<MCLogInventoryItem> part =
+                    parts.GetItemInfo(parts.GetIndexFromMasterID(static_cast<uint8_t>(order.Index)));
+                part != nullptr)
+            {
+                return MCStore::WhyNotBuy(*part, order.Count);
+            }
+        }
+        else if (order.Op == MCCoopOp::HirePilot && row < logistics.PurPilotList->Pilots.size())
+        {
+            return MCStore::WhyNotHire(*logistics.PurPilotList->Pilots[row]);
+        }
+
+        return MCStore::MCRefusal::None;
+    }
+
+    /// <summary>A refused buy's why, as a sentence ends with it; empty for none.</summary>
+    std::string_view BuyWords(MCStore::MCRefusal why)
+    {
+        switch (why)
+        {
+            case MCStore::MCRefusal::Full:
+                return "no room for more units";
+            case MCStore::MCRefusal::SoldOut:
+                return "none left";
+            case MCStore::MCRefusal::FewerLeft:
+                return "not that many left";
+            case MCStore::MCRefusal::TooPoor:
+                return "not enough RP";
+            case MCStore::MCRefusal::None:
+            case MCStore::MCRefusal::Required:
+            case MCStore::MCRefusal::NotSpare:
+                break;
+        }
+
+        return {};
+    }
+
     /// <summary>Why the host refused <paramref name="out"/>, as single player's rules would have (its likely why).</summary>
     std::string_view RefusedWhy(const MCOut& out)
     {
@@ -359,7 +433,14 @@ namespace
             case MCCoopOp::BuyVehicles:
             case MCCoopOp::BuyParts:
             case MCCoopOp::HirePilot:
-                return out.Cost > ResourcePoints ? "not enough RP" : "none left";
+            {
+                if (const std::string_view why = BuyWords(WhyNotBought(out.Order)); !why.empty())
+                {
+                    return why;
+                }
+
+                break;
+            }
             case MCCoopOp::SellMech:
             case MCCoopOp::SellVehicle:
                 return "the mission needs it";
@@ -737,7 +818,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech,
                          .Other = static_cast<int16_t>(purMech.CurVariant),
                          .Count = static_cast<int16_t>(quantity),
                          .Name = data.FileName},
-             data.Name, {}, static_cast<int64_t>(each) * quantity);
+             data.Name);
     }
 
     MCStore::BuyMechs(purMech, quantity, each);
@@ -757,7 +838,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::HirePilot(MCPurPilotData& pi
             return NotHeld("a hire", pilot.Callsign);
         }
 
-        Send(MCCoopOrder{.Op = MCCoopOp::HirePilot, .Index = *row, .Name = pilot.FileName}, pilot.Callsign, {}, cost);
+        Send(MCCoopOrder{.Op = MCCoopOp::HirePilot, .Index = *row, .Name = pilot.FileName}, pilot.Callsign);
     }
 
     MCStore::HirePilot(pilot, cost);
@@ -772,8 +853,7 @@ MCPlanningActions::MCActed<MCStore::MCPartRow> MCPlanningActions::BuyParts(MCLog
 {
     if (Guest())
     {
-        Send(MCCoopOrder{.Op = MCCoopOp::BuyParts, .Index = part.MasterID, .Count = static_cast<int16_t>(quantity)},
-             MasterComponentList[part.MasterID].Name, {}, static_cast<int64_t>(each) * quantity);
+        SendParts(MCCoopOp::BuyParts, part, quantity);
     }
 
     const MCStore::MCPartRow row = MCStore::BuyParts(part, quantity, each, spare);
@@ -797,7 +877,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& pu
                          .Index = *row,
                          .Count = static_cast<int16_t>(quantity),
                          .Name = purVehicle.Data->FileName},
-             purVehicle.Data->Name, {}, static_cast<int64_t>(each) * quantity);
+             purVehicle.Data->Name);
     }
 
     MCStore::BuyVehicles(purVehicle, quantity, each);
@@ -864,8 +944,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SellParts(MCLogInventoryItem
 
     if (Guest())
     {
-        Send(MCCoopOrder{.Op = MCCoopOp::SellParts, .Index = sold.MasterID, .Count = static_cast<int16_t>(quantity)},
-             MasterComponentList[sold.MasterID].Name);
+        SendParts(MCCoopOp::SellParts, sold, quantity);
     }
 
     return Sold(MCStore::Sell(sold, quantity));
@@ -1560,4 +1639,18 @@ std::shared_ptr<MCLogPart> MCPlanningActions::Find(const MCUnitKey& key, bool ne
     const std::vector<std::shared_ptr<MCLogVehicle>>& spares = logistics->VehicleList->Vehicles;
     return key.Force ? FindIn(*logistics, force, spares, key, nearest)
                      : FindIn(*logistics, spares, force, key, nearest);
+}
+
+void MCPlanningActions::MCOpenUnit::Follow()
+{
+    if (const uint64_t replaced = MCPlanningActions::Replaced(); std::exchange(_Replaced, replaced) != replaced)
+    {
+        if (const std::shared_ptr<MCLogPart> unit = _Key.has_value() ? Find(*_Key) : nullptr; unit != nullptr)
+        {
+            _Unit = unit;
+        }
+    }
+
+    const std::shared_ptr<MCLogPart> unit = _Unit.lock();
+    _Key = unit != nullptr ? KeyOf(*unit) : std::nullopt;
 }

@@ -278,4 +278,24 @@ namespace MCPlanningActions
     /// its list (none when the list is empty).
     /// </summary>
     std::shared_ptr<MCLogPart> Find(const MCUnitKey& key, bool nearest = true);
+
+    /// <summary>
+    /// A unit a planning page has open (BRIEFING's box or foot row), the same one once a co-op seat's lists are replaced
+    /// under it (<see cref="Replaced"/>).
+    /// </summary>
+    class MCOpenUnit
+    {
+    public:
+        MCOpenUnit() = default;
+        MCOpenUnit(const std::shared_ptr<MCLogPart>& unit) : _Unit(unit) {}
+
+        std::shared_ptr<MCLogPart> Get() const { return _Unit.lock(); }
+        /// <summary>Each frame, before it's shown: found again by what it was if the lists were replaced.</summary>
+        void Follow();
+
+    private:
+        std::weak_ptr<MCLogPart> _Unit;
+        std::optional<MCUnitKey> _Key;
+        uint64_t _Replaced = 0;
+    };
 }

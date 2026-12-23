@@ -99,6 +99,8 @@ namespace
     constexpr const char* ButtonClass = "button";
     constexpr const char* SwitchClass = "switch";
     constexpr std::string_view InputTag = "input";
+    /// <summary>RmlUi's mark on what the mouse holds pressed.</summary>
+    constexpr const char* PressedClass = "active";
     /// <summary>The 'MECH BAY's picked row's sliders (their ids) and the repair each moves.</summary>
     constexpr std::array<std::pair<std::string_view, MCMechBay::MCKnob>, 3> SliderIds = {
         {{"armor", MCMechBay::MCKnob::Armor},
@@ -1150,8 +1152,9 @@ bool MCLogisticsTabs::Answers()
 {
     CatchUp();
 
-    // Port-only (the user's, 9 Dec): the deal's window or a card dragged holds the host's seat state back until done.
-    if (_DealOpen || !_Lifted.empty())
+    // Port-only (the user's, 9 Dec): the deal's window, a card dragged or a slider held holds the host's seat state back
+    // until done.
+    if (_DealOpen || !_Lifted.empty() || SliderHeld())
     {
         MCPlanningActions::Busy();
     }
@@ -1163,6 +1166,12 @@ bool MCLogisticsTabs::Answers()
         const std::shared_ptr<MCLogPart> mech =
             sent->Mech.has_value() ? MCPlanningActions::Find(*sent->Mech, false) : nullptr;
         Waits(mech != nullptr ? MCThing{.Unit = mech, .Place = MCPlace::Force} : MCThing{});
+    }
+
+    // The next refusal waits till a window open is answered: it would take its place unread.
+    if (MCRmlDialogs::Shown())
+    {
+        return false;
     }
 
     const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
@@ -1867,6 +1876,22 @@ void MCLogisticsTabs::FocusOffHidden(MCTab tab) const
     {
         row->GetParentNode()->Focus();
     }
+}
+
+bool MCLogisticsTabs::SliderHeld() const
+{
+    // The press gives the keys to the slider's track or knob (its own elements), and RmlUi marks what's pressed until the
+    // button's release, wherever that is.
+    const Rml::Element* pressed = _Screen.Layer().Context().GetFocusElement();
+
+    if (pressed == nullptr || !pressed->IsPseudoClassSet(PressedClass))
+    {
+        return false;
+    }
+
+    const Rml::Element* slider = pressed->GetTagName() == InputTag ? pressed : pressed->GetParentNode();
+    return slider != nullptr &&
+           std::ranges::contains(SliderIds, slider->GetId(), &std::pair<std::string_view, MCMechBay::MCKnob>::first);
 }
 
 bool MCLogisticsTabs::FocusInRows() const
@@ -2579,8 +2604,11 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
             else if (hold.Dragging)
             {
                 const std::optional<MCSpot> spot = SpotAt(x, y);
+                // Its pick-up was heard as the drag began.
+                _InHand = true;
                 Drop(hold.From, hold.Index, spot.has_value() ? std::optional(spot->Place) : std::nullopt,
                      spot.has_value() ? spot->Card : std::nullopt);
+                _InHand = false;
             }
             else
             {
@@ -3042,9 +3070,17 @@ void MCLogisticsTabs::MoveUnit(const MCThing& thing)
     }
 }
 
+void MCLogisticsTabs::PlayPickedUp() const
+{
+    if (!_InHand)
+    {
+        PlayLogSound(PickedSound);
+    }
+}
+
 bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
 {
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const MCPlanningActions::MCActed<bool> acted = unit.PartType == MechPart
                                                        ? MCPlanningActions::JoinForce(static_cast<MCLogMech&>(unit))
                                                        : MCPlanningActions::JoinForce(static_cast<MCLogVehicle&>(unit));
@@ -3132,7 +3168,7 @@ void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
     // back. Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's copy
     // too, as CLASSIC's pick-up takes it, so the copy fitted can't be fitted again before the host's answer; one the
     // host refuses comes back with its seat's state.
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const auto giveBack = [&part]
     {
         ++part.Count;
@@ -3175,7 +3211,7 @@ void MCLogisticsTabs::TakeOutPart(size_t fitted)
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const MCThing worked{.Unit = mech, .Place = MCPlace::Force};
     const MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> taken =
         MCPlanningActions::TakeOut(*mech, *item, thing->ItemNum);
@@ -3213,7 +3249,7 @@ void MCLogisticsTabs::BoardPilot(const std::shared_ptr<MCLogWarrior>& warrior, M
 
     // 1998's pick-up assigns the MechWarrior; its drop on the 'Mech boards it. One aboard goes back to the INVENTORY
     // first (1998 took only an empty 'Mech: its pilot was dragged off before).
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
 
     if (Acted(MCPlanningActions::BoardPilot(*warrior, mech), MCThing{.Warrior = warrior, .Place = MCPlace::Stock}))
     {
@@ -3229,7 +3265,7 @@ void MCLogisticsTabs::PilotLeaves(MCLogMech& mech)
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
     const MCPlanningActions::MCActed<std::shared_ptr<MCLogWarrior>> pilot = MCPlanningActions::PilotOut(mech);
 
     if (Acted(pilot, MCThing{.Unit = mech.shared_from_this(), .Place = MCPlace::Force}) && *pilot != nullptr)
@@ -3252,7 +3288,7 @@ void MCLogisticsTabs::MovePilot(MCLogMech& from, MCLogMech& to)
         return;
     }
 
-    PlayLogSound(PickedSound);
+    PlayPickedUp();
 
     if (Acted(MCPlanningActions::MovePilot(from, to),
               MCThing{.Unit = from.shared_from_this(), .Place = MCPlace::Force}))

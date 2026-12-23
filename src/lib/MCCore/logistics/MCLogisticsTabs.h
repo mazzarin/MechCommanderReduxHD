@@ -354,6 +354,8 @@ public:
     /// of one, a repair slider), which BRIEFING hides.
     /// </summary>
     bool FocusInRows() const;
+    /// <summary>Whether the mouse holds one of the 'MECH BAY's sliders pressed (Port-only, co-op).</summary>
+    bool SliderHeld() const;
     /// <summary>REPAIR FORCE: whether anything in the force needs it, and its price ("" when it costs nothing).</summary>
     bool CanRepairForce() const { return _CanRepairForce; }
     const std::string& RepairForcePrice() const { return _RepairForcePrice; }
@@ -567,6 +569,8 @@ private:
     /// button and drags.
     /// </summary>
     void MoveUnit(const MCThing& thing);
+    /// <summary>1998's pick-up's sound, for a thing not in hand already (a drag's was heard as it began).</summary>
+    void PlayPickedUp() const;
     /// <summary>A unit in or out of the force (1998's drag between the force and the inventory).</summary>
     /// <returns>Whether it joined (else the force is full, said as 1998's).</returns>
     bool IntoForce(MCLogPart& unit);
@@ -667,6 +671,8 @@ private:
     std::vector<MCGood> _StockGoods;
     /// <summary>The card a drag holds (one or none), and where it is (pixels).</summary>
     std::vector<MCGood> _Lifted;
+    /// <summary>What's moved now was dragged: its drop is on (<see cref="PlayPickedUp"/>).</summary>
+    bool _InHand = false;
     std::string _LiftedLeft;
     std::string _LiftedTop;
     bool _DealOpen = false;

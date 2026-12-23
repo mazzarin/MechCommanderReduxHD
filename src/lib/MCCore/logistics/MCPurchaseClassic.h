@@ -48,8 +48,10 @@ public:
     void ShowAsOn(MCTab tab);
     /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds); whether the page took it.</summary>
     void Mouse(int kind, int x, int y, int button);
-    /// <summary>Return or Escape for the dialog: whether it took it.</summary>
-    bool Key(bool accept);
+    /// <summary>Return: the dialog's ACCEPT; whether it took it.</summary>
+    bool Accept();
+    /// <summary>Escape: the dialog's CANCEL, or what's carried back where it was; whether it did anything.</summary>
+    bool Back();
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
     /// <summary>
@@ -201,7 +203,11 @@ private:
     /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot's picture, 3 pixels narrower).</summary>
     bool _PilotsNarrowed = false;
     MCClassicParts::MCScroll _StoreScroll;
-    std::map<const MCPurMech*, int32_t> _PictureIndex;
+    /// <summary>
+    /// The picture each store 'Mech's row first showed, by its file (MCStore::MechFile): a co-op seat's lists read again
+    /// make new 'Mechs, one of which may stand where another did.
+    /// </summary>
+    std::map<std::string, int32_t> _PictureIndex;
     std::optional<MCCarry> _Carry;
     std::optional<MCDeal> _Deal;
     /// <summary>The list whose column holds the mouse's press: 0 none, 1 the inventory, 2 the store.</summary>

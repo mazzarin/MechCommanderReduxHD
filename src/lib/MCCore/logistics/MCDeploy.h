@@ -134,6 +134,12 @@ namespace MCDeploy
     /// <summary>A lifted unit put nowhere: back in READY AREA, it and its pilot out of the drop (the original's drop).</summary>
     void Unlift(MCLogPart& part);
 
+    /// <summary>
+    /// A carried unit put back where it was picked up (Escape, its page left), not dropped: its slot <paramref
+    /// name="slot"/> again (its tons were taken off it, so it fits), or READY AREA (<see cref="Unlift"/>).
+    /// </summary>
+    void PutBack(MCLogPart& part, std::optional<size_t> slot);
+
     /// <summary>The group whose key is held (1, 2 or 3), for the right button's send to it; none with none held.</summary>
     std::optional<size_t> HeldGroup();
 

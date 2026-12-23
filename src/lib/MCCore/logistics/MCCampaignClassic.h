@@ -83,7 +83,8 @@ public:
     void TakeSaid(const std::string& typed) { _Box.Take(typed); }
     /// <summary>
     /// Escape: a message closed, a yes-or-no question's CANCEL (OB-074, fixed; the refit question's too), PURCHASING's
-    /// dialog's CANCEL, the operation's video stopped while it plays (release 12's); whether it did anything.
+    /// dialog's CANCEL, a thing in hand put back, the operation's video stopped while it plays (release 12's); whether
+    /// it did anything.
     /// </summary>
     bool Back();
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
@@ -115,7 +116,7 @@ public:
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
     /// <summary>The unit BRIEFING's box shows (the tests); null with none.</summary>
-    std::shared_ptr<MCLogPart> BoxUnit() const { return _BoxUnit.lock(); }
+    std::shared_ptr<MCLogPart> BoxUnit() const { return _BoxUnit.Get(); }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;
@@ -288,7 +289,7 @@ private:
     /// <summary>Port-only: the kind of goods the page shows, or (BRIEFING) PURCHASING last did.</summary>
     MCClassicInventory::MCTab KindShown() const;
     void BriefingSetUp();
-    /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::Unlift), the carry ended.</summary>
+    /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::PutBack), the carry ended.</summary>
     void PutCarryBack();
     /// <summary>BRIEFING's columns let go (one held when the page is left draws its arrow up again on its return).</summary>
     void LetGoColumns();
@@ -414,7 +415,7 @@ private:
     MCClassicParts::MCScroll _MissionScroll;
     std::vector<std::weak_ptr<MCLogPart>> _Ready;
     MCClassicParts::MCScroll _ReadyScroll;
-    std::weak_ptr<MCLogPart> _BoxUnit;
+    MCPlanningActions::MCOpenUnit _BoxUnit;
     MCClassicParts::MCScroll _BoxScroll;
     int _BoxLines = -1;
     std::optional<MCCarry> _Carry;

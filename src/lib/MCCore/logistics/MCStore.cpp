@@ -27,6 +27,32 @@ namespace
         return ResourcePoints < each ? MCStore::MCRefusal::TooPoor : MCStore::MCRefusal::None;
     }
 
+    /// <summary>
+    /// Why <paramref name="quantity"/> at <paramref name="each"/> can't be bought of the <paramref name="available"/> in the
+    /// store (below zero: no limit).
+    /// </summary>
+    MCStore::MCRefusal WhyNotSo(int32_t available, int32_t each, int32_t quantity)
+    {
+        if (available == 0)
+        {
+            return MCStore::MCRefusal::SoldOut;
+        }
+
+        if (available > 0 && available < quantity)
+        {
+            return MCStore::MCRefusal::FewerLeft;
+        }
+
+        return static_cast<int64_t>(each) * quantity > ResourcePoints ? MCStore::MCRefusal::TooPoor
+                                                                      : MCStore::MCRefusal::None;
+    }
+
+    /// <summary><see cref="WhyNotSo"/> of units, which the player's limit of them has room for or not first.</summary>
+    MCStore::MCRefusal WhyNotUnits(int32_t available, int32_t each, int32_t quantity)
+    {
+        return NumUnits() + quantity > MaxUnits() ? MCStore::MCRefusal::Full : WhyNotSo(available, each, quantity);
+    }
+
     /// <summary>The shown variant of <paramref name="purMech"/>.</summary>
     MCPurMechData& Shown(const MCPurMech& purMech)
     {
@@ -252,6 +278,21 @@ MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurVehicle& purVehicle)
 {
     const MCPurVehicleData& data = *purVehicle.Data;
     return data.NumAvailable == 0 ? MCRefusal::SoldOut : Afford(data.Cost);
+}
+
+MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurMechData& variant, int32_t quantity)
+{
+    return WhyNotUnits(variant.NumAvailable, variant.Cost, quantity);
+}
+
+MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurVehicleData& vehicle, int32_t quantity)
+{
+    return WhyNotUnits(vehicle.NumAvailable, vehicle.Cost, quantity);
+}
+
+MCStore::MCRefusal MCStore::WhyNotBuy(const MCLogInventoryItem& part, int32_t quantity)
+{
+    return WhyNotSo(part.Count, MasterComponentList[part.MasterID].ResourcePoints, quantity);
 }
 
 MCStore::MCSale MCStore::Offer(MCLogPart& unit)

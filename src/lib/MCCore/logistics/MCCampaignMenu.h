@@ -417,7 +417,7 @@ public:
     const std::vector<MCSegment>& Ramp() const { return _Ramp; }
     const std::string& WeightNow() const { return _WeightNow; }
     /// <summary>The unit BRIEFING's foot row shows (the card last pressed, or with the keys' focus); its row.</summary>
-    std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.lock(); }
+    std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.Get(); }
     const std::vector<MCUnitRow>& FootRow() const { return _FootRow; }
     /// <summary>
     /// Whether a match's chat shows: always on the remade BRIEFING, on CLASSIC's on its operation tab (release 12's).
@@ -562,12 +562,6 @@ private:
     void ReadBriefing();
     /// <summary>The cards made again from the deploy data (READY AREA's, the drop's).</summary>
     void FillCards();
-    /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the picked unit found again by what it was
-    /// once a co-op seat's state has replaced the lists (MCPlanningActions::Replaced), gone the nearest of its list; its
-    /// key kept as the lists stand.
-    /// </summary>
-    void KeepPick();
     /// <summary>The weight, the ramp and BEGIN MISSION as the drop and the carry stand.</summary>
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
@@ -621,8 +615,10 @@ private:
     void TakeTyped();
     /// <summary>The line typed sent on Enter, as the room's chat sends it, the boxes emptied.</summary>
     void SayTyped(const std::string& typed);
-    /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>).</summary>
+    /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>; CLASSIC's box's own).</summary>
     void EmptySay();
+    /// <summary>CLASSIC's chat box given the line <see cref="_Say"/>, whole.</summary>
+    void SetClassicSay();
     /// <summary>The chat's boxes emptied of a line not sent once the chat's room was left (MCChatView::NewRoom).</summary>
     void EmptySayInNewRoom();
     /// <summary>A press, release or move of the mouse over the document.</summary>
@@ -728,10 +724,7 @@ private:
     std::vector<MCCard> _Ready;
     std::vector<MCGroup> _Groups;
     std::vector<MCCard> _Carried;
-    std::weak_ptr<MCLogPart> _PickedUnit;
-    /// <summary>Port-only: the picked unit's key, and the count of the lists' replacements it was kept at.</summary>
-    std::optional<MCPlanningActions::MCUnitKey> _PickedKey;
-    uint64_t _Replaced = 0;
+    MCPlanningActions::MCOpenUnit _PickedUnit;
     /// <summary>The foot row: the picked unit's (none without one).</summary>
     std::vector<MCUnitRow> _FootRow;
     bool _ChatOpen = true;

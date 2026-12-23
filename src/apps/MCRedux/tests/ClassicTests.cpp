@@ -103,6 +103,10 @@ namespace
     constexpr std::string_view ClassicPickAddress = "127.0.0.1:29413";
     constexpr std::string_view ClassicCarryAddress = "127.0.0.1:29415";
     constexpr std::string_view ClassicGuestAddress = "127.0.0.1:29438";
+    constexpr std::string_view GuestDealsAddress = "127.0.0.1:29551";
+    constexpr std::string_view GuestRefusedAddress = "127.0.0.1:29553";
+    constexpr std::string_view GuestReplacedAddress = "127.0.0.1:29555";
+    constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -3627,6 +3631,33 @@ namespace
 
 namespace
 {
+    /// <summary>A unit put in the drop and BEGIN MISSION pressed in <paramref name="look"/>: its sound, once, no word.</summary>
+    void CheckBeginSound(MCInterfaceStyle look)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        const MCTestGame::KeepPrefs kept;
+        std::optional<MCTestGame::PinnedSaves> saves;
+        StartSales(look, saves);
+        SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+        SettleSales();
+        const std::shared_ptr<MCLogMech> dropped = GlobalLog()->ForceMechList->Mechs.front();
+        MaxDeployTonnage = static_cast<int32_t>(dropped->CurTonnage);
+        DropIn({0})();
+        MCDeploy::Changed();
+        SettleSales();
+        REQUIRE(MCDeploy::CanBegin());
+        MCSaid said;
+        Click(BeginMission);
+        said.Read();
+        // MODERN's buttons click as they're pressed.
+        CHECK_EQ(said.Take(),
+                 std::string(look == MCInterfaceStyle::Classic ? "sounds 0x3a\n" : "sounds 0xf\nsounds 0x3a\n"));
+    }
+
     /// <summary>The longest a repair's slider's last order waits to go (it goes at most every quarter second), in SDL's milliseconds.</summary>
     constexpr uint64_t MostKnobWaitMs = 2000;
 
@@ -3660,6 +3691,56 @@ namespace
         CHECK(answer());
         return taken;
     }
+
+    /// <summary>
+    /// A co-op guest's planning under CLASSIC: the lone host's (<see cref="CoopHostOnClassicMechBay"/>), its campaign made
+    /// a guest's copy, on the looks' script's company. Hands the session; the host's again when done.
+    /// </summary>
+    class MCGuestPlanning
+    {
+    public:
+        explicit MCGuestPlanning(std::string_view address) : _Session(CoopHostOnClassicMechBay(_Saves, address))
+        {
+            REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+            Image = StartingCompany();
+            _Session.Hosting = false;
+        }
+
+        ~MCGuestPlanning() { _Session.Hosting = true; }
+
+        MCGuestPlanning(const MCGuestPlanning&) = delete;
+        MCGuestPlanning& operator=(const MCGuestPlanning&) = delete;
+
+        /// <summary>
+        /// The seat the host's as the script begins, changed by <paramref name="change"/> (what another player's order,
+        /// done first, leaves it), the company's lists all new ones.
+        /// </summary>
+        void HostsSeat(const std::function<void()>& change = {}) const
+        {
+            StartCompany(Image, MCScriptChapter{});
+
+            if (change)
+            {
+                change();
+            }
+        }
+
+        /// <summary>Every order out refused by the host, the oldest first, on its seat as <see cref="HostsSeat"/> has it.</summary>
+        static void Refuse()
+        {
+            for (const MCCoopOrder& order : MCPlanningActions::OrdersOut())
+            {
+                MCCoopSession::Current()->get().OrdersAnswered = order.Number;
+                MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Refused, false);
+            }
+        }
+
+        std::vector<uint8_t> Image;
+
+    private:
+        std::optional<MCTestGame::PinnedSaves> _Saves;
+        MCCoopSession& _Session;
+    };
 }
 
 /// <summary>
@@ -3748,6 +3829,362 @@ TEST_CASE_ISOLATED("game: a co-op guest's planning pages do as the host's in eac
     }
 
     session.Hosting = true;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's deal of more than one order can
+/// count (MCStore::MostInADeal: a host refuses to read one of more) goes in as many as it takes, a sale and a buy, and
+/// done by the host they come to what the guest shows. The whole deal went in one, which the host never read: nothing
+/// was sold, and the guest's planning waited on it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes to the host in several")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestDealsAddress);
+    constexpr int32_t Many = 2 * MCStore::MostInADeal + 1;
+    const auto stocked = []
+    {
+        MCTestGame::StockStore(Many);
+        const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+        const uint8_t part = GlobalLog()->PurchaseComponents->Items.front()->MasterID;
+        const std::shared_ptr<MCLogInventoryItem> spare = own.GetItemInfo(own.GetIndexFromMasterID(part));
+        (spare != nullptr ? spare : MCMechBay::AddSpare(part))->Count = Many;
+        GlobalLog()->ReIndexInventory();
+    };
+
+    for (const bool sale : {true, false})
+    {
+        const MCTest::Scope scope(sale ? "sold" : "bought");
+        guest.HostsSeat(stocked);
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        const int32_t price = MasterComponentList[part.MasterID].ResourcePoints;
+        const auto spares = [&part]
+        {
+            const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+            const std::shared_ptr<MCLogInventoryItem> spare = own.GetItemInfo(own.GetIndexFromMasterID(part.MasterID));
+            return spare != nullptr ? spare->Count : 0;
+        };
+
+        if (sale)
+        {
+            const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+            REQUIRE(MCPlanningActions::SellParts(*own.GetItemInfo(own.GetIndexFromMasterID(part.MasterID)), Many)
+                        .has_value());
+            CHECK_EQ(spares(), 0);
+        }
+        else
+        {
+            ResourcePoints = Many * price;
+            std::shared_ptr<MCLogInventoryItem> spare;
+            REQUIRE(MCPlanningActions::BuyParts(part, Many, price, spare).has_value());
+            CHECK_EQ(spares(), 2 * Many);
+        }
+
+        const int32_t shown = spares();
+        const std::vector<MCCoopOrder> orders = MCPlanningActions::OrdersOut();
+        int32_t dealt = 0;
+
+        for (const MCCoopOrder& order : orders)
+        {
+            CHECK(order.Op == (sale ? MCCoopOp::SellParts : MCCoopOp::BuyParts));
+            CHECK(order.Count <= MCStore::MostInADeal);
+            dealt += order.Count;
+        }
+
+        CHECK_EQ(dealt, Many);
+
+        // The host does them on its own copy of the seat.
+        guest.HostsSeat(stocked);
+
+        if (!sale)
+        {
+            ResourcePoints = Many * price;
+        }
+
+        for (const MCCoopOrder& order : orders)
+        {
+            CHECK(MCCoopOrders::Apply(order) == MCCoopAnswer::Done);
+            MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Done, false);
+        }
+
+        const MCInventoryList& own = *GlobalLog()->ComponentInventory;
+        const std::shared_ptr<MCLogInventoryItem> spare =
+            own.GetItemInfo(own.GetIndexFromMasterID(orders.front().Index));
+        CHECK_EQ(spare != nullptr ? spare->Count : 0, shown);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's buy the host refused says why,
+/// as the host's shop and seat have it. It read "none left" whenever the points were there: with no room for a unit, and
+/// with some left but fewer than asked for. And two refused at once are both read in either look: the second took
+/// the first's place unread.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two refused are both read in each look")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestRefusedAddress);
+    constexpr int32_t Two = 2;
+    const auto noPoints = [] { ResourcePoints = 0; };
+    const auto noneLeft = [] { MCTestGame::StockStore(0); };
+    const auto oneLeft = [] { MCTestGame::StockStore(1); };
+    const auto full = [] { MCTestGame::OwnUnits(OriginalMaxUnits); };
+    const auto buyMechs = []
+    {
+        MCPurMech& mech = *GlobalLog()->PurMechList->Mechs.front();
+        REQUIRE(MCPlanningActions::BuyMechs(mech, Two, mech.Variants[static_cast<size_t>(mech.CurVariant)]->Cost));
+    };
+
+    const auto buyVehicles = []
+    {
+        MCPurVehicle& vehicle = *GlobalLog()->PurVehicleList->Vehicles.front();
+        REQUIRE(MCPlanningActions::BuyVehicles(vehicle, Two, vehicle.Data->Cost));
+    };
+
+    const auto buyParts = []
+    {
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, Two, MasterComponentList[part.MasterID].ResourcePoints, spare));
+    };
+
+    struct MCRefusedBuy
+    {
+        std::string_view What;
+        std::function<void()> Buy;
+        std::function<void()> Changed;
+        std::string_view Why;
+    };
+
+    const std::vector<MCRefusedBuy> buys = {
+        {"'Mechs, no room", buyMechs, full, "no room for more units."},
+        {"'Mechs, none left", buyMechs, noneLeft, "none left."},
+        {"'Mechs, one left", buyMechs, oneLeft, "not that many left."},
+        {"'Mechs, no points", buyMechs, noPoints, "not enough RP."},
+        {"vehicles, no room", buyVehicles, full, "no room for more units."},
+        {"vehicles, one left", buyVehicles, oneLeft, "not that many left."},
+        {"parts, none left", buyParts, noneLeft, "none left."},
+        {"parts, one left", buyParts, oneLeft, "not that many left."},
+        {"parts, no points", buyParts, noPoints, "not enough RP."},
+    };
+
+    for (const MCRefusedBuy& buy : buys)
+    {
+        const MCTest::Scope scope(buy.What);
+        guest.HostsSeat();
+        buy.Buy();
+        guest.HostsSeat(buy.Changed);
+        MCGuestPlanning::Refuse();
+        const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
+        REQUIRE(answered.has_value());
+        CHECK(answered->Sentence.ends_with(std::format("wasn't bought: {}", buy.Why)));
+    }
+
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope scope(classic ? "CLASSIC" : "MODERN");
+        SwitchTo(classic);
+        OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+        guest.HostsSeat();
+        buyVehicles();
+        buyParts();
+        guest.HostsSeat(noneLeft);
+        const std::string vehicle = GlobalLog()->PurVehicleList->Vehicles.front()->Data->Name;
+        const std::string part = MasterComponentList[GlobalLog()->PurchaseComponents->Items.front()->MasterID].Name;
+        MCGuestPlanning::Refuse();
+        Settle();
+        std::string read;
+
+        for (int32_t message = 0; message < Two; ++message)
+        {
+            const std::string words = MCSaid::Words();
+            CHECK(!words.empty());
+            read += words;
+            RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+        }
+
+        CHECK(read.contains(vehicle));
+        CHECK(read.contains(part));
+        CHECK(MCSaid::Words().empty());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host's seat state replaces a co-op guest's
+/// lists under its planning. It waits for a unit carried on BRIEFING in either look and for a slider held in MODERN's
+/// 'MECH BAY, as it did for the other things in hand (the unit was dropped, the slider sprang back). CLASSIC's BRIEFING
+/// goes on with the unit its box shows (it emptied), and its PURCHASING with each store 'Mech's own outline (one could
+/// show another's, kept by where the 'Mech stood in memory).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's planning keeps what's held, boxed and pictured when the host's state comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestReplacedAddress);
+    const auto letGoNow = []
+    {
+        // (What the last frame held counts for one more.)
+        MCTestGame::RunFrame(Frame);
+        MCTestGame::RunFrame(Frame);
+        return !MCPlanningActions::Holding();
+    };
+
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope scope(classic ? "CLASSIC" : "MODERN");
+        SwitchTo(classic);
+        guest.HostsSeat();
+        SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+        SettleSlid();
+        CHECK(letGoNow());
+        Drag(ReadyCard(0), BriefingMap, false);
+        CHECK(MCPlanningActions::Holding());
+        MCTestGame::RunFrame(Frame);
+        CHECK(MCPlanningActions::Holding());
+        LetGo(BriefingMap);
+        CHECK(letGoNow());
+    }
+
+    // MODERN's slider, pressed and held, the mouse off it.
+    guest.HostsSeat(SetUpMechBay);
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    static_cast<void>(WorkOnFirst());
+    CHECK(letGoNow());
+    const Rml::Vector2f slider = MCRemadeTest::Middle(MCRemadeTest::OnRow(SwitchScreen(), "force0", "#armor"));
+    PixelMove(slider.x, slider.y, Frame);
+    PixelButton(SDL_BUTTON_LEFT, true, slider.x, slider.y, Frame);
+    CHECK(MCPlanningActions::Holding());
+    const Rml::Vector2f away = MCRemadeTest::Middle(RemadeAt(Nowhere));
+    PixelMove(away.x, away.y, Frame);
+    MCTestGame::RunFrame(Frame);
+    CHECK(MCPlanningActions::Holding());
+    PixelButton(SDL_BUTTON_LEFT, false, away.x, away.y, Frame);
+    CHECK(letGoNow());
+    static_cast<void>(TakeOrders(*MCCoopSession::Current()));
+
+    // CLASSIC's box.
+    SwitchTo(true);
+    guest.HostsSeat();
+    SwitchScreen().ChooseTab(MCPlanningTab::Briefing);
+    SettleSlid();
+    Click(ReadyCard(1));
+    MCTestGame::RunFrame(Frame);
+    const std::shared_ptr<MCLogMech> second = GlobalLog()->ForceMechList->Mechs[1];
+    REQUIRE(ClassicPages().BoxUnit() == second);
+    guest.HostsSeat();
+    MCTestGame::RunFrame(Frame);
+    REQUIRE(GlobalLog()->ForceMechList->Mechs[1] != second);
+    CHECK(ClassicPages().BoxUnit() == GlobalLog()->ForceMechList->Mechs[1]);
+
+    // CLASSIC's store: each list the host sends made of new 'Mechs, some where another stood.
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    const auto outlines = []
+    {
+        std::vector<std::string> shown;
+        Rml::Context& context = SwitchScreen().Layer().Context();
+
+        for (int document = 0; document < context.GetNumDocuments(); ++document)
+        {
+            Rml::ElementList pictures;
+            context.GetDocument(document)->GetElementsByTagName(pictures, "img");
+
+            for (const Rml::Element* picture : pictures)
+            {
+                const auto source = picture->GetAttribute<Rml::String>("src", "");
+
+                if (picture->IsVisible(true) && source.starts_with(MCRmlArt::ClassicDiagramScheme))
+                {
+                    shown.push_back(source);
+                }
+            }
+        }
+
+        return shown;
+    };
+
+    const std::vector<std::string> before = outlines();
+    REQUIRE(!before.empty());
+    constexpr int32_t States = 8;
+
+    for (int32_t state = 0; state < States; ++state)
+    {
+        guest.HostsSeat();
+        MCTestGame::RunFrame(Frame);
+        MCTestGame::RunFrame(Frame);
+        CHECK(outlines() == before);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the WIP 15 review): a line typed in CLASSIC's BRIEFING's chat box and left unsent goes with its
+/// room, as the remade pages' does: the next match's box is empty. It stood there, a keypress from being sent to other
+/// players.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the next match's box")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(UnsentLineAddress);
+    constexpr int32_t SayX = 60;
+    constexpr int32_t SayY = 310;
+    StageClick(SayX, SayY);
+    Settle();
+    MCTestGuest::RealType("Meet at the bridge");
+    Settle();
+    const auto typed = []
+    {
+        const Rml::Element* say = MCRemadeTest::Find(SwitchScreen(), MCCampaignMenu::ClassicSayId);
+        REQUIRE(say != nullptr);
+        return say->GetAttribute<Rml::String>("value", "");
+    };
+
+    REQUIRE_EQ(typed(), std::string("Meet at the bridge"));
+    // The room left (MCSessionManager's), the page still up.
+    GlobalLog()->ClearChat();
+    Settle();
+    CHECK(typed().empty());
+
+    // What's typed next is its own line, sent whole.
+    MCTestGuest::RealType("Hello");
+    Settle();
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Hello"); }));
+    CHECK(!ChatEndsWith("bridge"));
+}
+
+/// <summary>
+/// 1998's BEGIN MISSION sounded as it sent the player's units off (interface sound 0x3a): it does in both looks (CLASSIC
+/// was silent). One look a test: a mission begun leaves the planning.
+/// </summary>
+TEST_CASE_ISOLATED("game: BEGIN MISSION is heard in CLASSIC as the mission begins")
+{
+    CheckBeginSound(MCInterfaceStyle::Classic);
+}
+
+TEST_CASE_ISOLATED("game: BEGIN MISSION is heard in MODERN as the mission begins")
+{
+    CheckBeginSound(MCInterfaceStyle::Modern);
 }
 
 /// <summary>

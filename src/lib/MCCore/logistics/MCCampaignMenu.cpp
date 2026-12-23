@@ -549,8 +549,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     // BRIEFING's foot row's REFIT ALL and REPAIR ALL: the unit it shows.
-    Listen(FootId, Rml::EventId::Click,
-           [this](Rml::Event& event) { _Logistics->FootClick(event, _PickedUnit.lock()); });
+    Listen(FootId, Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->FootClick(event, _PickedUnit.Get()); });
     OnClick("deal-cancel", [this] { _Logistics->DealCancel(); });
     OnClick("deal-confirm", [this] { _Logistics->DealConfirm(); });
     OnClick("repair-force", [this] { _Logistics->RepairForce(); });
@@ -648,7 +647,7 @@ void MCCampaignScreen::OnStyleLeft()
     else
     {
         _StyleKept->From = {.Kind = static_cast<MCClassicInventory::MCTab>(_Logistics->Kind()),
-                            .Unit = _PickedUnit.lock(),
+                            .Unit = _PickedUnit.Get(),
                             .Worked = _Logistics->LabUnit(),
                             .ToTeam = _ToTeam};
         _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), SayIds[0], _Say);
@@ -722,6 +721,16 @@ void MCCampaignScreen::TakeTyped()
         return;
     }
 
+    SetClassicSay();
+
+    if (std::ranges::find(SayIds, _StyleKept->Typing.Id) != SayIds.end())
+    {
+        TakeTyping(MCCampaignMenu::ClassicSayId, _StyleKept->Typing);
+    }
+}
+
+void MCCampaignScreen::SetClassicSay()
+{
     const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
 
     if (auto* box = say.has_value() ? dynamic_cast<Rml::ElementFormControlInput*>(&say->get()) : nullptr;
@@ -729,11 +738,6 @@ void MCCampaignScreen::TakeTyped()
     {
         box->SetValue(_Say);
         _Classic->TakeSaid(_Say);
-    }
-
-    if (std::ranges::find(SayIds, _StyleKept->Typing.Id) != SayIds.end())
-    {
-        TakeTyping(MCCampaignMenu::ClassicSayId, _StyleKept->Typing);
     }
 }
 
@@ -839,7 +843,7 @@ void MCCampaignScreen::SetUp(MCTab tab)
         return;
     }
 
-    _PickedUnit.reset();
+    _PickedUnit = {};
     FillRemade(true);
 }
 
@@ -1094,6 +1098,12 @@ void MCCampaignScreen::EmptySay()
 {
     _Say.clear();
 
+    // (CLASSIC's box holds its own line.)
+    if (_Classic != nullptr)
+    {
+        SetClassicSay();
+    }
+
     if (_Model != nullptr)
     {
         _Model->Changed("say");
@@ -1104,7 +1114,7 @@ void MCCampaignScreen::EmptySayInNewRoom()
 {
     // Port-only (the WIP 15 review): a line typed and not sent stays with its match while the screen shows again, and
     // goes as the chat does (its room left: the next match's boxes start empty), as the room's own box does.
-    if (_Chat.NewRoom() && !_Say.empty())
+    if (_Chat.NewRoom())
     {
         EmptySay();
     }
@@ -1204,8 +1214,10 @@ void MCCampaignScreen::FillCards()
     }
 
     const bool whyShows = _WhyCard.has_value() && RmlNow() < _WhyUntil;
-    // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's.
-    std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's. (Found again
+    // first: a co-op seat may have replaced the lists since the last frame.)
+    _PickedUnit.Follow();
+    std::shared_ptr<MCLogPart> picked = _PickedUnit.Get();
     const auto inDrop = [](const std::shared_ptr<MCLogPart>& unit)
     {
         return std::ranges::any_of(std::views::iota(size_t{0}, MCDeploy::Slots),
@@ -1308,7 +1320,7 @@ void MCCampaignScreen::FillCards()
 
 bool MCCampaignScreen::PickUnit(const std::shared_ptr<MCLogPart>& unit)
 {
-    if (unit == nullptr || unit == _PickedUnit.lock())
+    if (unit == nullptr || unit == _PickedUnit.Get())
     {
         return false;
     }
@@ -1320,7 +1332,7 @@ bool MCCampaignScreen::PickUnit(const std::shared_ptr<MCLogPart>& unit)
 
 void MCCampaignScreen::FillFoot()
 {
-    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    const std::shared_ptr<MCLogPart> picked = _PickedUnit.Get();
     _FootRow.clear();
 
     if (picked != nullptr && GlobalLog() != nullptr)
@@ -1966,16 +1978,8 @@ void MCCampaignScreen::PutBack()
 
     if (part != nullptr)
     {
-        // Where it was: READY AREA, or its slot again (its tons were taken off it, so it fits).
-        if (carry.FromSlot.has_value() && MCDeploy::Place(*part, *carry.FromSlot) == MCDeploy::MCRefusal::None)
-        {
-            Sound(PlacedSound);
-        }
-        else
-        {
-            MCDeploy::Unlift(*part);
-            Sound(PlacedSound);
-        }
+        MCDeploy::PutBack(*part, carry.FromSlot);
+        Sound(PlacedSound);
     }
 
     FillCards();
@@ -2493,12 +2497,23 @@ void MCCampaignScreen::OnFrame()
 
     if (_Classic != nullptr && _Model != nullptr)
     {
+        if (_Multiplayer)
+        {
+            EmptySayInNewRoom();
+        }
+
         _Classic->Show(*_Model);
         return;
     }
 
     ShowWantedKind();
-    KeepPick();
+    _PickedUnit.Follow();
+
+    // Port-only (co-op): a carried unit holds the host's seat state back until it's put down, as the other tabs' do.
+    if (_Carry.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
 
     if (_Model != nullptr)
     {
@@ -2628,24 +2643,6 @@ void MCCampaignScreen::OnFrame()
     {
         _Model->Changed();
     }
-}
-
-void MCCampaignScreen::KeepPick()
-{
-    if (const uint64_t replaced = MCPlanningActions::Replaced(); replaced != _Replaced)
-    {
-        _Replaced = replaced;
-
-        if (const std::shared_ptr<MCLogPart> unit =
-                _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : nullptr;
-            unit != nullptr)
-        {
-            _PickedUnit = unit;
-        }
-    }
-
-    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
-    _PickedKey = picked != nullptr ? MCPlanningActions::KeyOf(*picked) : std::nullopt;
 }
 
 // MCCampaignMenu

@@ -266,6 +266,20 @@ void MCMechBayClassic::ReturnCarry()
     }
 }
 
+bool MCMechBayClassic::Back()
+{
+    if (!_Carry.has_value())
+    {
+        return false;
+    }
+
+    // The list whole again, where it was scrolled to, its box blank, as a drop back on it leaves it.
+    ReturnCarry();
+    _Inventory.SetUp(_Inventory.Tab(), false, true);
+    PlayLogSound(PlacedSound);
+    return true;
+}
+
 void MCMechBayClassic::Resume(std::optional<MCTab> tab)
 {
     _Inventory.SetUp(tab.value_or(_Inventory.Tab()), tab.has_value(), true);

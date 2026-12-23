@@ -100,8 +100,7 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"PURCHASING", "a 'Mech sold",
          R"(points: 1962775
@@ -153,8 +152,7 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"PURCHASING", "the mission's own 'Mech not sold",
          R"(sounds 0x35
@@ -211,8 +209,7 @@ sounds 0xf
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"PURCHASING", "the last of the part sold",
          R"(points: 1965555
@@ -248,8 +245,7 @@ sounds MechWarrior 2
          R"(sounds 0x35
 )",
          R"(sounds MechWarrior 10
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"PURCHASING", "a MechWarrior let go nowhere",
          R"(sounds 0x35
@@ -385,18 +381,9 @@ force 3: Firestarter W list 3 slot 3 MechWarrior 2=LYNX armour 131 #4ed2c316 eng
 save: #91a4a863
 spare 0: gone
 sounds 0x35
-sounds 0x35
 sounds 0x34
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior -1=- armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
-force 1: Commando A list 1 slot 1 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
-force 2: Commando W list 2 slot 2 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
-force 3: Firestarter W list 3 slot 3 MechWarrior 2=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
-save: #91a4a863
-spare 0: gone
-sounds 0x35
-sounds 0x34
-)"},
+         SameAsModern},
         {"the 'MECH BAY's force", "the 'Mech out of it",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
 force 1: Commando W list 1 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
@@ -458,8 +445,7 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's force", "a force 'Mech let go nowhere",
          R"(sounds 0x35
@@ -470,8 +456,7 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's force", "a vehicle into the force",
          R"(force vehicle 0: Swiftwind list 0 slot 3
@@ -479,16 +464,9 @@ save: #fe334f45
 spare vehicle 0: gone
 worked on: force vehicle 0
 sounds 0x35
-sounds 0x35
 sounds 0x34
 )",
-         R"(force vehicle 0: Swiftwind list 0 slot 3
-save: #fe334f45
-spare vehicle 0: gone
-worked on: force vehicle 0
-sounds 0x35
-sounds 0x34
-)"},
+         SameAsModern},
         {"the 'MECH BAY's force", "the vehicle out of it",
          R"(spare vehicle 0: Swiftwind list 0 slot 3
 save: #5d469dab
@@ -531,29 +509,20 @@ sounds 0x34
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's force", "a 'Mech into a full force",
          R"(sounds 0x35
-sounds 0x35
 sounds 0x33
 says "The Ready Area only has room for 15 units."
 )",
-         R"(sounds 0x35
-sounds 0x33
-says "The Ready Area only has room for 15 units."
-)"},
+         SameAsModern},
         {"the 'MECH BAY's force", "a vehicle into a full force",
          R"(sounds 0x35
-sounds 0x35
 sounds 0x33
 says "The Ready Area only has room for 15 units."
 )",
-         R"(sounds 0x35
-sounds 0x33
-says "The Ready Area only has room for 15 units."
-)"},
+         SameAsModern},
         {"the 'MECH BAY's force", "the 'Mech over the one worked on out",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
 force 1: Commando W list 1 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
@@ -562,7 +531,6 @@ spare 0: Commando A list 0 slot 0 MechWarrior -1=- armour 163 #4e15c17e engine 0
 save: #5d469dab
 force 3: gone
 worked on: force 0
-sounds 0x35
 sounds 0x35
 sounds 0x34
 )",
@@ -601,7 +569,6 @@ spare MechWarrior 1: BEAST list 1
 save: #ee3587c4
 aboard 2: gone
 sounds 0x35
-sounds 0x35
 sounds MechWarrior 2
 )",
          R"(force 0: Commando A list 0 slot 0 MechWarrior -1=- armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
@@ -625,7 +592,6 @@ aboard 2: LYNX assigned
 spare MechWarrior 0: BEAST list 0
 save: #9d866a28
 spare MechWarrior 1: gone
-sounds 0x35
 sounds 0x35
 sounds MechWarrior 2
 )",
@@ -702,8 +668,7 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds MechWarrior 10
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's MechWarriors", "a spare MechWarrior let go nowhere",
          R"(sounds 0x35
@@ -716,15 +681,13 @@ sounds 0x33
          R"(sounds 0x35
 )",
          R"(sounds MechWarrior 10
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's MechWarriors", "a MechWarrior aboard a 'Mech with one",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BARON armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
 aboard 0: BARON assigned
 spare MechWarrior 0: BEAST list 0
 save: #9d866a28
-sounds 0x35
 sounds 0x35
 sounds MechWarrior 2
 )",
@@ -738,7 +701,6 @@ spare MechWarrior 1: HUNTER list 1
 save: #09b05a28
 aboard 2: gone
 sounds 0x35
-sounds 0x35
 sounds MechWarrior 2
 )",
          R"(sounds MechWarrior 10
@@ -749,29 +711,17 @@ sounds 0x33
 spare part SR Missile Pack: x1 list 0 row 2
 save: #8a77b749
 sounds 0x35
-sounds 0x35
 sounds 0x34
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
-spare part SR Missile Pack: x1 list 0 row 2
-save: #8a77b749
-sounds 0x35
-sounds 0x34
-)"},
+         SameAsModern},
         {"the 'MECH BAY's parts and repairs", "the weapon on again",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
 save: #e0a4f762
 spare part SR Missile Pack: gone
 sounds 0x35
-sounds 0x35
 sounds 0x34
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
-save: #e0a4f762
-spare part SR Missile Pack: gone
-sounds 0x35
-sounds 0x34
-)"},
+         SameAsModern},
         {"the 'MECH BAY's parts and repairs", "a weapon let go nowhere",
          R"(sounds 0x35
 sounds 0x33
@@ -784,32 +734,22 @@ sounds 0x34
 )",
          R"(sounds 0x35
 sounds 0x34
-leaves the campaign
 )"},
         {"the 'MECH BAY's parts and repairs", "a weapon off, then let go nowhere",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
 spare part SR Missile Pack: x1 list 0 row 2
 save: #8a77b749
 sounds 0x35
-sounds 0x35
 sounds 0x34
 sounds 0x35
 sounds 0x33
 )",
-         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 5 #a3ae93ab
-spare part SR Missile Pack: x1 list 0 row 2
-save: #8a77b749
-sounds 0x35
-sounds 0x34
-sounds 0x35
-sounds 0x33
-)"},
+         SameAsModern},
         {"the 'MECH BAY's parts and repairs", "Escape with a spare part in hand",
          R"(sounds 0x35
 )",
          R"(sounds 0x35
-sounds 0x33
-leaves the campaign
+sounds 0x34
 )"},
         {"the 'MECH BAY's parts and repairs", "the part on, right button",
          R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
@@ -1046,7 +986,7 @@ sounds 0x34
 )",
          R"(force 0: Commando A list 4 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379 deployed
 aboard 0: BEAST assigned deployed
-drop: 25 tons: 0=force 0
+drop: 25 tons: 4=force 0
 worked on: force 0
 sounds 0x35
 sounds 0x34
@@ -1059,7 +999,7 @@ sounds 0x34
 )",
          R"(force 0: Commando A list 4 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379 deployed
 aboard 0: BEAST assigned deployed
-drop: 25 tons: 0=force 0
+drop: 25 tons: 8=force 0
 sounds 0x35
 sounds 0x34
 )"},
@@ -1079,10 +1019,7 @@ sounds 0x34
          R"(sounds 0x35
 sounds 0x34
 )",
-         R"(sounds 0x35
-sounds 0x33
-leaves the campaign
-)"},
+         SameAsModern},
         {"BRIEFING", "a slot's let go nowhere",
          R"(force 1: Commando W list 4 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
 aboard 1: HUNTER assigned
@@ -1096,13 +1033,7 @@ sounds 0x34
          R"(sounds 0x35
 sounds 0x34
 )",
-         R"(force 1: Commando W list 4 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
-aboard 1: HUNTER assigned
-drop: 25 tons: 0=force 0
-sounds 0x35
-sounds 0x34
-leaves the campaign
-)"},
+         SameAsModern},
         {"BRIEFING", "a slot's back to READY AREA",
          R"(force 0: Commando A list 4 slot 0 MechWarrior 0=BEAST armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
 aboard 0: BEAST assigned

@@ -82,6 +82,7 @@ namespace
     constexpr uint32_t TooHeavyBetty = 0;
     constexpr uint32_t LaunchRefusedBetty = 0x1b;
     constexpr uint32_t IncomingBetty = 0x1a;
+    constexpr uint32_t BeginSound = 0x3a;
 
     /// <summary>The slide between pages' sound (release 12's MCLogistics::Transition).</summary>
     constexpr uint32_t SlideSound = 0x36;
@@ -442,7 +443,7 @@ MCCampaignClassic::MCHandover MCCampaignClassic::Leave()
     _Model.reset();
     // The mouse is over nothing here as it comes back.
     _Ticker.clear();
-    return {.Kind = KindShown(), .Unit = _BoxUnit.lock(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
+    return {.Kind = KindShown(), .Unit = _BoxUnit.Get(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
 }
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
@@ -509,7 +510,7 @@ void MCCampaignClassic::PutCarryBack()
 
     if (const std::shared_ptr<MCLogPart> part = _Carry->Part.lock(); part != nullptr)
     {
-        MCDeploy::Unlift(*part);
+        MCDeploy::PutBack(*part, _Carry->FromSlot);
     }
 
     _Carry.reset();
@@ -525,8 +526,16 @@ bool MCCampaignClassic::Back()
         return true;
     }
 
-    if (_Page == MCTab::Purchasing && _Purchase.Key(false))
+    // (What's in hand is put back where it was picked up, as on the remade pages: it left the campaign with it.)
+    if ((_Page == MCTab::Purchasing && _Purchase.Back()) || (_Page == MCTab::MechBay && _MechBay.Back()))
     {
+        return true;
+    }
+
+    if (_Carry.has_value())
+    {
+        PutCarryBack();
+        PlayLogSound(PlacedSound);
         return true;
     }
 
@@ -567,7 +576,7 @@ bool MCCampaignClassic::OnKey(int key)
         return true;
     }
 
-    return _Page == MCTab::Purchasing && _Purchase.Key(true);
+    return _Page == MCTab::Purchasing && _Purchase.Accept();
 }
 
 void MCCampaignClassic::ShowInventory(MCClassicInventory::MCTab tab)
@@ -1031,7 +1040,7 @@ void MCCampaignClassic::BriefingSetUp()
     _ReadyScroll.SetScrollPos(0.0f);
     MCDeploy::CountTons();
     const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
-    _BoxUnit.reset();
+    _BoxUnit = {};
     _BoxLines = -1;
 
     if (!ready.empty())
@@ -1119,7 +1128,7 @@ void MCCampaignClassic::StopMovie()
 
 void MCCampaignClassic::ShowBox(const std::shared_ptr<MCLogPart>& part)
 {
-    if (part == _BoxUnit.lock())
+    if (part == _BoxUnit.Get())
     {
         return;
     }
@@ -1216,15 +1225,15 @@ void MCCampaignClassic::Drop(int x, int y)
         return;
     }
 
-    // A right-button drop from READY AREA goes to a free slot; a left-button drop to the slot under the mouse, whatever
-    // was there going back to READY AREA.
+    // A right-button drop from READY AREA goes to a free slot, of the group whose key (1, 2 or 3) is held; a left-button
+    // drop to the slot under the mouse, whatever was there going back to READY AREA.
     MCDeploy::MCRefusal placed = MCDeploy::MCRefusal::NoSlot;
 
     if (carry.Right)
     {
         if (!carry.FromSlot.has_value())
         {
-            placed = MCDeploy::Send(*part, std::nullopt);
+            placed = MCDeploy::Send(*part, MCDeploy::HeldGroup());
         }
     }
     else if (const std::optional<size_t> slot = SlotAt(x - _Extra, y); slot.has_value())
@@ -1281,10 +1290,16 @@ void MCCampaignClassic::Launch()
 
     _LaunchPressed = true;
 
-    if (MCDeploy::Begin() == MCDeploy::MCBegin::TooManyUnits)
+    const MCDeploy::MCBegin began = MCDeploy::Begin();
+
+    if (began == MCDeploy::MCBegin::TooManyUnits)
     {
         PlayLogSound(RefusedSound);
         ShowMessage(MCDeploy::TooManyUnitsText());
+    }
+    else if (began == MCDeploy::MCBegin::Ready && MultiPlayer() == nullptr)
+    {
+        PlayLogSound(BeginSound);
     }
 }
 
@@ -1450,7 +1465,7 @@ MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
 bool MCCampaignClassic::Shows(MCPane pane) const
 {
     return (pane != MCPane::Mission || !_OperationTab) && (pane != MCPane::Chat || ChatOpen()) &&
-           (pane != MCPane::Box || !_BoxUnit.expired());
+           (pane != MCPane::Box || _BoxUnit.Get() != nullptr);
 }
 
 MCCampaignClassic::MCPane MCCampaignClassic::PaneAt(int x, int y) const
@@ -1592,6 +1607,12 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
 
 void MCCampaignClassic::BriefingFrame()
 {
+    // Port-only (co-op): a carried unit holds the host's seat state back until it's put down, as on the other pages.
+    if (_Carry.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
+
     // Release 12's Display: the video played once by itself, the frame after the first; a video over closes.
     if (_MovieOver == 0 && MultiPlayer() == nullptr && GlobalLog() != nullptr && GlobalLog()->AutoPlayMovie &&
         MCCampaignMenu::AutoPlaysVideo)
@@ -1751,7 +1772,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     }
 
     // The box: the unit shown, darkened (#box-fade: release 12's darkening as its GPU drew it), or blank.
-    const std::shared_ptr<MCLogPart> shown = _BoxUnit.lock();
+    const std::shared_ptr<MCLogPart> shown = _BoxUnit.Get();
     const std::shared_ptr<MCLogMech> mech = MechOf(shown);
 
     if (mech != nullptr)
@@ -1914,10 +1935,12 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
 
 void MCCampaignClassic::TakeAnswer()
 {
-    // A message or question open holds the host's seat state back until it's answered (its OK may act on its thing).
+    // A message or question open holds the host's seat state back until it's answered (its OK may act on its thing), and
+    // the next refusal, which would take its place unread.
     if (_Message.has_value())
     {
         MCPlanningActions::Busy();
+        return;
     }
 
     const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
@@ -2052,7 +2075,7 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     PaintBriefingLook(painter);
     Keep(model, "c_look", _Look, std::move(look));
     Keep(model, "c_box_fade", _BoxFade,
-         _BoxUnit.lock() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
+         _BoxUnit.Get() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
 
     std::vector<MCDrawn> mission;
     MCPainter missionPainter(mission);
@@ -2271,7 +2294,7 @@ void MCCampaignClassic::PaintBriefingPicture(MCPainter& stage, int x, int y, int
     stage.Fill(x, y, width, height, Wiped);
     PaintBriefingLook(stage);
 
-    if (_BoxUnit.lock() != nullptr)
+    if (_BoxUnit.Get() != nullptr)
     {
         stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
     }
@@ -2611,6 +2634,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
                                                                  : std::vector<MCClassicMatch::MCLight>();
     FollowChat(model);
     TakeAnswer();
+    _BoxUnit.Follow();
 
     if (_Page == MCTab::Purchasing)
     {
