@@ -172,6 +172,8 @@ uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double take
 {
     static ProbeTrace trace;
     static const uint64_t pin = ProbeNumber("MC_QUEUE_PIN", 0);
+    static const bool since = ProbeNumber("MC_QUEUE_SINCE", 0) != 0;
+    static uint64_t gaveUp = 0;
     static const uint64_t longWait = ProbeNumber("MC_QUEUE_LONG", ClearForAfterShort);
     trace.Frames.push_back({static_cast<float>(workMs), static_cast<float>(takenGapMs), static_cast<float>(_Frames)});
     if (pin != 0) { _Frames = static_cast<uint32_t>(pin); return _Frames; }
@@ -199,9 +201,10 @@ uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double take
     if (_Frames == Fewest && oldestNear != 0 && _Frame - oldestNear < NearWithin)
     {
         _Frames = Most;
+        gaveUp = _Frame;
         _ClearWait = _FewestFrom.has_value() && _Frame - *_FewestFrom < LastedFor ? longWait : ClearFor;
     }
-    else if (_Frames == Most && _Frame - _LastUnclear >= _ClearWait)
+    else if (since ? _Frames == Most && _Frame - _LastUnclear >= ClearFor && (_ClearWait == ClearFor || _Frame - gaveUp >= _ClearWait) : _Frames == Most && _Frame - _LastUnclear >= _ClearWait)
     {
         _Frames = Fewest;
         _FewestFrom = _Frame;
