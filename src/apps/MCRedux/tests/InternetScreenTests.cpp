@@ -11,6 +11,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "fakes/MCServiceScript.h"
 #include "fakes/MCUnansweredNet.h"
+#include "gui/MCGuiChatWindow.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpPlayer.h"
@@ -1824,6 +1825,83 @@ TEST_CASE_ISOLATED("game: an internet host's room keeps its mission on the servi
     CHECK(service.Room()->at("battle") == true);
     CHECK_EQ(listedMission(), mission);
     IsMPlayerGame = false;
+}
+
+namespace
+{
+    /// <summary>
+    /// Bob's room, on <paramref name="port"/>, left to this game as he drops, in the battle (<paramref name="battle"/>) or
+    /// in the room: this game lists it so on the service, on its mission.
+    /// </summary>
+    void CheckLeftGameListed(std::string_view port, bool battle)
+    {
+        constexpr std::string_view Mission = "Arena";
+        constexpr int32_t MatchPlayers = 3;
+        const MCTestGame::SaveGameCleanup saves;
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCServicesScope scope(list, service);
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        auto bob = std::make_unique<MCTestGuest::Host>();
+        REQUIRE(bob->Open(port, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+        MCTestGuest::JoinFromLan(port, "ANN");
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        MCSessionManager& manager = *game->SessionManager;
+        const uint32_t ann = manager.MyPlayerID;
+        bob->SendNumbers(ann, {bob->Id(), ann});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+        game->HostID = game->ServerID = bob->Id();
+
+        // (A game of its own on the service stands for the one it takes over: what it says of the room is looked at.)
+        REQUIRE(manager.BeginInternet(true, {}, true));
+        GlobalLog()->Room.MissionName = Mission;
+        REQUIRE(SettleUntil([&] { return manager.Internet->Update() == MCInternetGame::Stage::Ready; }));
+
+        // Bob's START; then the mission, the room's screens let go (a campaign's stands in for it).
+        if (battle)
+        {
+            bob->Lock();
+            Settle();
+            MCGameContext::Current().SetMultiPlayer(nullptr);
+            const bool missionStarted = MCTestGame::StartCampaignMission();
+            MCGameContext::Current().SetMultiPlayer(game);
+            REQUIRE(missionStarted);
+            REQUIRE(GlobalLog() == nullptr);
+            // (As a match's scenario has it: Bob's leave is said in the chat, and the match goes on with the others.)
+            game->ChatCallback = ScenarioChatCallback;
+            NumLanPlayers = MatchPlayers;
+            game->InMission = true;
+            IsMPlayerGame = true;
+        }
+
+        bob.reset();
+        REQUIRE(SettleUntil([&] { return manager.IsHost && service.Room().has_value(); }));
+        CHECK(service.Room()->at("battle") == battle);
+        CHECK_EQ(service.Room()->value("mission", std::string()), std::string(Mission));
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): an internet game whose host drops in the battle is listed in battle, on its mission, by the
+/// player it's left to. Red before: it was listed as an open room with no map, which nobody who picked it could join.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet battle its host dropped from is still listed in battle, on its mission")
+{
+    if (MCTestGame::Available())
+    {
+        CheckLeftGameListed("29696", true);
+    }
+}
+
+/// <summary>Port-only (Redux HD): an internet room its host dropped from before its match is listed open.</summary>
+TEST_CASE_ISOLATED("game: an internet room its host dropped from is listed open")
+{
+    if (MCTestGame::Available())
+    {
+        CheckLeftGameListed("29697", false);
+    }
 }
 
 /// <summary>

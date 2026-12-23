@@ -841,8 +841,9 @@ private:
     /// <summary>Set once the host locked the session (no new players).</summary>
     bool _SessionLocked = false;
     /// <summary>
-    /// Port-only (Redux HD): the mission the host's room last showed on the service's list, kept for its battle once its
-    /// room's screens are gone (the REMATCH live check, 7 Dec: the list lost the map's name as the host's battle began).
+    /// Port-only (Redux HD): the mission this game's room last showed (a guest's too: the session may be left to it), kept
+    /// for the service's list in its battle once the room's screens are gone (the REMATCH live check, 7 Dec: the list lost
+    /// the map's name as the host's battle began).
     /// </summary>
     std::string _ListedMission;
     /// <summary>Port-only (Redux HD): the last TCP/IP connection's address (<see cref="TcpAddress"/>).</summary>

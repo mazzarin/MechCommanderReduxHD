@@ -756,6 +756,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   got another seat, or waited for the host to seat them.
 - **Redux HD.** A player whose own room once came back from an update can follow another host through one. Before, their
   game looked for their old room by its name, and never found the host's.
+- **Redux HD.** An internet game whose host drops in the battle stays listed as in battle, on its map. Before, it was
+  listed as an open room with no map, which nobody could join.
 
 ### Graphics and Text
 

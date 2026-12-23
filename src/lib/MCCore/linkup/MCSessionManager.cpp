@@ -1098,6 +1098,13 @@ void MCSessionManager::TendInternet()
     // its place on the service is gone (Update says why in the log).
     Internet->Update();
     const std::shared_ptr<MCFidpSession> session = CurrentSession();
+    const bool inRoom = GlobalLog() != nullptr && GlobalLog()->Room.Made();
+
+    // (A guest's too: the battle may be left to it.)
+    if (inRoom)
+    {
+        _ListedMission = GlobalLog()->Room.MissionName;
+    }
 
     if (!IsHost || session == nullptr)
     {
@@ -1111,16 +1118,14 @@ void MCSessionManager::TendInternet()
 
     // The room as the service's list shows it, with the mission the host picked on its room's screen. Port-only (Redux
     // HD): in battle, once its room's screens are gone (MCMission::StartScenario), the mission it last showed.
+    // Port fix (Redux HD): in battle too when its first host locked it (LockSession), the session since left to this
+    // machine: it was listed as an open room, which nobody who picked it could join.
+    const bool closed = (session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0;
     MCServiceRoom room{.Name = session->Name,
                        .Max = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
-                       .Battle = GameStarted || _SessionLocked};
+                       .Battle = GameStarted || _SessionLocked || closed};
 
-    if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
-    {
-        room.Mission = GlobalLog()->Room.MissionName;
-        _ListedMission = room.Mission;
-    }
-    else if (room.Battle)
+    if (inRoom || room.Battle)
     {
         room.Mission = _ListedMission;
     }
