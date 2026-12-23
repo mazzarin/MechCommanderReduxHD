@@ -982,6 +982,12 @@
     <ClCompile Include="network\MCMultiPlayerSend.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCNameFilter.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCNameWords.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCRejoinNote.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2806,6 +2812,12 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMultiPlayerMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCNameFilter.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCNameWords.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRejoinNote.h">

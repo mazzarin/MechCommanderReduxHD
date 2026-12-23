@@ -1576,6 +1576,11 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
             static_cast<int>(game.size()), game.data(), message.Data.size());
 }
 
+std::string MCServicePlainLetters(uint32_t codePoint)
+{
+    return PlainOf(MCInput::CodePointToWindows1252(codePoint));
+}
+
 std::string MCServiceName(std::string_view text, size_t most, std::string_view fallback)
 {
     std::string name;
@@ -1588,7 +1593,7 @@ std::string MCServiceName(std::string_view text, size_t most, std::string_view f
     while (left > 0)
     {
         const char* start = at;
-        const int letter = MCInput::CodePointToWindows1252(SDL_StepUTF8(&at, &left));
+        const std::string letters = MCServicePlainLetters(SDL_StepUTF8(&at, &left));
 
         // (SDL stops at a NUL without passing it.)
         if (at == start)
@@ -1596,7 +1601,7 @@ std::string MCServiceName(std::string_view text, size_t most, std::string_view f
             break;
         }
 
-        for (const char plain : PlainOf(letter))
+        for (const char plain : letters)
         {
             // Runs of spaces as one, none leading.
             if (plain != ' ' || (!name.empty() && name.back() != ' '))
