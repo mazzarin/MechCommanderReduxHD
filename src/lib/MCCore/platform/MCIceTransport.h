@@ -216,6 +216,8 @@ public:
         /// silent link to a host (MCDirectPlay::SetHostService).
         /// </summary>
         std::chrono::milliseconds Gone{5000};
+        /// <summary>Port-only (Redux HD): the clock <see cref="Gone"/> goes by: none, the steady clock (a test's own).</summary>
+        std::function<std::chrono::steady_clock::time_point()> GoneClock;
     };
 
     /// <summary>
@@ -404,6 +406,8 @@ private:
     /// <summary>Moves the service's signals and the links' bytes along (under the lock).</summary>
     void Pump();
     void Hear(const MCIceSignaling::Heard& heard);
+    /// <summary>Port-only (Redux HD): the time now by <see cref="Deadlines::GoneClock"/>.</summary>
+    std::chrono::steady_clock::time_point GoneNow() const;
     /// <summary>What was heard about the link <paramref name="id"/>: a signal, or the service's bytes for it.</summary>
     void HearOnLink(uint32_t id, Link& link, const MCIceSignaling::Heard& heard);
     /// <summary>Reads the frames <paramref name="link"/> received; false when one can't be taken (it can't be trusted).</summary>
