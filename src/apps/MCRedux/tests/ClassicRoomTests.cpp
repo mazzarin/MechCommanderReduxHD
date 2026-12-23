@@ -293,6 +293,188 @@ namespace
         return {Places::PointsLeft[team] + In, Places::PointsFillTop + Places::PointsFillHeight / 2, true};
     }
 
+    /// <summary>A team's tech base, by <paramref name="choice"/>: ALL, the Inner Sphere's, the Clans'.</summary>
+    MCSpot Tech(size_t team, size_t choice)
+    {
+        constexpr int32_t In = 8;
+        const std::array lefts = {Places::TechAllLeft, Places::TechIsLeft, Places::TechClanLeft};
+        return {lefts[choice][team] + In, Places::TechTop + Places::TechHeight / 2, true};
+    }
+
+    /// <summary>How far in a small control's corner a press is.</summary>
+    constexpr int32_t InCorner = 3;
+
+    MCSpot SpinUp(size_t team)
+    {
+        return {Places::SpinLeft[team] + InCorner, Places::SpinUpTop + InCorner, true};
+    }
+
+    MCSpot SpinDown(size_t team)
+    {
+        return {Places::SpinLeft[team] + InCorner, Places::SpinDownTop + InCorner, true};
+    }
+
+    MCSpot TeamToggle()
+    {
+        return {Places::BoxLeft + MCClassicTokens::ChatBox::TeamLeft + InCorner, Places::BoxTop + InCorner, false};
+    }
+
+    /// <summary>The first player's light.</summary>
+    MCSpot FirstLight()
+    {
+        return {MCClassicTokens::Lights::LightsLeft + InCorner, InCorner, true};
+    }
+
+    /// <summary>The chat's scroll bar's up arrow.</summary>
+    MCSpot ChatUp()
+    {
+        return {OptionPlaces::Left + Places::ScrollLeft + InCorner, OptionPlaces::Top + Places::HistoryTop + InCorner,
+                true};
+    }
+
+    /// <summary>The chat's history, <paramref name="down"/> its top.</summary>
+    MCSpot History(int32_t down)
+    {
+        return {OptionPlaces::Left + Places::HistoryLeft + InCorner, OptionPlaces::Top + Places::HistoryTop + down,
+                false};
+    }
+
+    /// <summary>MATCH OPTIONS' scroll bar's track, <paramref name="down"/> its top.</summary>
+    MCSpot OptionTrack(int32_t down)
+    {
+        return {OptionPlaces::Left + OptionPlaces::ScrollBarLeft + InCorner,
+                OptionPlaces::Top + OptionPlaces::RowsTop + down, true};
+    }
+
+    MCSpot LoadMap()
+    {
+        constexpr int32_t In = 8;
+        return {Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + In, true};
+    }
+
+    MCSpot Exit()
+    {
+        namespace Bar = MCClassicTokens::Campaign;
+        constexpr int32_t Along = 60;
+        constexpr int32_t In = 8;
+        return {Bar::ButtonLeft + Along, Bar::ButtonTop + Bar::ButtonStep + In, false};
+    }
+
+    /// <summary>
+    /// What a press at a place of 0.7.3's room lands on: the nearest element there that hears anything or has an id, by
+    /// both, and how far in it the place is, in the stage's pixels.
+    /// </summary>
+    struct MCLanding
+    {
+        std::string On;
+        float Left = 0.0f;
+        float Top = 0.0f;
+    };
+
+    MCLanding LandingOf(MCSpot spot)
+    {
+        constexpr std::string_view Hears = "data-event-";
+        const auto [x, y] = At(spot.X, spot.Y, spot.Right);
+
+        for (Rml::Element* at = MCRmlFlow::Menus().Menus().Context().GetElementAtPoint({x, y}); at != nullptr;
+             at = at->GetParentNode())
+        {
+            std::string heard;
+
+            for (const auto& [name, value] : at->GetAttributes())
+            {
+                if (name.starts_with(Hears))
+                {
+                    heard += std::format(" {}={}", name, value.Get<Rml::String>());
+                }
+            }
+
+            if (!heard.empty() || !at->GetId().empty())
+            {
+                const Rml::Vector2f place = at->GetAbsoluteOffset(Rml::BoxArea::Border);
+                return {.On = std::format("{}#{}{}", at->GetTagName(), at->GetId(), heard),
+                        .Left = static_cast<float>(spot.X + (spot.Right ? Classic().Wide : 0)) - place.x,
+                        .Top = static_cast<float>(spot.Y) - place.y};
+            }
+        }
+
+        return {.On = "nothing"};
+    }
+
+    /// <summary>
+    /// The room's controls by name, each at its place, with a player on each team as <see cref="DoRoomActions"/> leaves
+    /// it: those shown whichever tab is in front, then the chat's own, or MATCH OPTIONS' with <paramref name="options"/>.
+    /// </summary>
+    std::vector<std::pair<std::string, MCSpot>> Controls(bool options)
+    {
+        std::vector<std::pair<std::string, MCSpot>> controls{
+            {"the PLAYER LIST", PoolName(0)},    {"LOAD MAP", LoadMap()},
+            {"EXIT MULTIPLAYER", Exit()},        {"the style's switch", StyleSwitchSpot()},
+            {"the chat's box", ChatKeys()},      {"TEAM", TeamToggle()},
+            {"the first light", FirstLight()},   {"the chat's tab", ChatTab()},
+            {"MATCH OPTIONS' tab", OptionsTab()}};
+
+        for (const size_t team : {size_t{0}, size_t{1}})
+        {
+            controls.emplace_back(std::format("team {}'s RP", team + 1), Points(team));
+            controls.emplace_back(std::format("team {}'s RP up", team + 1), SpinUp(team));
+            controls.emplace_back(std::format("team {}'s RP down", team + 1), SpinDown(team));
+
+            for (const size_t choice : {size_t{0}, size_t{1}, size_t{2}})
+            {
+                controls.emplace_back(std::format("team {}'s tech base {}", team + 1, choice), Tech(team, choice));
+            }
+
+            for (int32_t slot = 0; slot < Players / 2; ++slot)
+            {
+                controls.emplace_back(std::format("team {}'s place {}", team + 1, slot + 1), TeamPlace(team, slot));
+            }
+        }
+
+        if (!options)
+        {
+            controls.emplace_back("the chat's up arrow", ChatUp());
+            controls.emplace_back("the chat's history", History(InCorner));
+            return controls;
+        }
+
+        for (int32_t row = 0; row < OptionPlaces::VisibleRows; ++row)
+        {
+            controls.emplace_back(std::format("MATCH OPTIONS' row {}", row + 1), OptionRow(row));
+        }
+
+        controls.emplace_back("MATCH OPTIONS' scroll bar", OptionTrack(InCorner));
+        return controls;
+    }
+
+    std::map<std::string, MCLanding> Landings(bool options)
+    {
+        std::map<std::string, MCLanding> landings;
+
+        for (const auto& [name, spot] : Controls(options))
+        {
+            landings.emplace(name, LandingOf(spot));
+        }
+
+        return landings;
+    }
+
+    /// <summary>Each control where it was in the stage, and a press at its place landing on it, as in <paramref name="as"/>.</summary>
+    void CheckLandings(const std::map<std::string, MCLanding>& as, bool options)
+    {
+        // An element's edge on the stage, a pixel's rounding either way.
+        constexpr float Rounding = 1.0f;
+
+        for (const auto& [name, landing] : Landings(options))
+        {
+            const MCTest::Scope control(name);
+            const MCLanding& was = as.at(name);
+            CHECK_EQ(landing.On, was.On);
+            CHECK(std::abs(landing.Left - was.Left) <= Rounding);
+            CHECK(std::abs(landing.Top - was.Top) <= Rounding);
+        }
+    }
+
     int8_t TeamOf(uint32_t id)
     {
         const std::vector<MCRoomModel::MCPlayer> players = Room().Players();
@@ -353,12 +535,9 @@ namespace
         // Team 1's tech base and points, typed.
         for (const int8_t tech : {MCRoomModel::All, MCRoomModel::Clan, MCRoomModel::InnerSphere})
         {
-            constexpr int32_t In = 8;
             const int choice = tech == MCRoomModel::All ? 0 : tech == MCRoomModel::InnerSphere ? 1 : 2;
-            const int32_t left = std::array{Places::TechAllLeft, Places::TechIsLeft,
-                                            Places::TechClanLeft}[static_cast<size_t>(choice)][0];
             act([&] { MCTestGuest::RealClickOn(*Find("#tech1").GetChild(choice)); },
-                [&] { Click({left + In, Places::TechTop + Places::TechHeight / 2, true}); });
+                [&] { Click(Tech(0, static_cast<size_t>(choice))); });
             CHECK_EQ(Room().TechBase(MCRoomModel::Team1), tech);
         }
 
@@ -425,8 +604,7 @@ namespace
         CHECK_EQ(OptionChoice(WeatherRow), weather);
 
         // CHOOSE MAP over the room, and REMOVE's question on the guest, each left by Escape.
-        act([&] { MCTestGuest::RealClickOn(Find("#choose-map")); },
-            [&] { Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true}); });
+        act([&] { MCTestGuest::RealClickOn(Find("#choose-map")); }, [&] { Click(LoadMap()); });
         CHECK(ChooseMapWindowShown());
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         Settle();
@@ -501,36 +679,33 @@ namespace
         // The lists and the points are read as the model has them.
         const int32_t points = Room().Points(MCRoomModel::Team1);
         constexpr int32_t Step = 1000;
-        constexpr int32_t In = 3;
         // Down a list, its rows above and below the point.
         constexpr int32_t Middle = 60;
-        Click({Places::SpinLeft[0] + In, Places::SpinUpTop + In, true});
+        Click(SpinUp(0));
         CHECK_EQ(Room().Points(MCRoomModel::Team1), points + Step);
-        Click({Places::SpinLeft[0] + In, Places::SpinDownTop + In, true});
+        Click(SpinDown(0));
         CHECK_EQ(Room().Points(MCRoomModel::Team1), points);
 
         // TEAM in and out; the light names its player on the ticker.
-        const MCSpot team{Places::BoxLeft + MCClassicTokens::ChatBox::TeamLeft + In, Places::BoxTop + In, false};
+        const MCSpot team = TeamToggle();
         const bool toTeam = Classic().TeamChat;
         Click(team);
         CHECK_EQ(Classic().TeamChat, !toTeam);
         Click(team);
         CHECK_EQ(Classic().TeamChat, toTeam);
-        Move({MCClassicTokens::Lights::LightsLeft + In, In, true});
+        Move(FirstLight());
         Settle();
         CHECK_EQ(Classic().Ticker, std::string(HostName));
 
         // The chat's scroll bar: its up arrow, the wheel over the history.
         const int32_t end = Classic().ChatOffset;
-        const int32_t barX = OptionPlaces::Left + Places::ScrollLeft + In;
-        Click({barX, OptionPlaces::Top + Places::HistoryTop + In, true});
+        Click(ChatUp());
         CHECK(Classic().ChatOffset < end);
-        Move({OptionPlaces::Left + Places::HistoryLeft + In, OptionPlaces::Top + Places::HistoryTop + In, false});
+        Move(History(InCorner));
         MCScreenInput::RealWheel(-Players);
         Settle();
         CHECK_EQ(Classic().ChatOffset, end);
-        const MCSpot chat{OptionPlaces::Left + Places::HistoryLeft + In,
-                          OptionPlaces::Top + Places::HistoryTop + Middle, false};
+        const MCSpot chat = History(Middle);
         MCClassicStage::CheckScrolls(At(chat.X, chat.Y, chat.Right), StepDown(chat, 1),
                                      [] { return Classic().ChatOffset; });
 
@@ -591,17 +766,16 @@ namespace
         }
 
         CHECK_EQ(Classic().FirstOption, most);
-        const int32_t trackX = OptionPlaces::Left + OptionPlaces::ScrollBarLeft + In;
-        const int32_t trackTop = OptionPlaces::Top + OptionPlaces::RowsTop;
-        const int32_t trackFoot = trackTop + OptionPlaces::TrackHeight;
         constexpr int32_t FarOff = 100;
-        Drag({trackX, trackFoot - In, true}, {trackX, trackTop - FarOff / 2, true});
+        const MCSpot top = OptionTrack(InCorner);
+        const MCSpot foot = OptionTrack(OptionPlaces::TrackHeight - InCorner);
+        Drag(foot, OptionTrack(-FarOff / 2));
         CHECK_EQ(Classic().FirstOption, 0);
-        Drag({trackX, trackTop + In, true}, {trackX, trackFoot + FarOff, true});
+        Drag(top, OptionTrack(OptionPlaces::TrackHeight + FarOff));
         CHECK_EQ(Classic().FirstOption, most);
-        Click({trackX, trackTop + In, true});
+        Click(top);
         CHECK_EQ(Classic().FirstOption, std::max(most - OptionPlaces::VisibleRows, 0));
-        Click({trackX, trackFoot - In, true});
+        Click(foot);
         CHECK_EQ(Classic().FirstOption, most);
         MCScreenInput::RealWheel(rows);
         Settle();
@@ -665,8 +839,11 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
 }
 
 /// <summary>
-/// Port-only (CLASSIC): 0.7.3's room at every window size: the actions the remade skin's test does, and all it has of its
-/// own (its spinners, TEAM, lights, both scroll bars, every match option stepped both ways), then EXIT MULTIPLAYER.
+/// Port-only (CLASSIC): 0.7.3's room: the actions the remade skin's test does, and all it has of its own (its spinners,
+/// TEAM, lights, both scroll bars, every match option stepped both ways), at 1998's window size. At every other, each of
+/// its controls is where it was on the stage and under a press at its place, and a click and a drag of the mouse do what
+/// they did (every action again at each size said no more, for 150 s of the suite's processor time); then EXIT
+/// MULTIPLAYER.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the room the same, CLASSIC's at every window")
 {
@@ -679,26 +856,35 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
     HostRoom(ClassicAddress, true);
     const std::unique_ptr<Guest> guest = JoinRoom(ClassicAddress, GuestName);
     const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const auto [firstWidth, firstHeight] = Windows.front();
+    SetWindow(firstWidth, firstHeight);
+    DoRoomActions(host, guest->Id());
+    ClickClassicOwn();
+    const std::map<std::string, MCLanding> chatFront = Landings(false);
+    Click(OptionsTab());
+    REQUIRE(Classic().OptionsFront);
+    const std::map<std::string, MCLanding> optionsFront = Landings(true);
+    Click(ChatTab());
+    CHECK(!Classic().OptionsFront);
 
     for (const auto& [width, height] : Windows)
     {
         const MCTest::Scope window(std::format("{}x{}", width, height));
         SetWindow(width, height);
         CHECK_EQ(Classic().Wide, MCRmlClassic::FillingWidth(width, height) - MCRmlClassic::ScreenWidth);
-
-        for (const uint32_t player : {host, guest->Id()})
-        {
-            Screen().Drop(player, MCRoomModel::NoTeam, 0);
-        }
-
-        Settle();
-        DoRoomActions(host, guest->Id());
-        ClickClassicOwn();
+        CheckLandings(chatFront, false);
+        Click(OptionsTab());
+        CHECK(Classic().OptionsFront);
+        CheckLandings(optionsFront, true);
+        Click(ChatTab());
+        CHECK(!Classic().OptionsFront);
+        Drag(TeamPlace(0, 0), PoolName(1));
+        CHECK_EQ(TeamOf(host), MCRoomModel::NoTeam);
+        Drag(PoolName(0), TeamPlace(0, 0));
+        CHECK_EQ(TeamOf(host), MCRoomModel::Team1);
     }
 
-    constexpr int32_t In = 60;
-    Click({MCClassicTokens::Campaign::ButtonLeft + In,
-           MCClassicTokens::Campaign::ButtonTop + MCClassicTokens::Campaign::ButtonStep + 8, false});
+    Click(Exit());
     CHECK(SettleUntil([] { return !RoomScreenShown(); }));
 }
 
