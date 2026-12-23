@@ -319,6 +319,15 @@ namespace MCTestGuest
         return watched != _WatchedMessages.end() ? watched->second : std::vector<std::vector<uint8_t>>();
     }
 
+    std::vector<std::string> Guest::ChatHeard()
+    {
+        std::vector<std::string> lines;
+        std::ranges::transform(Watched(MCMPMessageType::Chat), std::back_inserter(lines),
+                               [](const std::vector<uint8_t>& message)
+                               { return std::string(MessageText(message, sizeof(MCMPChatMessage))); });
+        return lines;
+    }
+
     void Guest::RecordAll(std::optional<uint32_t> from)
     {
         _RecordedFrom = from.value_or(0);
