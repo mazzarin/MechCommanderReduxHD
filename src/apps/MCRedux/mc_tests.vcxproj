@@ -1032,6 +1032,7 @@
     <ClCompile Include="tests\UpdaterTests.cpp" />
     <ClCompile Include="tests\UpdateScreenTests.cpp" />
     <ClCompile Include="tests\UploadSlotsTests.cpp" />
+    <ClCompile Include="tests\VersionTests.cpp" />
     <ClCompile Include="tests\VfxFontImageTests.cpp" />
     <ClCompile Include="tests\VfxGameHelperTests.cpp" />
     <ClCompile Include="tests\VfxPolygonTests.cpp" />
@@ -1101,6 +1102,7 @@
     <ClInclude Include="tests\MCTestGuest.h" />
     <ClInclude Include="tests\MCTestHost.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
+    <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\SavedPlay.h" />

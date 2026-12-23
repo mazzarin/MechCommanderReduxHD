@@ -485,6 +485,9 @@
     <ClCompile Include="tests\UploadSlotsTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\VersionTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\VfxFontImageTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -664,6 +667,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestShapes.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestVersion.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTwoGames.h">

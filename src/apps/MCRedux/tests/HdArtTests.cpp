@@ -150,7 +150,7 @@
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
-#include "MCVersion.h"
+#include "MCTestVersion.h"
 #include <RmlUi/Core/Box.h>
 #include <random>
 #if __has_include(<execinfo.h>) && __has_include(<dlfcn.h>)
@@ -14103,7 +14103,7 @@ TEST_CASE_ISOLATED("tool: --sharp-menus pictures the menus with HD art on or off
     REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::On);
     // The main menu names this build's version under its window, as the app's does (from its updater: a stand-in
     // here, set once the menu is made, so ORIGINAL CINEMA stays).
-    const MCTestUpdater::MCFakeUpdater updater(MC_VERSION_SHOWN);
+    const MCTestUpdater::MCFakeUpdater updater(MCTestVersion::Shown());
 
     int32_t width = 3024;
     int32_t height = 1890;

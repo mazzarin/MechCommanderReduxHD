@@ -7,7 +7,7 @@
 #include "../MCGameFolder.h"
 #include "../MCHttpGet.h"
 #include "MCTest.h"
-#include "MCVersion.h"
+#include "MCTestVersion.h"
 #include "MCTestGuest.h"
 #include "MCTestHost.h"
 #include "RemadeScreens.h"
@@ -3803,7 +3803,7 @@ TEST_CASE("first start: the start's log keeps SDL's lines with their times under
         log.Stop();
         SDL_Log("Updates: a line after the log stopped");
         const std::string text = log.Text();
-        CHECK(text.starts_with(std::format("MechCommander Redux HD {}\n", MC_VERSION_SHOWN)));
+        CHECK(text.starts_with(std::format("MechCommander Redux HD {}\n", MCTestVersion::Shown())));
         CHECK(text.find(" UTC\n") != std::string::npos);
         CHECK(text.find("Updates: keys.json from somewhere: no answer\n") != std::string::npos);
         CHECK(text.find("Getting the content for ~") != std::string::npos);

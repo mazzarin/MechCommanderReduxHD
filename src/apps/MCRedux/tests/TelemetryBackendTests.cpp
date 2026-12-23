@@ -2,7 +2,7 @@
 #include "../MCTelemetryBackend.h"
 #include "MCCommandPipe.h"
 #include "MCTest.h"
-#include "MCVersion.h"
+#include "MCTestVersion.h"
 #include "platform/MCFileSystem.h"
 
 #include <algorithm>
@@ -105,7 +105,7 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
         REQUIRE(backend != nullptr);
         const MCTelemetry::MCMachine machine = backend->Machine();
         CHECK(machine.Platform == ThisPlatform);
-        CHECK(machine.AppVersion == MC_VERSION_SHOWN);
+        CHECK(machine.AppVersion == MCTestVersion::Shown());
         // Windows' is the maker and the model, a space between: one of them at least.
         CHECK(machine.Model.find_first_not_of(' ') != std::string::npos);
         CHECK(!machine.Cpu.empty());

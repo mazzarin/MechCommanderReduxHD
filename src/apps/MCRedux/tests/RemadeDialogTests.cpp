@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "MCScratchFolder.h"
-#include "MCVersion.h"
+#include "MCTestVersion.h"
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -45,8 +45,6 @@ namespace
     /// <summary>A message in the 1998 dialog's capitals, and the remade dialog's sentence for it.</summary>
     constexpr std::string_view OldMessage = "THE GAME SAYS SOMETHING.";
     constexpr std::string_view SaidMessage = "The game says something.";
-    /// <summary>The version box's words in the remade dialog: this build's version, under the game's name.</summary>
-    constexpr std::string_view VersionWords = "Version " MC_VERSION_SHOWN;
 
     void RunFrames(int32_t frames)
     {
@@ -54,9 +52,9 @@ namespace
         {
             MCTestGame::RunFrame(FrameSeconds);
         }
-    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     }
 
+    /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
     void RunWhileChanging()
     {
         MCTestGame::RunWhileChanging(FrameSeconds);
@@ -177,7 +175,7 @@ TEST_CASE_ISOLATED("game: the version box over the battlefield is the remade dia
     const bool cheats = CheatsOn;
     CheatsOn = true;
     // As the program tells it as it starts.
-    AppVersion = MC_VERSION_SHOWN;
+    AppVersion = MCTestVersion::Shown();
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_LCTRL, true, SDL_KMOD_LCTRL);
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_LALT, true, static_cast<SDL_Keymod>(SDL_KMOD_LCTRL | SDL_KMOD_LALT));
     MCScreenInput::RealKey(SDL_SCANCODE_V, static_cast<SDL_Keymod>(SDL_KMOD_LCTRL | SDL_KMOD_LALT));
@@ -190,7 +188,8 @@ TEST_CASE_ISOLATED("game: the version box over the battlefield is the remade dia
     REQUIRE(dialog);
     REQUIRE(dialog->Shown());
     CHECK_EQ(dialog->Said().Eyebrow, std::string(MCReportTitle));
-    CHECK_EQ(dialog->Said().Text, std::string(VersionWords));
+    // This build's version, under the game's name.
+    CHECK_EQ(dialog->Said().Text, std::format("Version {}", MCTestVersion::Shown()));
     CHECK(!Menus().Menus().Showing());
     CheckLaidOut(Menus().Mission(), "dialog_version");
 
