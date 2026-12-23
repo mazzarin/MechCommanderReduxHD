@@ -58,9 +58,9 @@ namespace
 
     /// <summary>
     /// Port-only: the battle interface's pictures with words painted in 1998's small letters: the pilot's skills on the
-    /// DATA page; ARMOR, FRONT, PAYLOAD and REAR, inside their frames; the ranges' C, S, M and L, in their boxes; the G
-    /// LosTech has on GUARD's shield (1998's is bare there, as is its HD copy); TEAM on its side by the chat. A button's
-    /// three pictures have them in one place.
+    /// DATA page; ARMOR, FRONT, PAYLOAD and REAR, inside their frames; the ranges' C, S, M and L, in their boxes; TEAM
+    /// on its side by the chat. A button's three pictures have them in one place. LosTech's G on GUARD's shield is left to
+    /// its HD copy, whose shield lies a pixel right of LosTech's own (it is 1998's).
     /// </summary>
     constexpr auto PaintedWords = std::to_array<MCPaintedWords>({
         {"mfddwn00.tga", {36, 44, 73, 77}},
@@ -72,7 +72,6 @@ namespace
         {"mfdcb?01.tga", {13, 7, 19, 14}},
         {"mfdcb?02.tga", {12, 7, 18, 14}},
         {"mfdcb?03.tga", {12, 7, 18, 14}},
-        {"mfdcb?04.tga", {13, 7, 18, 12}},
         {"mfdsb?00.tga", {1, 1, 10, 24}},
     });
 
