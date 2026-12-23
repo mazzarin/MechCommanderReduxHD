@@ -2331,7 +2331,7 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
         {
             // Port fix: a session this game has left already isn't lost: its host's leaving, taken in the same frame just
             // before, had ended a co-op planning and left it; the loss then asked a session that was gone for its players.
-            if (Game().SessionManager->CurrentSession() == nullptr)
+            if (Game().SessionManager->CurrentConnection == MCNetProtocol::None)
             {
                 break;
             }
