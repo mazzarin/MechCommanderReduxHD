@@ -111,6 +111,7 @@ namespace
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
+    constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4366,6 +4367,71 @@ TEST_CASE_ISOLATED("game: a co-op guest's planning keeps what's held, boxed and 
         MCTestGame::RunFrame(Frame);
         CHECK(outlines() == before);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md's INTERFACE STYLE): a store 'Mech's variant picked in CLASSIC is the one MODERN shows
+/// after F7, though the shop was read again meanwhile (the host's answer to a purchase): the older pick, MODERN's own, came
+/// back, and BUY bought that. One picked in MODERN is there still after a purchase made on another of CLASSIC's pages.
+/// </summary>
+TEST_CASE_ISOLATED("game: the 'Mech variant picked in CLASSIC is MODERN's after F7, the shop changed meanwhile")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestVariantAddress);
+    constexpr int32_t VariantA = 0;
+    constexpr int32_t VariantW = 1;
+    constexpr int32_t Stock = 5;
+    constexpr int32_t VariantWX = 393;
+    constexpr int32_t VariantWY = 32;
+    constexpr int32_t EnoughPoints = 100'000;
+    guest.HostsSeat(
+        []
+        {
+            MCTestGame::StockStore(Stock);
+            ResourcePoints = EnoughPoints;
+        });
+    MCCoopHostSide::MCHostsGame host;
+    const auto shown = [] { return GlobalLog()->PurMechList->Mechs.front()->CurVariant; };
+    const auto purchase = [&host]
+    {
+        MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
+        const uint64_t replaced = MCPlanningActions::Replaced();
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+        REQUIRE(MCPlanningActions::Replaced() != replaced);
+        SettleSlid();
+    };
+
+    SwitchTo(false);
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    REQUIRE_EQ(shown(), VariantA);
+    SwitchTo(true);
+    StageClick(VariantWX, VariantWY);
+    SettleSlid();
+    REQUIRE_EQ(shown(), VariantW);
+    purchase();
+    REQUIRE_EQ(shown(), VariantW);
+    SwitchTo(false);
+    SettleSlid();
+    CHECK_EQ(shown(), VariantW);
+
+    // The purchase on CLASSIC's 'MECH BAY, whose page doesn't show the variants.
+    SwitchScreen().Logistics().ChooseVariantOf(0, VariantW);
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    SwitchTo(true);
+    purchase();
+    SwitchTo(false);
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    CHECK_EQ(shown(), VariantW);
 }
 
 /// <summary>

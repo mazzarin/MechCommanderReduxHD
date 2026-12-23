@@ -646,6 +646,7 @@ void MCCampaignScreen::OnStyleLeft()
         }
 
         _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), MCCampaignMenu::ClassicSayId, _Say);
+        _Logistics->KeepVariants(_Classic->Purchase().ShownVariants());
         _ParkedClassic = std::move(_Classic);
     }
     else
