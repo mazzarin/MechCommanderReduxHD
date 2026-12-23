@@ -159,16 +159,24 @@ uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double take
         _NextNear = (_NextNear + 1) % NearToQueue;
     }
 
+    if (workMs >= LoadMs)
+    {
+        _FewestFrom.reset();
+        _ClearWait = ClearFor;
+    }
+
     // The oldest of the last near frames.
     const uint64_t oldestNear = _NearAt[_NextNear];
 
     if (_Frames == Fewest && oldestNear != 0 && _Frame - oldestNear < NearWithin)
     {
         _Frames = Most;
+        _ClearWait = _FewestFrom.has_value() && _Frame - *_FewestFrom < LastedFor ? ClearForAfterShort : ClearFor;
     }
-    else if (_Frames == Most && _Frame - _LastUnclear >= ClearFor)
+    else if (_Frames == Most && _Frame - _LastUnclear >= _ClearWait)
     {
         _Frames = Fewest;
+        _FewestFrom = _Frame;
     }
 
     return _Frames;
