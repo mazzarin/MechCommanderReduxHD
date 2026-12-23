@@ -127,6 +127,12 @@ namespace MCLobbyUpdate
     bool Restart();
 
     /// <summary>
+    /// A start with -rejoin is in its room again: a guest's room has kept its place once, and keeps none for its next
+    /// update.
+    /// </summary>
+    void BackInRoom();
+
+    /// <summary>
     /// Each frame: a restart's moment, and the restart called off when the update no longer installs; the places kept
     /// for updating guests; a guest's wait for its host.
     /// </summary>

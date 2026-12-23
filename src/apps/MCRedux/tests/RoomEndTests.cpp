@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCFakeUpdaterBackend.h"
 #include "MCInternetSpots.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
@@ -1043,6 +1044,29 @@ namespace
         return manager;
     }
 
+    /// <summary>
+    /// This game's internet game: Bob's (<paramref name="bobsGame"/>), joined by its code on the stand-in service, its link
+    /// open.
+    /// </summary>
+    void JoinBobsInternetGame(MCSessionManager& manager, const MCInternetSpots::MCBobsGame& bobsGame)
+    {
+        REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                static_cast<void>(bobsGame.Game->Update());
+                return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+            }));
+    }
+
+    /// <summary>An update found, downloaded and ready to install (its backend the test's stand-in).</summary>
+    void UpdateReady()
+    {
+        MCUpdater::Found("0.6.1 (830)", "Rooms come back after an update.");
+        MCUpdater::Answer(MCUpdater::MCAnswer::Install);
+        MCUpdater::Ready();
+    }
+
     /// <summary>BOB's game tells this one which rules and features it has: this build's.</summary>
     void BobSaysWhatItHas(Host& bob, const MCSessionManager& manager)
     {
@@ -1385,13 +1409,7 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search f
 
     // The match's internet game: Bob's, joined, its link open.
     MCInternetSpots::MCBobsGame bobsGame;
-    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
-    REQUIRE(SettleUntil(
-        [&]
-        {
-            static_cast<void>(bobsGame.Game->Update());
-            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
-        }));
+    JoinBobsInternetGame(manager, bobsGame);
     const std::shared_ptr<MCResultsScreen> results = PlayToResults();
     REQUIRE(results != nullptr);
 
@@ -1406,6 +1424,91 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search f
     CHECK_EQ(manager.TcpAddress(), std::string(MCFakeGames::GameCode));
     CHECK(Mission()->State == MCMissionState::Results);
     CHECK(results->RematchShown());
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest whose RESTART into an update was called off (BOB's START crossed it) has used its room's
+/// one kept place: no RESTART there again. The rematch's room is another, whose host has kept no one's place, and so is
+/// the next one it joins: RESTART in both. Red before: none in either, until the game was closed. BOB's rooms are on the
+/// loopback, this game's internet game a join of Bob's on the stand-in service, as RESTART comes back to internet rooms.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose restart was called off has RESTART in the rematch's room and in the next one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29877";
+    constexpr std::string_view NextPort = "29879";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    UpdateReady();
+
+    // RESTART in the room, before the match (at the results here, no frame of a match played meanwhile); BOB's START
+    // crosses it: called off, the room's place for this game used.
+    REQUIRE(PlayToResults() != nullptr);
+    const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+    match->InMission = false;
+    REQUIRE(MCLobbyUpdate::CanRestart());
+
+    {
+        ManualClock clock;
+        REQUIRE(MCLobbyUpdate::Restart());
+        match->InMission = true;
+        clock.Advance(MCLobbyUpdate::SendTime);
+        MCLobbyUpdate::Frame();
+        REQUIRE(SettleUntil([&bob] { return bob->RestartOffs() == 1; }));
+    }
+
+    match->InMission = false;
+    CHECK(!MCLobbyUpdate::CanRestart());
+    match->InMission = true;
+
+    // REMATCH: BOB's next session, on the loopback, and its room. The internet game's gone from under the match's session
+    // first, for this game to look for the next there (EndInternet would leave the match's too).
+    manager.Internet->End();
+    manager.Internet.reset();
+    bob->Lock();
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+    Host bobNext;
+    REQUIRE(bobNext.Open(Port, "BOB", "BOB'S GAME"));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    MCRoomEnd::Rematch();
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && MCTestGuest::InRoom(); }));
+    JoinBobsInternetGame(manager, bobsGame);
+    const auto restartsIn = [](Host& host)
+    {
+        BobSaysWhatItHas(host, *MultiPlayer()->SessionManager);
+        return SettleUntil(MCLobbyUpdate::CanRestart);
+    };
+
+    CHECK(restartsIn(bobNext));
+
+    // LEAVE, then another host's room.
+    manager.EndInternet();
+    MCRoomEnd::Leave();
+    REQUIRE(SettleUntil(OnLan));
+    Host cat;
+    REQUIRE(cat.Open(NextPort, "CAT", "CAT'S GAME"));
+    JoinFromLan(NextPort, "ANN");
+    JoinBobsInternetGame(*MultiPlayer()->SessionManager, bobsGame);
+    CHECK(restartsIn(cat));
     IsMPlayerGame = false;
 }
 
@@ -1448,13 +1551,7 @@ namespace
         MCSessionManager& manager = JoinBobsMatch(bob, port);
         const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
         MCInternetSpots::MCBobsGame bobsGame;
-        REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
-        REQUIRE(SettleUntil(
-            [&]
-            {
-                static_cast<void>(bobsGame.Game->Update());
-                return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
-            }));
+        JoinBobsInternetGame(manager, bobsGame);
         REQUIRE(PlayToResults() != nullptr);
         match->PrepareScenarioReceived = loading;
         match->InMission = !loading;
@@ -2329,6 +2426,49 @@ TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION from the menus keeps the r
 }
 
 /// <summary>
+/// Port-only (Redux HD): a co-op host's room open again after the mission without BOB's, his game past the wait and still
+/// on its results: the host's RESTART into an update waits for his room, as it waits for a joiner's game to open it. His
+/// results would miss the word and he'd take the host's leaving for a lost connection. ANN's is open, and is no wait. Red
+/// before: his pings from the room before the mission counted. This game's internet game is a join of Bob's on the
+/// stand-in service, as RESTART comes back to internet rooms.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's restart waits for a guest whose room hasn't opened again after the mission")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29881", MCMatchFeature::Supported);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(SettleUntil(
+        [&] { return manager.GetPlayer(game.Ann.Id())->HeardPing && manager.GetPlayer(game.Bob.Id())->HeardPing; }));
+    ManualClock clock;
+    game.Results->Rematch();
+    REQUIRE(SettleUntil([&] { return !game.Ann.RoomEnds().empty() && !game.Bob.RoomEnds().empty(); }));
+    game.Ann.SendSeatsInPlace(manager.MyPlayerID);
+    Settle();
+    clock.Advance(MCRoomEnd::ReturnWait);
+    CheckRoomKept(game.Session);
+
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    UpdateReady();
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    CHECK(!MCLobbyUpdate::ReadyText().empty());
+
+    game.Bob.SendSeatsInPlace(manager.MyPlayerID);
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
+}
+
+/// <summary>
 /// Port-only (the same): with a guest of 0.9.2 or earlier (no FromMenus), whose game doesn't go on in the session, the
 /// room is hosted again for everyone, as before: both guests told to join it again.
 /// </summary>
@@ -2415,13 +2555,7 @@ TEST_CASE_ISOLATED(
 
     // The match's internet game, Bob's, his socket still in to the service: it won't hand the game on yet.
     MCInternetSpots::MCBobsGame bobsGame;
-    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
-    REQUIRE(SettleUntil(
-        [&]
-        {
-            static_cast<void>(bobsGame.Game->Update());
-            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
-        }));
+    JoinBobsInternetGame(manager, bobsGame);
     MCRoomEnd::MatchStarts();
     MultiPlayer()->InMission = true;
     IsMPlayerGame = true;
@@ -2625,13 +2759,7 @@ TEST_CASE_ISOLATED("game: BACK on INTERNET after a match goes to MULTIPLAYER")
 
     // The match's internet game: Bob's, joined, its link open; the match started in it.
     MCInternetSpots::MCBobsGame bobsGame;
-    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
-    REQUIRE(SettleUntil(
-        [&]
-        {
-            static_cast<void>(bobsGame.Game->Update());
-            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
-        }));
+    JoinBobsInternetGame(manager, bobsGame);
     MCRoomEnd::MatchStarts();
     DoneThenBack(MCGamesWhere::Internet, MCLeaveBy::Click);
     bob.Close();

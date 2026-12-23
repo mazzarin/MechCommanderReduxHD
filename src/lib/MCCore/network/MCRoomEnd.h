@@ -263,6 +263,13 @@ namespace MCRoomEnd
     void Rematch();
 
     /// <summary>
+    /// Port-only (Redux HD), the host: whether its co-op room opened again after the mission without guest
+    /// <paramref name="playerId"/>'s, which hasn't opened since (its results still up): until
+    /// <see cref="RoomOpenedBy"/>, or the next match's start.
+    /// </summary>
+    bool RoomYetToOpen(uint32_t playerId);
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest
     /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a co-op host's NEXT
     /// MISSION waits for it no longer, and its game is told the campaign's seats again.
