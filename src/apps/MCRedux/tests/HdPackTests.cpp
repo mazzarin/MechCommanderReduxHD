@@ -4400,10 +4400,10 @@ TEST_CASE("hd art: the hold keeps a mission's packet and heads streams as stored
 
 /// <summary>
 /// Port-only: while the game's display draws in software (which draws the original's battlefield, never the pack's), a
-/// mission reads and holds none of the pack for it: no hold, no archive opened, no shape file's frames read, no mech,
-/// object or crater tied to its frames. The menus' diagrams still are, and <c>-hdhold on</c> still holds.
+/// mission reads and holds none of the pack for it: no hold from its briefing or its load, <c>-hdhold on</c> or not, no
+/// archive opened for it, and no mech tied to its frames. The menus' diagrams still are.
 /// </summary>
-TEST_CASE("hd art: a battle drawn in software reads and holds none of the pack")
+TEST_CASE_ISOLATED("hd art: a battle drawn in software reads and holds none of the pack")
 {
     const ReaderScope readers({.Readers = 1});
     const int previous = GHdArt;
@@ -4429,6 +4429,24 @@ TEST_CASE("hd art: a battle drawn in software reads and holds none of the pack")
         return made;
     };
 
+    // The pack's archive asked for and held from the mission's briefing, then its load.
+    const auto holdMission = [&pack]
+    {
+        constexpr std::string_view Mission = "SOFTWARE01";
+        std::vector<std::filesystem::path> folders;
+
+        for (const MCHdArt::PacketAhead& packet : pack.Packets())
+        {
+            folders.push_back(packet.Folder);
+        }
+
+        MCHdArt::StartBriefingHold(Mission, folders, false);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::WaitForHold();
+        MCHdArt::StartLoadFill(Mission);
+        MCHdArt::FinishLoadFill([] {});
+    };
+
     // No display (the tools, most tests): the pack's, as ever.
     CHECK(MCHdArt::BattlefieldDrawn());
     CHECK(MCHdArt::HoldWanted());
@@ -4447,22 +4465,27 @@ TEST_CASE("hd art: a battle drawn in software reads and holds none of the pack")
         CHECK(!MCHdArt::HoldWanted());
         CHECK(!MCHdArt::BriefingHoldWanted());
 
-        pack.Open();
-        HoldAndWait();
-        CHECK_EQ(MCHdArt::HeldBytes(), size_t{0});
         CHECK(!MCHdArt::Attached(shape()->FrameList()));
         const auto owner = std::make_shared<const int>(0);
         MCHdArt::Attach(table, owner, icon);
         CHECK(MCHdArt::Attached(table));
 
-        MCHdArt::SetReaderSettings({.Readers = 1, .Hold = true});
-        HoldAndWait();
-        CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
-        MCHdArt::LetGoHold();
+        for (const std::optional<bool> asked : {std::optional<bool>(), std::optional(true)})
+        {
+            MCHdArt::SetReaderSettings({.Readers = 1, .Hold = asked});
+            holdMission();
+            CHECK_EQ(MCHdArt::HeldBytes(), size_t{0});
+        }
+
         MCInput::Attach({});
     }
 
+    // The display gone, the same mission's is held: what was asked above would have been.
     CHECK(MCHdArt::BattlefieldDrawn());
+    MCHdArt::SetReaderSettings({.Readers = 1});
+    holdMission();
+    CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+    MCHdArt::LetGoHold();
     GHdArt = previous;
 }
 

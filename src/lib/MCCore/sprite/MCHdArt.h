@@ -1421,10 +1421,10 @@ namespace MCHdArt
     constexpr uint64_t HoldRunBytes = uint64_t{4} << 20;
 
     /// <summary>
-    /// Port-only: whether a mission's art is held (<see cref="StartHold"/>): <see cref="ReaderSettings::Hold"/> when set
-    /// (the tests' and benchmarks' <c>-hdhold</c>; on, every byte, whatever the room), else unless a display's software
-    /// renderer draws the battlefield (<see cref="BattlefieldDrawn"/>), as much as the plan's room takes (<see
-    /// cref="HoldRoom"/>).
+    /// Port-only: whether a mission's art is held (<see cref="StartHold"/>): never while a display's software renderer
+    /// draws the battlefield (<see cref="BattlefieldDrawn"/>); else <see cref="ReaderSettings::Hold"/> when set (the
+    /// tests' and benchmarks' <c>-hdhold</c>; on, every byte, whatever the room), else always, as much as the plan's
+    /// room takes (<see cref="HoldRoom"/>).
     /// </summary>
     bool HoldWanted();
 

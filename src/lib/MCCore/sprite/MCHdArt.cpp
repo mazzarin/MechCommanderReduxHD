@@ -9456,7 +9456,7 @@ size_t MCHdArt::ReaderReads()
 
 bool MCHdArt::HoldWanted()
 {
-    return GetReaderSettings().Hold.value_or(!SoftwareDraws());
+    return !SoftwareDraws() && GetReaderSettings().Hold.value_or(true);
 }
 
 std::optional<uint64_t> MCHdArt::HoldRoom()

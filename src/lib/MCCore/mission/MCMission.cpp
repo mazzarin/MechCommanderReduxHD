@@ -461,7 +461,12 @@ void MCMission::KeepLists(MCMissionLists&& lists)
 
 auto StartMissionHold(const std::string& mission) -> void
 {
-    MCHdArt::StartBriefingHold(mission, MCHdArt::BriefingFolders(mission), MCSceneLights::ReliefMapsOn());
+    // Its list made only for a hold: making it opens the ground's archives.
+    if (MCHdArt::BriefingHoldWanted())
+    {
+        MCHdArt::StartBriefingHold(mission, MCHdArt::BriefingFolders(mission), MCSceneLights::ReliefMapsOn());
+    }
+
     MCFilesAhead::ReadPiecesAhead(MCHdArt::MissionFilePieces(mission));
 }
 
