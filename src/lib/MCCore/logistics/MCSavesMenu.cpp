@@ -1333,10 +1333,11 @@ void MCSavesScreen::LeaveAndLoad(const std::string& name, const std::optional<st
         .Answer = std::string(MCSavesMenu::LoadWord),
         .Asks = true,
         .Answered =
-            [name, package, inMission = save->get().InMission.has_value()]
+            [name, package]
         {
-            inMission ? MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused)
-                      : MCMissionSave::LeaveForCampaign(name, package);
+            MCSaves::Game().MadeInMission(name, package)
+                ? MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused)
+                : MCMissionSave::LeaveForCampaign(name, package);
         },
     });
 }

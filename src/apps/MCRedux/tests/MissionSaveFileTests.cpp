@@ -1171,6 +1171,47 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
 }
 
 /// <summary>
+/// LOAD goes by the save's file as it is, not by what the list last saw in it: a battle's put there since (a copy of the
+/// saves restored by another program) goes to its battle. Red before: loaded as the campaign's save the list had.
+/// </summary>
+TEST_CASE_ISOLATED("game: LOAD GAME goes to the battle of a save whose file changed since the list was made")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const int32_t savedTurn = Turn;
+    const MCMissionSaveFile battle = MCMissionSave::Take(MCMissionSave::MCMadeBy::QuickSave);
+    ToMainMenuFromTheBattle();
+
+    // The list's: a campaign's save (a start file is one).
+    Put(QuickSaveFile(), BytesOf(MCFileSystem::Resolve(SavePath + "start1.pkk")));
+    MCSaves::Game().Refresh();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    FinishChange();
+    REQUIRE(WaitFor([] { return !MCSaves::Game().Looking(); }));
+    const std::string name = QuickSaveFile().stem().string();
+    REQUIRE(MCSaves::Game().Find(name).has_value());
+    REQUIRE(!MCSaves::Game().Find(name)->get().InMission.has_value());
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    const auto row = std::ranges::find(load.Saves(), name);
+    REQUIRE(row != load.Saves().end());
+    load.Pick(static_cast<int>(row - load.Saves().begin()));
+
+    REQUIRE(battle.Write(QuickSaveFile()));
+    CHECK(MCSaves::Game().MadeInMission(name, std::nullopt));
+    load.PressMain();
+    ComesInPaused();
+    CHECK_EQ(Turn, savedTurn);
+}
+
+/// <summary>
 /// A save that turns out bad in a battle leaves the player in the battle: refused at the press (a file of its launch's
 /// gone), or found once its mission is in, with the battle before it taken out: that comes back as it was, paused.
 /// START MISSION goes to the save's mission from there, CANCEL on with the battle.

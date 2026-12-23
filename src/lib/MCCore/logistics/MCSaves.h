@@ -178,7 +178,11 @@ public:
         bool IsSolo() const { return InMission.has_value() && InMission->Solo.has_value(); }
     };
 
-    /// <summary>Port-only (the same): whether save <paramref name="name"/> of <paramref name="package"/>'s campaign was made in a battle.</summary>
+    /// <summary>
+    /// Port-only (the same): whether save <paramref name="name"/> of <paramref name="package"/>'s campaign was made in a
+    /// battle, by its file as it is now: another program may have changed it since the list looked. The list's look for one
+    /// that can't be read.
+    /// </summary>
     bool MadeInMission(std::string_view name, const std::optional<std::string>& package) const;
 
     /// <summary>
@@ -822,6 +826,9 @@ private:
 
     /// <summary>Whether <paramref name="package"/> is the one in play (none: the release's own).</summary>
     static bool InPlay(const std::optional<std::string>& package);
+
+    /// <summary>What reads the files of <paramref name="package"/>'s data; none for the one in play, read as the game reads its own.</summary>
+    static std::optional<MCFanCampaign::MCReader> ReaderOf(const std::optional<std::string>& package);
 
     /// <summary><paramref name="campaign"/>'s data's scenarios and names as kept, forgotten when its package's name changed.</summary>
     MCFacts& KeptFacts(const MCLookedCampaign& campaign);

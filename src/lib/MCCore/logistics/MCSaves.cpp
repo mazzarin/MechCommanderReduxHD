@@ -523,6 +523,15 @@ bool MCSaves::MCSave::IsQuick() const
 
 bool MCSaves::MadeInMission(std::string_view name, const std::optional<std::string>& package) const
 {
+    std::optional<MCFanCampaign::MCReader> reader = ReaderOf(package);
+    MCPacketFile packets;
+    MCFitIniFile settings;
+
+    if (OpenSettings(SaveFile(name), packets, settings, MCOptionalOf(reader.has_value() ? &*reader : nullptr)))
+    {
+        return InMissionOf(settings).has_value();
+    }
+
     const MCOptionalRef<const MCSave> save = Find(name, package);
     return save.has_value() && save->get().InMission.has_value();
 }
@@ -888,6 +897,11 @@ auto MCSaves::InPlayCampaign() -> MCLookedCampaign
 bool MCSaves::InPlay(const std::optional<std::string>& package)
 {
     return MCFanCampaign::InPlayId() == package;
+}
+
+std::optional<MCFanCampaign::MCReader> MCSaves::ReaderOf(const std::optional<std::string>& package)
+{
+    return InPlay(package) ? std::nullopt : std::optional<MCFanCampaign::MCReader>(std::in_place, package);
 }
 
 auto MCSaves::KeptFacts(const MCLookedCampaign& campaign) -> MCFacts&
@@ -2179,13 +2193,7 @@ int32_t MCSaves::RefusalAhead(std::string_view name, bool solo, std::span<const 
 std::expected<std::vector<uint8_t>, int32_t> MCSaves::ReadFile(std::string_view name,
                                                                const std::optional<std::string>& package)
 {
-    std::optional<MCFanCampaign::MCReader> reader;
-
-    if (!InPlay(package))
-    {
-        reader.emplace(package);
-    }
-
+    std::optional<MCFanCampaign::MCReader> reader = ReaderOf(package);
     MCFile file;
 
     if (const int32_t opened = OpenIn(file, SaveFile(name), MCOptionalOf(reader.has_value() ? &*reader : nullptr));
