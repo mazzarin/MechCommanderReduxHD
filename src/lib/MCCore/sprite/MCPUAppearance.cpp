@@ -46,9 +46,10 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): the rows an open gate's parts stand at in the draw list, from its middle's (pixels down): its
-    /// floor's top edge, and the line between the posts under each of them.
+    /// floor's, as far past its top edge as a vehicle's picture reaches down from the vehicle's middle (one on its way in
+    /// or out there is over the floor too), and the line between the posts under each of them.
     /// </summary>
-    constexpr int32_t GateFloorRow = -32;
+    constexpr int32_t GateFloorRow = -48;
     constexpr int32_t GateFarPostRow = -28;
     constexpr int32_t GateNearPostRow = 17;
     /// <summary>Past either side of a gate's picture (pixels from its middle).</summary>

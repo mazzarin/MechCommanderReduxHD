@@ -185,6 +185,10 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
     // before it.
     constexpr auto Along = std::to_array<int32_t>({-26, 0, 26});
     constexpr auto Behind = std::to_array<int32_t>({-8, 6});
+    // On its way in or out at the far side: its middle past the floor's edge there, its near end still over the floor.
+    constexpr int32_t PastFloor = -28;
+    // At most this many of its pixels there are the gate's: a post's edge.
+    constexpr int32_t PostEdge = 8;
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
     REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
@@ -295,6 +299,12 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
             for (const std::shared_ptr<MCMover>& unit : {mech, vehicle})
             {
                 MCTest::Scope unitScope(unit == mech ? "a 'Mech" : "a vehicle");
+                const MCThrough leaving =
+                    pictures("", unit, middle + MCVector2D(0.0f, LineMiddle + static_cast<float>(PastFloor)), middle);
+                MCTest::Scope leavingScope(
+                    std::format("past the floor, {} of {} pixels right", leaving.Opening.Right, leaving.Opening.All));
+                CHECK(leaving.Opening.All > 0);
+                CHECK(leaving.Opening.All - leaving.Opening.Right <= PostEdge);
 
                 for (const int32_t along : Along)
                 {
