@@ -193,9 +193,21 @@ namespace
     /// <summary>A package's campaign.json in <paramref name="install"/>'s Campaigns\ for <paramref name="id"/>, as <paramref name="text"/>.</summary>
     void WriteManifest(const std::filesystem::path& install, std::string_view id, std::string_view text)
     {
-        Write(install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id) /
-                  MCFileSystem::FromUtf8(MCFanCampaign::Manifest),
-              text);
+        // The game reads a manifest again when its size or write time changes: one written over another of its size within
+        // a tick of the disk's clock ("{}", then "[]") would be taken for the one before.
+        constexpr std::chrono::seconds LaterThanTheLast{2};
+        const std::filesystem::path manifest = install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                                               MCFileSystem::FromUtf8(id) /
+                                               MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
+        const std::optional<std::filesystem::file_time_type> last =
+            std::filesystem::exists(manifest) ? std::optional(std::filesystem::last_write_time(manifest))
+                                              : std::nullopt;
+        Write(manifest, text);
+
+        if (last.has_value())
+        {
+            std::filesystem::last_write_time(manifest, *last + LaterThanTheLast);
+        }
     }
 
     /// <summary>

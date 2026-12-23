@@ -738,7 +738,7 @@ TEST_CASE_ISOLATED("game: a strike's click held as F8's quick load is refused do
     std::vector<uint8_t> bytes = BytesOf(QuickSaveFile());
     bytes[bytes.size() / 2] ^= 0xff;
     Put(QuickSaveFile(), bytes);
-    MCSaves::Game().Look();
+    MCSaves::Game().Refresh();
 
     // The sensor strike armed by its button, and its click held in the view's middle.
     constexpr size_t sensorButton = 2;
@@ -883,7 +883,8 @@ namespace
         REQUIRE(file.has_value());
         change(*file);
         REQUIRE(file->Write(QuickSaveFile()));
-        MCSaves::Game().Look();
+        // (MCSaves::Look leaves a look under way to end, as the main menu's may be: its list the one before this change.)
+        MCSaves::Game().Refresh();
     }
 
     /// <summary>The change of screen running, and any it leads to, done.</summary>
@@ -1013,7 +1014,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         }
 
         REQUIRE(made.Write(QuickSaveFile()));
-        MCSaves::Game().Look();
+        MCSaves::Game().Refresh();
     };
 
     ToMainMenuFromTheBattle();
@@ -1316,7 +1317,7 @@ TEST_CASE_ISOLATED("game: saves of two missions loaded in turn, and one left pau
     REQUIRE(MCTestGame::CampaignScenarioStarts());
     saveAndPlay(1);
     CHECK(turns[0] != turns[1]);
-    MCSaves::Game().Look();
+    MCSaves::Game().Refresh();
 
     struct MCTry
     {
@@ -1784,7 +1785,7 @@ TEST_CASE_ISOLATED("game: a loaded battle that is lost gives RETRY from the miss
     CHECK(!force.empty());
     static_cast<void>(Play(0, SavedAfter));
     REQUIRE(MCMissionSave::Take().Write(PathOf("Retried")));
-    MCSaves::Game().Look();
+    MCSaves::Game().Refresh();
     LoadAsAPlayer("Retried");
     Resume();
     static_cast<void>(Play(SavedAfter, 15));
@@ -1871,7 +1872,7 @@ namespace
         static_cast<void>(Play(0, SavedAfter));
         REQUIRE(MCMissionSave::Take().Write(PathOf(name)));
         const std::string unbroken = FoughtToTheEnd(won);
-        MCSaves::Game().Look();
+        MCSaves::Game().Refresh();
         GameDifficulty = Hard;
         LoadAsAPlayer(name);
         CHECK_EQ(MCPlayedSettings::Of(GameDifficulty), Easy);
