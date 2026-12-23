@@ -992,6 +992,9 @@ namespace
     /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
     constexpr std::string_view SaysTime = "says-time";
     constexpr std::string_view AsksForLonger = "asks-for-longer";
+    /// <summary>A test that runs until the file this option names is there.</summary>
+    constexpr std::string_view WaitsForFile = "waits-for-file";
+    constexpr std::string_view FileOption = "runner-file";
     /// <summary>What a test says the time it has after (<see cref="SaysTime"/>).</summary>
     constexpr std::string_view TimeWords = "it has, in seconds: ";
     /// <summary>What outlasts a test's time by far, and ends, so a run that doesn't end it fails rather than hangs.</summary>
@@ -1276,6 +1279,56 @@ TEST_CASE("tests: a test's peer has no more time than the test has left")
     {
         ShowRun(output);
     }
+}
+
+/// <summary>
+/// A process's end is heard as it ends, though one started at the same time runs on: that one held the other's output
+/// too, so a run took its test to be running still.
+/// </summary>
+TEST_CASE("tests: a process that has ended isn't waited for as long as one started with it")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    if (MCTest::Option(FaultOption) == WaitsForFile)
+    {
+        const std::filesystem::path file = MCFileSystem::FromUtf8(MCTest::Option(FileOption).value_or(""));
+
+        while (!std::filesystem::exists(file))
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        return;
+    }
+
+    // Several, so that one's start meets the long one's on any machine.
+    constexpr int32_t Quick = 8;
+    const ScratchFolder folder("started-together");
+    std::vector<std::future<MCTest::PeerResult>> quick;
+
+    for (int32_t i = 0; i < Quick; ++i)
+    {
+        quick.push_back(
+            MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}}));
+    }
+
+    const std::string file = folder / "ended";
+    std::future<MCTest::PeerResult> longOne =
+        MCTest::StartPeer(MCTest::CurrentTestName(),
+                          {{std::string(FaultOption), std::string(WaitsForFile)}, {std::string(FileOption), file}},
+                          std::nullopt, LongLife);
+
+    for (std::future<MCTest::PeerResult>& peer : quick)
+    {
+        CHECK(peer.get().first);
+    }
+
+    CHECK(longOne.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+    WriteFile(folder.Path() / "ended", Bytes("ended"));
+    CHECK(longOne.get().first);
 }
 
 /// <summary>

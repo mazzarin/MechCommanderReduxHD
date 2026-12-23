@@ -549,12 +549,21 @@ namespace
                                              const std::function<void(std::string_view output)>& heard)
     {
         std::cout << std::flush;
+        FILE* pipe = nullptr;
+
+        {
+            // One start at a time: a process started while another's pipe is being made takes that pipe's end too, and as
+            // long as it ran the other's end wasn't heard: a test of 4 s waited for one of 17 (23 Dec), and one that
+            // waits past its time ends the run.
+            static std::mutex starting;
+            const std::scoped_lock guard(starting);
 #ifdef _WIN32
-        // The wide call keeps every character of the UTF-8 command; popen would read it in the ANSI code page.
-        FILE* pipe = _wpopen(MCFileSystem::FromUtf8(command).c_str(), L"r");
+            // The wide call keeps every character of the UTF-8 command; popen would read it in the ANSI code page.
+            pipe = _wpopen(MCFileSystem::FromUtf8(command).c_str(), L"r");
 #else
-        FILE* pipe = popen(command.c_str(), "r");
+            pipe = popen(command.c_str(), "r");
 #endif
+        }
 
         if (pipe == nullptr)
         {
