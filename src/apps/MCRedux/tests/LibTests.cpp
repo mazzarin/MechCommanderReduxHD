@@ -987,7 +987,7 @@ namespace
     constexpr std::string_view EndsEarly = "ends-early";
     /// <summary>A test that holds the output's lock, and doesn't end.</summary>
     constexpr std::string_view HoldsOutput = "holds-output";
-    /// <summary>A test that ends leaving a process of its own running, which holds its output.</summary>
+    /// <summary>A test that ends leaving a process of its own running, which holds its output (not on Windows).</summary>
     constexpr std::string_view LeavesOne = "leaves-one";
     /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
     constexpr std::string_view SaysTime = "says-time";
@@ -1053,6 +1053,9 @@ namespace
 {
     /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
     constexpr std::string_view NeverEndsTests = "tests: a test that never ends";
+    /// <summary>The one of them that shares its process with others.</summary>
+    constexpr std::string_view SharedNeverEnds =
+        "tests: a test that never ends among those of the runner's own process";
 
     /// <summary>
     /// In a run of the runner's with the fault, outlasts its test's time by far (and ends, so a run that doesn't end it
@@ -1112,20 +1115,28 @@ namespace
 /// </summary>
 TEST_CASE_ISOLATED("tests: a test that never ends is ended at its time, named, and its run failed")
 {
-    if (NeverEndsHere())
+    // (In the run where the other kind leaves a process running, this is the isolated test that has the run start workers.)
+    if (NeverEndsHere() || MCTest::Option(FaultOption) == LeavesOne)
     {
         return;
     }
 
     CheckEndedAndNamed(NeverEndsTests, {"tests: a test that never ends is ended at its time, named, and its run failed",
-                                        "tests: a test that never ends among those of the runner's own process"});
+                                        SharedNeverEnds});
 }
 
 /// <summary>The one above's other kind: beside it in the process the others share, and alone in the runner's own.</summary>
-TEST_CASE("tests: a test that never ends among those of the runner's own process")
+TEST_CASE(SharedNeverEnds)
 {
     if (NeverEndsHere())
     {
+        return;
+    }
+
+    if (MCTest::Option(FaultOption) == LeavesOne)
+    {
+        // Past what the run waits, and no longer.
+        CHECK_EQ(std::system("sleep 20 &"), 0);
         return;
     }
 
@@ -1172,21 +1183,15 @@ TEST_CASE("tests: a test holding its output's lock is ended at its time too")
 #ifndef _WIN32
 /// <summary>
 /// A run waits for a test's process no longer than the test's time and a little: one that left a process of its own
-/// holding its output held the run as long as that one took. (Started by the shell, so not on Windows.)
+/// holding its output held the run as long as that one took. It names the test, the last its process said it was at: one
+/// of those that share a process, whose run heard nothing of them until they had said a good deal or ended. (Started by
+/// the shell, so not on Windows.)
 /// </summary>
 TEST_CASE_ISOLATED("tests: a run waits no longer than a test's time for what the test left running")
 {
-    if (MCTest::Option(FaultOption) == LeavesOne)
-    {
-        // Past what the run waits, and no longer: it holds this test's own output too.
-        CHECK_EQ(std::system("sleep 20 &"), 0);
-        return;
-    }
-
     const auto [passed, output] =
-        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(LeavesOne)}}, ShortLife)
-            .get();
-    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName())));
+        MCTest::StartRun(NeverEndsTests, {{std::string(FaultOption), std::string(LeavesOne)}}, ShortLife).get();
+    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", SharedNeverEnds)));
 
     if (!CHECK(!passed) || !named)
     {

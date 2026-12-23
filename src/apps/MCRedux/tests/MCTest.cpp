@@ -2,7 +2,6 @@
 #include "../MCCrashTrace.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
@@ -323,9 +322,8 @@ namespace
     /// <summary>
     /// The seconds a test has when <see cref="EndAfterOption"/> doesn't say: past a peer's (<see cref="PeerLife"/>), whose
     /// own end its test then reports, and five times the slowest's on the Mac beside eleven others (171 s, 22 Dec). Without
-    /// it, a test that
-    /// never ended held its run and the machine (76 minutes once), and nothing said which it was. A test started by hand
-    /// with <c>--only</c> has none: a sweep or a debugger takes as long as it takes.
+    /// it, a test that never ended held its run and the machine (76 minutes once), and nothing said which it was. A test
+    /// started by hand with <c>--only</c> has none: a sweep or a debugger takes as long as it takes.
     /// </summary>
     constexpr std::chrono::seconds TestLife{900};
     /// <summary>The most a process out of time waits to say so: what hangs may hold its output too.</summary>
@@ -387,9 +385,6 @@ namespace
     /// <summary>The temporary folder of each worker running isolated tests at once, under the run's own: a worker's
     /// tests keep their user folder (mc_tests_user) and scratch files apart from the other workers'.</summary>
     constexpr std::string_view WorkerFolderPrefix = "mc_tests_worker_";
-
-    /// <summary>The bytes an isolated test's output is read in at a time.</summary>
-    constexpr size_t OutputChunk = 4096;
 
     /// <summary>A folder argument quoted: a trailing backslash would escape the closing quote, so it is doubled.</summary>
     std::string Quoted(std::string_view value)
@@ -541,8 +536,8 @@ namespace
 
     /// <summary>
     /// Runs <paramref name="command"/> (UTF-8), keeping what it prints, and printing it as it comes when
-    /// <paramref name="echo"/> says; <paramref name="heard"/> is called with all of it so far as it starts and at each
-    /// word of it.
+    /// <paramref name="echo"/> says; <paramref name="heard"/> is called with all of it so far as it starts, at the end of
+    /// each of its lines and at its own.
     /// </summary>
     /// <returns>Whether it exited 0, and its output (or why it couldn't start).</returns>
     std::pair<bool, std::string> RunCaptured(const std::string& command, Echo echo,
@@ -572,19 +567,35 @@ namespace
         }
 
         std::string output;
-        std::array<char, OutputChunk> chunk{};
-        heard(output);
-
-        for (size_t read = 0; (read = std::fread(chunk.data(), 1, chunk.size(), pipe)) > 0;)
+        // How much of the output is heard, and printed.
+        size_t passedOn = 0;
+        const auto passOn = [&]
         {
-            output.append(chunk.data(), read);
             heard(output);
 
             if (echo == Echo::Yes)
             {
-                std::cout.write(chunk.data(), static_cast<std::streamsize>(read)) << std::flush;
+                std::cout << std::string_view(output).substr(passedOn) << std::flush;
+            }
+
+            passedOn = output.size();
+        };
+
+        passOn();
+
+        // A letter at a time: a read of many waits until it has them all or the process ends, and a run's clock on the
+        // process missed the tests it went on to meanwhile.
+        for (int letter = 0; (letter = std::getc(pipe)) != EOF;)
+        {
+            output.push_back(static_cast<char>(letter));
+
+            if (letter == '\n')
+            {
+                passOn();
             }
         }
+
+        passOn();
 
 #ifdef _WIN32
         const int status = _pclose(pipe);
@@ -817,7 +828,7 @@ namespace
     };
 
     /// <summary>
-    /// A run's clock on a process it started: at each word of it (<see cref="RunCaptured"/>'s heard) the clock starts again
+    /// A run's clock on a process it started: at each line of it (<see cref="RunCaptured"/>'s heard) the clock starts again
     /// for the test its lines say it's at, with <see cref="RunsPatience"/> past that test's time.
     /// </summary>
     class ProcessWatch
