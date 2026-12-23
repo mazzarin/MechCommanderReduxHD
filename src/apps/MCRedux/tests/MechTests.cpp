@@ -99,6 +99,12 @@ namespace
         return mechs;
     }
 
+    /// <summary>The object type of the JagerMech.</summary>
+    constexpr int32_t JagerMechType = 50;
+
+    /// <summary>The gesture of a 'Mech standing (MCMechActor::CurrentGesture).</summary>
+    constexpr int32_t Standing = 2;
+
     /// <summary>World units per unit of a hot spot file (MCBattleMech::PlaceHotSpot's).</summary>
     constexpr float HotSpotScale = 20.0f;
 
@@ -429,6 +435,45 @@ TEST_CASE_ISOLATED("game: a running 'Mech's hot spots stand where they do as it 
 }
 
 /// <summary>
+/// A 'Mech no frame has drawn yet (one the mission hasn't brought into play: the canyon benchmark's battle has three
+/// firing), or whose gesture has no frames (a mod's can), has its first hot spot at the three numbers in front of the
+/// gesture's packet: the end of its outline and two zeros, as in 0.9.4 and in 1998's heap. With its first frame's place
+/// instead, a hit of that battle landed sooner at 60 frames a second. (That they're read in range, only the memory
+/// checker shows.)
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech before its first frame has its first hot spot at the numbers in front of its packet")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto type = std::dynamic_pointer_cast<MCBattleMechType>(ObjectTypeManager().Load(JagerMechType, 0));
+    REQUIRE(type != nullptr);
+    const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
+    REQUIRE(mech != nullptr);
+    auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
+    actor.CurrentGesture = Standing;
+    REQUIRE_EQ(actor.CurrentFrame[MCMechPart::Legs], -1);
+    // The end of the outline the JagerMech stands with, in world units.
+    constexpr float InFront = 46.15274f;
+
+    const auto checkFirst = [&]
+    {
+        const MCVector3D at = mech->GetPositionFromHS(0) - mech->GetPosition();
+        CHECK_EQ(at.X, InFront);
+        CHECK_EQ(at.Y, 0.0f);
+        CHECK_EQ(at.Z, 0.0f);
+    };
+
+    checkFirst();
+    actor.CurrentFrame = {};
+    std::ranges::fill(type->NumFramesPerHotSpot, 0u);
+    checkFirst();
+}
+
+/// <summary>
 /// OB-306: the JagerMech's shots are drawn leaving its gun ends. While it aims its arms are held level, and 1998's files
 /// have the guns only where the arms hang, at its knees. What the battle goes by stays there, to the bit: a shot that
 /// landed sooner could destroy a 'Mech the original only disables.
@@ -448,8 +493,7 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their 
         CHECK_EQ(mech->ArmGuns.has_value(), mech->Name == "jm");
     }
 
-    // The object type of the JagerMech, and its hot spots: an arm's gun each, and the centre torso's.
-    constexpr int32_t JagerMechType = 50;
+    // Its hot spots: an arm's gun each, and the centre torso's.
     constexpr uint32_t LeftGun = 2;
     constexpr uint32_t RightGun = 0;
     constexpr uint32_t CenterTorso = 5;
@@ -458,7 +502,6 @@ TEST_CASE_ISOLATED("game: a JagerMech's raised guns are drawn firing from their 
     const auto mech = std::dynamic_pointer_cast<MCBattleMech>(type->CreateInstance());
     REQUIRE(mech != nullptr);
     auto& actor = static_cast<MCMechActor&>(*mech->GetAppearance());
-    constexpr int32_t Standing = 2;
     constexpr int32_t Walking = 4;
     constexpr int32_t GunChange = 0x1b;
     actor.CurrentGesture = Standing;

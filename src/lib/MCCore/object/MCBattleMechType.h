@@ -101,6 +101,16 @@ public:
         return std::span<const float>(HotSpotPackets[gesture]).subspan(3);
     }
 
+    /// <summary>
+    /// The (x, y, z) at place <paramref name="index"/> of <paramref name="gesture"/>'s packet. Place -1 is the three
+    /// floats before it, so places count from those.
+    /// </summary>
+    MCVector3D HotSpotOffset(uint32_t gesture, int32_t index) const
+    {
+        const auto at = std::span<const float>(HotSpotPackets[gesture]).subspan(static_cast<size_t>(index + 1) * 3, 3);
+        return {at[0], at[1], at[2]};
+    }
+
     /// <summary>The outline packet of <paramref name="gesture"/> as floats (the jump and fall heights), empty where
     /// the gesture has none.</summary>
     std::span<const float> GestureOutline(uint32_t gesture) const;
