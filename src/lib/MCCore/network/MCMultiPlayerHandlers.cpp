@@ -2216,6 +2216,17 @@ void LeaveUnloadedMatch(std::string_view why)
 void HandleLocalPlayerRemoved()
 {
     MCMultiPlayer& game = Game();
+
+    // Port fix (Redux HD): with the host's start heard and its scenario not made yet, the end waits for the scenario
+    // (TakeHeldSessionLoss), as a co-op host's leaving does (PlayerLeftGame): at once, it ended a mission that wasn't
+    // there (a crash).
+    if (Scenario() == nullptr && game.InLogistics && game.PrepareScenarioReceived && !game.InMission)
+    {
+        SDL_Log("MCMultiPlayer: out of the session as its mission loads: it ends here once loaded");
+        game.SessionLostHeld = true;
+        return;
+    }
+
     LastConnectionType = game.SessionManager->CurrentConnection;
 
     // Port-only (SPEC-menus.md's stage 2): a launcher's guest, its room the stack's end, says why the game ends
@@ -2302,13 +2313,7 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
 
         case DPSYS_SESSIONLOST:
         {
-            // Port fix (Redux HD): it waits too once the host's start is heard, its scenario not made yet, as a co-op
-            // host's leaving does (PlayerLeftGame): taken at once, it ended a mission that wasn't there (a crash).
-            const bool starts = Scenario() != nullptr
-                                    ? Scenario()->StartingUp != 0
-                                    : Game().InLogistics && Game().PrepareScenarioReceived && !Game().InMission;
-
-            if (!starts)
+            if (Scenario() == nullptr || Scenario()->StartingUp == 0)
             {
                 HandleLocalPlayerRemoved();
             }

@@ -194,6 +194,7 @@ namespace
     constexpr std::string_view HostGoneAndLostPort = "29710";
     constexpr std::string_view LoadingGoneAndLostPort = "29711";
     constexpr std::string_view LoadingLostPort = "29715";
+    constexpr std::string_view LoadingClosedPort = "29714";
     constexpr std::string_view UnlistedGuestPort = "29445";
     constexpr std::string_view CancelledMissionPort = "29494";
     constexpr std::string_view AskedAgainPort = "29688";
@@ -6065,26 +6066,30 @@ namespace
         game.IsServer = false;
     }
 
+    /// <summary><paramref name="words"/> as this game's session queues them, from player <paramref name="from"/>.</summary>
+    template <typename Words> std::shared_ptr<MCFidpMessage> Queued(Words words, uint32_t from = DPID_SYSMSG)
+    {
+        auto message = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(words)));
+        message->SetMessageBuffer(LinkupBytes(words));
+        message->FromID = from;
+        return message;
+    }
+
     /// <summary>
     /// This game told that its host <paramref name="gone"/> (if any) has left and that its session is lost, in one
     /// frame.
     /// </summary>
     void LoseSession(MCOptionalRef<const Guest> gone)
     {
-        const auto say = [](auto words)
-        {
-            auto message = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(words)));
-            message->SetMessageBuffer(LinkupBytes(words));
-            MultiPlayer()->SessionManager->SystemMessages.push_back(std::move(message));
-        };
+        std::deque<std::shared_ptr<MCFidpMessage>>& messages = MultiPlayer()->SessionManager->SystemMessages;
 
         if (gone.has_value())
         {
-            say(DPMSG_DESTROYPLAYERORGROUP{
-                .dwType = DPSYS_DESTROYPLAYERORGROUP, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = gone->get().Id()});
+            messages.push_back(Queued(DPMSG_DESTROYPLAYERORGROUP{
+                .dwType = DPSYS_DESTROYPLAYERORGROUP, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = gone->get().Id()}));
         }
 
-        say(DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST});
+        messages.push_back(Queued(DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST}));
         MCTestGuest::Step();
     }
 
@@ -6111,14 +6116,20 @@ namespace
         return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty();
     }
 
-    /// <summary>The mission lost before its load loads on, and ends at the LAN games, saying whose it was.</summary>
-    void LoadsOnToLanGames()
+    /// <summary>The mission lost before its load loads on, and ends at the LAN games, saying <paramref name="line"/>.</summary>
+    void LoadsOnToLanGames(std::string_view line)
     {
         REQUIRE(SettleUntil(BackAtLanGames));
         Settle();
         CHECK(MCTestGuest::OnLan());
         CHECK(Scenario() == nullptr);
-        CHECK_EQ(MCTestGuest::DialogText(), std::format("Lost the connection to {}'s game.", IronsideName));
+        CHECK_EQ(MCTestGuest::DialogText(), line);
+    }
+
+    /// <summary>What this game says over the games once Ironside's is lost.</summary>
+    std::string LostIronside()
+    {
+        return std::format("Lost the connection to {}'s game.", IronsideName);
     }
 }
 
@@ -6165,7 +6176,7 @@ TEST_CASE_ISOLATED(
     StartRoomGame(pinned);
     const std::unique_ptr<Guest> ironside = BeginAsGuestOfIronside(LoadingGoneAndLostPort);
     LoseSession(*ironside);
-    LoadsOnToLanGames();
+    LoadsOnToLanGames(LostIronside());
 }
 
 /// <summary>
@@ -6184,7 +6195,30 @@ TEST_CASE_ISOLATED("game: a mission whose session is lost before it loads goes t
     StartRoomGame(pinned);
     const std::unique_ptr<Guest> ironside = BeginAsGuestOfIronside(LoadingLostPort);
     LoseSession(std::nullopt);
-    LoadsOnToLanGames();
+    LoadsOnToLanGames(LostIronside());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's word there that it closes its room does the same, saying so. Red before, as the
+/// tests above.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission whose host closes its room before it loads goes to the LAN games, saying so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = BeginAsGuestOfIronside(LoadingClosedPort);
+    MCMPLongMessage closed{};
+    closed.Header = PlainHeader(MCMPMessageType::RoomEnds);
+    closed.Value = std::to_underlying(MCRoomEnd::MCHow::Closed);
+    MultiPlayer()->SessionManager->ApplicationMessages.push_back(Queued(closed, ironside->Id()));
+    MCTestGuest::Step();
+    LoadsOnToLanGames(std::format("{} closed the game.", IronsideName));
 }
 
 /// <summary>
@@ -6216,7 +6250,7 @@ TEST_CASE_ISOLATED("game: a co-op mission whose host leaves as it loads goes bac
     ironside->Leave();
     REQUIRE(SettleUntil(BackAtLanGames));
     CHECK(Scenario() == nullptr);
-    CHECK_EQ(MCTestGuest::DialogText(), std::format("Lost the connection to {}'s game.", IronsideName));
+    CHECK_EQ(MCTestGuest::DialogText(), LostIronside());
 }
 
 /// <summary>

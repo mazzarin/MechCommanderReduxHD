@@ -767,8 +767,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
   Before, their game crashed.
-- **Redux HD.** A player who loses the connection just as a mission starts to load is told so, and goes back to the list
-  of games. Before, their game crashed.
+- **Redux HD.** A player who loses the connection, or whose host closes the game, just as a mission starts to load is
+  told so, and goes back to the list of games. Before, their game crashed.
 - **Redux HD.** A co-op player whose host leaves the planning as the connection is lost too goes back to the list of
   games, told who left. Before, they were sent to the main menu.
 - When a match's host leaves while the battle loads, the others play on. Before, nobody's units moved. A map's own
