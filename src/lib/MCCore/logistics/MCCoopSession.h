@@ -18,6 +18,7 @@
 #include "network/MCCoopSeatMessages.h"
 
 #include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -781,9 +782,16 @@ private:
     /// <summary>
     /// This game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop (this game's
     /// own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept), which tells the other games each
-    /// unit's place in the seat's force again, and each place it no longer fills.
+    /// unit's place in the seat's force again, and each place it no longer fills. What else is to be done to the seat
+    /// (<paramref name="replaced"/>: a guest's orders still out shown on it) is done before the drop goes back.
     /// </summary>
-    void ReplaceOwnSeat(MCCoopCompany company);
+    void ReplaceOwnSeat(MCCoopCompany company, const std::function<void()>& replaced = {});
+    /// <summary>
+    /// This game's orders answered: those its held states replaced had answered, then the one <paramref name="head"/>
+    /// names. With <paramref name="replaced"/> its seat is the host's as of <paramref name="head"/>, the orders still out
+    /// to be done again on it (MCPlanningActions::Reconcile).
+    /// </summary>
+    void TakeAnswers(const MCCoopImageHead& head, bool replaced);
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the host's: what each seat's image leaves out
     /// (MCCoopUnsaved), taken with it (<see cref="Commit"/>): sent with the image, and what an order undone is read back

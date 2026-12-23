@@ -48,8 +48,8 @@ namespace
     /// <summary>Port-only (Redux HD): a ready co-op guest asked the host to pick again, its answer awaited.</summary>
     bool TheUnreadyAsked = false;
     /// <summary>
-    /// Port-only (Redux HD): a ready co-op player's drop being put back (MCDeploy::PutBackKept): its steps aren't told
-    /// to the other players, each telling the drop not ready, only where it ends.
+    /// Port-only (Redux HD): a co-op player's drop being put back (MCDeploy::PutBackKept): its steps aren't told to the
+    /// other players, only where it ends.
     /// </summary>
     bool TheQuiet = false;
 
@@ -1056,12 +1056,13 @@ auto MCDeploy::PutBackKept() -> bool
     // not ready with the drop empty, as a team over the pool does (TeamChanged), never ready with nothing in it.
     const bool ready = Locked();
     TheLock = false;
-    TheQuiet = ready;
+    TheQuiet = true;
     const bool back = PutBackUnits();
     TheQuiet = false;
 
     if (!ready)
     {
+        TellCoopDrop();
         return back;
     }
 

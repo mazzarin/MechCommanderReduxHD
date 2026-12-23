@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class MCLogMech;
@@ -130,12 +131,12 @@ namespace MCPlanningActions
     std::optional<MCAnswered> TakeAnswer();
 
     /// <summary>
-    /// A co-op guest's own seat just replaced by the host's state answering its order <paramref name="order"/> (0: none,
-    /// the host's own change), <paramref name="answer"/>: that order no longer out (a refusal kept for
+    /// A co-op guest's own seat just replaced by a state of the host's, which answers <paramref name="answers"/>, its
+    /// orders by number, oldest first (none: the host's own change): those orders no longer out (a refusal kept for
     /// <see cref="TakeAnswer"/>), and the orders still out done again on the seat (MCCoopOrders::Apply), as shown.
     /// </summary>
     /// <param name="replaced">Whether the seat was replaced (else the orders still out stand as shown, not done again).</param>
-    void Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced = true);
+    void Reconcile(const std::vector<std::pair<uint16_t, MCCoopAnswer>>& answers, bool replaced);
 
     /// <summary>
     /// This game's orders out (a co-op guest's), oldest first: what the host has been asked and hasn't answered (the

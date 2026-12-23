@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
 #include "ClassicLooksLog.h"
+#include "MCCoopHostSide.h"
 #include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
@@ -3773,7 +3774,7 @@ namespace
             for (MCCoopOrder& order : MCPlanningActions::OrdersOut())
             {
                 session.OrdersAnswered = order.Number;
-                MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Done, false);
+                MCPlanningActions::Reconcile({{order.Number, MCCoopAnswer::Done}}, false);
                 taken.push_back(std::move(order));
             }
 
@@ -3815,16 +3816,6 @@ namespace
             if (change)
             {
                 change();
-            }
-        }
-
-        /// <summary>Every order out refused by the host, the oldest first, on its seat as <see cref="HostsSeat"/> has it.</summary>
-        static void Refuse()
-        {
-            for (const MCCoopOrder& order : MCPlanningActions::OrdersOut())
-            {
-                MCCoopSession::Current()->get().OrdersAnswered = order.Number;
-                MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Refused, false);
             }
         }
 
@@ -3956,6 +3947,8 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes
         guest.HostsSeat(stocked);
         MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
         const int32_t price = MasterComponentList[part.MasterID].ResourcePoints;
+        ResourcePoints = Many * price;
+        MCCoopHostSide::MCHostsGame host;
         const auto spares = [&part]
         {
             const MCInventoryList& own = *GlobalLog()->ComponentInventory;
@@ -3972,13 +3965,12 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes
         }
         else
         {
-            ResourcePoints = Many * price;
             std::shared_ptr<MCLogInventoryItem> spare;
             REQUIRE(MCPlanningActions::BuyParts(part, Many, price, spare).has_value());
             CHECK_EQ(spares(), 2 * Many);
         }
 
-        const int32_t shown = spares();
+        const std::string shown = MCTestGame::BooksOf(*GlobalLog());
         const std::vector<MCCoopOrder> orders = MCPlanningActions::OrdersOut();
         int32_t dealt = 0;
 
@@ -3991,24 +3983,11 @@ TEST_CASE_ISOLATED("game: a co-op guest's deal of more than an order counts goes
 
         CHECK_EQ(dealt, Many);
 
-        // The host does them on its own copy of the seat.
-        guest.HostsSeat(stocked);
-
-        if (!sale)
-        {
-            ResourcePoints = Many * price;
-        }
-
-        for (const MCCoopOrder& order : orders)
-        {
-            CHECK(MCCoopOrders::Apply(order) == MCCoopAnswer::Done);
-            MCPlanningActions::Reconcile(order.Number, MCCoopAnswer::Done, false);
-        }
-
-        const MCInventoryList& own = *GlobalLog()->ComponentInventory;
-        const std::shared_ptr<MCLogInventoryItem> spare =
-            own.GetItemInfo(own.GetIndexFromMasterID(orders.front().Index));
-        CHECK_EQ(spare != nullptr ? spare->Count : 0, shown);
+        // The host does them on its own copy of the seat, and its answers leave this one as it showed them.
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+        CHECK_EQ(host.Unread, 0);
+        CHECK_EQ(MCTestGame::BooksOf(*GlobalLog()), shown);
+        CHECK(!MCPlanningActions::TakeAnswer().has_value());
     }
 }
 
@@ -4075,9 +4054,10 @@ TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two r
     {
         const MCTest::Scope scope(buy.What);
         guest.HostsSeat();
+        MCCoopHostSide::MCHostsGame host;
         buy.Buy();
-        guest.HostsSeat(buy.Changed);
-        MCGuestPlanning::Refuse();
+        host.Change(buy.Changed);
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Refused);
         const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
         REQUIRE(answered.has_value());
         CHECK(answered->Sentence.ends_with(std::format("wasn't bought: {}", buy.Why)));
@@ -4089,33 +4069,31 @@ TEST_CASE_ISOLATED("game: a co-op guest's refused buy says why it was, and two r
         SwitchTo(classic);
         OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
         guest.HostsSeat();
+        std::optional<MCCoopHostSide::MCHostsGame> host(std::in_place);
         buyVehicles();
         buyParts();
-        guest.HostsSeat(noneLeft);
         const std::string vehicle = GlobalLog()->PurVehicleList->Vehicles.front()->Data->Name;
         const std::string part = MasterComponentList[GlobalLog()->PurchaseComponents->Items.front()->MasterID].Name;
-        MCGuestPlanning::Refuse();
+        host->Change(noneLeft);
+        CHECK_EQ(host->AnswerAll(), MCCoopAnswer::Refused);
         Settle();
-        std::string read;
 
-        for (int32_t message = 0; message < Two; ++message)
+        // The first refused first, each its own thing's.
+        for (const std::string& thing : {vehicle, part})
         {
-            const std::string words = MCSaid::Words();
-            CHECK(!words.empty());
-            read += words;
+            CHECK(MCSaid::Words().contains(std::format("{} wasn't bought: none left.", thing)));
             RealKey(SDL_SCANCODE_RETURN);
             Settle();
         }
 
-        CHECK(read.contains(vehicle));
-        CHECK(read.contains(part));
         CHECK(MCSaid::Words().empty());
 
         guest.HostsSeat();
+        host.emplace();
         buyVehicles();
         SwitchTo(!classic);
-        guest.HostsSeat(noneLeft);
-        MCGuestPlanning::Refuse();
+        host->Change(noneLeft);
+        CHECK_EQ(host->AnswerAll(), MCCoopAnswer::Refused);
         Settle();
         CHECK(MCSaid::Words().contains(vehicle));
         RealKey(SDL_SCANCODE_RETURN);

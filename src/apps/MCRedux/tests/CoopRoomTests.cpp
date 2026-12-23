@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
+#include "MCCoopHostSide.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
@@ -172,6 +173,7 @@ namespace
     constexpr std::string_view SmoothFontPort = "29674";
     constexpr std::string_view HostsFirstPort = "29675";
     constexpr std::string_view HireGonePort = "29676";
+    constexpr std::string_view DropAndOrdersPort = "29677";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -194,6 +196,8 @@ namespace
     constexpr uint64_t MostAskWaitMs = 5000;
     /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
     constexpr int32_t LoneStock = 4;
+    /// <summary>A drop's limit out of a test's way.</summary>
+    constexpr int32_t RoomyDropTons = 10000;
     /// <summary>The most units the ready test drops.</summary>
     constexpr size_t ReadyUnits = 2;
     /// <summary>A newer copy's mark: Fox's resource points in it.</summary>
@@ -534,7 +538,7 @@ namespace
         /// Seat <paramref name="seat"/> as a guest's game makes it of the state the host sent last, which is that seat's: put
         /// together from its messages and read by the guest's own reading (MCCoopSession::ReadSeatState: its save, given
         /// what it leaves out). Read as another game reads it: the shop in GlobalLog() is the one its save holds
-        /// (<see cref="MCShopAside"/>).
+        /// (<see cref="MCCoopHostSide::MCShopAside"/>).
         /// </summary>
         MCCoopCompany AsSent(size_t seat) const
         {
@@ -3981,36 +3985,6 @@ namespace
         return std::move(lines.Lines);
     }
 
-    /// <summary>The host's shop put aside while a guest's state is read in its place (a seat's save holds the shop), then back.</summary>
-    class MCShopAside
-    {
-    public:
-        MCShopAside()
-            : _Mechs(std::exchange(GlobalLog()->PurMechList, std::make_unique<MCPurMechList>()))
-            , _Vehicles(std::exchange(GlobalLog()->PurVehicleList, std::make_unique<MCPurVehicleList>()))
-            , _Pilots(std::exchange(GlobalLog()->PurPilotList, std::make_unique<MCPurPilotList>()))
-            , _Parts(std::exchange(GlobalLog()->PurchaseComponents, std::make_unique<MCInventoryList>()))
-        {
-        }
-
-        ~MCShopAside()
-        {
-            GlobalLog()->PurMechList = std::move(_Mechs);
-            GlobalLog()->PurVehicleList = std::move(_Vehicles);
-            GlobalLog()->PurPilotList = std::move(_Pilots);
-            GlobalLog()->PurchaseComponents = std::move(_Parts);
-        }
-
-        MCShopAside(const MCShopAside&) = delete;
-        MCShopAside& operator=(const MCShopAside&) = delete;
-
-    private:
-        std::unique_ptr<MCPurMechList> _Mechs;
-        std::unique_ptr<MCPurVehicleList> _Vehicles;
-        std::unique_ptr<MCPurPilotList> _Pilots;
-        std::unique_ptr<MCInventoryList> _Parts;
-    };
-
     /// <summary><see cref="EveryField"/> of seat <paramref name="seat"/> as the host holds it, its shop with it.</summary>
     std::vector<std::string> FieldsOfHosts(size_t seat)
     {
@@ -4058,7 +4032,7 @@ namespace
     void CheckGuestsHoldAsHost(const MCPlanningRoom& room, size_t seat, bool saved)
     {
         const std::vector<std::string> hosts = FieldsOfHosts(seat);
-        const MCShopAside shop;
+        const MCCoopHostSide::MCShopAside shop;
         MCCoopCompany company = room.AsSent(seat);
         {
             const MCCoopSeatInUse inUse(company);
@@ -4092,7 +4066,7 @@ namespace
     /// <summary>A seat's image read as another game reads it, the host's shop kept aside.</summary>
     MCCoopCompany ImageRead(std::span<const uint8_t> image)
     {
-        const MCShopAside shop;
+        const MCCoopHostSide::MCShopAside shop;
         std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
         REQUIRE(company.has_value());
         return std::move(*company);
@@ -5456,6 +5430,40 @@ namespace
         return ironside;
     }
 
+    /// <summary>
+    /// This game made a guest in the planning of <paramref name="host"/>'s, while it lives: its orders, drop and READY go
+    /// to that game. (No frame is drawn meanwhile: only the messages are at issue.)
+    /// </summary>
+    class MCAsGuestOf
+    {
+    public:
+        explicit MCAsGuestOf(const Guest& host)
+            : _Host(std::exchange(MultiPlayer()->HostID, host.Id()))
+            , _Server(std::exchange(MultiPlayer()->ServerID, host.Id()))
+            , _SessionServer(std::exchange(MultiPlayer()->SessionManager->ServerID, host.Id()))
+        {
+            MultiPlayer()->IsHost = false;
+            Session().Hosting = false;
+        }
+
+        ~MCAsGuestOf()
+        {
+            Session().Hosting = true;
+            MultiPlayer()->IsHost = true;
+            MultiPlayer()->HostID = _Host;
+            MultiPlayer()->ServerID = _Server;
+            MultiPlayer()->SessionManager->ServerID = _SessionServer;
+        }
+
+        MCAsGuestOf(const MCAsGuestOf&) = delete;
+        MCAsGuestOf& operator=(const MCAsGuestOf&) = delete;
+
+    private:
+        uint32_t _Host;
+        uint32_t _Server;
+        uint32_t _SessionServer;
+    };
+
     /// <summary>The first of this player's units that can drop, sent into it: its slot.</summary>
     size_t DropOne()
     {
@@ -5880,12 +5888,8 @@ TEST_CASE_ISOLATED("game: a ready co-op guest's drop stays as it is till the hos
     REQUIRE_EQ(screen.Classic().has_value(), !classic);
     REQUIRE(MCDeploy::Locked());
 
-    // From here on this game is the guest, Ironside's the host (no frame drawn between: only the messages are at issue).
-    const uint32_t me = manager.MyPlayerID;
-    game.IsHost = false;
-    game.HostID = ironside->Id();
-    const uint32_t server = std::exchange(game.ServerID, ironside->Id());
-    const uint32_t sessionServer = std::exchange(manager.ServerID, ironside->Id());
+    // From here on this game is the guest, Ironside's the host.
+    const MCAsGuestOf guest(*ironside);
     const auto asks = [&ironside] { return ironside->Watched(MCMPMessageType::CoopUnready).size(); };
     const auto answer = [&ironside]
     {
@@ -5920,8 +5924,108 @@ TEST_CASE_ISOLATED("game: a ready co-op guest's drop stays as it is till the hos
     answer();
     CHECK(MCDeploy::Locked());
     game.PrepareScenarioReceived = false;
-    game.IsHost = true;
-    game.HostID = me;
-    game.ServerID = server;
-    manager.ServerID = sessionServer;
+}
+
+namespace
+{
+    /// <summary>The first 'Mech's first armour worn, a spare vehicle, and points for a part: what the guest's orders below act on.</summary>
+    std::shared_ptr<MCLogVehicle> SeatForOrders()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        MCTestGame::StockStore(LoneStock);
+        ResourcePoints = PlentyOfPoints;
+        MCStore::BuyVehicles(*logistics.PurVehicleList->Vehicles.front(), 1, 0);
+        MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
+        mech.Armor[0].CurArmor = WornArmour;
+        mech.TakeArrivalState();
+        logistics.NumberHoldings();
+        logistics.ReIndexInventory();
+        logistics.LocalDropSlot.fill(true);
+        MaxDeployTonnage = RoomyDropTons;
+        MCDeploy::Changed();
+        return logistics.VehicleList->Vehicles.front();
+    }
+
+    /// <summary>One of the store's first part bought, as the screens buy it.</summary>
+    void BuyOnePart()
+    {
+        MCLogInventoryItem& part = *MCStore::ListedParts().front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
+    }
+
+    /// <summary>The spare <paramref name="vehicle"/> put in the force, as the 'MECH BAY does, and into the drop's first open slot.</summary>
+    void JoinAndDrop(const std::shared_ptr<MCLogVehicle>& vehicle)
+    {
+        const MCPlanningActions::MCActed<bool> joined = MCPlanningActions::JoinForce(*vehicle);
+        REQUIRE(joined.has_value());
+        REQUIRE(*joined);
+        REQUIRE(MCDeploy::Lift(*vehicle) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*vehicle, std::nullopt) == MCDeploy::MCRefusal::None);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest buys a part, puts a spare vehicle in
+/// the force and in the drop beside its 'Mech. The host's answer to the purchase comes with the vehicle's order still
+/// out, so its state has the vehicle a spare: the order is shown again on it before the drop goes back into its slots, and
+/// the other players are told of no change. The vehicle was missing, and the whole drop was emptied.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's drop stays whole as the host answers one order with another still out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(DropAndOrdersPort);
+    const MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCLogVehicle> vehicle = SeatForOrders();
+    const MCAsGuestOf guest(*ironside);
+    MCCoopHostSide::MCHostsGame host;
+    REQUIRE_EQ(DropOne(), size_t{0});
+    const std::string mech = MCDeploy::SlotUnit(0)->FileName;
+    BuyOnePart();
+    JoinAndDrop(vehicle);
+    REQUIRE_EQ(MCPlanningActions::OrdersOut().size(), size_t{2});
+    const int32_t tons = CurDeployTonnage;
+    const auto told = game.CoopDropSent;
+    REQUIRE((told == std::optional(std::tuple(tons, 2, false))));
+    const auto dropsTold = [&ironside] { return ironside->Watched(MCMPMessageType::CoopDrop); };
+    const auto waitFor = [](const std::function<bool()>& done)
+    {
+        for (const uint64_t until = SDL_GetTicks() + MostAskWaitMs; !done() && SDL_GetTicks() < until;)
+        {
+            SDL_Delay(1);
+        }
+
+        return done();
+    };
+
+    REQUIRE(waitFor(
+        [&dropsTold, tons]
+        { return !dropsTold().empty() && ReadLinkupMessage<MCMPCoopDropMessage>(dropsTold().back()).Tons == tons; }));
+    const size_t before = dropsTold().size();
+    host.TakeOrders();
+
+    for (const size_t out : {size_t{1}, size_t{0}})
+    {
+        const MCTest::Scope scope(std::format("{} still out", out));
+        CHECK_EQ(host.Answer(), MCCoopAnswer::Done);
+        CHECK_EQ(MCPlanningActions::OrdersOut().size(), out);
+        REQUIRE(MCDeploy::SlotUnit(0) != nullptr);
+        CHECK_EQ(MCDeploy::SlotUnit(0)->FileName, mech);
+        REQUIRE(MCDeploy::SlotUnit(1) != nullptr);
+        CHECK_EQ(MCDeploy::SlotUnit(1)->FileName, vehicle->FileName);
+        CHECK_EQ(CurDeployTonnage, tons);
+        CHECK(game.CoopDropSent == told);
+    }
+
+    // (What the others were told, up to the next change: nothing.)
+    REQUIRE(MCDeploy::TakeOut(1));
+    REQUIRE(waitFor([&dropsTold] { return ReadLinkupMessage<MCMPCoopDropMessage>(dropsTold().back()).Units == 1; }));
+    CHECK_EQ(dropsTold().size(), before + 1);
 }

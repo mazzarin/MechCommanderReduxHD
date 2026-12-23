@@ -471,6 +471,34 @@ namespace
         return std::format("{} {}: {}.", out.Thing, NotDone(out), why);
     }
 
+    /// <summary>
+    /// Order <paramref name="order"/> answered (and any before it, whose answers this game missed): no longer out, a
+    /// refusal's sentence kept.
+    /// </summary>
+    void Answered(uint16_t order, MCCoopAnswer answer)
+    {
+        if (std::ranges::none_of(TheOut, [order](const MCOut& out) { return out.Number == order; }))
+        {
+            return;
+        }
+
+        while (!TheOut.empty())
+        {
+            const MCOut out = std::move(TheOut.front());
+            TheOut.pop_front();
+
+            if (out.Number == order)
+            {
+                if (answer != MCCoopAnswer::Done)
+                {
+                    TheAnswers.push_back({.Order = out.Order, .Answer = answer, .Sentence = Sentence(out, answer)});
+                }
+
+                break;
+            }
+        }
+    }
+
     /// <summary>Of <paramref name="list"/>'s rows matching <paramref name="matches"/>, the one nearest <paramref name="row"/>.</summary>
     template <class Unit, class Matches>
     std::shared_ptr<MCLogPart> Nearest(const std::vector<std::shared_ptr<Unit>>& list, size_t row, Matches matches)
@@ -673,27 +701,11 @@ std::optional<MCPlanningActions::MCAnswered> MCPlanningActions::TakeAnswer()
     return answered;
 }
 
-void MCPlanningActions::Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced)
+void MCPlanningActions::Reconcile(const std::vector<std::pair<uint16_t, MCCoopAnswer>>& answers, bool replaced)
 {
-    // The answered order (and any before it, whose answers this game missed) no longer out; a refusal's sentence kept.
-    if (order != 0 && std::ranges::any_of(TheOut, [order](const MCOut& out) { return out.Number == order; }))
+    for (const auto& [order, answer] : answers)
     {
-        while (!TheOut.empty())
-        {
-            const MCOut out = std::move(TheOut.front());
-            TheOut.pop_front();
-
-            if (out.Number == order)
-            {
-                if (answer != MCCoopAnswer::Done)
-                {
-                    TheAnswers.push_back(
-                        MCAnswered{.Order = out.Order, .Answer = answer, .Sentence = Sentence(out, answer)});
-                }
-
-                break;
-            }
-        }
+        Answered(order, answer);
     }
 
     if (!replaced)

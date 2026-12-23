@@ -1745,22 +1745,32 @@ bool MCCoopSession::HoldsStateOf(size_t seat) const
 
 void MCCoopSession::TakeHeldSeatStates()
 {
-    if (_HeldSeatStates.empty())
-    {
-        return;
-    }
-
-    // The orders the held own states replaced answered, then the states taken as they came (this game's orders still
-    // out done again on its own).
-    for (const auto& [order, answer] : std::exchange(_HeldAnswers, {}))
-    {
-        MCPlanningActions::Reconcile(order, answer, false);
-    }
-
     for (const auto& [head, image] : std::exchange(_HeldSeatStates, {}))
     {
         TakeSeatState(head, image);
     }
+
+    // (Left once this game's seat is another by now: no own state took them.)
+    if (!_HeldAnswers.empty())
+    {
+        MCPlanningActions::Reconcile(std::exchange(_HeldAnswers, {}), false);
+    }
+}
+
+void MCCoopSession::TakeAnswers(const MCCoopImageHead& head, bool replaced)
+{
+    std::vector<std::pair<uint16_t, MCCoopAnswer>> answers = std::exchange(_HeldAnswers, {});
+
+    if (head.Order != 0 && OwnSeat() == head.Seat)
+    {
+        answers.emplace_back(head.Order, head.Answer);
+        OrdersAnswered = head.Order;
+        LastAnswer = head.Answer;
+        const std::string_view words = AnswerWords(head.Answer);
+        SDL_Log("Co-op: order %u answered: %.*s", head.Order, static_cast<int>(words.size()), words.data());
+    }
+
+    MCPlanningActions::Reconcile(answers, replaced);
 }
 
 void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
@@ -1804,11 +1814,9 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, read.error().c_str());
 
         // Its order answered all the same (nothing replaced, so nothing done again): this game's view stays its own.
-        if (own && head.Order != 0)
+        if (own)
         {
-            OrdersAnswered = head.Order;
-            LastAnswer = head.Answer;
-            MCPlanningActions::Reconcile(head.Order, head.Answer, false);
+            TakeAnswers(head, false);
         }
 
         return;
@@ -1819,29 +1827,22 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
 
     if (own)
     {
-        ReplaceOwnSeat(std::move(read->Company));
+        // Port-only (the user's, 9 Dec: "show it now"): this game's orders still out shown again on its seat as replaced,
+        // before its drop goes back: a unit one of them put in the force was missing till then, and the drop was emptied.
+        ReplaceOwnSeat(std::move(read->Company), [this, &head] { TakeAnswers(head, true); });
     }
     else
     {
         Campaign.Seats[head.Seat].Company = std::move(read->Company);
+
+        // (Its seat's, not in the logistics: no planning to show it in.)
+        if (OwnSeat() == head.Seat)
+        {
+            TakeAnswers(head, false);
+        }
     }
 
     FollowSerial(head.Serial);
-
-    if (head.Order != 0 && OwnSeat() == head.Seat)
-    {
-        OrdersAnswered = head.Order;
-        LastAnswer = head.Answer;
-        const std::string_view words = AnswerWords(head.Answer);
-        SDL_Log("Co-op: order %u answered: %.*s", head.Order, static_cast<int>(words.size()), words.data());
-    }
-
-    // Port-only (the user's, 9 Dec: "show it now"): this game's orders still out shown again on its seat as replaced.
-    if (own)
-    {
-        MCPlanningActions::Reconcile(OwnSeat() == head.Seat ? head.Order : 0, head.Answer);
-    }
-
     MCDeploy::Changed();
     Reweigh();
 }
@@ -1867,7 +1868,7 @@ std::expected<MCCoopSession::MCSeatRead, std::string> MCCoopSession::ReadSeatSta
     return MCSeatRead{.Company = std::move(*company), .Image = std::move(read->Image)};
 }
 
-void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)
+void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company, const std::function<void()>& replaced)
 {
     const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock();
     const size_t seat = *OwnSeatIn;
@@ -1876,6 +1877,12 @@ void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)
     {
         Campaign.Seats[seat].Company = std::move(company);
         OwnSeatIn.reset();
+
+        if (replaced)
+        {
+            replaced();
+        }
+
         return;
     }
 
@@ -1887,6 +1894,12 @@ void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)
     Campaign.Seats[seat].Company.SwapWith(*logistics);
     Campaign.Seats[seat].Company = std::move(company);
     Campaign.Seats[seat].Company.SwapWith(*logistics);
+
+    if (replaced)
+    {
+        replaced();
+    }
+
     MCDeploy::PutBackKept();
     TellEmptied(*logistics, before);
 }
