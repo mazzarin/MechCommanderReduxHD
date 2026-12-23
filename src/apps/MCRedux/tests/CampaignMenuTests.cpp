@@ -14,6 +14,7 @@
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLoadingMenu.h"
@@ -78,6 +79,7 @@
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
@@ -4848,6 +4850,62 @@ TEST_CASE_ISOLATED("game: the MECH BAY's sliders repair and undo point by point 
     CHECK_EQ(MCMechBay::Points(mech->Armor, false), total);
     CHECK_EQ(MCMechBay::EngineOf(*mech)->Hits, 0);
     CHECK_EQ(ResourcePoints, Points - ArrivedShort * logistics->ArmorCost - ArrivedEngineHits * logistics->EngineCost);
+}
+
+/// <summary>
+/// Port-only (F149, F159): a mission begun lets go of the pictures its planning drew: every state of damage a repair knob
+/// passed in the 'MECH BAY, and its map, the briefing's and then the loading screen's. RmlUi kept each until the game
+/// quit, about 2 MB a state and 7.5 MB a map in HD, in memory and again on the card.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission begun lets go of its map and of every damage state the MECH BAY drew")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    const std::string map = screen.MapSource();
+    REQUIRE(!map.empty());
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    ArriveDamaged(*mech);
+    ResourcePoints = MCMechBay::Points(mech->Armor, true) * GlobalLog()->ArmorCost;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(screen.Logistics().LabUnit() == mech);
+    const MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const size_t before = menus.PicturesKept();
+    std::set<std::string> states{MCClassicParts::DiagramSource(*mech)};
+
+    for (int32_t step = 0; step < RepairSteps; ++step)
+    {
+        KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_RIGHT);
+        states.insert(MCClassicParts::DiagramSource(*mech));
+    }
+
+    REQUIRE(states.size() > 1);
+    CHECK_EQ(menus.PicturesKept(), before + states.size() - 1);
+
+    // Another 'Mech dropped: the damaged one's engine keeps it home.
+    const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+    const auto fit = std::ranges::find_if(ready, [](const std::shared_ptr<MCLogPart>& unit)
+                                          { return MCDeploy::CantDrop(*unit) == MCDeploy::MCRefusal::None; });
+    REQUIRE(fit != ready.end());
+    REQUIRE(MCDeploy::Lift(**fit) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Place(**fit, 0) == MCDeploy::MCRefusal::None);
+    Mission()->RequestScenario(Mission()->Scenarios.front());
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+
+    // (RmlUi says whether it had one to let go of.)
+    for (const std::string& state : states)
+    {
+        const MCTest::Scope scope(state);
+        CHECK(!Rml::ReleaseTexture(state));
+    }
+
+    CHECK(!Rml::ReleaseTexture(map));
 }
 
 namespace

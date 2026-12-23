@@ -4,8 +4,10 @@
 #include "logistics/MCRoomScreen.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlModel.h"
+#include "ui/MCRmlPictureSlot.h"
 
 #include <RmlUi/Core/Context.h>
 
@@ -57,6 +59,13 @@ void MCLoadingScreen::OnDestroy()
 {
     _Model.reset();
     MCRmlScreen::OnDestroy();
+}
+
+void MCLoadingScreen::OnHide()
+{
+    // Port-only (F149, F159): the battle begins, so what its planning drew is let go of (the map this screen drew after the
+    // briefing or the room too): each mission's stayed, in memory and on the card, until the game quit.
+    MCRmlPictureSlot::LetGoOthers(MCRmlArt::IsOneMissions);
 }
 
 void MCLoadingScreen::SetUp()

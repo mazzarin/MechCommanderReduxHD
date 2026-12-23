@@ -3648,6 +3648,24 @@ namespace MCRmlArt
         return UnitSource(mech, nameIndex, states);
     }
 
+    bool IsOneMissions(std::string_view source)
+    {
+        if (IsMapPicture(source) || IsClassicDrawing(source))
+        {
+            return true;
+        }
+
+        if (!source.starts_with(UnitScheme))
+        {
+            return false;
+        }
+
+        // unit:<kind>/<name index>/<states>, and how it's drawn after them for some.
+        constexpr size_t StatesPart = 2;
+        auto parts = source | std::views::split('/') | std::views::drop(StatesPart);
+        return !parts.empty() && std::ranges::any_of(*parts.begin(), [](char mark) { return mark != Unhurt; });
+    }
+
     std::string TerrainPicture(std::string_view map)
     {
         return map.empty() ? std::string(NoPicture) : std::format(TerrainPictureFormat, TerrainScheme, map);

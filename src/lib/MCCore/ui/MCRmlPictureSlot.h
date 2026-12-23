@@ -1,7 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 class MCRmlScreen;
 
@@ -42,6 +44,13 @@ public:
 
     /// <summary>The read under way let go (the screen hidden or destroyed).</summary>
     void Drop();
+
+    /// <summary>
+    /// Port-only (F159): every picture RmlUi keeps that <paramref name="which"/> picks by its source let go of, but those a
+    /// slot draws: what a screen drew itself, once it's hidden and won't be shown as it was (a mission's map, a damage
+    /// diagram). Drawn again, it's read again, ahead as the first time.
+    /// </summary>
+    static void LetGoOthers(const std::function<bool(std::string_view source)>& which);
 
     /// <summary>The picture wanted, and the one the element draws (none while the wanted one is read).</summary>
     const std::string& Wanted() const { return _Wanted; }

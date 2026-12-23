@@ -197,6 +197,13 @@ namespace MCRmlArt
     /// <summary>The <c>unit:</c> source of a whole unit's outline (the store's): a mech's or a vehicle's, by name index.</summary>
     std::string WholeUnitSource(bool mech, int32_t nameIndex);
     /// <summary>
+    /// Port-only (F149, F159): whether <paramref name="source"/> is a picture of one mission's planning, which the next
+    /// one's hardly draws again: its map (<c>map:</c>, <c>terrain:</c>), or a unit in one state of its damage
+    /// (<c>classic-diagram:</c>, <c>classic-shapes:</c>, a damaged <c>unit:</c>: a repair knob dragged makes one for each
+    /// state it passes, about 2 MB each in HD).
+    /// </summary>
+    bool IsOneMissions(std::string_view source);
+    /// <summary>
     /// The <c>unit:</c> source of a unit's outline by name index with each location's damage state as given (-1 unhurt,
     /// 0 to 3 its fade, none for a location the unit hasn't): the results' outline of a unit as its battle ended.
     /// </summary>

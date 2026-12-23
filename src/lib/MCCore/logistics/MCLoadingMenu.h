@@ -70,6 +70,7 @@ public:
     void OnDestroy() override;
 
 protected:
+    void OnHide() override;
     void MakeModels(Rml::Context& context) override;
 
 private:
