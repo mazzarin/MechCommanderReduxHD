@@ -53,7 +53,6 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
-#include "logistics/MCMatchMaps.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPauseScreen.h"
 #include "logistics/MCPlanningActions.h"

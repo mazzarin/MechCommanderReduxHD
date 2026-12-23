@@ -3356,6 +3356,7 @@ TEST_CASE_ISOLATED("game: the first left press on a 'Mech in CLASSIC's 'MECH BAY
 
     const MCOnPage mechAt = ForceUnit(0);
     const auto [mechX, mechY] = OnStage(mechAt.Stage.first, mechAt.Stage.second);
+    constexpr float DraggedBy = 60.0f;
 
     {
         const MCTest::Scope scope("the armour's slider dragged");
@@ -3377,7 +3378,7 @@ TEST_CASE_ISOLATED("game: the first left press on a 'Mech in CLASSIC's 'MECH BAY
         CHECK(bay.PickedMech().get() == &first);
         CHECK_EQ(said.Take(), std::string());
         // The press is over: the mouse goes on alone.
-        PixelMove(mechX, mechY + 60.0f, Frame);
+        PixelMove(mechX, mechY + DraggedBy, Frame);
         CHECK(!ClassicPages().Holds());
     }
 
@@ -3388,6 +3389,30 @@ TEST_CASE_ISOLATED("game: the first left press on a 'Mech in CLASSIC's 'MECH BAY
         CHECK(ClassicPages().Holds());
         CHECK(bay.PickedMech().get() == &first);
         LetGo(Nowhere);
+        CHECK(!ClassicPages().Holds());
+        CHECK_EQ(force.front().get(), &first);
+    }
+
+    {
+        const MCTest::Scope scope("the 'Mech pressed and the wheel turned: another row may be under it then");
+        pickSecond();
+        PixelMove(mechX, mechY, Frame);
+        PixelButton(SDL_BUTTON_LEFT, true, mechX, mechY, Frame);
+        RealWheel(1);
+        PixelMove(mechX, mechY + DraggedBy, Frame);
+        CHECK(!ClassicPages().Holds());
+        PixelButton(SDL_BUTTON_LEFT, false, mechX, mechY + DraggedBy, Frame);
+    }
+
+    {
+        const MCTest::Scope scope("the 'Mech dragged sideways by a finger");
+        pickSecond();
+        const MCTouchScreen touchScreen;
+        PixelFinger(SDL_EVENT_FINGER_DOWN, mechX, mechY, Frame);
+        PixelFinger(SDL_EVENT_FINGER_MOTION, mechX - DraggedBy, mechY, Frame);
+        CHECK(ClassicPages().Holds());
+        CHECK(bay.PickedMech().get() == &first);
+        PixelFinger(SDL_EVENT_FINGER_UP, mechX - DraggedBy, mechY, Frame);
         CHECK(!ClassicPages().Holds());
         CHECK_EQ(force.front().get(), &first);
     }
@@ -3415,6 +3440,85 @@ TEST_CASE_ISOLATED("game: the first left press on a 'Mech in CLASSIC's 'MECH BAY
         CHECK_EQ(GlobalLog()->WarriorList->Warriors.size(), spares);
         CHECK_EQ(said.Take(), std::string());
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 23 Dec): while CLASSIC's REFIT ALL offers the store's parts, nothing is bought, fitted
+/// or taken off by a second press of the button or by F7. Its OK to an offer that no longer stands (another co-op player
+/// bought one of the parts, or spent the points) asks again as things are now, and one that stands pays for the parts once.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's REFIT ALL asks again once another player has bought its part, and pays once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+    static_cast<void>(StartingCompany());
+    SetUpMechBay();
+    OpenShelf(MCPlanningTab::MechBay, MCShelf::Components);
+    NoSpareParts();
+    DamageParts();
+    const MCLogMech& mech = WorkOnFirst();
+    const uint8_t pack = ComponentNamed("SR Missile Pack");
+    const int32_t each = MasterComponentList[pack].ResourcePoints;
+    const std::vector<std::shared_ptr<MCLogInventoryItem>>& store = GlobalLog()->PurchaseComponents->Items;
+    const auto inStore = [&store, pack]
+    { return std::ranges::find(store, pack, [](const auto& part) { return part->MasterID; }); };
+    const auto books = [] { return MCTestGame::BooksOf(*GlobalLog()); };
+    const auto words = [] { return ClassicPages().MessageWords(); };
+    const auto offers = [each](size_t parts)
+    {
+        return std::format("Buy {} part{} for {} RP.", parts, parts == 1 ? "" : "s",
+                           MCGroupedPoints(static_cast<int32_t>(parts) * each));
+    };
+
+    MCTestGame::StockStore(static_cast<int32_t>(DamagedParts));
+    const int32_t points = ResourcePoints;
+    const std::string asked = books();
+    Click(RefitAllOf(0));
+    Click(RefitAllOf(0));
+    CHECK_EQ(words(), offers(DamagedParts));
+    RealKey(SDL_SCANCODE_F7);
+    CHECK(InClassic());
+    CHECK_EQ(words(), offers(DamagedParts));
+    CHECK_EQ(books(), asked);
+
+    // One of the two bought meanwhile: the other offered, the one with none left coming off.
+    REQUIRE(inStore() != store.end());
+    (*inStore())->Count = 1;
+    const std::string oneLeft = books();
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(words(), offers(1) + " Not in the store, so these come off: SR Missile Pack");
+    CHECK_EQ(books(), oneLeft);
+
+    // The points spent meanwhile: 1998's question, and its CANCEL leaves the parts on.
+    ResourcePoints = each - 1;
+    const std::string tooDear = books();
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK(words().starts_with("The following components could not be replaced:"));
+    RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK_EQ(words(), std::string());
+    CHECK_EQ(books(), tooDear);
+    CHECK(MCMechBay::ItemsDamaged(mech));
+
+    // As it stands, its OK pressed twice: paid for once.
+    ResourcePoints = points;
+    (*inStore())->Count = static_cast<int32_t>(DamagedParts);
+    const size_t fitted = MCMechBay::FittedCopies(mech).size();
+    Click(RefitAllOf(0));
+    CHECK_EQ(words(), offers(DamagedParts));
+    RealKey(SDL_SCANCODE_RETURN);
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(words(), std::string());
+    CHECK(!MCMechBay::ItemsDamaged(mech));
+    CHECK_EQ(MCMechBay::FittedCopies(mech).size(), fitted);
+    CHECK_EQ(ResourcePoints, points - static_cast<int32_t>(DamagedParts) * each);
+    CHECK_EQ(inStore() != store.end() ? (*inStore())->Count : 0, 0);
 }
 
 /// <summary>
