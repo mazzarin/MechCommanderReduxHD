@@ -2,6 +2,7 @@
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlGameFonts.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
