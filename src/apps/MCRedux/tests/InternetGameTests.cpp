@@ -615,7 +615,7 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
           "service lets it")
 {
     constexpr int refusalsFirst = 2;
-    constexpr uint16_t annsPort = 28973;
+    constexpr uint16_t annsPort = 28984;
     MCFakeGamesService service;
     const MCInternetSetupScope setup(service);
     MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
