@@ -1204,13 +1204,8 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
 void MCCampaignScreen::FillCards()
 {
     const std::shared_ptr<MCLogPart> carried = Carried();
-    std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
-
-    // A unit carried from READY AREA keeps its card there, dim, as the frames show it lifted off its list.
-    if (carried != nullptr && _Carry->FromSlot == std::nullopt && std::ranges::find(units, carried) == units.end())
-    {
-        units.insert(units.begin() + static_cast<ptrdiff_t>(std::min(_Carry->FromReady, units.size())), carried);
-    }
+    // A carried unit's card is there, dim, as the frames show it lifted off its list.
+    const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits(MCOptionalOf(carried));
 
     const bool whyShows = _WhyCard.has_value() && RmlNow() < _WhyUntil;
     // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's. (Found again
@@ -1798,23 +1793,13 @@ void MCCampaignScreen::SendReady(size_t ready, std::optional<size_t> group)
         return;
     }
 
-    const MCDeploy::MCRefusal lifted = MCDeploy::Lift(*part);
-
-    if (lifted != MCDeploy::MCRefusal::None)
+    if (const MCDeploy::MCRefusal lifted = MCDeploy::PickUp(*part, std::nullopt); lifted != MCDeploy::MCRefusal::None)
     {
         Answer(lifted, *part, ready);
         return;
     }
 
-    // Its tons as the refusal says them, before it's put back.
-    const MCDeploy::MCRefusal sent = MCDeploy::Send(*part, group);
-
-    if (sent != MCDeploy::MCRefusal::None)
-    {
-        MCDeploy::Unlift(*part);
-    }
-
-    Answer(sent, *part, ready);
+    Answer(MCDeploy::Send(*part, group), *part, ready);
     FillCards();
     FillWeight();
     Changed();
@@ -1845,7 +1830,7 @@ void MCCampaignScreen::PickUpReady(size_t ready, bool byKeys)
         return;
     }
 
-    const MCDeploy::MCRefusal lifted = MCDeploy::Lift(*part);
+    const MCDeploy::MCRefusal lifted = MCDeploy::PickUp(*part, std::nullopt);
 
     if (lifted == MCDeploy::MCRefusal::NotOwn || lifted == MCDeploy::MCRefusal::Locked)
     {
@@ -1863,7 +1848,7 @@ void MCCampaignScreen::PickUpReady(size_t ready, bool byKeys)
         return;
     }
 
-    _Carry = MCCarry{.Part = part, .FromReady = ready, .ByKeys = byKeys};
+    _Carry = MCCarry{.Part = part, .ByKeys = byKeys};
     SetKeys();
     FillCards();
     FillWeight();
@@ -1874,13 +1859,8 @@ void MCCampaignScreen::PickUpSlot(size_t slot, bool byKeys)
 {
     const std::shared_ptr<MCLogPart> part = MCDeploy::SlotUnit(slot);
 
-    if (part == nullptr || _Carry.has_value() || !MCDeploy::Open(slot) || MCDeploy::Locked())
-    {
-        return;
-    }
-
     // Out of its slot as it's lifted (its tons leave the drop), as 1998's.
-    if (!MCDeploy::TakeOut(slot))
+    if (part == nullptr || _Carry.has_value() || MCDeploy::PickUp(*part, slot) != MCDeploy::MCRefusal::None)
     {
         return;
     }
@@ -1928,33 +1908,19 @@ void MCCampaignScreen::PutDown()
         return;
     }
 
-    MCDeploy::MCRefusal placed = MCDeploy::MCRefusal::NoSlot;
-
-    if (carry.Over.has_value() && MCDeploy::Open(*carry.Over))
+    // Nowhere to go, it's back in READY AREA, a refusal said.
+    if (const MCDeploy::MCRefusal placed =
+            MCDeploy::PutDown(*part, carry.Over.has_value() && MCDeploy::Open(*carry.Over) ? carry.Over : std::nullopt);
+        placed == MCDeploy::MCRefusal::TooHeavy)
     {
-        placed = MCDeploy::Place(*part, *carry.Over);
-    }
-
-    if (placed == MCDeploy::MCRefusal::None)
-    {
-        Sound(PlacedSound);
+        const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+        const auto at = std::ranges::find(units, part);
+        Answer(placed, *part,
+               at != units.end() ? std::optional(static_cast<size_t>(at - units.begin())) : std::nullopt);
     }
     else
     {
-        // Nowhere to go: back in READY AREA (from a slot, out of the drop already), a refusal said.
-        MCDeploy::Unlift(*part);
-
-        if (placed == MCDeploy::MCRefusal::TooHeavy)
-        {
-            const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
-            const auto at = std::ranges::find(units, part);
-            Answer(placed, *part,
-                   at != units.end() ? std::optional(static_cast<size_t>(at - units.begin())) : std::nullopt);
-        }
-        else
-        {
-            Sound(PlacedSound);
-        }
+        Sound(PlacedSound);
     }
 
     FillCards();
@@ -1977,7 +1943,7 @@ void MCCampaignScreen::PutBack()
 
     if (part != nullptr)
     {
-        MCDeploy::PutBack(*part, carry.FromSlot);
+        static_cast<void>(MCDeploy::PutDown(*part, carry.FromSlot));
         Sound(PlacedSound);
     }
 
@@ -1988,32 +1954,11 @@ void MCCampaignScreen::PutBack()
 
 void MCCampaignScreen::PressBegin()
 {
-    // A match's BEGIN MISSION once pressed is said: 1998's button stayed down and took no more presses
-    // (MCBriefingScreen::HandleClick's !MCDeploy::Locked()). Another would send the ready word and its line again.
-    // Port-only (Redux HD): a co-op player's takes it back, the drop the player's to change.
-    if (MCDeploy::Locked())
-    {
-        if (MCDeploy::PickAgain())
-        {
-            FillWeight();
-            Changed();
-        }
-
-        return;
-    }
-
     // Port-only (the WIP 15 review): a unit carried by the keys (lifted with Space, BEGIN MISSION reached with Tab)
     // puts BEGIN off, the refusal's sound said: the unit is still to be put down or back (Escape). Ready, a match's
     // carry was still put down into the drop after it, and told the others.
-    if (_Carry.has_value())
+    if (_Carry.has_value() && !MCDeploy::Locked())
     {
-        Layer().Kit().Refuse();
-        return;
-    }
-
-    if (!MCDeploy::CanBegin())
-    {
-        SoundSystem()->PlayBettySample(BeginRefusedBetty);
         Layer().Kit().Refuse();
         return;
     }
@@ -2025,14 +1970,18 @@ void MCCampaignScreen::PressBegin()
             if (MultiPlayer() == nullptr)
             {
                 Sound(BeginSound);
-            }
-            else
-            {
-                // Dark from now on, as 1998's stayed down.
-                FillWeight();
-                Changed();
+                break;
             }
 
+            // Dark from now on, as 1998's stayed down.
+            FillWeight();
+            Changed();
+            break;
+        }
+        case MCDeploy::MCBegin::Refused:
+        {
+            SoundSystem()->PlayBettySample(BeginRefusedBetty);
+            Layer().Kit().Refuse();
             break;
         }
         case MCDeploy::MCBegin::TooManyUnits:
@@ -2041,7 +1990,13 @@ void MCCampaignScreen::PressBegin()
             MCRmlDialogs::Message(MCDeploy::TooManyUnitsText());
             break;
         }
-        case MCDeploy::MCBegin::Refused:
+        case MCDeploy::MCBegin::PickedAgain:
+        {
+            FillWeight();
+            Changed();
+            break;
+        }
+        case MCDeploy::MCBegin::Held:
             break;
     }
 }

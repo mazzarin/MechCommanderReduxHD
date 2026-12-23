@@ -941,16 +941,11 @@ sounds 0x34
          SameAsModern},
         {"BRIEFING", "one slot's onto another's",
          R"(force 1: Commando W list 4 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
-aboard 0: BEAST assigned
 drop: 25 tons: 1=force 0
 sounds 0x35
 sounds 0x34
 )",
-         R"(force 1: Commando W list 4 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
-drop: 25 tons: 1=force 0
-sounds 0x35
-sounds 0x34
-)"},
+         SameAsModern},
         {"BRIEFING", "a slot's let go back in its slot",
          R"(sounds 0x35
 sounds 0x34

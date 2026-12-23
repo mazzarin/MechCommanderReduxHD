@@ -539,7 +539,6 @@ private:
     {
         std::weak_ptr<MCLogPart> Part;
         std::optional<size_t> FromSlot;
-        size_t FromReady = 0;
         bool ByKeys = false;
         std::optional<size_t> Over;
         /// <summary>Where on the card the mouse took it (pixels), and where the mouse is.</summary>

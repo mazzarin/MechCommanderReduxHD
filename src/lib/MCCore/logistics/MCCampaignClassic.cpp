@@ -507,7 +507,7 @@ void MCCampaignClassic::PutCarryBack()
 
     if (const std::shared_ptr<MCLogPart> part = _Carry->Part.lock(); part != nullptr)
     {
-        MCDeploy::PutBack(*part, _Carry->FromSlot);
+        static_cast<void>(MCDeploy::PutDown(*part, _Carry->FromSlot));
     }
 
     _Carry.reset();
@@ -1185,16 +1185,7 @@ void MCCampaignClassic::PickUp(const std::shared_ptr<MCLogPart>& part, std::opti
 
     PlayLogSound(PickedUpSound);
 
-    if (slot.has_value())
-    {
-        if (!MCDeploy::TakeOut(*slot))
-        {
-            return;
-        }
-
-        static_cast<void>(MCDeploy::Lift(*part));
-    }
-    else if (const MCDeploy::MCRefusal refusal = MCDeploy::Lift(*part); refusal != MCDeploy::MCRefusal::None)
+    if (const MCDeploy::MCRefusal refusal = MCDeploy::PickUp(*part, slot); refusal != MCDeploy::MCRefusal::None)
     {
         if (const std::optional<uint32_t> string = MCDeploy::RefusalString(refusal); string.has_value())
         {
@@ -1223,20 +1214,11 @@ void MCCampaignClassic::Drop(int x, int y)
     }
 
     // A right-button drop from READY AREA goes to a free slot, of the group whose key (1, 2 or 3) is held; a left-button
-    // drop to the slot under the mouse, whatever was there going back to READY AREA.
-    MCDeploy::MCRefusal placed = MCDeploy::MCRefusal::NoSlot;
-
-    if (carry.Right)
-    {
-        if (!carry.FromSlot.has_value())
-        {
-            placed = MCDeploy::Send(*part, MCDeploy::HeldGroup());
-        }
-    }
-    else if (const std::optional<size_t> slot = SlotAt(x - _Extra, y); slot.has_value())
-    {
-        placed = MCDeploy::Place(*part, *slot);
-    }
+    // drop to the slot under the mouse, whatever was there going back to READY AREA. Nowhere to go: back to READY AREA.
+    const MCDeploy::MCRefusal placed =
+        carry.Right && !carry.FromSlot.has_value()
+            ? MCDeploy::Send(*part, MCDeploy::HeldGroup())
+            : MCDeploy::PutDown(*part, carry.Right ? std::nullopt : SlotAt(x - _Extra, y));
 
     if (placed == MCDeploy::MCRefusal::None)
     {
@@ -1254,49 +1236,50 @@ void MCCampaignClassic::Drop(int x, int y)
         }
     }
 
-    // Nowhere to go: back to READY AREA (a refusal's sound when dropped off it).
+    // A refusal's sound when dropped off READY AREA.
     const bool overPane =
         x > ReadyLeft && x < ReadyLeft + ReadyWidth + _Extra && y > ReadyTop && y < ReadyTop + ReadyHeight;
     PlayLogSound(!carry.FromSlot.has_value() && !overPane ? RefusedSound : PlacedSound);
-    MCDeploy::Unlift(*part);
 }
 
 void MCCampaignClassic::Launch()
 {
-    if (MCDeploy::Locked())
+    _LaunchPressed = _LaunchPressed || (!MCDeploy::Locked() && MCDeploy::CanBegin());
+
+    switch (MCDeploy::Begin())
     {
-        // Port-only (Redux HD): a ready co-op player's comes up again, the drop the player's to change. A match's stays
-        // down, as 1998's.
-        if (MCDeploy::PickAgain())
+        case MCDeploy::MCBegin::Ready:
         {
+            if (MultiPlayer() == nullptr)
+            {
+                PlayLogSound(BeginSound);
+            }
+
+            break;
+        }
+        case MCDeploy::MCBegin::Refused:
+        {
+            if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
+            {
+                sound->PlayBettySample(BeginRefusedBetty);
+            }
+
+            break;
+        }
+        case MCDeploy::MCBegin::TooManyUnits:
+        {
+            PlayLogSound(RefusedSound);
+            ShowMessage(MCDeploy::TooManyUnitsText());
+            break;
+        }
+        case MCDeploy::MCBegin::PickedAgain:
+        {
+            // Port-only (Redux HD): the button comes up again.
             PlayLogSound(TabSound);
+            break;
         }
-
-        return;
-    }
-
-    if (!MCDeploy::CanBegin())
-    {
-        if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
-        {
-            sound->PlayBettySample(BeginRefusedBetty);
-        }
-
-        return;
-    }
-
-    _LaunchPressed = true;
-
-    const MCDeploy::MCBegin began = MCDeploy::Begin();
-
-    if (began == MCDeploy::MCBegin::TooManyUnits)
-    {
-        PlayLogSound(RefusedSound);
-        ShowMessage(MCDeploy::TooManyUnitsText());
-    }
-    else if (began == MCDeploy::MCBegin::Ready && MultiPlayer() == nullptr)
-    {
-        PlayLogSound(BeginSound);
+        case MCDeploy::MCBegin::Held:
+            break;
     }
 }
 
@@ -1709,16 +1692,9 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     }
 
     // BEGIN MISSION: pressed while clicked or locked, lit when the drop can go.
-    bool ready = CurDeployTonnage >= 1;
-
-    if (ready && (over || GlobalLog() == nullptr || !GlobalLog()->RequiredAssigned()))
-    {
-        ready = hammer;
-    }
-
     right.Picture(LaunchLeft, LaunchTop, LaunchWidth, LaunchHeight,
                   _LaunchPressed || MCDeploy::Locked() ? LaunchPressedArt
-                  : ready                              ? LaunchReadyArt
+                  : MCDeploy::CanBegin()               ? LaunchReadyArt
                                                        : LaunchOffArt);
     right.Picture(TabLeft, TabTop, TabWidth, TabHeight,
                   _OperationTab ? (multiplayer ? ChatTabArt : OperationTabArt)
