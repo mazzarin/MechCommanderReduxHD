@@ -84,6 +84,11 @@ namespace MCHdArtParts
 
     /// <summary>Where a frame key's folder goes in its hash: above any frame number and in-between step.</summary>
     inline constexpr int FolderHashShift = 40;
+    /// <summary>A loose frame's pictures' extension, as the generator writes them.</summary>
+    inline constexpr std::string_view PngExtension = ".png";
+    /// <summary>A frame file's extension (MCHdArt::EncodeHdf), its header, and what it may be at most.</summary>
+    inline constexpr std::string_view HdfExtension = ".hdf";
+    inline constexpr size_t MaxHdfBytes = 64u * 1024u * 1024u;
 
     /// <summary>How a folder of the pack names its frames: by number (a mech part's), or by a hash in hex (the ground's).</summary>
     enum class Naming : uint8_t
@@ -1123,12 +1128,24 @@ namespace MCHdArtParts
         std::filesystem::path Pack;
     };
 
+    // MCHdArtFrames.cpp: a frame from its bytes to a picture
+    bool FitsFrameFile(const MCFileEntry& entry);
+    std::expected<MCHdArt::Frame, std::string> ReadEntry(const MCHdArchive& archive, int32_t index,
+                                                         std::string_view name, int32_t width, int32_t height,
+                                                         MCOptionalRef<MCDiskFile> own = std::nullopt);
+    std::shared_ptr<MCHdArt::Frame> Finished(MCHdArt::Frame&& frame, bool bakedShadows, uint64_t id);
+    std::expected<std::shared_ptr<MCHdArt::Frame>, std::string> ReadFrame(const FrameKey& key, int32_t width,
+                                                                          int32_t height, uint64_t id);
+
     // MCHdArt.cpp: what's drawn and kept
     std::string Upper(std::string_view text);
 
     /// <summary>All HD art holds, one for the program, made the first time it's asked for (its static is there).</summary>
     State& TheState();
 
+    void KeepOpen(const std::shared_ptr<MCFastFile>& file);
+    bool IsDirectory(const std::filesystem::path& path);
+    const FrameFolder::InArchive& ArchiveOf(FrameFolder& folder);
     std::string NumberedName(uint64_t key);
     std::string HashName(uint64_t hash);
     std::pair<uint32_t, uint32_t> RunSpan(const std::vector<AheadRead>& run);
