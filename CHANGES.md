@@ -175,8 +175,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the crashed one has closed. Before, everyone waited about half a minute. After 5 seconds of silence from a host the
   games service has lost, the next player's game asks the service for the room, and nothing changes until it says yes: a
   host whose connection only dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a
-  minute. A host cut off for so long that another player's game took its room over leaves the room once it's back; one
-  cut off for 5 minutes leaves it at once.
+  minute. A host cut off for so long that another player's game took its room over, or for more than 5 minutes, leaves
+  the room once it's back.
 - **Redux HD.** A player whose own connection to an internet game's host breaks no longer becomes the host of a second
   room that nobody can find. Their game asks the games service for the room for half a minute (10 seconds in a battle);
   if the host is still there, it says the connection was lost and goes back to the list of games.

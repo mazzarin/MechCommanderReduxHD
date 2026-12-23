@@ -1093,11 +1093,12 @@ void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time
         return;
     }
 
-    if (now - *socket.DroppedAt >= _Comeback.PlaceKept)
+    // Port-only (Redux HD): a host that was in tries on past that, for as long as its room lasts: the service may be out of
+    // reach for everyone, its place there still, and says itself when the place has gone (PlaceGone).
+    if (!socket.Hosted && now - *socket.DroppedAt >= _Comeback.PlaceKept)
     {
         SDL_Log("MCServiceSignaling: %s couldn't come back while its place waited", what.c_str());
-        // Port-only (Redux HD): a host that was in has lost its room with its place, though the service couldn't say so.
-        socket.Refusal = socket.Hosted ? MCServiceRefusal::PlaceGone : MCServiceRefusal::Unreachable;
+        socket.Refusal = MCServiceRefusal::Unreachable;
         return;
     }
 

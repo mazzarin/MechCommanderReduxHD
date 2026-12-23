@@ -47,6 +47,8 @@ struct MCInternetSetup
     /// <summary>How long the service gets to answer a host or a guest.</summary>
     std::chrono::milliseconds ServiceWait = DefaultServiceWait;
     MCIceTransport::Deadlines Deadlines;
+    /// <summary>Port-only (Redux HD): how a dropped socket comes back to its place (a test's shorter).</summary>
+    MCServiceComeback Comeback;
     /// <summary>The links bind to this address alone (the tests' loopback: MCServiceSignaling::BindLinksTo).</summary>
     std::string BindAddress;
 };

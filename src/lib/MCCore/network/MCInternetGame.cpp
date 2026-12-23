@@ -154,8 +154,9 @@ std::string MCInternetGame::CodeOf(std::string_view typed)
 MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& setup, bool hosting, bool isPublic,
                                std::string code)
     : _Net(net)
-    , _Signaling(std::make_shared<MCServiceSignaling>(
-          setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, isPublic))
+    , _Signaling(std::make_shared<MCServiceSignaling>(setup.Service, setup.Open,
+                                                      MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version},
+                                                      isPublic, setup.Comeback))
     , _Hosting(hosting)
     , _Public(isPublic)
     , _Code(std::move(code))

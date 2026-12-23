@@ -619,37 +619,61 @@ TEST_CASE("service signaling: a dropped socket that can't come back while its pl
 }
 
 /// <summary>
-/// Port-only (Redux HD): a host that was in, and couldn't come back within the time its place waits, has lost its room with
-/// its place, as if the service had said so (MCSessionManager::RoomTaken leaves it). One that never got in has only not
-/// reached the service. Red before: it was taken for unreached too, and its game hosted a room nobody could come to.
+/// Port-only (Redux HD): a host that was in keeps trying to come back past the time its place waits: the service may be out
+/// for everyone, his place there still, and only its own answer says the place is gone (MCSessionManager::RoomTaken closes
+/// the room by it). One that never got in gives up then, the service unreached. Red before: he took his place for gone by
+/// the clock, and his room closed with the service still out.
 /// </summary>
-TEST_CASE("service signaling: a host that can't come back while its place waits has lost it, unless it was never in")
+TEST_CASE("service signaling: a host keeps trying to come back until the service answers, unless it was never in")
 {
-    for (const bool wasIn : {true, false})
+    /// <summary>A try takes two looks (AtOnce): several tries' worth.</summary>
+    constexpr int32_t looks = 10;
+    constexpr size_t fewestTries = 3;
+    MCServiceComeback pastItsTime = AtOnce;
+    pastItsTime.PlaceKept = std::chrono::milliseconds(0);
+
+    for (const bool placeKept : {true, false})
     {
         MCScriptedService service;
-        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false,
-                                     {.PlaceKept = std::chrono::milliseconds(0)});
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, pastItsTime);
+        signaling.Host();
+        service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
+        CHECK(signaling.Take().empty());
+        service.At(HostUrl).Now = MCWebSocket::State::Closed;
 
-        if (wasIn)
+        for (int32_t look = 0; look < looks; look++)
         {
-            signaling.Host();
-            service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
             CHECK(signaling.Take().empty());
-            CHECK(signaling.HostedCode().has_value());
-            service.At(HostUrl).Now = MCWebSocket::State::Closed;
-        }
-        else
-        {
-            signaling.HostAgain(GameCode, Token);
-            service.At(BackUrl).Now = MCWebSocket::State::Closed;
+
+            if (service.OpenedTo(BackUrl) > 0)
+            {
+                service.At(BackUrl).Now = MCWebSocket::State::Closed;
+            }
         }
 
+        CHECK(!signaling.Refusal().has_value());
+        CHECK(signaling.HostedCode() == std::optional<std::string>(GameCode));
+        REQUIRE(service.OpenedTo(BackUrl) >= fewestTries);
+
+        for (int32_t look = 0; look < looks && service.At(BackUrl).Now == MCWebSocket::State::Closed; look++)
+        {
+            CHECK(signaling.Take().empty());
+        }
+
+        service.At(BackUrl).Arrived.push_back(Text(placeKept ? R"({"t":"back"})" : R"({"t":"expired"})"));
         CHECK(signaling.Take().empty());
-        CHECK(signaling.Take().empty());
-        CHECK(signaling.Refusal() ==
-              std::optional(wasIn ? MCServiceRefusal::PlaceGone : MCServiceRefusal::Unreachable));
+        CHECK(signaling.Refusal() == (placeKept ? std::nullopt : std::optional(MCServiceRefusal::PlaceGone)));
+        CHECK(signaling.HostedCode().has_value() == placeKept);
     }
+
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, pastItsTime);
+    signaling.HostAgain(GameCode, Token);
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    CHECK(signaling.Take().empty());
+    CHECK(signaling.Refusal() == std::optional(MCServiceRefusal::Unreachable));
+    CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
 }
 
 /// <summary>
