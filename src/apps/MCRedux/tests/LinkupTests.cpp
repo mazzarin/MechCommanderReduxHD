@@ -1054,6 +1054,37 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
 }
 
 /// <summary>
+/// Port fix (Redux HD): a player removed for the 128 messages it holds unanswered has its link ended too, once it has had
+/// the time to hear why: every game hears it leave, as one that dropped out, so who is ready is asked again and its units
+/// go to a teammate. Red before: it stayed one of the session's players, in number only.
+/// </summary>
+TEST_CASE("linkup: a player removed for its unanswered messages leaves the session on every game")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t PastTheWindow = 129;
+    constexpr std::string_view Address = "127.0.0.1:29733";
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    MCSessionManager silent(TestApplication);
+    HostWithGuest(host, guest, Address);
+    const std::shared_ptr<MCFidpPlayer> silentOnHost = JoinSecond(host, guest, silent, Address);
+
+    // The silent one handles nothing from here on.
+    for (uint32_t index = 0; index < PastTheWindow; index++)
+    {
+        SendBurstMessage(host, silent, index);
+    }
+
+    CHECK(!silentOnHost->HasPlayerNumber);
+    const auto gone = [&]
+    { return host.GetPlayer(silent.MyPlayerID) == nullptr && guest.GetPlayer(silent.MyPlayerID) == nullptr; };
+    // (The farewell's time is one exchange's.)
+    CHECK((Exchange(host, guest, gone) || Exchange(host, guest, gone)));
+    CHECK(host.GetPlayer(guest.MyPlayerID) != nullptr);
+}
+
+/// <summary>
 /// Port-only (Redux HD): what stops the game in a multiplayer session, its room or its battle, shows no message box:
 /// its process would stay behind the box, its links still answering, the others all waiting on it. Out of a session, and
 /// in single player, the box shows as ever. (What the box is asked by; no test stops a game to look for one.)
