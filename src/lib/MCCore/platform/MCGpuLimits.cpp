@@ -205,13 +205,19 @@ namespace
     MCVulkanAnswer Answer;
 
     /// <summary>
-    /// Whether SDL will try Vulkan for a device of <paramref name="driver"/>: the driver its hint names (the
-    /// environment's SDL_GPU_DRIVER) comes before the one asked for, in any case of letters (SDL_gpu.c's
-    /// SDL_GPUSelectBackend). A player who names another to get round a broken Vulkan driver isn't given Vulkan's all
-    /// the same.
+    /// Whether SDL will try Vulkan for a device of <paramref name="driver"/> that draws with shaders of
+    /// <paramref name="format"/>: it refuses one without Vulkan's (SPIR-V) before it loads Vulkan, and the driver its
+    /// hint names (the environment's SDL_GPU_DRIVER) comes before the one asked for, in any case of letters
+    /// (SDL_gpu.c's SDL_GPUSelectBackend). A player who names another to get round a broken Vulkan driver isn't given
+    /// Vulkan's all the same.
     /// </summary>
-    bool SdlTriesVulkan(const char* driver)
+    bool SdlTriesVulkan(SDL_GPUShaderFormat format, const char* driver)
     {
+        if ((format & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
+        {
+            return false;
+        }
+
         const char* const hint = SDL_GetHint(SDL_HINT_GPU_DRIVER);
         return SDL_strcasecmp(hint != nullptr ? hint : driver, VulkanDriver.data()) == 0;
     }
@@ -221,11 +227,11 @@ namespace
     /// instance (<see cref="MCGpuLimits::MakeDevice"/> says why it's before SDL's device). Never asked again, whatever
     /// it answered.
     /// </summary>
-    void AskVulkanBeforeDevice(const char* driver)
+    void AskVulkanBeforeDevice(SDL_GPUShaderFormat format, const char* driver)
     {
         const std::scoped_lock lock(Answer.Lock);
 
-        if (Answer.Asked || !SdlTriesVulkan(driver))
+        if (Answer.Asked || !SdlTriesVulkan(format, driver))
         {
             return;
         }
@@ -247,9 +253,12 @@ namespace MCGpuLimits
 {
     std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver)
     {
-        AskVulkanBeforeDevice(driver);
+        AskVulkanBeforeDevice(format, driver);
         InstancesBeforeDevice = InstancesMade.load();
-        return {SDL_CreateGPUDevice(format, false, driver), MCSdlDeleter{}};
+        SDL_GPUDevice* const device = SDL_CreateGPUDevice(format, false, driver);
+
+        // Truly empty when there's none: one holding a null would end it as it goes, over SDL's error saying why.
+        return device != nullptr ? std::shared_ptr<SDL_GPUDevice>(device, MCSdlDeleter{}) : nullptr;
     }
 
     int32_t VulkanInstancesMade()

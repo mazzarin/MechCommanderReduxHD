@@ -2734,7 +2734,8 @@ TEST_CASE_ISOLATED("gpu: a question of Vulkan's devices never asks Vulkan itself
 
 /// <summary>
 /// SDL's driver hint (SDL_GPU_DRIVER) naming another driver leaves Vulkan unasked, as SDL leaves it untried: the way
-/// round a Vulkan driver that hangs. Naming Vulkan, in any case of letters as SDL reads it, asks it.
+/// round a Vulkan driver that hangs. Naming Vulkan, in any case of letters as SDL reads it, asks it, for a device that
+/// draws with Vulkan's shaders.
 /// </summary>
 TEST_CASE_ISOLATED("gpu: Vulkan isn't asked for its devices when SDL's hint names another driver")
 {
@@ -2749,7 +2750,11 @@ TEST_CASE_ISOLATED("gpu: Vulkan isn't asked for its devices when SDL's hint name
     CHECK_EQ(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)), VulkanNotAsked);
     CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), 0);
 
+    // Nor is it for a device without Vulkan's shaders (the Mac's), which SDL refuses before it loads Vulkan.
     REQUIRE(SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "VULKAN", SDL_HINT_OVERRIDE));
+    CHECK(GpuDevice(SDL_GPU_SHADERFORMAT_MSL, VulkanName) == nullptr);
+    CHECK_EQ(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)), VulkanNotAsked);
+
     static_cast<void>(GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, VulkanName));
     CHECK(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)) != VulkanNotAsked);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
