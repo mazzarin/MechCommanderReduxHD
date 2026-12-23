@@ -679,6 +679,13 @@ std::string MCPlanningActions::WaitingOn()
     return TheOut.empty() ? std::string() : TheOut.front().Thing;
 }
 
+std::vector<MCCoopOrder> MCPlanningActions::OrdersOut()
+{
+    std::vector<MCCoopOrder> orders;
+    std::ranges::transform(TheOut, std::back_inserter(orders), &MCOut::Order);
+    return orders;
+}
+
 // MCStore's
 
 bool MCPlanningActions::StillSold(const MCPurMech& purMech, int32_t quantity)

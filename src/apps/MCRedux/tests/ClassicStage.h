@@ -45,8 +45,17 @@ namespace MCClassicStage
     /// <summary>The left button pressed and let go at a stage pixel (<paramref name="centred"/>: OnStage's).</summary>
     void StageClick(int32_t x, int32_t y, bool centred = false);
 
-    /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
-    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames);
+    /// <summary>The right button pressed and let go at a stage pixel.</summary>
+    void StageRightClick(int32_t x, int32_t y);
+
+    /// <summary>
+    /// A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag; the
+    /// button still down at its end when <paramref name="release"/> is false (<see cref="StageLetGo"/>).
+    /// </summary>
+    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames, bool release = true);
+
+    /// <summary>The left button let go at a stage pixel, where the drag ended.</summary>
+    void StageLetGo(int32_t x, int32_t y);
 
     /// <summary>Frames run with the menus' clock <paramref name="seconds"/> on, each a small part of them.</summary>
     class MCScrollClock

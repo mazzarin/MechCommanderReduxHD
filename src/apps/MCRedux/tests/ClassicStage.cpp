@@ -122,15 +122,29 @@ void MCClassicStage::StageMove(int32_t x, int32_t y)
     PixelMove(px, py, Frame);
 }
 
-void MCClassicStage::StageClick(int32_t x, int32_t y, bool centred)
+namespace
 {
-    const auto [px, py] = OnStage(x, y, centred);
-    PixelMove(px, py, Frame);
-    PixelButton(LeftButton, true, px, py, Frame);
-    PixelButton(LeftButton, false, px, py, Frame);
+    /// <summary>The mouse's <paramref name="button"/> pressed and let go at a stage pixel, moved there first.</summary>
+    void PressAt(uint8_t button, int32_t x, int32_t y, bool centred)
+    {
+        const auto [px, py] = MCClassicStage::OnStage(x, y, centred);
+        PixelMove(px, py, MCClassicStage::Frame);
+        PixelButton(button, true, px, py, MCClassicStage::Frame);
+        PixelButton(button, false, px, py, MCClassicStage::Frame);
+    }
 }
 
-void MCClassicStage::StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps)
+void MCClassicStage::StageClick(int32_t x, int32_t y, bool centred)
+{
+    PressAt(LeftButton, x, y, centred);
+}
+
+void MCClassicStage::StageRightClick(int32_t x, int32_t y)
+{
+    PressAt(SDL_BUTTON_RIGHT, x, y, false);
+}
+
+void MCClassicStage::StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps, bool release)
 {
     const auto [ax, ay] = OnStage(x0, y0);
     PixelMove(ax, ay, Frame);
@@ -141,8 +155,16 @@ void MCClassicStage::StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, i
         StageMove(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps);
     }
 
-    const auto [bx, by] = OnStage(x1, y1);
-    PixelButton(LeftButton, false, bx, by, Frame);
+    if (release)
+    {
+        StageLetGo(x1, y1);
+    }
+}
+
+void MCClassicStage::StageLetGo(int32_t x, int32_t y)
+{
+    const auto [px, py] = OnStage(x, y);
+    PixelButton(LeftButton, false, px, py, Frame);
 }
 
 std::pair<int32_t, int32_t> MCClassicStage::OnFirstRow(int32_t x, int32_t y)

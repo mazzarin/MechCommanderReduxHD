@@ -537,6 +537,9 @@
     <ClInclude Include="tests\BusyBattle.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\ClassicLooksLog.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>

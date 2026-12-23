@@ -1058,6 +1058,7 @@
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\BattleState.h" />
     <ClInclude Include="tests\BusyBattle.h" />
+    <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />

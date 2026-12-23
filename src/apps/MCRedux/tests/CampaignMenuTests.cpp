@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ClassicStage.h"
 #include "MCTest.h"
 #include "MCMenusPictures.h"
 #include "MCTestGuest.h"
@@ -13,6 +14,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCBriefingText.h"
+#include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
@@ -94,7 +96,12 @@
 
 namespace
 {
-    constexpr float FlowFrame = 1.0f / 60.0f;
+    using MCRemadeTest::ClickOn;
+    using MCRemadeTest::DragTo;
+    using MCRemadeTest::ElementOf;
+    using MCRemadeTest::Middle;
+    using MCRemadeTest::OnRow;
+    constexpr float FlowFrame = MCRemadeTest::MouseFrame;
     constexpr int32_t MostChangeFrames = 600;
     /// <summary>RmlUi's clock moved on before a picture: past every motion (the ramp's fill, a refusal's reason).</summary>
     constexpr double SettleSeconds = 3.0;
@@ -150,25 +157,6 @@ namespace
         return MCCampaignMenu::Screen()->get();
     }
 
-    Rml::Element& ElementOf(const MCRmlScreen& screen, const std::string& id)
-    {
-        REQUIRE(screen.Document().has_value());
-        Rml::Element* element = screen.Document()->get().GetElementById(id);
-        REQUIRE(element != nullptr);
-        return *element;
-    }
-
-    /// <summary>
-    /// What <paramref name="selector"/> finds on row <paramref name="row"/> (round 15's rows hold their own buttons: a
-    /// store row's BUY, a force row's REFIT ALL and REPAIR ALL, its MechWarrior's photo).
-    /// </summary>
-    Rml::Element& OnRow(const MCRmlScreen& screen, const std::string& row, const std::string& selector)
-    {
-        Rml::Element* found = ElementOf(screen, row).QuerySelector(selector);
-        REQUIRE(found != nullptr);
-        return *found;
-    }
-
     /// <summary>The store's first good in stock (its parts: the first mission's store has some sold out).</summary>
     size_t FirstInStore(const MCLogisticsTabs& tabs)
     {
@@ -176,42 +164,6 @@ namespace
             std::ranges::find_if(tabs.StoreGoods(), [](const MCLogisticsTabs::MCGood& good) { return !good.Off; });
         REQUIRE(inStore != tabs.StoreGoods().end());
         return static_cast<size_t>(inStore - tabs.StoreGoods().begin());
-    }
-
-    Rml::Vector2f Middle(const Rml::Element& element)
-    {
-        auto& shown = const_cast<Rml::Element&>(element);
-        return shown.GetAbsoluteOffset(Rml::BoxArea::Border) + shown.GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
-    }
-
-    /// <summary>A click of <paramref name="button"/> (SDL's) in the middle of <paramref name="element"/>.</summary>
-    void ClickOn(const Rml::Element& element, uint8_t button = SDL_BUTTON_LEFT)
-    {
-        const Rml::Vector2f at = Middle(element);
-        MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
-        MCScreenInput::PixelButton(button, true, at.x, at.y, FlowFrame);
-        MCScreenInput::PixelButton(button, false, at.x, at.y, FlowFrame);
-    }
-
-    /// <summary>A left drag from <paramref name="from"/>'s middle to <paramref name="to"/>'s, held there for a frame.</summary>
-    void DragTo(const Rml::Element& from, const Rml::Element& to, bool release = true)
-    {
-        constexpr int32_t Steps = 4;
-        const Rml::Vector2f start = Middle(from);
-        const Rml::Vector2f end = Middle(to);
-        MCScreenInput::PixelMove(start.x, start.y, FlowFrame);
-        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, start.x, start.y, FlowFrame);
-
-        for (int32_t step = 1; step <= Steps; step++)
-        {
-            const Rml::Vector2f at = start + (end - start) * (static_cast<float>(step) / Steps);
-            MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
-        }
-
-        if (release)
-        {
-            MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, end.x, end.y, FlowFrame);
-        }
     }
 
     /// <summary>
@@ -7671,6 +7623,117 @@ TEST_CASE_ISOLATED("game: PURCHASING and the MECH BAY draw the same on every mac
     tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
     KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_RIGHT, RepairSteps);
     DrawnEach(*display, clock, "mechbay_repair", {0x8b2f4aab, 0xebc2319f, 0x71e93ac5});
+}
+
+/// <summary>
+/// Port-only (CLASSIC): its BRIEFING (a ready 'Mech carried over the drop, then in it), PURCHASING (the buy's dialog too)
+/// and 'MECH BAY (a part of a damaged 'Mech's carried), as MODERN's are recorded above: the software renderer, the whole
+/// window at 640x480, 1280x720 and 1280x1024, each hash the Mac's and Windows' alike with the game's data. With
+/// <c>--shots</c> each is saved.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's planning pages draw the same on every machine")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace MCClassicStage;
+    using MCTab = MCCampaignScreen::MCTab;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    MCCampaignMenu::AutoPlaysVideo = false;
+    StartFirstBriefing();
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(display->RendererKind() == MCRendererKind::Software);
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(screen.Classic().has_value());
+    double clock = 0.0;
+    MCRmlMenus::Running()->get().SetClock([&clock] { return clock; });
+    ResourcePoints = ShotPoints;
+    MCTestGame::StockStore(1);
+
+    // Drawn at each window, <paramref name="hold"/>'s carry picked up at it and put down after.
+    const auto drawn =
+        [&](std::string_view what, const MCFrameHashes& hashes, const std::function<void(bool down)>& hold = {})
+    {
+        for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
+        {
+            const MCMenusPictures::MCWindowSize& size = MCMenusPictures::FrameWindows[i];
+            REQUIRE(MCMenusPictures::SetWindowPixels(*display, size.Width, size.Height));
+            clock += SettleSeconds;
+            MCTestGame::RunFrame(FlowFrame);
+
+            if (hold)
+            {
+                hold(true);
+            }
+
+            CHECK_EQ(DrawnWindow(what), std::format("{} {}x{}: {:#010x}", what, size.Width, size.Height, hashes[i]));
+
+            if (hold)
+            {
+                hold(false);
+            }
+        }
+    };
+
+    const auto show = [&screen](MCTab tab)
+    {
+        screen.ChooseTab(tab);
+
+        for (int32_t frame = 0; frame < MostChangeFrames && (frame == 0 || screen.Classic()->get().Sliding()); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+            // (The slide's time is SDL's.)
+            SDL_Delay(1);
+        }
+
+        REQUIRE(!screen.Classic()->get().Sliding());
+    };
+
+    // BRIEFING's mission; READY AREA's first over the drop's first slot; it in the slot.
+    constexpr std::pair<int32_t, int32_t> MissionTab = {202, 265};
+    constexpr std::pair<int32_t, int32_t> Ready = {40, 385};
+    constexpr std::pair<int32_t, int32_t> Slot = {245, 60};
+    StageClick(MissionTab.first, MissionTab.second);
+    drawn("classic_briefing", {0xe3cd9bb1, 0x1bc0e5e4, 0xdad6d244});
+    const auto carry = [](const std::pair<int32_t, int32_t>& from, const std::pair<int32_t, int32_t>& over)
+    {
+        return [from, over](bool down)
+        {
+            if (down)
+            {
+                StageDrag(from.first, from.second, over.first, over.second, DragFrames, false);
+                return;
+            }
+
+            StageMove(from.first, from.second);
+            StageLetGo(from.first, from.second);
+        };
+    };
+
+    drawn("classic_briefing_carry", {0xa9e0066d, 0xdd370408, 0x7fc188d4}, carry(Ready, Slot));
+    StageDrag(Ready.first, Ready.second, Slot.first, Slot.second);
+    drawn("classic_briefing_drop", {0x52932ba5, 0xb59d8950, 0xdfc906e4});
+
+    // PURCHASING; a buy asked.
+    constexpr std::pair<int32_t, int32_t> StoreRow = {300, 80};
+    constexpr std::pair<int32_t, int32_t> Inventory = {100, 200};
+    show(MCTab::Purchasing);
+    drawn("classic_purchase", {0x4177cca3, 0x5470bac2, 0x6daa3b29});
+    StageDrag(StoreRow.first, StoreRow.second, Inventory.first, Inventory.second);
+    drawn("classic_purchase_buy", {0xaac5885f, 0xd9a0c7c2, 0xca223519});
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+
+    // The 'MECH BAY, its first 'Mech arrived damaged; the whole 'Mech carried.
+    ArriveDamaged(*GlobalLog()->ForceMechList->Mechs.front());
+    show(MCTab::MechBay);
+    drawn("classic_mechbay", {0x65245ac0, 0x2ced5960, 0x72b5773f});
+    constexpr int32_t MechX = 150;
+    constexpr int32_t MechY = 50;
+    drawn("classic_mechbay_carry", {0xb2d9a048, 0x08845794, 0xe39ed17f}, carry(OnFirstRow(MechX, MechY), Inventory));
 }
 
 /// <summary>

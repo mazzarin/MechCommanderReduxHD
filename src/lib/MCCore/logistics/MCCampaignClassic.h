@@ -114,6 +114,8 @@ public:
     /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
+    /// <summary>The unit BRIEFING's box shows (the tests); null with none.</summary>
+    std::shared_ptr<MCLogPart> BoxUnit() const { return _BoxUnit.lock(); }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;

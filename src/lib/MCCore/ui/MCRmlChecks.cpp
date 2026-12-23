@@ -908,18 +908,21 @@ namespace
     constexpr uint8_t OpaqueAlpha = 255;
 
     /// <summary>
-    /// A CLASSIC screen's part (its drawn list) whose design draws it over the page's words: 1998's, release 12's
-    /// copied pixel for pixel (the CLASSIC menus' own diffs against it).
+    /// A CLASSIC screen's part (its drawn list), or the one picture of it named, whose design draws it over the page's
+    /// words: 1998's, release 12's copied pixel for pixel (the CLASSIC menus' own diffs against it).
     /// </summary>
     struct MCClassicCover
     {
         std::string_view Part;
+        /// <summary>The picture's source; empty for the whole part.</summary>
+        std::string_view Picture;
         std::string_view Why;
     };
 
-    constexpr std::array<MCClassicCover, 2> ClassicCoversByDesign{{
-        {"c_dialog", "a dialog drawn over its page, as 1998 drew its message boxes and the purchase dialog"},
-        {"c_icon", "the unit the mouse carries, drawn over the page under it"},
+    constexpr std::array<MCClassicCover, 3> ClassicCoversByDesign{{
+        {"c_dialog", "", "a dialog drawn over its page, as 1998 drew its message boxes and the purchase dialog"},
+        {"c_icon", "", "the unit the mouse carries, drawn over the page under it"},
+        {"c_store", "art:logart/lsrupm10", "the empty seat over the MechWarrior picked up off their 'Mech's row"},
     }};
 
     /// <summary>
@@ -1188,8 +1191,14 @@ namespace
 
             for (const MCClassicDrawn& over : drawn)
             {
-                const bool byDesign = std::ranges::any_of(ClassicCoversByDesign, [&](const MCClassicCover& cover)
-                                                          { return cover.Part == over.Part; });
+                const bool byDesign =
+                    std::ranges::any_of(ClassicCoversByDesign,
+                                        [&over](const MCClassicCover& cover)
+                                        {
+                                            return cover.Part == over.Part &&
+                                                   (cover.Picture.empty() || over.Element->GetAttribute<Rml::String>(
+                                                                                 "src", "") == cover.Picture);
+                                        });
 
                 if (!byDesign && over.Order > line.Order && !InsideOf(line.Element, *over.Element) &&
                     over.Shown.Overlaps(line.Shown))

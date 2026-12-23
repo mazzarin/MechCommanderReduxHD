@@ -155,6 +155,12 @@ namespace MCPlanningActions
     /// <summary>The thing the oldest order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
     std::string WaitingOn();
 
+    /// <summary>
+    /// This game's orders out (a co-op guest's), oldest first: what the host has been asked and hasn't answered (the
+    /// tests, which answer them themselves).
+    /// </summary>
+    std::vector<MCCoopOrder> OrdersOut();
+
     // ---- MCStore's (logistics/MCStore.h): a guest's, an order each ----
 
     MCActed<void> BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each);
