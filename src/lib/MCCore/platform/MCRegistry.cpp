@@ -105,8 +105,8 @@ namespace
         std::filesystem::path GameRoot;
         MCValues Values;
         /// <summary>
-        /// Whether their file is there but couldn't be read (held by another program): what's set since is this run's
-        /// alone, and the file isn't written over.
+        /// Whether their file has still to be read: it's there but couldn't be (held by another program). What's set
+        /// meanwhile is this run's alone, and the file isn't written over.
         /// </summary>
         bool Unread = false;
         /// <summary>Each file still to write and the text it's to hold: the newest only.</summary>
@@ -124,35 +124,6 @@ namespace
     {
         static MCNeverDestroyed<MCStore> store;
         return *store;
-    }
-
-    /// <summary>
-    /// The store's values for the folders set now (<paramref name="lock"/> holding the store's lock), read from the
-    /// file when they aren't the ones read last, once the saves of the ones before are written.
-    /// </summary>
-    MCValues& ValuesNow(MCStore& store, std::unique_lock<std::mutex>& lock)
-    {
-        const std::filesystem::path& userRoot = MCFileSystem::UserRoot();
-        const std::filesystem::path& gameRoot = MCFileSystem::GameRoot();
-
-        if (!store.Loaded || store.UserRoot != userRoot || store.GameRoot != gameRoot)
-        {
-            store.Changed.wait(lock, [&store] { return !store.Saving; });
-            auto values = LoadStore();
-            store.Unread = !values;
-
-            if (!values)
-            {
-                SDL_Log("MCRegistry: %s: what's set in this run isn't kept", values.error().c_str());
-            }
-
-            store.Values = std::move(values).value_or(MCValues());
-            store.UserRoot = userRoot;
-            store.GameRoot = gameRoot;
-            store.Loaded = true;
-        }
-
-        return store.Values;
     }
 
     /// <summary>
@@ -207,6 +178,51 @@ namespace
             MCThreadKeeper::Process().Keep(std::thread(SaveAll));
             store.Saving = true;
         }
+    }
+
+    /// <summary>
+    /// The store's values for the folders set now (<paramref name="lock"/> holding the store's lock), read from the
+    /// file when they aren't the ones read last, once the saves of the ones before are written. A file that couldn't be
+    /// read is read again each time: once it can be, what was set meanwhile goes on top of it, and is saved with it.
+    /// </summary>
+    MCValues& ValuesNow(MCStore& store, std::unique_lock<std::mutex>& lock)
+    {
+        const std::filesystem::path& userRoot = MCFileSystem::UserRoot();
+        const std::filesystem::path& gameRoot = MCFileSystem::GameRoot();
+
+        if (!store.Loaded || store.UserRoot != userRoot || store.GameRoot != gameRoot)
+        {
+            store.Changed.wait(lock, [&store] { return !store.Saving; });
+            store.Values.clear();
+            store.Unread = true;
+            store.UserRoot = userRoot;
+            store.GameRoot = gameRoot;
+            store.Loaded = true;
+        }
+
+        if (!store.Unread)
+        {
+            return store.Values;
+        }
+
+        auto values = LoadStore();
+        store.Unread = !values;
+
+        if (!values)
+        {
+            SDL_Log("MCRegistry: %s: what's set isn't kept until it can be read", values.error().c_str());
+            return store.Values;
+        }
+
+        const bool set = !store.Values.empty();
+        store.Values.merge(*values);
+
+        if (set)
+        {
+            AskSave(store, MCFileSystem::ResolveWrite(StoreFileName), StoreText(store.Values));
+        }
+
+        return store.Values;
     }
 }
 

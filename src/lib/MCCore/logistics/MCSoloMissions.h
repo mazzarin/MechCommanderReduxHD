@@ -267,6 +267,8 @@ private:
     /// </summary>
     void MakeSources(const std::vector<std::string>& order,
                      const std::unordered_map<std::string, std::vector<std::string>>& over);
+    /// <summary><paramref name="win"/> kept among the wins, in place of its mission's before.</summary>
+    void Keep(MCWin win);
     /// <summary>The wins read from the user folder (once), and written back.</summary>
     void ReadWins();
     void WriteWins() const;
@@ -279,7 +281,10 @@ private:
     uint64_t _Reads = 0;
     std::vector<MCWin> _Wins;
     bool _WinsRead = false;
-    /// <summary>The wins' file couldn't be read now (another program holding it): this run's wins aren't written.</summary>
+    /// <summary>
+    /// The wins' file couldn't be read when last asked for (another program holding it): this run's wins aren't written
+    /// until it can be, which the next win tries.
+    /// </summary>
     bool _WinsHeld = false;
     /// <summary>A look asked for while one ran, in its order: started once that one is taken in (Update).</summary>
     std::optional<std::vector<std::string>> _Again;

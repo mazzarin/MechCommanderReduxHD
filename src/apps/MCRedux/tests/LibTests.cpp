@@ -1059,13 +1059,16 @@ TEST_CASE("file: deleting a save removes the install's copy too")
 #ifndef _WIN32
 /// <summary>
 /// The registry's file there but not to be read (held by another program, its permissions) isn't taken for none: what
-/// this run sets is its own, and the file stays as it is. Red before: written over with the run's values alone.
+/// this run sets is its own, and the file stays as it is. Read again as it's next asked for, it's all there under what
+/// the run set, which is saved with it. Red before: written over with the run's values alone; then never read again.
 /// </summary>
 TEST_CASE("file: a registry that's there but can't be read is never written over")
 {
     constexpr std::string_view Key = "Software\\Fasa Interactive\\MechCommander Expansion";
     constexpr std::string_view NameValue = "Player Name";
-    constexpr std::string_view Kept = "a|player name=Firestorm\nb|campaign=2\n";
+    constexpr std::string_view StoredName = "software\\fasa interactive\\mechcommander expansion|player name";
+    // The run's own value stands over the file's of the same name.
+    const std::string Kept = std::format("b|campaign=2\n{}=Firestorm\n", StoredName);
     ScratchFolder folder("registry-unread");
     const std::filesystem::path file = folder.Path() / "user/registry.cfg";
     std::filesystem::create_directories(file.parent_path());
@@ -1080,8 +1083,19 @@ TEST_CASE("file: a registry that's there but can't be read is never written over
     CHECK(MCRegistry::Read(Key, NameValue) == std::optional<std::string>("Hammer"));
     MCRegistry::WaitForSaves();
     std::filesystem::permissions(file, std::filesystem::perms::owner_all);
-    std::ifstream in(file);
-    CHECK_EQ(std::string(std::istreambuf_iterator<char>(in), {}), Kept);
+    const auto text = [&file]
+    {
+        std::ifstream in(file);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+
+    CHECK_EQ(text(), Kept);
+
+    // Let go of: its values are read, the run's own over them, and all are kept from then on.
+    CHECK(MCRegistry::Read("b", "Campaign") == std::optional<std::string>("2"));
+    CHECK(MCRegistry::Read(Key, NameValue) == std::optional<std::string>("Hammer"));
+    MCRegistry::WaitForSaves();
+    CHECK_EQ(text(), std::format("b|campaign=2\n{}=Hammer\n", StoredName));
 }
 #endif
 

@@ -693,7 +693,17 @@ std::optional<SDL_Time> MCSoloMissions::WonAt(const MCMission& mission, const MC
 
 void MCSoloMissions::Won(std::string_view name, const std::optional<std::string>& package)
 {
+    // Where their file couldn't be read when last asked for, it's read again now, this run's wins over what it has.
+    std::vector<MCWin> run;
+
+    if (std::exchange(_WinsHeld, false))
+    {
+        run = std::exchange(_Wins, {});
+        _WinsRead = false;
+    }
+
     ReadWins();
+    std::ranges::for_each(run, [this](const MCWin& win) { Keep(win); });
     // Its key as listed; one not listed (started elsewhere than SOLO MISSIONS) kept by its file alone.
     uint64_t key = 0;
 
@@ -712,10 +722,16 @@ void MCSoloMissions::Won(std::string_view name, const std::optional<std::string>
         }
     }
 
-    MCWin win{.Key = key,
-              .Package = package.value_or(std::string()),
-              .File = std::string(name),
-              .When = MCSaves::Game().Now()};
+    Keep(MCWin{.Key = key,
+               .Package = package.value_or(std::string()),
+               .File = std::string(name),
+               .When = MCSaves::Game().Now()});
+    _Revision++;
+    WriteWins();
+}
+
+void MCSoloMissions::Keep(MCWin win)
+{
     std::erase_if(_Wins, [&win](const MCWin& kept)
                   { return kept.Package == win.Package && Lowered(kept.File) == Lowered(win.File); });
     _Wins.push_back(std::move(win));
@@ -724,9 +740,6 @@ void MCSoloMissions::Won(std::string_view name, const std::optional<std::string>
     {
         _Wins.erase(_Wins.begin());
     }
-
-    _Revision++;
-    WriteWins();
 }
 
 void MCSoloMissions::ReadWins()
