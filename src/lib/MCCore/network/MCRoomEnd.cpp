@@ -1760,6 +1760,12 @@ auto MCRoomEnd::ReconnectingLine(bool named) -> std::string
         return {};
     }
 
+    // A co-op mission ends with its host's game, and its results have DONE alone: nothing to come back to.
+    if (game->CoopHostGone && AtResults())
+    {
+        return {};
+    }
+
     return std::format(ReconnectingFormat, named ? HostName(*game, false) : std::string(SomeHostSentence));
 }
 

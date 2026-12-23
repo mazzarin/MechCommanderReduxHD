@@ -191,8 +191,9 @@ namespace MCRoomEnd
     /// <summary>
     /// Port-only (Redux HD; the user's, 23 Dec: "Show it"): what a guest of an internet game reads, wherever it is, while its
     /// link to its host is gone and its game still tries to go on ("Reconnecting to BOB's game...", the name as typed, in
-    /// UTF-8); empty otherwise. When is MCDirectPlay::HostLink's to say: the screens ask each frame. <paramref name="named"/>
-    /// false: without his name, for a place too narrow for it.
+    /// UTF-8); empty otherwise, and on the results of a co-op mission that ended with its host's game. When is
+    /// MCDirectPlay::HostLink's to say: the screens ask each frame. <paramref name="named"/> false: without his name, for a
+    /// place too narrow for it.
     /// </summary>
     std::string ReconnectingLine(bool named = true);
 

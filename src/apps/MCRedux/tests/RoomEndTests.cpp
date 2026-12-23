@@ -1750,9 +1750,11 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): this game in BOB's game on <paramref name="port"/> as ANN, the next in line, its player
-    /// <paramref name="at"/> (a battle's and its results' the campaign mission standing in for the match).
+    /// <paramref name="at"/> (a battle's and its results' the campaign mission standing in for the match), after whoever
+    /// <paramref name="othersJoin"/> brings into it.
     /// </summary>
-    MCSessionManager& IntoBobsGame(Host& bob, std::string_view port, MCPlayerAt at)
+    MCSessionManager& IntoBobsGame(
+        Host& bob, std::string_view port, MCPlayerAt at, const std::function<void()>& othersJoin = [] {})
     {
         static constexpr std::string_view Map = "ARENA";
         const bool fought = at == MCPlayerAt::Battle || at == MCPlayerAt::Results;
@@ -1768,6 +1770,7 @@ namespace
         }
 
         REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+        othersJoin();
 
         if (fought)
         {
@@ -1889,6 +1892,14 @@ namespace
         return {};
     }
 
+    /// <summary>
+    /// Whether <paramref name="read"/> has it that the game is reconnecting, to whomever's game, in either look's letters.
+    /// </summary>
+    bool SaysReconnecting(std::string_view read)
+    {
+        return read.contains("Reconnecting") || read.contains("RECONNECTING");
+    }
+
     /// <summary>How many of the chat's lines are <paramref name="text"/>.</summary>
     ptrdiff_t TimesInChat(std::string_view text)
     {
@@ -1937,28 +1948,33 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): the room's line or the planning's with its host's name the longest there is: whole, nothing
-    /// over anything else or past its room at every window the players' reports name (MODERN's); CLASSIC's ticker, as wide
-    /// as 1998's at 4:3, without the name where it has no room for it.
+    /// Port-only (Redux HD): a screen's line with its host's name the longest there is, and the widest: whole, nothing over
+    /// anything else or past its room at every window the players' reports name (the remade screens'); CLASSIC's ticker, as
+    /// wide as 1998's at 4:3, without the name where it has no room for it.
     /// </summary>
     void CheckLongNameFits(MCPlayerAt at, MCFidpPlayer& host, bool classic)
     {
-        constexpr std::string_view LongestPlayerName = "WOLFHOUND LEADER";
-        const std::string name = std::exchange(host.Name, std::string(LongestPlayerName));
-        Settle();
-        const std::string line = ReadWhere(at);
-        const MCTest::Scope scope(line);
-        CHECK((line.contains(LongestPlayerName) ||
-               (classic && at == MCPlayerAt::Planning && line == "Reconnecting to the host's game...")));
+        const bool remade = !classic || at == MCPlayerAt::Results;
+        const std::string name = host.Name;
 
-        if (!classic)
+        for (const std::string_view longest : {"WOLFHOUND LEADER", "WWWWWWWWWWWWWWWW"})
         {
-            CHECK_EQ(MCMenusPictures::MenusProblems(), "");
+            host.Name = std::string(longest);
+            Settle();
+            const std::string line = ReadWhere(at);
+            const MCTest::Scope scope(line);
+            CHECK((line.contains(longest) ||
+                   (classic && at == MCPlayerAt::Planning && line == "Reconnecting to the host's game...")));
 
-            if (at == MCPlayerAt::Planning)
+            if (remade)
             {
-                CheckLineWholeBesideSix(MCCampaignMenu::Screen()->get());
+                CHECK_EQ(MCMenusPictures::MenusProblems(), "");
             }
+        }
+
+        if (!classic && at == MCPlayerAt::Planning)
+        {
+            CheckLineWholeBesideSix(MCCampaignMenu::Screen()->get());
         }
 
         host.Name = name;
@@ -2003,8 +2019,14 @@ namespace
         // The computer's clock, which a wait can be skipped on.
         const auto skipped = std::make_shared<uint64_t>(0);
         manager.DirectPlay->SetClockForTests([skipped] { return SDL_GetTicks() + *skipped; });
-        const std::string_view line = classic && at == MCPlayerAt::Room ? ReconnectingToBobCapitals : ReconnectingToBob;
-        const auto reads = [&] { return ReadWhere(at).contains(line); };
+        // (F7 changes the look, and the room's letters with it.)
+        const auto reads = [&]
+        {
+            return ReadWhere(at).contains(MCMenusStyle::Classic() && at == MCPlayerAt::Room ? ReconnectingToBobCapitals
+                                                                                            : ReconnectingToBob);
+        };
+
+        const auto says = [at] { return SaysReconnecting(ReadWhere(at)); };
         const auto waits = [] { return TimesInChat("Waiting for BOB's game."); };
 
         if (at == MCPlayerAt::Room || at == MCPlayerAt::Planning)
@@ -2015,12 +2037,12 @@ namespace
         // His game speaks up to its end, as one does with its pings.
         BobSaysWhatItHas(bob, manager);
         Settle();
-        CHECK(!reads());
+        CHECK(!says());
         const ptrdiff_t waited = waits();
 
         bob.HandOn();
         REQUIRE(SettleUntil([&] { return manager.DirectPlay->RollingOver(); }));
-        CHECK(!reads());
+        CHECK(!says());
         REQUIRE(SettleUntil(reads));
         CHECK(!manager.Internet->Hosting());
 
@@ -2029,11 +2051,34 @@ namespace
             MCTestGuest::CoopFramesShot(shot);
         }
 
-        if (at == MCPlayerAt::Room || at == MCPlayerAt::Planning)
+        if (at != MCPlayerAt::Battle)
         {
             const std::shared_ptr<MCFidpPlayer> host = manager.GetPlayer(bob.Id());
             REQUIRE(host != nullptr);
             CheckLongNameFits(at, *host, classic);
+        }
+
+        // F7 in the middle of it: the other look says it too, and this one again.
+        if (at == MCPlayerAt::Room || at == MCPlayerAt::Planning)
+        {
+            for (const bool other : {true, false})
+            {
+                RealKey(SDL_SCANCODE_F7);
+                Settle();
+                CHECK_EQ(MCMenusStyle::Classic(), classic != other);
+                CHECK(reads());
+            }
+        }
+
+        // The results of a co-op mission that ended with its host's game have nothing to come back to: DONE alone.
+        if (at == MCPlayerAt::Results)
+        {
+            match->CoopHostGone = true;
+            Settle();
+            CHECK(!says());
+            match->CoopHostGone = false;
+            Settle();
+            CHECK(reads());
         }
 
         // The battle's chat says it once, and not that it waits for a silent host too, his link known to be gone.
@@ -2051,7 +2096,7 @@ namespace
             REQUIRE(SettleUntil([&] { return manager.Internet->Place().has_value(); }));
             Settle();
             CHECK(InSession());
-            CHECK((at == MCPlayerAt::Battle || !reads()));
+            CHECK((at == MCPlayerAt::Battle || !says()));
         }
         else
         {
@@ -2062,7 +2107,7 @@ namespace
             if (at == MCPlayerAt::Results)
             {
                 CHECK(Mission()->State == MCMissionState::Results);
-                CHECK(!reads());
+                CHECK(!says());
             }
             else
             {
@@ -2076,44 +2121,26 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): BOB leaves his game (<paramref name="internet"/>: an internet game's, the service giving it to
-    /// this one as it asks; else a LAN game's), its player in the room: this game has it within the moment, and the screen
-    /// never says that it's reconnecting.
+    /// Port-only (Redux HD): this game's player in the room, BOB's game gone from it: whether the room says that it's
+    /// reconnecting, in any frame until <paramref name="done"/> and for longer than it waits before saying so after.
     /// </summary>
-    void CheckNoFlash(std::string_view port, bool internet)
+    bool RoomSaysReconnecting(const std::function<bool()>& done)
     {
-        MCServiceScript::ListScript list;
-        MCFakeGames::MCFakeGamesService service;
-        const MCInternetSpots::MCServicesScope services(list, service);
-        MCInternetSpots::LinksOnLoopback();
-        Host bob;
-        MCSessionManager& manager = IntoBobsGame(bob, port, MCPlayerAt::Room);
-        std::optional<MCInternetSpots::MCBobsGame> bobsGame;
-
-        if (internet)
-        {
-            JoinBobsInternetGame(manager, bobsGame.emplace());
-            service.HostSilent = true;
-        }
-
         bool read = false;
-        const auto looked = [&](const std::function<bool()>& done)
+        const auto looked = [&read](const std::function<bool()>& until)
         {
             return SettleUntil(
                 [&]
                 {
-                    read = read || ReadWhere(MCPlayerAt::Room).contains("Reconnecting");
-                    return done();
+                    read = read || SaysReconnecting(ReadWhere(MCPlayerAt::Room));
+                    return until();
                 });
         };
 
-        bob.HandOn();
-        REQUIRE(looked([&] { return manager.IsHost; }));
-        const auto hosts = std::chrono::steady_clock::now();
-        REQUIRE(looked([&] { return std::chrono::steady_clock::now() - hosts > MCDirectPlay::ReconnectingAfter; }));
-        CHECK(!read);
-        CHECK(InSession());
-        manager.LeaveSession();
+        REQUIRE(looked(done));
+        const auto since = std::chrono::steady_clock::now();
+        REQUIRE(looked([&] { return std::chrono::steady_clock::now() - since > 2 * MCDirectPlay::ReconnectingAfter; }));
+        return read;
     }
 }
 
@@ -2206,22 +2233,55 @@ TEST_CASE_ISOLATED(
     }
 }
 
-/// <summary>Port-only (Redux HD): a host who leaves is replaced before the guest reads anything of it.</summary>
+/// <summary>
+/// Port-only (Redux HD): an internet game's host who leaves is replaced before the guest reads anything of it: the service
+/// gives this game his at once.
+/// </summary>
 TEST_CASE_ISOLATED("game: a guest whose internet host leaves never reads that it's reconnecting")
 {
-    if (MCTestGame::Available())
+    if (!MCTestGame::Available())
     {
-        CheckNoFlash("28526", true);
+        return;
     }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    Host bob;
+    MCSessionManager& manager = IntoBobsGame(bob, "28526", MCPlayerAt::Room);
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    service.HostSilent = true;
+    bob.HandOn();
+    CHECK(!RoomSaysReconnecting([&] { return manager.IsHost; }));
+    CHECK(InSession());
+    manager.LeaveSession();
 }
 
-/// <summary>Port-only (Redux HD): nor does a LAN game's, which tries nothing.</summary>
-TEST_CASE_ISOLATED("game: a LAN guest whose host leaves never reads that it's reconnecting")
+/// <summary>
+/// Port-only (Redux HD): a LAN game's guest reads nothing of it, however long it waits: BOB leaves, and CAT, whose game is
+/// to have his, is slow to take it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN guest who waits for the game's next host never reads that it's reconnecting")
 {
-    if (MCTestGame::Available())
+    if (!MCTestGame::Available())
     {
-        CheckNoFlash("28528", false);
+        return;
     }
+
+    constexpr std::string_view Port = "28528";
+    Host bob;
+    Guest cat("CAT");
+    MCDirectPlay noHostHere;
+    MCSessionManager& manager = IntoBobsGame(bob, Port, MCPlayerAt::Room,
+                                             [&] { REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port))); });
+    cat.Hold(true);
+    bob.HandOn();
+    CHECK(!RoomSaysReconnecting([&] { return manager.DirectPlay->RollingOver(); }));
+    CHECK(manager.DirectPlay->RollingOver());
+    CHECK(InSession());
+    manager.LeaveSession();
 }
 
 /// <summary>

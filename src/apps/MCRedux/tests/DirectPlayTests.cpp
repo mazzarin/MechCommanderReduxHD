@@ -1762,6 +1762,20 @@ TEST_CASE("directplay: a guest whose link to its internet host is gone is told s
             CHECK_EQ(lines.size(), size_t{2});
             CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.contains("127.0.0.1"); }));
         }
+
+        // Ann hosts: nothing to tell her, whatever becomes of Cat's link; and Cat is told of that one's end anew.
+        MCDirectPlay& cat = machines.Session.CatMachine;
+        machines.Pass(2 * MCDirectPlay::ReconnectingAfter);
+        machines.ToCat.Answer = MCHostAnswer::Refused;
+        machines.Net.Close(machines.Net.Accepted().back());
+        CHECK(!Drain(machines.Session.AnnMachine, {}).empty());
+        Drain(cat, {});
+        CHECK(cat.HostLink() == MCHostLink::JustEnded);
+        machines.Pass(MCDirectPlay::ReconnectingAfter);
+        Drain(cat, {});
+        CHECK(cat.HostLink() == MCHostLink::Reconnecting);
+        Drain(machines.Session.AnnMachine, {});
+        CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
     }
 
     {
