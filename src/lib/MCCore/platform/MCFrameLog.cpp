@@ -15,6 +15,9 @@ namespace
         /// <summary>The last frames' times (ms), for what is usual.</summary>
         std::deque<double> Recent;
         std::vector<double> SinceSummary;
+        /// PROBE (never merged): each part's ticks since the last line, a line a second.
+        std::map<std::string, uint64_t> Totals;
+        uint64_t SummaryStart = 0;
     };
 
     MCFrameLogState& state()
@@ -107,7 +110,41 @@ namespace MCFrameLog
 
             log.SinceSummary.push_back(ms);
 
-            if (log.SinceSummary.size() >= 600)
+            for (const auto& [name, ticks] : log.Parts)
+            {
+                log.Totals[name] += ticks;
+            }
+
+            if (log.SummaryStart == 0)
+            {
+                log.SummaryStart = log.FrameStart;
+            }
+
+            if (toMs(now - log.SummaryStart) >= 1000.0)
+            {
+                std::vector<double> times = log.SinceSummary;
+                std::ranges::sort(times);
+                const auto count = static_cast<double>(times.size());
+                log.File << std::format("-- {:.1f} s: {} frames, median {:.2f} ms, p99 {:.2f}, max {:.2f}\n",
+                                        toMs(now) / 1000.0, times.size(), times[times.size() / 2],
+                                        times[times.size() * 99 / 100], times.back());
+                log.File << "   a frame:";
+                std::string_view between = " ";
+
+                for (const auto& [name, ticks] : log.Totals)
+                {
+                    log.File << between << std::format("{} {:.3f}", name, toMs(ticks) / count);
+                    between = ", ";
+                }
+
+                log.File << "\n";
+                log.File.flush();
+                log.Totals.clear();
+                log.SinceSummary.clear();
+                log.SummaryStart = now;
+            }
+
+            if (log.SinceSummary.size() >= 100000)
             {
                 std::vector<double> sorted = log.SinceSummary;
                 std::ranges::sort(sorted);

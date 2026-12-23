@@ -129,7 +129,9 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
         flags |= SDL_WINDOW_HIDDEN;
     }
 
-    SDL_Window* window = SDL_CreateWindow(options.Title.c_str(), options.Width * scale, options.Height * scale, flags);
+    SDL_Window* window = SDL_CreateWindow(
+        options.Title.c_str(), std::getenv("MCSCAN_BIG") != nullptr ? 1440 : options.Width * scale,
+        std::getenv("MCSCAN_BIG") != nullptr ? 900 : options.Height * scale, flags);
 
     if (window == nullptr)
     {

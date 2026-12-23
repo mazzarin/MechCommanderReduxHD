@@ -22,6 +22,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectType.h"
 #include "object/MCForces.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCMapBlockManager.h"
@@ -734,17 +735,27 @@ auto MCCamera::Render() -> void
     }
 
     ElementList().Reset();
-    terrainWindow->Render(HazeLevel);
-
-    if (DrawTerrainGrid != 0)
     {
-        Terrain()->DrawLines();
+        MCFrameLog::Scope part("draw.terrain");
+        terrainWindow->Render(HazeLevel);
+
+        if (DrawTerrainGrid != 0)
+        {
+            Terrain()->DrawLines();
+        }
     }
 
-    CraterManager().Render();
-    ObjectList()->Render();
-    ElementList().Sort();
-    ElementList().Draw();
+    {
+        MCFrameLog::Scope part("draw.objects");
+        CraterManager().Render();
+        ObjectList()->Render();
+    }
+
+    {
+        MCFrameLog::Scope part("draw.elements");
+        ElementList().Sort();
+        ElementList().Draw();
+    }
 
     // Port: the pause and asked shapes are drawn on the screen over the view, at its scale (centred as the original
     // centred them in the view).

@@ -1,0 +1,21 @@
+# PROBE (never merged): upstream's main with a few timers, built for the test laptop.
+name: Windows (upstream probe)
+on:
+  push:
+    branches: ['windows-rev-*']
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: microsoft/setup-msbuild@v2
+      - run: msbuild src\apps\MCRedux\MCRedux.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=${{ github.workspace }}\src\ -m
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-rev
+          path: |
+            src/build/bin/x64/Release/MCRedux.exe
+            src/build/bin/x64/Release/SDL3.dll
+          if-no-files-found: error

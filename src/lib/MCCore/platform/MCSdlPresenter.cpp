@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCSdlPresenter.h"
+#include "platform/MCFrameLog.h"
 
 namespace
 {
@@ -193,6 +194,9 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
 
 std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 {
+    // PROBE: the parts ours are timed in, its queue run at the frame's end as ours is with the log open.
+    std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
+
     if (auto uploaded = Upload(frame); !uploaded)
     {
         return uploaded;
@@ -219,6 +223,13 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     {
         SDL_RenderTexture(_Renderer.get(), _Texture.get(), &view, nullptr);
     }
+
+    if (MCFrameLog::Enabled())
+    {
+        SDL_FlushRenderer(_Renderer.get());
+    }
+
+    part.emplace("present.show");
 
     if (!SDL_RenderPresent(_Renderer.get()))
     {
