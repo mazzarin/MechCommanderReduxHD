@@ -746,6 +746,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Neither did anything.
 - **Redux HD.** A damaged co-op campaign with a 'Mech the game can't read is refused, and the last good copy stays.
   Before, opening it, or getting it from a room's host, ended the game.
+- **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.
+  Before, another letter showed in their place.
 
 ### Graphics and Text
 

@@ -126,7 +126,7 @@ inline constexpr size_t MCServicePlayerNameMost = 16;
 inline constexpr size_t MCServiceMissionMost = 48;
 
 /// <summary>
-/// <paramref name="text"/> (the game's Windows-1252) as the service takes a name, which it refuses otherwise, closing
+/// <paramref name="text"/> (UTF-8, or the game's Windows-1252) as the service takes a name, which it refuses otherwise, closing
 /// the host's socket: printable ASCII, an accented letter as its plain one ("é" e, "ß" ss), what has none left out,
 /// runs of spaces as one, trimmed, cut to <paramref name="most"/>; <paramref name="fallback"/> when nothing is left.
 /// </summary>
