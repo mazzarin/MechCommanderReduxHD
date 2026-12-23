@@ -184,8 +184,10 @@ namespace
     /// <summary>The service's list with its one game, Bob's.</summary>
     Json BobsListing()
     {
+        // An array by name: one JSON value in braces is that value itself to MSVC.
         return MCInternetSpots::Listing(
-            {MCServiceScript::ListedGame("K7QF", "Bob's game", {"Bob", "Ann"}, 6, nullptr, MCInternetSpots::Version)},
+            Json::array({MCServiceScript::ListedGame("K7QF", "Bob's game", {"Bob", "Ann"}, 6, nullptr,
+                                                     MCInternetSpots::Version)}),
             3, 0);
     }
 
@@ -1967,10 +1969,10 @@ TEST_CASE_ISOLATED("game: a player in an MCO room the service's list shows is an
     {
         const std::vector<std::string> players = full ? std::vector<std::string>{"CLANNER", "BOB", "ANN", "SHINOBI"}
                                                       : std::vector<std::string>{"CLANNER", "BOB"};
-        Json listed =
-            MCInternetSpots::Listing({MCServiceScript::ListedGame(code, "Solaris Night", players, full ? 4 : 6, nullptr,
-                                                                  MCInternetSpots::Version)},
-                                     3, 0);
+        Json listed = MCInternetSpots::Listing(
+            Json::array({MCServiceScript::ListedGame(code, "Solaris Night", players, full ? 4 : 6, nullptr,
+                                                     MCInternetSpots::Version)}),
+            3, 0);
         listed["mcoRooms"] = Json::array({Json{{"id", SolarisId}, {"name", "Solaris Night"}, {"code", code}}});
 
         if (claimedToo)
