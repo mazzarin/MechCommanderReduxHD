@@ -2452,60 +2452,102 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>When ANN presses REMATCH on the results BOB's game goes from (<see cref="CheckRoomLeftAtResults"/>).</summary>
+    enum class MCPressed : uint8_t
+    {
+        BeforeHeGoes,
+        OnceHosting,
+    };
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): BOB's game gone from his match's results before his room's next session: the session is
+    /// ANN's, the next in line, and so is the room: her game tells DAN at once and hosts the next session, and her REMATCH
+    /// (<paramref name="pressed"/>) opens the room with BOB's match options. DAN's game slow to come back to hers is waited
+    /// for: the session left before then was lost to him, unheard.
+    /// </summary>
+    void CheckRoomLeftAtResults(std::string_view port, MCPressed pressed)
+    {
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        auto bob = std::make_unique<Host>();
+        const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, port, {"DAN"});
+        Guest& dan = *others.front();
+        MCMultiPlayer& game = *MultiPlayer();
+        game.OwnOptions = game.MatchOptions = MCMatchOptions{.Rules = MCMatchRule::NoMines};
+        game.Played.Weather = MCWeatherKind::Rain;
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        CHECK(dan.RoomEnds().empty());
+
+        ManualClock clock;
+
+        if (pressed == MCPressed::BeforeHeGoes)
+        {
+            results->Rematch();
+        }
+
+        dan.Hold(true);
+        bob.reset();
+        REQUIRE(SettleUntil([&] { return game.SessionManager->IsHost; }));
+        CHECK(game.IsHost);
+        CHECK(game.IsServer);
+        CHECK_EQ(game.HostID, game.SessionManager->MyPlayerID);
+        CHECK(Mission()->State == MCMissionState::Results);
+        CHECK(results->RematchShown());
+
+        if (pressed == MCPressed::OnceHosting)
+        {
+            results->Rematch();
+        }
+
+        // Past a guest's wait for its host's word, and a host's for its guests' leaves.
+        Settle();
+        clock.Advance(MCLobbyUpdate::RejoinWait);
+        Settle();
+        CHECK(!MCRoomEnd::InNextSession());
+        REQUIRE(Mission()->State == MCMissionState::Results);
+
+        // DAN follows ANN's room as he'd have followed BOB's.
+        dan.Hold(false);
+        REQUIRE(SettleUntil([&] { return !dan.RoomEnds().empty(); }));
+        CHECK_EQ(dan.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
+        dan.Leave();
+        REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+        CHECK(MCRoomEnd::InNextSession());
+        CHECK(MultiPlayer()->IsHost);
+        CHECK(MultiPlayer()->MatchOptions.Weather == MCWeatherKind::Rain);
+        IsMPlayerGame = false;
+    }
+}
+
 /// <summary>
-/// Port fix (SPEC-rematch.md): BOB's game gone from his match's results before his room's next session: the session is
-/// ANN's, the next in line, and so is the room: her game tells DAN at once and hosts the next session, and her REMATCH
-/// opens the room with BOB's match options. Red before: her game never took itself for the host, so her REMATCH waited
-/// half a minute for one who had gone and went to the games ("Couldn't reach the host's room."). DAN's game slow to come
-/// back to hers is waited for: the session left before then was lost to him, unheard.
+/// Port fix (SPEC-rematch.md): <see cref="CheckRoomLeftAtResults"/>, REMATCH pressed once BOB has gone. Red before: her
+/// game never took itself for the host, so her REMATCH waited half a minute for one who had gone and went to the games
+/// ("Couldn't reach the host's room.").
 /// </summary>
 TEST_CASE_ISOLATED("game: REMATCH for every player: a host gone from his match's results leaves the room to the next "
                    "in line")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        CheckRoomLeftAtResults("29925", MCPressed::OnceHosting);
     }
+}
 
-    const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::StartLogistics());
-    REQUIRE(MCTestGame::StartCampaignMission());
-    auto bob = std::make_unique<Host>();
-    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "29925", {"DAN"});
-    Guest& dan = *others.front();
-    MCMultiPlayer& game = *MultiPlayer();
-    game.OwnOptions = game.MatchOptions = MCMatchOptions{.Rules = MCMatchRule::NoMines};
-    game.Played.Weather = MCWeatherKind::Rain;
-    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
-    REQUIRE(results != nullptr);
-    CHECK(dan.RoomEnds().empty());
-
-    ManualClock clock;
-    dan.Hold(true);
-    bob.reset();
-    REQUIRE(SettleUntil([&] { return game.SessionManager->IsHost; }));
-    CHECK(game.IsHost);
-    CHECK(game.IsServer);
-    CHECK_EQ(game.HostID, game.SessionManager->MyPlayerID);
-    CHECK(Mission()->State == MCMissionState::Results);
-    CHECK(results->RematchShown());
-
-    results->Rematch();
-    Settle();
-    clock.Advance(MCRoomEnd::LeaveWait);
-    Settle();
-    CHECK(!MCRoomEnd::InNextSession());
-
-    // DAN follows ANN's room as he'd have followed BOB's.
-    dan.Hold(false);
-    REQUIRE(SettleUntil([&] { return !dan.RoomEnds().empty(); }));
-    CHECK_EQ(dan.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
-    dan.Leave();
-    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
-    CHECK(MCRoomEnd::InNextSession());
-    CHECK(MultiPlayer()->IsHost);
-    CHECK(MultiPlayer()->MatchOptions.Weather == MCWeatherKind::Rain);
-    IsMPlayerGame = false;
+/// <summary>
+/// Port fix (SPEC-rematch.md): the same, REMATCH pressed just before he went. Red before: that half minute ran on though
+/// the room was hers by then, and took her to the games.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a REMATCH the host's leaving left waiting opens the room under the "
+                   "next in line")
+{
+    if (MCTestGame::Available())
+    {
+        CheckRoomLeftAtResults("29977", MCPressed::BeforeHeGoes);
+    }
 }
 
 /// <summary>
@@ -2565,6 +2607,7 @@ TEST_CASE_ISOLATED("game: a game that runs an earlier build's host's match isn't
     LeaveSession(*others.front());
     Settle();
     CHECK(!game.IsHost);
+    CHECK(!game.HostLeft);
     CHECK_EQ(game.HostID, bob.Id());
     CHECK(others.back()->RoomEnds().empty());
     IsMPlayerGame = false;

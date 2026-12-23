@@ -2681,8 +2681,9 @@ auto MCRoomEnd::Frame() -> void
             TryFollow();
         }
 
-        // A REMATCH whose host never said it hosts the next session.
-        if (RematchWanted.has_value() && !Next.has_value() && Now() >= *RematchWanted && AtResults())
+        // A REMATCH whose host never said it hosts the next session. Not once the room is this game's to host, which begins
+        // it itself, maybe after a slow game is back (BeginNext).
+        if (RematchWanted.has_value() && !game->IsHost && !Next.has_value() && Now() >= *RematchWanted && AtResults())
         {
             CouldntReach();
         }
