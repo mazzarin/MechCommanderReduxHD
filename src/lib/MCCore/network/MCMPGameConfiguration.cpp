@@ -9,6 +9,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCMatchMaps.h"
@@ -148,8 +149,10 @@ namespace
     }
 
     /// <summary>
-    /// Puts the players in their team groups and tells this machine its own side: what the session screen's
-    /// <c>AssignPlayer</c> does on every machine as the host's join-team messages arrive.
+    /// Makes the two team groups the match's teams and tells this machine its own side: what the session screen's
+    /// <c>AssignPlayer</c> does on every machine as the host's join-team messages arrive. Port fix (Redux HD): a player the
+    /// room had put on the other team is taken out of that group, as AssignPlayer takes them; in both, they got what that
+    /// team said to its own, and its points and drop were shared out among one player more.
     /// </summary>
     void ApplyTeams(const MPMatchState& match)
     {
@@ -161,6 +164,18 @@ namespace
         {
             const auto& players = team == 1 ? match.Team1Players : match.Team2Players;
             const uint32_t groupId = team == 1 ? game.InnerSphereGroupID : game.ClanGroupID;
+
+            if (const std::shared_ptr<MCFidpGroup> group = manager.GetGroup(groupId); group != nullptr)
+            {
+                // (Copied: a player taken out of the group goes from its list.)
+                for (const uint32_t id : std::vector(group->Players))
+                {
+                    if (!std::ranges::contains(players, id))
+                    {
+                        manager.RemovePlayerFromGroup(groupId, id);
+                    }
+                }
+            }
 
             for (const uint32_t id : players)
             {

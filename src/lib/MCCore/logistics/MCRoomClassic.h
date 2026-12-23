@@ -126,8 +126,8 @@ public:
     void Bind(MCRmlModel& model);
     /// <summary>The RP box of <paramref name="team"/>, the host's, typed in.</summary>
     void TypedPoints(int8_t team, const std::string& typed) const;
-    /// <summary>A chat line sent from the chat's box: to the team while TEAM is pressed in.</summary>
-    void Said(const std::string& line) const;
+    /// <summary>TEAM pressed in: a line typed in the chat's box is for the team (release 12's MCLogChatInput).</summary>
+    bool TeamChat() const { return _TeamChat; }
     /// <summary>The RP boxes' ids (<paramref name="at"/> 0 for team 1).</summary>
     static const char* PointsId(size_t at);
     /// <summary>Which of them has id <paramref name="id"/>; past the last when none does.</summary>

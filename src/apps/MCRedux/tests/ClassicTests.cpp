@@ -110,6 +110,7 @@ namespace
     constexpr std::string_view GuestReplacedAddress = "127.0.0.1:29555";
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
+    constexpr std::string_view TeamGoneAddress = "127.0.0.1:29529";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
@@ -4855,6 +4856,77 @@ TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the 
     RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([] { return ChatEndsWith("Hello"); }));
     CHECK(!ChatEndsWith("bridge"));
+}
+
+/// <summary>
+/// Port fix (Redux HD): as the room's: a line typed on BRIEFING for the team goes to nobody once its player isn't on it,
+/// its box emptied, in both looks. Red before: Enter said it to everyone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed on BRIEFING for the team goes to nobody once its player isn't on it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(TeamGoneAddress);
+    guest->Watch(MCMPMessageType::Chat);
+    const auto say = [](bool classic) -> Rml::Element&
+    { return MCRemadeTest::ElementOf(SwitchScreen(), classic ? MCCampaignMenu::ClassicSayId : "say-brief"); };
+    MPMatchState& match = MultiPlayer()->Match;
+    const MPMatchState teams = match;
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+
+    for (const bool classic : {true, false})
+    {
+        for (const bool entered : {false, true})
+        {
+            const MCTest::Scope way(
+                std::format("{}, {}", classic ? "CLASSIC" : "MODERN", entered ? "Enter at once" : "seen first"));
+            SwitchTo(classic);
+            Settle();
+
+            if (!SwitchScreen().ToTeam())
+            {
+                if (classic)
+                {
+                    constexpr int32_t TeamX = 13;
+                    constexpr int32_t TeamY = 310;
+                    StageClick(TeamX, TeamY);
+                }
+                else
+                {
+                    MCRemadeTest::ClickOn(*MCRemadeTest::ElementOf(SwitchScreen(), "to-brief").GetChild(0));
+                }
+
+                Settle();
+            }
+
+            REQUIRE(SwitchScreen().ToTeam());
+            say(classic).Focus();
+            MCTestGuest::RealType("Lasers on mine");
+            Settle();
+            REQUIRE_EQ(say(classic).GetAttribute<Rml::String>("value", ""), std::string("Lasers on mine"));
+            const size_t lines = said.size();
+            std::ranges::replace(match.Team1Players, MultiPlayer()->SessionManager->MyPlayerID, MPMatchState::NoPlayer);
+
+            if (entered)
+            {
+                RealKey(SDL_SCANCODE_RETURN);
+            }
+
+            Settle();
+            CHECK_EQ(say(classic).GetAttribute<Rml::String>("value", "unread"), std::string());
+            RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK_EQ(said.size(), lines);
+            match = teams;
+            Settle();
+        }
+    }
+
+    CHECK(guest->ChatHeard().empty());
 }
 
 /// <summary>

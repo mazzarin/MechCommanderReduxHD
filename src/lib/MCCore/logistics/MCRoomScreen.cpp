@@ -243,14 +243,12 @@ std::string MCRoomScreen::StyleDocument() const
 void MCRoomScreen::OnStyleLeft()
 {
     const auto* say = dynamic_cast<const Rml::ElementFormControlInput*>(_SayBox.get());
-    Rml::Element* to = _ToSwitch.get();
     // CLASSIC's MATCH OPTIONS tab, kept for the way back while MODERN's window stays shut (a co-op campaign's options,
     // its DIFFICULTY, are CLASSIC's tab alone); MODERN's window open, CLASSIC's tab is in front.
     const bool modernOptions = _StyleKept.Options || MatchOptionsWindowShown();
     _StyleKept = {.Typed = say != nullptr ? say->GetValue() : Rml::String(),
                   .Typing = Typing(),
-                  .ToTeam = _Classic != nullptr ? _Classic->Seen().TeamChat
-                                                : to != nullptr && MCRmlKit::Choice(*to) == TeamChoice,
+                  .ToTeam = ToTeam(),
                   .Options = _Classic != nullptr ? _Classic->Seen().OptionsFront : modernOptions};
     _StyleKept.Typing = TypingOr(std::move(_StyleKept.Typing), SayId, _StyleKept.Typed);
 
@@ -444,7 +442,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 
         _SayBox = document.GetElementById(SayId) != nullptr ? document.GetElementById(SayId)->GetObserverPtr()
                                                             : Rml::ObserverPtr<Rml::Element>();
-        OnChatLine(SayId, [this](const std::string& line) { _Classic->Said(line); });
+        OnChatLine(SayId, [this](const std::string& line) { return SayTyped(line); });
         ListenForRemove();
         return;
     }
@@ -528,12 +526,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
         OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
     }
 
-    OnChatLine(SayId,
-               [this](const std::string& line)
-               {
-                   Rml::Element* to = _ToSwitch.get();
-                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice);
-               });
+    OnChatLine(SayId, [this](const std::string& line) { return SayTyped(line); });
 }
 
 void MCRoomScreen::ListenForRemove()
@@ -1167,28 +1160,48 @@ void MCRoomScreen::ShowChat()
 {
     // Port-only (the WIP 14 and 15 reviews): a line typed and not sent stays in the room it was typed in (this screen is
     // kept for the whole run), whatever shows over the room meanwhile (UPDATE), until its match starts: the box empties
-    // then, and in another room, so Enter can't send it to other players. Its TEAM goes with it, to other teammates.
-    if (_Chat.NewMatch())
+    // then, and in another room, so Enter can't send it to other players. Its TEAM goes with it, to other teammates. Port
+    // fix (Redux HD): so does one typed for a team its player has left.
+    const Rml::Element* say = _SayBox.get();
+    const bool typed = say != nullptr && !say->GetAttribute<Rml::String>(ValueAttribute, "").empty();
+
+    if (_Chat.NewMatch() || _Chat.TeamLeft(typed, ToTeam()))
     {
-        if (Rml::Element* say = _SayBox.get(); say != nullptr)
-        {
-            EmptyChatBox(*say);
-        }
-
-        if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
-        {
-            MCRmlKit::SetChoice(*to, AllChoice);
-        }
-
-        if (_Classic != nullptr)
-        {
-            _Classic->SayToAll();
-        }
+        EmptySay();
     }
 
     if (_Model != nullptr)
     {
         _Chat.Show(*_Model);
+    }
+}
+
+bool MCRoomScreen::ToTeam() const
+{
+    if (_Classic != nullptr)
+    {
+        return _Classic->TeamChat();
+    }
+
+    Rml::Element* to = _ToSwitch.get();
+    return to != nullptr && MCRmlKit::Choice(*to) == TeamChoice;
+}
+
+void MCRoomScreen::EmptySay()
+{
+    if (Rml::Element* say = _SayBox.get(); say != nullptr)
+    {
+        EmptyChatBox(*say);
+    }
+
+    if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
+    {
+        MCRmlKit::SetChoice(*to, AllChoice);
+    }
+
+    if (_Classic != nullptr)
+    {
+        _Classic->SayToAll();
     }
 }
 
@@ -1464,6 +1477,24 @@ void MCRoomScreen::PickTechBase(int8_t team, int8_t techBase)
     Room().SetTechBase(team, techBase);
     // The switch follows the model (back where it was when the host can't change it now).
     ShowControls();
+}
+
+bool MCRoomScreen::SayTyped(const std::string& line)
+{
+    if (!MCChatView::CanSay())
+    {
+        return false;
+    }
+
+    // Its player may have left the team it's for since the last frame.
+    if (_Chat.TeamLeft(!line.empty(), ToTeam()))
+    {
+        EmptySay();
+        return true;
+    }
+
+    Say(line, ToTeam());
+    return true;
 }
 
 void MCRoomScreen::Say(std::string_view text, bool toTeam)

@@ -1644,7 +1644,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle chat says an accent, a '%' and an emo
 /// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
 /// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
-/// back with the battle; the game's own sentence typed is still the player's line; TEAM sends the next to the team;
+/// back with the battle; the game's own sentence typed is still the player's line; TEAM sends the next to the team, who
+/// alone get it, and it reads as the team's;
 /// Escape leaves the line, the battle seeing neither its press nor its release (no LEAVE MATCH asked).
 /// </summary>
 TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match, to all or to the team")
@@ -1655,7 +1656,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     }
 
     constexpr std::string_view Port = "28999";
-    constexpr int32_t Places = 2;
+    constexpr int32_t Places = 3;
     constexpr int32_t TypeFrames = 3;
     // 1998's colours of a line to all and to the team (MCLogChat::PlayerLine's).
     constexpr std::string_view ToAll = "%fc6";
@@ -1665,8 +1666,21 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "DECKCHAT", Places);
     REQUIRE(game != nullptr);
-    // The player's team, as a match's start makes it.
-    game->SessionManager->CreateGroup(game->HomeTeamGroupID, "InnerSphereGroup", {}, 0);
+    // The player's team, as a match's start makes it: BOB on it, CAT on the other.
+    MCSessionManager& manager = *game->SessionManager;
+    manager.CreateGroup(game->HomeTeamGroupID, "InnerSphereGroup", {}, 0);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest cat("CAT", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(bob), std::ref(cat)})
+    {
+        guest.Watch(MCMPMessageType::Chat);
+        REQUIRE(guest.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", Port), false));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+    }
+
+    REQUIRE(manager.AddPlayerToGroup(game->HomeTeamGroupID, 0));
+    REQUIRE(manager.AddPlayerToGroup(game->HomeTeamGroupID, bob.Id()));
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     Frames(2);
     std::shared_ptr<MCBattleDeck> deck = ShownDeck();
@@ -1753,6 +1767,39 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
     CHECK(MultiPlayer()->Chat.Lines.back().Text.contains(std::format("{}Flank left", ToTeam)));
+
+    // It reads as the team's here, as in the room (the look's cyan), and a line to all doesn't. Red before: the two alike.
+    const auto lastLine = [&deck]
+    {
+        const std::vector<Rml::Element*> all = DeckElements(*deck, "line");
+        const auto last =
+            std::ranges::find_if(all.rbegin(), all.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
+        REQUIRE(last != all.rend());
+        return *last;
+    };
+
+    const auto ink = [](const Rml::Element& line)
+    {
+        const Rml::Element* said = line.GetChild(line.GetNumChildren() - 1);
+        REQUIRE(said != nullptr);
+        return said->GetComputedValues().color();
+    };
+
+    Frames(1);
+    REQUIRE(lastLine()->GetInnerRML().contains("Flank left"));
+    CHECK(lastLine()->IsClassSet("team"));
+    const Rml::Colourb teamInk = ink(*lastLine());
+    // BOB, on the team, was sent it once; CAT, on the other, only what was said to all.
+    const std::vector<std::string> toAll = {"Moving up", "Cal has left the game."};
+    REQUIRE(MCTestGuest::SettleUntil([&] { return bob.ChatHeard().size() > toAll.size(); }));
+    Frames(TypeFrames);
+    CHECK_EQ(bob.ChatHeard(), (std::vector<std::string>{toAll[0], toAll[1], "Flank left"}));
+    CHECK_EQ(cat.ChatHeard(), toAll);
+    MCChatView::Say("Good luck", false);
+    Frames(2);
+    REQUIRE(lastLine()->GetInnerRML().contains("Good luck"));
+    CHECK(!lastLine()->IsClassSet("team"));
+    CHECK(ink(*lastLine()) != teamInk);
 
     // Escape leaves the line unsent, the battle still in play (its press and release the deck's).
     const size_t lines = MultiPlayer()->Chat.Lines.size();

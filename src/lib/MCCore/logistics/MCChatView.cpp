@@ -24,6 +24,8 @@ namespace
     constexpr std::string_view McoColour = "white";
     /// <summary>The chat's colour codes (SMUTI's): "%fc" and a digit.</summary>
     constexpr std::string_view ColourCode = MCLogChat::ColourCode;
+    /// <summary>A '%' that's no code, to the text formatter.</summary>
+    constexpr std::string_view PlainPercent = "%%";
     /// <summary>Between a player's name and their text in a line (MCLogChat::ProcessChatString's).</summary>
     constexpr std::string_view NameEnd = ": ";
     /// <summary>The text colour's code of a line to the sender's team.</summary>
@@ -317,14 +319,23 @@ namespace
         bool _AfterEmoji = false;
     };
 
-    /// <summary>Text with the chat's colour codes taken out.</summary>
-    std::string Uncoded(std::string_view text)
+    /// <summary>
+    /// Text with the chat's colour codes taken out, <paramref name="percent"/> for each "%%", the formatter's '%'.
+    /// </summary>
+    std::string Uncoded(std::string_view text, std::string_view percent = PlainPercent)
     {
         std::string plain;
         size_t at = 0;
 
         while (at < text.size())
         {
+            if (text.substr(at).starts_with(PlainPercent))
+            {
+                plain += percent;
+                at += PlainPercent.size();
+                continue;
+            }
+
             if (text.substr(at).starts_with(ColourCode) && at + ColourCode.size() < text.size())
             {
                 at += ColourCode.size() + 1;
@@ -335,6 +346,12 @@ namespace
         }
 
         return plain;
+    }
+
+    /// <summary>The chat's bytes <paramref name="text"/> as a remade screen shows them: UTF-8, no codes, a "%%" one '%'.</summary>
+    std::string Shown(std::string_view text)
+    {
+        return MCChatView::AsUtf8(Uncoded(text, "%"));
     }
 
     /// <summary>A sentence of the game's own, by its string's id and the buffer its sender cut it to.</summary>
@@ -411,7 +428,7 @@ namespace
     {
         /// <summary>Its sayer's number by their name's colour; -1 for a sayer the room hadn't numbered.</summary>
         int32_t Number = -1;
-        /// <summary>Its sayer's name and its text, the colour codes taken out.</summary>
+        /// <summary>Its sayer's name and its text, the colour codes taken out (a '%' still the formatter's "%%").</summary>
         std::string Name;
         std::string Text;
         /// <summary>To the sayer's team.</summary>
@@ -541,6 +558,21 @@ bool MCChatView::NewMatch()
     return chat.has_value() && std::exchange(_Match, chat->get().Match) != chat->get().Match;
 }
 
+bool MCChatView::TeamLeft(bool typed, bool toTeam)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!toTeam || game == nullptr || game->SessionManager == nullptr)
+    {
+        _TeamFor = 0;
+        return false;
+    }
+
+    // Kept while nothing is typed too: a line can come whole, its Enter with it, in the frame its player is moved.
+    const uint32_t was = std::exchange(_TeamFor, game->ChatTeam());
+    return typed && was != 0 && was != _TeamFor;
+}
+
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;
@@ -558,9 +590,8 @@ MCChatView::MCLine MCChatView::ReadLine(const MCLogChat::HistoryLine& line)
     if (line.FromMco && sender.has_value())
     {
         const size_t said = text.find(NameEnd);
-        return MCLine{.Name = *sender,
-                      .Colour = McoNameColour(*sender),
-                      .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))};
+        return MCLine{
+            .Name = *sender, .Colour = McoNameColour(*sender), .Text = Shown(text.substr(said + NameEnd.size()))};
     }
 
     // A player's line is "%fc<their colour>name: %fc<text colour>text" (MCLogChat::ProcessChatString); the rest are the
@@ -570,25 +601,23 @@ MCChatView::MCLine MCChatView::ReadLine(const MCLogChat::HistoryLine& line)
 
     if (!said.has_value())
     {
-        return MCLine{
-            .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(Uncoded(text)))};
+        return MCLine{.Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(Shown(text))};
     }
 
     // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
     // else the name in the line's bytes (one added whole: MCO's room's, a test's).
-    const std::string name = sender.has_value() ? *sender : AsUtf8(said->Name);
+    const std::string name = sender.has_value() ? *sender : Shown(said->Name);
+    const std::string words = Shown(said->Text);
 
     // The game's own sentence sent as its player's line: the game's. One that takes no name keeps its sayer's in front
     // ("FALCON is now the server."), its subject, as 1998's "FALCON: is now the server." did.
     if (IsNotice(*said, line.Kind))
     {
-        const std::string sentence =
-            IsSayersSentence(said->Text) ? std::format("{} {}", name, AsUtf8(said->Text)) : AsUtf8(said->Text);
+        const std::string sentence = IsSayersSentence(said->Text) ? std::format("{} {}", name, words) : words;
         return MCLine{.Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(sentence)};
     }
 
-    return MCLine{
-        .Game = false, .Name = name, .Colour = ColourOf(said->Number), .Text = AsUtf8(said->Text), .Team = said->Team};
+    return MCLine{.Game = false, .Name = name, .Colour = ColourOf(said->Number), .Text = words, .Team = said->Team};
 }
 
 std::optional<std::string> MCChatView::NoticeBytes(std::string_view text, const std::optional<std::string>& sender,
@@ -627,6 +656,12 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
     return playerNumber >= 0 && static_cast<size_t>(playerNumber) < PlayerColours.size()
                ? std::string(PlayerColours[static_cast<size_t>(playerNumber)])
                : std::string(GameColour);
+}
+
+bool MCChatView::CanSay()
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game == nullptr || game->SessionManager == nullptr || game->SessionManager->HasPlayerNumber;
 }
 
 std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)

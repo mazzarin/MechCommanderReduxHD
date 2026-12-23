@@ -600,6 +600,8 @@ void MCGamesScreen::OnLoaded(Rml::ElementDocument& document)
                        {
                            MCMcoRooms::Now().Say(line);
                        }
+
+                       return true;
                    });
     }
 }

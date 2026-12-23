@@ -329,9 +329,10 @@ protected:
     bool OnText(const std::string& id, std::function<void(const std::string& text, bool enter)> act);
     /// <summary>
     /// Port-only (the WIP 14 review): a chat's box <paramref name="id"/> (one marked <c>data-line</c>): its line said by
-    /// <paramref name="say"/> when Enter sends it, the box emptied after (the room's chat, MCO's room's).
+    /// <paramref name="say"/> when Enter sends it, the box emptied after (the room's chat, MCO's room's), unless it says
+    /// the line stays (false: it can't be said yet).
     /// </summary>
-    bool OnChatLine(const std::string& id, std::function<void(const std::string& line)> say);
+    bool OnChatLine(const std::string& id, std::function<bool(const std::string& line)> say);
     /// <summary>
     /// Port-only (the WIP 15 review): a chat's box <paramref name="box"/> emptied of a line typed and not sent (its room
     /// left); an empty one left as it is (a change of its value starts its caret's blink again).

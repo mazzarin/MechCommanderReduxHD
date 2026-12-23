@@ -799,6 +799,12 @@ public:
     MCSent SayInChat(std::string_view line, bool toTeam);
 
     /// <summary>
+    /// Port-only (Redux HD): the group a line the player says to the team goes to as they stand (<see cref="SayInChat"/>);
+    /// 0, everyone, for one on no team.
+    /// </summary>
+    uint32_t ChatTeam() const;
+
+    /// <summary>
     /// A chat message (its header too) come from player <paramref name="fromID"/>: in <see cref="Chat"/>, and announced by
     /// what shows the chat now (the battle's or the menus' unseen mark and sound). Port fix (Redux HD): one that comes
     /// while this game is still joining the room waits in the chat, for the room to show (the original heard it in its

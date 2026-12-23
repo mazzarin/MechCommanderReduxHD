@@ -271,6 +271,11 @@ void MCMultiPlayer::ReceiveChat(uint32_t fromID, std::span<const uint8_t> messag
     }
 }
 
+uint32_t MCMultiPlayer::ChatTeam() const
+{
+    return OnTeam(*this) ? HomeTeamGroupID : 0;
+}
+
 MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTeam)
 {
     if (line.empty() || SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
@@ -279,7 +284,7 @@ MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTea
     }
 
     // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
-    const uint32_t team = toTeam && OnTeam(*this) ? HomeTeamGroupID : 0;
+    const uint32_t team = toTeam ? ChatTeam() : 0;
     SendChat(team, line, MCChatKind::Said);
     Chat.ProcessChatString(SessionManager->MyPlayer()->Id, line,
                            team != 0 ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said);

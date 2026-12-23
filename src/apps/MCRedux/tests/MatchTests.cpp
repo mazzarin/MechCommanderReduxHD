@@ -3229,6 +3229,27 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="line"/> said in CLASSIC's battle chat, its box open, with TEAM pressed in (<paramref name="toTeam"/>)
+    /// or out: in this game's talk so.
+    /// </summary>
+    void SayInOpenBox(std::string_view line, bool toTeam)
+    {
+        TacticalMap()->ChatWindow->ChatInput->TeamButton->Pushed = toTeam;
+
+        for (const char letter : line)
+        {
+            MCScreenInput::SendKey(static_cast<uint8_t>(letter));
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        PlayFrame();
+        const std::vector<std::string> talk = Talk();
+        REQUIRE(!talk.empty());
+        CHECK_EQ(talk.back(), std::string(line));
+        CHECK_EQ(MCChatView::Read(MultiPlayer()->Chat).back().Team, toTeam);
+    }
+
+    /// <summary>
     /// The host in the battle: the talk from the room and the planning on CLASSIC's chat page, the newest at its foot, the
     /// game's line in a colour of its own rather than the line before it's; then a line said there to the team, and one
     /// to all.
@@ -3246,26 +3267,10 @@ namespace
         CHECK(std::ranges::any_of(shown, [](const MCGuiLine& line) { return line.Text.ends_with(PlanLine); }));
         ShootTalk("chat 1 classic battle");
 
-        const auto say = [](std::string_view line)
-        {
-            for (const char letter : line)
-            {
-                MCScreenInput::SendKey(static_cast<uint8_t>(letter));
-            }
-
-            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
-            PlayFrame();
-            CHECK_EQ(Talk().back(), std::string(line));
-            return MCChatView::Read(MultiPlayer()->Chat).back().Team;
-        };
-
-        MCGuiToolButton& team = *TacticalMap()->ChatWindow->ChatInput->TeamButton;
-        team.Pushed = true;
-        CHECK(say(BattleTeamLine));
-        team.Pushed = false;
+        SayInOpenBox(BattleTeamLine, true);
         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
         PlayFrame();
-        CHECK(!say(BattleLine));
+        SayInOpenBox(BattleLine, false);
         ShootTalk("chat 2 classic battle, a line said");
         // MODERN's deck, for its picture.
         TacticalInterface()->SetStyle(MCInterfaceStyle::Modern);
@@ -3579,6 +3584,7 @@ namespace
     constexpr std::string_view RoomTakenWord = "room-taken";
     constexpr std::string_view PlanningWord = "planning";
     constexpr std::string_view InBattleWord = "in-battle";
+    constexpr std::string_view HeardWord = "heard";
     constexpr std::string_view StandsWord = "stands";
     constexpr std::string_view UnitsWord = "units";
     constexpr std::string_view UnitsSeenWord = "units-seen";
@@ -3933,6 +3939,22 @@ namespace
     }
 
     /// <summary>
+    /// What BOB said in the battle as a guest's game has it, his line to all come (the last he said): the one to his team
+    /// before it, once and as the team's, in his <paramref name="teammate"/>'s game, and not in the other team's.
+    /// </summary>
+    void CheckHeardInBattle(bool teammate)
+    {
+        PlayTo("BOB's line to all", [] { return std::ranges::contains(Talk(), BattleLine); });
+        const std::vector<std::string> heard = teammate
+                                                   ? std::vector{std::string(BattleTeamLine), std::string(BattleLine)}
+                                                   : std::vector{std::string(BattleLine)};
+        CHECK_EQ(Talk(), heard);
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(MultiPlayer()->Chat);
+        const auto toTeam = std::ranges::find(lines, BattleTeamLine, &MCChatView::MCLine::Text);
+        CHECK_EQ(toTeam != lines.end() && toTeam->Team, teammate);
+    }
+
+    /// <summary>
     /// A guest's part of the second three-game test, as <paramref name="name"/>: BOB's game gone in the battle, ANN's runs
     /// it on with BOB's 'Mechs CAT's to command; the same results on both, and REMATCH on both back in one room, ANN's;
     /// she leaves it and it's CAT's; then a new campaign, the same as before any of it.
@@ -3950,6 +3972,8 @@ namespace
         JoinRoomOfThree(folder, BattleLeftPort, name);
         IntoTheBattle();
         Say(WordOf(folder, InBattleWord, name), "1");
+        CheckHeardInBattle(name == ThirdName);
+        Say(WordOf(folder, HeardWord, name), "1");
         PlayTo("BOB's game gone", [] { return MCTestGuest::PlayerNamed(HostName) == nullptr; });
         PlayTo("ANN's battle",
                [hosts]
@@ -4013,6 +4037,17 @@ namespace
 
         WaitForWord(folder, InBattleWord, GuestName, ended);
         WaitForWord(folder, InBattleWord, ThirdName, ended);
+
+        // A line to BOB's team, CAT, and one to all, each from his battle's chat box.
+        for (const auto& [line, toTeam] : {std::pair{BattleTeamLine, true}, std::pair{BattleLine, false}})
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            PlayFrame();
+            SayInOpenBox(line, toTeam);
+        }
+
+        WaitForWord(folder, HeardWord, GuestName, ended);
+        WaitForWord(folder, HeardWord, ThirdName, ended);
         PlayToSecond(ScenarioTime + EndingBattleSeconds);
         DropLinks();
         Say(folder / HostActedSignal, "1");
@@ -4086,7 +4121,8 @@ TEST_CASE_ISOLATED("game: three games' room, then its planning, lose their hosts
 }
 
 /// <summary>
-/// Three games: BOB's drops in the battle, and ANN's runs it on, BOB's 'Mechs CAT's: sent ahead with her own they go to
+/// Three games: what BOB says in the battle to his team reaches CAT, on it, once, and ANN, on the other, never; what he
+/// says to all reaches both. BOB's drops in the battle, and ANN's runs it on, BOB's 'Mechs CAT's: sent ahead with her own they go to
 /// the same places in both, and the results are the same. REMATCH on both is one room, ANN's; she leaves it and it's
 /// CAT's, as it was picked. Then each one's new campaign gives what one gave before any of it.
 /// </summary>

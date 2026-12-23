@@ -144,6 +144,8 @@ namespace MCTestGuest
 
     /// <summary>A player's typing of <paramref name="text"/> into the remade screen's box that has the keys (SDL's text event).</summary>
     void RealType(std::string_view text);
+    /// <summary>As <see cref="RealType"/>, without a frame after: more comes in the same one.</summary>
+    void SendText(std::string_view text);
 
     /// <summary>The sentence the remade dialog shows; empty with none.</summary>
     std::string DialogText();

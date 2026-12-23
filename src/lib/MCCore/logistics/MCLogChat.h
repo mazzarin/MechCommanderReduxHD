@@ -70,7 +70,8 @@ public:
 
     /// <summary>
     /// The line "<c>name: text</c>" in the sender's colour and <paramref name="textColour"/>, marked
-    /// <paramref name="kind"/> (none: unmarked).
+    /// <paramref name="kind"/> (none: unmarked). Port fix (Redux HD): the text as a player can type it, whatever their game
+    /// sent: at most <see cref="MaxLength"/> characters, no control characters, no formatter's codes (a '%' is itself).
     /// </summary>
     static HistoryLine PlayerLine(uint32_t fromPlayerId, std::string_view text, int32_t textColour,
                                   std::optional<MCChatKind> kind = std::nullopt);
