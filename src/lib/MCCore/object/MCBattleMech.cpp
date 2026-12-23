@@ -10,7 +10,6 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "engine/MCLineElement.h"
-#include "engine/MCVfxElement.h"
 #include "engine/MCElementBuffer.h"
 #include "engine/MCCraterManager.h"
 #include "vfx/MCVfxFunctions.h"
@@ -1703,21 +1702,6 @@ auto MCBattleMech::Update() -> int32_t
     return 1;
 }
 
-namespace
-{
-    /// <summary>A world point on <see cref="Eye"/>'s screen (the camera's inline projection).</summary>
-    MCVector2D EyeProject(const MCVector3D& point)
-    {
-        const float sx = point.X - Eye()->Position.X;
-        const float sy = point.Y - Eye()->Position.Y;
-        const float dz = point.Z - Eye()->Position.Z;
-        MCVector2D screen;
-        screen.X = sx * Eye()->CosAngle + sy * Eye()->CosAngle + Eye()->HalfWidth;
-        screen.Y = ((sx * Eye()->SinAngle + Eye()->HalfHeight) - sy * Eye()->SinAngle) - dz;
-        return screen;
-    }
-}
-
 auto MCBattleMech::EndTurn() -> bool
 {
     if (Withdrawing == 0 || Pilot.lock()->Status != 2)
@@ -1826,55 +1810,7 @@ auto MCBattleMech::Render() -> void
         }
     }
 
-    // The selected mech's queued orders: waypoint markers, joined by lines when the queue is drawn as a path. Port fix
-    // (Redux HD): a mech of this game's player's by its slot too, as one handed over by a player who left keeps that
-    // player's commander (MCMechHandover).
-    const bool ours = GetCommanderId() == HomeCommander()->GetId() || NetPlayerId >= 0;
-
-    if (ours && !WaypointMarkerShapes().empty() && Selected != 0 && Pilot.lock() != nullptr &&
-        Pilot.lock()->GetTacOrderQueueSize() > 0)
-    {
-        MCTacticalOrder tacOrder;
-        tacOrder.Reset();
-        const std::vector<MCQueuedTacOrder> queue = Pilot.lock()->GetTacOrderQueue();
-        const auto numOrders = static_cast<int32_t>(queue.size());
-        MCVector2D fromScreen = EyeProject(Position);
-        const int32_t drawLines = DrawOrderLines;
-
-        for (int32_t i = 0; i < numOrders; i++)
-        {
-            MCVector2D toScreen = EyeProject(queue[i].Point);
-            tacOrder.Data[0] = queue[i].PackedData[0];
-            tacOrder.Data[1] = queue[i].PackedData[1];
-            tacOrder.Unpack();
-            int32_t marker;
-
-            if (tacOrder.Code == MCTacticalOrderCode::JumpToPoint || tacOrder.Code == MCTacticalOrderCode::JumpToObject)
-            {
-                marker = 4;
-            }
-            else
-            {
-                marker = tacOrder.MoveParams.WayPath.Mode[0] << 1;
-            }
-
-            if (drawLines != 0)
-            {
-                ElementList().OpenGroup(-99999, true);
-                ElementList().Add(
-                    ElementList().Make<MCLineElement>(fromScreen, toScreen, 0xeb, std::nullopt, -100000, -1));
-                fromScreen = toScreen;
-                marker++;
-            }
-
-            const int32_t bounds = VfxShapeBounds(WaypointMarkerShapes(), marker);
-            ElementList().OpenGroup(-100000, true);
-            auto& element = ElementList().Make<MCVfxElement>(
-                WaypointMarkerShapes(), static_cast<float>((bounds >> 16) / 2) + toScreen.X,
-                toScreen.Y - static_cast<float>(bounds >> 1 & 0x7fff), marker, 1, std::nullopt, 1);
-            ElementList().Add(element);
-        }
-    }
+    DrawQueuedOrders();
 }
 
 auto MCBattleMech::RelFacingTo(MCVector3D goal, int32_t bodyPart) -> float

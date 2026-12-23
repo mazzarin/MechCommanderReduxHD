@@ -2,7 +2,12 @@
 #include "iface/MCTacticalInterface.h"
 #include "object/MCMover.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
 #include "engine/MCByteFlag.h"
+#include "engine/MCElementBuffer.h"
+#include "engine/MCLineElement.h"
+#include "engine/MCVfxElement.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
@@ -31,6 +36,7 @@
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "vfx/MCVfxFunctions.h"
 
 int32_t TargetRolo = -1;
 const std::array<float, 4> EntryAngleTable = {0.0f, 180.0f, -90.0f, 90.0f};
@@ -1821,6 +1827,67 @@ auto MCMover::SetSelected(int32_t newSelected) -> void
 
     Selected = newSelected;
     DeselectTime = 0.0f;
+}
+
+auto MCMover::EyeProject(const MCVector3D& point) -> MCVector2D
+{
+    const float sx = point.X - Eye()->Position.X;
+    const float sy = point.Y - Eye()->Position.Y;
+    const float dz = point.Z - Eye()->Position.Z;
+    MCVector2D screen;
+    screen.X = sx * Eye()->CosAngle + sy * Eye()->CosAngle + Eye()->HalfWidth;
+    screen.Y = ((sx * Eye()->SinAngle + Eye()->HalfHeight) - sy * Eye()->SinAngle) - dz;
+    return screen;
+}
+
+auto MCMover::DrawQueuedOrders() -> void
+{
+    // The waypoint markers' shapes: the jump's, the others by the way their path goes; one more is the marker with its line.
+    constexpr int32_t JumpMarker = 4;
+    constexpr int32_t LineColor = 0xeb;
+    constexpr int32_t MarkerDepth = -100000;
+    constexpr int32_t LineDepth = -99999;
+
+    // Port fix (Redux HD): a unit of this game's player's by its slot too, as one handed over by a player who left keeps
+    // that player's commander (MCMechHandover). Not another player's (B1): pointed at, it showed the host its plans, as the
+    // host's copy of a guest's unit has its orders too.
+    const bool ours = GetCommanderId() == HomeCommander()->GetId() || NetPlayerId >= 0;
+    const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+
+    if (!ours || WaypointMarkerShapes().empty() || Selected == 0 || pilot == nullptr)
+    {
+        return;
+    }
+
+    MCTacticalOrder tacOrder;
+    tacOrder.Reset();
+    MCVector2D fromScreen = EyeProject(Position);
+
+    for (const MCQueuedTacOrder& queued : pilot->GetTacOrderQueue())
+    {
+        const MCVector2D toScreen = EyeProject(queued.Point);
+        tacOrder.Data[0] = queued.PackedData[0];
+        tacOrder.Data[1] = queued.PackedData[1];
+        tacOrder.Unpack();
+        const bool jumps =
+            tacOrder.Code == MCTacticalOrderCode::JumpToPoint || tacOrder.Code == MCTacticalOrderCode::JumpToObject;
+        int32_t marker = jumps ? JumpMarker : tacOrder.MoveParams.WayPath.Mode[0] << 1;
+
+        if (DrawOrderLines != 0)
+        {
+            ElementList().OpenGroup(LineDepth, true);
+            ElementList().Add(
+                ElementList().Make<MCLineElement>(fromScreen, toScreen, LineColor, std::nullopt, MarkerDepth, -1));
+            fromScreen = toScreen;
+            marker++;
+        }
+
+        const int32_t bounds = VfxShapeBounds(WaypointMarkerShapes(), marker);
+        ElementList().OpenGroup(MarkerDepth, true);
+        ElementList().Add(ElementList().Make<MCVfxElement>(
+            WaypointMarkerShapes(), static_cast<float>((bounds >> 16) / 2) + toScreen.X,
+            toScreen.Y - static_cast<float>(bounds >> 1 & 0x7fff), marker, 1, std::nullopt, 1));
+    }
 }
 
 auto MCMover::EnemyMineSide() const -> int32_t
