@@ -1473,9 +1473,9 @@ TEST_CASE("tests: an assert between two tests fails the run")
 {
     if (MCTest::Option(FaultOption) == FailsBetween)
     {
-        // The output's from here to the process's end.
+        // The output's from here to the run's end.
         static MCFailsOncePassed output(*std::cout.rdbuf());
-        std::cout.rdbuf(&output);
+        MCTest::AtEnd([own = std::cout.rdbuf(&output)] { std::cout.rdbuf(own); });
         return;
     }
 
