@@ -1392,6 +1392,25 @@ namespace
         Settle();
     }
 
+    /// <summary>
+    /// The update armed at an earlier start still waits for its setup, which this start can't run (a launcher's, whose job
+    /// would end it): the page says it installs at a start of the player's own, as it did once armed. A player whom only a
+    /// launcher starts would else be told that no newer version is out, for good.
+    /// </summary>
+    void ShowSetupWaits(MCOffer offer)
+    {
+        Offer = std::move(offer);
+        InstallAgain = MCAgain::No;
+        Asked = MCLook::None;
+        Step = MCStep::Armed;
+        Current = {.Stage = MCStage::Ready,
+                   .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Notes = Printable(Offer->Release.Notes, MaxNotesLength, true),
+                   .GoesIn = MCUpdater::MCGoesIn::PlayersStart};
+        SDL_Log("Updater: %s waits for its setup, at a start the player makes", Current.Version.c_str());
+        Changed();
+    }
+
     /// <summary>The check's end: nothing, an update to show, or one to look for the program of first.</summary>
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
@@ -1424,10 +1443,17 @@ namespace
             return;
         }
 
-        if (!offer)
+        // A start of the player's own finds a setup waiting only while another copy runs, which has said so.
+        if (!offer || (offer->SetupWaits && StartsAgain))
         {
-            SDL_Log("Updater: nothing newer than %s", Content->RunningVersion.c_str());
+            SDL_Log("Updater: nothing newer than %s to install now", Content->RunningVersion.c_str());
             Settle();
+            return;
+        }
+
+        if (offer->SetupWaits)
+        {
+            ShowSetupWaits(std::move(*offer));
             return;
         }
 

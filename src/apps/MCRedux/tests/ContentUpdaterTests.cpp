@@ -3339,8 +3339,7 @@ TEST_CASE("updater on Windows: a release whose setup level is above the copy's r
     CHECK(log->Started.empty());
     CHECK(std::filesystem::exists(ArmedRecord(release)));
 
-    // Its files wait with it: the launcher's game plays the release installed whole, its update still ready, nothing
-    // offered meanwhile.
+    // Its files wait with it: the launcher's game plays the release installed whole, its update still ready.
     const std::filesystem::path& game = release.Game.Path();
     const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
     REQUIRE(lock != nullptr);
@@ -3358,7 +3357,41 @@ TEST_CASE("updater on Windows: a release whose setup level is above the copy's r
     CHECK(swapFor(RunningBuild) == MCContentSwap::MCOutcome::PutBack);
     CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v1"));
     CHECK(release.Armed());
-    CHECK(!Offered(release, setup).has_value());
+
+    // UPDATE says so at each such start, as it did once armed: nothing to install or restart into, the HD pack's change
+    // waiting for it. Told nothing, a player only a launcher starts would stay on the old version for good.
+    {
+        MCSetupScope again(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        REQUIRE(Stage() == MCStage::Ready);
+        CHECK(MCUpdater::Status().GoesIn == MCUpdater::MCGoesIn::PlayersStart);
+        // A game picked on INTERNET that needs it isn't promised either: there's no RESTART to join it by.
+        MCLobbyUpdate::JoinAfterUpdate(
+            MCLobbyUpdate::MCJoinAfter{.Code = "W8ZE", .Name = "Next version", .PlayerName = "Commander"});
+        CHECK_EQ(MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown),
+                 std::format("Version {} installs when you start Redux HD yourself.", ReleaseVersion));
+        MCLobbyUpdate::JoinAfterUpdate(std::nullopt);
+        CHECK_EQ(MCMainMenuModel::Foot().Update, std::format("Update to {}", ReleaseVersion));
+        CHECK(!UpdateRestartOffered());
+        CHECK(MCUpdater::HdPack().Hold == MCUpdater::MCHdHold::UpdateReady);
+        MCUpdater::Answer(MCAnswer::Install);
+        CHECK(Stage() == MCStage::Ready);
+        MCUpdater::Quit();
+        CHECK(again.Log->Started.empty());
+    }
+
+    // A second copy of the player's own, beside the one that armed it, says nothing of it.
+    {
+        MCUpdater::SetCanStartAgain(true);
+        MCSetupScope second(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::None);
+        MCUpdater::SetCanStartAgain(false);
+    }
+
+    REQUIRE(std::filesystem::exists(ArmedRecord(release)));
 
     // A start the player makes runs it, and the new program's start puts the files in.
     CHECK(MCSetupBackend::RunLeftOver(release.Game.Path(), RunningBuild, FakeWindows(log), true));

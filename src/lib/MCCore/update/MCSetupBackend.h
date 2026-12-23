@@ -80,7 +80,9 @@ namespace MCSetupBackend
 
     /// <summary>
     /// Whether a setup for a build newer than <paramref name="runningBuild"/> is still armed (<see cref="RunLeftOver"/>
-    /// left it for a start that can run it): the content armed with it waits too (MCContentSwap::RunAtStart).
+    /// left it for a start that can run it): the content armed with it waits too (MCContentSwap::RunAtStart). Never for
+    /// another <paramref name="platform"/> than Windows (release.json's name for the program running), whose program
+    /// sharing the folder can't run it.
     /// </summary>
-    bool Waits(const std::filesystem::path& gameFolder, uint64_t runningBuild);
+    bool Waits(std::string_view platform, const std::filesystem::path& gameFolder, uint64_t runningBuild);
 }

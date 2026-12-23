@@ -818,12 +818,13 @@ namespace
 
     /// <summary>
     /// Whether the update's restart joins the game picked to play once it's in: one that needs a newer version, so only a
-    /// new program gets in, never new game files under the same one.
+    /// new program gets in, never new game files under the same one; nor where the game can't start again (a launcher's
+    /// start), with no RESTART to join by.
     /// </summary>
     bool JoinsAfter()
     {
-        return JoinAfter.has_value() && MCUpdater::Status().Brings == MCUpdater::MCBrings::Version &&
-               MCUpdater::ExpectedBuild().has_value();
+        return JoinAfter.has_value() && MCUpdater::CanStartAgain() &&
+               MCUpdater::Status().Brings == MCUpdater::MCBrings::Version && MCUpdater::ExpectedBuild().has_value();
     }
 }
 

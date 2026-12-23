@@ -5,6 +5,7 @@
 #include "update/MCContentFolder.h"
 #include "update/MCContentSwap.h"
 #include "update/MCInstalled.h"
+#include "update/MCSetupBackend.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateJson.h"
 #include "update/MCUpdateLock.h"
@@ -698,6 +699,13 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
         if (!waiting)
         {
             return std::unexpected(waiting.error());
+        }
+
+        if (offer.ProgramBuild && MCSetupBackend::Waits(setup.Platform, setup.GameFolder, setup.RunningBuild))
+        {
+            SDL_Log("Updates: an update waits for its setup, which a start of the player's own runs");
+            offer.SetupWaits = true;
+            return offer;
         }
 
         SDL_Log("Updates: an update already waits for the next start");

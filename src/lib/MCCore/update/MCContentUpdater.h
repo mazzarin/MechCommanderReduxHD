@@ -173,6 +173,11 @@ namespace MCContentUpdater
         /// downloads it by hand (MCReleaseHosts::DownloadPage). No program and no content.
         /// </summary>
         bool ByHand = false;
+        /// <summary>
+        /// An update armed at an earlier start whose setup still waits for one of the player's own
+        /// (MCSetupBackend::Waits): nothing to fetch or ask, no content, only said, as nothing else would.
+        /// </summary>
+        bool SetupWaits = false;
         /// <summary>The content (none: a list in a format this game can't read, so the program comes alone).</summary>
         std::shared_ptr<const MCContent> Content;
         /// <summary>
@@ -223,7 +228,8 @@ namespace MCContentUpdater
     /// skipped or not; the art a program installed alone came for, forced too (<see cref="MCOffer::Due"/>), skipped
     /// or not. A release whose newer program this copy can't install is one to download by hand
     /// (<see cref="MCOffer::ByHand"/>), whatever the copy's files are; one still rolling out gives way to the release every
-    /// copy takes, as the download page may not have it yet.
+    /// copy takes, as the download page may not have it yet. While an update armed waits for the next start there's none,
+    /// but one whose setup waits is said (<see cref="MCOffer::SetupWaits"/>).
     /// </returns>
     std::expected<std::optional<MCOffer>, std::string> Check(const MCSetup& setup, MCUpdateDisk& disk,
                                                              MCContentStage::MCSource& source, const MCGoOn& goOn = {});

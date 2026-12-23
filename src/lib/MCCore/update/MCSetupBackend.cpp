@@ -687,8 +687,13 @@ bool MCSetupBackend::RunLeftOver(const std::filesystem::path& gameFolder, uint64
     return true;
 }
 
-bool MCSetupBackend::Waits(const std::filesystem::path& gameFolder, uint64_t runningBuild)
+bool MCSetupBackend::Waits(std::string_view platform, const std::filesystem::path& gameFolder, uint64_t runningBuild)
 {
+    if (platform != MCReleaseFile::WindowsPlatform)
+    {
+        return false;
+    }
+
     const auto armed = ReadArmed(gameFolder);
 
     if (!armed)

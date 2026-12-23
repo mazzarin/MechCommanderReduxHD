@@ -4,7 +4,6 @@
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCContentSwap.h"
-#include "update/MCReleaseFile.h"
 #include "update/MCSetupBackend.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateLock.h"
@@ -177,9 +176,8 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
         deadline = std::chrono::steady_clock::now() + MCContentSwap::LobbyStartTime;
     }
 
-    // Only Windows' program runs a setup: another system's sharing the folder leaves the files out for good.
-    const bool setupWaits = start.Content && start.Content->Platform == MCReleaseFile::WindowsPlatform &&
-                            MCSetupBackend::Waits(start.GameFolder, start.RunningBuild);
+    const bool setupWaits =
+        start.Content && MCSetupBackend::Waits(start.Content->Platform, start.GameFolder, start.RunningBuild);
     const MCContentSwap::MCResult result =
         MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline, setupWaits);
 
