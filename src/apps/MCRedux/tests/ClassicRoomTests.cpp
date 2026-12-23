@@ -840,10 +840,9 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
 
 /// <summary>
 /// Port-only (CLASSIC): 0.7.3's room: the actions the remade skin's test does, and all it has of its own (its spinners,
-/// TEAM, lights, both scroll bars, every match option stepped both ways), at 1998's window size. At every other, each of
-/// its controls is where it was on the stage and under a press at its place, and a click and a drag of the mouse do what
-/// they did (every action again at each size said no more, for 150 s of the suite's processor time); then EXIT
-/// MULTIPLAYER.
+/// TEAM, lights, both scroll bars, every match option stepped both ways), at the last of its window sizes. At every size,
+/// each of its controls is where it was on the stage and under a press at its place, and a click and a drag of the mouse
+/// do what they did (every action again at each took 150 s more of the suite's processor time); then EXIT MULTIPLAYER.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the room the same, CLASSIC's at every window")
 {
@@ -856,8 +855,10 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
     HostRoom(ClassicAddress, true);
     const std::unique_ptr<Guest> guest = JoinRoom(ClassicAddress, GuestName);
     const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
-    const auto [firstWidth, firstHeight] = Windows.front();
-    SetWindow(firstWidth, firstHeight);
+    // Wider than 1998's and at a scale that isn't whole: a press or a drag read in the window's pixels, not the stage's,
+    // goes wrong here, and never at 640x480, where they're the same.
+    const auto [playedWidth, playedHeight] = Windows.back();
+    SetWindow(playedWidth, playedHeight);
     DoRoomActions(host, guest->Id());
     ClickClassicOwn();
     const std::map<std::string, MCLanding> chatFront = Landings(false);
