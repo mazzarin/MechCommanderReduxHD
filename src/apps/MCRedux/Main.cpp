@@ -1071,10 +1071,17 @@ int main(int argc, char** argv)
 #if defined(__APPLE__)
     MCUpdater::SetBackend(MCMakeSparkleBackend());
 #elif defined(_WIN32)
-    if (updates)
+    // The program's update goes into the game folder. One run from another folder would stay the old one there, its files
+    // left out at every start: with no backend, a newer version is the player's to download (MCOffer::ByHand).
+    if (updates && MCGameFolder::HoldsRunning(options->DataFolder, MCGameFolder::InstallFolder()))
     {
         MCUpdater::SetBackend(
             MCSetupBackend::Make(options->DataFolder, MC_VERSION_SHOWN, MakeProgramSource, SetupPlatform()));
+    }
+    else if (updates)
+    {
+        SDL_Log(
+            "Updates: the program runs from another folder than the game's: a newer one is the player's to download");
     }
 #endif
 

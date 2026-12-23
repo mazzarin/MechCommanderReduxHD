@@ -254,6 +254,23 @@ TEST_CASE("launcher's match: a match a launcher starts with its own copy plays t
 }
 
 /// <summary>
+/// The program an update puts in the game folder is the one the next start runs only where the program running is in that
+/// folder (however it's named); one run from another folder, playing a copy --data named, would stay the old one.
+/// </summary>
+TEST_CASE(
+    "launcher: the program running is the game folder's own where it's in it, or where that can't be told; not one "
+    "run from another folder")
+{
+    const MCScratchFolder game(Group, "running-game");
+    const MCScratchFolder program(Group, "running-program");
+    CHECK(MCGameFolder::HoldsRunning(game.Path(), game.Path()));
+    CHECK(MCGameFolder::HoldsRunning(game.Path() / "." / "", game.Path()));
+    CHECK(!MCGameFolder::HoldsRunning(game.Path(), program.Path()));
+    CHECK(MCGameFolder::HoldsRunning(game.Path(), program.Path() / "missing"));
+    CHECK(MCGameFolder::HoldsRunning(game.Path(), std::filesystem::path()));
+}
+
+/// <summary>
 /// The launcher's maps and mods are its community content, by MechCommander Online's rules: an archive in the folder's
 /// root but the original's five, a mission in data\savegame\. Nothing else of a launcher's folder is.
 /// </summary>

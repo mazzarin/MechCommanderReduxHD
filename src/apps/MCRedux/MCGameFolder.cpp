@@ -604,6 +604,21 @@ MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::files
     return {.Game = found};
 }
 
+bool MCGameFolder::HoldsRunning(const std::filesystem::path& gameFolder, const std::filesystem::path& install)
+{
+    std::error_code error;
+    const bool same = std::filesystem::equivalent(gameFolder, install, error);
+
+    if (error)
+    {
+        SDL_Log("Updates: whether the program is in the game folder can't be told (%s): taken as it is",
+                error.message().c_str());
+        return true;
+    }
+
+    return same;
+}
+
 std::optional<MCGameFolder::MCHdInstall> MCGameFolder::HdInstall(MCUpdateDisk& disk,
                                                                  const std::filesystem::path& gameFolder,
                                                                  const MCInstalled::MCRecord& gameRecord,
