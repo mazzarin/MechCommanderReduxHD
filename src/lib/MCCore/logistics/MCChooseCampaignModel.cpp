@@ -48,11 +48,15 @@ bool MCChooseCampaignModel::Host(const MCCoopChoice& choice)
 {
     const std::string logged = Logged(choice);
 
-    // CHANGE's CHOOSE on the copy the room plays: the room stays as it is, its players in their seats.
+    // CHANGE's CHOOSE on the copy the room plays: the room stays as it is, its players in their seats. Once the host has
+    // cancelled its mission (the wait for a guest's files, MCRoomModel::CancelMission), the campaign the room holds is at
+    // it again, not the copy on disk, which may be an older one.
     if (choice.Kept.has_value() && RoomsChoice() == choice)
     {
-        SDL_Log("CHOOSE CAMPAIGN: the room plays %s already", logged.c_str());
-        return true;
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const bool cancelled = logistics != nullptr && !logistics->Room.HasMission();
+        SDL_Log("CHOOSE CAMPAIGN: the room plays %s already%s", logged.c_str(), cancelled ? ", its mission again" : "");
+        return !cancelled || MCCoopSession::Current()->get().ChooseMission();
     }
 
     if (!MCCoopSession::HostInRoom(MCSaves::StartFileOf(choice.Campaign), choice.Kept))

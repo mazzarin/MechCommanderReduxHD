@@ -56,7 +56,8 @@ public:
 
     /// <summary>
     /// CHOOSE on <paramref name="choice"/>: hosted in this game's room (MCCoopSession::HostInRoom), the room co-op's
-    /// from then on, unless it plays that copy already. Whether the room plays it (logged when not).
+    /// from then on, unless it plays that copy already, its mission not cancelled. Whether the room plays it (logged
+    /// when not).
     /// </summary>
     static bool Host(const MCCoopChoice& choice);
 
