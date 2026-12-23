@@ -1603,6 +1603,27 @@
     <ClCompile Include="sprite\MCHdArt.cpp">
       <Filter>sprite</Filter>
     </ClCompile>
+    <ClCompile Include="sprite\MCHdArtDiagnostics.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtFill.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtFrames.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtHold.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtPack.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtPictures.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
+    <ClCompile Include="sprite\MCHdArtReadAhead.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
     <ClCompile Include="sprite\MCHdMovie.cpp">
       <Filter>sprite</Filter>
     </ClCompile>
@@ -3391,6 +3412,9 @@
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCHdArt.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
+    <ClInclude Include="sprite\MCHdArtParts.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCHdfFile.h">

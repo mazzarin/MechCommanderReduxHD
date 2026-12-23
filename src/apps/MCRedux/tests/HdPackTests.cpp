@@ -2105,7 +2105,9 @@ namespace
     constexpr int32_t AheadScale = 8;
     /// <summary>A second shape table of the same frames, in its own folder: a packet's whose frames aren't lost.</summary>
     constexpr uint64_t OtherAheadTable = AheadTable + 1;
-    /// <summary>MCHdArt.cpp's AskAgainFrames: the fewest frames between two asks of a packet whose folder lost frames.</summary>
+    /// <summary>
+    /// MCHdArtReadAhead.cpp's AskAgainFrames: the fewest frames between two asks of a packet whose folder lost frames.
+    /// </summary>
     constexpr int AskAgainFrames = 30;
 
     /// <summary>A frame of the read-ahead pack: its number and step, as MCHdArt::FindShape takes them.</summary>
@@ -5181,7 +5183,7 @@ TEST_CASE("hd art: a mission that doesn't fit whole puts its opening on the GPU 
 {
     constexpr size_t Pieces = 16;
     constexpr size_t Frames = 16;
-    // Slots for one run of the fill's reads at a time (RunBytes, MCHdArt.cpp's FillLeaseBytes; the fill takes half of
+    // Slots for one run of the fill's reads at a time (RunBytes, MCHdArtParts.h's FillLeaseBytes; the fill takes half of
     // those past NearSlots), so it goes on only as its pictures' slots come back (23 Dec: with more, a slow machine's many
     // small runs took them all, and the test failed there now and then).
     constexpr size_t RunBytes = size_t{8} << 20;
