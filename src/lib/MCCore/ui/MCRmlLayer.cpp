@@ -308,6 +308,7 @@ void MCRmlLayer::Shown(MCRmlScreen& screen)
 void MCRmlLayer::Hidden(MCRmlScreen& screen)
 {
     std::erase_if(_ShownOrder, [&screen](const MCGuiHandle<MCRmlScreen>& shown) { return !shown || shown.Is(screen); });
+    NoteChange();
 }
 
 std::vector<std::shared_ptr<MCRmlScreen>> MCRmlLayer::ShownTopFirst() const
@@ -873,6 +874,8 @@ bool MCRmlLayer::Typing() const
 
 void MCRmlLayer::Update()
 {
+    // First: what the update itself hides or closes has the next one.
+    _Changed = false;
     _DrawnScroll.Update(_Mouse);
     _Kit.Update(_Context);
     _Context.Update();

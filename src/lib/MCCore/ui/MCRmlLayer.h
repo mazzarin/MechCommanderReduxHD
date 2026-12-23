@@ -133,6 +133,19 @@ public:
     /// <summary>The layer's frame, before its draws are recorded: the kit's controls kept up, then RmlUi's layout.</summary>
     void Update();
 
+    /// <summary>
+    /// Port-only: whether the layer's frame has anything to do: a screen shows, or something was done since the last one
+    /// (<see cref="NoteChange"/>). RmlUi walks every element of every document each update, hidden ones too, and the
+    /// menus' screens are kept through a battle: CLASSIC's briefing alone is over 11,000 elements.
+    /// </summary>
+    bool NeedsUpdate() const { return _Changed || Showing(); }
+    /// <summary>
+    /// Port-only: a document was read, hidden or closed: the layer is updated once more for it with nothing shown (its
+    /// models' rows made, its lists let go, a closed one freed with its pictures). What a hidden screen's model says
+    /// after that is laid out as it shows.
+    /// </summary>
+    void NoteChange() { _Changed = true; }
+
     /// <summary>Port-only (SPEC-menus.md's stage 3): the game's frame for the screens shown (each's OnFrame), oldest first.</summary>
     void Tend();
 
@@ -190,6 +203,8 @@ private:
     std::vector<MCGuiRef<MCRmlScreen>> _Screens;
     /// <summary>The screens shown, the top last.</summary>
     std::vector<MCGuiHandle<MCRmlScreen>> _ShownOrder;
+    /// <summary>Port-only: something was done since the last update (<see cref="NoteChange"/>).</summary>
+    bool _Changed = false;
     /// <summary>Port-only (Redux HD): the deck's press held now, and the buttons down in it (SDL's button mask).</summary>
     MCPressHolder _PressHolder = MCPressHolder::None;
     uint32_t _ButtonsDown = 0;
