@@ -105,6 +105,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   palette's S, M and L buttons), as far as the farthest of them shoots. With several units selected, each range is
   one outline round their reach together. A weapon destroyed or out of ammo no longer counts. The Preferences
   screen's RANGE RINGS turns it on or off; the key can be changed on the CONTROLS screen.
+- **Redux HD.** Without HD art, a range ring is about two pixels wide in a 1080-line window, whatever the interface size,
+  as near as the picture's own pixels allow at each zoom; in a taller one it's as much wider. Before, zoomed out, it was
+  thin and full of gaps.
 
 ### Mouse
 
@@ -121,6 +124,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   scroll bar (mechs, pilots, vehicles, inventory, a mech's weapon list in the repair bay and briefing, saved games, the
   tactical map's info and salvage pages, the mission results, the multiplayer game list) it scrolls a row or line per
   notch, as the scroll arrows do. A list inside another list scrolls first.
+- **Redux HD.** Over the pause, a match's MENU and any other menu or question over a battle, the pointer is the menus'
+  arrow, and nothing under it answers: it shows no name or health bar for what's there, and doesn't scroll the map at the
+  screen's edges. Before, the pointer was still the battle's. It's the arrow over the battle's CHAT too.
 
 ### Keyboard
 
@@ -198,6 +204,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   room after it. A line typed and not sent is dropped as the match starts, so it goes to nobody it wasn't typed for.
 - **Redux HD.** The battle's chat says an emoji as words, "(thumbs up)", as the room's does. Before, one typed there was
   left out.
+- **Redux HD.** The battle's CHAT scrolls back through the match's chat, its last 250 lines: with the wheel over it, by
+  pressing the wheel and moving the mouse, by dragging the lines, and with Page Up and Page Down while you type. It stays
+  where you're reading as new lines come, and follows them again from the end or once you say something. Before, it
+  showed only the last lines.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
   answer within a minute. Never in battle.
 - **Redux HD.** No ready room: hosting or joining a game, from the menu or a launcher's `-host` and `-join`, goes
@@ -870,6 +880,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   ones have the body.
 - A Centurion facing the screen's left is drawn once (OB-301). Its arms have its body drawn in them, and the original
   drew its mirrored body behind them too: a second helmet showed beside its own, most of all as it limped.
+- A unit in an open gate is drawn over the gate's floor, in front of its far post and behind its near one (OB-312). In
+  the original it went under the floor and both posts in the half of the opening farther up the screen.
 - **Redux HD.** A mech limping, starting or stopping as it faces straight up or down the screen no longer loses part of a
   leg: the HD pictures between those facings, made of two different steps, aren't drawn.
 - A mech lowering its guns as it walks or runs to the screen's left keeps its stride (OB-300). The original set its body

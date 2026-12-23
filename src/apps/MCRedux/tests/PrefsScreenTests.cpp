@@ -3,10 +3,13 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
+#include "gui/MCFloatHelp.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCHardwareCursor.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "iface/MCBattleModel.h"
@@ -30,6 +33,9 @@
 #include "mission/MCScenario.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
+#include "object/MCGameObject.h"
+#include "object/MCObjectList.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
@@ -1368,6 +1374,226 @@ TEST_CASE_ISOLATED("game: a match's pause: the battle goes on, and LEAVE MATCH a
     CHECK(MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission) == nullptr);
     CHECK_EQ(Mission()->EndScenarioRequested, -1);
     CHECK_EQ(ScenarioResult, LeftMatchResult);
+}
+
+namespace
+{
+    /// <summary>
+    /// What shows of the mouse at a spot, in words: the pointer's shape, what of the battle it's on, and whether that
+    /// one's name shows.
+    /// </summary>
+    std::string MouseWords(int32_t shape, MCMouseTarget target, bool tag)
+    {
+        return std::format("shape {}, over {}{}", shape, std::to_underlying(target), tag ? ", named" : "");
+    }
+
+    std::string MouseShown()
+    {
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        return MouseWords(MCCursorShapeShown(), iface->MouseTarget, iface->FloatingTags[0]->IsShowing());
+    }
+
+    /// <summary>What of the battle the mouse is on; none over its ground.</summary>
+    std::shared_ptr<MCGameObject> UnderMouse()
+    {
+        return std::static_pointer_cast<MCGameObject>(LockObject(TacticalInterface()->MouseObject));
+    }
+
+    /// <summary>One of the mission's buildings, standing.</summary>
+    MCGameObject& ABuilding()
+    {
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                if (object != nullptr && object->ObjectClass == MCObjectClass::Building)
+                {
+                    return static_cast<MCGameObject&>(*object);
+                }
+            }
+        }
+
+        FAIL("the mission has no building");
+    }
+
+    /// <summary>
+    /// A spot of the battle under the mouse at which <paramref name="found"/> says so, looked for over the whole view
+    /// but its scrolling edges; the mouse is put there as play puts it.
+    /// </summary>
+    MCPoint MoveToSpot(const std::function<bool()>& found)
+    {
+        constexpr int32_t Edge = 16;
+        constexpr int32_t Step = 6;
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+
+        for (int32_t y = Edge; y < pane->Height() - Edge; y += Step)
+        {
+            for (int32_t x = Edge; x < pane->Width() - Edge; x += Step)
+            {
+                MCGuiEvent event;
+                event.Clear();
+                event.Type = MCGuiEventType::MouseMove;
+                event.X = pane->GlobalX() + x;
+                event.Y = pane->GlobalY() + y;
+                event.Target = ScreenWindow()->FindObject(event.X, event.Y);
+
+                if (event.TargetObject() != pane)
+                {
+                    continue;
+                }
+
+                iface->UpdateMouseState(event);
+
+                if (found())
+                {
+                    MCScreenInput::RealMove(event.X, event.Y);
+                    return {event.X, event.Y};
+                }
+            }
+        }
+
+        FAIL("no such spot in the view");
+        return {};
+    }
+}
+
+/// <summary>
+/// With a menu or a question over a battle, playing on under it or waiting, the mouse is the menu's: the pointer is the
+/// menus' arrow wherever it goes, and the battle under it is over nothing (no name, no health bar, no order's pointer) and
+/// doesn't scroll at its edges. As the menu closes the battle's pointer is back at once, where the mouse stands. Red
+/// before: the pointer over MENU was the battle's (move, attack, can't go there), and units under it lit up.
+/// </summary>
+TEST_CASE_ISOLATED("game: with a menu over the battle the pointer is the menus', and nothing under it answers")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    StartBattle();
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+
+    for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
+    {
+        iface->SelectMech(unit->PartId);
+    }
+
+    REQUIRE(iface->AnySelected(true));
+    const std::string overMenu =
+        MouseWords(std::to_underlying(MCInterfaceCursor::Normal), MCMouseTarget::Nothing, false);
+    // The ground, with an order's pointer over it, and a unit, with its name.
+    const MCPoint ground = MoveToSpot(
+        [] { return GuiSystem().CursorShape != std::to_underlying(MCInterfaceCursor::Normal) && !UnderMouse(); });
+    const std::string overGround = MouseShown();
+    const MCPoint unit = MoveToSpot([&] { return iface->MouseTarget == MCMouseTarget::OwnMover; });
+    const std::string overUnit = MouseShown();
+    CHECK_EQ(overUnit, MouseWords(std::to_underlying(MCInterfaceCursor::Normal), MCMouseTarget::OwnMover, true));
+
+    // A menu over the battle: how it opens, and how it's let go.
+    struct MCMenuOver
+    {
+        const char* Name;
+        std::function<void()> Open;
+        std::function<void()> Close;
+    };
+
+    MCGuiHandle<MCPauseScreen> match;
+    const auto matchMenu = [&match]
+    {
+        match = MCRmlFlow::Menus().Mission().CreateChild<MCPauseScreen>(
+            [](MCPauseScreen& made) { made.Back = [&made] { made.Resume(); }; }, true);
+        REQUIRE(match->Open().has_value());
+        RunFrames(SettleFrames);
+        CHECK(!GamePaused);
+    };
+
+    const std::array<MCMenuOver, 5> menus = {{
+        {"a match's MENU", matchMenu, [] { PressEscape(); }},
+        {"a match's LEAVE MATCH",
+         [&]
+         {
+             matchMenu();
+             ClickOn(Find(*match, "leave"));
+             REQUIRE(MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission) != nullptr);
+         },
+         []
+         {
+             PressEscape();
+             PressEscape();
+         }},
+        {"a match's ALL PREFERENCES",
+         [&]
+         {
+             matchMenu();
+             ClickOn(Find(*match, "all"));
+             REQUIRE(MCRemadeTest::OnTop<MCPrefsScreen>(MCRemadeTest::MCLayer::Mission) != nullptr);
+         },
+         []
+         {
+             PressEscape();
+             PressEscape();
+         }},
+        {"single player's pause",
+         []
+         {
+             PressEscape();
+             REQUIRE(MCPauseScreen::Shows());
+         },
+         [] { PressEscape(); }},
+        {"a notice",
+         []
+         {
+             MCRmlDialogs::Show({.Text = "A notice."}, MCRmlFlow::MCOn::Mission);
+             RunFrames(SettleFrames);
+             REQUIRE(MCRmlDialogs::Shown());
+         },
+         [] { MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressMain(); }},
+    }};
+
+    for (const MCMenuOver& menu : menus)
+    {
+        for (const auto& [spot, over] : {std::pair{ground, overGround}, std::pair{unit, overUnit}})
+        {
+            MCTest::Scope scope(std::format("{}, from {}", menu.Name, over));
+            MCScreenInput::RealMove(spot.x, spot.y);
+            REQUIRE_EQ(MouseShown(), over);
+            menu.Open();
+            // Moved to the view's edge, which doesn't scroll, and back: nothing of the battle's.
+            CHECK_EQ(MouseShown(), overMenu);
+            const MCVector3D eye = Eye()->Position;
+            MCScreenInput::RealMove(0, spot.y);
+            RunFrames(SettleFrames);
+            CHECK_EQ(MouseShown(), overMenu);
+            CHECK_EQ(Eye()->Position.X, eye.X);
+            CHECK_EQ(Eye()->Position.Y, eye.Y);
+            MCScreenInput::RealMove(spot.x, spot.y);
+            CHECK_EQ(MouseShown(), overMenu);
+            // Closed, the mouse left where it is: the battle's pointer again in the next frame.
+            menu.Close();
+            RunFrames(1);
+            REQUIRE(!Menus().Mission().Showing());
+            CHECK_EQ(MouseShown(), over);
+        }
+    }
+
+    // A building the mouse is on has its health bar while it is (MCGameObject::Selected), and none under a menu.
+    Scenario()->GodMode = 1;
+    Eye()->ChangeTarget(nullptr, false);
+    Eye()->SetPosition(ABuilding().GetPosition());
+    RunFrames(SettleFrames);
+    MoveToSpot([&] { return UnderMouse() != nullptr && UnderMouse()->ObjectClass == MCObjectClass::Building; });
+    const std::shared_ptr<MCGameObject> building = UnderMouse();
+    REQUIRE(building != nullptr);
+    CHECK(building->Selected != 0);
+    matchMenu();
+    CHECK_EQ(MouseShown(), overMenu);
+    CHECK(building->Selected == 0);
+    PressEscape();
+    RunFrames(1);
+    CHECK(building->Selected != 0);
 }
 
 /// <summary>

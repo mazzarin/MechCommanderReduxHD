@@ -19,11 +19,17 @@ MCCursorImage MCCursorImageFromShape(std::span<const uint8_t> shapeTable, int32_
 /// </summary>
 void MCHardwareCursorPreload(std::span<const MCRegisteredBlock> shapes);
 
-/// <summary>Shows the current cursor shape (<c>application->cursorShape</c>, -1 for none) as the system cursor.</summary>
+/// <summary>
+/// The shape the pointer shows (-1 for none): the game's current one (<c>application->cursorShape</c>). Port-only: over a
+/// remade screen, the menus' own arrow, whatever the battle under it had: the battle's is kept for when it closes.
+/// </summary>
+int32_t MCCursorShapeShown();
+
+/// <summary>Shows the pointer's shape (<see cref="MCCursorShapeShown"/>) as the system cursor.</summary>
 void MCHardwareCursorUpdate();
 
 /// <summary>
-/// Port-only (SPEC-menus.md): with <paramref name="over"/>, the current cursor shape (none for -1) drawn over the whole
+/// Port-only (SPEC-menus.md): with <paramref name="over"/>, the pointer's shape (none for -1) drawn over the whole
 /// window at the mouse (MCCursor::DrawShapeOver), the software cursor's picture where the game's frame can't carry it
 /// (under the remade screens drawn over it, or beside it, over the bars); else none drawn so.
 /// </summary>

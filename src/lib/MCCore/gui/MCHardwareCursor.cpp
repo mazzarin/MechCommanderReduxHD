@@ -9,6 +9,9 @@
 
 namespace
 {
+    /// <summary>The menus' pointer, the game's plain arrow (MCInterfaceCursor::Normal's shape).</summary>
+    constexpr int32_t ArrowShape = 0;
+
     /// <summary>The GUI's slots for cursor shapes (MCGuiSystem::CursorShapes; those past them aren't shown).</summary>
     constexpr size_t CursorShapeSlots = 128;
 
@@ -155,10 +158,16 @@ namespace
     }
 }
 
+int32_t MCCursorShapeShown()
+{
+    const int32_t shape = GuiSystem().CursorShape;
+    return shape >= 0 && MCInput::LayerShowsScreen() ? ArrowShape : shape;
+}
+
 void MCHardwareCursorUpdate()
 {
     FollowHdArt();
-    const int32_t shape = GuiSystem().CursorShape;
+    const int32_t shape = MCCursorShapeShown();
     const bool hasShape = shape >= 0 && MCCursor::ShapeImage(static_cast<size_t>(shape)).Width > 0;
 
     if (hasShape)
@@ -173,7 +182,7 @@ void MCHardwareCursorUpdate()
 
 void MCCursorDrawnOver(bool over)
 {
-    const int32_t shape = GuiSystem().CursorShape;
+    const int32_t shape = MCCursorShapeShown();
     const std::optional<SDL_Point> at = over && shape >= 0 ? MCInput::MousePixel() : std::nullopt;
 
     if (!at.has_value())

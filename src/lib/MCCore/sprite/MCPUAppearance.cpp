@@ -44,6 +44,28 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): the rows an open gate's parts stand at in the draw list, from its middle's (pixels down): its
+    /// floor's, as far past its top edge as a vehicle's picture reaches down from the vehicle's middle (one on its way in
+    /// or out there is over the floor too), and the line between the posts under each of them.
+    /// </summary>
+    constexpr int32_t GateFloorRow = -48;
+    constexpr int32_t GateFarPostRow = -28;
+    constexpr int32_t GateNearPostRow = 17;
+    /// <summary>Past either side of a gate's picture (pixels from its middle).</summary>
+    constexpr int32_t GatePastSide = 200;
+
+    /// <summary>
+    /// Port-only (Redux HD): the posts of <paramref name="obj"/>, a gate with its way open in <paramref name="state"/>;
+    /// none for any other, or a gate shut, opening or closing, its doors between them.
+    /// </summary>
+    std::optional<MCGatePosts> OpenGatePosts(const MCGameObject& obj, MCPUActorState state)
+    {
+        const bool open = state == MCPUActorState::Open || state == MCPUActorState::DestroyedOpen ||
+                          state == MCPUActorState::DestroyedClosed;
+        return open && obj.ObjectClass == MCObjectClass::Gate ? static_cast<const MCGate&>(obj).Posts() : std::nullopt;
+    }
+
     /// <summary>The pixel offset of a turret or gate; false for other classes.</summary>
     auto PixelOffset(MCGameObject& obj, int32_t& offsetX, int32_t& offsetY) -> bool
     {
@@ -244,8 +266,36 @@ auto MCPUAppearance::Render(int32_t depthFixup) -> int32_t
             fadeTable = GamePalette().GetFadeTable(FadeTableIndex);
         }
 
-        ElementList().Add(ElementList().Make<MCVfxElement>(shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame,
-                                                           0, fadeTable, 1));
+        const auto add = [&](std::optional<std::array<int32_t, 2>> columns)
+        {
+            auto& picture = ElementList().Make<MCVfxElement>(shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame,
+                                                             0, fadeTable, 1);
+            picture.Columns = columns;
+            ElementList().Add(picture);
+        };
+
+        // OB-312 (fixed): what's in an open gate is drawn over its floor, in front of its far post and behind its near one.
+        // The original drew the whole picture as standing at its middle, over whatever was in the half of the opening
+        // behind that.
+        if (const std::optional<MCGatePosts> posts = OpenGatePosts(*obj, state); posts.has_value())
+        {
+            const auto addAt = [&](int32_t row, int32_t from, int32_t to)
+            {
+                ElementList().OpenGroup(depth - row, false);
+                add(posts->NearLeft ? std::array{from, to} : std::array{-to, -from});
+            };
+
+            // The near post to the left; mirrored, to the right.
+            addAt(GateFloorRow, -posts->Near, posts->Far);
+            addAt(GateFarPostRow, posts->Far + 1, GatePastSide);
+            addAt(GateNearPostRow, -GatePastSide, -posts->Near - 1);
+            ElementList().OpenGroup(depth, false);
+        }
+        else
+        {
+            add(std::nullopt);
+        }
+
         // Port-only (sun shadows): its own shadow at dusk.
         const MCSceneLights::MCSunShadowPart part{shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame};
         MCSceneLights::AddRecastShadows(std::span(&part, 1), depth, false);

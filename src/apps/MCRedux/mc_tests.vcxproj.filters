@@ -173,6 +173,9 @@
     <ClCompile Include="tests\GameSessionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\GateTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\GlobalMapBuildTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

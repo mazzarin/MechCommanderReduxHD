@@ -100,6 +100,23 @@ public:
     /// <summary>Port: draws itself each frame from its lines.</summary>
     bool DrawsLive() override { return true; }
 
+    /// <summary>
+    /// Port-only (Redux HD; a player's report, 23 Dec: 1998's showed only the last lines): the wheel over it scrolls
+    /// through the match's lines, a line of text a notch, as the room's CHAT.
+    /// </summary>
+    bool MouseWheel(int32_t steps, int32_t xPos, int32_t yPos) override;
+    /// <summary>Port-only (Redux HD): a finger on the lines (the battle's mouse, its left button held) moves them with it.</summary>
+    void HandleEvent(MCGuiEvent& event) override;
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="rows"/> of the window's pixel rows further back (toward the older lines;
+    /// negative: the newer), as far as there are lines; back at the newest, it follows them as they come.
+    /// </summary>
+    void ScrollBack(int32_t rows);
+    /// <summary>Port-only (Redux HD): <paramref name="pages"/> windows of lines further back, a line kept in sight.</summary>
+    void PageBack(int32_t pages);
+    /// <summary>Port-only (Redux HD): the newest lines shown, and followed as more come.</summary>
+    void ShowNewest();
+
     /// <summary>The entry line under the incoming lines.</summary>
     MCGuiHandle<MCGuiChatInput> ChatInput;
 
@@ -113,20 +130,42 @@ public:
     };
 
     /// <summary>
-    /// Port: the last lines of <paramref name="chat"/> kept as the window shows them (<see cref="ShownLines"/>), read
-    /// again only once it has changed.
+    /// Port: the lines of <paramref name="chat"/> kept as the window shows them (<see cref="ShownLines"/>), the new ones
+    /// read once it has changed. Scrolled back, the lines on show stay where they are as new ones come below them.
     /// </summary>
     void Read(const MCLogChat& chat);
     /// <summary>
-    /// Port: the lines (partly) on show, oldest first: the multiplayer game's chat's last, as it stands now; the last read
+    /// Port: the lines (partly) on show, oldest first: the multiplayer game's chat's, as it stands now; the last read's
     /// (<see cref="Read"/>) without one.
     /// </summary>
     const std::vector<ChatLine>& ShownLines();
 
 private:
+    /// <summary>The lines on show (<see cref="_Shown"/>) and where the first starts, from how far back it's scrolled.</summary>
+    void PlaceLines();
+    /// <summary>
+    /// Port-only (Redux HD): the wheel pressed over the lines and the mouse moved away scrolls them until it's let go, as
+    /// CLASSIC's lists in the menus (ui/MCRmlDrawnScroll.h); each frame's.
+    /// </summary>
+    void FollowPressedWheel();
+
+    /// <summary>Every line the chat keeps, oldest first.</summary>
     std::vector<ChatLine> _Lines;
-    /// <summary>The chat as last read (MCLogChat::Version); none before.</summary>
+    std::vector<ChatLine> _Shown;
+    /// <summary>The first shown line's top.</summary>
+    int32_t _ShownTop = 0;
+    /// <summary>How far back from the newest line it's scrolled, in pixel rows; 0 follows it.</summary>
+    int32_t _Back = 0;
+    /// <summary>The chat as last read (MCLogChat's Version, Match and Dropped); none before.</summary>
     std::optional<uint64_t> _Seen;
+    std::optional<uint64_t> _Match;
+    uint64_t _Dropped = 0;
+    /// <summary>Where a finger on the lines was last.</summary>
+    int32_t _FingerY = 0;
+    /// <summary>Whether the wheel was down last frame; where it was pressed over the lines, and the part of a row over.</summary>
+    bool _WheelDown = false;
+    std::optional<int32_t> _WheelFrom;
+    float _WheelRows = 0.0f;
 };
 
 /// <summary>Set to swallow the next Enter in the chat line (by the interface, when Enter opens the chat).</summary>

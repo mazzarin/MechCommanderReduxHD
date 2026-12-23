@@ -61,6 +61,22 @@ auto MCVfxElement::Draw() -> void
         return;
     }
 
+    if (Columns.has_value())
+    {
+        // The pane only clips: the picture is placed in the window.
+        MCPane part = *GlobalPane;
+        part.X0 = std::max(X + (*Columns)[0], GlobalPane->X0);
+        part.X1 = std::min(X + (*Columns)[1], GlobalPane->X1);
+
+        if (part.X0 <= part.X1)
+        {
+            FadeTable.has_value() ? AGShapeTranslateDraw(part, ShapeTable, FrameNum, X, Y, *FadeTable)
+                                  : AGShapeDraw(part, ShapeTable, FrameNum, X, Y);
+        }
+
+        return;
+    }
+
     if (Reverse == 0)
     {
         if (!FadeTable.has_value())

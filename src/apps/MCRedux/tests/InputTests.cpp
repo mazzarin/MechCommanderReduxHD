@@ -351,13 +351,13 @@ namespace
 
     /// <summary>
     /// Whether the window's picture (MCDisplay::ReadWindow: the game's frame, the menus over it and what's drawn over
-    /// them) shows the game's cursor with its hot spot on window pixel (<paramref name="x"/>, <paramref name="y"/>): every
-    /// opaque pixel of the picture the hardware cursor shows for the shape up (MCCursor::Rasterize, in the colours
+    /// them) shows the game's pointer with its hot spot on window pixel (<paramref name="x"/>, <paramref name="y"/>): every
+    /// opaque pixel of the picture the hardware cursor shows for its shape (MCCursor::Rasterize, in the colours
     /// shown), at the size the battle shows it in this window (its screen for the window, shown whole).
     /// </summary>
     bool CursorDrawnOverWindow(float x, float y)
     {
-        const int32_t shape = GuiSystem().CursorShape;
+        const int32_t shape = MCCursorShapeShown();
         const std::shared_ptr<MCDisplay> display = MCInput::Display();
         int width = 0;
         int height = 0;
@@ -488,9 +488,11 @@ TEST_CASE_ISOLATED("game: with the software cursor, the game's cursor drawn over
     CHECK(CursorDrawnInFrame());
     CHECK(!display->CursorOver().has_value());
 
-    // The pause over the battle: the game's cursor over it at the mouse, on its panel and over the battle beside it.
+    // The pause over the battle: the game's cursor over it at the mouse, on its panel and over the battle beside it: the
+    // menus' arrow, whatever the battle's was (GUARD's here).
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     REQUIRE(MCPauseScreen::Shows());
+    GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(MCInterfaceCursor::Guard));
 
     for (const auto [x, y] : {std::pair{PauseX, PauseY}, std::pair{BesidePauseX, BesidePauseY}})
     {
@@ -500,6 +502,7 @@ TEST_CASE_ISOLATED("game: with the software cursor, the game's cursor drawn over
         CHECK(!SDL_CursorVisible());
         CHECK(CursorDrawnOverWindow(x, y));
         CHECK(!CursorDrawnInFrame());
+        CHECK_EQ(MCCursorShapeShown(), std::to_underlying(MCInterfaceCursor::Normal));
     }
 
     // Back in the battle: drawn into the frame again, none over the window, the system's hidden.

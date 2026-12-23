@@ -14,6 +14,9 @@
 #include "main/MCMissionGlobals.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMover.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCRenderer.h"
+#include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
@@ -56,11 +59,16 @@ namespace
     constexpr int32_t FewestPoints = 24;
     constexpr int32_t MostPoints = 1024;
 
-    /// <summary>
-    /// A ring's width on the screen (pixels) where the GPU draws lines at the screen's resolution (HD art); the CPU's,
-    /// and the GPU's without HD art, are a pixel of the world's picture.
-    /// </summary>
+    /// <summary>A ring's width on the screen (pixels) where the GPU draws lines at the screen's resolution (HD art).</summary>
     constexpr float RingScreenWidth = 1.0f;
+
+    /// <summary>
+    /// About a ring's width in the window (its pixels, whatever the interface's size) without HD art, where it's whole
+    /// pixels of the world's picture: one of them was lost here and there as the picture was drawn smaller in the window
+    /// (a player's report, 23 Dec). In a window of more lines than these it's as many times wider, to look the same.
+    /// </summary>
+    constexpr float PlainRingWidth = 2.0f;
+    constexpr float PlainRingLines = 1080.0f;
 
     /// <summary>Halvings of a ring's step that find where it crosses another's edge.</summary>
     constexpr int32_t EdgeHalvings = 6;
@@ -181,17 +189,85 @@ namespace
         return MCVector2D((projected.X - screenUL.X) + half.X, (projected.Y - screenUL.Y) + half.Y);
     }
 
+    /// <summary>
+    /// A line of <paramref name="color"/> from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>,
+    /// <paramref name="y1"/>) on the world's picture, <paramref name="thickness"/> of its pixels across: a filled
+    /// rectangle for each step the line takes across its longer way, as few as the steps, however thick.
+    /// </summary>
+    void DrawThickLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t color, int32_t thickness)
+    {
+        const bool flat = std::abs(x1 - x0) >= std::abs(y1 - y0);
+        // Along the longer way and across it, the end that comes first along it first.
+        std::array from = flat ? std::array{x0, y0} : std::array{y0, x0};
+        std::array to = flat ? std::array{x1, y1} : std::array{y1, x1};
+
+        if (from[0] > to[0])
+        {
+            std::swap(from, to);
+        }
+
+        const int32_t length = to[0] - from[0] + 1;
+        const int32_t steps = std::abs(to[1] - from[1]) + 1;
+        const int32_t way = to[1] < from[1] ? -1 : 1;
+        MCPane fill = *GlobalPane;
+
+        for (int32_t step = 0; step < steps; step++)
+        {
+            const int32_t first = from[0] + step * length / steps;
+            const int32_t last = from[0] + (step + 1) * length / steps - 1;
+            const int32_t side = from[1] + step * way - (thickness - 1) / 2;
+            const int32_t otherSide = side + thickness - 1;
+            const MCRect at = flat ? MCRect{first, side, last, otherSide} : MCRect{side, first, otherSide, last};
+            fill.X0 = std::max(GlobalPane->X0 + at.X0, GlobalPane->X0);
+            fill.Y0 = std::max(GlobalPane->Y0 + at.Y0, GlobalPane->Y0);
+            fill.X1 = std::min(GlobalPane->X0 + at.X1, GlobalPane->X1);
+            fill.Y1 = std::min(GlobalPane->Y0 + at.Y1, GlobalPane->Y1);
+
+            if (fill.X0 <= fill.X1 && fill.Y0 <= fill.Y1)
+            {
+                VfxPaneWipe(fill, color);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the GPU draws the rings smooth, at the screen's resolution (HD art); each is whole pixels of the world's
+    /// picture otherwise.
+    /// </summary>
+    bool RingsSmooth()
+    {
+        return MCRenderer::GpuDrawing() != MCGpuDrawing::Off && MCHdArt::Active();
+    }
+
+    /// <summary>
+    /// How many of the world's picture's pixels across a ring is without HD art (<see cref="PlainRingWidth"/>), the
+    /// picture shown at <paramref name="scale"/> of the screen's pixels to one of its own.
+    /// </summary>
+    int32_t PlainThickness(float scale)
+    {
+        const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
+        // The window's pixels to one of the screen's: a bigger interface is a screen of fewer lines, shown larger.
+        const float shown = display != nullptr ? display->ScreenScale() : 1.0f;
+        const float lines = display != nullptr ? static_cast<float>(display->Height()) * shown : PlainRingLines;
+        const float width = PlainRingWidth * std::max(lines / PlainRingLines, 1.0f);
+        return std::max(static_cast<int32_t>(std::lround(width / (scale * shown))), 1);
+    }
+
     /// <summary>Rings' lines on the world's picture, each ring in its band's colour.</summary>
     class MCRingElement : public MCElement
     {
     public:
-        MCRingElement(std::shared_ptr<const MCRingPaths> paths, MCVector2D screenUL, MCVector2D half, float width)
-            : MCElement(RingDepth), _Paths(std::move(paths)), _ScreenUL(screenUL), _Half(half), _Width(width)
+        /// <summary>With <paramref name="scale"/> of the screen's pixels to one of the world's picture's.</summary>
+        MCRingElement(std::shared_ptr<const MCRingPaths> paths, MCVector2D screenUL, MCVector2D half, float scale)
+            : MCElement(RingDepth), _Paths(std::move(paths)), _ScreenUL(screenUL), _Half(half), _Scale(scale)
         {
         }
 
         void Draw() override
         {
+            const bool smooth = RingsSmooth();
+            const int32_t thickness = PlainThickness(_Scale);
+
             for (const MCRingPath& path : *_Paths)
             {
                 for (const MCRingSegment& segment : path.Segments)
@@ -204,9 +280,18 @@ namespace
                     const auto y1 = static_cast<int32_t>(std::lround(to.Y));
 
                     // Points closer than a pixel: the next line carries on from this one.
-                    if (x0 != x1 || y0 != y1)
+                    if (x0 == x1 && y0 == y1)
                     {
-                        VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, path.Color, _Width);
+                        continue;
+                    }
+
+                    if (smooth)
+                    {
+                        VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, path.Color, RingScreenWidth / _Scale);
+                    }
+                    else
+                    {
+                        DrawThickLine(x0, y0, x1, y1, path.Color, thickness);
                     }
                 }
             }
@@ -216,7 +301,7 @@ namespace
         std::shared_ptr<const MCRingPaths> _Paths;
         MCVector2D _ScreenUL;
         MCVector2D _Half;
-        float _Width = 1.0f;
+        float _Scale = 1.0f;
     };
 
     /// <summary>The point <paramref name="angle"/> round <paramref name="ring"/>, on its edge (at no height).</summary>
@@ -586,9 +671,8 @@ auto MCRangeRings::Draw(const MCCamera& camera) -> void
     if (std::ranges::any_of(*paths, [](const MCRingPath& path) { return !path.Segments.empty(); }))
     {
         const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
-        const float width = scale > 0.0f ? RingScreenWidth / scale : RingScreenWidth;
-        elements.Add(elements.Make<MCRingElement>(paths, camera.ScreenUL,
-                                                  MCVector2D(camera.HalfWidth, camera.HalfHeight), width));
+        elements.Add(elements.Make<MCRingElement>(
+            paths, camera.ScreenUL, MCVector2D(camera.HalfWidth, camera.HalfHeight), scale > 0.0f ? scale : 1.0f));
     }
 }
 

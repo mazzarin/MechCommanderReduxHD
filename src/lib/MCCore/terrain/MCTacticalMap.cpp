@@ -1415,6 +1415,7 @@ auto MCTacticalMap::DisplayType() const -> MCTacmapPage
 
 auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 {
+    const bool opens = TacticalInterface()->Battle().Page != type;
     TacticalInterface()->Battle().Page = type;
 
     // Hide every page's parts, then show the new page's.
@@ -1542,6 +1543,12 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
                 {
                     blinker->ShowGuiWindow(false);
                 }
+            }
+
+            // Port-only (Redux HD): opened, it shows the newest; the CHAT key with it open leaves the reader's place.
+            if (opens)
+            {
+                ChatWindow->ShowNewest();
             }
 
             ChatWindow->ShowGuiWindow(true);

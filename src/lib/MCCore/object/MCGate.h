@@ -8,6 +8,17 @@ class MCObjectEvent;
 class MCPUAppearance;
 
 /// <summary>
+/// Port-only (Redux HD): where an open gate's two posts stand in its picture, which is one with the floor between them:
+/// the nearer post left of its middle or right of it, and how far from the middle each post's inner edge is (pixels).
+/// </summary>
+struct MCGatePosts
+{
+    bool NearLeft = false;
+    int32_t Near = 0;
+    int32_t Far = 0;
+};
+
+/// <summary>
 /// A gate in a wall: it opens for friendly units that come close, closes again (crushing whatever stands in it), and
 /// can be destroyed, which leaves it open. It keeps the move map's passability of its tile in step.
 /// </summary>
@@ -80,6 +91,12 @@ public:
     /// (unless <paramref name="fromNetwork"/> or a fire was already started).
     /// </summary>
     void DestroyGate(bool fromNetwork);
+
+    /// <summary>
+    /// Port-only (Redux HD): the posts of this kind of gate, between which what's in the opening is drawn
+    /// (MCPUAppearance::Render); none for a kind the game doesn't have.
+    /// </summary>
+    std::optional<MCGatePosts> Posts() const;
 
     /// <summary>Set until the first update places the gate.</summary>
     bool JustCreated = true;

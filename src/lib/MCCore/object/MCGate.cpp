@@ -54,6 +54,24 @@ namespace
         }
     }
 
+    /// <summary>How far from a gate's middle its posts' inner edges are (MCGatePosts).</summary>
+    struct MCPostEdges
+    {
+        int32_t Type = 0;
+        int32_t Near = 0;
+        int32_t Far = 0;
+    };
+
+    /// <summary>The Inner Sphere's gates', which have only bare ground between them.</summary>
+    constexpr MCPostEdges InnerSpherePosts{.Near = 27, .Far = 27};
+    /// <summary>The clans' gates', whose floor goes right up to them; the heavy ones' are wider at the foot.</summary>
+    constexpr auto ClanPosts = std::to_array<MCPostEdges>({
+        {.Type = 0x403, .Near = 28, .Far = 34},
+        {.Type = 0x404, .Near = 33, .Far = 28},
+        {.Type = 0x405, .Near = 22, .Far = 26},
+        {.Type = 0x406, .Near = 28, .Far = 22},
+    });
+
     /// <summary>
     /// Sets the gate tile's overlay type (the masked form MCX.EXE writes) and each of its nine cells' passable and
     /// line-of-sight bits.
@@ -465,6 +483,21 @@ auto MCGate::EndTurn() -> bool
 
     Appearance->Update();
     return false;
+}
+
+auto MCGate::Posts() const -> std::optional<MCGatePosts>
+{
+    const int32_t type = ObjType->ObjTypeNum;
+    const MCGateKind kind = GateKind(type);
+
+    if (kind == MCGateKind::None)
+    {
+        return std::nullopt;
+    }
+
+    const auto clans = std::ranges::find(ClanPosts, type, &MCPostEdges::Type);
+    const MCPostEdges& edges = clans != ClanPosts.end() ? *clans : InnerSpherePosts;
+    return MCGatePosts{.NearLeft = kind == MCGateKind::KindA, .Near = edges.Near, .Far = edges.Far};
 }
 
 auto MCGate::Render() -> void

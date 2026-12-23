@@ -123,12 +123,15 @@ auto MCLogChat::Append(HistoryLine line) -> void
 
     if (Lines.size() > MostLines)
     {
-        Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(Lines.size() - MostLines));
+        const size_t past = Lines.size() - MostLines;
+        Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(past));
+        Dropped += past;
     }
 }
 
 auto MCLogChat::Clear() -> void
 {
+    Dropped += Lines.size();
     Lines.clear();
     Version = NextVersion();
     Match = Version;
