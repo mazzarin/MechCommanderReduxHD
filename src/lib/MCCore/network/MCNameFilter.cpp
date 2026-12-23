@@ -29,16 +29,35 @@ namespace
     /// <summary>The most of a letter in a row the words keep (MCNameWords::KeptDoubled).</summary>
     constexpr size_t MostDoubled = 2;
     /// <summary>
-    /// A letter with no plain one (a Polish ł, a Cyrillic letter) is read as one that hardly any refused word has. It
+    /// A letter with no plain one (a Cyrillic letter) is read as a small letter of its own, which no refused word has. It
     /// isn't left out: a surname's last letter gone may leave a word. Nor is it a digit: a number after it is whole.
     /// </summary>
-    constexpr char UnknownLetter = 'q';
+    constexpr char UnknownLetter = '\2';
     /// <summary>The code points past Windows-1252's that are letters (Latin, Greek, Cyrillic and on); the rest are signs.</summary>
     constexpr uint32_t FirstOtherLetter = 0x100;
     constexpr uint32_t FirstOtherSign = 0x2000;
-    /// <summary>What a screen draws nothing for: a soft hyphen, a mark over the letter before it, no-width characters.</summary>
+    /// <summary>
+    /// The plain letters of those from <see cref="FirstOtherLetter"/> on that are Latin ones with an accent or a stroke
+    /// (Unicode's Latin Extended-A: a Mac's held keys, Polish, Latvian and Turkish keyboards).
+    /// </summary>
+    constexpr std::string_view AccentedLetters =
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNn"
+        "OoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    /// <summary>
+    /// A control (a NUL, a line break): the chat leaves it out, and elsewhere it parts two words or a sign is drawn for it,
+    /// so a name is read both ways (<see cref="FindIn"/>).
+    /// </summary>
+    constexpr char Control = '\3';
+    constexpr std::pair<uint32_t, uint32_t> Controls[] = {{0x0, 0x1f}, {0x7f, 0x9f}};
+    /// <summary>
+    /// What a screen draws nothing for: the marks over the letter before them, and the characters Unicode has no glyph for
+    /// (its Default_Ignorable_Code_Point: a soft hyphen, no-width characters, directions, fillers, a picture's variations,
+    /// tags). The tags are there twice: SDL 3.4.12's SDL_StepUTF8 loses a bit of theirs, and gives C0000 on.
+    /// </summary>
     constexpr std::pair<uint32_t, uint32_t> Unseen[] = {
-        {0xad, 0xad}, {0x300, 0x36f}, {0x200b, 0x200f}, {0x2060, 0x206f}, {0xfeff, 0xfeff}};
+        {0xad, 0xad},     {0x300, 0x36f},   {0x61c, 0x61c},     {0x115f, 0x1160},  {0x17b4, 0x17b5}, {0x180b, 0x180f},
+        {0x200b, 0x200f}, {0x202a, 0x202e}, {0x2060, 0x206f},   {0x3164, 0x3164},  {0xfe00, 0xfe0f}, {0xfeff, 0xfeff},
+        {0xffa0, 0xffa0}, {0xfff0, 0xfff8}, {0xc0000, 0xc0fff}, {0xe0000, 0xe0fff}};
     /// <summary>What a refused name's stand-in is numbered: from 10, never a seat's number, to 99.</summary>
     constexpr uint64_t FirstNumber = 10;
     constexpr uint64_t Numbers = 90;
@@ -55,7 +74,7 @@ namespace
 
     bool IsLower(char c)
     {
-        return c >= 'a' && c <= 'z';
+        return (c >= 'a' && c <= 'z') || c == UnknownLetter;
     }
 
     char Lower(char c)
@@ -109,11 +128,20 @@ namespace
         size_t Last;
     };
 
-    /// <summary><paramref name="point"/> as the check reads it: its plain letters, a space for a sign, nothing for what isn't seen.</summary>
+    /// <summary>
+    /// <paramref name="point"/> as the check reads it: its plain letters, a space for a sign, nothing for what isn't seen,
+    /// or <see cref="Control"/>.
+    /// </summary>
     std::string ReadAs(uint32_t point)
     {
-        if (std::ranges::any_of(Unseen,
-                                [&](const auto& range) { return point >= range.first && point <= range.second; }))
+        const auto holds = [&](const auto& range) { return point >= range.first && point <= range.second; };
+
+        if (std::ranges::any_of(Controls, holds))
+        {
+            return std::string(1, Control);
+        }
+
+        if (std::ranges::any_of(Unseen, holds))
         {
             return {};
         }
@@ -123,7 +151,13 @@ namespace
             return plain;
         }
 
-        return std::string(1, point >= FirstOtherLetter && point < FirstOtherSign ? UnknownLetter : ' ');
+        if (point < FirstOtherLetter || point >= FirstOtherSign)
+        {
+            return " ";
+        }
+
+        const size_t letter = point - FirstOtherLetter;
+        return std::string(1, letter < AccentedLetters.size() ? AccentedLetters[letter] : UnknownLetter);
     }
 
     MCNameLetters LettersOf(std::string_view text)
@@ -137,10 +171,11 @@ namespace
             const char* start = at;
             const uint32_t point = SDL_StepUTF8(&at, &left);
 
-            // (SDL stops at a NUL without passing it.)
+            // SDL stops at a NUL without passing it, but what's after it may be drawn (MCMcoApi has a sign for a NUL).
             if (at == start)
             {
-                break;
+                at++;
+                left--;
             }
 
             for (const char plain : ReadAs(point))
@@ -375,6 +410,12 @@ namespace
                (!word.AtStart || IsEdge(text, at)) && (!word.AtEnd || IsEdge(text, at + word.Text.size()));
     }
 
+    /// <summary>The letter the list reads <paramref name="c"/> as (MCNameWords::PlainLetters).</summary>
+    char ListLetter(char c)
+    {
+        return c == UnknownLetter ? c : MCNameWords::PlainLetters[static_cast<size_t>(c - ' ')];
+    }
+
     /// <summary>Adds the list's words in <paramref name="reading"/> to <paramref name="found"/>, but those inside a text it allows.</summary>
     void FindWords(const MCReading& reading, std::vector<MCFound>& found)
     {
@@ -391,9 +432,8 @@ namespace
             }
         }
 
-        const MCReading plain = Folded(
-            reading.Text, [](char c) { return MCNameWords::PlainLetters[static_cast<size_t>(c - ' ')]; },
-            [](char c) { return MCNameWords::KeptDoubled.contains(c) ? MostDoubled : size_t{1}; });
+        const MCReading plain = Folded(reading.Text, ListLetter, [](char c)
+                                       { return MCNameWords::KeptDoubled.contains(c) ? MostDoubled : size_t{1}; });
 
         for (const MCNameWords::MCWord& word : MCNameWords::Refused)
         {
@@ -443,7 +483,10 @@ namespace
         }
     }
 
-    /// <summary>The refused words in a name, read as it is and with its letters set apart joined.</summary>
+    /// <summary>
+    /// The refused words in a name, read as it is and with its letters set apart joined; one with controls, with a space for
+    /// each and then without them.
+    /// </summary>
     std::vector<MCFound> FindIn(const MCReading& name)
     {
         std::vector<MCFound> found;
@@ -465,11 +508,33 @@ namespace
             }
         };
 
-        read(name);
-
-        if (const MCReading joined = Joined(name); joined.Text != name.Text)
+        const auto readJoinedToo = [&](const MCReading& reading)
         {
-            read(joined);
+            read(reading);
+
+            if (const MCReading joined = Joined(reading); joined.Text != reading.Text)
+            {
+                read(joined);
+            }
+        };
+
+        MCReading parted = name;
+        std::ranges::replace(parted.Text, Control, ' ');
+        readJoinedToo(parted);
+
+        if (parted.Text != name.Text)
+        {
+            MCReading without;
+
+            for (size_t i = 0; i < name.Text.size(); i++)
+            {
+                if (name.Text[i] != Control)
+                {
+                    without.Add(name.Text[i], name.At[i]);
+                }
+            }
+
+            readJoinedToo(without);
         }
 
         return found;

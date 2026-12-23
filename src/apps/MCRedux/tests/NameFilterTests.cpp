@@ -175,21 +175,42 @@ TEST_CASE("name filter: accents, letters no screen shows and other alphabets' ar
         return name.replace(at, letter.size(), instead);
     };
 
-    // An accented e in UTF-8, in Windows-1252 (an older player's) and as an e with its accent after it.
+    // An accented e in UTF-8, in Windows-1252 (an older player's) and as an e with its accent after it; one that
+    // Windows-1252 has none of.
     const std::string accented = with("e", "\xc3\xa9");
     CHECK(MCNameFilter::HoldsSlur(accented));
     CHECK(MCNameFilter::HoldsSlur(with("e", "\xe9")));
     CHECK(MCNameFilter::HoldsSlur(with("e", "e\xcc\x81")));
+    CHECK(MCNameFilter::HoldsSlur(with("e", "\xc4\x93")));
     CHECK_EQ(MCNameFilter::PlayerName(accented), MCNameFilter::PlayerName(slur));
-    // A no-width space inside it, and a picture right after it.
-    CHECK(MCNameFilter::HoldsSlur(with("e", "\xe2\x80\x8b"
-                                            "e")));
+    // A picture right after it.
     CHECK(MCNameFilter::HoldsSlur(slur + "\xf0\x9f\x98\x80"));
 
+    // Inside it, what no screen draws or the chat leaves out: a no-width space, controls, a direction's mark, a filler, a
+    // picture's variation, a tag. And past a NUL, where a name of MechCommander Online's is still drawn.
+    using namespace std::string_view_literals;
+
+    for (const std::string_view unseen : {"\xe2\x80\x8b"sv, "\x01"sv, "\0"sv, "\x7f"sv, "\xc2\x85"sv, "\xd8\x9c"sv,
+                                          "\xe2\x80\xae"sv, "\xe3\x85\xa4"sv, "\xef\xb8\x8f"sv, "\xf3\xa0\x81\x81"sv})
+    {
+        MCTest::Scope character(std::format("{:#04x}", static_cast<unsigned char>(unseen.back())));
+        CHECK(MCNameFilter::HoldsSlur(with("e", std::string(unseen) + "e")));
+    }
+
+    // After one of those that parts two words, a slur that must start its word to be one.
+    for (const std::string& refused : MCRefusedNames::Slurs(4))
+    {
+        MCTest::Scope name(refused);
+        CHECK(MCNameFilter::HoldsSlur("Ann" + std::string(1, '\0') + refused));
+        CHECK(MCNameFilter::HoldsSlur("Ann\n" + refused));
+    }
+
     // Ordinary names in accents, and with letters that have no plain one: the letter isn't dropped, which would leave
-    // another word (this surname ends in one).
-    for (const std::string_view name : {"Jos\xc3\xa9", "Jos\xe9", "Fran\xc3\xa7ois", "Bj\xc3\xb6rn", "Paki\xc4\x87",
-                                        "\xc5\x81ukasz", "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd"})
+    // another word (this surname ends in one), nor read as another letter (a Latvian and a Polish surname).
+    for (const std::string_view name :
+         {"Jos\xc3\xa9", "Jos\xe9", "Fran\xc3\xa7ois", "Bj\xc3\xb6rn", "Paki\xc4\x87", "\xc5\x81ukasz",
+          "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd", "Kalni\xc5\x86\x61", "Ni\xc5\xbc\x61nkowski",
+          "\xea\xb9\x80\xeb\xaf\xbc\xec\x88\x98", "\xd9\x85\xd8\xad\xd9\x85\xd8\xaf", "\xe2\x9d\xa4\xef\xb8\x8f Ann"})
     {
         MCTest::Scope text(name);
         CHECK(!MCNameFilter::MarkOf(name));
