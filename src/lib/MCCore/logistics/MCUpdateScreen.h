@@ -46,6 +46,8 @@ private:
     {
         None,
         Install,
+        /// <summary>Port-only: a version the player downloads by hand: its page opens in the browser.</summary>
+        Browse,
         Skip,
         Stop,
         Resume,
@@ -84,6 +86,8 @@ private:
 
     MCAct _Main = MCAct::None;
     MCAct _Second = MCAct::None;
+    /// <summary>The download's page didn't open when last asked: the status line says its address.</summary>
+    bool _PageShut = false;
     /// <summary>What the page was last made from (none before its first Refresh).</summary>
     std::optional<MCSeen> _Seen;
     /// <summary>The notes and status last written (RmlUi lays the document out again for a change).</summary>

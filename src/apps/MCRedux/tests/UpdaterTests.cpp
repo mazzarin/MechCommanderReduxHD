@@ -17,6 +17,7 @@ namespace
 {
     using MCTestUpdater::MCFakeUpdater;
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCBrings;
     using MCUpdater::MCStage;
 
     constexpr std::string_view NewVersion = "0.2.2 (480)";
@@ -151,10 +152,15 @@ TEST_CASE("updater: the main menu's UPDATE names the release it brings, none whe
     constexpr std::string_view Release11 = "0.7.2 (1318)";
     constexpr std::string_view ContentRelease = "0.7.3 (1318)";
     constexpr std::string_view PlaytestBuild = "0.7.2 (1500)";
-    CHECK_EQ(UpdateButtonText(Release10, Release11), std::string("Update to 0.7.2"));
-    CHECK_EQ(UpdateButtonText(Release11, ContentRelease), std::string("Update to 0.7.3"));
-    CHECK_EQ(UpdateButtonText(Release11, Release11), std::string("Update"));
-    CHECK_EQ(UpdateButtonText(PlaytestBuild, PlaytestBuild), std::string("Update"));
+    CHECK_EQ(UpdateButtonText(Release10, Release11, MCBrings::Version), std::string("Update to 0.7.2"));
+    CHECK_EQ(UpdateButtonText(Release11, ContentRelease, MCBrings::Files), std::string("Update to 0.7.3"));
+    CHECK_EQ(UpdateButtonText(Release11, Release11, MCBrings::Files), std::string("Update"));
+    CHECK_EQ(UpdateButtonText(PlaytestBuild, "0.7.2", MCBrings::Files), std::string("Update"));
+
+    // Another version's files alone, the program staying someone's own newer build: no version going in. A version whose
+    // program this copy can't install: out, never "Update to".
+    CHECK_EQ(UpdateButtonText(PlaytestBuild, "0.7.3", MCBrings::Files), std::string("Update"));
+    CHECK_EQ(UpdateButtonText(Release10, "0.7.2", MCBrings::ByHand), std::string("Version 0.7.2 is out"));
 
     // The foot as the main menu reads it: release 11's content for its program, running.
     {

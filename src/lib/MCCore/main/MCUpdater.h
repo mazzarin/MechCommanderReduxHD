@@ -106,6 +106,20 @@ namespace MCUpdater
         PlayersStart,
     };
 
+    /// <summary>What an update puts in.</summary>
+    enum class MCBrings : uint8_t
+    {
+        /// <summary>A newer program, and its game files: a restart starts another build.</summary>
+        Version,
+        /// <summary>Game files alone: the program stays the one running.</summary>
+        Files,
+        /// <summary>
+        /// Nothing by itself: the version's program is one this copy can't install (update/MCContentUpdater.h's
+        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped.
+        /// </summary>
+        ByHand,
+    };
+
     /// <summary>The player's answer to the update shown, or the updater's own to the program's backend.</summary>
     enum class MCAnswer : uint8_t
     {
@@ -245,8 +259,13 @@ namespace MCUpdater
     struct MCStatus
     {
         MCStage Stage = MCStage::None;
-        /// <summary>The newer version, as shown ("0.2.1 (470)").</summary>
+        /// <summary>
+        /// The newer version, as shown ("0.2.1 (470)"); without a build where the program won't be that version's
+        /// (update/MCContentUpdater.h's MCOffer::ShownVersion).
+        /// </summary>
         std::string Version;
+        /// <summary>What it puts in (the program's backend alone: a program).</summary>
+        MCBrings Brings = MCBrings::Version;
         /// <summary>What it brings, as plain text (lines apart by newlines).</summary>
         std::string Notes;
         /// <summary>
@@ -327,7 +346,7 @@ namespace MCUpdater
     /// <summary>
     /// The game's own updater for the content, for the copy <paramref name="setup"/> describes, reading the release's
     /// host through what <paramref name="source"/> makes (before the game starts). <paramref name="installed"/> is the
-    /// copy's record as the start read it (none: it's read here).
+    /// copy's record as the start read it (none: it's read here). The copy installs programs while there's a backend.
     /// </summary>
     void SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker source,
                     MCOptionalRef<const MCInstalled::MCRecord> installed = std::nullopt);

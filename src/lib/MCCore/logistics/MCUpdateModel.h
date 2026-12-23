@@ -1,5 +1,7 @@
 #pragma once
 
+#include "main/MCUpdater.h"
+
 // Port-only (the personal build): UPDATE's logic, what the 1998 UPDATE page (logistics/MCUpdatePage.h) and the remade
 // UPDATE (logistics/MCUpdateScreen.h) both show of the updater (main/MCUpdater.h): the status line, the line saying an
 // update waits, whether RESTART is offered and RESTART itself, and the version line's words. Port-only (SPEC-menus.md's
@@ -18,9 +20,30 @@ std::string_view ReleaseOf(std::string_view shown);
 /// What the remade main menu's UPDATE says of the update as shown, <paramref name="update"/>, with
 /// <paramref name="running"/> running: "Update to 0.6.4" for "0.6.4 (912)"; the bare "Update" when it names the release
 /// running (that release's content alone, for a program that came ahead of it: one forced alone, or installed over an
-/// older copy's files), which the version line beside it names already.
+/// older copy's files), which the version line beside it names already, or another version's game files
+/// (<see cref="FilesOfAnotherVersion"/>), as the game stays the version it is. One the player downloads by hand
+/// (<paramref name="brings"/>): "Version 0.6.4 is out".
 /// </summary>
-std::string UpdateButtonText(std::string_view running, std::string_view update);
+std::string UpdateButtonText(std::string_view running, std::string_view update, MCUpdater::MCBrings brings);
+
+/// <summary>
+/// Whether <paramref name="status"/>'s update is game files alone of a version whose program isn't the one running
+/// (someone's own newer build): said as game files, never as that version going in. A release of game files alone for its
+/// current program is that version, its build shown with it.
+/// </summary>
+bool FilesOfAnotherVersion(const MCUpdater::MCStatus& status);
+
+/// <summary>Opens a page in the player's browser: whether it did.</summary>
+using MCPageOpener = std::function<bool(const std::string& address)>;
+
+/// <summary>
+/// UPDATE's "Download in browser": the releases' page (MCReleaseHosts::DownloadPage), opened in the player's browser.
+/// </summary>
+/// <returns>Whether it opened (else the page says the address).</returns>
+bool OpenDownloadPage();
+
+/// <summary>What opens it (the tests' stand-in); none: the system's browser.</summary>
+void SetPageOpener(MCPageOpener opener);
 
 /// <summary>
 /// Whether RESTART is offered for the update ready: only where what the game starts outlives it, not for a setup waiting

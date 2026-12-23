@@ -21,6 +21,7 @@ namespace
 {
     using MCContentUpdater::MCOffer;
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCBrings;
     using MCUpdater::MCLook;
     using MCUpdater::MCStage;
 
@@ -189,6 +190,11 @@ namespace
     };
 
     std::shared_ptr<MCSetsEnd> SetsEnd;
+    /// <summary>
+    /// The release shown for the player to download by hand (MCStatus::Brings), kept for SKIP: never the update under way,
+    /// so nothing waits for it.
+    /// </summary>
+    std::optional<MCOffer> ByHand;
     /// <summary>The last change of sets failed: why, of its kind. Its packages show it until chosen again.</summary>
     std::optional<MCUpdateWork::MCFailure> SetsFailure;
     /// <summary>The update shown was put aside for a package's change: it's looked for again once that ends.</summary>
@@ -293,6 +299,7 @@ namespace
         StopWork();
         StagingLock.reset();
         Offer.reset();
+        ByHand.reset();
         Step = MCStep::Idle;
         RestartAfterQuit = false;
         Hd = {};
@@ -515,6 +522,7 @@ namespace
         Step = MCStep::Offered;
         Current = {.Stage = again ? MCStage::Downloading : MCStage::Found,
                    .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Brings = Offer->ProgramBuild ? MCBrings::Version : MCBrings::Files,
                    .Notes = Printable(Offer->Release.Notes, MaxNotesLength, true),
                    .Expected = DownloadBytes()};
         SDL_Log("Updater: %s is out (%llu bytes to download)", Current.Version.c_str(),
@@ -1366,6 +1374,24 @@ namespace
         }
     }
 
+    /// <summary>
+    /// The release found is one the player downloads by hand: it's shown, and the updater goes on as with none found (HD
+    /// OPTIONS and CAMPAIGNS change the release installed meanwhile).
+    /// </summary>
+    void ShowByHand(MCOffer offer)
+    {
+        ByHand = std::move(offer);
+        InstallAgain = MCAgain::No;
+        Asked = MCLook::None;
+        Current = {.Stage = MCStage::Found,
+                   .Version = Printable(ByHand->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Brings = MCBrings::ByHand,
+                   .Notes = Printable(ByHand->Release.Notes, MaxNotesLength, true)};
+        SDL_Log("Updater: %s is out, for the player to download", Current.Version.c_str());
+        Changed();
+        Settle();
+    }
+
     /// <summary>The check's end: nothing, an update to show, or one to look for the program of first.</summary>
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
@@ -1405,6 +1431,12 @@ namespace
             return;
         }
 
+        if (offer->ByHand)
+        {
+            ShowByHand(std::move(*offer));
+            return;
+        }
+
         Offer = std::move(offer);
 
         if (Offer->Quiet())
@@ -1423,18 +1455,9 @@ namespace
             return;
         }
 
+        // Only with a backend to install it (MCSetup::InstallsProgram).
         if (Offer->ProgramBuild)
         {
-            if (Backend == nullptr)
-            {
-                SDL_Log("Updater: release %llu needs build %llu, which this build can't install",
-                        static_cast<unsigned long long>(Offer->Release.Number),
-                        static_cast<unsigned long long>(*Offer->ProgramBuild));
-                Offer.reset();
-                Settle();
-                return;
-            }
-
             Step = MCStep::CheckingProgram;
 
             if (!ProgramClosing)
@@ -1536,9 +1559,20 @@ namespace
         SDL_Log("Updater: install %s again: a fresh check first", Current.Version.c_str());
         InstallAgain = MCAgain::Looking;
         Offer.reset();
-        Current = {.Stage = MCStage::Downloading, .Version = Current.Version};
+        Current = {.Stage = MCStage::Downloading, .Version = Current.Version, .Brings = Current.Brings};
         Changed();
         LookForUpdate();
+    }
+
+    /// <summary>The player skipped the version shown, <paramref name="offer"/>'s: it isn't offered again.</summary>
+    void KeepSkip(const MCOffer& offer)
+    {
+        SDL_Log("Updater: skip at %s", Current.Version.c_str());
+
+        if (const auto skipped = MCContentUpdater::Skip(*Content, *MakeDisk(), offer); !skipped)
+        {
+            SDL_Log("Updater: the skip isn't kept: %s", skipped.error().c_str());
+        }
     }
 
     /// <summary>The player's answer, with the content's updater set.</summary>
@@ -1553,15 +1587,16 @@ namespace
         {
             InstallAfterFailure();
         }
+        else if (ByHand && answer == MCAnswer::Skip)
+        {
+            KeepSkip(*ByHand);
+            ByHand.reset();
+            Current = {};
+            Changed();
+        }
         else if (Current.Stage == MCStage::Found && Step == MCStep::Offered && answer == MCAnswer::Skip)
         {
-            SDL_Log("Updater: skip at %s", Current.Version.c_str());
-            const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-
-            if (const auto skipped = MCContentUpdater::Skip(*Content, *disk, *Offer); !skipped)
-            {
-                SDL_Log("Updater: the skip isn't kept: %s", skipped.error().c_str());
-            }
+            KeepSkip(*Offer);
 
             if (Offer->ProgramBuild)
             {
@@ -1600,6 +1635,12 @@ auto MCUpdater::SetBackend(std::unique_ptr<MCBackend> backend) -> void
 {
     ResetContent();
     Backend = std::move(backend);
+
+    if (Content)
+    {
+        Content->InstallsProgram = Backend != nullptr;
+    }
+
     Current = {};
     CheckedAtStart = false;
     Changed();
@@ -1610,6 +1651,7 @@ auto MCUpdater::SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker
 {
     ResetContent();
     Content = setup;
+    Content->InstallsProgram = Backend != nullptr;
     MakeSource = std::move(source);
     Current = {};
     CheckedAtStart = false;

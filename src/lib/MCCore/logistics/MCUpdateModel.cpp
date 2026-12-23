@@ -5,10 +5,12 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCFileSystem.h"
+#include "update/MCReleaseHosts.h"
 
 namespace
 {
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCBrings;
     using MCUpdater::MCStage;
     using MCUpdater::MCStatus;
 
@@ -21,6 +23,22 @@ namespace
     /// <summary>The remade main menu's UPDATE: the release it brings (<c>{}</c>), or none when that's the one running.</summary>
     constexpr std::string_view UpdateToFormat = "Update to {}";
     constexpr std::string_view BareUpdate = "Update";
+    /// <summary>The same for one the player downloads by hand: the button opens the page that says so.</summary>
+    constexpr std::string_view IsOutFormat = "Version {} is out";
+
+    /// <summary>The system's browser, which opens <paramref name="address"/>.</summary>
+    bool OpenInBrowser(const std::string& address)
+    {
+        if (SDL_OpenURL(address.c_str()))
+        {
+            return true;
+        }
+
+        SDL_Log("UPDATE: %s didn't open: %s", address.c_str(), SDL_GetError());
+        return false;
+    }
+
+    MCPageOpener PageOpener = OpenInBrowser;
 
     /// <summary>
     /// Whether RESTART is offered at the update's <paramref name="stage"/> (<see cref="UpdateRestartOffered"/>; the
@@ -174,10 +192,41 @@ std::string_view ReleaseOf(std::string_view shown)
     return shown.substr(0, shown.find(BuildOpening));
 }
 
-std::string UpdateButtonText(std::string_view running, std::string_view update)
+namespace
+{
+    /// <summary>Whether <paramref name="shown"/>, an update bringing <paramref name="brings"/>, is another version's files.</summary>
+    bool FilesOfAnother(std::string_view shown, MCBrings brings)
+    {
+        return brings == MCBrings::Files && !shown.contains(BuildOpening);
+    }
+}
+
+std::string UpdateButtonText(std::string_view running, std::string_view update, MCBrings brings)
 {
     const std::string_view release = ReleaseOf(update);
-    return release == ReleaseOf(running) ? std::string(BareUpdate) : std::format(UpdateToFormat, release);
+
+    if (brings == MCBrings::ByHand)
+    {
+        return std::format(IsOutFormat, release);
+    }
+
+    return release == ReleaseOf(running) || FilesOfAnother(update, brings) ? std::string(BareUpdate)
+                                                                           : std::format(UpdateToFormat, release);
+}
+
+bool FilesOfAnotherVersion(const MCStatus& status)
+{
+    return FilesOfAnother(status.Version, status.Brings);
+}
+
+bool OpenDownloadPage()
+{
+    return PageOpener(std::string(MCReleaseHosts::DownloadPage));
+}
+
+void SetPageOpener(MCPageOpener opener)
+{
+    PageOpener = opener ? std::move(opener) : OpenInBrowser;
 }
 
 bool UpdateRestartOffered()

@@ -144,6 +144,11 @@ namespace MCContentUpdater
         /// SetupOwns), so the download offered is the one it fetches. None: the setup's.
         /// </summary>
         MCProgramSwap::MCSetupOwns SetupOwns;
+        /// <summary>
+        /// Whether the copy can install a release's program: the game's updater has its backend (main/MCUpdater.h, which
+        /// says so). Without one, a release with a newer program is the player's to download (<see cref="MCOffer::ByHand"/>).
+        /// </summary>
+        bool InstallsProgram = true;
     };
 
     /// <summary>A release's content planned for the copy: the list, and the plan, which points into it.</summary>
@@ -160,6 +165,14 @@ namespace MCContentUpdater
         /// <summary>The program's build to install, when the release's is newer than the one running, and its size.</summary>
         std::optional<uint64_t> ProgramBuild;
         uint64_t ProgramBytes = 0;
+        /// <summary>The build the release's files are for (MCReleaseFile::ProgramFor; 0: it names no program).</summary>
+        uint64_t ReleaseBuild = 0;
+        /// <summary>
+        /// The release has a newer program that this copy can't install (none for this system, a Mac's with no signature,
+        /// or no updater to install it): nothing of the release goes in, as its files are for that program, and the player
+        /// downloads it by hand (MCReleaseHosts::DownloadPage). No program and no content.
+        /// </summary>
+        bool ByHand = false;
         /// <summary>The content (none: a list in a format this game can't read, so the program comes alone).</summary>
         std::shared_ptr<const MCContent> Content;
         /// <summary>
@@ -190,7 +203,11 @@ namespace MCContentUpdater
         /// </summary>
         bool Quiet() const;
 
-        /// <summary>The version as shown: the release's, and the program's build ("0.2.2 (480)").</summary>
+        /// <summary>
+        /// The version as shown: the release's, with the build the copy has once it's in ("0.2.2 (480)"), but only when
+        /// that build is the release's: a program of another version (someone's own newer build) keeps its own number,
+        /// and one downloaded by hand has none yet.
+        /// </summary>
         std::string ShownVersion(uint64_t runningBuild) const;
     };
 
@@ -204,7 +221,9 @@ namespace MCContentUpdater
     /// why there's none (the files refused, the host out of reach, a game folder this account can't write). Below
     /// release.json's lowest release a copy may stay on, the program alone, forced (<see cref="MCOffer::Forced"/>),
     /// skipped or not; the art a program installed alone came for, forced too (<see cref="MCOffer::Due"/>), skipped
-    /// or not.
+    /// or not. A release whose newer program this copy can't install is one to download by hand
+    /// (<see cref="MCOffer::ByHand"/>), whatever the copy's files are; one still rolling out gives way to the release every
+    /// copy takes, as the download page may not have it yet.
     /// </returns>
     std::expected<std::optional<MCOffer>, std::string> Check(const MCSetup& setup, MCUpdateDisk& disk,
                                                              MCContentStage::MCSource& source, const MCGoOn& goOn = {});
@@ -242,7 +261,9 @@ namespace MCContentUpdater
 
     /// <summary>
     /// The first start's install (<see cref="AwaitsInstall"/>): the release the copy takes, planned for the sets chosen,
-    /// for the program running (the content must not need a newer one); <paramref name="goOn"/> asked as it hashes.
+    /// for the program running (the content must not need a newer one); <paramref name="goOn"/> asked as it hashes. An
+    /// older program takes it too, as there's no game to play without it, and the update it then offers brings the new
+    /// one; but not a release whose program the copy can't install (<see cref="MCOffer::ByHand"/>): that needs a newer one.
     /// </summary>
     /// <returns>The install, its content always planned; or why there's none.</returns>
     std::expected<MCOffer, std::string> CheckInstall(const MCSetup& setup, MCUpdateDisk& disk,

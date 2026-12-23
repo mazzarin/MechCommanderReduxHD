@@ -77,4 +77,10 @@ namespace MCSetupBackend
     /// <returns>Whether it started one: the game then quits so it can install.</returns>
     bool RunLeftOver(const std::filesystem::path& gameFolder, uint64_t runningBuild, const MCPlatform& platform,
                      bool canStart = true);
+
+    /// <summary>
+    /// Whether a setup for a build newer than <paramref name="runningBuild"/> is still armed (<see cref="RunLeftOver"/>
+    /// left it for a start that can run it): the content armed with it waits too (MCContentSwap::RunAtStart).
+    /// </summary>
+    bool Waits(const std::filesystem::path& gameFolder, uint64_t runningBuild);
 }

@@ -686,3 +686,16 @@ bool MCSetupBackend::RunLeftOver(const std::filesystem::path& gameFolder, uint64
             static_cast<unsigned long long>(left.Build));
     return true;
 }
+
+bool MCSetupBackend::Waits(const std::filesystem::path& gameFolder, uint64_t runningBuild)
+{
+    const auto armed = ReadArmed(gameFolder);
+
+    if (!armed)
+    {
+        SDL_Log("Updater: the armed setup's record can't be read (%s): nothing waits for it", armed.error().c_str());
+        return false;
+    }
+
+    return armed->has_value() && (*armed)->Build > runningBuild;
+}

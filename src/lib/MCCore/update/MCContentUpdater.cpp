@@ -131,6 +131,11 @@ namespace
         std::optional<uint64_t> Size;
         uint64_t Release = 0;
         uint64_t Epoch = 0;
+        /// <summary>
+        /// An update's: the build its files are for (MCReleaseFile::ProgramFor), which they go in under or not at all. 0:
+        /// the list's own lowest alone.
+        /// </summary>
+        uint64_t Build = 0;
     };
 
     /// <summary>A list's file name, on the host and kept: its hash.</summary>
@@ -395,9 +400,10 @@ namespace
     /// Plans <paramref name="content"/>'s list for the copy: <paramref name="sets"/> against what
     /// <paramref name="installed"/> records, and the hashes the last plan kept; this plan's are kept in their place. The
     /// Windows program's own files are left to it where the folder holds it (MCContentPlan::HoldsProgram).
-    /// <paramref name="goOn"/> is asked as it hashes, and <paramref name="looked"/> told the bytes looked at (MCContentPlan::Make). Port-only
-    /// (Redux HD): with the definitive packages the list names, but those the player took out, none over a package the
-    /// copy won't have, and the fan campaigns' HD sets as the list gives them (<see cref="SettlePackages"/>).
+    /// <paramref name="goOn"/> is asked as it hashes, and <paramref name="looked"/> told the bytes looked at
+    /// (MCContentPlan::Make). Port-only (Redux HD): with the definitive packages the list names, but those the player took
+    /// out, none over a package the copy won't have, and the fan campaigns' HD sets as the list gives them
+    /// (<see cref="SettlePackages"/>).
     /// </summary>
     std::expected<void, std::string> PlanFor(const MCSetup& setup, MCUpdateDisk& disk, MCContent& content,
                                              const MCListRef& list, const MCInstalled::MCRecord& installed,
@@ -433,6 +439,7 @@ namespace
 
         content.Plan = std::move(*plan);
         content.Plan.Record.Epoch = list.Epoch;
+        content.Plan.LowestProgram = std::max(content.Plan.LowestProgram, list.Build);
         return {};
     }
 
@@ -472,13 +479,33 @@ namespace
         MCReleaseFile::MCKept Kept;
         /// <summary>Whether the program running is below release.json's lowest release (MCReleaseFile::BelowRequired).</summary>
         bool BelowRequired = false;
+        /// <summary>Whether its program is newer than the one running, and the player's to download (<see cref="ByHand"/>).</summary>
+        bool ByHand = false;
     };
+
+    /// <summary>
+    /// Whether <paramref name="release"/> has a newer program than the one running that the copy
+    /// <paramref name="setup"/> describes can't install, so the player downloads it by hand.
+    /// </summary>
+    bool ByHand(const MCSetup& setup, const MCReleaseFile::MCRelease& release)
+    {
+        if (MCReleaseFile::ProgramFor(release, setup.Platform) <= setup.RunningBuild)
+        {
+            return false;
+        }
+
+        // The Mac's program is held to its archive's signature (MCReleaseFile::FeedItemProblem): without one, none.
+        const auto program = release.Programs.find(setup.Platform);
+        return !setup.InstallsProgram || program == release.Programs.end() ||
+               (setup.Platform == MCReleaseFile::MacPlatform && program->second.EdSignatures.empty());
+    }
 
     /// <summary>
     /// The key list and <c>release.json</c> read from <paramref name="source"/> and checked, kept in
     /// <c>update.json</c>, and the release this copy's rollout number gives it; the source then fetches the content from
     /// release.json's mirrors too. What's kept is written durably before the game acts on the release: if it can't be,
-    /// the check fails. A copy with nothing installed, <paramref name="newCopy"/>, takes MCReleaseFile::ForNewCopy's.
+    /// the check fails. A copy with nothing installed, <paramref name="newCopy"/>, takes MCReleaseFile::ForNewCopy's; one
+    /// that would have to download a rollout by hand, the release every copy takes.
     /// </summary>
     std::expected<MCReleaseFor, MCFailure> ReleaseFor(const MCSetup& setup, MCUpdateDisk& disk,
                                                       MCContentStage::MCSource& source, bool newCopy = false)
@@ -532,12 +559,16 @@ namespace
         }
 
         source.UseMirrors(kept.Mirrors);
-        const MCReleaseFile::MCRelease& release =
-            newCopy
-                ? MCReleaseFile::ForNewCopy(trusted->Releases, *kept.RolloutNumber, setup.Platform, setup.RunningBuild)
-                : MCReleaseFile::For(trusted->Releases, *kept.RolloutNumber);
-        return MCReleaseFor{release, kept,
-                            MCReleaseFile::BelowRequired(trusted->Releases, setup.Platform, setup.RunningBuild)};
+        const MCReleaseFile::MCReleases& releases = trusted->Releases;
+        const MCReleaseFile::MCRelease& own =
+            newCopy ? MCReleaseFile::ForNewCopy(releases, *kept.RolloutNumber, setup.Platform, setup.RunningBuild)
+                    : MCReleaseFile::For(releases, *kept.RolloutNumber);
+        // One to download by hand waits until it's every copy's: the download page may not have it yet.
+        const MCReleaseFile::MCRelease& release = ByHand(setup, own) ? releases.Current : own;
+        return MCReleaseFor{.Release = release,
+                            .Kept = kept,
+                            .BelowRequired = MCReleaseFile::BelowRequired(releases, setup.Platform, setup.RunningBuild),
+                            .ByHand = ByHand(setup, release)};
     }
 
     /// <summary>Where the release <paramref name="installed"/> records comes in the order releases are taken.</summary>
@@ -590,7 +621,8 @@ bool MCContentUpdater::MCOffer::Quiet() const
 
 std::string MCContentUpdater::MCOffer::ShownVersion(uint64_t runningBuild) const
 {
-    return std::format("{} ({})", Release.Version, ProgramBuild.value_or(runningBuild));
+    const uint64_t build = ProgramBuild.value_or(runningBuild);
+    return build == ReleaseBuild ? std::format("{} ({})", Release.Version, build) : Release.Version;
 }
 
 std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const MCSetup& setup, MCUpdateDisk& disk,
@@ -618,34 +650,40 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
         MCInstalled::DueFor(disk, setup.GameFolder, *installed, setup.RunningBuild);
     const bool bringsDue = due && MCReleaseFile::OrderOf(release) >= MCReleaseFile::MCOrder{due->Epoch, due->Release};
 
-    // Below the lowest release a copy may stay on, the program comes whatever the player skipped; so does the art due.
-    if (release.Number == chosen->Kept.Skipped && !chosen->BelowRequired && !bringsDue)
+    // Below the lowest release a copy may stay on, the program comes whatever the player skipped; so does the art due,
+    // but not with a release whose files this copy doesn't take.
+    if (release.Number == chosen->Kept.Skipped && !chosen->BelowRequired && (!bringsDue || chosen->ByHand))
     {
         SDL_Log("Updates: release %llu was skipped", static_cast<unsigned long long>(release.Number));
         return std::nullopt;
     }
 
-    MCOffer offer{.Release = release, .Mirrors = chosen->Kept.Mirrors};
+    MCOffer offer{.Release = release,
+                  .ReleaseBuild = MCReleaseFile::ProgramFor(release, setup.Platform),
+                  .Mirrors = chosen->Kept.Mirrors};
+
+    // A release goes in whole or not at all: with a program this copy can't install, none of its files are fetched. Said
+    // whatever the folder holds (its files already in, one this account can't write): nothing is written here.
+    if (chosen->ByHand)
+    {
+        SDL_Log(
+            "Updates: release %llu is for build %llu of the program, newer than %llu, and this copy can't install it: "
+            "it's the player's to download",
+            static_cast<unsigned long long>(release.Number), static_cast<unsigned long long>(offer.ReleaseBuild),
+            static_cast<unsigned long long>(setup.RunningBuild));
+        offer.ByHand = true;
+        return offer;
+    }
 
     if (const auto program = release.Programs.find(setup.Platform);
         program != release.Programs.end() && program->second.Build > setup.RunningBuild)
     {
-        // The Mac's program is held to its archive's signature (MCReleaseFile::FeedItemProblem): without one, none.
-        if (setup.Platform == MCReleaseFile::MacPlatform && program->second.EdSignatures.empty())
-        {
-            SDL_Log("Updates: release %llu gives no signature for the Mac's build %llu: the program isn't offered",
-                    static_cast<unsigned long long>(release.Number),
-                    static_cast<unsigned long long>(program->second.Build));
-        }
-        else
-        {
-            // Windows' program put in by the game (a copy of the player's own, or its setup's level the copy's)
-            // downloads its files' zip, not the setup.
-            offer.ProgramBuild = program->second.Build;
-            offer.ProgramBytes = MCProgramSwap::Swaps(disk, setup.GameFolder, setup.SetupOwns, program->second)
-                                     ? program->second.Zip->Size
-                                     : program->second.Size;
-        }
+        // Windows' program put in by the game (a copy of the player's own, or its setup's level the copy's) downloads its
+        // files' zip, not the setup.
+        offer.ProgramBuild = program->second.Build;
+        offer.ProgramBytes = MCProgramSwap::Swaps(disk, setup.GameFolder, setup.SetupOwns, program->second)
+                                 ? program->second.Zip->Size
+                                 : program->second.Size;
     }
 
     const bool newContent = MCReleaseFile::OrderOf(release) > InstalledOrder(*installed);
@@ -684,7 +722,12 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
 
     if (newContent)
     {
-        auto content = PlanContent(setup, disk, source, {release.List, release.ListSize, release.Number, release.Epoch},
+        auto content = PlanContent(setup, disk, source,
+                                   {.Hash = release.List,
+                                    .Size = release.ListSize,
+                                    .Release = release.Number,
+                                    .Epoch = release.Epoch,
+                                    .Build = offer.ReleaseBuild},
                                    *installed, Wanted(setup, disk, *installed, MCFor::Downloading),
                                    offer.ProgramBuild.value_or(setup.RunningBuild), goOn);
 
@@ -913,7 +956,17 @@ namespace
             return std::unexpected(OtherFailure(std::move(older)));
         }
 
-        const MCListRef list{release.List, release.ListSize, release.Number, release.Epoch};
+        if (chosen->ByHand)
+        {
+            return std::unexpected(MCFailure{.Kind = MCFailureKind::NewerProgram,
+                                             .Reason = "this version is too old for the game's files: download the "
+                                                       "newest installer"});
+        }
+
+        // An older program that can be updated takes the files, with no game to play until they're in: their list's
+        // own lowest program is all they need, and the update offered then brings the new one.
+        const MCListRef list{
+            .Hash = release.List, .Size = release.ListSize, .Release = release.Number, .Epoch = release.Epoch};
         auto content = FetchList(setup, disk, source, list, setup.RunningBuild);
 
         if (!content)

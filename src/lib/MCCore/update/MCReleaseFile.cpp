@@ -623,12 +623,28 @@ const MCRelease& MCReleaseFile::For(const MCReleases& releases, uint32_t rollout
     return releases.Current;
 }
 
+uint64_t MCReleaseFile::ProgramFor(const MCRelease& release, std::string_view platform)
+{
+    if (const auto program = release.Programs.find(platform); program != release.Programs.end())
+    {
+        return program->second.Build;
+    }
+
+    uint64_t highest = 0;
+
+    for (const auto& [name, program] : release.Programs)
+    {
+        highest = std::max(highest, program.Build);
+    }
+
+    return highest;
+}
+
 const MCRelease& MCReleaseFile::ForNewCopy(const MCReleases& releases, uint32_t rolloutNumber,
                                            std::string_view platform, uint64_t runningBuild)
 {
     const MCRelease& release = For(releases, rolloutNumber);
-    const auto program = release.Programs.find(platform);
-    return program != release.Programs.end() && runningBuild < program->second.Build ? releases.Current : release;
+    return runningBuild < ProgramFor(release, platform) ? releases.Current : release;
 }
 
 std::string MCReleaseFile::ReleasesPayload(const MCReleases& releases)

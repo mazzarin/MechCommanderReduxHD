@@ -212,6 +212,19 @@ TEST_CASE("update files: release.json is taken only from a release key the root'
     CHECK(belowLowest.error().find("lowest") != std::string::npos);
 }
 
+TEST_CASE(
+    "update files: a release's files are for its program's build on the system asked for, or the highest it names "
+    "where it has none for that one; for any where it names no program")
+{
+    MCReleaseFile::MCRelease release{.Number = 7};
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "mac"), uint64_t{0});
+    release.Programs["mac"] = {.Build = 610};
+    release.Programs["windows"] = {.Build = 600};
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "mac"), uint64_t{610});
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "windows"), uint64_t{600});
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "linux"), uint64_t{610});
+}
+
 TEST_CASE("update files: a rollout reaches its share of copies and no others; widening brings more")
 {
     MCReleaseFile::MCReleases releases{.Format = 1, .Issue = 1, .Current = Release(7)};
@@ -253,7 +266,9 @@ TEST_CASE("update files: a rollout reaches its share of copies and no others; wi
     const uint64_t newer = releases.Rollout->Programs.at("windows").Build;
     CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer - 1).Number, uint64_t{7});
     CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer).Number, uint64_t{8});
-    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", 0).Number, uint64_t{8});
+    // A system the release has no program for: judged by the build its files are for, the highest named.
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", 0).Number, uint64_t{7});
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", newer).Number, uint64_t{8});
     releases.Rollout.reset();
     CHECK_EQ(MCReleaseFile::For(releases, 0).Number, uint64_t{7});
 
