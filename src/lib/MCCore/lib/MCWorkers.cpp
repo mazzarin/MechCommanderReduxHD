@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "lib/MCWorkers.h"
+#include "platform/MCFrameLog.h"
 
 namespace
 {
@@ -16,6 +17,14 @@ MCWorkers::~MCWorkers() = default;
 
 auto MCWorkers::HelpersFor(size_t most) -> size_t
 {
+    // PROBE (never merged): MC_NO_HELPERS=1: the game's thread does it all, as upstream's does.
+    static const bool none = SDL_getenv("MC_NO_HELPERS") != nullptr;
+
+    if (none)
+    {
+        return 0;
+    }
+
     const size_t threads = std::thread::hardware_concurrency();
     return threads / 2 > 1 ? std::min(threads / 2 - 1, most) : 0;
 }
@@ -74,6 +83,14 @@ auto MCWorkers::Run(size_t parts, const std::function<void(size_t)>& work) -> vo
     std::exception_ptr error;
 
     {
+        // PROBE: what the game's thread stands waiting for its helpers.
+        std::optional<MCFrameLog::Scope> waiting;
+
+        if (_Priority == Priority::Normal)
+        {
+            waiting.emplace("helpers.wait");
+        }
+
         std::unique_lock lock(_Lock);
         // Every part done, and no helper still holding the work (one that came late takes no part, but reads it).
         _Finished.wait(lock, [this] { return _Left.load() == 0 && _Inside == 0; });
