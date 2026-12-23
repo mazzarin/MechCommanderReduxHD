@@ -3007,6 +3007,8 @@ namespace
     constexpr std::string_view DropShareMatchPort = "29837";
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
+    /// <summary>The no-team player's test's port.</summary>
+    constexpr std::string_view NoTeamMatchPort = "29502";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
@@ -3405,6 +3407,43 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     MCTestGame::RunFrame(FlowFrame);
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", "unread"), std::string());
+}
+
+/// <summary>
+/// Port fix (Redux HD): a player on no team (one an older build's room started so) who says a line on BRIEFING with TEAM
+/// on says it to all, and it shows so: MODERN's BRIEFING never asked, so it showed as their team's. The room and
+/// CLASSIC's BRIEFING asked already.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to all, and shows so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::Chat);
+    MCCampaignScreen& screen = PlanMatch(ann, NoTeamMatchPort);
+    CHECK(screen.ToTeam());
+    const auto lastSaid = [&screen](std::string_view line)
+    {
+        TypeLine(screen, "say-brief", line);
+        REQUIRE(!screen.ChatLines().empty());
+        CHECK_EQ(screen.ChatLines().back().Text, line);
+        return screen.ChatLines().back().Team;
+    };
+
+    CHECK(lastSaid("Lasers on mine."));
+    // The room's word of the teams, without this player.
+    std::ranges::replace(GlobalLog()->Room.Team1Players, MultiPlayer()->SessionManager->MyPlayerID,
+                         MCRoomModel::NoPlayer);
+    CHECK(!lastSaid("Which team?"));
+    // ANN, on the other team, was sent the second alone, as a line to all.
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::Chat).empty(); }));
+    MCTestGuest::Settle();
+    const std::vector<std::vector<uint8_t>> sent = ann.Watched(MCMPMessageType::Chat);
+    REQUIRE_EQ(sent.size(), size_t{1});
+    CHECK_EQ(ReadLinkupMessage<MCMPChatMessage>(sent.front()).ToAll, uint8_t{1});
 }
 
 namespace

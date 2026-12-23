@@ -86,13 +86,23 @@ public:
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);
 
+    /// <summary>A line the player said (<see cref="Say"/>).</summary>
+    struct MCSaid
+    {
+        /// <summary>As the session got it, in UTF-8.</summary>
+        std::string Text;
+        /// <summary>It went to the player's team; to everyone otherwise.</summary>
+        bool ToTeam = false;
+    };
+
     /// <summary>
     /// What's typed (<paramref name="text"/>, UTF-8) said to all or to the player's team, as the 1998 chat box said it:
     /// sent to the room, and put in the chat. Nothing without a game, or when nothing typed is the box's. Port-only
-    /// (Redux HD): the line as the session got it (UTF-8), none when nothing was said. It stays in the session: only
-    /// the ready room's says it in an MCO room too (MCRoomScreen::Say).
+    /// (Redux HD): the line as it went, none when nothing was said. It stays in the session: only the ready room's says
+    /// it in an MCO room too (MCRoomScreen::Say). Port fix (Redux HD): a player on no team says it to all, and it shows
+    /// so, whatever <paramref name="toTeam"/> asks.
     /// </summary>
-    static std::optional<std::string> Say(std::string_view text, bool toTeam);
+    static std::optional<MCSaid> Say(std::string_view text, bool toTeam);
 
     /// <summary>
     /// What's typed (UTF-8) as the 1998 chat box sends it: its characters (printable ASCII, and 0xbf-0xfd: the code

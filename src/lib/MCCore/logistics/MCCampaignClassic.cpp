@@ -1871,11 +1871,7 @@ bool MCCampaignClassic::ChatBlinkLit()
 void MCCampaignClassic::Said(const std::string& line) const
 {
     // TEAM pressed in, a player on a team says it to the team.
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::vector<MCRoomModel::MCPlayer> players =
-        logistics != nullptr ? logistics->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
-    const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-    MCChatView::Say(line, Open().ToTeam && me != players.end() && me->Team != MCRoomModel::NoTeam);
+    MCChatView::Say(line, Open().ToTeam);
 }
 
 void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)

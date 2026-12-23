@@ -487,6 +487,17 @@ namespace
 
         return std::string(McoColour);
     }
+
+    /// <summary>
+    /// Whether the player is on one of the match's teams, by the room's seats, which its BRIEFING keeps: never by the
+    /// session's group, which a player taken off a team still has the number of.
+    /// </summary>
+    bool OnTeam(const MCLogistics& logistics)
+    {
+        const std::vector<MCRoomModel::MCPlayer> players = logistics.Room.Players();
+        const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
+        return me != players.end() && me->Team != MCRoomModel::NoTeam;
+    }
 }
 
 void MCChatView::Bind(MCRmlModel& model, std::string name)
@@ -649,7 +660,7 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
                : std::string(GameColour);
 }
 
-std::optional<std::string> MCChatView::Say(std::string_view text, bool toTeam)
+std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -662,10 +673,12 @@ std::optional<std::string> MCChatView::Say(std::string_view text, bool toTeam)
         return std::nullopt;
     }
 
-    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line, MCChatKind::Said);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour,
+    // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
+    const uint32_t team = toTeam && OnTeam(*logistics) ? game->HomeTeamGroupID : 0;
+    game->SendChat(team, line, MCChatKind::Said);
+    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, team != 0 ? TeamColour : AllColour,
                             MCChatKind::Said);
-    return AsUtf8(line);
+    return MCSaid{.Text = AsUtf8(line), .ToTeam = team != 0};
 }
 
 std::string MCChatView::AsChatBytes(std::string_view typed)
