@@ -636,8 +636,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** What any co-op player captures is captured on every player's game. For everyone but the host it stayed
   the enemy's and still to capture, and the next try was refused as if an enemy were too near. Only the host could use
   a captured repair bay.
-- **Redux HD.** Every co-op player's SALVAGE page lists the enemy 'Mechs brought down, as the host's does. The others'
-  listed none.
 - A mission that ends while a slower player's game is still starting it no longer freezes that game. Its results come up.
 - **Redux HD.** Your copy of a co-op campaign, played on apart from the host's, is always backed up before the host's
   takes its place, even when the host's has been saved more often.

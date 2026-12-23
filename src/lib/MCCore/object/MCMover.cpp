@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCMover.h"
-#include "abl/MCAblEffects.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
@@ -1638,17 +1637,6 @@ namespace
         SDL_Log("MCMover: co-op salvage %d blown apart isn't in the roster; the guests learn it from the digest",
                 static_cast<int32_t>(mover.PartId));
     }
-
-    /// <summary>
-    /// Puts <paramref name="mover"/>, an enemy 'Mech down, on the SALVAGE page, or takes it off. Port-only (Redux HD; the
-    /// workspace's SPEC-coop.md, "The script"): made as a script's effect is, since a co-op guest's game rolls no salvage
-    /// (RollsSalvage) and has to be told. Before, a guest's page never listed a 'Mech.
-    /// </summary>
-    void ListSalvage(const MCMover& mover, bool listed)
-    {
-        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetSalvageStatus,
-                            .Integers = {MCCoopIds::ToScript(mover.PartId), listed ? 1 : 0}});
-    }
 }
 
 auto MCMover::Disable(uint32_t cause) -> void
@@ -1696,7 +1684,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
                 else
                 {
-                    ListSalvage(*this, true);
+                    TacticalInterface()->AddSalvage(SharedAs<MCGameObject>());
                 }
             }
             else if (CantBlowSalvage == 0 && SalvageRoll == 0)
@@ -1707,7 +1695,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
 
                 Status = 2;
-                ListSalvage(*this, false);
+                TacticalInterface()->RemoveSalvage(*this, 1);
                 TellBlownApart(*this);
             }
         }
