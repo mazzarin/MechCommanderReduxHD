@@ -65,6 +65,7 @@
 #include "linkup/MCSessionManager.h"
 #include "main/MCMPPlayerLights.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "platform/MCDirectPlay.h"
@@ -3007,9 +3008,10 @@ namespace
     constexpr std::string_view DropShareMatchPort = "29837";
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
-    /// <summary>The no-team player's test's port.</summary>
-    constexpr std::string_view NoTeamMatchPort = "29502";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
+    /// <summary>The ports of the no-team player's match and of the one a launcher set up.</summary>
+    constexpr std::string_view NoTeamMatchPort = "29502";
+    constexpr std::string_view LaunchersMatchPort = "29508";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3445,9 +3447,9 @@ TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to
     };
 
     CHECK(lastSaid("Lasers on mine."));
-    // The room's word of the teams, without this player.
-    std::ranges::replace(GlobalLog()->Room.Team1Players, MultiPlayer()->SessionManager->MyPlayerID,
-                         MCRoomModel::NoPlayer);
+    // The match's teams, without this player.
+    std::ranges::replace(MultiPlayer()->Match.Team1Players, MultiPlayer()->SessionManager->MyPlayerID,
+                         MPMatchState::NoPlayer);
     CHECK(!lastSaid("Which team?"));
     // ANN, on the other team, was sent the second alone, as a line to all.
     REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::Chat).empty(); }));
@@ -3455,6 +3457,67 @@ TEST_CASE_ISOLATED("game: a line said on BRIEFING by a player on no team goes to
     const std::vector<std::vector<uint8_t>> sent = ann.Watched(MCMPMessageType::Chat);
     REQUIRE_EQ(sent.size(), size_t{1});
     CHECK_EQ(ReadLinkupMessage<MCMPChatMessage>(sent.front()).ToAll, uint8_t{1});
+}
+
+/// <summary>
+/// Port fix (Redux HD): a match its host's launcher set up (-matchmap, -slot) starts with nobody on the room's teams, for
+/// nobody picked them there: a line said on its BRIEFING with TEAM on, as MODERN's starts, goes to the player's team
+/// alone all the same. Red before: it went to everyone, the other team too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line to the team on a launcher's match's BRIEFING never reaches the other team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // After the boot, which takes a match without -host for no launcher's.
+    REQUIRE(MCTestGame::StartLogistics());
+    GameConfiguration.Active = true;
+    GameConfiguration.Mission = MatchMission;
+    GameConfiguration.Roster = {{.Name = "COMMANDER", .Team = InnerSphereTeam, .Slot = 0},
+                                {.Name = "BOB", .Team = InnerSphereTeam, .Slot = 1},
+                                {.Name = "ANN", .Team = ClanTeam, .Slot = 0}};
+    MCTestGuest::OpenLan();
+    const std::string address = std::format("127.0.0.1:{}", LaunchersMatchPort);
+    MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
+    MCTestGuest::Settle();
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(bob), std::ref(ann)})
+    {
+        guest.Watch(MCMPMessageType::Chat);
+        guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
+        REQUIRE(guest.Join(*manager.DirectPlay, address));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+    }
+
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    RunWhileChanging();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(screen.ToTeam());
+    TypeLine(screen, "say-brief", "Lasers on mine.");
+    REQUIRE(!screen.ChatLines().empty());
+    CHECK(screen.ChatLines().back().Team);
+    MCChatView::Say("Good luck.", false);
+
+    // BOB was sent both, ANN the one to all.
+    const auto heard = [](MCTestGuest::Guest& guest)
+    {
+        std::vector<std::string> lines;
+        std::ranges::transform(guest.Watched(MCMPMessageType::Chat), std::back_inserter(lines),
+                               [](const std::vector<uint8_t>& message)
+                               { return std::string(MessageText(message, sizeof(MCMPChatMessage))); });
+        return lines;
+    };
+
+    REQUIRE(MCTestGuest::SettleUntil([&] { return heard(bob).size() >= 2 && !heard(ann).empty(); }));
+    MCTestGuest::Settle();
+    CHECK_EQ(heard(bob), (std::vector<std::string>{"Lasers on mine.", "Good luck."}));
+    CHECK_EQ(heard(ann), std::vector<std::string>{"Good luck."});
 }
 
 namespace

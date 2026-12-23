@@ -66,16 +66,23 @@ namespace
     }
 
     /// <summary>
-    /// Whether the player can say something to a team: one on it by the room's seats, which its BRIEFING keeps, never by
-    /// the session's group alone, whose number a player taken off a team still has. In a battle the group says it.
+    /// Whether the player can say something to a team: one on it by the room's seats, or by the match's teams in its
+    /// planning (a launcher's match starts with nobody on the room's), never by the session's group alone, whose number a
+    /// player taken off a team still has. In a battle the group says it.
     /// </summary>
-    bool OnTeam()
+    bool OnTeam(const MCMultiPlayer& game)
     {
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
         if (logistics == nullptr)
         {
             return true;
+        }
+
+        if (logistics->MultiplayerInitialized)
+        {
+            const uint32_t myId = game.SessionManager->MyPlayerID;
+            return std::ranges::contains(game.Match.TeamPlayerIds(true, myId), myId);
         }
 
         const std::vector<MCRoomModel::MCPlayer> players = logistics->Room.Players();
@@ -272,7 +279,7 @@ MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTea
     }
 
     // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
-    const uint32_t team = toTeam && OnTeam() ? HomeTeamGroupID : 0;
+    const uint32_t team = toTeam && OnTeam(*this) ? HomeTeamGroupID : 0;
     SendChat(team, line, MCChatKind::Said);
     Chat.ProcessChatString(SessionManager->MyPlayer()->Id, line,
                            team != 0 ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said);
