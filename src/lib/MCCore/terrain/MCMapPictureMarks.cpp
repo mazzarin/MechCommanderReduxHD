@@ -2191,7 +2191,7 @@ namespace MCMapPictureParts
 
         std::string_view KindName(MCMarkKind kind)
         {
-            return kind == MCMarkKind::Tag ? "tag" : "pin";
+            return kind == MCMarkKind::Tag ? "drop zone tag" : "objective pin";
         }
     }
 
@@ -2208,8 +2208,8 @@ namespace MCMapPictureParts
 
             if (!text.has_value())
             {
-                notes.push_back(std::format("a {} at {}, {} reads as none of the 1998 marks: left out",
-                                            KindName(mark.Kind), mark.Letters[0], mark.Letters[1]));
+                notes.push_back(std::format("The {} at {}, {} can't be read.", KindName(mark.Kind), mark.Letters[0],
+                                            mark.Letters[1]));
                 continue;
             }
 
@@ -2218,7 +2218,7 @@ namespace MCMapPictureParts
 
             if (!fitted.has_value())
             {
-                notes.push_back(std::format("{} {} at {}, {} fits no 1998 stamp: left out", KindName(mark.Kind),
+                notes.push_back(std::format("The {} {} at {}, {} isn't shaped as 1998's are.", KindName(mark.Kind),
                                             mark.Text, mark.Anchor()[0], mark.Anchor()[1]));
                 continue;
             }
@@ -2254,8 +2254,8 @@ namespace MCMapPictureParts
 
             if (!letters.has_value())
             {
-                notes.push_back(std::format("{} {}'s letters not found: drawn without them", KindName(fitted.Mark.Kind),
-                                            fitted.Mark.Text));
+                notes.push_back(std::format("The {} {} is drawn without its letters: they can't be found.",
+                                            KindName(fitted.Mark.Kind), fitted.Mark.Text));
                 continue;
             }
 
@@ -2266,7 +2266,7 @@ namespace MCMapPictureParts
 
             if (!DrawnWord(out, fitted.Mark.Kind, fitted.Mark.Text, region, *letters))
             {
-                notes.push_back(std::format("{} {}'s letters have no drawing: drawn without them",
+                notes.push_back(std::format("The {} {} is drawn without its letters: they have no drawing.",
                                             KindName(fitted.Mark.Kind), fitted.Mark.Text));
             }
         }
