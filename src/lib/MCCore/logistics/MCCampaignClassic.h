@@ -79,8 +79,6 @@ public:
     void Ask(std::string text, std::function<void()> ok);
     /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
     bool ChatOpen() const;
-    /// <summary>A line sent from the chat's box: to the team while TEAM is pressed in (release 12's MCLogChatInput).</summary>
-    void Said(const std::string& line) const;
     /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
     void ShowInventory(MCClassicInventory::MCTab tab);
     /// <summary>The values as the campaign stands, the model told of those that changed.</summary>

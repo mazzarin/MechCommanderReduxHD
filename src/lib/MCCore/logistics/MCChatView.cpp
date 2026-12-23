@@ -541,6 +541,28 @@ bool MCChatView::NewMatch()
     return chat.has_value() && std::exchange(_Match, chat->get().Match) != chat->get().Match;
 }
 
+bool MCChatView::TeamLeft(bool typed, bool toTeam)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!typed || !toTeam || game == nullptr || game->SessionManager == nullptr)
+    {
+        _TypedFor.reset();
+        return false;
+    }
+
+    const uint32_t team = game->ChatTeam();
+
+    if (_TypedFor.value_or(team) == team)
+    {
+        _TypedFor = team;
+        return false;
+    }
+
+    _TypedFor.reset();
+    return true;
+}
+
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;

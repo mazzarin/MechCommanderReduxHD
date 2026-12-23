@@ -743,6 +743,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   as said to the team, and not everyone got it.
 - **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
   Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
+- **Redux HD.** A line typed for the team and not sent is that team's alone: the host taking its player off the team, or
+  putting them on the other, empties the chat's box. Before, Enter said it to everyone, or to the other team.
 - **Redux HD.** A match a launcher set up is played by the teams the launcher named. Before, a player the host had put on
   the other team while waiting in the room was on both: they got what that team said to its own, and that team's points
   were shared among one player more.

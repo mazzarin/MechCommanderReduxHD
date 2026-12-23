@@ -93,6 +93,7 @@ namespace
     constexpr std::string_view SayerNameAddress = "127.0.0.1:29703";
     constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
     constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
+    constexpr std::string_view MovedTeamsAddress = "127.0.0.1:29523";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -923,6 +924,50 @@ namespace
         return box->GetValue();
     }
 
+    /// <summary>MODERN's chat switch's choices: TEAM, then ALL.</summary>
+    constexpr int ModernTeamChoice = 0;
+    constexpr int ModernAllChoice = 1;
+
+    /// <summary>Whether the chat's TEAM is on, in the look shown.</summary>
+    bool TeamOn()
+    {
+        return Screen().Classic().has_value() ? Classic().TeamChat : MCRmlKit::Choice(Find("#to")) == ModernTeamChoice;
+    }
+
+    /// <summary><paramref name="text"/> typed in the chat's box, not sent, its TEAM <paramref name="toTeam"/>.</summary>
+    void TypeInChat(std::string_view text, bool toTeam)
+    {
+        const bool classic = Screen().Classic().has_value();
+
+        if (TeamOn() != toTeam)
+        {
+            classic ? Click(TeamToggle())
+                    : MCTestGuest::RealClickOn(*Find("#to").GetChild(toTeam ? ModernTeamChoice : ModernAllChoice));
+        }
+
+        REQUIRE_EQ(TeamOn(), toTeam);
+        classic ? Click(ChatKeys()) : MCTestGuest::RealClickOn(Find("#say"));
+        MCTestGuest::RealType(text);
+        Settle();
+        REQUIRE_EQ(SayTyped(), std::string(text));
+    }
+
+    /// <summary>Runs <paramref name="act"/> in CLASSIC's room, then in MODERN's.</summary>
+    void InEachLook(const std::function<void()>& act)
+    {
+        for (const bool classic : {true, false})
+        {
+            const MCTest::Scope look(classic ? "CLASSIC" : "MODERN");
+
+            if (Screen().Classic().has_value() != classic)
+            {
+                SwitchStyle();
+            }
+
+            act();
+        }
+    }
+
     constexpr std::array Shapes = {std::pair{1280, 960}, std::pair{1920, 1080}, std::pair{3440, 1440}};
 
     /// <summary>A point of a CLASSIC chooser's stage in the window's pixels.</summary>
@@ -1150,6 +1195,98 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
     const std::string saved((std::istreambuf_iterator<char>(prefs)), std::istreambuf_iterator<char>());
     CHECK(saved.contains("MenusStyle=1"));
     CHECK(!saved.contains("InterfaceStyle"));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a line typed for the player's team and not sent is that team's alone: the host taking its player
+/// off the team, or putting them on the other, empties the box and its TEAM together, as a match's start does, whether
+/// Enter comes after or in the same moment. A line for all stays, and TEAM with nothing typed. Red before: the words
+/// stayed, and Enter said them to everyone, or to the other team.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its player has left that team, in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(MovedTeamsAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(MovedTeamsAddress, GuestName);
+    guest->Watch(MCMPMessageType::Chat);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    Screen().PressJoin(guest->Id(), MCRoomModel::Team2);
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+    const auto moveTo = [host](int8_t team)
+    {
+        if (team == MCRoomModel::NoTeam)
+        {
+            Screen().Drop(host, MCRoomModel::NoTeam, 0);
+        }
+        else
+        {
+            Screen().PressJoin(host, team);
+        }
+    };
+
+    InEachLook(
+        [&]
+        {
+            for (const int8_t team : {MCRoomModel::NoTeam, MCRoomModel::Team2})
+            {
+                for (const bool entered : {false, true})
+                {
+                    const MCTest::Scope way(std::format("{}, {}",
+                                                        team == MCRoomModel::NoTeam ? "off it" : "on the other",
+                                                        entered ? "Enter at once" : "seen first"));
+                    moveTo(MCRoomModel::Team1);
+                    Settle();
+                    TypeInChat("Flank left", true);
+                    const size_t lines = said.size();
+                    moveTo(team);
+
+                    if (entered)
+                    {
+                        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                    }
+
+                    Settle();
+                    CHECK_EQ(SayTyped(), std::string());
+                    CHECK(!TeamOn());
+                    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                    Settle();
+                    CHECK_EQ(said.size(), lines);
+
+                    // (For the next way round, whatever this one left.)
+                    if (!SayTyped().empty())
+                    {
+                        MultiPlayer()->Chat.StartMatch();
+                        Settle();
+                    }
+                }
+            }
+
+            // Nothing typed: TEAM stays, for the team the player is on now.
+            moveTo(MCRoomModel::Team1);
+            Settle();
+            TypeInChat("", true);
+            moveTo(MCRoomModel::Team2);
+            Settle();
+            CHECK(TeamOn());
+
+            // For all: it goes on.
+            TypeInChat("Good luck", false);
+            moveTo(MCRoomModel::NoTeam);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string("Good luck"));
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK(Said("Good luck"));
+        });
+
+    REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
+    Settle();
+    CHECK_EQ(guest->ChatHeard(), (std::vector<std::string>{"Good luck", "Good luck"}));
 }
 
 /// <summary>

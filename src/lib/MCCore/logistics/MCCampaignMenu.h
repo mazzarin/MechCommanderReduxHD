@@ -617,17 +617,22 @@ private:
     void FillRemade(bool toTeam);
     /// <summary>Port-only: the line typed in the other style's chat box put in this one's, and the keys if it had them.</summary>
     void TakeTyped();
-    /// <summary>The line typed sent on Enter, as the room's chat sends it, the boxes emptied.</summary>
+    /// <summary>The line typed in the chat's box of the style shown.</summary>
+    std::string Typed();
+    /// <summary>
+    /// The line typed sent on Enter, as the room's chat sends it, or gone with the team it was typed for; the boxes
+    /// emptied.
+    /// </summary>
     void SayTyped(const std::string& typed);
     /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>; CLASSIC's box's own).</summary>
     void EmptySay();
     /// <summary>CLASSIC's chat box given the line <see cref="_Say"/>, whole.</summary>
     void SetClassicSay();
     /// <summary>
-    /// The chat's boxes emptied of a line not sent once another match starts (MCChatView::NewMatch), TEAM as each style
-    /// starts it.
+    /// The chat's boxes emptied of a line not sent once another match starts (MCChatView::NewMatch), or its player leaves
+    /// the team it was typed for (MCChatView::TeamLeft), TEAM as each style starts it.
     /// </summary>
-    void EmptySayInNewMatch();
+    void EmptySayLeft();
     /// <summary>A press, release or move of the mouse over the document.</summary>
     void OnMouse(Rml::Event& event);
 
