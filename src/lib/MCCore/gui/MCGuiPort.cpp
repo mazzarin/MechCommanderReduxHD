@@ -48,6 +48,49 @@ namespace
         const auto size = static_cast<uint32_t>(width * height);
         return size != 0 ? std::make_shared<uint8_t[]>(size) : nullptr;
     }
+
+    /// <summary>A picture with words painted in: its file's name (a ? any character) and their place.</summary>
+    struct MCPaintedWords
+    {
+        std::string_view File;
+        MCRect Place;
+    };
+
+    /// <summary>
+    /// Port-only: the battle interface's pictures with words painted in 1998's small letters: the pilot's skills on the
+    /// DATA page; ARMOR, FRONT, PAYLOAD and REAR, inside their frames; the ranges' C, S, M and L, in their boxes; TEAM
+    /// on its side by the chat. A button's three pictures have them in one place.
+    /// </summary>
+    constexpr auto PaintedWords = std::to_array<MCPaintedWords>({
+        {"mfddwn00.tga", {36, 44, 73, 77}},
+        {"mfddb?00.tga", {1, 1, 30, 10}},
+        {"mfddb?01.tga", {1, 1, 29, 10}},
+        {"mfddb?02.tga", {1, 1, 39, 10}},
+        {"mfddb?03.tga", {1, 1, 24, 10}},
+        {"mfdcb?00.tga", {12, 7, 18, 14}},
+        {"mfdcb?01.tga", {13, 7, 19, 14}},
+        {"mfdcb?02.tga", {12, 7, 18, 14}},
+        {"mfdcb?03.tga", {12, 7, 18, 14}},
+        {"mfdsb?00.tga", {1, 1, 10, 24}},
+    });
+
+    /// <summary>
+    /// Where picture <paramref name="fileName"/>, <paramref name="width"/> x <paramref name="height"/>, has words
+    /// painted in (<see cref="PaintedWords"/>); none for one without, or too small for its place (a mod's).
+    /// </summary>
+    std::optional<MCRect> WordsIn(std::string_view fileName, int32_t width, int32_t height)
+    {
+        const auto alike = [](char wanted, char given) { return wanted == '?' || wanted == given; };
+        const auto found = std::ranges::find_if(PaintedWords, [&](const MCPaintedWords& words)
+                                                { return std::ranges::equal(words.File, fileName, alike); });
+
+        if (found == PaintedWords.end() || found->Place.X1 >= width || found->Place.Y1 >= height)
+        {
+            return std::nullopt;
+        }
+
+        return found->Place;
+    }
 }
 
 // aPort
@@ -262,6 +305,7 @@ auto MCGuiPort::Init(std::string_view fileName, MCOptionalRef<MCTgaColors> color
         std::copy_n(held.begin(), drawn, pixels.begin());
         std::ranges::fill(pixels.subspan(drawn), ClearedPixel);
         MCRenderer::UnlockTexture(*texture);
+        texture->Words = WordsIn(fileName, width, height);
     }
 
     // Port-only (Redux HD): the colour map.

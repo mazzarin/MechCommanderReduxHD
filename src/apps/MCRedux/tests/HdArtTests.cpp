@@ -14445,9 +14445,10 @@ namespace
 }
 
 /// <summary>
-/// On a sharp screen, two-tone text (yelldrp.fnt, the logistics screens' yellow figures, a body and its drop shadow) is
-/// shown from its layers: each pixel of the window is the glyphs' layers (MCSharpText::RedrawLayers, the whole glyph
-/// where a pane cuts it) sampled where it lies, each over the one behind it; the indices stay the original's.
+/// On a sharp screen not a whole number of times its size, two-tone text (yelldrp.fnt, the logistics screens' yellow
+/// figures, a body and its drop shadow) is shown from its layers: each pixel of the window is the glyphs' layers
+/// (MCSharpText::RedrawLayers, the whole glyph where a pane cuts it) sampled where it lies, each over the one behind it;
+/// the indices stay the original's.
 /// </summary>
 TEST_CASE_ISOLATED("game: a sharp screen shows two-tone text from its layers and keeps its indices")
 {
@@ -14461,8 +14462,9 @@ TEST_CASE_ISOLATED("game: a sharp screen shows two-tone text from its layers and
     REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::On);
     REQUIRE(YellowDropFont != nullptr);
     REQUIRE(!YellowDropFont->FontData.Empty());
-    constexpr int32_t Width = 2560;
-    constexpr int32_t Height = 1920;
+    // Three and three quarter times the screen's size: at a whole number of times, the text is the font's own pixels.
+    constexpr int32_t Width = 2400;
+    constexpr int32_t Height = 1800;
     constexpr int32_t SettleFrames = 30;
     REQUIRE(SDL_SetWindowSize(&MCInput::Display()->Window(), Width, Height));
     SDL_SyncWindow(&MCInput::Display()->Window());
@@ -18036,6 +18038,176 @@ TEST_CASE_ISOLATED("game: HD art draws a picture from the pack on the screen's f
 
     CHECK_EQ(kept, Side * Side);
     MCRenderer::DestroyTexture(*picture);
+    std::filesystem::remove_all(scratch);
+}
+
+/// <summary>
+/// The battle interface's pictures with words painted in (GUNNERY, FRONT, TEAM...) say where: a place with every pixel
+/// round its edge the one colour, the letters within it.
+/// </summary>
+TEST_CASE_ISOLATED("game: the battle's pictures with words painted in give the words' place, on one flat colour")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    std::vector<std::string> files = {"mfddwn00.tga"};
+
+    for (const char state : {'h', 'g', 'n'})
+    {
+        for (int32_t button = 0; button < 4; ++button)
+        {
+            files.push_back(std::format("mfddb{}{:02}.tga", state, button));
+            files.push_back(std::format("mfdcb{}{:02}.tga", state, button));
+        }
+
+        files.push_back(std::format("mfdsb{}00.tga", state));
+    }
+
+    for (const std::string& file : files)
+    {
+        MCTest::Scope scope{std::string(file)};
+        MCGuiPort picture;
+        REQUIRE_EQ(picture.Init(file), 0);
+        const std::shared_ptr<MCWindow> window = picture.Frame().Window.lock();
+        REQUIRE(window != nullptr);
+        const std::shared_ptr<MCTexture> texture = window->Texture.lock();
+        REQUIRE(texture != nullptr);
+        REQUIRE(texture->Words.has_value());
+        const MCRect& words = *texture->Words;
+        const auto at = [&](int32_t x, int32_t y)
+        { return texture->Pixels[static_cast<size_t>(y) * static_cast<size_t>(texture->Width) + x]; };
+        const uint8_t ground = at(words.X0, words.Y0);
+        int32_t edges = 0;
+        int32_t letters = 0;
+
+        for (int32_t y = words.Y0; y <= words.Y1; ++y)
+        {
+            for (int32_t x = words.X0; x <= words.X1; ++x)
+            {
+                const bool edge = x == words.X0 || x == words.X1 || y == words.Y0 || y == words.Y1;
+                edges += edge && at(x, y) != ground ? 1 : 0;
+                letters += at(x, y) != ground ? 1 : 0;
+            }
+        }
+
+        CHECK_EQ(edges, 0);
+        CHECK(letters > 0);
+    }
+
+    // One without words, and the arrows beside FRONT and REAR.
+    for (const std::string_view file : {"mfdmwn00.tga", "mfddbg04.tga"})
+    {
+        MCGuiPort picture;
+        REQUIRE_EQ(picture.Init(file), 0);
+        CHECK(!picture.Frame().Window.lock()->Texture.lock()->Words.has_value());
+    }
+}
+
+/// <summary>
+/// On a sharp screen a whole number of times its size, words are 1998's own pixels: those a font writes, and those
+/// painted in a picture the HD pack has (FRONT's button), the rest of which is the pack's. At two and a half times the
+/// font's are its glyphs redrawn sharp and the picture is the pack's whole.
+/// </summary>
+TEST_CASE_ISOLATED("game: words on a sharp screen are 1998's own pixels where it's a whole number of times its size")
+{
+    if (!MCTestGame::Available() || StartScaledUp(MCGpuDrawing::On) == nullptr)
+    {
+        return;
+    }
+
+    MCGuiPort front;
+    REQUIRE_EQ(front.Init("mfddbh01.tga"), 0);
+    const std::shared_ptr<MCWindow> picture = front.Frame().Window.lock();
+    REQUIRE(picture != nullptr);
+    const std::shared_ptr<MCTexture> texture = picture->Texture.lock();
+    REQUIRE(texture != nullptr);
+    REQUIRE(texture->Words.has_value());
+    std::array<SDL_Color, 256> colors{};
+    MCInput::Display()->GetShownColors(colors);
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_hd_words";
+    std::filesystem::remove_all(scratch);
+    const std::filesystem::path pack = scratch / "pack";
+    WritePackPicture(pack, *picture, colors);
+    WritePaletteRgb(pack, colors);
+
+    // FRONT's button, and a line of the font's on a black box under it.
+    constexpr int32_t Left = 200;
+    constexpr int32_t Top = 200;
+    constexpr int32_t BoxTop = Top + 40;
+    constexpr int32_t BoxWidth = 80;
+    constexpr int32_t BoxHeight = 12;
+    constexpr int32_t TextInset = 2;
+    constexpr uint8_t Black = 0x10;
+
+    const auto shown = [&](bool hd)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+        std::optional<MCHdArtOn> on;
+
+        if (hd)
+        {
+            on.emplace(pack);
+        }
+
+        MCPane& screen = ScreenPort()->Frame();
+        VfxPaneCopy(front.Frame(), 0, 0, screen, Left, Top, VfxNoColor);
+        MCPane box = screen;
+        box.X0 = screen.X0 + Left;
+        box.Y0 = screen.Y0 + BoxTop;
+        box.X1 = box.X0 + BoxWidth - 1;
+        box.Y1 = box.Y0 + BoxHeight - 1;
+        VfxPaneWipe(box, Black);
+        WhiteFont->WriteString(box, TextInset, TextInset, "Regular 25T", -1);
+        return ReadShown(scratch);
+    };
+
+    /// <summary>A window and how many times its size the 480-line screen shows in it.</summary>
+    struct MCWordsCase
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        bool Whole = false;
+    };
+
+    constexpr int32_t Lines = 480;
+    constexpr MCWordsCase Cases[] = {{1280, 960, true}, {1600, 1200, false}, {1920, 1440, true}, {2560, 1920, true}};
+
+    for (const MCWordsCase& each : Cases)
+    {
+        MCTest::Scope scope(std::format("{}x{}", each.Width, each.Height));
+        ScaleUp(each.Width, each.Height, Lines);
+        GamePaused = true;
+        const Shown original = shown(false);
+        const Shown sharp = shown(true);
+        GamePaused = false;
+        const float scale = static_cast<float>(sharp.Height) / static_cast<float>(MCInput::Display()->Height());
+        const auto within = [scale](int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+        {
+            return MCRect{static_cast<int32_t>(std::ceil(static_cast<float>(x0) * scale)),
+                          static_cast<int32_t>(std::ceil(static_cast<float>(y0) * scale)),
+                          static_cast<int32_t>(static_cast<float>(x1 + 1) * scale) - 1,
+                          static_cast<int32_t>(static_cast<float>(y1 + 1) * scale) - 1};
+        };
+
+        const MCRect& words = *texture->Words;
+        const int32_t text =
+            Compare(original, sharp, within(Left, BoxTop, Left + BoxWidth - 1, BoxTop + BoxHeight - 1)).Count;
+        const int32_t painted =
+            Compare(original, sharp, within(Left + words.X0, Top + words.Y0, Left + words.X1, Top + words.Y1)).Count;
+        // The button's top line, its frame.
+        const int32_t frame = Compare(original, sharp, within(Left, Top, Left + picture->XMax, Top)).Count;
+        std::cout << std::format(
+            "  {}x{}: {} of the font's words' pixels, {} of the painted ones' and {} of the frame's "
+            "aren't 1998's\n",
+            each.Width, each.Height, text, painted, frame);
+        CHECK(frame > 0);
+        CHECK_EQ(text == 0, each.Whole);
+        CHECK_EQ(painted == 0, each.Whole);
+    }
+
     std::filesystem::remove_all(scratch);
 }
 

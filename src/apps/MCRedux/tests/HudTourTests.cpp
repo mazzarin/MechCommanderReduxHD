@@ -37,6 +37,7 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "platform/MCDisplay.h"
+#include "sprite/MCHdArt.h"
 #include "platform/MCInput.h"
 #include "platform/MCSmacker.h"
 #include "terrain/MCMinimap.h"
@@ -49,6 +50,8 @@
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <charconv>
 
 // The HUD tour: 1998's battle interface (the tactical interface, the mech bar and its cards, the tactical map and its
 // pages, palette and supports) driven through its states on mission 1, and what it leaves recorded as constants. It is
@@ -751,6 +754,85 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     CHECK((salvage == std::vector<int32_t>(RecordedSalvage.begin(), RecordedSalvage.end())));
     CHECK_EQ(savedHidden, RecordedSavedHidden);
     CHECK_EQ(savedShown, RecordedSavedShown);
+}
+
+/// <summary>
+/// A tool: --battle-shots &lt;folder&gt; saves CLASSIC's battle interface, mission 1's pages, cards, support counts and
+/// salvage in turn, in a --window of WxH pixels (1920x1080 without), with --hd-pack's HD art (none without), at
+/// --interface-size's percent (AUTO without).
+/// </summary>
+TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page by page")
+{
+    const std::optional<std::string_view> folder = MCTest::Option("battle-shots");
+
+    if (!folder.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path shots = std::filesystem::absolute(std::filesystem::path(*folder));
+    std::filesystem::create_directories(shots);
+    const std::optional<std::string_view> pack = MCTest::Option("hd-pack");
+    const std::filesystem::path packFolder =
+        pack.has_value() ? std::filesystem::absolute(std::filesystem::path(*pack)) : std::filesystem::path();
+    MCMenusPictures::MCWindowSize window{1920, 1080};
+
+    if (const std::optional<std::string_view> asked = MCTest::Option("window"); asked.has_value())
+    {
+        const size_t x = asked->find('x');
+        REQUIRE(x != std::string_view::npos);
+        std::from_chars(asked->data(), asked->data() + x, window.Width);
+        std::from_chars(asked->data() + x + 1, asked->data() + asked->size(), window.Height);
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGame::BootOptions.Started = [&]
+    {
+        GInterfaceSize = AutoInterfaceSize;
+
+        if (const std::optional<std::string_view> size = MCTest::Option("interface-size"); size.has_value())
+        {
+            std::from_chars(size->data(), size->data() + size->size(), GInterfaceSize);
+        }
+
+        GHdArt = pack.has_value() ? 1 : 0;
+        MCHdArt::SetPackFolder(packFolder);
+        TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    };
+
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), window.Width, window.Height));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    MCTestGame::ParkCursor();
+    HomeCommander()->SetNumSmallStrikes(StrikesGiven);
+    HomeCommander()->SetNumSensorStrikes(StrikesGiven);
+    Frames(SettleFrames);
+    std::cout << std::format("  {}x{}: {} lines\n", window.Width, window.Height, ScreenWindow()->Height());
+    const auto shoot = [&](std::string_view name)
+    {
+        Frames(SettleFrames);
+        CHECK(MCTestGame::SaveWholeWindow(shots / std::format("{}.png", name)));
+    };
+
+    shoot("1 map");
+    ClickMiddle(Card(FirstMech));
+    PressCommandKey(MCKeyCommand::InfoPage);
+    shoot("2 data");
+    PressCommandKey(MCKeyCommand::MissionPage);
+    shoot("3 mission");
+    const std::shared_ptr<MCMover> uller = GetMoverFromPartId(Uller);
+    REQUIRE(uller != nullptr);
+    // A roll of 0 blows an ejected 'Mech apart instead of leaving it as salvage.
+    uller->SalvageRoll = 1;
+
+    if (const auto mech = std::dynamic_pointer_cast<MCBattleMech>(uller); mech != nullptr)
+    {
+        mech->HandleEjection();
+    }
+
+    Frames(EjectFrames);
+    PressCommandKey(MCKeyCommand::SalvagePage);
+    shoot("4 salvage");
 }
 
 /// <summary>

@@ -113,6 +113,11 @@ struct MCTexture
     /// hardware renderer.</summary>
     MCRect Locked{0, 0, -1, -1};
     bool LockedOnHardware = false;
+    /// <summary>
+    /// Port-only: where the picture has words in 1998's small letters painted in, on one flat colour (inclusive): shown
+    /// from <c>Pixels</c> over its HD copy where each pixel takes a whole number of the window's.
+    /// </summary>
+    std::optional<MCRect> Words;
     /// <summary>What the hardware renderer keeps for it, or null.</summary>
     std::unique_ptr<MCTextureHardware> Hardware;
     /// <summary>Its place in the renderer's list of textures.</summary>
