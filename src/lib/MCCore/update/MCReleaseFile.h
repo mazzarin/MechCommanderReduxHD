@@ -201,6 +201,8 @@ namespace MCReleaseFile
 
     /// <summary>Where the game keeps it, in the user folder.</summary>
     constexpr std::string_view KeptFile = "update.json";
+    /// <summary>Its copy beside it, written first (never behind it): read when it's damaged.</summary>
+    constexpr std::string_view KeptCopyFile = "update-copy.json";
 
     /// <summary>Both files, checked.</summary>
     struct MCTrusted

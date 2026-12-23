@@ -45,38 +45,57 @@ namespace
     constexpr std::string_view PlayerPicked = "player";
     constexpr uint64_t ChosenFormat = 1;
 
-    std::filesystem::path KeptPath(const MCSetup& setup)
+    std::filesystem::path KeptPath(const MCSetup& setup, std::string_view file)
     {
-        return setup.UserFolder / MCFileSystem::FromUtf8(MCReleaseFile::KeptFile);
+        return setup.UserFolder / MCFileSystem::FromUtf8(file);
     }
 
     /// <summary>
     /// <c>update.json</c> as kept: none yet is new. One that can't be read, or isn't as it must be, is never taken for
-    /// none, which would lower the issues kept: the check stops, saying why, and the file stays as it is.
+    /// none, which would lower the issues kept: its copy, whose issues are as high, stands in for it until the next write;
+    /// with none to read, the check stops, saying why, and the file stays as it is.
     /// </summary>
     std::expected<MCReleaseFile::MCKept, std::string> ReadKept(const MCSetup& setup, MCUpdateDisk& disk)
     {
-        const std::filesystem::path path = KeptPath(setup);
-        const auto kept = MCUpdateJson::ReadFile(disk, path, MCReleaseFile::ReadKept);
+        const auto read = [&](std::string_view file)
+        { return MCUpdateJson::ReadFile(disk, KeptPath(setup, file), MCReleaseFile::ReadKept); };
+        const auto kept = read(MCReleaseFile::KeptFile);
 
-        if (!kept)
+        if (kept)
         {
-            return std::unexpected(std::format("what updates keep can't be read ({}): {} is left as it is",
-                                               kept.error(), MCFileSystem::ToUtf8(path)));
+            return kept->value_or(MCReleaseFile::MCKept{});
         }
 
-        return kept->value_or(MCReleaseFile::MCKept{});
+        const std::string problem =
+            std::format("what updates keep can't be read ({}): {} is left as it is", kept.error(),
+                        MCFileSystem::ToUtf8(KeptPath(setup, MCReleaseFile::KeptFile)));
+        const auto copy = read(MCReleaseFile::KeptCopyFile);
+
+        if (!copy || !copy->has_value())
+        {
+            return std::unexpected(problem);
+        }
+
+        SDL_Log("Updates: %s, its copy read in its place", problem.c_str());
+        return **copy;
     }
 
-    /// <summary>Writes <c>update.json</c> durably, its folder made.</summary>
+    /// <summary>
+    /// Writes <c>update.json</c> durably, its folder made, its copy first: the copy's issues are then never lower.
+    /// </summary>
     std::expected<void, std::string> WriteKept(const MCSetup& setup, MCUpdateDisk& disk,
                                                const MCReleaseFile::MCKept& kept)
     {
-        const std::filesystem::path path = KeptPath(setup);
+        const std::string text = MCReleaseFile::KeptText(kept);
 
-        if (!WriteDurably(disk, setup.UserFolder, path, MCReleaseFile::KeptText(kept)))
+        for (const std::string_view file : {MCReleaseFile::KeptCopyFile, MCReleaseFile::KeptFile})
         {
-            return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+            const std::filesystem::path path = KeptPath(setup, file);
+
+            if (!WriteDurably(disk, setup.UserFolder, path, text))
+            {
+                return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+            }
         }
 
         return {};
