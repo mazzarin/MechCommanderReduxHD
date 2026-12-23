@@ -408,7 +408,8 @@ bool MCPauseScreen::KeyBoxShows()
 void MCPauseScreen::AskFromKeyBox()
 {
     const std::shared_ptr<MCPauseScreen> pause = KeptPause(MultiPlayer() != nullptr);
-    LetGoOfHeld();
+    // CANCEL hands the battle back: a support's click held stays held, or its strike would go off under the question.
+    MCQuickSave::LetGoOfHeldKeys();
     pause->AskToLeave();
 }
 

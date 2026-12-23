@@ -30,6 +30,12 @@ namespace
     /// <summary>A strike called by the player lands at once (CallStrike's delay).</summary>
     constexpr float NoDelay = -1.0f;
 
+    /// <summary>Whether <paramref name="key"/> lets an armed support go as it comes up.</summary>
+    bool LetsGo(uint8_t key)
+    {
+        return key == BackspaceKey || key == EscapeKey;
+    }
+
     /// <summary>
     /// Holds the mouse while a support is pressed or armed (1998's button held it), handing every event it gets to
     /// the controller's support. Hidden, so the screen window never finds it under the mouse.
@@ -39,9 +45,24 @@ namespace
     public:
         void HandleEvent(MCGuiEvent& event) override
         {
+            // Port-only (Redux HD): a key that lets it go was pressed here too: the Escape that resumed from the Pause
+            // key's box, or answered a question over the battle, comes up here alone, and the support stays armed.
+            if (event.Type == MCGuiEventType::KeyDown && LetsGo(event.Key))
+            {
+                _Pressed = true;
+            }
+            else if (event.Type == MCGuiEventType::KeyUp && LetsGo(event.Key) && !std::exchange(_Pressed, false))
+            {
+                return;
+            }
+
             MCTacticalInterface& iface = *TacticalInterface();
             iface.SupportEvent(iface.AimedSupport(), event, *this);
         }
+
+    private:
+        /// <summary>Whether a key that lets the support go (<see cref="LetsGo"/>) was pressed while it held the mouse.</summary>
+        bool _Pressed = false;
     };
 }
 
@@ -141,7 +162,7 @@ auto MCTacticalInterface::SupportEvent(int32_t commandId, MCGuiEvent& event, MCG
 
     if (event.Type == MCGuiEventType::KeyUp)
     {
-        if (event.Key == BackspaceKey || event.Key == EscapeKey)
+        if (LetsGo(event.Key))
         {
             GuiSystem().Release();
             arming.Armed = false;

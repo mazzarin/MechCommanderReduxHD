@@ -134,6 +134,42 @@ namespace
         return Scenario() != nullptr && MultiPlayer() == nullptr && MCPauseScreen::KeyBoxShows();
     }
 
+    /// <summary>Whether key-down <paramref name="event"/> is the key's press, not a repeat while it's held.</summary>
+    bool IsPress(const MCGuiEvent& event)
+    {
+        return (event.LParam & MCInput::KeyWasDown) == 0;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the Pause key's box's own keys, as it says: Enter asks before the mission is aborted, as the
+    /// pause menu's ABORT MISSION does; Escape resumes it. Taken before anything under the box: what the player bound to
+    /// Enter isn't done under the question, nor by a support being aimed, which holds the mouse and gets every key.
+    /// </summary>
+    /// <returns>Whether key-down <paramref name="event"/> was the box's, and goes no further.</returns>
+    bool TakePauseKeyBoxKey(const MCGuiEvent& event)
+    {
+        const bool aborts = event.Key == VK_RETURN && event.CtrlKey == 0 && event.AltKey == 0;
+
+        if ((!aborts && event.Key != VK_ESCAPE) || !UnderPauseKeyBox())
+        {
+            return false;
+        }
+
+        if (IsPress(event))
+        {
+            if (aborts)
+            {
+                MCPauseScreen::AskFromKeyBox();
+            }
+            else
+            {
+                GamePaused = false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The global keys handled before a key-down event goes on (pause, escape, the debug and cheat keys).</summary>
     /// <returns>False when the event stops here.</returns>
     bool HandleGlobalKey(MCGuiEvent& event)
@@ -147,24 +183,12 @@ namespace
 
         const uint8_t key = event.Key;
         // A pause is the press's, not the held key's repeats': an Escape held resumed and opened the pause menu at once.
-        const bool pressed = (event.LParam & MCInput::KeyWasDown) == 0;
+        const bool pressed = IsPress(event);
 
         switch (key)
         {
             case VK_RETURN:
             {
-                if (UnderPauseKeyBox() && event.CtrlKey == 0 && event.AltKey == 0)
-                {
-                    // Port-only (Redux HD): asked first, as the pause menu's ABORT MISSION is. The box's own: what the
-                    // player bound to Enter isn't done under the question.
-                    if (pressed)
-                    {
-                        MCPauseScreen::AskFromKeyBox();
-                    }
-
-                    return false;
-                }
-
                 if (Scenario() != nullptr && ((GamePaused && MCPreviewMap::Running()) || GameAsked) &&
                     event.CtrlKey == 0 && event.AltKey == 0)
                 {
@@ -207,13 +231,6 @@ namespace
             }
             case VK_ESCAPE:
             {
-                if (UnderPauseKeyBox())
-                {
-                    // As the box says: "Press ESC to resume mission". The box's own, as its Enter is.
-                    GamePaused = !pressed;
-                    return false;
-                }
-
                 if (pressed && Scenario() != nullptr && EventsToMissionResultsScreen == 0 &&
                     Scenario()->StartingUp == 0 && Scenario()->StartUpTurns < Turn)
                 {
@@ -537,6 +554,12 @@ auto DispatchGuiEvent(MCGuiEvent& event) -> void
     std::shared_ptr<MCGuiObject> target;
     const bool keyEvent =
         type == MCGuiEventType::Character || type == MCGuiEventType::KeyDown || type == MCGuiEventType::KeyUp;
+
+    // The Pause key's box first, before what holds the mouse (but not while something's typed: the keys are the text's).
+    if (type == MCGuiEventType::KeyDown && gui.TextObject() == nullptr && TakePauseKeyBoxKey(event))
+    {
+        return;
+    }
 
     if (gui.TextObject() != nullptr && keyEvent)
     {

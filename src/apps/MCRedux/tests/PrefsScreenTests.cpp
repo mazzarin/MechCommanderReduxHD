@@ -3,11 +3,13 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "camera/MCMainWindow.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCKeyBindings.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
@@ -26,6 +28,8 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "object/MCCommander.h"
+#include "object/MCForces.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
@@ -1165,6 +1169,95 @@ TEST_CASE_ISOLATED("game: the Pause key's box takes Enter and Escape for itself,
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_ESCAPE, false, SDL_KMOD_NONE);
     PressEscape();
     CHECK(MCPauseScreen::Shows());
+}
+
+/// <summary>
+/// The Pause key's box has its Enter and Escape before a support being aimed, which holds the mouse and took every key:
+/// Enter bound to QUICK LOAD loaded an earlier battle unasked. What's aimed is as the player left it once the box is
+/// answered: a support armed by its key held is let go as the question takes the keys (its key's release with them), one
+/// armed by a click waits for its target, and neither the question nor the resumed battle calls it.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Pause key's box has Enter and Escape before a support being aimed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t EnterKey = 0x1c;
+    constexpr size_t SensorButton = 2;
+    constexpr int32_t Sensor = MCBattleModel::SupportCommands[SensorButton];
+    constexpr int32_t Strikes = 2;
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    StartBattle();
+    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+    REQUIRE(tactical != nullptr);
+    const MCBattleModel& battle = tactical->Battle();
+    HomeCommander()->SetNumSensorStrikes(Strikes);
+    RunFrames(1);
+    MCQuickSave::Save();
+    REQUIRE(MCQuickSave::Finish());
+    tactical->Keys[static_cast<size_t>(MCKeyCommand::QuickLoad)] = EnterKey;
+
+    // The Pause key, then the sensor strike's key held: Enter asks, and nothing is loaded.
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, true, SDL_KMOD_NONE);
+    REQUIRE(battle.IsArmed(Sensor));
+    REQUIRE(tactical->HoldsSupport(Sensor));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK(!MCScreenChange::Running());
+    REQUIRE(AbortQuestion() != nullptr);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, false, SDL_KMOD_NONE);
+    PressEscape();
+    CHECK(AbortQuestion() == nullptr);
+    CHECK(GamePaused);
+    CHECK(!battle.IsArmed(Sensor));
+    CHECK(!tactical->HoldsSupport(Sensor));
+
+    // Armed again by its key, as before; Escape resumes, and its key let go lets it go.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, true, SDL_KMOD_NONE);
+    REQUIRE(battle.IsArmed(Sensor));
+    PressEscape();
+    CHECK(!GamePaused);
+    CHECK(battle.IsArmed(Sensor));
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, false, SDL_KMOD_NONE);
+    CHECK(!battle.IsArmed(Sensor));
+
+    // Armed by a click, its target's click held as Enter asks: it waits under the question, CANCEL (Escape) and the
+    // battle's Escape, the player's strikes as they were; the click let go calls it.
+    MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+    REQUIRE(GamePaused);
+    tactical->ClickSupport(SensorButton);
+    REQUIRE(battle.IsArmed(Sensor));
+    const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+    REQUIRE(pane != nullptr);
+    MCScreenInput::RealMove(pane->GlobalX() + (pane->Width() / 2), pane->GlobalY() + (pane->Height() / 2));
+    MCScreenInput::RealButton(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(AbortQuestion() != nullptr);
+    RunFrames(SettleFrames);
+    CHECK(battle.IsArmed(Sensor));
+    PressEscape();
+    CHECK(AbortQuestion() == nullptr);
+    CHECK(GamePaused);
+    CHECK(battle.IsArmed(Sensor));
+    PressEscape();
+    CHECK(!GamePaused);
+    CHECK(!MCPauseScreen::Shows());
+    CHECK(battle.IsArmed(Sensor));
+    CHECK(tactical->HoldsSupport(Sensor));
+    CHECK_EQ(HomeCommander()->NumSensorStrikes, Strikes);
+    MCScreenInput::RealButton(false);
+    CHECK(!battle.IsArmed(Sensor));
+
+    // Escape in the battle lets an armed one go, as ever.
+    tactical->ClickSupport(SensorButton);
+    REQUIRE(battle.IsArmed(Sensor));
+    PressEscape();
+    CHECK(!battle.IsArmed(Sensor));
+    CHECK(!GamePaused);
 }
 
 /// <summary>
