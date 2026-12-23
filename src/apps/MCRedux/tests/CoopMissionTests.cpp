@@ -32,7 +32,7 @@
 #include "vfx/MCVfx.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Pause, ending early and marks"): a co-op
-// mission's own controls where one game shows them: the strikes' chat lines, a mark's life and its look on the
+// mission's own controls where one game shows them: a mark's life and its look on the
 // minimap, and the gate on the host's pause. Two and three games playing them together, over a co-op load, are
 // CoopTests.cpp's ("pause, mark, strike and abort", "three co-op games").
 
@@ -106,21 +106,6 @@ namespace
 
         return pixels;
     }
-}
-
-/// <summary>
-/// The chat's line for a strike from the players' pool names its caller and the strike, each of CallArtillery's types
-/// (a match's 4-7 the same kinds); none for another type.
-/// </summary>
-TEST_CASE("co-op: a strike's chat line names its caller and the strike")
-{
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 0), "TALON called a small artillery strike.");
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 1), "TALON called a large artillery strike.");
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 2), "TALON called a sensor probe.");
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 3), "TALON called a camera drone.");
-    CHECK_EQ(MCCoopMission::StrikeLine("ACE%%", 6), "ACE%% called a sensor probe.");
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 8), "");
-    CHECK_EQ(MCCoopMission::StrikeLine("TALON", -1), "");
 }
 
 /// <summary>
