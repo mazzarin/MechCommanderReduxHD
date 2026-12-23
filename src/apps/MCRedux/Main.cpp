@@ -1126,7 +1126,7 @@ int main(int argc, char** argv)
 
     // RESTART into an update with no program: the new copy waits for this one's lock, which the system lets go once
     // this process has ended and closed every file it held, then swaps the content in.
-    if (MCUpdater::RestartWanted() && MCStartAgain(MCLobbyUpdate::RestartArguments(utf8Arguments)))
+    if (MCUpdater::RestartWanted() && MCStartAgain(utf8Arguments, MCLobbyUpdate::RestartWords()))
     {
         static_cast<void>(gameLock.release());
     }

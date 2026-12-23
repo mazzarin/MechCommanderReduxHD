@@ -834,6 +834,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   lost, or come back to a room that hadn't kept their place.
 - **Redux HD.** When a rematch's room is left to a player still on the results, the others' screens stay as they are
   when someone joins, and its new host has RESTART. Before, everyone was shown the room again.
+- **Redux HD.** On Windows, a player whose game a launcher started comes back to their own place after RESTART. Before,
+  the room took them for a new player.
 
 ### Graphics and Text
 

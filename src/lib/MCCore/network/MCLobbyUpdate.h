@@ -174,11 +174,11 @@ namespace MCLobbyUpdate
     void PlayerJoined(uint32_t playerId, std::optional<uint32_t> was = std::nullopt);
 
     /// <summary>
-    /// Port-only (Redux HD): the words an update with no program restarts the game with (the program's name first, as
-    /// main gets them): <paramref name="arguments"/>, and a lobby's guest restarting into its room says the player it
-    /// was there (MCRejoinNote::WasSwitch), as the rejoin note's words do.
+    /// Port-only (Redux HD): the words an update with no program adds to the game's own as it restarts it: a lobby's guest
+    /// restarting into its room says the player it was there (MCRejoinNote::WasSwitch) and that it rejoins
+    /// (MCRejoinNote::RejoinSwitch), as the rejoin note's words do.
     /// </summary>
-    std::vector<std::string> RestartArguments(std::span<const std::string> arguments);
+    std::vector<std::string> RestartWords();
 
     /// <summary>
     /// Player <paramref name="playerId"/> left the session: a guest away updating, gone, no longer counts for START

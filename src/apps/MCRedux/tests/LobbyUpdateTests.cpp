@@ -1489,10 +1489,13 @@ TEST_CASE_ISOLATED("game: a lobby's guest restarting into an update tells the ro
     REQUIRE(SettleUntil([&] { return updater.Log->Answers.size() == 2; }));
     CHECK(updater.Log->Answers.back() == MCAnswer::Install);
 
-    const std::vector<std::string> started{"MechCommander", "-join", "127.0.0.1:28897"};
-    const std::vector<std::string> again{"MechCommander", "-join", "127.0.0.1:28897",
-                                         std::string(MCRejoinNote::WasSwitch), std::to_string(ownId)};
-    CHECK(MCLobbyUpdate::RestartArguments(started) == again);
+    // The words started again with, read back as its new version reads them: its room's, and that it is back in it.
+    const std::vector<std::string> added = MCLobbyUpdate::RestartWords();
+    LobbyLaunchArgs = {};
+    ParseCommandLine(std::format("-join 127.0.0.1:28897 {}", LobbyCommandWords(added)));
+    CHECK_EQ(LobbyLaunchArgs.Address, std::string("127.0.0.1:28897"));
+    CHECK_EQ(LobbyLaunchArgs.WasPlayer, ownId);
+    CHECK(LobbyLaunchArgs.Rejoin);
 
     const std::optional<std::string> note =
         MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewBuild, MCRejoinNote::Now());

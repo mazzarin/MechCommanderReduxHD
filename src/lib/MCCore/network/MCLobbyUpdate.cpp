@@ -1312,18 +1312,17 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was)
     PlacesChanged();
 }
 
-auto MCLobbyUpdate::RestartArguments(std::span<const std::string> arguments) -> std::vector<std::string>
+auto MCLobbyUpdate::RestartWords() -> std::vector<std::string>
 {
-    std::vector<std::string> words(arguments.begin(), arguments.end());
-
-    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's).
-    if (RestartsAs.has_value() && LobbyLaunchArgs.Active)
+    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's). Port fix
+    // (Redux HD): that it rejoins, too. Without it a room full or started meanwhile wasn't told from no room, and RESTART
+    // was offered in the room again, which keeps its place once.
+    if (!RestartsAs.has_value() || !LobbyLaunchArgs.Active)
     {
-        words.emplace_back(MCRejoinNote::WasSwitch);
-        words.emplace_back(std::to_string(*RestartsAs));
+        return {};
     }
 
-    return words;
+    return {std::string(MCRejoinNote::WasSwitch), std::to_string(*RestartsAs), std::string(MCRejoinNote::RejoinSwitch)};
 }
 
 auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut) -> std::string

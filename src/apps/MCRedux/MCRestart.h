@@ -6,11 +6,14 @@
 
 // Port-only (the personal build): the game started again once it has quit, for an update with no program to install
 // (main/MCUpdater.h's RESTART; Sparkle restarts the game itself after a program update): the same program, with the
-// same command line.
+// same command line, and what it says of this run.
 
-/// <summary>Starts this program again with <paramref name="arguments"/> (the program's name first, as main gets them).</summary>
+/// <summary>
+/// Starts this program again with <paramref name="arguments"/> (the program's name first, as main gets them), then
+/// <paramref name="added"/>: this run's own words (MCLobbyUpdate::RestartWords), each plain letters and digits.
+/// </summary>
 /// <returns>Whether it started (why not is logged).</returns>
-bool MCStartAgain(std::span<const std::string> arguments);
+bool MCStartAgain(std::span<const std::string> arguments, std::span<const std::string> added = {});
 
 /// <summary>This program's path, or empty when the system won't say.</summary>
 std::filesystem::path MCProgramPath();
