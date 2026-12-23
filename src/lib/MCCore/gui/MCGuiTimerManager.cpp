@@ -207,7 +207,7 @@ auto MCGuiTimerManager::HoldScripts() -> void
 
 auto MCGuiTimerManager::ScriptClock() const -> uint32_t
 {
-    return GamePaused || _ScriptsHeld ? _LastRun : MCPort::Milliseconds();
+    return GamePaused || _ScriptsHeld || !ApplicationActive ? _LastRun : MCPort::Milliseconds();
 }
 
 auto MCGuiTimerManager::LetScriptsGo() -> void

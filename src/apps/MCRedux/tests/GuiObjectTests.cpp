@@ -520,7 +520,10 @@ TEST_CASE("gui: a mission script's timer is given back the time away from the ga
         {
             passes(Played);
             WindowProc(WM_ACTIVATEAPP, 0, 0);
+            const uint32_t left = screen.Gui->TimerManager->ScriptClock();
             passes(Away);
+            // Its time as a save made meanwhile has it (a quick save written as the game closes from there).
+            CHECK_EQ(screen.Gui->TimerManager->ScriptClock(), left);
             WindowProc(WM_ACTIVATEAPP, 1, 0);
             screen.Frame(0);
         }
