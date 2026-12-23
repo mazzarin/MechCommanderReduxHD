@@ -32,12 +32,6 @@ namespace
     /// <summary>A mission no co-op campaign names.</summary>
     constexpr std::string_view ThisMission = "the mission";
 
-    /// <summary>The strikes' names in the chat's line, by CallArtillery's type (4-7 a match's same).</summary>
-    constexpr std::array<std::string_view, 4> StrikeNames = {"a small artillery strike", "a large artillery strike",
-                                                             "a sensor probe", "a camera drone"};
-    /// <summary>The chat's line for a strike: its caller, then its name.</summary>
-    constexpr std::string_view StrikeFormat = "{} called {}.";
-
     /// <summary>A mark's ring as it is made, in the minimap's pixels, closing to <see cref="MarkHeldRing"/>.</summary>
     constexpr int32_t MarkFirstRing = 10;
     constexpr int32_t MarkHeldRing = 4;
@@ -308,35 +302,4 @@ int32_t MCCoopMission::MarkRing(std::chrono::steady_clock::duration age)
 
     const double closed = std::chrono::duration<double>(age) / std::chrono::duration<double>(MarkClosing);
     return MarkFirstRing - static_cast<int32_t>(closed * static_cast<double>(MarkFirstRing - MarkHeldRing));
-}
-
-std::string MCCoopMission::StrikeLine(std::string_view name, int32_t strikeType)
-{
-    if (strikeType < 0 || strikeType >= static_cast<int32_t>(StrikeNames.size() * 2))
-    {
-        return {};
-    }
-
-    return std::format(StrikeFormat, name, StrikeNames[static_cast<size_t>(strikeType) % StrikeNames.size()]);
-}
-
-void MCCoopMission::SayStrike(int32_t commanderId, int32_t strikeType)
-{
-    MCMultiPlayer* game = CoopGame();
-
-    if (game == nullptr || !BattleOpen())
-    {
-        return;
-    }
-
-    const std::shared_ptr<MCFidpPlayer> caller = game->SessionManager->GetPlayerNumber(commanderId);
-
-    if (caller == nullptr)
-    {
-        SDL_Log("Co-op: a strike of type %d called by commander %d, no player of the session's; not named", strikeType,
-                commanderId);
-        return;
-    }
-
-    TacticalInterface()->ShowScriptLine(StrikeLine(MCChatView::AsNameBytes(caller->Name), strikeType));
 }

@@ -6653,7 +6653,7 @@ namespace
     constexpr int32_t MouseMove = 7;
     /// <summary>
     /// The together test's words: the host's pause and mark (its mark's spot), the guest's mark, its word it was held
-    /// still under the banner (RESUME waits for it), the guest's pool once both strikes are named, the host's Uller as
+    /// still under the banner (RESUME waits for it), the guest's pool once both strikes are called, the host's Uller as
     /// its salvage roll left it and the guest's sight of it alike, and the guest's end.
     /// </summary>
     constexpr std::string_view TogetherPausedFile = "together-paused";
@@ -6664,9 +6664,9 @@ namespace
     constexpr std::string_view TogetherSalvageFile = "together-salvage";
     constexpr std::string_view TogetherSalvageSeenFile = "together-salvage-seen";
     constexpr std::string_view TogetherEndedFile = "together-ended";
-    /// <summary>The chat's lines both games show for the two strikes, and what a guest's game says at its end.</summary>
-    constexpr std::string_view HostStrikeLine = "BOB called a small artillery strike.";
-    constexpr std::string_view GuestStrikeLine = "ANN called a sensor probe.";
+    /// <summary>What a line naming a strike's caller would hold: no game's chat has one.</summary>
+    constexpr std::string_view StrikeCalledWords = " called ";
+    /// <summary>What a guest's game says at its end.</summary>
     constexpr std::string_view TogetherEndedLine = "result 3 requested 0 session 1 results 1\n";
 
     /// <summary>The interface style's name in a shot's name.</summary>
@@ -6727,10 +6727,28 @@ namespace
                                    [words](const MCBattleChatLine& line) { return line.Text.contains(words); });
     }
 
-    /// <summary>This game's pool as its own commander shows it: its small strikes and sensor probes left.</summary>
+    /// <summary>A pool's words in the test's files: its small strikes and sensor probes left.</summary>
+    std::string PoolOf(int32_t small, int32_t sensor)
+    {
+        return std::format("small {} sensor {}\n", small, sensor);
+    }
+
+    /// <summary>This game's pool as its own commander shows it.</summary>
     std::string PoolWords()
     {
-        return std::format("small {} sensor {}\n", HomeCommander()->NumSmallStrikes, HomeCommander()->NumSensorStrikes);
+        return PoolOf(HomeCommander()->NumSmallStrikes, HomeCommander()->NumSensorStrikes);
+    }
+
+    /// <summary>The together test's pool once the host's small strike and the guest's sensor probe are spent.</summary>
+    std::string TogetherPoolSpent()
+    {
+        return PoolOf(TogetherStrikes - 1, TogetherStrikes - 1);
+    }
+
+    /// <summary>The three-game test's pool once CAT's sensor probe is spent.</summary>
+    std::string ThreePoolSpent()
+    {
+        return PoolOf(TogetherStrikes, TogetherStrikes - 1);
     }
 
     /// <summary>The pause shown over the mission, if any.</summary>
@@ -6816,7 +6834,7 @@ namespace
     /// <summary>
     /// The together test's guest: its game paused by the host's (its time held, a banner naming the host in either
     /// style, no pause of its own to give), the host's mark on its minimap and its own sent back, the battle again at the
-    /// host's resume, a sensor probe called from the pool and both strikes named in its chat, the Uller's salvage as the
+    /// host's resume, a sensor probe called from the pool and both strikes spent from it, the Uller's salvage as the
     /// host's roll left it (this game rolling none), then the host's abort: the mission over as single player's loss
     /// (3), this game still in the session, at the results.
     /// </summary>
@@ -6888,10 +6906,11 @@ namespace
         MCCoopMission::Mark(middle);
         MCTwoGames::Say(folder / TogetherMarkedAgainFile, SpotWords(middle.X, middle.Y));
 
-        // A sensor probe from the pool: its strike and the host's named in the chat, the pool alike on both games.
+        // A sensor probe from the pool: it and the host's strike spent here as on the host's game, the chat saying
+        // nothing of either.
         MCTacticalInterface::CallStrike(TogetherGuestSupport, spot, nullptr, true, false, 0.0f);
-        MCTwoGames::PlayTo("both strikes in the chat",
-                           [] { return ChatHas(HostStrikeLine) && ChatHas(GuestStrikeLine); });
+        MCTwoGames::PlayTo("both strikes spent from the pool", [] { return PoolWords() == TogetherPoolSpent(); });
+        CHECK(!ChatHas(StrikeCalledWords));
         MCTwoGames::Say(folder / TogetherStruckFile, PoolWords());
 
         // The Uller's salvage as the host's roll left it, this game rolling none.
@@ -6915,7 +6934,7 @@ namespace
     /// <summary>
     /// The together test's host: pauses 1-1 for both games from its pause (PAUSED, its time held) and marks its first
     /// unit's spot, sees the guest's mark come back, resumes, marks the battlefield's middle with X (in either style),
-    /// calls a small strike from the pool, sees both strikes named on both games and the pool alike, ejects the Uller's
+    /// calls a small strike from the pool, sees both strikes spent and the pool alike on both games, ejects the Uller's
     /// pilot and rolls its salvage as single player's, then ABORT MISSION: the question naming the mission (in either
     /// style; CANCEL keeps the pause), and the mission over on both games as single player's loss, the guest still in
     /// the session at the results.
@@ -6991,16 +7010,11 @@ namespace
         MCTacticalInterface::CallStrike(TogetherHostSupport, LanceSpot(HomeCommander()->GetId()), nullptr, true, false,
                                         0.0f);
         const std::filesystem::path struck = folder / TogetherStruckFile;
-        MCTwoGames::PlayTo("both strikes named here and on the guest's game",
-                           [&struck, &ann]
-                           {
-                               return (ChatHas(HostStrikeLine) && ChatHas(GuestStrikeLine) &&
-                                       std::filesystem::exists(struck)) ||
-                                      ann.Ended();
-                           });
-        CHECK(ChatHas(HostStrikeLine));
-        CHECK(ChatHas(GuestStrikeLine));
-        CHECK_EQ(PoolWords(), std::format("small {} sensor {}\n", TogetherStrikes - 1, TogetherStrikes - 1));
+        MCTwoGames::PlayTo(
+            "both strikes spent here and on the guest's game", [&struck, &ann]
+            { return (PoolWords() == TogetherPoolSpent() && std::filesystem::exists(struck)) || ann.Ended(); });
+        CHECK(!ChatHas(StrikeCalledWords));
+        CHECK_EQ(PoolWords(), TogetherPoolSpent());
         CHECK_EQ(WordsSaid(struck), PoolWords());
 
         // The Uller's pilot ejects: this game rolls its salvage as single player's, the guest's game rolling none.
@@ -7064,7 +7078,7 @@ namespace
     /// <summary>
     /// The three-game test's words, each guest's with its name after: ANN seated (CAT then joins); a guest's save once
     /// it holds the host's, before the mission, and kept after it; the host's pause and mark; a guest's mark, its sight
-    /// of all three, its pool once CAT's probe is named; CAT's room open again; ANN's save in it; CAT's checks done.
+    /// of all three, its pool once CAT's probe is spent; CAT's room open again; ANN's save in it; CAT's checks done.
     /// </summary>
     constexpr std::string_view ThreeAnnSeatedSignal = "three-ann-seated";
     constexpr std::string_view ThreeSaveFile = "three-save-";
@@ -7077,8 +7091,6 @@ namespace
     constexpr std::string_view ThreeRehostingSignal = "three-rehosting";
     constexpr std::string_view ThreeRejoinedFile = "three-rejoined";
     constexpr std::string_view ThreeRehostedFile = "three-rehosted";
-    /// <summary>CAT's sensor probe, named in every game's chat.</summary>
-    constexpr std::string_view ThirdStrikeLine = "CAT called a sensor probe.";
     /// <summary>
     /// How old a player's own mark may grow before the three-game test marks again (a new mark replaces it), so that each
     /// game shows all three at once however the three games' frames fall.
@@ -7201,13 +7213,13 @@ namespace
         CHECK(stood);
         CHECK(!banner->PlateShown());
 
-        // CAT's sensor probe from the pool, named on every game.
+        // CAT's sensor probe from the pool, spent on every game.
         if (third)
         {
             MCTacticalInterface::CallStrike(TogetherGuestSupport, spot, nullptr, true, false, 0.0f);
         }
 
-        MCTwoGames::PlayTo("CAT's probe in the chat", [] { return ChatHas(ThirdStrikeLine); });
+        MCTwoGames::PlayTo("CAT's probe spent from the pool", [] { return PoolWords() == ThreePoolSpent(); });
         MCTwoGames::Say(ThreeWord(folder, ThreeStruckFile, name), PoolWords());
 
         // The host's game gone: the mission over here, nothing applied, the copy kept the one from before.
@@ -7342,7 +7354,7 @@ namespace
     /// <summary>
     /// The host's part of the three-game test: BOB's new campaign in a room of three, ANN then CAT seated as they come,
     /// every game holding its save; 1-1 loaded on all three, paused here (PAUSED, the time held) and marked, all three
-    /// marks shown on every game in three colours, resumed; CAT's probe named on every game and the pool alike; then
+    /// marks shown on every game in three colours, resumed; CAT's probe spent and the pool alike on every game; then
     /// this game drops as a crash leaves it: each guest's mission ends, each keeps the copy from before, and CAT's room
     /// hosts it again with ANN in its own seat, playing CAT's copy.
     /// </summary>
@@ -7429,7 +7441,7 @@ namespace
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         MCTwoGames::PlayTo("the battle again", [] { return !GamePaused && MissionPause() == nullptr; });
 
-        // CAT's probe, named on every game; the pool alike on all three.
+        // CAT's probe: the pool alike on all three.
         const auto struck = [&folder]
         {
             return std::ranges::all_of(
@@ -7437,10 +7449,9 @@ namespace
                 { return std::filesystem::exists(ThreeWord(folder.Path(), ThreeStruckFile, name)); });
         };
 
-        MCTwoGames::PlayTo("CAT's probe named on every game",
-                           [&] { return (ChatHas(ThirdStrikeLine) && struck()) || guestEnded(); });
-        CHECK(ChatHas(ThirdStrikeLine));
-        CHECK_EQ(PoolWords(), std::format("small {} sensor {}\n", TogetherStrikes, TogetherStrikes - 1));
+        MCTwoGames::PlayTo("CAT's probe spent on every game",
+                           [&] { return (PoolWords() == ThreePoolSpent() && struck()) || guestEnded(); });
+        CHECK_EQ(PoolWords(), ThreePoolSpent());
 
         for (const std::string_view name : {CoopGuestName, CoopThirdName})
         {
@@ -8776,7 +8787,7 @@ TEST_CASE_ISOLATED("game: two games load a co-op mission, every player's MechWar
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission"): two games play 1-1 in co-op and use the
 /// players' controls together: the host's pause stops both (the guest's game held still under a banner naming the
 /// host), each player's mark shows on both minimaps, the host's resume lets both go, a strike each from the players'
-/// pool is named in both chats with its caller and the pool is alike on both, and the host's ABORT MISSION, asked
+/// pool is spent on both alike, the chat saying nothing of who called it, and the host's ABORT MISSION, asked
 /// first, ends the mission on both games as single player's loss, nobody leaving the session.
 /// </summary>
 TEST_CASE_ISOLATED("game: two co-op games pause, mark, strike and abort the mission together")
@@ -8787,7 +8798,7 @@ TEST_CASE_ISOLATED("game: two co-op games pause, mark, strike and abort the miss
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Leaving"): three games, BOB hosting 1-1
 /// with ANN and CAT: the host's pause holds both guests' games under its banner, each player's mark shows on all three
-/// minimaps in its own colour, CAT's probe from the pool is named in every chat with the pool alike; then the host's
+/// minimaps in its own colour, CAT's probe from the pool is spent on every game alike; then the host's
 /// game drops mid-mission: the mission ends on both guests' games, each keeping the copy from before, and CAT hosts it
 /// again from the briefing with ANN in its own seat, the room playing CAT's copy (the host's).
 /// </summary>

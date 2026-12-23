@@ -124,6 +124,11 @@ public:
     /// rematch, a takeover) passes on.
     /// </summary>
     bool Public() const { return _Public; }
+    /// <summary>
+    /// Port-only (Redux HD), a guest's: the port its host has the game at, when MCO's launcher gave it one (its battle's
+    /// game: SPEC-mco-hosting.md), as the service says on joining; 0, the game's own, otherwise.
+    /// </summary>
+    uint16_t HostPort() const;
     /// <summary>The game's code: a host's once the service gave it (empty before), a guest's as asked for.</summary>
     const std::string& Code() const { return _Code; }
     /// <summary>A host's place on the service, once its game is there: what a restart comes back to.</summary>

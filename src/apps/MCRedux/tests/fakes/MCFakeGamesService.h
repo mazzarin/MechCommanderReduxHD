@@ -516,6 +516,12 @@ namespace MCFakeGames
                 joined["public"] = *JoinedPublic;
             }
 
+            // As the service: the port MCO's launcher gave the host's game, when its /host said one.
+            if (!host->get().McoPort.empty())
+            {
+                joined["port"] = std::stoi(host->get().McoPort);
+            }
+
             Say(line, joined.dump());
         }
 

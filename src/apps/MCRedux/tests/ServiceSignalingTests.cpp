@@ -406,6 +406,35 @@ TEST_CASE("service signaling: a joined game's links take relays only, unless the
 }
 
 /// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): the port MCO's launcher gave the
+/// host's game, as the service says it to a guest that joins by the code; none said, or one that's no port, the game's
+/// own (0).
+/// </summary>
+TEST_CASE("service signaling: a joined game's host's port is the one the service says, else the game's own")
+{
+    constexpr uint16_t LauncherPort = 51000;
+
+    for (const auto& [said, port] :
+         {std::pair{std::string_view(R"(,"port":51000)"), LauncherPort}, std::pair{std::string_view(), uint16_t{0}},
+          std::pair{std::string_view(R"(,"port":0)"), uint16_t{0}},
+          std::pair{std::string_view(R"(,"port":65536)"), uint16_t{0}},
+          std::pair{std::string_view(R"(,"port":-1)"), uint16_t{0}},
+          std::pair{std::string_view(R"(,"port":"51000")"), uint16_t{0}}})
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false);
+        signaling.Join(GameCode);
+        CHECK_EQ(signaling.GameHostPort(GameCode), 0);
+        std::string joined(JoinedMessage);
+        joined.insert(joined.size() - 1, said);
+        service.At(JoinUrl).Arrived.push_back(Text(joined));
+        CHECK(signaling.Take().empty());
+        REQUIRE(signaling.Joined(GameCode));
+        CHECK_EQ(signaling.GameHostPort(GameCode), port);
+    }
+}
+
+/// <summary>
 /// What the service said of a game's being public is never lowered: a guest's socket dropping and coming back to its
 /// place keeps its links relayed, though the service answers it as private (its host made the room private since); and
 /// a public game's guest taking it over as its host relays its own guests' links.

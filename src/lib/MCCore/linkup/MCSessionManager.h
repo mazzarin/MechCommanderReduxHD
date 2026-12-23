@@ -583,8 +583,9 @@ public:
     MCNetProtocol CurrentConnection = MCNetProtocol::None;
     /// <summary>
     /// Port-only (Redux HD): the connection is to MechCommander Online's match, through its bridge on this computer
-    /// (network/MCGamesList's MCO join, SPEC-mco-rooms.md): its end goes back to MCO's room, though the room has gone
-    /// (the player taken out mid-match). Each new connection clears it.
+    /// (network/MCGamesList's MCO join, SPEC-mco-rooms.md) or over our links, from its room or by its host's code
+    /// (<see cref="SearchAtHostPort"/>): its end goes back to INTERNET, MCO's room there unless it has gone (the player
+    /// taken out mid-match). Each new connection clears it.
     /// </summary>
     bool McoMatch = false;
     /// <summary>This machine's player's DPID (0 when none).</summary>
@@ -699,6 +700,13 @@ private:
     /// game's link to the host open, waiting as the lobby's join does; DP_OK, or why not.
     /// </summary>
     uint32_t StartLobbyInternetGame();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): an internet game's guest whose
+    /// host's game has the port MCO's launcher gave it (the service says it as the guest joins by the code, however it
+    /// came by it) looks for it there: that host never listens on the game's own. The match is MCO's, as one joined from
+    /// MCO's room is (<see cref="McoMatch"/>). Before each search: every connection starts at the game's own port.
+    /// </summary>
+    void SearchAtHostPort();
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game hosting
     /// MCO session <paramref name="mcoSession"/>'s battle on <paramref name="port"/> hosts it on our games service too,

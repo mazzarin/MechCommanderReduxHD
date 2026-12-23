@@ -994,6 +994,15 @@ bool MCSessionManager::HostMcoBattleToo(std::string_view mcoSession, uint16_t po
     return true;
 }
 
+void MCSessionManager::SearchAtHostPort()
+{
+    if (const uint16_t port = Internet != nullptr ? Internet->HostPort() : uint16_t{0}; port != 0)
+    {
+        DirectPlay->SearchAt(port);
+        McoMatch = true;
+    }
+}
+
 bool MCSessionManager::HostsMcoBattle() const
 {
     return McoLoopback != nullptr && Internet != nullptr && IsHost;
@@ -1202,6 +1211,7 @@ MCRoomRefusal MCSessionManager::LobbyRoomRefusal(bool waitForAnswers)
         return MCRoomRefusal::Gone;
     }
 
+    SearchAtHostPort();
     // Every session there, whatever its state: the available ones alone are what GetSessions lists.
     std::optional<DPSESSIONDESC2> room;
     DPSESSIONDESC2 desc{};
@@ -1355,6 +1365,7 @@ std::optional<std::vector<std::shared_ptr<MCFidpSession>>> MCSessionManager::Get
     }
 
     ClearSessionList();
+    SearchAtHostPort();
     DPSESSIONDESC2 desc{};
     desc.dwSize = sizeof(DPSESSIONDESC2);
     desc.guidApplication = _AppGuid;

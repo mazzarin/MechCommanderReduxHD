@@ -364,6 +364,12 @@ public:
     uint32_t InitializeConnection(std::span<const uint8_t> connection, uint32_t flags);
 
     /// <summary>
+    /// Port-only (Redux HD): looks for the host at <paramref name="port"/> from now on, not its address's (an internet
+    /// game's code says none: linkup/MCSessionManager's SearchAtHostPort). Nothing in a session, whose port is its own.
+    /// </summary>
+    void SearchAt(uint16_t port);
+
+    /// <summary>
     /// Asks for sessions of <paramref name="desc"/>'s application and reports those that answered lately (waiting a
     /// moment for answers, unless MCENUMSESSIONS_NOWAIT), then calls <paramref name="callback"/> once more with
     /// DPESC_TIMEDOUT.
