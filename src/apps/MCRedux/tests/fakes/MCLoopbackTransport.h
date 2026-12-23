@@ -21,6 +21,12 @@ public:
     /// <summary>Sockets open now that were asked to be kept alive (<see cref="MCSocket::KeepAlive"/>).</summary>
     size_t KeptAliveSockets() const;
 
+    /// <summary>
+    /// The connections accepted so far, in order (their accepting ends, closed ones too): closing one
+    /// (<see cref="Close"/>) cuts that connection alone, both of its ends reading it as closed.
+    /// </summary>
+    std::vector<MCSocket::Handle> Accepted() const;
+
     bool Startup() override;
     std::optional<uint32_t> Resolve(std::string_view host) override;
     MCSocket::Handle ListenTcp(uint16_t port) override;
@@ -84,6 +90,7 @@ private:
 
     mutable std::mutex _Lock;
     std::map<MCSocket::Handle, Socket> _Sockets;
+    std::vector<MCSocket::Handle> _Accepted;
     MCSocket::Handle _NextHandle = 1;
     uint16_t _NextPort = FirstEphemeralPort;
 };

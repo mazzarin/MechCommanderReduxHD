@@ -391,6 +391,12 @@ public:
     /// </summary>
     static void SetIdsHighWordForTests(std::optional<uint16_t> highWord);
 
+    /// <summary>
+    /// Port-only (Redux HD), the tests: this machine's waits go by <paramref name="clock"/>, in milliseconds (none: the
+    /// computer's), for rules that take half a minute. A search that waits for its answers needs one that moves.
+    /// </summary>
+    void SetClockForTests(std::function<uint64_t()> clock);
+
     /// <summary>Leaves the session (a host ends it for everyone).</summary>
     uint32_t Close();
 

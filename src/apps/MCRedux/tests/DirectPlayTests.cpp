@@ -1206,6 +1206,66 @@ TEST_CASE("directplay: a machine coming back to the new hub with the wrong key i
     CHECK_EQ(me->From, session.Cat);
 }
 
+namespace
+{
+    /// <summary>
+    /// Three machines (<see cref="ThreeMachines"/>) on a network inside the process, each of whose links to the host can
+    /// be cut alone, the waits of Ann's and Cat's machines by a clock the test moves.
+    /// </summary>
+    struct ClockedMachines
+    {
+        explicit ClockedMachines(uint16_t port)
+            : Net(Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>())), Session(port)
+        {
+            for (MCDirectPlay& machine : {std::ref(Session.AnnMachine), std::ref(Session.CatMachine)})
+            {
+                machine.SetClockForTests([this] { return Now; });
+            }
+        }
+
+        /// <summary>Moves the clock on by <paramref name="time"/>.</summary>
+        void Pass(std::chrono::milliseconds time) { Now += static_cast<uint64_t>(time.count()); }
+
+        /// <summary>Cuts Cat's link to the host (the second the host accepted), Ann's left as it is.</summary>
+        void CutCatsLink()
+        {
+            const std::vector<MCSocket::Handle> accepted = Net.Accepted();
+            REQUIRE_EQ(accepted.size(), size_t{2});
+            Net.Close(accepted[1]);
+        }
+
+        MCTestContextScope Scope;
+        MCLoopbackTransport& Net;
+        /// <summary>The clock: past any wait counted from 0.</summary>
+        uint64_t Now = 100000;
+        ThreeMachines Session;
+    };
+}
+
+/// <summary>
+/// F048: a guest whose link to the host ended well before the next in line's connects to that machine and is held until
+/// it takes the session over: the 10 seconds a connection has to say what it wants begin at the takeover. Red before:
+/// they ran while it was held, so the new host dropped it unread as it took over, and it lost the session.
+/// </summary>
+TEST_CASE("directplay: a machine that found its host gone long before the next in line did comes back to it")
+{
+    // Past the time a connection has to ask to join (JoinTimeoutMs), within the time it's held (RolloverWaitMs).
+    constexpr auto Between = std::chrono::seconds(12);
+    ClockedMachines machines(29722);
+    ThreeMachines& session = machines.Session;
+    machines.CutCatsLink();
+    CHECK(Drain(session.CatMachine, {session.AnnMachine}).empty());
+    REQUIRE(session.CatMachine.RollingOver());
+
+    machines.Pass(Between);
+    session.Host.reset();
+    CHECK(std::ranges::contains(SystemTypes(Drain(session.AnnMachine, {})), uint32_t{DPSYS_HOST}));
+    CHECK(HubLeft(Drain(session.CatMachine, {session.AnnMachine}), session.Bob, session.Team));
+    CHECK(!session.CatMachine.RollingOver());
+    CHECK(Listed(session.AnnMachine, false) ==
+          (std::map<uint32_t, std::string>{{session.Ann, "Ann"}, {session.Cat, "Cat"}}));
+}
+
 /// <summary>
 /// An older build's joiner (its join says nothing of the rollover) never takes the session over: its players go with
 /// the host's, on the new hub and the machine coming back to it, and its link ends with the host's machine.

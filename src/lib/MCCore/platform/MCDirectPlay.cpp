@@ -516,11 +516,6 @@ namespace
     /// <summary>The tests' high word for hosted sessions' ids (MCDirectPlay::SetIdsHighWordForTests), else none.</summary>
     std::optional<uint16_t> IdsHighWordForTests;
 
-    uint64_t NowMs()
-    {
-        return SDL_GetTicks();
-    }
-
     _GUID NewGuid()
     {
         std::random_device device;
@@ -718,6 +713,11 @@ struct MCDirectPlay::Impl
     /// <summary>Whether the machine taking over can be connected to (MCDirectPlay::SetRolloverReach), and the wait.</summary>
     std::function<bool()> RolloverReady;
     uint64_t RolloverWait = RolloverWaitMs;
+    /// <summary>The tests' clock (MCDirectPlay::SetClockForTests), else none.</summary>
+    std::function<uint64_t()> TestClock;
+
+    /// <summary>The time now in milliseconds, which every wait here goes by.</summary>
+    uint64_t NowMs() const { return TestClock ? TestClock() : SDL_GetTicks(); }
 
     ~Impl()
     {
@@ -2415,6 +2415,13 @@ struct MCDirectPlay::Impl
 
         NextId = highest + 1;
 
+        // F048: the connections held until now, their machines having found the host gone first, have their time to ask
+        // from here: nothing of theirs was read while they were held.
+        for (Link& held : Joiners)
+        {
+            held.AcceptedAt = NowMs();
+        }
+
         for (const Machine& machine : Machines)
         {
             NextMachine = std::max(NextMachine, machine.Id + 1);
@@ -3005,11 +3012,12 @@ uint32_t MCDirectPlay::EnumSessions(const DPSESSIONDESC2& desc, uint32_t, const 
         if (!impl.HostName.empty())
         {
             // Port-only: looked up once a typed name, not at every search (a search is the LAN screen's every 2 s).
-            if (impl.ResolvedName != impl.HostName || (!impl.QueriedIp.has_value() && NowMs() >= impl.ResolveAgainAt))
+            if (impl.ResolvedName != impl.HostName ||
+                (!impl.QueriedIp.has_value() && impl.NowMs() >= impl.ResolveAgainAt))
             {
                 impl.QueriedIp = MCSocket::Resolve(impl.HostName);
                 impl.ResolvedName = impl.HostName;
-                impl.ResolveAgainAt = NowMs() + ResolveRetryMs;
+                impl.ResolveAgainAt = impl.NowMs() + ResolveRetryMs;
             }
 
             if (impl.QueriedIp.has_value())
@@ -3027,9 +3035,9 @@ uint32_t MCDirectPlay::EnumSessions(const DPSESSIONDESC2& desc, uint32_t, const 
         // every 2 s) lists what answered by now; this one's answers are listed by the next.
         if ((flags & MCENUMSESSIONS_NOWAIT) == 0)
         {
-            const uint64_t until = NowMs() + EnumListenMs;
+            const uint64_t until = impl.NowMs() + EnumListenMs;
 
-            while (NowMs() < until)
+            while (impl.NowMs() < until)
             {
                 impl.ReadAnswers();
                 SDL_Delay(5);
@@ -3039,7 +3047,7 @@ uint32_t MCDirectPlay::EnumSessions(const DPSESSIONDESC2& desc, uint32_t, const 
         impl.ReadAnswers();
     }
 
-    const uint64_t now = NowMs();
+    const uint64_t now = impl.NowMs();
     std::erase_if(impl.Found, [&](const FoundSession& found) { return now - found.SeenAt > SessionExpiryMs; });
 
     for (const FoundSession& found : impl.Found)
@@ -3159,7 +3167,7 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
     // calls that follow, the frames going on (a host that never answers took ConnectTimeoutMs of one).
     impl.Joining = Impl::Opening{.Instance = desc.guidInstance,
                                  .Address = found->Address,
-                                 .Until = NowMs() + static_cast<uint64_t>(ConnectTimeoutMs),
+                                 .Until = impl.NowMs() + static_cast<uint64_t>(ConnectTimeoutMs),
                                  .Connecting = true,
                                  .Asked = desc,
                                  .Listed = found->Info.Desc};
@@ -3257,6 +3265,11 @@ void MCDirectPlay::SetRolloverReach(std::function<bool()> ready, std::chrono::mi
     _Impl->RolloverWait = static_cast<uint64_t>(wait.count());
 }
 
+void MCDirectPlay::SetClockForTests(std::function<uint64_t()> clock)
+{
+    _Impl->TestClock = std::move(clock);
+}
+
 std::string MCDirectPlay::LastRefusal() const
 {
     return _Impl->Refusal;
@@ -3342,7 +3355,7 @@ bool MCDirectPlay::RemovePlayer(uint32_t playerID, std::chrono::milliseconds gra
     }
 
     Link& joiner = impl.Joiners[found->second.Owner];
-    const uint64_t by = NowMs() + static_cast<uint64_t>(std::max<int64_t>(grace.count(), 0));
+    const uint64_t by = impl.NowMs() + static_cast<uint64_t>(std::max<int64_t>(grace.count(), 0));
     joiner.DropBy = std::min(joiner.DropBy.value_or(by), by);
 
     // Port-only (Redux HD): out of the machines a rollover picks from at once, its link alone kept for the farewell's
@@ -3404,7 +3417,7 @@ uint32_t MCDirectPlay::BeginCreatePlayer(uint32_t& playerID, const DPNAME& name,
     entity.Write(request);
     Impl::Queue(impl.Server, FrameType::CreatePlayer, request);
     impl.Refusal.clear();
-    impl.PlayerAsked = Impl::Asking{token, std::move(entity), NowMs() + ReplyTimeoutMs};
+    impl.PlayerAsked = Impl::Asking{token, std::move(entity), impl.NowMs() + ReplyTimeoutMs};
     return impl.TendAsked(playerID);
 }
 

@@ -109,8 +109,15 @@ MCSocket::Handle MCLoopbackTransport::AcceptTcp(MCSocket::Handle listener, MCSoc
     socket->get().Pending.pop_front();
 
     from = MCSocket::Address{MCSocket::LoopbackIp, _Sockets[accepted].PeerPort};
+    _Accepted.push_back(accepted);
 
     return accepted;
+}
+
+std::vector<MCSocket::Handle> MCLoopbackTransport::Accepted() const
+{
+    std::lock_guard lock(_Lock);
+    return _Accepted;
 }
 
 MCSocket::Handle MCLoopbackTransport::ConnectTcp(const MCSocket::Address& to, int timeoutMs)
