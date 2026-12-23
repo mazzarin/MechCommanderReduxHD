@@ -350,6 +350,11 @@ int32_t MCMultiPlayer::SetupLobbyGame()
     if (result == 0)
     {
         StartLobbyGame();
+
+        if (LobbyLaunchArgs.Rejoin)
+        {
+            MCLobbyUpdate::BackInRoom();
+        }
     }
 
     return static_cast<int32_t>(result);
