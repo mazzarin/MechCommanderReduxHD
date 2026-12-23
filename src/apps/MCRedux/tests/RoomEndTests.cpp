@@ -2684,7 +2684,7 @@ TEST_CASE_ISOLATED("game: an internet host whose room another player's game took
         REQUIRE(SettleUntil([] { return MCTestGuest::OnInternet(); }));
         Settle();
         CHECK(!InSession());
-        CHECK_EQ(DialogText(), std::string("Lost the connection to COMMANDER's game."));
+        CHECK_EQ(DialogText(), std::string("The connection was lost for too long, so your room closed."));
         CHECK(SettleUntil([&] { return ann->Lost(); }));
         CHECK(!ann->Hosts());
     }

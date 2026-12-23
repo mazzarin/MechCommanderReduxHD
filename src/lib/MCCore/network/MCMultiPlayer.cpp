@@ -804,7 +804,12 @@ int32_t MCMultiPlayer::ProcessReceiveList()
         SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
                 "leaving it");
         SessionManager->HandsOn = false;
-        HandleLocalPlayerRemoved();
+
+        if (!MCRoomEnd::LeaveRoomSaying(MCRoomEnd::RoomTakenText))
+        {
+            HandleLocalPlayerRemoved();
+        }
+
         return 0;
     }
 
