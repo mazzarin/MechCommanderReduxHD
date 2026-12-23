@@ -205,10 +205,17 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): the name the game's own save before or after a mission goes under: <paramref name="name"/>,
-    /// or with the first number where no battle's save has it ("... 2"): 0.9.4 let a player give a battle's save that
-    /// name, and it's never written over.
+    /// or with the first number where no save that may be the player's has it ("... 2"): 0.9.4 let a player give theirs
+    /// such a name, and it's never written over. A battle's save is the player's; so is one that can't be read, whose it
+    /// is not being known, and a campaign's under a number that doesn't say it's the game's (<see cref="GamesOwnEntry"/>).
     /// </summary>
     static std::string GamesOwnName(const std::string& name);
+
+    /// <summary>
+    /// Port-only (Redux HD): the entry of a save's General block that says the game made it itself, under one of its names
+    /// (<see cref="IsGamesName"/>). None in a save from before 0.9.5.
+    /// </summary>
+    static constexpr std::string_view GamesOwnEntry = "GamesOwn";
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
     enum class MCWritten : uint8_t
@@ -321,6 +328,8 @@ public:
         std::optional<MCFanCampaign::MCSaveRecord> Record;
         /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its campaign's tech base is ALL (MCLogistics::AllTechEntry).</summary>
         bool AllTech = false;
+        /// <summary>Port-only (Redux HD): it says the game made it itself (<see cref="GamesOwnEntry"/>).</summary>
+        bool GamesOwn = false;
         /// <summary>Port-only (SPEC-mission-save.md): the battle it was made in; none for a campaign's save.</summary>
         std::optional<MCInMission> InMission;
 

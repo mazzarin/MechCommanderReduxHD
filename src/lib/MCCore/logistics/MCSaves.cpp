@@ -535,6 +535,7 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
                       .ResourcePoints = *points,
                       .Record = MCFanCampaign::ReadSaveRecord(settings),
                       .AllTech = ReadIn<int32_t>(settings, "General", MCLogistics::AllTechEntry).value_or(0) != 0,
+                      .GamesOwn = ReadIn<int32_t>(settings, "General", GamesOwnEntry).value_or(0) != 0,
                       .InMission = InMissionOf(settings)};
 }
 
@@ -641,16 +642,22 @@ bool MCSaves::IsGamesName(std::string_view name)
 
 std::string MCSaves::GamesOwnName(const std::string& name)
 {
-    const auto battles = [](const std::string& taken)
+    const auto someones = [&name](const std::string& taken)
     {
-        const std::optional<MCSettings> settings =
-            FileExists(SaveFile(taken)) ? ReadSettings(SaveFile(taken)) : std::nullopt;
-        return settings.has_value() && settings->InMission.has_value();
+        if (!FileExists(SaveFile(taken)))
+        {
+            return false;
+        }
+
+        // One that can't be read now (held by another program) may be anyone's. A campaign's save by the name itself is
+        // the game's, as it ever was; by a number, only one that says so.
+        const std::optional<MCSettings> settings = ReadSettings(SaveFile(taken));
+        return !settings.has_value() || settings->InMission.has_value() || (taken != name && !settings->GamesOwn);
     };
 
     std::string own = name;
 
-    for (int32_t number = 2; battles(own); number++)
+    for (int32_t number = 2; someones(own); number++)
     {
         own = Numbered(name, number);
     }

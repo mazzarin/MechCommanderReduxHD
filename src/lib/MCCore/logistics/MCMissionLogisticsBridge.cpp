@@ -7,6 +7,7 @@
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
+#include "logistics/MCSaves.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
@@ -1737,6 +1738,13 @@ namespace MCMissionLogisticsBridge
         file.WriteIdString("PurchaseFile", CurPlanet == 0 ? "purchase" : "xpur");
         file.WriteIdLong("MissionNumber", logistics.CurrentMission);
         WriteCampaignTech(file, logistics);
+
+        // Port-only (Redux HD): the game's own save says so: a later one takes its place, never a player's.
+        if (MCSaves::IsGamesName(fileName))
+        {
+            file.WriteIdLong(MCSaves::GamesOwnEntry, 1);
+        }
+
         file.WriteIdFloat("LastScenarioTime", TotalScenarioTime);
         file.WriteIdFloat("LastLogisticsTime", TotalLogisticsTime);
 
