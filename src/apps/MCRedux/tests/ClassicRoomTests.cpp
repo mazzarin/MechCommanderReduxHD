@@ -1847,7 +1847,7 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots a guest's CLASSIC room at 
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
     bob.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
     REQUIRE(SettleUntil([ann] { return Room().LoadedMission == "ARENA" && Room().Team2Players[0] == ann; }));
-    GlobalLog()->Chat->ProcessChatString(bob.Id(), "Evening all.", ChatToAll);
+    MultiPlayer()->Chat.ProcessChatString(bob.Id(), "Evening all.", ChatToAll);
     Settle();
     ShootAtEachShape("9 match guest");
     Click(OptionsTab());
@@ -1915,7 +1915,7 @@ TEST_CASE_ISOLATED(
 
     const MCTestGame::KeepPrefs kept;
     HostRoom(SayerNameAddress, true);
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
     const std::shared_ptr<MCFidpPlayer> player = MultiPlayer()->SessionManager->MyPlayer();
     REQUIRE(player != nullptr);
@@ -1949,7 +1949,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
 
     const MCTestGame::KeepPrefs kept;
     HostRoom(NoticesAddress, true);
-    MCLogChat& chat = *GlobalLog()->Chat;
+    MCLogChat& chat = MultiPlayer()->Chat;
     const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
     const std::string entered =
         MCFormatPrintf(LoadGameString(EnteredString, EnteredLength).c_str(), std::string(HostName).c_str());
@@ -1993,8 +1993,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat keeps its words apart in the frame its 
     HostRoom(ResizeAddress, true);
     GHdArt = 1;
     MCRmlFlow::Menus();
-    GlobalLog()->Chat->ProcessChatString(MultiPlayer()->SessionManager->MyPlayerID, std::string(ChatLine), ChatToAll,
-                                         MCChatKind::Said);
+    MultiPlayer()->Chat.ProcessChatString(MultiPlayer()->SessionManager->MyPlayerID, std::string(ChatLine), ChatToAll,
+                                          MCChatKind::Said);
     std::vector<float> shares;
 
     for (const auto& [width, height] : {std::pair{1920, 1080}, std::pair{2560, 1440}, std::pair{1920, 1080},

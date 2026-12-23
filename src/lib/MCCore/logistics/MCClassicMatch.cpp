@@ -306,17 +306,17 @@ void MCClassicMatch::MCChatBox::Layout()
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }
 
-void MCClassicMatch::FollowHistory(const MCLogChat& chat, int32_t width, std::optional<std::array<size_t, 3>>& from,
+void MCClassicMatch::FollowHistory(const MCLogChat& chat, int32_t width, std::optional<MCHistoryFrom>& from,
                                    std::vector<MCHistoryRun>& runs, MCClassicParts::MCScroll& scroll)
 {
-    const std::array<size_t, 3> now = {chat.LinesAdded, chat.Clears, static_cast<size_t>(width)};
+    const MCHistoryFrom now{.Version = chat.Version, .Width = width};
 
     if (from == now)
     {
         return;
     }
 
-    const bool fresh = !from.has_value() || (*from)[2] != now[2];
+    const bool fresh = !from.has_value() || from->Width != now.Width;
     from = now;
     runs = HistoryRuns(chat, width, 0);
 

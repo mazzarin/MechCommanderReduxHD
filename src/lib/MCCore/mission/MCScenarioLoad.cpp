@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "mission/MCScenario.h"
-#include "gui/MCGuiChatWindow.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCBuildingMarines.h"
@@ -644,7 +643,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
 
     if (MultiPlayer() != nullptr)
     {
-        MultiPlayer()->ChatCallback = ScenarioChatCallback;
+        // The battle's chat starts empty.
+        MultiPlayer()->Chat.Clear();
 
         if (MultiPlayer()->IsServer != 0)
         {

@@ -1,14 +1,13 @@
 #pragma once
 
 /// <summary>
-/// The multiplayer chat of the logistics screens: the history. Each screen that shows the chat has its own view of it
-/// (MCChatView's, CLASSIC's MCClassicMatch), so the history stays the same from one screen to the next. Its lines, a
-/// player's or the game's, are made here alone, for the battle's chat too.
+/// The multiplayer game's chat (<see cref="MCMultiPlayer::Chat"/>): the history. Each screen that shows it has its own
+/// view of it (MCChatView's, CLASSIC's MCClassicMatch and MCGuiChatWindow), at its own size and in its own letters. Its
+/// lines, a player's or the game's, are made here alone.
 /// </summary>
 /// <remarks>
-/// Original source: <c>logistics\logscrn.cpp</c> (<c>LogChatWindow</c>). The original's chat was one window that the
-/// logistics screens moved from screen to screen; its state is this model, owned by the logistics screen
-/// (<c>MCLogistics::Chat</c>).
+/// Original source: <c>logistics\logscrn.cpp</c> (<c>LogChatWindow</c>) and <c>gui\atextbox.cpp</c>
+/// (<c>aChatWindow</c>), each of which kept its own lines.
 /// </remarks>
 enum class MCChatKind : uint8_t;
 
@@ -95,15 +94,21 @@ public:
     /// <see cref="MostLines"/>.
     /// </summary>
     std::vector<HistoryLine> Lines;
-    /// <summary>Port: the lines added since the chat was made (the session screen's MATCH OPTIONS tab watches it).</summary>
-    size_t LinesAdded = 0;
     /// <summary>
-    /// Port-only (the WIP 15 review): the times the chat was cleared (<see cref="Clear"/>: its room left), which the
-    /// remade screens' chat boxes empty with (MCChatView::NewRoom).
+    /// Port: which state of the chat this is, higher with each line, each clear and each chat made, and never one another
+    /// chat has had: what a view compares to know there's something new to read.
     /// </summary>
-    size_t Clears = 0;
+    uint64_t Version = NextVersion();
+    /// <summary>
+    /// Port-only (the WIP 15 review): <see cref="Version"/> as the chat was made or last cleared (its room left), which
+    /// the screens' chat boxes empty with (MCChatView::NewRoom).
+    /// </summary>
+    uint64_t Cleared = Version;
 
 private:
+    /// <summary>The next <see cref="Version"/>, one count for every chat.</summary>
+    static uint64_t NextVersion();
+
     /// <summary><paramref name="line"/> at the bottom of the history, the oldest past <see cref="MostLines"/> dropped.</summary>
     void Append(HistoryLine line);
 };

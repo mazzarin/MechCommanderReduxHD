@@ -153,11 +153,20 @@ namespace MCClassicMatch
         std::vector<MCRow> _Rows;
     };
 
+    /// <summary>What a chat's laid-out history was made of: the chat's state (MCLogChat::Version) and the width.</summary>
+    struct MCHistoryFrom
+    {
+        uint64_t Version = 0;
+        int32_t Width = 0;
+
+        bool operator==(const MCHistoryFrom&) const = default;
+    };
+
     /// <summary>
     /// The chat's history laid out again in <paramref name="runs"/> when it has new lines (or a clear) or a new
     /// <paramref name="width"/> since <paramref name="from"/>; a new width's shown from its end, as release 12's was set up.
     /// </summary>
-    void FollowHistory(const MCLogChat& chat, int32_t width, std::optional<std::array<size_t, 3>>& from,
+    void FollowHistory(const MCLogChat& chat, int32_t width, std::optional<MCHistoryFrom>& from,
                        std::vector<MCHistoryRun>& runs, MCClassicParts::MCScroll& scroll);
 
     /// <summary>

@@ -289,12 +289,6 @@ auto MCLogistics::Start() -> void
     DefaultPlanningTime = 0xf0;
     PlanningTime = 0xf0;
 
-    if (InDemo == 0)
-    {
-        // The chat (the remade screens' chat views show it).
-        Chat = std::make_shared<MCLogChat>();
-    }
-
     // Port-only: the frame log's parts of the menus' start (the screens, then the art), as the way back times them.
     std::optional<MCFrameLog::Scope> part(std::in_place, "menus.screens");
     // Port-only (SPEC-menus.md's stage 9): none of the 1998 screens, windows or their ticker is made: the remade screens
@@ -747,7 +741,6 @@ MCLogistics::~MCLogistics()
 
     MCRenderer::UnregisterData(std::span(ShapeLookaside[0].data(), sizeof(ShapeLookaside)));
     ResetPlayerLights();
-    Chat.reset();
 
     if (MultiplayerInitialized)
     {
@@ -853,12 +846,10 @@ auto MCLogistics::LeaveMatchAtMainMenu() -> void
 
 auto MCLogistics::ClearChat() -> void
 {
-    if (Chat == nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
     {
-        return;
+        chat->get().Clear();
     }
-
-    Chat->Clear();
 }
 
 auto MCLogistics::MakePlayerLights() -> void
@@ -910,8 +901,7 @@ auto MCLogistics::SetUpSessionScreen(bool palette) -> int32_t
 
 auto MCLogistics::ReadySessionScreen() -> void
 {
-    // Before the room's set-up, as the original went: the last session's lists go, and the chat's handler is set again
-    // by the set-up.
+    // Before the room's set-up, as the original went: the last session's lists go.
     if (MultiplayerInitialized)
     {
         DestroyMultiplayer();
@@ -924,7 +914,7 @@ auto MCLogistics::ReadySessionScreen() -> void
     {
         if (const std::optional<std::string> code = MultiPlayer()->SessionManager->HostedInternetCode())
         {
-            Chat->AddLine(std::format(InternetCodeFormat, *code));
+            MultiPlayer()->Chat.AddLine(std::format(InternetCodeFormat, *code));
         }
     }
 }

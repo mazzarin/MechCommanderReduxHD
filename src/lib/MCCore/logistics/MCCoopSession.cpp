@@ -593,10 +593,9 @@ bool MCCoopSession::KeepSave(std::span<const uint8_t> save)
 
 void MCCoopSession::TellNotSaved()
 {
-    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-        _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); _NotSavedUntold && chat.has_value())
     {
-        logistics->Chat->AddLine(Hosting ? NotSavedText : CopyNotSavedText);
+        chat->get().AddLine(Hosting ? NotSavedText : CopyNotSavedText);
         _NotSavedUntold = false;
     }
 }
@@ -1656,11 +1655,11 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
 
         // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the campaign's save is the one before the win
         // still.
-        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        if (const MCOptionalRef<MCLogChat> chat = MenusChat();
             std::exchange(session._WinUnheard, std::nullopt) == std::optional(table.Serial) &&
-            table.CampaignId == session.Campaign.Id && logistics != nullptr && logistics->Chat != nullptr)
+            table.CampaignId == session.Campaign.Id && chat.has_value())
         {
-            logistics->Chat->AddLine(HostNotSavedText);
+            chat->get().AddLine(HostNotSavedText);
         }
     }
 

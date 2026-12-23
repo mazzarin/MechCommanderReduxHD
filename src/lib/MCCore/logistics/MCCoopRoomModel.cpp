@@ -11,6 +11,7 @@
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "main/MCLogistics.h"
+#include "network/MCMultiPlayer.h"
 
 #include <algorithm>
 #include <array>
@@ -79,14 +80,14 @@ namespace
         // Refused, and logged. The absent player back is said; what else changed (the newcomer gone, a save the disk
         // didn't take) the room shows or the chat has said.
         const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const MCOptionalRef<MCLogChat> chat = MenusChat();
         const bool back =
             session.has_value() && std::ranges::any_of(session->get().Campaign.Seats, [&key](const MCCoopSeat& held)
                                                        { return held.Present && held.Key == key; });
 
-        if (back && logistics != nullptr && logistics->Chat != nullptr)
+        if (back && chat.has_value())
         {
-            logistics->Chat->AddLine(std::format(BackFormat, absent));
+            chat->get().AddLine(std::format(BackFormat, absent));
         }
     }
 }

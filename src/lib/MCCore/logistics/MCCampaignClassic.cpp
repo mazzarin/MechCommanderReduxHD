@@ -1886,14 +1886,14 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
     const bool open = ChatOpen();
     Keep(model, "c_chat_on", _ChatOn, open);
     Keep(model, "c_say_width", _SayWidth, MCClassicTokens::ChatBox::KeysWidth + _Extra);
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-    if (!open || logistics == nullptr || logistics->Chat == nullptr)
+    if (!open || !chat.has_value())
     {
         return;
     }
 
-    MCClassicMatch::FollowHistory(*logistics->Chat, ChatHistoryWidth + _Extra, _ChatFrom, _ChatRuns, _ChatScroll);
+    MCClassicMatch::FollowHistory(chat->get(), ChatHistoryWidth + _Extra, _ChatFrom, _ChatRuns, _ChatScroll);
 
     // The box: the line in the document's box and whether it has the keys.
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();

@@ -87,7 +87,6 @@ auto MCBattleModel::Clear() -> void
     Reserve.clear();
     UnlinkLances();
     _Supports.clear();
-    Chat.clear();
     ChatUnread = false;
     DataObject.reset();
     Speaker.reset();

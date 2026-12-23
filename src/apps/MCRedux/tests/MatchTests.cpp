@@ -1833,7 +1833,7 @@ namespace
         const std::filesystem::path guestInBattle = folder / GuestInBattleSignal;
         auto shows = [](std::string_view text)
         {
-            const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ChatLines;
+            const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ShownLines();
             return !lines.empty() && lines.back().Text.ends_with(text);
         };
 
@@ -1868,7 +1868,7 @@ namespace
 
         std::vector<std::string> lines;
 
-        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ChatLines)
+        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ShownLines())
         {
             lines.push_back(line.Text);
         }
@@ -1879,10 +1879,10 @@ namespace
         CHECK(lines.size() < HostChat.size() + GuestChat.size());
         CHECK_EQ(digest, RecordedChat);
 
-        // Port-only (Redux HD): the battle model keeps the whole match's chat, the window the last lines that fit.
+        // Port-only (Redux HD): the game keeps the whole match's chat, the window the last lines that fit.
         std::vector<std::string> chat;
 
-        for (const MCLogChat::HistoryLine& line : TacticalInterface()->Battle().Chat)
+        for (const MCLogChat::HistoryLine& line : MultiPlayer()->Chat.Lines)
         {
             chat.push_back(line.Text);
         }
@@ -2300,7 +2300,7 @@ namespace
                                 tower->IsCaptured());
         }
 
-        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ChatLines)
+        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ShownLines())
         {
             text += std::format(" \"{}\"", line.Text);
         }
@@ -2419,7 +2419,7 @@ namespace
     /// <summary>Port-only (Redux HD): the chat page's last line as the window keeps it (its colour codes first).</summary>
     std::string LastChatLine()
     {
-        const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ChatLines;
+        const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ShownLines();
         return lines.empty() ? std::string() : lines.back().Text;
     }
 

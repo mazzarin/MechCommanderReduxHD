@@ -580,7 +580,7 @@ namespace
     /// <summary>Whether the chat's last line holds <paramref name="words"/>.</summary>
     bool ChatEndsWith(std::string_view words)
     {
-        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(*GlobalLog()->Chat);
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(MultiPlayer()->Chat);
         return !lines.empty() && lines.back().Text.find(words) != std::string::npos;
     }
 

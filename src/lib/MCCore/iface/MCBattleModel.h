@@ -1,7 +1,6 @@
 #pragma once
 
 #include "iface/MCInterfaceTypes.h"
-#include "logistics/MCLogChat.h"
 
 #include <array>
 #include <chrono>
@@ -283,12 +282,9 @@ public:
     bool ShowsMapPage() const { return !DeckHidden && Page == MCTacmapPage::Map; }
 
     /// <summary>
-    /// The match's chat, oldest first, every line of it, with its sayer and kind as the lobby's chat keeps them
-    /// (MCChatView reads both: a player who types the game's sentence is shown saying it). CLASSIC's chat page shows the
-    /// last lines that fit.
+    /// A line came in the match's chat (MCMultiPlayer::Chat) while the chat page wasn't on show; cleared as the deck or
+    /// its chat page shows.
     /// </summary>
-    std::vector<MCLogChat::HistoryLine> Chat;
-    /// <summary>A chat line came while the chat page wasn't on show; cleared as the deck or its chat page shows.</summary>
     bool ChatUnread = false;
 
     /// <summary>

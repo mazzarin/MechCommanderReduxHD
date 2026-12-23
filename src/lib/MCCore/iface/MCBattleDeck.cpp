@@ -679,7 +679,7 @@ auto MCBattleDeck::OnLoaded(Rml::ElementDocument& /*document*/) -> void
     OnChatLine(std::string(ChatLineId),
                [this](const std::string& line)
                {
-                   TacticalInterface()->SayInChat(MCChatView::AsChatBytes(line), _ChatTeam);
+                   MCChatView::Say(line, _ChatTeam);
 
                    if (const MCOptionalRef<Rml::Element> box = ElementById(std::string(ChatLineId)); box.has_value())
                    {
@@ -1228,7 +1228,7 @@ auto MCBattleDeck::FillChat(MCBattleModel& battle) -> void
 {
     std::vector<MCChatLine> chat;
 
-    for (const MCLogChat::HistoryLine& line : battle.Chat)
+    for (const MCLogChat::HistoryLine& line : MultiPlayer()->Chat.Lines)
     {
         const MCChatView::MCLine read = MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
         chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});

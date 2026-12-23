@@ -5,7 +5,6 @@
 #include "logistics/MCLogChat.h"
 #include "logistics/MCRoomModel.h"
 #include "main/MCGameStrings.h"
-#include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
 #include "ui/MCRmlDialog.h"
@@ -477,17 +476,6 @@ namespace
 
         return std::string(McoColour);
     }
-
-    /// <summary>
-    /// Whether the player is on one of the match's teams, by the room's seats, which its BRIEFING keeps: never by the
-    /// session's group, which a player taken off a team still has the number of.
-    /// </summary>
-    bool OnTeam(const MCLogistics& logistics)
-    {
-        const std::vector<MCRoomModel::MCPlayer> players = logistics.Room.Players();
-        const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-        return me != players.end() && me->Team != MCRoomModel::NoTeam;
-    }
 }
 
 void MCChatView::Bind(MCRmlModel& model, std::string name)
@@ -509,16 +497,15 @@ void MCChatView::BindLast(MCRmlModel& model, std::string name, size_t count)
 
 void MCChatView::Show(MCRmlModel& model)
 {
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-    if (chat == nullptr || chat->LinesAdded == _Seen)
+    if (!chat.has_value() || chat->get().Version == _Seen)
     {
         return;
     }
 
-    _Seen = chat->LinesAdded;
-    std::vector<MCLine> lines = Read(*chat);
+    _Seen = chat->get().Version;
+    std::vector<MCLine> lines = Read(chat->get());
 
     if (lines == _Lines)
     {
@@ -545,24 +532,13 @@ void MCChatView::Show(MCRmlModel& model)
 
 void MCChatView::Forget()
 {
-    // Not 0: another chat, nothing said in it yet, has had 0 lines too, and the last one's stayed up.
     _Seen.reset();
 }
 
 bool MCChatView::NewRoom()
 {
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<const MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
-
-    if (chat == nullptr)
-    {
-        return false;
-    }
-
-    const bool same = _RoomOf.lock() == chat && _RoomClears == chat->Clears;
-    _RoomOf = chat;
-    _RoomClears = chat->Clears;
-    return !same;
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
+    return chat.has_value() && std::exchange(_Room, chat->get().Cleared) != chat->get().Cleared;
 }
 
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
@@ -653,23 +629,12 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
 
 std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)
 {
+    using MCSent = MCMultiPlayer::MCSent;
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-    const std::shared_ptr<MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
     const std::string line = AsChatBytes(text);
-
-    if (game == nullptr || chat == nullptr || line.empty() || game->SessionManager == nullptr ||
-        game->SessionManager->MyPlayer() == nullptr)
-    {
-        return std::nullopt;
-    }
-
-    // Group 0 is everyone: a line to it reads as one to all, here as on the others' screens.
-    const uint32_t team = toTeam && OnTeam(*logistics) ? game->HomeTeamGroupID : 0;
-    game->SendChat(team, line, MCChatKind::Said);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line,
-                            team != 0 ? MCLogChat::ToTeamColour : MCLogChat::ToAllColour, MCChatKind::Said);
-    return MCSaid{.Text = AsUtf8(line), .ToTeam = team != 0};
+    const MCSent sent = game != nullptr ? game->SayInChat(line, toTeam) : MCSent::Nobody;
+    return sent != MCSent::Nobody ? std::optional(MCSaid{.Text = AsUtf8(line), .ToTeam = sent == MCSent::Team})
+                                  : std::nullopt;
 }
 
 std::string MCChatView::AsChatBytes(std::string_view typed)

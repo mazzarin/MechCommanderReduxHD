@@ -3,9 +3,14 @@
 #include "gui/MCGuiObject.h"
 #include "gui/MCGuiRef.h"
 
-class MCFidpMessage;
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
 class MCGuiFont;
 class MCGuiToolButton;
+class MCLogChat;
 
 /// <summary>The multiplayer chat entry line: a team toggle button and the text being typed (at most three lines).</summary>
 /// <remarks>Original source: <c>gui\atextbox.cpp</c> (<c>aChatInput</c>).</remarks>
@@ -71,9 +76,6 @@ public:
     /// </summary>
     static std::string NoticeLine(std::string_view text);
 
-    /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
-    void AddLine(std::string line);
-
     /// <summary>
     /// Port: draws the lines from the bottom up, each above the next. (The original scrolled its picture up by a
     /// new line's height and drew the line at the bottom; the lines are kept instead.)
@@ -94,12 +96,22 @@ public:
         int32_t Height = 0;
     };
 
-    /// <summary>Port: the lines still (partly) on show, oldest first.</summary>
-    std::vector<ChatLine> ChatLines;
-};
+    /// <summary>
+    /// Port: the last lines of <paramref name="chat"/> kept as the window shows them (<see cref="ShownLines"/>), read
+    /// again only once it has changed.
+    /// </summary>
+    void Read(const MCLogChat& chat);
+    /// <summary>
+    /// Port: the lines (partly) on show, oldest first: the multiplayer game's chat's last, as it stands now; the last read
+    /// (<see cref="Read"/>) without one.
+    /// </summary>
+    const std::vector<ChatLine>& ShownLines();
 
-/// <summary>The network callback for chat messages during a scenario.</summary>
-void ScenarioChatCallback(MCFidpMessage& message);
+private:
+    std::vector<ChatLine> _Lines;
+    /// <summary>The chat as last read (MCLogChat::Version); none before.</summary>
+    std::optional<uint64_t> _Seen;
+};
 
 /// <summary>Set to swallow the next Enter in the chat line (by the interface, when Enter opens the chat).</summary>
 extern bool FirstReturn;

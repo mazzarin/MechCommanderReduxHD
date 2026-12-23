@@ -236,9 +236,9 @@ private:
     /// <summary>Port-only: what a right-click does, on the ticker over its player while the mouse is on one to remove.</summary>
     std::string _Help;
     bool _ChatBlink = false;
-    size_t _ChatSeen = 0;
+    uint64_t _ChatSeen = 0;
     std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
-    std::optional<std::array<size_t, 3>> _ChatFrom;
+    std::optional<MCClassicMatch::MCHistoryFrom> _ChatFrom;
     MCClassicParts::MCScroll _ChatScroll;
     /// <summary>The mouse on the chat's scroll bar, in rows from its top.</summary>
     int _ChatMouse = 0;

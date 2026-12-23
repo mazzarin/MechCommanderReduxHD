@@ -6,9 +6,7 @@
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
-#include "linkup/MCFidpMessage.h"
-#include "linkup/MCFidpPlayer.h"
-#include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "mission/MCMission.h"
@@ -18,7 +16,9 @@
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
+#include <algorithm>
 #include <optional>
+#include <ranges>
 
 bool FirstReturn = false;
 
@@ -41,13 +41,15 @@ namespace
     {
         return ((key > 0x1f && key < 0x7f) || (key > 0xbe && key < 0xfe)) && key != '%';
     }
-}
 
-auto ScenarioChatCallback(MCFidpMessage& message) -> void
-{
-    if (BattleOpen())
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as the window draws it: a game's notice sent as
+    /// its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it.
+    /// </summary>
+    std::string DrawnText(const MCLogChat::HistoryLine& line)
     {
-        TacticalInterface()->ReceiveChat(message.FromID, message.Bytes());
+        const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
+        return notice.has_value() ? MCGuiChatWindow::NoticeLine(*notice) : line.Text;
     }
 }
 
@@ -213,7 +215,10 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                     break;
                 }
 
-                TacticalInterface()->SayInChat(Text, TeamButton->Pushed);
+                if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+                {
+                    game->SayInChat(Text, TeamButton->Pushed);
+                }
 
                 Text.clear();
                 SetCursorPos(0);
@@ -320,25 +325,43 @@ auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
     return std::format("%fc{}{}", MCLogChat::ToAllColour, text.substr(0, text.find('\0')));
 }
 
-auto MCGuiChatWindow::AddLine(std::string line) -> void
+auto MCGuiChatWindow::Read(const MCLogChat& chat) -> void
 {
-    // The original scrolled its picture up by the new text's height, wiped the bottom and wrote the text there; the
-    // line is kept and Draw shows the lines that way. Lines scrolled wholly off the top are dropped.
-    MCSmuti& formatter = GuiSystem().TextFormatter;
-    const int32_t textHeight = formatter.Process(line, std::nullopt, Port().Width(), 0);
-    ChatLines.push_back(ChatLine{std::move(line), textHeight});
-    int32_t below = 0;
-
-    for (size_t i = ChatLines.size(); i > 0; i--)
+    if (chat.Version == _Seen)
     {
-        below += ChatLines[i - 1].Height;
+        return;
+    }
 
-        if (below > Port().Height())
+    // The original scrolled its picture up by a new text's height, wiped the bottom and wrote the text there; the lines
+    // are kept and Draw shows them that way: the last ones, up to the one across the window's top.
+    _Seen = chat.Version;
+    _Lines.clear();
+    int32_t height = 0;
+
+    for (const MCLogChat::HistoryLine& said : chat.Lines | std::views::reverse)
+    {
+        ChatLine line{.Text = DrawnText(said)};
+        line.Height = GuiSystem().TextFormatter.Process(line.Text, std::nullopt, Port().Width(), 0);
+        height += line.Height;
+        _Lines.push_back(std::move(line));
+
+        if (height > Port().Height())
         {
-            ChatLines.erase(ChatLines.begin(), ChatLines.begin() + static_cast<std::ptrdiff_t>(i - 1));
             break;
         }
     }
+
+    std::ranges::reverse(_Lines);
+}
+
+auto MCGuiChatWindow::ShownLines() -> const std::vector<ChatLine>&
+{
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+    {
+        Read(game->Chat);
+    }
+
+    return _Lines;
 }
 
 auto MCGuiChatWindow::Draw() -> void
@@ -346,17 +369,18 @@ auto MCGuiChatWindow::Draw() -> void
     // The picture was wiped to 0x10 at init, and every scroll wiped the rows it uncovered.
     VfxPaneWipe(Port().Frame(), 0x10);
     MCSmuti& formatter = GuiSystem().TextFormatter;
+    const std::vector<ChatLine>& lines = ShownLines();
     // Each line lies above the ones after it; the newest ends a row above the bottom.
     int32_t lineY = Port().Height() - 1;
 
-    for (const ChatLine& chatLine : ChatLines)
+    for (const ChatLine& chatLine : lines)
     {
         lineY -= chatLine.Height;
     }
 
     // The lines start at the window's left edge, as 1998's and 0.7.3's: 9 Dec's inset (the briefing chat's) left a
     // gap before each name.
-    for (const ChatLine& chatLine : ChatLines)
+    for (const ChatLine& chatLine : lines)
     {
         formatter.Process(chatLine.Text, Port(), 0, lineY);
         lineY += chatLine.Height;

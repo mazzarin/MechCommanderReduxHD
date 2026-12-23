@@ -342,20 +342,6 @@ void HandleSysAddPlayerToGroup(const DPMSG_ADDPLAYERTOGROUP& msg)
     }
 }
 
-void HandleAppChat(MCFidpMessage& msg)
-{
-    const auto player = Game().SessionManager->GetPlayer(msg.FromID);
-    // Port fix: a sender already gone from the session has no name; the original read through the null player.
-    const std::string line = std::format("{}: {}", player != nullptr ? player->Name : std::string(),
-                                         MessageText(msg.Bytes(), sizeof(MCMPChatMessage)));
-
-    if (AblGetDebugger() != nullptr)
-    {
-        // The original formatted it into 256 bytes.
-        AblGetDebugger()->Print(std::string_view(line).substr(0, 0xff));
-    }
-}
-
 void HandleAppNewServer(uint32_t, std::span<const uint8_t> msg)
 {
     Game().SetServer(static_cast<uint32_t>(ReadLinkupMessage<MCMPLongMessage>(msg).Value));
@@ -2465,7 +2451,7 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             // team flag and its text past the header (the original read past the message).
             if (bytes.size() >= sizeof(MCMPChatMessage))
             {
-                game.ChatCallback(msg);
+                game.ReceiveChat(fromID, bytes);
             }
 
             break;

@@ -1230,14 +1230,14 @@ TEST_CASE("network: the server's and host's messages are dropped from anyone els
 TEST_CASE("network: a chat message shorter than its header is dropped")
 {
     ClientGame client;
-    int32_t chats = 0;
-    client.Game->ChatCallback = [&chats](MCFidpMessage&) { ++chats; };
+    client.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    REQUIRE_EQ(client.Game->Start(), 0);
     Deliver(9, Message(MCMPMessageType::Chat, {0, 0}));
-    CHECK_EQ(chats, 0);
+    CHECK(client.Game->Chat.Lines.empty());
     // The guaranteed header's 8 bytes, the team flag, then the text.
     Deliver(9, Message(MCMPMessageType::Chat, {0, 0, 0, 0, 0, 0, 1, 'h', 'i', 0}));
-    CHECK_EQ(chats, 1);
-    client.Game->ChatCallback = nullptr;
+    REQUIRE_EQ(client.Game->Chat.Lines.size(), 1u);
+    CHECK(client.Game->Chat.Lines.front().Text.ends_with("hi"));
 }
 
 /// <summary>

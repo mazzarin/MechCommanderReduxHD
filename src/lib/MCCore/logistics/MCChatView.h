@@ -66,8 +66,8 @@ public:
     static std::vector<MCLine> Read(const MCLogChat& chat);
 
     /// <summary>
-    /// Port-only (Redux HD): one chat line as the chat formatter wrote it (the battle model's, MCBattleModel::Chat), as
-    /// a remade screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own; its
+    /// Port-only (Redux HD): one chat line as the chat formatter wrote it (MCLogChat::HistoryLine's), as a remade
+    /// screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own; its
     /// sayer as the session names them (<paramref name="sender"/>) and the kind its sender's game said
     /// (<paramref name="kind"/>; none: by its text), as <see cref="Read"/> takes a lobby line's.
     /// </summary>
@@ -159,9 +159,8 @@ private:
     std::string _LastName;
     std::vector<MCLine> _Last;
     size_t _LastCount = 0;
-    /// <summary>The chat's count of lines added when last read; none to read it afresh.</summary>
-    std::optional<size_t> _Seen;
-    /// <summary>The chat <see cref="NewRoom"/> last asked of (none before the first ask), and its clears then.</summary>
-    std::weak_ptr<const MCLogChat> _RoomOf;
-    size_t _RoomClears = 0;
+    /// <summary>The chat as last read (MCLogChat::Version); none to read it afresh.</summary>
+    std::optional<uint64_t> _Seen;
+    /// <summary>The chat as last cleared when <see cref="NewRoom"/> last asked (MCLogChat::Cleared); none before.</summary>
+    std::optional<uint64_t> _Room;
 };

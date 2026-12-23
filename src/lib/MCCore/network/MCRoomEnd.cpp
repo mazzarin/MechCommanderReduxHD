@@ -1107,17 +1107,17 @@ namespace
         std::vector<std::string> away;
         std::ranges::transform(MCRoomEnd::AwayPlaces(), std::back_inserter(away), &MCRoomEnd::MCAway::Name);
         const auto& players = game.SessionManager->GetPlayers(nullptr);
-        const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat;
+        const MCOptionalRef<MCLogChat> chat = MenusChat();
 
         for (const std::string& name : AwayBefore)
         {
             const bool in = std::ranges::any_of(players, [&name](const std::shared_ptr<MCFidpPlayer>& player)
                                                 { return player != nullptr && player->Name == name; });
 
-            if (in && !std::ranges::contains(away, name) && chat != nullptr)
+            if (in && !std::ranges::contains(away, name) && chat.has_value())
             {
                 SDL_Log("Room end: %s is back in the room", name.c_str());
-                chat->AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
+                chat->get().AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
             }
         }
 

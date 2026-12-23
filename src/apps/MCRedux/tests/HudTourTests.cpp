@@ -1022,8 +1022,10 @@ TEST_CASE_ISOLATED("tool: --battle-shots shoots CLASSIC's battle interface, page
         // A match's chat, made where the map makes it (MCTacticalMap::Init).
         PressCommandKey(MCKeyCommand::SalvagePage);
         const MCGuiHandle<MCGuiChatWindow> chat = MCGuiTree::MakeChild<MCGuiChatWindow>(*map, 6, 0x22, 0x82, 0x99);
-        chat->AddLine(MCGuiChatWindow::NoticeLine("Ann has joined the game."));
-        chat->AddLine(MCGuiChatWindow::NoticeLine("Hold the ridge, I am moving up on the left."));
+        MCLogChat lines;
+        lines.AddLine(MCGuiChatWindow::NoticeLine("Ann has joined the game."));
+        lines.AddLine(MCGuiChatWindow::NoticeLine("Hold the ridge, I am moving up on the left."));
+        chat->Read(lines);
         shoot("19 chat");
         MCGuiTree::Close(*chat);
         PressCommandKey(MCKeyCommand::MapPage);
@@ -1589,6 +1591,8 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "DECKCHAT", Places);
     REQUIRE(game != nullptr);
+    // The player's team, as a match's start makes it.
+    game->SessionManager->CreateGroup(game->HomeTeamGroupID, "InnerSphereGroup", {}, 0);
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     Frames(2);
     std::shared_ptr<MCBattleDeck> deck = ShownDeck();
@@ -1608,9 +1612,9 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Moving up");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
-    REQUIRE(!iface->Battle().Chat.empty());
-    CHECK(iface->Battle().Chat.back().Text.contains("ANN"));
-    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Moving up", ToAll)));
+    REQUIRE(!MultiPlayer()->Chat.Lines.empty());
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains("ANN"));
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains(std::format("{}Moving up", ToAll)));
     CHECK(!layer.Typing());
 
     // The game's own sentence typed: still the player's line, their name on it (its sayer and kind kept with it, never
@@ -1642,10 +1646,10 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Flank left");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
-    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Flank left", ToTeam)));
+    CHECK(MultiPlayer()->Chat.Lines.back().Text.contains(std::format("{}Flank left", ToTeam)));
 
     // Escape leaves the line unsent, the battle still in play (its press and release the deck's).
-    const size_t lines = iface->Battle().Chat.size();
+    const size_t lines = MultiPlayer()->Chat.Lines.size();
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(TypeFrames);
     REQUIRE(layer.Typing());
@@ -1653,7 +1657,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Frames(1);
     CHECK(!layer.Typing());
-    CHECK_EQ(iface->Battle().Chat.size(), lines);
+    CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines);
     CHECK(MCTestGuest::DialogText().empty());
 }
 
@@ -1865,7 +1869,9 @@ TEST_CASE_ISOLATED(
         MCGuiTree::MakeChild<MCGuiChatWindow>(*TacticalMap(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
     REQUIRE(MCGuiTree::Alive(chat));
     chat->ShowGuiWindow(true);
-    chat->AddLine(MCGuiChatWindow::NoticeLine("HHH"));
+    MCLogChat lines;
+    lines.AddLine(MCGuiChatWindow::NoticeLine("HHH"));
+    chat->Read(lines);
     MCGuiChatInput& input = *chat->ChatInput;
     GuiSystem().SetText(std::weak_ptr<MCGuiObject>(chat->ChatInput.Lock()));
     CHECK(!input.CursorVisible);

@@ -640,14 +640,15 @@ void MCRoomClassic::ShowTeams(MCRmlModel& model, const std::vector<MCRoomModel::
 
 void MCRoomClassic::ShowChat(MCRmlModel& model)
 {
-    const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat;
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
 
-    if (chat == nullptr)
+    if (!chat.has_value())
     {
         return;
     }
 
-    MCClassicMatch::FollowHistory(*chat, HistoryWidth + _Wide, _ChatFrom, _ChatRuns, _ChatScroll);
+    const uint64_t version = chat->get().Version;
+    MCClassicMatch::FollowHistory(chat->get(), HistoryWidth + _Wide, _ChatFrom, _ChatRuns, _ChatScroll);
 
     // A scroll arrow held repeats, as BRIEFING's does.
     if (_ChatScroll.HeldArrow() != 0 && MCClassicParts::NowMs() >= _ChatRepeatAt)
@@ -660,13 +661,13 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
     // came that the chat hasn't shown.
     if (!_OptionsFront)
     {
-        _ChatSeen = chat->LinesAdded;
+        _ChatSeen = version;
     }
 
     // TEAM's button comes back out for a player no longer on a team, whose lines go to all.
     Keep(model, "c_team_chat", _TeamChat, _TeamChat && _CanTeamChat);
     Keep(model, "c_chat_blink", _ChatBlink,
-         _OptionsFront && chat->LinesAdded > _ChatSeen && (MCPort::Milliseconds() / BlinkMs) % 2 == 0);
+         _OptionsFront && version > _ChatSeen && (MCPort::Milliseconds() / BlinkMs) % 2 == 0);
 }
 
 void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)

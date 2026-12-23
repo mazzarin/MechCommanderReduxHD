@@ -948,7 +948,6 @@ auto MCRoomModel::Activate(bool refresh) -> void
     }
 
     GuiSystem().AddUniqueTimer(_Ticker.Pin(), TickTimer, TickMs, 0, 0, false);
-    MultiPlayer()->ChatCallback = LogisticsChatCallback;
 }
 
 auto MCRoomModel::Tick() -> void

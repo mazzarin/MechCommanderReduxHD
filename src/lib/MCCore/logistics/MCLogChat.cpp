@@ -85,7 +85,7 @@ auto MCLogChat::Append(HistoryLine line) -> void
     // text there, so it kept what the pane held. Port-only (hotfix 0.8.1): the remade chat scrolls back through the
     // last MostLines.
     Lines.push_back(std::move(line));
-    LinesAdded++;
+    Version = NextVersion();
 
     if (Lines.size() > MostLines)
     {
@@ -96,5 +96,12 @@ auto MCLogChat::Append(HistoryLine line) -> void
 auto MCLogChat::Clear() -> void
 {
     Lines.clear();
-    Clears++;
+    Version = NextVersion();
+    Cleared = Version;
+}
+
+auto MCLogChat::NextVersion() -> uint64_t
+{
+    static uint64_t next = 0;
+    return ++next;
 }

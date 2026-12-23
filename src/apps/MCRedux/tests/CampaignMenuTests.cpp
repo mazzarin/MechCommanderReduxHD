@@ -3311,8 +3311,8 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
 
     // ANN's lines as the chat holds them (MCLogChat::ProcessChatString's): to all, then to her team.
     const int32_t herChat = MCLogChat::PlayerColours[static_cast<size_t>(her->PlayerNumber)];
-    GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc6Same map again?", herChat));
-    GlobalLog()->Chat->AddLine(std::format("%fc{}ANN: %fc4Jump jets on mine.", herChat));
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}ANN: %fc6Same map again?", herChat));
+    MultiPlayer()->Chat.AddLine(std::format("%fc{}ANN: %fc4Jump jets on mine.", herChat));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(screen.ChatLines().size() >= 2);
     const MCChatView::MCLine& toAll = screen.ChatLines()[screen.ChatLines().size() - 2];
@@ -3391,8 +3391,8 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
 
     // BRIEFING's ready line, which each game sends under its own player's name (MCDeploy): the game's line too.
     const std::string entered = MCFormatPrintf(LoadGameString(EnteredString, EnteredLength).c_str(), "COMMANDER");
-    GlobalLog()->Chat->ProcessChatString(MultiPlayer()->SessionManager->MyPlayer()->Id, entered, AllTextColour);
-    CHECK_EQ(MCChatView::Read(*GlobalLog()->Chat).back(),
+    MultiPlayer()->Chat.ProcessChatString(MultiPlayer()->SessionManager->MyPlayer()->Id, entered, AllTextColour);
+    CHECK_EQ(MCChatView::Read(MultiPlayer()->Chat).back(),
              (MCChatView::MCLine{.Game = true, .Colour = "grey", .Text = entered}));
     CHECK(MCCampaignMenu::Shown());
 
@@ -3530,7 +3530,7 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     CHECK_EQ(picks.Team1[0], std::string("COMMANDER"));
     CHECK_EQ(picks.Team1[1], std::string("BOB"));
     CHECK(picks.Mission.contains(MatchMission));
-    CHECK(std::ranges::contains(MCChatView::Read(*GlobalLog()->Chat), std::string(MCRoomEnd::NoOpponentsText),
+    CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), std::string(MCRoomEnd::NoOpponentsText),
                                 &MCChatView::MCLine::Text));
 
     // A new opponent joins the same session, and the match is planned and started from its room again.

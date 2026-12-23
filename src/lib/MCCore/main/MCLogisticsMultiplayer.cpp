@@ -16,7 +16,6 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCChatView.h"
-#include "logistics/MCLogChat.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCMenuDialog.h"
 #include "gui/MCGuiRef.h"
@@ -620,7 +619,6 @@ auto MCLogistics::InitializeMultiplayer() -> void
 
     MpMissionName.clear();
     MpWarriorList = std::make_unique<MCLogWarriorList>();
-    MultiPlayer()->ChatCallback = LogisticsChatCallback;
 
     for (size_t lance = 0; lance < NumLances; ++lance)
     {
@@ -706,11 +704,6 @@ auto MCLogistics::DestroyMultiplayer() -> void
     }
 
     MpMissionName.clear();
-
-    if (MultiPlayer() != nullptr)
-    {
-        MultiPlayer()->ChatCallback = HandleAppChat;
-    }
 
     NetMechNames.clear();
     NetWarriorNames.clear();
@@ -871,7 +864,7 @@ auto MCLogistics::HandleRemoveForceMessage(uint32_t playerID, std::span<const ui
     RemoveForceAtDropSlot(*slotIndex, playerID, teammate);
 }
 
-auto MCLogistics::HandleChatMessage(uint32_t playerID, std::span<const uint8_t> message) -> void
+auto MCLogistics::NoteChatLine() const -> void
 {
     // The chat's unseen mark and its sound, unless a match's briefing shows its chat (1998's operation tab: the remade
     // briefing's chat always, CLASSIC's on that tab), which blinks the chat's tab or BRIEFING's button under CLASSIC.
@@ -880,8 +873,6 @@ auto MCLogistics::HandleChatMessage(uint32_t playerID, std::span<const uint8_t> 
         MCChatView::SetUnread(true);
         SoundSystem()->PlayInterfaceSample(0x14);
     }
-
-    Chat->HandleNetworkMessage(playerID, message);
 }
 
 auto MCLogistics::SendRemoveForceMessage(int lance, int slot) const -> void
@@ -1831,9 +1822,4 @@ auto LostPlayerHandler(int32_t answer) -> void
     dialog.TimeoutResult = 1;
     dialog.Activate();
     dialog.KeepCallbacks = true;
-}
-
-auto LogisticsChatCallback(MCFidpMessage& message) -> void
-{
-    GlobalLog()->HandleChatMessage(message.FromID, message.Bytes());
 }

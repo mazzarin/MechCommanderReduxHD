@@ -11,6 +11,8 @@
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
 #include "linkup/MCFidpNetworkProtocol.h"
+#include "lib/MCOptionalRef.h"
+#include "logistics/MCLogChat.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCDataReport.h"
 #include "network/MCGameDataHash.h"
@@ -779,6 +781,30 @@ public:
     /// </summary>
     void ShowChat(std::string_view text, MCChatKind kind);
 
+    /// <summary>Whom a line the player said went to (<see cref="SayInChat"/>).</summary>
+    enum class MCSent : uint8_t
+    {
+        Nobody,
+        Everyone,
+        Team,
+    };
+
+    /// <summary>
+    /// The player's chat line <paramref name="line"/> (the chat's bytes, MCChatView::AsChatBytes) said to everyone or to
+    /// their team, as 1998's chat boxes said it: sent, and put in <see cref="Chat"/> as it was sent. Nothing when empty
+    /// or without a session. Port fix (Redux HD): a player on no team, by the room's seats, says it to everyone, and it
+    /// shows so, whatever <paramref name="toTeam"/> asks.
+    /// </summary>
+    MCSent SayInChat(std::string_view line, bool toTeam);
+
+    /// <summary>
+    /// A chat message (its header too) come from player <paramref name="fromID"/>: in <see cref="Chat"/>, and announced by
+    /// what shows the chat now (the battle's or the menus' unseen mark and sound). Port fix (Redux HD): one that comes
+    /// while this game is still joining the room waits in the chat, for the room to show (the original heard it in its
+    /// script debugger alone).
+    /// </summary>
+    void ReceiveChat(uint32_t fromID, std::span<const uint8_t> message);
+
     /// <summary>
     /// Port-only (Redux HD): chat <paramref name="text"/> to <paramref name="toID"/> as <paramref name="kind"/> built in
     /// the message buffer (<see cref="SendChat"/>'s); its size.
@@ -1535,8 +1561,11 @@ public:
     int32_t ScenarioResult = 0;
     /// <summary>Each player's DPID and team.</summary>
     std::array<MCMPPlayerTeam, MaxLinkupPlayers> PlayerTeams{};
-    /// <summary>The chat handler (HandleAppChat; the logistics screens and the mission install their own).</summary>
-    std::function<void(MCFidpMessage& msg)> ChatCallback;
+    /// <summary>
+    /// The game's chat, which the room, the planning and the battle show: made with this game and gone with it, whatever
+    /// screens come and go.
+    /// </summary>
+    MCLogChat Chat;
     /// <summary>scenarioTime of the next mover update.</summary>
     float NextMoverUpdateTime = 0;
     /// <summary>Seconds between mover updates.</summary>
@@ -1627,6 +1656,13 @@ public:
 
 /// <summary>The multiplayer game, or null in a single-player game.</summary>
 std::shared_ptr<MCMultiPlayer> MultiPlayer();
+
+/// <summary>
+/// The multiplayer game's chat while the menus are up, whose room and planning show it: where the game's own lines about
+/// the room go ("Ann is back."), and those MCO's room passes on. None in a battle, as it loads or on its results, which
+/// never said them, nor without a multiplayer game.
+/// </summary>
+MCOptionalRef<MCLogChat> MenusChat();
 
 /// <summary>
 /// Player <paramref name="name"/> left the session screen: says so, and (OK, or 15 seconds) back to the main menu, or

@@ -11,7 +11,6 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "fakes/MCServiceScript.h"
 #include "fakes/MCUnansweredNet.h"
-#include "gui/MCGuiChatWindow.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpPlayer.h"
@@ -1170,10 +1169,10 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     CHECK(DialogText().empty());
     CHECK(!OnInternet());
     const std::string codeLine = std::format("Friends can join with code {}.", MCFakeGames::GameCode);
-    CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines,
+    CHECK(std::ranges::any_of(MultiPlayer()->Chat.Lines,
                               [&](const MCLogChat::HistoryLine& line) { return line.Text.contains(codeLine); }));
     // As the room's chat shows it: the code in its capitals.
-    CHECK(std::ranges::contains(MCChatView::Read(*GlobalLog()->Chat), codeLine, &MCChatView::MCLine::Text));
+    CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), codeLine, &MCChatView::MCLine::Text));
 
     // The service has the room as the list will show it: public (the window's default), its name, its players.
     REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
@@ -1188,8 +1187,8 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     // The host's network lists enough public games: the room's chat says this one isn't listed; it stays public.
     service.TellHost(R"({"t":"unlisted"})");
     const auto unlisted = [](const MCLogChat::HistoryLine& line) { return line.Text.contains("ISN'T LISTED"); };
-    REQUIRE(SettleUntil([&] { return std::ranges::any_of(GlobalLog()->Chat->Lines, unlisted); }));
-    CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines,
+    REQUIRE(SettleUntil([&] { return std::ranges::any_of(MultiPlayer()->Chat.Lines, unlisted); }));
+    CHECK(std::ranges::any_of(MultiPlayer()->Chat.Lines,
                               [](const MCLogChat::HistoryLine& line)
                               {
                                   return line.Text.contains(
@@ -1197,7 +1196,7 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
                                       "LISTED. PLAYERS CAN JOIN WITH ITS CODE.");
                               }));
     Settle();
-    CHECK_EQ(std::ranges::count_if(GlobalLog()->Chat->Lines, unlisted), 1);
+    CHECK_EQ(std::ranges::count_if(MultiPlayer()->Chat.Lines, unlisted), 1);
     CHECK(service.Room()->at("public") == true);
 
     // A mission picked: the list shows it.
@@ -1943,8 +1942,7 @@ namespace
             MCGameContext::Current().SetMultiPlayer(game);
             REQUIRE(missionStarted);
             REQUIRE(GlobalLog() == nullptr);
-            // (As a match's scenario has it: Bob's leave is said in the chat, and the match goes on with the others.)
-            game->ChatCallback = ScenarioChatCallback;
+            // (As in a match: Bob's leave is said in the chat, and the match goes on with the others.)
             NumLanPlayers = MatchPlayers;
             game->InMission = true;
             IsMPlayerGame = true;
