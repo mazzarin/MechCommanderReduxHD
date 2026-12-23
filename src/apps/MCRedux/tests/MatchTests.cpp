@@ -3388,11 +3388,23 @@ namespace
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         PlayerFrame();
 
-        for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
+        std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+        std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
+                      { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
+
+        // In co-op each player drops one: the team shares the mission's tonnage.
+        if (MCCoopSession::Current().has_value() && units.size() > 1)
+        {
+            units.resize(1);
+        }
+
+        for (const std::shared_ptr<MCLogPart>& unit : units)
         {
             CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
             CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
         }
+
+        PlayerSay(std::format("  {} units in the drop, {} tons of {}", units.size(), CurDeployTonnage, MaxDeployTonnage));
 
         PlayerFrame();
         REQUIRE(MCDeploy::CanBegin());
