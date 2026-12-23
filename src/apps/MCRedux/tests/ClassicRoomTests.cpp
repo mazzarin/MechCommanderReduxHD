@@ -446,6 +446,7 @@ namespace
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
         guest->SayItHas(features);
+        guest->VerifyMessages();
 
         if (MCCoopSession::Current().has_value())
         {
