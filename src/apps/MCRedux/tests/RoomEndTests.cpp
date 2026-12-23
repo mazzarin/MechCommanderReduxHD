@@ -2381,6 +2381,49 @@ TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION from the menus keeps the r
 }
 
 /// <summary>
+/// Port-only (Redux HD): a co-op host's room open again after the mission without BOB's, his game past the wait and still
+/// on its results: the host's RESTART into an update waits for his room, as it waits for a joiner's game to open it. His
+/// results would miss the word and he'd take the host's leaving for a lost connection. ANN's is open, and is no wait. Red
+/// before: his pings from the room before the mission counted. This game's internet game is a join of Bob's on the
+/// stand-in service, as RESTART comes back to internet rooms.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's restart waits for a guest whose room hasn't opened again after the mission")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29881", MCMatchFeature::Supported);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(SettleUntil(
+        [&] { return manager.GetPlayer(game.Ann.Id())->HeardPing && manager.GetPlayer(game.Bob.Id())->HeardPing; }));
+    ManualClock clock;
+    game.Results->Rematch();
+    REQUIRE(SettleUntil([&] { return !game.Ann.RoomEnds().empty() && !game.Bob.RoomEnds().empty(); }));
+    game.Ann.SendSeatsInPlace(manager.MyPlayerID);
+    Settle();
+    clock.Advance(MCRoomEnd::ReturnWait);
+    CheckRoomKept(game.Session);
+
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    UpdateReady();
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    CHECK(!MCLobbyUpdate::ReadyText().empty());
+
+    game.Bob.SendSeatsInPlace(manager.MyPlayerID);
+    CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
+}
+
+/// <summary>
 /// Port-only (the same): with a guest of 0.9.2 or earlier (no FromMenus), whose game doesn't go on in the session, the
 /// room is hosted again for everyone, as before: both guests told to join it again.
 /// </summary>

@@ -1927,6 +1927,7 @@ auto MCRoomEnd::MatchStarts() -> void
     // the mission"): nor a launcher's co-op NEXT MISSION or DONE.
     Way.reset();
     GoingOn.reset();
+    LateBack.clear();
     GoOnHeard = false;
     DoneChosen = false;
     // Port-only (Redux HD; SPEC-rematch.md): the match's players, none chosen; no next session yet.
@@ -2338,6 +2339,11 @@ auto MCRoomEnd::Rematching() -> bool
     // host's waits for it in MCRoomEnd::Done, to hand the room on), but the host's own REMATCH waits on it as before.
     return (Ending.has_value() && (!Ending->UnderResults || MCRematch::Own() == MCRematch::MCChoice::Rematch)) ||
            RematchAfterMatch() || GoingOn.has_value();
+}
+
+auto MCRoomEnd::RoomYetToOpen(uint32_t playerId) -> bool
+{
+    return std::ranges::contains(LateBack, playerId);
 }
 
 auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void
