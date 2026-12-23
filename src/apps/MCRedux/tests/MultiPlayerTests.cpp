@@ -2700,6 +2700,56 @@ TEST_CASE("network: the host drops a guest's queued order at no target, a unit's
 }
 
 /// <summary>
+/// What OB-068's fix relies on: a guest's order to all four lances says each of them, in the bits every release's host
+/// has read, and the host gives it to each one's units. (The fix itself is the parser's, tested in InterfaceTests.cpp.)
+/// </summary>
+TEST_CASE("network: a guest's order to four lances reaches all four on the host")
+{
+    constexpr size_t Lances = 4;
+    // MCMPPlayerOrderMessage::Flags: bits 1 to 4, a lance each.
+    constexpr uint8_t AllFour = 0x1e;
+    const MCTacticalOrder stop = PlayerOrder(MCTacticalOrderCode::Stop);
+
+    {
+        ClientGame guest;
+        guest.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        MCMultiPlayer& game = *guest.Game;
+        REQUIRE_EQ(game.Start(), 0);
+        std::vector<std::shared_ptr<MCMoverGroup>> lances;
+
+        for (size_t i = 0; i < Lances; i++)
+        {
+            lances.push_back(std::make_shared<MCMoverGroup>(static_cast<int32_t>(i)));
+        }
+
+        const std::vector<std::weak_ptr<MCMoverGroup>> picked(lances.begin(), lances.end());
+        MCTacticalOrder order = stop;
+        game.SendPlayerOrder(order, false, {}, picked, false);
+        CHECK_EQ(ReadLinkupMessage<MCMPPlayerOrderMessage>(game.Built(sizeof(MCMPPlayerOrderMessage))).Flags, AllFour);
+    }
+
+    const OrderedHost host;
+    std::vector<std::shared_ptr<FakeMover>> movers;
+
+    for (size_t i = 0; i < Lances; i++)
+    {
+        movers.push_back(std::make_shared<FakeMover>());
+        CommanderById(OrderedHost::Guest)->GetGroup(static_cast<int32_t>(i))->Add(movers.back());
+    }
+
+    MCTacticalOrder order = stop;
+    order.Pack();
+    OrderedHost::SendPacked({order.Data[0], order.Data[1]}, {}, AllFour);
+
+    // A lance's order goes to its units' pilots, each taking an order's id.
+    for (size_t i = 0; i < Lances; i++)
+    {
+        const MCTest::Scope scope(std::format("lance {}", i + 1));
+        CHECK_EQ(movers[i]->FakePilot->NextTacOrderId, 2);
+    }
+}
+
+/// <summary>
 /// A guest's order to no point says zeros for its way point, not the last message's bytes (a chat's letters): the hosts
 /// of earlier releases check it for every order.
 /// </summary>

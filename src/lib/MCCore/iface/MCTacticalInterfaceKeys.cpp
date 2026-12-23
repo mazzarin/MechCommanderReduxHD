@@ -529,6 +529,15 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     DeselectLance(SelectedLances[i].lock());
                 }
 
+                // OB-311 (fixed): the units stay picked, so the next order is theirs. The original's still went to the
+                // lances they had left, and nobody moved.
+                CommandParser->ClearSubjects();
+
+                for (const int32_t partId : SelectedMovers)
+                {
+                    CommandParser->AddSubject(partId);
+                }
+
                 PlaceCards();
             }
             else if (lanceToSelect >= 0)

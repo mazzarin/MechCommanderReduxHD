@@ -530,6 +530,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The move, run and jump arrows point from the units you have in play (OB-303). The original also counted a selected
   lance's 'Mech you had yet to find, as in "Escort Raven 'Mech to safety", or its lost leader, so the arrow could point
   the wrong way round.
+- All four lances take an order when they are picked by their keys (OB-068). In the original the last one picked, if you
+  had made it with MAKE LANCE, lit up and stood where it was.
+- The 'Mechs of a lance you break up with BREAK UP LANCES take your next order (OB-311). In the original they stayed
+  picked, but nobody moved until you picked them again.
 - A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
   original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
   found it.
@@ -989,7 +993,6 @@ These bugs are in the original MechCommander Gold. Some of these bugs are kept o
 
 ### Interface
 
-- With all four lances selected, the fourth isn't given the order.
 - The Ctrl+Alt+G cheat (gates stay closed) also destroys the player's targets.
 - About every 7 minutes one frame runs as a long 0.25-second step.
 - Dragging the resize handle of a title-less window resizes the screen instead.

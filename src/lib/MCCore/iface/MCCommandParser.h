@@ -23,9 +23,10 @@ public:
     /// </summary>
     static constexpr size_t MaxSubjects = 12;
     /// <summary>
-    /// The lances it orders. Kept quirk (OB-068): it takes only three, though the commander has four lances.
+    /// The lances it orders: all the commander has. OB-068 (fixed): the original took only three, so the last of four
+    /// made lances lit up as picked and was given no order.
     /// </summary>
-    static constexpr size_t MaxGroupSubjects = 3;
+    static constexpr size_t MaxGroupSubjects = 4;
 
     /// <summary>A parser whose orders go out through <paramref name="owner"/>'s order sink.</summary>
     explicit MCCommandParser(MCTacticalInterface& owner) : _Owner(owner) {}

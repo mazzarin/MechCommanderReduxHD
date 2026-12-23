@@ -45,7 +45,7 @@ auto MCCommandParser::AddSubject(std::weak_ptr<MCMoverGroup> group) -> bool
     const std::shared_ptr<MCMoverGroup> lance = group.lock();
     SDL_assert(lance != nullptr);
 
-    if (GroupSubjects.size() >= MaxGroupSubjects || _Owner.Battle().IsHidden(*lance))
+    if (_Owner.Battle().IsHidden(*lance))
     {
         return false;
     }
@@ -53,6 +53,11 @@ auto MCCommandParser::AddSubject(std::weak_ptr<MCMoverGroup> group) -> bool
     if (IsSubject(*lance))
     {
         return true;
+    }
+
+    if (GroupSubjects.size() >= MaxGroupSubjects)
+    {
+        return false;
     }
 
     // The lance's movers stop being single subjects.

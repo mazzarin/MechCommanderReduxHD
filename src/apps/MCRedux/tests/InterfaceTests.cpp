@@ -144,7 +144,7 @@ namespace
     }
 }
 
-TEST_CASE("iface: the parser orders twelve movers and, as the original, three lances (OB-068)")
+TEST_CASE("iface: the parser orders twelve movers and all four lances (OB-068)")
 {
     MCTacticalInterface iface;
     MCCommandParser parser(iface);
@@ -167,14 +167,17 @@ TEST_CASE("iface: the parser orders twelve movers and, as the original, three la
     CHECK(parser.AddSubject(lances[0]));
     CHECK(parser.AddSubject(lances[1]));
     CHECK(parser.AddSubject(lances[2]));
-    // OB-068: the fourth lance is refused although the commander has four.
-    CHECK(!parser.AddSubject(lances[3]));
+    // OB-068 (fixed): the original refused the fourth, though the commander has four.
+    CHECK(parser.AddSubject(lances[3]));
     CHECK(parser.IsSubject(*lances[2]));
-    CHECK(!parser.IsSubject(*lances[3]));
+    CHECK(parser.IsSubject(*lances[3]));
+
+    // One already there is not added twice.
+    CHECK(parser.AddSubject(lances[0]));
+    CHECK_EQ(parser.GroupSubjects.size(), lances.size());
 
     parser.RemoveSubject(*lances[0]);
     CHECK(!parser.IsSubject(*lances[0]));
-    CHECK(parser.AddSubject(lances[3]));
     CHECK_EQ(parser.GroupSubjects.size(), size_t{3});
 
     parser.ClearSubjects();
@@ -1325,4 +1328,161 @@ TEST_CASE_ISOLATED("game: a queued or a lance's jump past a 'Mech's reach is ref
     MCTacticalOrder near = jumpTo(openPointAway(WithinReach * reach));
     lance->HandleTacticalOrder(near, 1, {}, 0);
     CHECK(farthestMove() > WithinReach * reachMeters / 2.0);
+}
+
+namespace
+{
+    /// <summary>The campaign mission whose force has 'Mechs enough for four lances of two.</summary>
+    constexpr int32_t EightMechMission = 10;
+    constexpr size_t MadeLanceSize = 2;
+    /// <summary>F1 to F4, each lance's key.</summary>
+    constexpr std::array<int16_t, 4> LanceKeys = {0x3b, 0x3c, 0x3d, 0x3e};
+
+    void PressKey(int16_t scanCode, uint32_t modifiers = 0)
+    {
+        SendKey(scanCode, modifiers);
+        SendKey(scanCode, modifiers, false);
+    }
+
+    /// <summary>Makes four lances of two of the force's 'Mechs, as MAKE LANCE does.</summary>
+    /// <returns>Their units' part ids, a lance after another.</returns>
+    std::vector<int32_t> MakeFourLances(MCTacticalInterface& iface)
+    {
+        std::vector<std::shared_ptr<MCMover>> mechs;
+
+        for (const int32_t part : SelectWholeForce())
+        {
+            const auto mover = std::static_pointer_cast<MCMover>(ObjectList()->FindObjectFromPart(part));
+
+            if (mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
+            {
+                mechs.push_back(mover);
+            }
+        }
+
+        REQUIRE(mechs.size() >= LanceKeys.size() * MadeLanceSize);
+        std::vector<int32_t> parts;
+
+        for (size_t lance = 0; lance < LanceKeys.size(); lance++)
+        {
+            const auto first = mechs.begin() + static_cast<ptrdiff_t>(lance * MadeLanceSize);
+            const std::vector<std::shared_ptr<MCMover>> members(first, first + static_cast<ptrdiff_t>(MadeLanceSize));
+            iface.SetUnit(static_cast<int32_t>(lance), members, 0);
+            iface.Battle().SetLinked(static_cast<int32_t>(lance), true);
+
+            for (const std::shared_ptr<MCMover>& member : members)
+            {
+                parts.push_back(member->PartId);
+            }
+        }
+
+        return parts;
+    }
+
+    /// <summary>The orders a click on the ground gives what <paramref name="pick"/> picks.</summary>
+    std::vector<MCRecordedOrder> OrdersOf(MCTacticalInterface& iface, const std::function<void()>& pick)
+    {
+        const auto sink = std::make_shared<MCRecordingOrderSink>();
+        iface.SetOrderSink(sink);
+        pick();
+        iface.SetMode(MCInterfaceMode::None);
+        iface.MouseTarget = MCMouseTarget::Nothing;
+        iface.MouseObject.reset();
+        const auto [x, y] = ViewCentre();
+        Click(x, y);
+        iface.SetOrderSink(nullptr);
+        return sink->Orders;
+    }
+}
+
+/// <summary>
+/// OB-068 (fixed): four lances made with MAKE LANCE (Ctrl+F1 to F4) and picked by their keys all take the order,
+/// whichever is picked last. Red before: the last one's 'Mechs lit up as picked and stood where they were.
+/// </summary>
+TEST_CASE_ISOLATED("game: four lances made by the player and picked by their keys all take the order")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(EightMechMission));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+    MakeFourLances(*iface);
+
+    // Each lance picked last in turn: the first by its key alone, then the others added with Shift.
+    for (size_t start = 0; start < LanceKeys.size(); start++)
+    {
+        const MCTest::Scope scope(std::format("the first picked is lance {}", start + 1));
+        std::vector<int32_t> told;
+
+        for (const MCRecordedOrder& order : OrdersOf(*iface,
+                                                     [start]
+                                                     {
+                                                         for (size_t i = 0; i < LanceKeys.size(); i++)
+                                                         {
+                                                             PressKey(LanceKeys[(start + i) % LanceKeys.size()],
+                                                                      i == 0 ? 0 : KeyShift);
+                                                         }
+                                                     }))
+        {
+            if (order.ToLance)
+            {
+                told.push_back(order.Subject);
+            }
+        }
+
+        std::ranges::sort(told);
+        CHECK((told == std::vector<int32_t>{0, 1, 2, 3}));
+    }
+}
+
+/// <summary>
+/// OB-311 (fixed): the 'Mechs of a lance broken up with BREAK UP LANCES (F5) stay picked, and take the next order. Red
+/// before: they stayed lit, and the order went to the lance they had left.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lance picked and broken up takes the next order as its units")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int16_t BreakUpLances = 0x3f;
+    REQUIRE(MCTestGame::StartMission(EightMechMission));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+    const std::vector<int32_t> parts = MakeFourLances(*iface);
+    std::vector<int32_t> picked;
+    std::vector<int32_t> told;
+
+    // The first two lances, so more than one is broken up at once.
+    for (const MCRecordedOrder& order : OrdersOf(*iface,
+                                                 [&]
+                                                 {
+                                                     PressKey(LanceKeys[0]);
+                                                     PressKey(LanceKeys[1], KeyShift);
+                                                     PressKey(BreakUpLances);
+                                                     picked = iface->SelectedMovers;
+                                                 }))
+    {
+        CHECK(!order.ToLance);
+        told.push_back(order.Subject);
+    }
+
+    std::vector<int32_t> expected(parts.begin(), parts.begin() + static_cast<ptrdiff_t>(2 * MadeLanceSize));
+    std::ranges::sort(expected);
+    std::ranges::sort(picked);
+    std::ranges::sort(told);
+    CHECK((picked == expected));
+    CHECK((told == expected));
+    CHECK_EQ(HomeCommander()->GetGroup(0)->NumMovers(), 0);
+    CHECK_EQ(HomeCommander()->GetGroup(1)->NumMovers(), 0);
+
+    // The lances left as they were go on being ordered whole.
+    const std::vector<MCRecordedOrder> toThird = OrdersOf(*iface, [] { PressKey(LanceKeys[2]); });
+    REQUIRE_EQ(toThird.size(), size_t{1});
+    CHECK(toThird[0].ToLance);
+    CHECK_EQ(toThird[0].Subject, 2);
 }
