@@ -2293,10 +2293,13 @@ TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text
             CHECK_EQ(shown, std::format("{}: {}", GuestName, line.Shown));
             CHECK(line.Shown == longest || classic.size() == rows + 1);
 
-            // The text in one colour, all's.
-            const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(chat, WideHistory, 0);
+            // CLASSIC's: the name in its player's colour, then the text in one, all's.
+            MCLogChat alone;
+            alone.Lines.push_back(chat.Lines.back());
+            const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(alone, WideHistory, 0);
             REQUIRE(!runs.empty());
             CHECK(runs.back().Run.Font == WhiteFont);
+            CHECK(std::ranges::is_partitioned(runs, [](const auto& piece) { return piece.Run.Font != WhiteFont; }));
         }
     }
 
