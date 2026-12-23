@@ -7002,10 +7002,13 @@ namespace
         return uller;
     }
 
-    /// <summary>A unit's state as the salvage roll leaves it: disabled, or blown apart.</summary>
+    /// <summary>
+    /// A unit's state as the salvage roll leaves it: disabled, or blown apart; and whether the SALVAGE page lists it.
+    /// </summary>
     std::string SalvageWords(MCMover& mover)
     {
-        return std::format("disabled {} status {}\n", mover.IsDisabled() != 0, mover.Status);
+        return std::format("disabled {} status {} listed {}\n", mover.IsDisabled() != 0, mover.Status,
+                           TacticalInterface()->Battle().Salvage.Contains(mover));
     }
 
     /// <summary>This game's battle in <paramref name="style"/>, drawn, saved as shot <paramref name="name"/>_style.</summary>
