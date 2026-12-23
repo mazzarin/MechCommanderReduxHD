@@ -265,6 +265,12 @@ public:
     /// <returns>Whether it was opened (false when not hosting, or the session is another machine's).</returns>
     bool ReopenSession();
     /// <summary>
+    /// Port fix (Redux HD): the match the session was locked for is over on this machine, its room up again in the same
+    /// session: this machine holds it locked no more (a guest's launcher's game too, which took the host's lock for its
+    /// own). The host opens it to new players itself (<see cref="ReopenSession"/>).
+    /// </summary>
+    void ForgetLock() { _SessionLocked = false; }
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.

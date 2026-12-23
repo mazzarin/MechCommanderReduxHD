@@ -2256,6 +2256,13 @@ void MCMultiPlayer::ResetForNewGame()
         SessionManager->RemovePlayerFromGroup(HomeTeamGroupID, 0);
     }
 
+    // Port fix (Redux HD): the session's lock was the match's. A guest whose launcher started its game kept it back in the
+    // room, and listed the room in battle once it was left to it.
+    if (SessionManager != nullptr)
+    {
+        SessionManager->ForgetLock();
+    }
+
     ClearMatch();
 }
 

@@ -1281,7 +1281,7 @@ public:
 
     /// <summary>
     /// Clears the last match's rosters, check-ins, teams, timers and queues for the next game in the session: this machine's
-    /// player leaves its team's group there first.
+    /// player leaves its team's group there first, and the session is the match's no more (MCSessionManager::ForgetLock).
     /// </summary>
     void ResetForNewGame();
 

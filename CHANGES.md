@@ -783,6 +783,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A player has one seat in a co-op campaign. Before, the host could give another to a connection its player
   had lost, or to another computer with a copy of the same user folder.
 - **Redux HD.** The game's memory no longer grows by half a megabyte with each rematch.
+- **Redux HD.** An internet room that comes back from a match's planning is listed as open after it's left to a player
+  whose launcher started their game. Before, it was listed as in battle, and nobody could join.
 
 ### Graphics and Text
 
