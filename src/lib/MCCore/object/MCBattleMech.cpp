@@ -805,9 +805,7 @@ auto MCBattleMech::GetPositionFromHS(uint32_t hotSpot) -> MCVector3D
         }
     }
 
-    // Port fix: a 'Mech whose first frame hasn't come (CurrentFrame -1: one the mission hasn't brought into play) read
-    // hot spot 0 from in front of the packet, and the original whatever lay there in the heap. Read its first frame's.
-    const int32_t index = std::max(numFrames * static_cast<int32_t>(dataHotSpot) + frameNumber, 0);
+    const int32_t index = numFrames * static_cast<int32_t>(dataHotSpot) + frameNumber;
     const float offsetX = offsets[index * 3];
     const float offsetY = offsets[index * 3 + 1];
     const float offsetZ = offsets[index * 3 + 2];
