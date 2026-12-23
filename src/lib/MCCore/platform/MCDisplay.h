@@ -84,12 +84,6 @@ struct MCScreenFit
     /// (<see cref="MCDisplay::SharpScreen"/>), they are only where that makes the interface bigger.
     /// </summary>
     bool OwnPixels = false;
-    /// <summary>
-    /// Port-only: the screen's words alone are in its own pixels, and it's stretched over the whole window
-    /// (<see cref="MCDisplayOptions::Stretch"/>): they are (<see cref="OwnPixels"/>) only in a window that whole number
-    /// divides both ways. In any other its columns take a fraction, and the words are drawn smooth all the same.
-    /// </summary>
-    bool OnlyExact = false;
 };
 
 /// <summary>
@@ -658,8 +652,6 @@ private:
     /// <summary>The tallest a window-following screen gets (0: no limit).</summary>
     int _MaxHeight = 0;
     bool _FollowDisplayScale = false;
-    /// <summary>Port-only: the view stretched over the whole window (<see cref="MCDisplayOptions::Stretch"/>).</summary>
-    bool _Stretch = false;
     float _InterfaceScale = 1.0f;
     bool _FollowWindow = false;
     /// <summary>

@@ -1785,7 +1785,6 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         bool OwnPixels = true;
         int ScreenWidth = 0;
         int ScreenHeight = 0;
-        bool OnlyExact = false;
     };
 
     const MCWholeCase cases[] = {
@@ -1821,25 +1820,14 @@ TEST_CASE("presenter: AUTO's screen takes a whole number of the window's pixels 
         // A size chosen: as before, either way.
         {2560, 1440, 1.5f, true, 1280, 720},
         {2560, 1440, 1.5f, false, 1280, 720},
-        // Its words alone in its own pixels, stretched over the window: a smaller interface for them only where the
-        // window divides whole both ways (they'd be drawn smooth in 1921 columns, and the interface smaller for nothing).
-        {1920, 1200, MCDisplay::AutoInterface, true, 960, 600, true},
-        {1921, 1200, MCDisplay::AutoInterface, true, 864, 540, true},
-        {1920, 1201, MCDisplay::AutoInterface, true, 863, 540, true},
-        {1921, 1200, MCDisplay::AutoInterface, true, 960, 600},
-        // A bigger one as ever.
-        {2560, 1440, MCDisplay::AutoInterface, true, 853, 480, true},
     };
 
     for (const MCWholeCase& wholeCase : cases)
     {
-        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}, only exact {}", wholeCase.WindowWidth,
-                                        wholeCase.WindowHeight, wholeCase.InterfaceScale, wholeCase.OwnPixels,
-                                        wholeCase.OnlyExact));
-        const MCScreenFit fit{.MaxHeight = MaxUiResolution,
-                              .InterfaceScale = wholeCase.InterfaceScale,
-                              .OwnPixels = wholeCase.OwnPixels,
-                              .OnlyExact = wholeCase.OnlyExact};
+        MCTest::Scope scope(std::format("{}x{}, interface {}, own pixels {}", wholeCase.WindowWidth,
+                                        wholeCase.WindowHeight, wholeCase.InterfaceScale, wholeCase.OwnPixels));
+        const MCScreenFit fit{
+            .MaxHeight = MaxUiResolution, .InterfaceScale = wholeCase.InterfaceScale, .OwnPixels = wholeCase.OwnPixels};
         const SDL_Point screen =
             MCDisplay::FollowingScreenSize(wholeCase.WindowWidth, wholeCase.WindowHeight, 1.0f, fit);
         CHECK_EQ(screen.x, wholeCase.ScreenWidth);
