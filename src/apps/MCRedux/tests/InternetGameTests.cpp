@@ -590,3 +590,143 @@ TEST_CASE("internet game: a guest takes the game over when its host's computer g
     CHECK_EQ(ann->Place()->Code, std::string(Code));
     REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
 }
+
+namespace
+{
+    /// <summary>A socket to the stand-in service at <paramref name="path"/>, as a game's opens one.</summary>
+    std::unique_ptr<MCWebSocket> LineAt(MCFakeGamesService& service, std::string_view path)
+    {
+        return service.Opener()(std::format("{}{}", MCFakeGames::ServiceUrl, path));
+    }
+
+    /// <summary>The first message <paramref name="line"/> has heard since it was last asked; null for none.</summary>
+    Json Heard(MCWebSocket& line)
+    {
+        const std::vector<MCWebSocket::Message> heard = line.Take();
+        return heard.empty() ? Json() : Json::parse(heard.front().Data);
+    }
+
+    std::string TypeOf(const Json& message)
+    {
+        return message.is_object() ? message.value("t", std::string()) : std::string();
+    }
+
+    /// <summary>A room as a host's game says it: "BOB'S GAME", one player of four, no mission picked.</summary>
+    Json RoomSaid()
+    {
+        return Json{
+            {"t", "room"},   {"name", "BOB'S GAME"}, {"public", true}, {"max", 4}, {"players", Json::array({"BOB"})},
+            {"mission", ""}, {"battle", false}};
+    }
+}
+
+/// <summary>
+/// The tests' games service turns away what the real one does (the workspace's tools/cloudflare/games: game.js's join
+/// and comeBack, protocol.js's parseRoom), so a game that joins, comes back or says its room wrongly fails here as it
+/// would for a player: a game in battle or full takes no guest, a room that isn't one ends its host's game, a guest whose
+/// socket dropped is back in its place by its token, one that left isn't, and only one that has spoken takes a game over.
+/// </summary>
+TEST_CASE("internet game: the tests' service takes and refuses what the real one does")
+{
+    constexpr std::string_view HostPath = "/host?proto=1";
+    const std::string joinPath = std::format("/join/{}?proto=1", MCFakeGames::GameCode);
+    const auto returnPath = [](const Json& joined)
+    { return std::format("/game/{}?proto=1&token={}", MCFakeGames::GameCode, joined.value("token", std::string())); };
+
+    // What a room may say: each change to a good one, and whether it's still taken.
+    const std::string longest(24, 'A');
+    const std::vector<std::tuple<std::string_view, Json, bool>> rooms{
+        {"as a game says it", Json::object(), true},
+        {"the longest name", {{"name", longest}}, true},
+        {"a campaign that isn't one, left out alone", {{"coop", "none"}}, true},
+        {"a name too long", {{"name", longest + "A"}}, false},
+        {"a name of spaces", {{"name", "  "}}, false},
+        {"a name past ASCII", {{"name", "Jos\u00c3\u00a9"}}, false},
+        {"no word of its being public", {{"public", nullptr}}, false},
+        {"seven players at most", {{"max", 7}}, false},
+        {"one player at most", {{"max", 1}}, false},
+        {"no players", {{"players", Json::array()}}, false},
+        {"more players than its most", {{"max", 2}, {"players", Json::array({"A", "B", "C"})}}, false},
+        {"a player's name too long", {{"players", Json::array({std::string(17, 'A')})}}, false},
+        {"a mission's name too long", {{"mission", std::string(49, 'A')}}, false},
+        {"no word of its battle", {{"battle", "no"}}, false},
+    };
+
+    for (const auto& [what, change, taken] : rooms)
+    {
+        const MCTest::Scope scope(what);
+        MCFakeGamesService service;
+        const std::unique_ptr<MCWebSocket> host = LineAt(service, HostPath);
+        const std::unique_ptr<MCWebSocket> guest = LineAt(service, joinPath);
+        REQUIRE_EQ(TypeOf(Heard(*host)), "hosted");
+        REQUIRE_EQ(TypeOf(Heard(*guest)), "joined");
+        Json room = RoomSaid();
+        room.update(change);
+        host->SendText(room.dump());
+        CHECK_EQ(service.Room().has_value(), taken);
+        CHECK((host->GetState() == MCWebSocket::State::Open) == taken);
+        CHECK_EQ(TypeOf(Heard(*guest)), taken ? "" : "gone");
+    }
+
+    // Who may join: a room's players and battle, as its host says them, and the service's own most.
+    {
+        MCFakeGamesService service;
+        const std::unique_ptr<MCWebSocket> host = LineAt(service, HostPath);
+        REQUIRE_EQ(TypeOf(Heard(*host)), "hosted");
+        const auto joins = [&](Json change)
+        {
+            Json room = RoomSaid();
+            room.update(change);
+            host->SendText(room.dump());
+            const std::unique_ptr<MCWebSocket> guest = LineAt(service, joinPath);
+            return TypeOf(Heard(*guest));
+        };
+
+        CHECK_EQ(joins(Json::object()), "joined");
+        CHECK_EQ(joins({{"battle", true}}), "battle");
+        CHECK_EQ(joins({{"max", 2}, {"players", Json::array({"BOB", "ANN"})}}), "full");
+        CHECK_EQ(joins(Json::object()), "joined");
+    }
+
+    constexpr size_t MostGuests = 7;
+    MCFakeGamesService service;
+    const std::unique_ptr<MCWebSocket> host = LineAt(service, HostPath);
+    REQUIRE_EQ(TypeOf(Heard(*host)), "hosted");
+    std::vector<std::unique_ptr<MCWebSocket>> guests;
+    std::vector<Json> places;
+
+    for (size_t guest = 0; guest < MostGuests; ++guest)
+    {
+        guests.push_back(LineAt(service, joinPath));
+        places.push_back(Heard(*guests.back()));
+        REQUIRE_EQ(TypeOf(places.back()), "joined");
+    }
+
+    CHECK_EQ(TypeOf(Heard(*LineAt(service, joinPath))), "full");
+
+    // A guest whose socket dropped comes back to its place while the service has room for it; one that left has none.
+    guests[0]->CloseAway();
+    const std::unique_ptr<MCWebSocket> another = LineAt(service, joinPath);
+    CHECK_EQ(TypeOf(Heard(*another)), "joined");
+    CHECK_EQ(TypeOf(Heard(*LineAt(service, returnPath(places[0])))), "full");
+    guests[1]->Close();
+    const std::unique_ptr<MCWebSocket> back = LineAt(service, returnPath(places[0]));
+    const Json again = Heard(*back);
+    CHECK_EQ(TypeOf(again), "back");
+    CHECK_EQ(again.value("guest", std::string()), places[0].at("guest").get<std::string>());
+    CHECK_EQ(TypeOf(Heard(*LineAt(service, returnPath(places[1])))), "expired");
+
+    // The host gone: only a guest that has said something to it takes the game over.
+    back->SendText(Json{{"t", "signal"}, {"link", 1}, {"kind", "offer"}, {"text", "hello"}, {"mid", ""}}.dump());
+    host->CloseAway();
+    const auto takes = [&](const Json& place)
+    {
+        const std::unique_ptr<MCWebSocket> taker =
+            LineAt(service, std::format("/takeover/{}?proto=1&token={}", MCFakeGames::GameCode,
+                                        place.at("token").get<std::string>()));
+        return TypeOf(Heard(*taker));
+    };
+
+    CHECK_EQ(takes(places[2]), "expired");
+    CHECK_EQ(takes(places[0]), "hosted");
+}
