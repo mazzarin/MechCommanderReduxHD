@@ -971,12 +971,52 @@ TEST_CASE("tests: a run sharing this one's temporary folder leaves this run's se
     CHECK(std::filesystem::is_regular_file(folder / "prefs.cfg"));
 }
 
+namespace
+{
+    /// <summary>What the runner's own tests give a run of themselves: the fault it is to have, by this option.</summary>
+    constexpr std::string_view FaultOption = "runner-fault";
+    /// <summary>A test that doesn't end.</summary>
+    constexpr std::string_view NeverEnds = "never-ends";
+    /// <summary>A test that can't run on this machine.</summary>
+    constexpr std::string_view CantRun = "cant-run";
+    /// <summary>An assert after the last test.</summary>
+    constexpr std::string_view FailsAtEnd = "fails-at-end";
+    /// <summary>An assert once a test has passed, before the next.</summary>
+    constexpr std::string_view FailsBetween = "fails-between";
+    /// <summary>A test whose process ends as if it had passed, before it does.</summary>
+    constexpr std::string_view EndsEarly = "ends-early";
+    /// <summary>A test that holds the output's lock, and doesn't end.</summary>
+    constexpr std::string_view HoldsOutput = "holds-output";
+    /// <summary>A test that ends leaving a process of its own running, which holds its output (not on Windows).</summary>
+    constexpr std::string_view LeavesOne = "leaves-one";
+    /// <summary>A test that says the time it has, and one that starts it, asking for longer than its own.</summary>
+    constexpr std::string_view SaysTime = "says-time";
+    constexpr std::string_view AsksForLonger = "asks-for-longer";
+    /// <summary>A test that runs until the file this option names is there.</summary>
+    constexpr std::string_view WaitsForFile = "waits-for-file";
+    constexpr std::string_view FileOption = "runner-file";
+    /// <summary>What a test says the time it has after (<see cref="SaysTime"/>).</summary>
+    constexpr std::string_view TimeWords = "it has, in seconds: ";
+    /// <summary>What outlasts a test's time by far, and ends, so a run that doesn't end it fails rather than hangs.</summary>
+    constexpr std::chrono::seconds FarPast{30};
+    /// <summary>The time the runner's own tests give those that never end, and the others.</summary>
+    constexpr std::chrono::seconds ShortLife{2};
+    constexpr std::chrono::seconds LongLife{60};
+}
+
 /// <summary>
 /// A test of the game whose files are missing is skipped: counted and listed apart from those that passed, its run still
 /// green; with --missing-game fail it fails. A run of a name no test has fails, where it ended "0 of 0" as passed.
 /// </summary>
 TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passed, and a name no test has fails")
 {
+    // In the run that counts the skipped by why, the one for want of the game.
+    if (MCTest::Option(FaultOption) == CantRun)
+    {
+        MCTest::ReportMissingGame("the test's own reason");
+        return;
+    }
+
     constexpr std::string_view GameTest = "game: mission 1's screen matches the recorded frames";
     const ScratchFolder noGame("no-game");
     const std::pair<std::string, std::string> game("game", MCFileSystem::ToUtf8(noGame.Path()));
@@ -988,7 +1028,7 @@ TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passe
         const auto [passed, output] = MCTest::StartPeer(GameTest, {game}).get();
         const bool counted = output.contains("0 of 1 tests passed, 0 checks passed, 0 failed (") &&
                              output.contains(" ms), 1 skipped") && output.contains(skippedLine) &&
-                             output.contains(std::format("[ SKIP ] {} (", GameTest));
+                             output.contains(std::format("[ SKIP: no game ] {} (", GameTest));
 
         if (!CHECK(passed) || !CHECK(counted))
         {
@@ -1011,16 +1051,11 @@ TEST_CASE_ISOLATED("tests: a test without the game's files is skipped, not passe
 
 namespace
 {
-    /// <summary>What the runner's own tests give a run of themselves: the fault it is to have, by this option.</summary>
-    constexpr std::string_view FaultOption = "runner-fault";
-    /// <summary>A test that doesn't end.</summary>
-    constexpr std::string_view NeverEnds = "never-ends";
-    /// <summary>A test that can't run on this machine.</summary>
-    constexpr std::string_view CantRun = "cant-run";
-    /// <summary>An assert after the last test.</summary>
-    constexpr std::string_view FailsAtEnd = "fails-at-end";
     /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
     constexpr std::string_view NeverEndsTests = "tests: a test that never ends";
+    /// <summary>The one of them that shares its process with others.</summary>
+    constexpr std::string_view SharedNeverEnds =
+        "tests: a test that never ends among those of the runner's own process";
 
     /// <summary>
     /// In a run of the runner's with the fault, outlasts its test's time by far (and ends, so a run that doesn't end it
@@ -1029,8 +1064,6 @@ namespace
     /// <returns>Whether this is such a run.</returns>
     bool NeverEndsHere()
     {
-        constexpr std::chrono::seconds FarPast{30};
-
         if (MCTest::Option(FaultOption) != NeverEnds)
         {
             return false;
@@ -1058,15 +1091,15 @@ namespace
     /// </summary>
     void CheckEndedAndNamed(std::string_view filter, std::initializer_list<std::string_view> names)
     {
-        constexpr std::chrono::seconds Life{2};
         const auto [passed, output] =
-            MCTest::StartRun(filter, {{std::string(FaultOption), std::string(NeverEnds)}}, Life).get();
+            MCTest::StartRun(filter, {{std::string(FaultOption), std::string(NeverEnds)}}, ShortLife).get();
         bool named = CHECK(!passed);
 
         for (const std::string_view name : names)
         {
-            named = CHECK(output.contains(std::format("  ended after its {} seconds: {}\n", Life.count(), name))) &&
-                    CHECK(output.contains(std::format("  FAILED: {}\n", name))) && named;
+            named =
+                CHECK(output.contains(std::format("  ended after its {} seconds: {}\n", ShortLife.count(), name))) &&
+                CHECK(output.contains(std::format("  FAILED: {}\n", name))) && named;
         }
 
         if (!named)
@@ -1082,24 +1115,247 @@ namespace
 /// </summary>
 TEST_CASE_ISOLATED("tests: a test that never ends is ended at its time, named, and its run failed")
 {
-    if (NeverEndsHere())
+    // (In the run where the other kind leaves a process running, this is the isolated test that has the run start workers.)
+    if (NeverEndsHere() || MCTest::Option(FaultOption) == LeavesOne)
     {
         return;
     }
 
     CheckEndedAndNamed(NeverEndsTests, {"tests: a test that never ends is ended at its time, named, and its run failed",
-                                        "tests: a test that never ends among those of the runner's own process"});
+                                        SharedNeverEnds});
 }
 
 /// <summary>The one above's other kind: beside it in the process the others share, and alone in the runner's own.</summary>
-TEST_CASE("tests: a test that never ends among those of the runner's own process")
+TEST_CASE(SharedNeverEnds)
 {
     if (NeverEndsHere())
     {
         return;
     }
 
+    if (MCTest::Option(FaultOption) == LeavesOne)
+    {
+        // Past what the run waits, and no longer.
+        CHECK_EQ(std::system("sleep 20 &"), 0);
+        return;
+    }
+
     CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
+}
+
+/// <summary>
+/// A test that holds the output's lock as it hangs is ended at its time all the same: what ends it waited for the lock to
+/// say so, as long as the test held it.
+/// </summary>
+TEST_CASE("tests: a test holding its output's lock is ended at its time too")
+{
+    constexpr std::string_view Outlasted = "it outlasted its time";
+
+    if (MCTest::Option(FaultOption) == HoldsOutput)
+    {
+#ifdef _WIN32
+        _lock_file(stdout);
+#else
+        flockfile(stdout);
+#endif
+        std::this_thread::sleep_for(FarPast);
+        std::cout << Outlasted << std::endl;
+#ifdef _WIN32
+        _unlock_file(stdout);
+#else
+        funlockfile(stdout);
+#endif
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(HoldsOutput)}},
+                          std::nullopt, ShortLife)
+            .get();
+    const bool ended = CHECK(!output.contains(Outlasted));
+
+    if (!CHECK(!passed) || !ended)
+    {
+        ShowRun(output);
+    }
+}
+
+#ifndef _WIN32
+/// <summary>
+/// A run waits for a test's process no longer than the test's time and a little: one that left a process of its own
+/// holding its output held the run as long as that one took. It names the test, the last its process said it was at: one
+/// of those that share a process, whose run heard nothing of them until they had said a good deal or ended. (Started by
+/// the shell, so not on Windows.)
+/// </summary>
+TEST_CASE_ISOLATED("tests: a run waits no longer than a test's time for what the test left running")
+{
+    const auto [passed, output] =
+        MCTest::StartRun(NeverEndsTests, {{std::string(FaultOption), std::string(LeavesOne)}}, ShortLife).get();
+    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", SharedNeverEnds)));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
+}
+#endif
+
+namespace
+{
+    /// <summary>In a run of the runner's asking (<see cref="SaysTime"/>), says the time the running test has; whether it is one.</summary>
+    bool SaysTimeHere()
+    {
+        if (MCTest::Option(FaultOption) != SaysTime)
+        {
+            return false;
+        }
+
+        const std::optional<std::chrono::seconds> time = MCTest::TestTime();
+        std::cout << TimeWords << (time.has_value() ? std::format("{}", time->count()) : std::string("no end")) << "\n";
+        return true;
+    }
+
+    /// <summary>The time said in <paramref name="output"/> (<see cref="SaysTimeHere"/>); none for no end, or nothing said.</summary>
+    std::optional<int32_t> TimeSaid(std::string_view output)
+    {
+        const size_t said = output.find(TimeWords);
+        int32_t time = 0;
+
+        if (said == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view rest = output.substr(said + TimeWords.size());
+        return std::from_chars(rest.data(), rest.data() + rest.size(), time).ec == std::errc() ? std::optional(time)
+                                                                                               : std::nullopt;
+    }
+}
+
+/// <summary>A run that isn't told how long its tests have gives each fifteen minutes, so one that never ends is ended.</summary>
+TEST_CASE("tests: a test has fifteen minutes in a run that doesn't say")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    constexpr int32_t FifteenMinutes = 900;
+    const auto [passed, output] =
+        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}}, std::nullopt)
+            .get();
+
+    if (!CHECK(passed) || !CHECK_EQ(TimeSaid(output).value_or(0), FifteenMinutes))
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>
+/// A process a test starts has no more time than the test has left, whatever it asks for: a test ended at its time left
+/// its other players' games running, in its folder.
+/// </summary>
+TEST_CASE("tests: a test's peer has no more time than the test has left")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    if (MCTest::Option(FaultOption) == AsksForLonger)
+    {
+        const auto [passed, output] =
+            MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}},
+                              std::nullopt, std::chrono::hours(1))
+                .get();
+        CHECK(passed);
+        std::cout << output;
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(AsksForLonger)}},
+                          std::nullopt, LongLife)
+            .get();
+    const std::optional<int32_t> time = TimeSaid(output);
+    const bool within = CHECK(time.has_value()) && CHECK(*time >= 1) && CHECK(*time <= LongLife.count());
+
+    if (!CHECK(passed) || !within)
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>
+/// A process's end is heard as it ends, though one started at the same time runs on: that one held the other's output
+/// too, so a run took its test to be running still.
+/// </summary>
+TEST_CASE("tests: a process that has ended isn't waited for as long as one started with it")
+{
+    if (SaysTimeHere())
+    {
+        return;
+    }
+
+    if (MCTest::Option(FaultOption) == WaitsForFile)
+    {
+        const std::filesystem::path file = MCFileSystem::FromUtf8(MCTest::Option(FileOption).value_or(""));
+
+        while (!std::filesystem::exists(file))
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        return;
+    }
+
+    // Several, so that one's start meets the long one's on any machine.
+    constexpr int32_t Quick = 8;
+    const ScratchFolder folder("started-together");
+    std::vector<std::future<MCTest::PeerResult>> quick;
+
+    for (int32_t i = 0; i < Quick; ++i)
+    {
+        quick.push_back(
+            MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(SaysTime)}}));
+    }
+
+    const std::string file = folder / "ended";
+    std::future<MCTest::PeerResult> longOne =
+        MCTest::StartPeer(MCTest::CurrentTestName(),
+                          {{std::string(FaultOption), std::string(WaitsForFile)}, {std::string(FileOption), file}},
+                          std::nullopt, LongLife);
+
+    for (std::future<MCTest::PeerResult>& peer : quick)
+    {
+        CHECK(peer.get().first);
+    }
+
+    CHECK(longOne.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+    WriteFile(folder.Path() / "ended", Bytes("ended"));
+    CHECK(longOne.get().first);
+}
+
+/// <summary>
+/// A test whose process ends as if all were well before the test does (a call of exit in what it tests) fails: the run
+/// took the process's word for it.
+/// </summary>
+TEST_CASE_ISOLATED("tests: a test whose process ends before it does fails")
+{
+    if (MCTest::Option(FaultOption) == EndsEarly)
+    {
+        std::_Exit(EXIT_SUCCESS);
+    }
+
+    const auto [passed, output] =
+        MCTest::StartRun(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(EndsEarly)}}, LongLife)
+            .get();
+    const bool named = CHECK(output.contains(std::format("  FAILED: {}\n", MCTest::CurrentTestName())));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
 }
 
 /// <summary>
@@ -1128,6 +1384,111 @@ TEST_CASE("tests: a test this machine can't run is skipped, not passed, nor fail
     }
 }
 
+namespace
+{
+    /// <summary>What the runner's own tests that are skipped have in their names, one of each kind.</summary>
+    constexpr std::string_view SkippedTests = "is skipped, not passed, ";
+    /// <summary>The runner's option for a file it says its skipped tests in, without its dashes.</summary>
+    constexpr std::string_view SkipsToOption = "skips-to";
+}
+
+/// <summary>
+/// A run says how many of its tests were skipped for want of the game's files and how many this machine can't run, last
+/// and in the file it's given (a GitHub run's summary), which names them: on a machine without the game a graphics
+/// chip's tests going too was a number a little higher among hundreds.
+/// </summary>
+TEST_CASE("tests: a run says how many of its tests were skipped, for want of the game or by the machine")
+{
+    // A run told to fail the tests without the game's files hands that to its peers: the machine's alone is skipped.
+    const bool gameNeeded = MCTest::Option("missing-game").has_value();
+    const std::string counts = std::format("{} without the game's files, 1 this machine can't run", gameNeeded ? 0 : 1);
+    const int32_t skipped = gameNeeded ? 1 : 2;
+    const ScratchFolder folder("skips-to");
+    const std::string file = folder / "summary.md";
+    WriteFile(folder.Path() / "summary.md", Bytes("before\n"));
+    const auto [passed, output] =
+        MCTest::StartRun(SkippedTests,
+                         {{std::string(FaultOption), std::string(CantRun)}, {std::string(SkipsToOption), file}},
+                         LongLife)
+            .get();
+    const bool counted = CHECK(output.contains(std::format(" ms), {} skipped ({})\n", skipped, counts)));
+    std::ifstream in(folder.Path() / "summary.md");
+    const std::string said((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string machines = "<details><summary>This machine can't run</summary>\n\n```\n"
+                                 "tests: a test this machine can't run is skipped, not passed, nor failed for the "
+                                 "game's files\n```\n</details>\n\n";
+    const std::string games = "<details><summary>Without the game's files</summary>\n\n```\n"
+                              "tests: a test without the game's files is skipped, not passed, and a name no test has "
+                              "fails\n```\n</details>\n\n";
+    CHECK_EQ(said, std::format("before\n### {} of 2 tests skipped\n\n{}\n\n{}{}", skipped, counts, machines,
+                               gameNeeded ? std::string() : games));
+
+    if (!CHECK_EQ(passed, !gameNeeded) || !counted)
+    {
+        ShowRun(output);
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// The output, failing an assert the first time a test's line says it passed: past that test, before the next.
+    /// </summary>
+    class MCFailsOncePassed : public std::streambuf
+    {
+    public:
+        explicit MCFailsOncePassed(std::streambuf& to) : _To(to) {}
+
+    protected:
+        std::streamsize xsputn(const char* text, std::streamsize size) override
+        {
+            if (std::string_view(text, static_cast<size_t>(size)).starts_with("[   OK ]") &&
+                !std::exchange(_Failed, true))
+            {
+                Assert(false, 0, "a fault between two tests");
+            }
+
+            return _To.sputn(text, size);
+        }
+
+        int_type overflow(int_type letter) override
+        {
+            return traits_type::eq_int_type(letter, traits_type::eof()) ? traits_type::not_eof(letter)
+                                                                        : _To.sputc(traits_type::to_char_type(letter));
+        }
+
+        int sync() override { return _To.pubsync(); }
+
+    private:
+        std::streambuf& _To;
+        bool _Failed = false;
+    };
+}
+
+/// <summary>
+/// An assert between two tests, or between the last and the run's end (a thread a test left running), fails the run,
+/// which counted the check as failed and still passed.
+/// </summary>
+TEST_CASE("tests: an assert between two tests fails the run")
+{
+    if (MCTest::Option(FaultOption) == FailsBetween)
+    {
+        // The output's from here to the run's end.
+        static MCFailsOncePassed output(*std::cout.rdbuf());
+        MCTest::AtEnd([own = std::cout.rdbuf(&output)] { std::cout.rdbuf(own); });
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(FailsBetween)}}).get();
+    const bool counted = CHECK(output.contains("1 of 1 tests passed, 0 checks passed, 1 failed ("));
+
+    if (!CHECK(!passed) || !counted)
+    {
+        ShowRun(output);
+    }
+}
+
 /// <summary>
 /// An assert after a run's last test (in the steps that end it: the menus stopped, the HD readers, the settings' last
 /// save) fails the run, which counted only its tests.
@@ -1143,6 +1504,26 @@ TEST_CASE("tests: an assert after the last test fails the run")
     const auto [passed, output] =
         MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(FailsAtEnd)}}).get();
     const bool named = CHECK(output.contains("  FAILED: the run's end\n"));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
+}
+
+/// <summary>The same in the process the tests sharing one run in beside the workers: the run they're of fails too, naming it.</summary>
+TEST_CASE_ISOLATED("tests: an assert after the last test fails the run beside whose workers it was")
+{
+    // (With the one above, whose fault it is, this one is the isolated test that has a run start workers.)
+    if (MCTest::Option(FaultOption) == FailsAtEnd)
+    {
+        return;
+    }
+
+    const auto [passed, output] = MCTest::StartRun("tests: an assert after the last test fails the run",
+                                                   {{std::string(FaultOption), std::string(FailsAtEnd)}}, LongLife)
+                                      .get();
+    const bool named = CHECK(output.contains("  FAILED: the other 1 tests' process, which failed after them\n"));
 
     if (!CHECK(!passed) || !named)
     {

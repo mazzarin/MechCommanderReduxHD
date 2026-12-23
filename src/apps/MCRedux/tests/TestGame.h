@@ -316,6 +316,11 @@ namespace MCTestGame
     /// of its own (a thread's work, a picture's read) beside other tests. The test of that shortens it.
     /// </summary>
     inline std::chrono::seconds MostChangeWait{20};
+    /// <summary>
+    /// The game's seconds it has as well: its fades take 0.3 and its work a few frames, so past this and
+    /// <see cref="MostChangeWait"/> it never ends.
+    /// </summary>
+    inline constexpr float MostChangeGameSeconds = 20.0f;
 
     /// <summary>
     /// Runs frames of <paramref name="frameSeconds"/> until no change of screen runs or waits (a press's fade out, its
@@ -325,7 +330,8 @@ namespace MCTestGame
 
     /// <summary>
     /// Runs frames of <paramref name="frameSeconds"/> until the change of screen just asked for, and one queued behind
-    /// it, are done, and one more. One that never ends ends the test, named: it showed later as another failure.
+    /// it, are done, and one more; and any that one started. One that never ends ends the test, named: it showed later as
+    /// another failure.
     /// </summary>
     void RunWhileChanging(float frameSeconds);
 

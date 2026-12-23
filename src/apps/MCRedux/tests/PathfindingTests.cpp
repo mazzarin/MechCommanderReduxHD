@@ -396,7 +396,7 @@ namespace
         return check;
     }
 
-    /// <summary>Whether the map loaded; reports why not.</summary>
+    /// <summary>Whether the map loaded: the test is skipped without the game, and fails for a map it can't load.</summary>
     bool MapReady()
     {
         if (!MCTestGame::Available())
@@ -408,7 +408,7 @@ namespace
 
         if (!map.Ready)
         {
-            std::cout << "  map not loaded: " << map.Error << "\n";
+            FAIL_CHECK(std::format("mission 1's map isn't loaded: {}", map.Error));
         }
 
         return map.Ready;

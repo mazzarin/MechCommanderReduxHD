@@ -317,6 +317,57 @@ TEST_CASE_ISOLATED("game: a change of screen that never ends fails the test that
 }
 
 /// <summary>
+/// The tests' wait ends with no change of screen running: one that starts on its last frame is waited for too (the wait
+/// returned as it faded out), and one that ends on the last frame it allows did end.
+/// </summary>
+TEST_CASE_ISOLATED("game: the tests' wait for a change of screen ends with none running")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float Frame = 1.0f / 15.0f;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGame::RunWhileChanging(Frame);
+    const size_t before = MCScreenChange::Finished();
+    // Each starts on the frame after the one before's end: the press's on the next, one queued behind it on the wait's last.
+    constexpr size_t Changes = 2;
+    const auto started = std::make_shared<size_t>(0);
+    MCTestGame::OnPresent = [before, started]
+    {
+        // (A frame's present comes before its change's end.)
+        if (*started < Changes && MCScreenChange::Finished() - before == *started)
+        {
+            *started += MCScreenChange::Start({.Name = std::format("a test's {}", *started)}) ? 1 : 0;
+        }
+    };
+
+    MCTestGame::RunWhileChanging(Frame);
+    MCTestGame::OnPresent = {};
+    CHECK_EQ(*started, Changes);
+    CHECK(!MCScreenChange::Running());
+    CHECK_EQ(MCScreenChange::Finished(), before + Changes);
+
+    // As many frames as a change takes, each longer than its fades, then a wait of just as many.
+    constexpr float Long = 1.0f;
+    constexpr float Over = 1.001f;
+    float frames = 0.0f;
+    REQUIRE(MCScreenChange::Start({.Name = "a test's timed"}));
+
+    while (MCScreenChange::Running() && frames < MCTestGame::MostChangeGameSeconds)
+    {
+        MCTestGame::RunFrame(Long);
+        ++frames;
+    }
+
+    REQUIRE(frames > 1.0f && frames < MCTestGame::MostChangeGameSeconds);
+    MCTestGame::MostChangeWait = {};
+    REQUIRE(MCScreenChange::Start({.Name = "a test's last"}));
+    CHECK(MCTestGame::FinishChanges(MCTestGame::MostChangeGameSeconds / frames * Over));
+}
+
+/// <summary>
 /// BEGIN MISSION fades the briefing out live (it keeps drawing), straight into the loading screen fading in, without a
 /// dark frame between; the save, the menus' teardown and the load run behind the loading screen (the next change's job,
 /// live), which then fades out,

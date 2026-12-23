@@ -34,7 +34,7 @@ jobs:
           cmake --build src/mac/build --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Test
-        run: src/mac/build/mc_tests
+        run: src/mac/build/mc_tests --skips-to "$GITHUB_STEP_SUMMARY"
 
       # ditto keeps the app bundle's links and signature intact, which zip doesn't.
       - name: Package
@@ -86,9 +86,10 @@ jobs:
       - name: Build
         run: msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -m
 
-      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so.
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so, in
+      # the run's summary too.
       - name: Test
-        run: src\build\bin\x64\Release\mc_tests.exe
+        run: src\build\bin\x64\Release\mc_tests.exe --skips-to $env:GITHUB_STEP_SUMMARY
 
       - name: Package
         shell: pwsh

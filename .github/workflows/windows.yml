@@ -472,6 +472,7 @@ jobs:
         run: Get-Content src\build\generated\MCVersion.h
 
       # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
+      # run's summary says how many were for want of the game and how many the runner can't run, and names them. The
       # reports' backend asks the live reports Worker its region and sends it a report it refuses (nothing kept). The
       # internet games' WebSocket opens the games service's list (it hosts nothing) and must refuse badssl.com's hosts
       # with bad certificates. The isolated tests run as many at a time as the runner has processors (--jobs). The tests
@@ -480,7 +481,7 @@ jobs:
       - name: Test
         if: ${{ !inputs.commit }}
         timeout-minutes: 45
-        run: src\build\bin\x64\Release\mc_tests.exe --jobs $env:NUMBER_OF_PROCESSORS --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
+        run: src\build\bin\x64\Release\mc_tests.exe --jobs $env:NUMBER_OF_PROCESSORS --skips-to $env:GITHUB_STEP_SUMMARY --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
 
       # The setup (src/installer/windows), stamped with the version built into the exes, with the licences of the code
       # built into them, with a release's sizes as given, or a work build's: the live release's, each given one standing

@@ -710,6 +710,17 @@ TEST_CASE("internet game: the tests' service takes and refuses what the real one
     CHECK_EQ(TypeOf(Heard(*another)), "joined");
     CHECK_EQ(TypeOf(Heard(*LineAt(service, returnPath(places[0])))), "full");
     guests[1]->Close();
+    // By its token whole and in its own field, the first of the name: the service looks up no part of one.
+    const std::string token = places[0].at("token").get<std::string>();
+
+    for (const std::string& field :
+         {std::format("token={}0", token), std::format("xtoken={}", token), std::format("token=0&token={}", token)})
+    {
+        const MCTest::Scope scope(field);
+        CHECK_EQ(TypeOf(Heard(*LineAt(service, std::format("/game/{}?proto=1&{}", MCFakeGames::GameCode, field)))),
+                 "expired");
+    }
+
     const std::unique_ptr<MCWebSocket> back = LineAt(service, returnPath(places[0]));
     const Json again = Heard(*back);
     CHECK_EQ(TypeOf(again), "back");
@@ -728,5 +739,6 @@ TEST_CASE("internet game: the tests' service takes and refuses what the real one
     };
 
     CHECK_EQ(takes(places[2]), "expired");
+    CHECK_EQ(takes(Json{{"token", token + "0"}}), "expired");
     CHECK_EQ(takes(places[0]), "hosted");
 }

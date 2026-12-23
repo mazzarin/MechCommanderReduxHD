@@ -40,7 +40,8 @@ namespace MCTestFans
     /// For the scope's length, the game folder with fan campaigns got: a scratch folder (of <paramref name="group"/>)
     /// linking each of the install's own entries but its Campaigns\, with a Campaigns\ of its own holding
     /// <paramref name="manifests"/>, made the game root; the install's again after. <see cref="Linked"/> false where links
-    /// can't be made (Windows makes them only for administrators or in developer mode), the root left as it was.
+    /// can't be made (Windows makes them only for administrators or in developer mode), the root left as it was and the
+    /// test skipped.
     /// </summary>
     class MCFansGot
     {
@@ -72,8 +73,8 @@ namespace MCTestFans
 
                 if (error)
                 {
-                    std::cout << std::format("  fan campaigns got: can't link {} ({}), not checked here\n",
-                                             MCFileSystem::ToUtf8(entry.path()), error.message());
+                    MCTest::ReportSkip(std::format("fan campaigns got: can't link {}: {}",
+                                                   MCFileSystem::ToUtf8(entry.path()), error.message()));
                     return;
                 }
             }

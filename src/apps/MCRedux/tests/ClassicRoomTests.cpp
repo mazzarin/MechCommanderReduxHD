@@ -325,10 +325,10 @@ namespace
         return {MCClassicTokens::Lights::LightsLeft + InCorner, InCorner, true};
     }
 
-    /// <summary>The chat's scroll bar's up arrow.</summary>
-    MCSpot ChatUp()
+    /// <summary>The chat's scroll bar, <paramref name="down"/> its top (its up arrow).</summary>
+    MCSpot ChatBar(int32_t down)
     {
-        return {OptionPlaces::Left + Places::ScrollLeft + InCorner, OptionPlaces::Top + Places::HistoryTop + InCorner,
+        return {OptionPlaces::Left + Places::ScrollLeft + InCorner, OptionPlaces::Top + Places::HistoryTop + down,
                 true};
     }
 
@@ -433,7 +433,7 @@ namespace
 
         if (!options)
         {
-            controls.emplace_back("the chat's up arrow", ChatUp());
+            controls.emplace_back("the chat's up arrow", ChatBar(InCorner));
             controls.emplace_back("the chat's history", History(InCorner));
             return controls;
         }
@@ -697,9 +697,22 @@ namespace
         Settle();
         CHECK_EQ(Classic().Ticker, std::string(HostName));
 
-        // The chat's scroll bar: its up arrow, the wheel over the history.
+        // The chat's scroll bar: its arrows, its slider dragged past the top and past the foot, the wheel over the
+        // history.
+        constexpr int32_t FarOff = 100;
+        // In the slider from its top or its foot, past the pixel its place is rounded by.
+        constexpr int32_t OnSlider = MCClassicTokens::Scroll::ArrowHeight + 10;
         const int32_t end = Classic().ChatOffset;
-        Click(ChatUp());
+        Click(ChatBar(InCorner));
+        const int32_t up = Classic().ChatOffset;
+        CHECK(up < end);
+        Click(ChatBar(Places::HistoryShown - InCorner));
+        CHECK(Classic().ChatOffset > up);
+        Drag(ChatBar(Places::HistoryShown - OnSlider), ChatBar(-FarOff));
+        CHECK_EQ(Classic().ChatOffset, 0);
+        Drag(ChatBar(OnSlider), ChatBar(Places::HistoryShown + FarOff));
+        CHECK_EQ(Classic().ChatOffset, end);
+        Click(ChatBar(InCorner));
         CHECK(Classic().ChatOffset < end);
         Move(History(InCorner));
         MCScreenInput::RealWheel(-Players);
@@ -766,7 +779,6 @@ namespace
         }
 
         CHECK_EQ(Classic().FirstOption, most);
-        constexpr int32_t FarOff = 100;
         const MCSpot top = OptionTrack(InCorner);
         const MCSpot foot = OptionTrack(OptionPlaces::TrackHeight - InCorner);
         Drag(foot, OptionTrack(-FarOff / 2));
