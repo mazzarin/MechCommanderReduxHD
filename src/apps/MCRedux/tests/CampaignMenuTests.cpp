@@ -8930,26 +8930,25 @@ namespace
         constexpr uint32_t LookEvery = 1;
         MCTestGame::BootOptions.MenusStyle = style;
         StartFirstBriefing();
-        Shown().Hide();
         Shown().Close();
 
         const auto places = []
         {
             Rml::ElementList elements;
             MCCampaignMenu::Screen()->get().Document()->get().QuerySelectorAll(elements, "*");
-            std::vector<std::array<float, 4>> found;
+            std::map<const Rml::Element*, std::array<float, 4>> found;
 
             for (Rml::Element* const element : elements)
             {
                 const Rml::Vector2f at = element->GetAbsoluteOffset(Rml::BoxArea::Border);
                 const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
-                found.push_back({at.x, at.y, size.x, size.y});
+                found[element] = {at.x, at.y, size.x, size.y};
             }
 
             return found;
         };
 
-        std::vector<std::array<float, 4>> before;
+        std::map<const Rml::Element*, std::array<float, 4>> before;
 
         for (const MCScreenChange::MCPiece& piece : MCCampaignMenu::ShowPieces())
         {
@@ -8971,13 +8970,14 @@ namespace
 
         REQUIRE(MCCampaignMenu::Shown());
         REQUIRE(!before.empty());
-        const std::vector<std::array<float, 4>> after = places();
-        REQUIRE_EQ(after.size(), before.size());
+        // What showing itself adds (the keys' hints) wasn't there to place.
+        const std::map<const Rml::Element*, std::array<float, 4>> after = places();
         size_t moved = 0;
 
-        for (size_t element = 0; element < after.size(); ++element)
+        for (const auto& [element, place] : before)
         {
-            moved += after[element] != before[element] ? 1 : 0;
+            const auto now = after.find(element);
+            moved += now != after.end() && now->second != place ? 1 : 0;
         }
 
         CHECK_EQ(moved, size_t{0});
