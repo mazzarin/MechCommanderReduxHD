@@ -44,6 +44,7 @@
 #include "network/MCMapSettings.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "object/MCBattleMech.h"
 #include "object/MCTreeBuilding.h"
 #include "camera/MCCamera.h"
@@ -3193,14 +3194,14 @@ namespace
             return "between";
         }
 
-        return MCCampaignMenu::Shown()         ? "planning"
-               : MCTestGuest::InRoom()         ? "room"
-               : MCTestGuest::OnInternet()     ? "internet"
-               : MCTestGuest::OnLan()          ? "lan"
-               : MCTestGuest::OnAccess()       ? "multiplayer"
-               : MCTestGuest::OnMainMenu()     ? "main menu"
-               : MCScreenChange::HoldsInput()  ? "changing"
-                                               : "another screen";
+        return MCCampaignMenu::Shown()        ? "planning"
+               : MCTestGuest::InRoom()        ? "room"
+               : MCTestGuest::OnInternet()    ? "internet"
+               : MCTestGuest::OnLan()         ? "lan"
+               : MCTestGuest::OnAccess()      ? "multiplayer"
+               : MCTestGuest::OnMainMenu()    ? "main menu"
+               : MCScreenChange::HoldsInput() ? "changing"
+                                              : "another screen";
     }
 
     /// <summary>Whether the game is being taken over (0.9.4 on: none before says so).</summary>
@@ -3247,7 +3248,8 @@ namespace
             coop.has_value() && manager != nullptr && manager->CurrentSession() != nullptr)
         {
             const MCCoopCampaign& campaign = coop->get().Campaign;
-            text += std::format(" coop mission={} serial={} coophost={}", campaign.Mission, campaign.Serial, coop->get().Hosting);
+            text += std::format(" coop mission={} serial={} coophost={}", campaign.Mission, campaign.Serial,
+                                coop->get().Hosting);
 
             for (const auto& player : manager->GetPlayers(nullptr))
             {
@@ -3263,7 +3265,8 @@ namespace
             }
         }
 
-        if (GlobalLog() != nullptr && MCTestGuest::InRoom() && manager != nullptr && manager->CurrentSession() != nullptr)
+        if (GlobalLog() != nullptr && MCTestGuest::InRoom() && manager != nullptr &&
+            manager->CurrentSession() != nullptr)
         {
             const MCRoomModel& room = GlobalLog()->Room;
             text += std::format(" room \"{}\" hosting={} hostname={} map={} canstart={} waits=\"{}\"", room.Name(),
@@ -3271,8 +3274,8 @@ namespace
 
             for (const MCRoomModel::MCPlayer& player : room.Players())
             {
-                text += std::format(" ({}{}{} t{} s{})", player.Name, player.Host ? " host" : "", player.Me ? " me" : "",
-                                    player.Team, player.Slot);
+                text += std::format(" ({}{}{} t{} s{})", player.Name, player.Host ? " host" : "",
+                                    player.Me ? " me" : "", player.Team, player.Slot);
             }
         }
 
@@ -3286,9 +3289,9 @@ namespace
         if (MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             results.has_value() && Scenario() != nullptr && Mission() != nullptr && Mission()->ResultsUp())
         {
-            text += std::format(" rematch={} word=\"{}\" chosen={} choices=\"{}\"", results->get().RematchShown(),
-                                results->get().RematchWord(), results->get().RematchChosen(),
-                                results->get().ChoicesText());
+            text +=
+                std::format(" rematch={} word=\"{}\" chosen={} choices=\"{}\"", results->get().RematchShown(),
+                            results->get().RematchWord(), results->get().RematchChosen(), results->get().ChoicesText());
         }
 
         if (const std::string dialog = MCTestGuest::DialogText(); !dialog.empty())
@@ -3404,14 +3407,15 @@ namespace
             CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
         }
 
-        PlayerSay(std::format("  {} units in the drop, {} tons of {}", units.size(), CurDeployTonnage, MaxDeployTonnage));
+        PlayerSay(
+            std::format("  {} units in the drop, {} tons of {}", units.size(), CurDeployTonnage, MaxDeployTonnage));
 
         PlayerFrame();
         REQUIRE(MCDeploy::CanBegin());
         screen.PressBegin();
-        PlayerPlayTo("the battle", [] {
-            return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1;
-        });
+        PlayerPlayTo(
+            "the battle",
+            [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1; });
     }
 
     /// <summary>This player's units sent at the nearest enemy team's.</summary>
@@ -3465,12 +3469,15 @@ namespace
         std::istringstream words(order);
         std::string verb;
         words >> verb;
-        const auto word = [&words] {
+        const auto word = [&words]
+        {
             std::string next;
             words >> next;
             return next;
         };
-        const auto rest = [&words] {
+
+        const auto rest = [&words]
+        {
             std::string text;
             std::getline(words >> std::ws, text);
 
@@ -3502,11 +3509,13 @@ namespace
             MCGamesScreen& screen = *MCTestGuest::Games(MCGamesWhere::Internet);
             screen.SetCode(code);
             screen.PressJoin();
-            PlayerPlayTo("the room, or a word why not", [] {
-                const std::string dialog = MCTestGuest::DialogText();
-                return (MCTestGuest::InRoom() && MCTestGuest::InSession()) ||
-                       (!dialog.empty() && !dialog.starts_with("Joining the game"));
-            });
+            PlayerPlayTo("the room, or a word why not",
+                         []
+                         {
+                             const std::string dialog = MCTestGuest::DialogText();
+                             return (MCTestGuest::InRoom() && MCTestGuest::InSession()) ||
+                                    (!dialog.empty() && !dialog.starts_with("Joining the game"));
+                         });
         }
         else if (verb == "seat")
         {
@@ -3578,9 +3587,9 @@ namespace
             // The mission won, as a script's end sends it: every objective done.
             for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
             {
-                static_cast<void>(MCAblEffects::Make(
-                    {.Routine = MCAblRoutineKey::SetObjectiveStatus,
-                     .Integers = {i, static_cast<int32_t>(MCScenarioObjective::Succeeded)}}));
+                static_cast<void>(
+                    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                                        .Integers = {i, static_cast<int32_t>(MCScenarioObjective::Succeeded)}}));
             }
 
             MultiPlayer()->SendCoopEffects();
@@ -3591,7 +3600,8 @@ namespace
         else if (verb == "take")
         {
             // The match ended in the frame this game becomes its host: the shortest a player could give the others.
-            PlayerPlayTo("this game the match's host", [] { return MultiPlayer()->IsHost != 0 && MultiPlayer()->IsServer; });
+            PlayerPlayTo("this game the match's host",
+                         [] { return MultiPlayer()->IsHost != 0 && MultiPlayer()->IsServer; });
             ScenarioResult = BothSidesLost;
             MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
         }
@@ -3624,7 +3634,8 @@ namespace
         }
         else if (verb == "remove")
         {
-            RoomScreen()->PressRemove(PlayerCalled(word())->Id);
+            // The room's REMOVE and its question's answer.
+            REQUIRE(MCRemove::Player(PlayerCalled(word())->Id));
         }
         else if (verb == "ok")
         {

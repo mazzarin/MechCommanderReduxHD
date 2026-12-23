@@ -831,6 +831,20 @@ void MCIceTransport::CloseLocked(MCSocket::Handle handle)
 
 void MCIceTransport::Pump()
 {
+    // Scratch (the room trial): a game whose frames stopped a while.
+    {
+        static std::chrono::steady_clock::time_point last;
+        const auto at = std::chrono::steady_clock::now();
+
+        if (last != std::chrono::steady_clock::time_point{} && at - last >= std::chrono::milliseconds(250))
+        {
+            SDL_Log("TRACE pump gap %lld ms",
+                    static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(at - last).count()));
+        }
+
+        last = at;
+    }
+
     for (const MCIceSignaling::Heard& heard : _Signaling->Take())
     {
         Hear(heard);
@@ -853,6 +867,23 @@ void MCIceTransport::Pump()
         }
 
         Link& link = found->second;
+
+        // Scratch (the room trial): what each link carries, five times a second.
+        if (link.Ice != nullptr)
+        {
+            static std::map<uint32_t, std::chrono::steady_clock::time_point> traced;
+            const auto at = std::chrono::steady_clock::now();
+
+            if (at - traced[id] >= std::chrono::milliseconds(200))
+            {
+                traced[id] = at;
+                const MCIceLink::Traffic carried = link.Ice->Carried();
+                SDL_Log("TRACE link %u unsent %zu sent %llu received %llu rtt %lld", id, Unsent(link),
+                        static_cast<unsigned long long>(carried.BytesSent),
+                        static_cast<unsigned long long>(carried.BytesReceived),
+                        static_cast<long long>(carried.RoundTrip.value_or(std::chrono::milliseconds(-1)).count()));
+            }
+        }
 
         if (Unsent(link) > MaxUnsentBytes)
         {
