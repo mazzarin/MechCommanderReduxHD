@@ -1445,17 +1445,16 @@ TEST_CASE("directplay: the next in line asks the service for its silent host's g
 }
 
 /// <summary>
-/// Port-only (Redux HD): the service won't give the game: his socket is in again, or the question's closed with no answer.
-/// With her link to him up the session is as it was, the word forgotten, and only a further word asks again. With his
-/// goodbye read meanwhile it ends as he said; with her link gone it goes on without her, and she loses it at once.
+/// Port-only (Redux HD): the service won't give the game: his socket is in again. With her link to him up the session is
+/// as it was, the word forgotten, and only a further word asks again. With his goodbye read meanwhile it ends as he said;
+/// with her link gone it goes on without her, and she loses it at once.
 /// </summary>
 TEST_CASE("directplay: a no from the service, and the next in line leaves the session be until its host is away again")
 {
-    for (const MCHostAnswer no : {MCHostAnswer::Refused, MCHostAnswer::Unanswered})
     {
         ClockedMachines machines(29739);
         machines.OnInternet();
-        machines.ToAnn.Answer = no;
+        machines.ToAnn.Answer = MCHostAnswer::Refused;
         machines.HostIsHeard();
         machines.ToAnn.Words.Away++;
         machines.CheckNothingChanged();
@@ -1502,6 +1501,54 @@ TEST_CASE("directplay: a no from the service, and the next in line leaves the se
         machines.ToAnn.Answer = MCHostAnswer::Refused;
         CHECK(ClockedMachines::Lost(machines.Session.AnnMachine));
         CHECK_EQ(machines.ToAnn.Asked, 1);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the question for her silent host's game closed with no answer, her link to him up. It's no no:
+/// the service may have made her the host, its yes lost on the way, and says nothing more of it unasked. The session is as
+/// it was, and she asks again every 2 seconds, until he's heard (he lives, and the word is spent) or the service answers.
+/// Red before: she took it for a no, and asked nothing more until her link to him ended.
+/// </summary>
+TEST_CASE("directplay: a question the service never answered is asked again every 2 seconds while the host is silent")
+{
+    constexpr auto AskEvery = std::chrono::seconds(2);
+    constexpr auto Just = std::chrono::milliseconds(1);
+    constexpr int32_t Tries = 2;
+
+    for (const bool heard : {false, true})
+    {
+        ClockedMachines machines(29739);
+        machines.OnInternet();
+        machines.ToAnn.Answer = MCHostAnswer::Unanswered;
+        machines.HostIsHeard();
+        machines.ToAnn.Words.Away++;
+        machines.CheckNothingChanged();
+        machines.Pass(Silent);
+
+        for (int32_t asked = 1; asked <= Tries; asked++)
+        {
+            machines.CheckNothingChanged();
+            machines.CheckNothingChanged();
+            CHECK_EQ(machines.ToAnn.Asked, asked);
+            machines.Pass(AskEvery - Just);
+            machines.CheckNothingChanged();
+            CHECK_EQ(machines.ToAnn.Asked, asked);
+            machines.Pass(Just);
+        }
+
+        if (heard)
+        {
+            machines.HostIsHeard();
+            machines.Pass(LongSilence);
+            machines.CheckNothingChanged();
+            CHECK_EQ(machines.ToAnn.Asked, Tries);
+            continue;
+        }
+
+        machines.ToAnn.Answer = MCHostAnswer::Given;
+        CHECK(machines.AnnTakesOver());
+        CHECK_EQ(machines.ToAnn.Asked, Tries + 1);
     }
 }
 

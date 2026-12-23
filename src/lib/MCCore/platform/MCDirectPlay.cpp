@@ -142,7 +142,8 @@ namespace
     constexpr uint64_t HostLastBytesMs = 1000;
     /// <summary>
     /// Port-only (Redux HD): how often the next in line asks the games service for the game of a host its link to has
-    /// ended. The service has a host whose computer has gone without a word in until it has been silent 20 seconds.
+    /// ended, or again after a question that had no answer. The service has a host whose computer has gone without a word
+    /// in until it has been silent 20 seconds.
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
     /// <summary>
@@ -760,7 +761,7 @@ struct MCDirectPlay::Impl
     {
         /// <summary>It's out: the session stands as it is until its answer.</summary>
         bool Out = false;
-        /// <summary>The link to the hub gone: when it's asked next, and when it's given up.</summary>
+        /// <summary>When it may be asked next and, the link to the hub gone, when it's given up.</summary>
         uint64_t NextAt = 0;
         std::optional<uint64_t> Until;
     };
@@ -2191,7 +2192,7 @@ struct MCDirectPlay::Impl
         {
             LoseSession("its host has gone, and the games service didn't give this machine its game");
         }
-        else if (Server.Dead ? NowMs() >= Question.NextAt : HubIsAway())
+        else if (NowMs() >= Question.NextAt && (Server.Dead || HubIsAway()))
         {
             SDL_Log("MCDirectPlay: the host of \"%s\" %s; asking the games service for its game", Session.Name.c_str(),
                     Server.Dead ? "has gone" : "is away and silent");
@@ -2229,7 +2230,13 @@ struct MCDirectPlay::Impl
 
         if (!Server.Dead)
         {
-            Word = HubWord::None;
+            // No answer isn't a no: the service may have given this machine the game, its yes lost with the question's
+            // connection, and says no more of it unasked. The word stands, and it's asked again.
+            if (answer != MCHostAnswer::Unanswered)
+            {
+                Word = HubWord::None;
+            }
+
             return true;
         }
 
