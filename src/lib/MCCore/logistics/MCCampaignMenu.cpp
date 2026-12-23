@@ -534,7 +534,12 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // match's chat line, sent on Enter as the room's (OnChatLine).
     if (_Classic != nullptr)
     {
-        OnChatLine(MCCampaignMenu::ClassicSayId, [this](const std::string& line) { SayTyped(line); });
+        OnChatLine(MCCampaignMenu::ClassicSayId,
+                   [this](const std::string& line)
+                   {
+                       SayTyped(line);
+                       return true;
+                   });
         return;
     }
 
@@ -568,7 +573,12 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // by the others.
     for (const char* id : SayIds)
     {
-        OnChatLine(id, [this](const std::string& line) { SayTyped(line); });
+        OnChatLine(id,
+                   [this](const std::string& line)
+                   {
+                       SayTyped(line);
+                       return true;
+                   });
     }
 
     for (const char* id : ToIds)

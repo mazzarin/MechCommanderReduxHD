@@ -651,6 +651,12 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
                : std::string(GameColour);
 }
 
+bool MCChatView::CanSay()
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game == nullptr || game->SessionManager == nullptr || game->SessionManager->HasPlayerNumber;
+}
+
 std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)
 {
     using MCSent = MCMultiPlayer::MCSent;

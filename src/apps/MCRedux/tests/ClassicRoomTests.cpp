@@ -94,6 +94,7 @@ namespace
     constexpr std::string_view ResizeAddress = "127.0.0.1:29704";
     constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
     constexpr std::string_view MovedTeamsAddress = "127.0.0.1:29523";
+    constexpr std::string_view UnnumberedAddress = "127.0.0.1:29525";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1287,6 +1288,48 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
     REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
     Settle();
     CHECK_EQ(guest->ChatHeard(), (std::vector<std::string>{"Good luck", "Good luck"}));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a launcher's guest is in the room a moment before the host's players' numbers come, and what it
+/// says to everyone until then goes nowhere (MCSessionManager::SendMessageToGroup): Enter leaves the line in its box, and
+/// says it once the numbers are there. Red before: it showed as said, and nobody got it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line entered before the room has numbered this game stays in its box, in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(UnnumberedAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(UnnumberedAddress, GuestName);
+    guest->Watch(MCMPMessageType::Chat);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    constexpr std::string_view Line = "Lasers only?";
+
+    InEachLook(
+        [&manager, Line]
+        {
+            const size_t lines = MultiPlayer()->Chat.Lines.size();
+            TypeInChat(Line, false);
+            LaunchedFromLobby = true;
+            manager.HasPlayerNumber = false;
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string(Line));
+            CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines);
+            manager.HasPlayerNumber = true;
+            LaunchedFromLobby = false;
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+            CHECK_EQ(SayTyped(), std::string());
+            CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines + 1);
+        });
+
+    REQUIRE(SettleUntil([&guest] { return guest->ChatHeard().size() >= 2; }));
+    CHECK_EQ(guest->ChatHeard(), (std::vector{std::string(Line), std::string(Line)}));
 }
 
 /// <summary>

@@ -442,7 +442,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 
         _SayBox = document.GetElementById(SayId) != nullptr ? document.GetElementById(SayId)->GetObserverPtr()
                                                             : Rml::ObserverPtr<Rml::Element>();
-        OnChatLine(SayId, [this](const std::string& line) { SayTyped(line); });
+        OnChatLine(SayId, [this](const std::string& line) { return SayTyped(line); });
         ListenForRemove();
         return;
     }
@@ -526,7 +526,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
         OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
     }
 
-    OnChatLine(SayId, [this](const std::string& line) { SayTyped(line); });
+    OnChatLine(SayId, [this](const std::string& line) { return SayTyped(line); });
 }
 
 void MCRoomScreen::ListenForRemove()
@@ -1479,16 +1479,22 @@ void MCRoomScreen::PickTechBase(int8_t team, int8_t techBase)
     ShowControls();
 }
 
-void MCRoomScreen::SayTyped(const std::string& line)
+bool MCRoomScreen::SayTyped(const std::string& line)
 {
+    if (!MCChatView::CanSay())
+    {
+        return false;
+    }
+
     // Its player may have left the team it's for since the last frame.
     if (_Chat.TeamLeft(!line.empty(), ToTeam()))
     {
         EmptySay();
-        return;
+        return true;
     }
 
     Say(line, ToTeam());
+    return true;
 }
 
 void MCRoomScreen::Say(std::string_view text, bool toTeam)

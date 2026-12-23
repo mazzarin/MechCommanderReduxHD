@@ -690,6 +690,8 @@ auto MCBattleDeck::OnLoaded(Rml::ElementDocument& /*document*/) -> void
                    {
                        box->get().Blur();
                    }
+
+                   return true;
                });
 }
 
