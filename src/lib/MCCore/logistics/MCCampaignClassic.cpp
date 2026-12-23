@@ -375,6 +375,9 @@ void MCCampaignClassic::ShowPage(MCTab tab)
     if (_Page == MCTab::Briefing && tab != MCTab::Briefing)
     {
         StopMovie();
+        // Port-only: what's in hand goes back as BRIEFING is left (the page changing by itself, once its pictures are
+        // in): put back as BRIEFING returned, it had left the force by then, and went into the drop without it.
+        PutCarryBack();
     }
 
     if (_Page == MCTab::Purchasing)

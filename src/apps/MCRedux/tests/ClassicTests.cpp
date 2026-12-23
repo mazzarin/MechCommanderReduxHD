@@ -1394,6 +1394,58 @@ TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY bet
     }
 }
 
+/// <summary>
+/// Port-only (0.9.5): CLASSIC's page changes with a unit lifted off its drop slot (a bar's press whose page waited for its
+/// pictures): it goes back into its slot as BRIEFING is left. Still in the hand, the unit taken out of the force
+/// meanwhile was put in its old slot as BRIEFING came back, in the drop and not in the force.
+/// </summary>
+TEST_CASE_ISOLATED("game: a unit in hand as CLASSIC leaves BRIEFING goes back into its slot then, not on the way back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace MCClassicTokens::Campaign;
+    using MCTab = MCCampaignScreen::MCTab;
+    constexpr int32_t InTile = 20;
+    constexpr int32_t RoomyTons = 10000;
+    constexpr std::pair<int32_t, int32_t> Map = {480, 180};
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    ShowPage(MCTab::Briefing);
+    SettleSales();
+    GlobalLog()->LocalDropSlot.fill(true);
+    MaxDeployTonnage = RoomyTons;
+    MCDeploy::Changed();
+    const std::vector<std::shared_ptr<MCLogMech>> force = GlobalLog()->ForceMechList->Mechs;
+    REQUIRE(force.size() >= 2);
+
+    for (size_t slot : {size_t{0}, size_t{1}})
+    {
+        REQUIRE(MCDeploy::Lift(*force[slot]) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*force[slot], std::nullopt) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::SlotUnit(slot) == force[slot]);
+    }
+
+    SettleSales();
+    StageDrag(OddSlotLeft + InTile, SlotTops[0] + InTile, Map.first, Map.second, LogisticsDragFrames, false);
+    REQUIRE(MCDeploy::SlotUnit(1) == nullptr);
+    ShowPage(MCTab::MechBay);
+    CHECK(MCDeploy::SlotUnit(1) == force[1]);
+    StageLetGo(Map.first, Map.second);
+    SettleSales();
+
+    // Out of the force, and so out of the drop.
+    REQUIRE(MCPlanningActions::LeaveForce(*force[1]).has_value());
+    ShowPage(MCTab::Briefing);
+    SettleSales();
+    CHECK(force[1]->Deployed == 0);
+    CHECK(MCDeploy::SlotUnit(1) == nullptr);
+    CHECK(MCDeploy::SlotUnit(0) == force[0]);
+}
+
 namespace
 {
     using MCShelf = MCClassicInventory::MCTab;
