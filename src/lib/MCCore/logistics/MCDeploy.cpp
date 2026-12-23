@@ -48,6 +48,11 @@ namespace
     /// <summary>Port-only (Redux HD): a ready co-op guest asked the host to pick again, its answer awaited.</summary>
     bool TheUnreadyAsked = false;
     /// <summary>
+    /// Port-only (Redux HD): a co-op guest pressed BEGIN MISSION with orders the host hasn't answered: held as a ready
+    /// player, and said to be one once they are (MCDeploy::ReadyOnceAnswered).
+    /// </summary>
+    bool TheReadyWaits = false;
+    /// <summary>
     /// Port-only (Redux HD): a co-op player's drop being put back (MCDeploy::PutBackKept): its steps aren't told to the
     /// other players, only where it ends.
     /// </summary>
@@ -124,7 +129,24 @@ namespace
             units += deploy.Unit >= 0 || deploy.Vehicle >= 0 ? 1 : 0;
         }
 
-        MultiPlayer()->SendCoopDrop(CurDeployTonnage, units, MCDeploy::Locked());
+        MultiPlayer()->SendCoopDrop(CurDeployTonnage, units, MCDeploy::Locked() && !TheReadyWaits);
+    }
+
+    /// <summary>This player said ready to the match's others, with 1998's line in the chat.</summary>
+    void SayReady()
+    {
+        // Port-only (Redux HD): a co-op player's drop, ready, goes before its ready message, so the host weighs the team's
+        // drop with its tons when it is the last to be ready (HandleAppReadyForBattle).
+        TellCoopDrop();
+        MultiPlayer()->SendReadyForBattle();
+        // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
+        std::string text =
+            MCFormatPrintf(LoadGameString(ReadyString, ReadyStringLength).c_str(),
+                           MCChatView::AsNameBytes(MultiPlayer()->SessionManager->MyPlayer()->Name).c_str());
+        // The original's 304-byte buffer.
+        text.resize(std::min(text.size(), ReadyChatMost));
+        // Port-only (Redux HD): marked the game's notice, so the room's chat shows it as the game's (MCChatKind).
+        MultiPlayer()->SendChat(0, text.data(), MCChatKind::Notice);
     }
 
     /// <summary>
@@ -851,20 +873,18 @@ auto MCDeploy::Begin() -> MCBegin
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, a change of it
     // waiting (MCPlanningActions::Tend sends it at most every quarter second), sent before it readies: sending reads the
-    // seat back and puts its drop back, which a locked drop refuses.
-    MCPlanningActions::SendOwnSeat();
+    // seat back and puts its drop back, which a locked drop refuses. A guest's slider's last place waits so too.
+    MCPlanningActions::SendWaiting();
     SetLocked(true);
-    // Port-only (Redux HD): a co-op player's drop, ready, goes before its ready message, so the host weighs the team's
-    // drop with its tons when it is the last to be ready (HandleAppReadyForBattle).
-    TellCoopDrop();
-    MultiPlayer()->SendReadyForBattle();
-    // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
-    std::string text = MCFormatPrintf(LoadGameString(ReadyString, ReadyStringLength).c_str(),
-                                      MCChatView::AsNameBytes(MultiPlayer()->SessionManager->MyPlayer()->Name).c_str());
-    // The original's 304-byte buffer.
-    text.resize(std::min(text.size(), ReadyChatMost));
-    // Port-only (Redux HD): marked the game's notice, so the room's chat shows it as the game's (MCChatKind).
-    MultiPlayer()->SendChat(0, text.data(), MCChatKind::Notice);
+    // Port-only (Redux HD): a co-op guest's orders not yet answered can still change its force, and its drop with it: the
+    // mission mustn't start on it till they are.
+    TheReadyWaits = MCPlanningActions::Waiting();
+
+    if (!TheReadyWaits)
+    {
+        SayReady();
+    }
+
     return MCBegin::Ready;
 }
 
@@ -895,8 +915,9 @@ auto MCDeploy::PickAgain() -> bool
     }
 
     // The host's game starts the mission, so its own player is unready at once. A guest's asks first, its drop as it
-    // was ready till the answer: the start may be on its way, and every game plays the drops it has then.
-    if (MultiPlayer()->IsHost)
+    // was ready till the answer: the start may be on its way, and every game plays the drops it has then. (One not yet
+    // said to be ready has nothing to ask: the start waits for it.)
+    if (MultiPlayer()->IsHost || TheReadyWaits)
     {
         Unready();
         return true;
@@ -906,6 +927,25 @@ auto MCDeploy::PickAgain() -> bool
     TheRevision++;
     MultiPlayer()->SendCoopUnready(MultiPlayer()->ServerID);
     return true;
+}
+
+auto MCDeploy::ReadyOnceAnswered() -> void
+{
+    if (!TheReadyWaits || MCPlanningActions::Waiting())
+    {
+        return;
+    }
+
+    TheReadyWaits = false;
+
+    if (CanBegin())
+    {
+        SayReady();
+        return;
+    }
+
+    SDL_Log("Co-op drop: this player's drop can't begin once its orders are answered; it picks again");
+    Unready();
 }
 
 auto MCDeploy::PickAgainAnswered() -> void
@@ -922,8 +962,9 @@ auto MCDeploy::PickAgainAnswered() -> void
 auto MCDeploy::SetLocked(bool locked) -> void
 {
     TheLock = locked;
-    // (A drop locked again as its seat is replaced, PutBackKept, still awaits its answer.)
+    // (A drop locked again as its seat is replaced, PutBackKept, still awaits its answer, or its orders'.)
     TheUnreadyAsked = TheUnreadyAsked && locked;
+    TheReadyWaits = TheReadyWaits && locked;
     TheRevision++;
 }
 

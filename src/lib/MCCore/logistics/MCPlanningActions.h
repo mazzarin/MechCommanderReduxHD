@@ -114,6 +114,11 @@ namespace MCPlanningActions
     /// every game holds the seat as the host leaves the planning with it.
     /// </summary>
     void SendOwnSeat();
+    /// <summary>
+    /// What waits to go to the other games sent now, before this player says it's ready (MCDeploy::Begin): the co-op
+    /// host's own seat (<see cref="SendOwnSeat"/>), a guest's repair slider's last place.
+    /// </summary>
+    void SendWaiting();
 
     /// <summary>A co-op guest's order answered: what it was, the answer, and the sentence a refusal says.</summary>
     struct MCAnswered

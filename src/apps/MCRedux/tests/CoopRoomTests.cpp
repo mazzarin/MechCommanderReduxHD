@@ -174,6 +174,7 @@ namespace
     constexpr std::string_view HostsFirstPort = "29675";
     constexpr std::string_view HireGonePort = "29676";
     constexpr std::string_view DropAndOrdersPort = "29677";
+    constexpr std::string_view ReadyWaitsPort = "29678";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -6028,4 +6029,100 @@ TEST_CASE_ISOLATED("game: a co-op guest's drop stays whole as the host answers o
     REQUIRE(MCDeploy::TakeOut(1));
     REQUIRE(waitFor([&dropsTold] { return ReadLinkupMessage<MCMPCoopDropMessage>(dropsTold().back()).Units == 1; }));
     CHECK_EQ(dropsTold().size(), before + 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest presses BEGIN MISSION with orders the
+/// host hasn't answered, a repair's slider's last place not even sent. That goes first; the guest is held as a ready
+/// player from the press (its button too), and says it's ready once every order is answered, its drop as the answers left
+/// it. Pressed again meanwhile, it picks again at once. A drop that can't begin any more isn't ready.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op guest says it's ready once the host has answered its orders, its slider's place first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(ReadyWaitsPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t me = game.SessionManager->MyPlayerID;
+    const std::shared_ptr<MCLogVehicle> vehicle = SeatForOrders();
+    const MCAsGuestOf guest(*ironside);
+    MCCoopHostSide::MCHostsGame host;
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    BuyOnePart();
+    const auto moved =
+        MCPlanningActions::MoveKnob(*mech, MCMechBay::KnobsOf(*mech), MCMechBay::MCKnob::Armor, MCMechBay::KnobRight);
+    REQUIRE(moved.has_value());
+    REQUIRE(moved->has_value());
+    REQUIRE(MCDeploy::Lift(*mech) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Send(*mech, std::nullopt) == MCDeploy::MCRefusal::None);
+    REQUIRE_EQ(MCPlanningActions::OrdersOut().size(), size_t{1});
+    const auto toldReady = [&game] { return game.CoopDropSent.has_value() && std::get<2>(*game.CoopDropSent); };
+
+    MCCampaignScreen& screen = *MCCampaignMenu::Screen();
+    screen.PressBegin();
+    CHECK(MCDeploy::Locked());
+    CHECK(MCDeploy::CanPickAgain());
+    CHECK_EQ(MCPlanningActions::OrdersOut().size(), size_t{2});
+    CHECK(MCPlanningActions::OrdersOut().back().Op == MCCoopOp::MoveKnob);
+    host.TakeOrders();
+
+    for (const size_t out : {size_t{2}, size_t{1}})
+    {
+        const MCTest::Scope scope(std::format("{} out", out));
+        MCPlanningActions::Tend();
+        CHECK_EQ(MCPlanningActions::OrdersOut().size(), out);
+        CHECK(MCDeploy::Locked());
+        CHECK(!CheckedIn(me));
+        CHECK(!toldReady());
+        CHECK_EQ(host.Answer(), MCCoopAnswer::Done);
+    }
+
+    MCPlanningActions::Tend();
+    CHECK(MCDeploy::Locked());
+    CHECK(CheckedIn(me));
+    CHECK(toldReady());
+    const MCLogMech::ArmorPoints& armour = GlobalLog()->ForceMechList->Mechs.front()->Armor[0];
+    CHECK_EQ(armour.CurArmor, armour.MaxArmor);
+    CHECK(MCDeploy::SlotUnit(0) == GlobalLog()->ForceMechList->Mechs.front());
+
+    // The same again, taken back before the answer: no word to the host is needed, and the answer readies no one.
+    const auto unready = []
+    {
+        MCDeploy::PickAgain();
+        MCMPLongMessage word{};
+        word.Header = PlainHeader(MCMPMessageType::CoopUnready);
+        HandleAppCoopUnready(MultiPlayer()->HostID, LinkupBytes(word));
+        REQUIRE(!MCDeploy::Locked());
+    };
+
+    unready();
+    REQUIRE(!CheckedIn(me));
+    BuyOnePart();
+    screen.PressBegin();
+    CHECK(MCDeploy::Locked());
+    CHECK(!CheckedIn(me));
+    screen.PressBegin();
+    CHECK(!MCDeploy::Locked());
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    MCPlanningActions::Tend();
+    CHECK(!MCDeploy::Locked());
+    CHECK(!CheckedIn(me));
+
+    // Over the drop's limit by the time it's answered: not ready, the drop the player's again.
+    BuyOnePart();
+    screen.PressBegin();
+    REQUIRE(MCDeploy::Locked());
+    MaxDeployTonnage = CurDeployTonnage - 1;
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    MCPlanningActions::Tend();
+    CHECK(!MCDeploy::Locked());
+    CHECK(!CheckedIn(me));
+    CHECK(!toldReady());
 }

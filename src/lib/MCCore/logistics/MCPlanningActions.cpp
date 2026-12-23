@@ -3,6 +3,7 @@
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -659,6 +660,8 @@ void MCPlanningActions::Tend()
         session->get().TellTopUps();
     }
 
+    MCDeploy::ReadyOnceAnswered();
+
     // A guest's knob dragged: its last place sent at most every OwnSeatGap.
     if (TheKnobWanted.has_value() && (!TheKnobSent.has_value() || SDL_GetTicks() - *TheKnobSent >= OwnSeatGap))
     {
@@ -687,6 +690,12 @@ void MCPlanningActions::SendOwnSeat()
     TheOwnSeatChanged = false;
     TheOwnSeatSent = SDL_GetTicks();
     session->get().OwnSeatChanged();
+}
+
+void MCPlanningActions::SendWaiting()
+{
+    SendKnob();
+    SendOwnSeat();
 }
 
 std::optional<MCPlanningActions::MCAnswered> MCPlanningActions::TakeAnswer()
