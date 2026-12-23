@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCMock.h"
+#include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
+#include "fakes/MCManualClock.h"
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
 #include "ai/MCMoveGeometry.h"
@@ -2748,6 +2750,148 @@ TEST_CASE("network: a guest's order to four lances reaches all four on the host"
         const MCTest::Scope scope(std::format("lance {}", i + 1));
         CHECK_EQ(movers[i]->FakePilot->NextTacOrderId, 2);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest's move orders are timed for its match's report (network/MCOrderTimes.h): from the click
+/// to the host's first update with one of its units on the order, and to the first step of a unit that stood at the
+/// click. Not timed: a second click before the first's answer, an order the host's updates never showed, a unit whose
+/// numbers aren't the host's (taken over from a player who left), a step before the answer (an earlier order's), and one
+/// that never comes.
+/// </summary>
+TEST_CASE("network: a guest's move orders are timed to the host's answer and to their units' first step")
+{
+    constexpr uint64_t NanosecondsPerMs = 1'000'000;
+    constexpr double PlayedMilliseconds = 130'000.0;
+
+    /// <summary>A unit whose place the test moves.</summary>
+    class PlacedMover : public FakeMover
+    {
+    public:
+        MCVector3D GetPosition() override { return At; }
+        MCVector3D At{100.0f, 100.0f, 0.0f};
+    };
+
+    ClientGame client;
+    MCManualClock& clock = client.Scope.Context().SetClock(std::make_unique<MCManualClock>());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    MCMultiPlayer& game = *client.Game;
+    const auto first = std::make_shared<PlacedMover>();
+    const auto second = std::make_shared<PlacedMover>();
+    game.AddToMoverRoster(first);
+    game.AddToMoverRoster(second);
+    const auto wait = [&clock](uint64_t milliseconds) { clock.Advance(milliseconds * NanosecondsPerMs); };
+    const auto click = [&game](std::initializer_list<MCOrderTimes::MCOrdered> units)
+    { game.OrderTimes.Given(std::vector(units)); };
+
+    // The host's next update, with each unit on an order (0: none).
+    const auto update = [&game](uint8_t firstOrder, uint8_t secondOrder)
+    {
+        std::vector<uint8_t> message =
+            Message(MCMPMessageType::MoverUpdate, {static_cast<uint8_t>(game.MoverUpdateSequence), 0});
+        constexpr int32_t chunks = 4;
+
+        for (int32_t i = 0; i < chunks; i++)
+        {
+            PutWord(message, 0);
+        }
+
+        message.push_back(firstOrder);
+        message.push_back(secondOrder);
+        HandleAppMoverUpdate(1, message);
+    };
+
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, false);
+    MCTelemetry::MatchBegan(false, MCTelemetry::MCMatchRoute::Unknown);
+
+    // The first order, to a unit standing: answered after 400 ms (an update on no order says nothing), its first step at
+    // 650.
+    click({{first, 1}});
+    wait(200);
+    game.OrderTimes.Look();
+    update(0, 0);
+    wait(200);
+    update(1, 0);
+    wait(250);
+    first->At.X += 0.1f;
+    game.OrderTimes.Look();
+
+    // The next, given on the move: answered after 500 ms, its steps saying nothing. The click after it, before its
+    // answer, isn't timed, nor is that one's answer taken for another's.
+    wait(1000);
+    first->Velocity.X = 10.0f;
+    click({{first, 2}});
+    wait(300);
+    first->At.X += 5.0f;
+    game.OrderTimes.Look();
+    click({{first, 3}});
+    wait(200);
+    update(2, 0);
+    first->At.X += 5.0f;
+    game.OrderTimes.Look();
+    wait(300);
+    update(3, 0);
+
+    // One the updates never show (done, or refused, between two of them): the order after it isn't its answer.
+    wait(1000);
+    first->Velocity.X = 0.0f;
+    click({{first, 4}});
+    wait(5000);
+    click({{first, 5}});
+    wait(600);
+    update(5, 0);
+    first->At.X += 1.0f;
+    game.OrderTimes.Look();
+
+    // One to both: answered as the first of them is on it, after 300 ms. The second steps first, for an order before
+    // it; then the first's own step, at 700.
+    wait(1000);
+    click({{first, 6}, {second, 1}});
+    wait(100);
+    second->At.Y += 1.0f;
+    game.OrderTimes.Look();
+    wait(200);
+    update(6, 0);
+    wait(100);
+    update(6, 1);
+    second->At.Y += 1.0f;
+    game.OrderTimes.Look();
+    wait(300);
+    first->At.X += 1.0f;
+    game.OrderTimes.Look();
+
+    // A unit taken over from a player who left: the host has it on their fortieth order, this game counts from its own
+    // first.
+    wait(1000);
+    second->FakePilot->LastTacOrderId = 40;
+    click({{second, 2}});
+    wait(100);
+    update(6, 41);
+    second->At.Y += 1.0f;
+    game.OrderTimes.Look();
+
+    // A unit already where it was sent: answered after 200 ms, and given up on after half a minute.
+    wait(1000);
+    click({{first, 7}});
+    wait(200);
+    update(7, 41);
+    wait(31'000);
+    game.OrderTimes.Look();
+    first->At.X += 1.0f;
+    game.OrderTimes.Look();
+
+    // The numbers go round from 255 to 1.
+    first->FakePilot->LastTacOrderId = 0xff;
+    click({{first, 1}});
+    wait(350);
+    update(1, 41);
+    MCTelemetry::Frame(PlayedMilliseconds);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(reports.Log->Requests[0].second.contains(
+        R"("network":{"orderAnswers":{"count":5,"p50":350,"p95":500},"orderMoves":{"count":2,"p50":650,"p95":700}})"));
 }
 
 /// <summary>

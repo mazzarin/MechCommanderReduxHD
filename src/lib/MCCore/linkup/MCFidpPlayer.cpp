@@ -4,6 +4,8 @@
 #include "linkup/MCSessionManager.h"
 #include "lib/MCFatal.h"
 
+#include <numeric>
+
 MCFidpPlayer::MCFidpPlayer(uint32_t id, const DPNAME& name, uint32_t flags)
     : Name(LinkupName(name.ShortName, 0x7f)), LongName(LinkupName(name.LongName, 0xff)), Id(id), Flags(flags)
 {
@@ -43,6 +45,19 @@ int32_t MCFidpPlayer::AverageLatency()
     return LastAverageLatency;
 }
 
+std::optional<int32_t> MCFidpPlayer::MeasuredLatency()
+{
+    std::scoped_lock lock(CriticalSection);
+
+    if (LatenciesMeasured == 0)
+    {
+        return std::nullopt;
+    }
+
+    // The history fills from its start, so what isn't measured yet is 0 and adds nothing.
+    return std::accumulate(Latencies.begin(), Latencies.end(), 0) / LatenciesMeasured;
+}
+
 uint8_t MCFidpPlayer::SendCountOf(const MCFidpMessage& msg) const
 {
     return LinkupSendCount(msg.Buffer(), PlayerNumber);
@@ -66,6 +81,7 @@ std::shared_ptr<MCFidpMessage> MCFidpPlayer::RemoveFromVerifyList(uint8_t sendCo
     {
         LastLatency = static_cast<uint32_t>((now - msg->SendTime) / MCSessionManager::TicksPerMs());
         Latencies[LatencyIndex] = static_cast<int32_t>(LastLatency);
+        LatenciesMeasured = std::min(LatenciesMeasured + 1, LatencyHistory);
         LatencyIndex++;
 
         if (LatencyIndex >= LatencyHistory)

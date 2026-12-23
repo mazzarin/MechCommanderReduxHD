@@ -60,6 +60,19 @@ namespace
     constexpr int32_t MaxLoadReports = 10;
     /// <summary>The refusals over the game's data (DataRefused) a run reports at most: each once, of a few maps.</summary>
     constexpr size_t MaxDataReports = 10;
+    /// <summary>
+    /// Port-only (Redux HD): the network's delays' histogram: a bucket a millisecond to five seconds, the last holding
+    /// the longer ones.
+    /// </summary>
+    constexpr size_t DelayBuckets = 5001;
+    /// <summary>
+    /// Port-only (Redux HD): the players a match's report has round trips to at most: five others, and those who come
+    /// back into it as new players.
+    /// </summary>
+    constexpr size_t MaxRoundTripPlayers = 16;
+    /// <summary>The middle and the slow end, as the reports' percentiles take them.</summary>
+    constexpr double MedianShare = 0.5;
+    constexpr double SlowShare = 0.95;
     /// <summary>What the server is given of a string from the system (a model's name, a frame), at most.</summary>
     constexpr size_t MaxTextLength = 200;
 
@@ -209,6 +222,35 @@ namespace
         }
     };
 
+    /// <summary>Port-only (Redux HD): delays over a match, in milliseconds.</summary>
+    struct MCDelays
+    {
+        std::vector<uint32_t> Histogram = std::vector<uint32_t>(DelayBuckets);
+        int64_t Count = 0;
+        int64_t Worst = 0;
+
+        void Add(std::chrono::milliseconds took)
+        {
+            const int64_t milliseconds = std::max<int64_t>(took.count(), 0);
+            Histogram[std::min(static_cast<size_t>(milliseconds), DelayBuckets - 1)]++;
+            Count++;
+            Worst = std::max(Worst, milliseconds);
+        }
+    };
+
+    /// <summary>Port-only (Redux HD): a match's network, for its report (MCTelemetry::MatchBegan).</summary>
+    struct MCMatchNetwork
+    {
+        bool Server = false;
+        MCTelemetry::MCMatchRoute Route = MCTelemetry::MCMatchRoute::Unknown;
+        /// <summary>When the battle began (MCPort::Milliseconds, the clock the messages are timed by).</summary>
+        uint32_t Began = 0;
+        /// <summary>The round trips to each player: by its session ID, which stays here.</summary>
+        std::map<uint32_t, MCDelays> RoundTrips;
+        MCDelays OrderAnswers;
+        MCDelays OrderMoves;
+    };
+
     /// <summary>The scenario being played.</summary>
     struct MCPlay
     {
@@ -221,6 +263,8 @@ namespace
         int32_t PlayersLost = 0;
         /// <summary>Port-only (Redux HD): the co-op missions that drifted (CoopDrift).</summary>
         int32_t CoopDrifts = 0;
+        /// <summary>Port-only (Redux HD): a match's network, from its battle's start.</summary>
+        std::optional<MCMatchNetwork> Network;
         Clock::time_point LoadStart;
         /// <summary>Port-only: the load's end, when it came before the play's start (PlayLoaded).</summary>
         std::optional<Clock::time_point> LoadEnd;
@@ -389,6 +433,35 @@ namespace
     private:
         std::string _Text = "{";
     };
+
+    /// <summary>
+    /// The bucket of <paramref name="histogram"/> that holds the sample at <paramref name="share"/> of them all; none of an
+    /// empty one.
+    /// </summary>
+    std::optional<size_t> BucketAt(std::span<const uint32_t> histogram, double share)
+    {
+        const uint64_t total = std::accumulate(histogram.begin(), histogram.end(), uint64_t{0});
+
+        if (total == 0)
+        {
+            return std::nullopt;
+        }
+
+        const auto wanted = std::max<uint64_t>(static_cast<uint64_t>(std::ceil(share * static_cast<double>(total))), 1);
+        uint64_t seen = 0;
+
+        for (size_t i = 0; i < histogram.size(); i++)
+        {
+            seen += histogram[i];
+
+            if (seen >= wanted)
+            {
+                return i;
+            }
+        }
+
+        return histogram.size() - 1;
+    }
 
     /// <summary>The strings as a JSON array.</summary>
     std::string JsonArray(std::span<const std::string> items)
@@ -797,8 +870,8 @@ namespace
     MCJsonObject& FrameTimes(MCJsonObject& json, const MCTally& tally)
     {
         return json.Number("minutes", tally.Seconds / SecondsPerMinute)
-            .Number("p50", MCTelemetry::Percentile(tally.Histogram, 0.5))
-            .Number("p95", MCTelemetry::Percentile(tally.Histogram, 0.95))
+            .Number("p50", MCTelemetry::Percentile(tally.Histogram, MedianShare))
+            .Number("p95", MCTelemetry::Percentile(tally.Histogram, SlowShare))
             .Number("p99", MCTelemetry::Percentile(tally.Histogram, 0.99))
             .Number("worst", tally.WorstMilliseconds)
             .Integer("over33", static_cast<int64_t>(FramesOver(tally.Histogram, HitchMilliseconds)))
@@ -949,6 +1022,102 @@ namespace
                    });
     }
 
+    /// <summary>Port-only (Redux HD): a match's way to its host as its report says it; none when it isn't known.</summary>
+    std::optional<std::string_view> RouteName(MCTelemetry::MCMatchRoute route)
+    {
+        switch (route)
+        {
+            case MCTelemetry::MCMatchRoute::Launcher:
+                return "launcher";
+            case MCTelemetry::MCMatchRoute::Direct:
+                return "direct";
+            case MCTelemetry::MCMatchRoute::Relay:
+                return "relay";
+            case MCTelemetry::MCMatchRoute::Network:
+                return "network";
+            case MCTelemetry::MCMatchRoute::Unknown:
+                break;
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="delays"/>' delay at <paramref name="share"/> of them, in milliseconds: past
+    /// the histogram's end, the worst.
+    /// </summary>
+    int64_t DelayAt(const MCDelays& delays, double share)
+    {
+        const size_t bucket = BucketAt(delays.Histogram, share).value_or(0);
+        return bucket + 1 < DelayBuckets ? static_cast<int64_t>(bucket) : delays.Worst;
+    }
+
+    /// <summary>Port-only (Redux HD): how many <paramref name="delays"/> there were, their median and 95th percentile.</summary>
+    MCJsonObject DelaysJson(const MCDelays& delays)
+    {
+        MCJsonObject json;
+        json.Integer("count", delays.Count)
+            .Integer("p50", DelayAt(delays, MedianShare))
+            .Integer("p95", DelayAt(delays, SlowShare));
+        return json;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): adds the match's network to <paramref name="report"/> as its "network", where there is
+    /// anything to say: a guest's way to its host, the round trips (a guest's to its host; the host's to each guest,
+    /// in the order of their own figures, so not even who joined first is said), and how long a guest's move orders took.
+    /// </summary>
+    void AddNetwork(MCJsonObject& report, const std::optional<MCMatchNetwork>& network)
+    {
+        if (!network.has_value())
+        {
+            return;
+        }
+
+        MCJsonObject json;
+        const std::optional<std::string_view> route = RouteName(network->Route);
+
+        if (route.has_value())
+        {
+            json.Text("route", *route);
+        }
+
+        if (!network->RoundTrips.empty())
+        {
+            std::vector<std::string> roundTrips;
+
+            for (const MCDelays& delays : network->RoundTrips | std::views::values)
+            {
+                roundTrips.push_back(DelaysJson(delays).Integer("worst", delays.Worst).Close());
+            }
+
+            std::ranges::sort(roundTrips);
+            std::string array;
+
+            for (const std::string& roundTrip : roundTrips)
+            {
+                array += (array.empty() ? "" : ",") + roundTrip;
+            }
+
+            json.Raw("roundTrips", "[" + array + "]");
+        }
+
+        if (network->OrderAnswers.Count > 0)
+        {
+            json.Raw("orderAnswers", DelaysJson(network->OrderAnswers).Close());
+        }
+
+        if (network->OrderMoves.Count > 0)
+        {
+            json.Raw("orderMoves", DelaysJson(network->OrderMoves).Close());
+        }
+
+        if (const std::string text = json.Close(); text != MCJsonObject().Close())
+        {
+            report.Raw("network", text);
+        }
+    }
+
     /// <summary>The match just played, sent.</summary>
     void SendMatch()
     {
@@ -963,6 +1132,7 @@ namespace
                                                    .Integer("playersLost", Play.PlayersLost)
                                                    .Integer("coopDrifts", Play.CoopDrifts)
                                                    .Close());
+        AddNetwork(report, Play.Network);
         AddMenus(report, menus);
         SendReport(report.Close(),
                    [menus](bool sent)
@@ -1700,6 +1870,47 @@ auto MCTelemetry::CoopDrift() -> void
     }
 }
 
+auto MCTelemetry::MatchBegan(bool server, MCMatchRoute route) -> void
+{
+    // The host's start may come before this game's own play begins (PlayStarted).
+    if ((Play.Loading || Play.Running) && Play.Match)
+    {
+        Play.Network = MCMatchNetwork{.Server = server, .Route = route, .Began = MCPort::Milliseconds()};
+    }
+}
+
+auto MCTelemetry::RoundTrip(uint32_t player, std::chrono::milliseconds took, bool toGuest) -> void
+{
+    if (!Play.Running || !Play.Network.has_value() || Play.Network->Server != toGuest ||
+        took > std::chrono::milliseconds(MCPort::Milliseconds() - Play.Network->Began))
+    {
+        return;
+    }
+
+    std::map<uint32_t, MCDelays>& roundTrips = Play.Network->RoundTrips;
+
+    if (roundTrips.contains(player) || roundTrips.size() < MaxRoundTripPlayers)
+    {
+        roundTrips[player].Add(took);
+    }
+}
+
+auto MCTelemetry::OrderAnswered(std::chrono::milliseconds took) -> void
+{
+    if (Play.Running && Play.Network.has_value())
+    {
+        Play.Network->OrderAnswers.Add(took);
+    }
+}
+
+auto MCTelemetry::OrderMoved(std::chrono::milliseconds took) -> void
+{
+    if (Play.Running && Play.Network.has_value())
+    {
+        Play.Network->OrderMoves.Add(took);
+    }
+}
+
 auto MCTelemetry::MovieFellBehind() -> void
 {
     if (Reporting())
@@ -1884,28 +2095,9 @@ auto MCTelemetry::MessageOut(uint16_t type, size_t bytes) -> void
 
 auto MCTelemetry::Percentile(std::span<const uint32_t> histogram, double share) -> double
 {
-    const uint64_t total = std::accumulate(histogram.begin(), histogram.end(), uint64_t{0});
-
-    if (total == 0)
-    {
-        return 0.0;
-    }
-
     // The bucket that holds the frame at that share, by its upper edge.
-    const auto wanted = static_cast<uint64_t>(std::ceil(share * static_cast<double>(total)));
-    uint64_t seen = 0;
-
-    for (size_t i = 0; i < histogram.size(); i++)
-    {
-        seen += histogram[i];
-
-        if (seen >= std::max<uint64_t>(wanted, 1))
-        {
-            return static_cast<double>(i + 1) * BucketMilliseconds;
-        }
-    }
-
-    return static_cast<double>(histogram.size()) * BucketMilliseconds;
+    const std::optional<size_t> bucket = BucketAt(histogram, share);
+    return bucket.has_value() ? static_cast<double>(*bucket + 1) * BucketMilliseconds : 0.0;
 }
 
 auto MCTelemetry::AskFirst(std::string_view country, int64_t day) -> bool

@@ -17,6 +17,12 @@ auto MCTacOrderQueue::PopFront() -> void
     _Orders.erase(_Orders.begin());
 }
 
+auto NextTacOrderIdAfter(int32_t id) -> int32_t
+{
+    constexpr int32_t last = 0xff;
+    return id == last ? 1 : id + 1;
+}
+
 auto CompareTacOrderId(int32_t id1, int32_t id2) -> int32_t
 {
     if (id1 < 0xf1)

@@ -3,6 +3,8 @@
 #include "fakes/MCFakeGamesService.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "lib/MCRandomId.h"
+#include "linkup/MCSessionManager.h"
+#include "main/MCTelemetry.h"
 #include "network/MCInternetGame.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
@@ -221,6 +223,15 @@ TEST_CASE("internet game: a host's game made on the service, a guest's link open
                              guest->Update() != MCInternetGame::Stage::Reaching;
                   }));
     REQUIRE(guest->Update() == MCInternetGame::Stage::Ready);
+
+    // Port-only (Redux HD): its way to its host, as its match's report says it: straight there. A host has none.
+    {
+        MCSessionManager session(_GUID{});
+        CHECK(host->HostPath() == MCIceLink::Path::None);
+        session.Internet = std::move(guest);
+        CHECK(session.RouteToHost() == MCTelemetry::MCMatchRoute::Direct);
+        guest = std::move(session.Internet);
+    }
 
     // A connection to the code's address, the host taking it on its own thread as a game does.
     std::atomic<MCSocket::Handle> accepted = MCSocket::InvalidHandle;

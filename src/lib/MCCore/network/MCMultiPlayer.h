@@ -20,6 +20,7 @@
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMapSettings.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCOrderTimes.h"
 #include "network/MCWorldStateChunk.h"
 #include "object/MCWeaponHitChunk.h"
 #include "object/MCWeaponShotInfo.h"
@@ -1560,6 +1561,8 @@ public:
     bool InLogistics = false;
     /// <summary>Whether a mission runs (UpdateClients only sends then).</summary>
     bool InMission = false;
+    /// <summary>Port-only (Redux HD): a guest's move orders' times in this battle, for the match's report.</summary>
+    MCOrderTimes OrderTimes;
     /// <summary>
     /// Set by the prepare-scenario message and cleared once the scenario starts: a dropped connection then ends the
     /// scenario instead of going back to the session screen.

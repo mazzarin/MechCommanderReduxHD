@@ -47,6 +47,12 @@ public:
     /// <summary>The mean of the non-zero entries of the latency history, 500 ms when there are none.</summary>
     int32_t AverageLatency();
 
+    /// <summary>
+    /// Port-only (Redux HD): the mean of the round trips in the latency history, in ms, for a player to read; none
+    /// before one is measured (<see cref="AverageLatency"/>'s 500 ms is the server switch's stand-in, no round trip).
+    /// </summary>
+    std::optional<int32_t> MeasuredLatency();
+
     /// <summary>Whether 128 or more messages to this player are waiting to be verified.</summary>
     bool IsVerifyListFull();
 
@@ -116,6 +122,8 @@ public:
     int32_t LatencyIndex = 0;
     /// <summary>The last five measured round trips, in ms.</summary>
     std::array<int32_t, LatencyHistory> Latencies{};
+    /// <summary>Port-only (Redux HD): how many of <see cref="Latencies"/> were measured (one of 0 ms too).</summary>
+    int32_t LatenciesMeasured = 0;
     /// <summary>The last <see cref="AverageLatency"/>.</summary>
     int32_t LastAverageLatency = 0;
     /// <summary>Guards the verify list and the latency history.</summary>

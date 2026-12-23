@@ -256,6 +256,11 @@ public:
     /// </summary>
     void LetGo(std::string_view host);
     /// <summary>
+    /// Port-only (Redux HD): the path this game's link to the game named <paramref name="host"/> is on, as last read;
+    /// None without an open one.
+    /// </summary>
+    MCIceLink::Path PathTo(std::string_view host) const;
+    /// <summary>
     /// Port-only (Redux HD): one more guest link of this hosting game, carried by the caller (MCCarriedLink), taking
     /// <paramref name="streamsMost"/> connections at once (0: a guest's few, as an ICE link's); none while this game
     /// doesn't host, or when it has as many guests' links as it takes.

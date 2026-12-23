@@ -960,6 +960,8 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
 {
     auto message = StartGuaranteedMessage<MCMPPlayerOrderMessage>(MCMPMessageType::PlayerOrder);
     message.CheckInId = static_cast<int8_t>(CheckInId);
+    // Port-only (Redux HD): the units told, for the order's times.
+    std::vector<MCOrderTimes::MCOrdered> ordered;
 
     // The client clears its own movers' order queues for a stop order; the server sends the orders themselves. The
     // cleared orders made on the way are the original's (each takes an order id of the pilot).
@@ -979,6 +981,7 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
             MCTacticalOrder clearOrder;
             clearOrder.Reset();
             clearOrder.SetId(*mover->GetPilot());
+            ordered.push_back({mover, clearOrder.Id});
 
             if (order.Code == MCTacticalOrderCode::Stop)
             {
@@ -1020,6 +1023,7 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
             MCTacticalOrder clearOrder;
             clearOrder.Reset();
             clearOrder.SetId(*groupMovers[j]->GetPilot());
+            ordered.push_back({groupMovers[j], clearOrder.Id});
 
             if (order.Code == MCTacticalOrderCode::Stop)
             {
@@ -1031,6 +1035,12 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
     message.Flags = flags;
     PutMessage(message);
     SessionManager->SendMessageToServerGuaranteed(Outgoing(sizeof(MCMPPlayerOrderMessage)));
+
+    if (order.IsMoveOrder())
+    {
+        OrderTimes.Given(ordered);
+    }
+
     return 0;
 }
 

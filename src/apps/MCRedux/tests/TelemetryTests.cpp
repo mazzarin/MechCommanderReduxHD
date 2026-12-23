@@ -10,6 +10,7 @@
 #include "TestGame.h"
 #include "fakes/MCFakeMemorySystem.h"
 #include "fakes/MCFakeReports.h"
+#include "fakes/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
@@ -324,6 +325,88 @@ TEST_CASE("reports: a match of two minutes or more is reported at its end, with 
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
     CHECK(Holds(reports.Log->Requests[1].second, R"("first":false)"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match's report has its network's part. The server's: the round trips to each guest (the
+/// median, the slow end, the worst, how many), in the order of their figures, never who. A guest's: the round trips to
+/// its host, its way there, and how long its move orders took to be answered and to be seen. What was sent before the
+/// battle began isn't counted, nor what comes once a guest has taken the match over; a match with nothing measured says
+/// nothing of it, and single player's report never does.
+/// </summary>
+TEST_CASE(
+    "reports: a match's report has its round trips, its way to the host and its orders' times, and no player's ID")
+{
+    using std::chrono::milliseconds;
+    constexpr double Seconds = 130.0;
+    constexpr uint32_t FirstGuest = 0x0badcafe;
+    constexpr uint32_t SecondGuest = 7;
+    constexpr uint64_t NanosecondsPerSecond = 1'000'000'000;
+    MCTestContextScope scope;
+    MCManualClock& clock = scope.Context().SetClock(std::make_unique<MCManualClock>());
+    MCFakeReports reports;
+    StartReporting(reports);
+
+    // The server's. A message from before the battle began, acknowledged in it, says how long a load took.
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(3, true);
+    clock.Advance(2 * NanosecondsPerSecond);
+    MCTelemetry::RoundTrip(FirstGuest, milliseconds(5), true);
+    MCTelemetry::MatchBegan(true, MCTelemetry::MCMatchRoute::Unknown);
+    clock.Advance(NanosecondsPerSecond);
+    MCTelemetry::RoundTrip(FirstGuest, milliseconds(1500), true);
+    clock.Advance(9 * NanosecondsPerSecond);
+
+    // 1 to 100 ms, and one past the five seconds the histogram tells apart.
+    for (int32_t took = 1; took <= 100; took++)
+    {
+        MCTelemetry::RoundTrip(FirstGuest, milliseconds(took), true);
+    }
+
+    MCTelemetry::RoundTrip(SecondGuest, milliseconds(40), true);
+    MCTelemetry::RoundTrip(SecondGuest, milliseconds(7300), true);
+    Play(Seconds);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("network":{"roundTrips":[{"count":100,"p50":50,"p95":95,"worst":100},)"
+                R"({"count":2,"p50":40,"p95":7300,"worst":7300}]})"));
+    CHECK(!Holds(reports.Log->Requests[0].second, std::to_string(FirstGuest)));
+
+    // A guest's, the host's start coming before its own play began. Once it has taken the match over (its messages go to
+    // guests), nothing more is counted.
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::MatchBegan(false, MCTelemetry::MCMatchRoute::Launcher);
+    MCTelemetry::PlayStarted(3, false);
+    clock.Advance(10 * NanosecondsPerSecond);
+    MCTelemetry::RoundTrip(FirstGuest, milliseconds(212), false);
+    MCTelemetry::RoundTrip(FirstGuest, milliseconds(230), false);
+    MCTelemetry::RoundTrip(FirstGuest, milliseconds(208), false);
+    MCTelemetry::RoundTrip(SecondGuest, milliseconds(12), true);
+    MCTelemetry::OrderAnswered(milliseconds(390));
+    MCTelemetry::OrderAnswered(milliseconds(420));
+    MCTelemetry::OrderMoved(milliseconds(655));
+    Play(Seconds);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second,
+                R"("network":{"route":"launcher","roundTrips":[{"count":3,"p50":212,"p95":230,"worst":230}],)"
+                R"("orderAnswers":{"count":2,"p50":390,"p95":420},"orderMoves":{"count":1,"p50":655,"p95":655}})"));
+
+    // Nothing of the last match in the next, nor in one with nothing measured; and none in single player's.
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+    MCTelemetry::MatchBegan(true, MCTelemetry::MCMatchRoute::Unknown);
+    Play(Seconds);
+    MCTelemetry::PlayEnded();
+    MCTelemetry::PlayLoading("mc2_01", false);
+    MCTelemetry::PlayStarted(1, false);
+    MCTelemetry::MatchBegan(false, MCTelemetry::MCMatchRoute::Network);
+    Play(Seconds);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{4});
+    CHECK(!Holds(reports.Log->Requests[2].second, "network"));
+    CHECK(!Holds(reports.Log->Requests[3].second, "network"));
 }
 
 TEST_CASE("reports: play is timed by the time awake, and the time the player sees no frame isn't counted")

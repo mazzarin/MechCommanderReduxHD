@@ -805,6 +805,8 @@ int32_t MCMultiPlayer::JoinSession(std::string_view sessionName, std::string_vie
 int32_t MCMultiPlayer::ProcessReceiveList()
 {
     Assert(SessionManager != nullptr, 0);
+    // Port-only (Redux HD): the units' first steps of this frame, before the host's next updates (network/MCOrderTimes.h).
+    OrderTimes.Look();
     SessionManager->ProcessMessages();
 
     // Port-only (Redux HD): another player's game has this host's room, which goes on there: this one leaves, for the

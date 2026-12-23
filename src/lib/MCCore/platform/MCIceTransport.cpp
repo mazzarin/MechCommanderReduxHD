@@ -457,6 +457,21 @@ void MCIceTransport::LetGo(std::string_view host)
     }
 }
 
+MCIceLink::Path MCIceTransport::PathTo(std::string_view host) const
+{
+    const std::scoped_lock lock(_Lock);
+    const auto ip = _GameIps.find(host);
+    const std::optional<uint32_t> id = ip != _GameIps.end() ? GuestLinkTo(ip->second) : std::nullopt;
+
+    if (!id.has_value())
+    {
+        return MCIceLink::Path::None;
+    }
+
+    const Link& link = _Links.at(*id);
+    return IsOpen(link) ? link.Path : MCIceLink::Path::None;
+}
+
 std::shared_ptr<MCCarriedLink> MCIceTransport::Carry(size_t streamsMost)
 {
     const std::scoped_lock lock(_Lock);

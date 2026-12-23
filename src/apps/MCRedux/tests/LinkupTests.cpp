@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "fakes/MCManualClock.h"
 #include "linkup/MCFidpGroup.h"
@@ -166,6 +167,7 @@ namespace
 /// <summary>
 /// A guaranteed message waits in the receiver's verify list until a verify names its number; the round trip of one
 /// sent once goes into the five-sample latency history, whose mean (500 ms with no samples) is the player's latency.
+/// Port-only (Redux HD): the latency a player reads is the mean of what was measured, none before, 0 ms measured too.
 /// </summary>
 TEST_CASE("linkup: a guaranteed message waits until it is verified by its number, and its round trip is averaged")
 {
@@ -174,6 +176,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     MCFidpPlayer player(7, Name("Guest"), 0);
     player.PlayerNumber = 2;
     CHECK_EQ(player.AverageLatency(), 500);
+    CHECK(!player.MeasuredLatency().has_value());
 
     std::vector<std::shared_ptr<MCFidpMessage>> sent;
 
@@ -196,6 +199,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     CHECK_EQ(player.VerifyList.size(), size_t{2});
     CHECK_EQ(player.LastLatency, 40u);
     CHECK_EQ(player.AverageLatency(), 40);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), 40);
 
     // A resent message's round trip is not measured.
     sent[0]->WasResent = true;
@@ -204,6 +208,7 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     CHECK_EQ(player.AverageLatency(), 40);
     CHECK(player.RemoveFromVerifyList(12) == sent[2]);
     CHECK_EQ(player.AverageLatency(), (40 + 140) / 2);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), (40 + 140) / 2);
     CHECK_EQ(player.VerifyCountDifference(), 0);
 
     // Five samples are kept: the sixth replaces the first.
@@ -216,6 +221,16 @@ TEST_CASE("linkup: a guaranteed message waits until it is verified by its number
     }
 
     CHECK_EQ(player.AverageLatency(), 10);
+    CHECK_EQ(player.MeasuredLatency().value_or(-1), 10);
+
+    // A round trip of 0 ms (two games on one computer) is one measured: the server switch still counts it as none.
+    MCFidpPlayer beside(8, Name("Beside"), 0);
+    beside.PlayerNumber = 2;
+    auto quick = Numbered(2, 30);
+    beside.AddToVerifyList(quick);
+    CHECK(beside.RemoveFromVerifyList(30) == quick);
+    CHECK_EQ(beside.AverageLatency(), 500);
+    CHECK_EQ(beside.MeasuredLatency().value_or(-1), 0);
 
     // 128 or more unverified messages fill the list (the receiver's window is 128).
     player.OutgoingSendCount = 0xff;
@@ -380,6 +395,80 @@ TEST_CASE("linkup: messages sent before this machine has a number wait in their 
     REQUIRE_EQ(manager.PreIDServerMessages.size(), size_t{1});
     CHECK_EQ(manager.PreIDServerMessages.front()->ToID, 4u);
     CHECK_EQ(manager.PreIDServerMessages.front()->MessageSize, uint32_t{sizeof(plain)});
+}
+
+/// <summary>
+/// Port-only (Redux HD): the latency line shows the mean of each player's last few round trips, dashes before one is
+/// measured; and a match's report has the round trips its messages took, a guest's to the host and the host's to its
+/// guest, one sent again from when it first went. A guest's way to its host is told by the address it joined: one on
+/// this computer a launcher's relay's.
+/// </summary>
+TEST_CASE("linkup: the latency line shows mean round trips, and a match's report has each message's")
+{
+    constexpr double PlayedMilliseconds = 130'000.0;
+    constexpr uint32_t Messages = 6;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:28894");
+    const std::shared_ptr<MCFidpPlayer> hostOnGuest = guest.GetPlayer(host.MyPlayerID);
+    REQUIRE(hostOnGuest != nullptr);
+    CHECK(guest.RouteToHost() == MCTelemetry::MCMatchRoute::Launcher);
+
+    guestOnHost->LatenciesMeasured = 0;
+    hostOnGuest->LatenciesMeasured = 0;
+    CHECK_EQ(host.GetStats().value_or(""), std::string("Latencies -- <Guest:   --> "));
+    CHECK_EQ(guest.GetStats().value_or(""), std::string("Latency to server (Host) = --"));
+    guestOnHost->Latencies = {90, 110, 532, 0, 0};
+    guestOnHost->LatenciesMeasured = 3;
+    guestOnHost->LastLatency = 532;
+    hostOnGuest->Latencies = {80, 90, 100, 110, 120};
+    hostOnGuest->LatenciesMeasured = 5;
+    hostOnGuest->LastLatency = 120;
+    CHECK_EQ(host.GetStats().value_or(""), std::string("Latencies -- <Guest:  244> "));
+    CHECK_EQ(guest.GetStats().value_or(""), std::string("Latency to server (Host) = 100"));
+
+    // Each game's match in turn (they share this process's reports): only its own messages are its.
+    const auto play = [&](MCSessionManager& from, MCFidpPlayer& to, bool server)
+    {
+        MCTelemetry::PlayLoading("mc2mp_01", true);
+        MCTelemetry::PlayStarted(2, server);
+        MCTelemetry::MatchBegan(server,
+                                server ? MCTelemetry::MCMatchRoute::Unknown : MCTelemetry::MCMatchRoute::Network);
+
+        for (uint32_t value = 0; value < Messages; value++)
+        {
+            MCFIValueMessage message;
+            message.Header = FIMSG_GUARANTEED | BurstType;
+            message.Value = value;
+            from.SendMessageToPlayerGuaranteed(to.Id, LinkupBytes(message), true);
+
+            // The last goes twice: its answer is the first one's.
+            if (value + 1 == Messages)
+            {
+                to.VerifyList.back()->WasResent = true;
+            }
+        }
+
+        REQUIRE(Exchange(host, guest, [&] { return to.VerifyList.empty(); }));
+        MCTelemetry::Frame(PlayedMilliseconds);
+        MCTelemetry::PlayEnded();
+        REQUIRE(!reports.Log->Requests.empty());
+        return reports.Log->Requests.back().second;
+    };
+
+    const std::string counted = std::format(R"("roundTrips":[{{"count":{},"p50":)", Messages);
+    CHECK(play(host, *guestOnHost, true).contains(R"("network":{)" + counted));
+    CHECK(play(guest, *hostOnGuest, false).contains(R"("network":{"route":"network",)" + counted));
+    CHECK_EQ(reports.Log->Requests.size(), size_t{2});
+
+    guest.ConnectTcp("");
+    CHECK(guest.RouteToHost() == MCTelemetry::MCMatchRoute::Network);
+    guest.ConnectTcp("192.168.50.10:28800");
+    CHECK(guest.RouteToHost() == MCTelemetry::MCMatchRoute::Network);
 }
 
 /// <summary>

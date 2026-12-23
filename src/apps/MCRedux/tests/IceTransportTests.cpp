@@ -622,6 +622,10 @@ TEST_CASE("ice transport: a link that finds no path goes through the service, an
         }));
     CHECK_EQ(answer, std::string("answer"));
     CHECK((answerer == MCSocket::Address{*game, GamePort}));
+    // Port-only (Redux HD): the path the match's report says, of the guest's own link alone.
+    CHECK(guest.PathTo(GameCode) == MCIceLink::Path::Service);
+    CHECK(guest.PathTo("OTHER") == MCIceLink::Path::None);
+    CHECK(host.PathTo(GameCode) == MCIceLink::Path::None);
 
     // The connection, and bytes both ways in order.
     const MCSocket::Handle stream = WithPumped(host, [&] { return guest.ConnectTcp({*game, GamePort}, ConnectMs); });

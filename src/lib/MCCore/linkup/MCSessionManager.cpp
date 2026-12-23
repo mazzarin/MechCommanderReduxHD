@@ -9,6 +9,7 @@
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
+#include "main/MCTelemetry.h"
 #include "network/MCCoopListing.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMcoApi.h"
@@ -710,6 +711,36 @@ bool MCSessionManager::JoinsThroughThisComputer(std::string_view address)
     const std::string_view host = address.substr(0, address.find(':'));
     const std::optional<uint32_t> ip = MCSocket::Resolve(host.empty() ? launcherDefault : host);
     return ip.has_value() && MCSocket::IsLoopback(*ip);
+}
+
+MCTelemetry::MCMatchRoute MCSessionManager::RouteToHost() const
+{
+    using MCTelemetry::MCMatchRoute;
+
+    if (Internet != nullptr)
+    {
+        switch (Internet->HostPath())
+        {
+            case MCIceLink::Path::DirectIpv6:
+            case MCIceLink::Path::DirectIpv4:
+                return MCMatchRoute::Direct;
+            case MCIceLink::Path::Relay:
+            case MCIceLink::Path::Service:
+                return MCMatchRoute::Relay;
+            case MCIceLink::Path::None:
+                return MCMatchRoute::Unknown;
+        }
+    }
+
+    if (CurrentConnection != MCNetProtocol::TcpIp)
+    {
+        return CurrentConnection == MCNetProtocol::Ipx ? MCMatchRoute::Network : MCMatchRoute::Unknown;
+    }
+
+    // A numeric address only: a name would be asked for on the network, and is never a launcher's.
+    const std::string_view host = std::string_view(_TcpAddress).substr(0, _TcpAddress.find(':'));
+    const bool numeric = !host.empty() && host.find_first_not_of("0123456789.") == std::string_view::npos;
+    return numeric && JoinsThroughThisComputer(host) ? MCMatchRoute::Launcher : MCMatchRoute::Network;
 }
 
 uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& showStatus,
