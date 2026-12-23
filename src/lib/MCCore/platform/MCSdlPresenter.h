@@ -83,6 +83,11 @@ private:
     std::expected<void, std::string> DrawOverlay(const std::shared_ptr<const MCUiDraws>& overlay, float shown);
     /// <summary>Port-only: the menus' picture uploaded to <see cref="_Overlay"/> where it changed since the last.</summary>
     std::expected<void, std::string> UploadOverlay();
+    /// <summary>
+    /// Port-only: lets go of the overlay drawn last, and of its pictures nothing else holds: a frame without menus has no
+    /// use for them, and a battle has none for long.
+    /// </summary>
+    void ForgetOverlay();
     /// <summary>With the frame log open, runs the renderer's queued draws now, so they count in the part made.</summary>
     void RunQueueForLog();
     /// <summary>

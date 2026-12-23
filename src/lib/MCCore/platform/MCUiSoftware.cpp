@@ -801,6 +801,8 @@ MCUiSoftware::~MCUiSoftware()
 void MCUiSoftware::Forget()
 {
     _Whole = true;
+    _Drawn.clear();
+    Prune();
 }
 
 std::expected<std::reference_wrapper<SDL_Texture>, std::string> MCUiSoftware::TextureOf(const MCUiTexture& texture)

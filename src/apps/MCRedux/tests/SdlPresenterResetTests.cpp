@@ -169,3 +169,41 @@ TEST_CASE_ISOLATED(
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
+
+/// <summary>
+/// Port-only (Astra's review of 0.9.5's memory work): a frame without menus lets go of the last menus' pictures, drawn by
+/// the chip or by the CPU: the loading picture stayed through CLASSIC's battle, which draws none over it, in memory and on
+/// the chip, until the next menus.
+/// </summary>
+TEST_CASE_ISOLATED("presenter: a frame without menus lets go of the last menus' pictures")
+{
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    {
+        MCResetBench bench;
+
+        const auto checkLetGo = [&bench]
+        {
+            const MCTest::Scope scope(bench.Presenter().MenusOnChip() ? "the chip's" : "the CPU's");
+            std::shared_ptr<const MCUiDraws> menus = MCResetBench::Menus();
+            const std::weak_ptr<const MCUiTexture> picture = menus->Draws.front().Texture;
+            CHECK_EQ(bench.Present(menus), "");
+            menus.reset();
+            CHECK_EQ(bench.Present(nullptr), "");
+            CHECK(picture.expired());
+        };
+
+        checkLetGo();
+
+        // Menus nothing can draw: the CPU's from here on.
+        CHECK(!bench.Present(MCResetBench::Menus(WholeTexel - 1)).empty());
+        REQUIRE(!bench.Presenter().MenusOnChip());
+        checkLetGo();
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}

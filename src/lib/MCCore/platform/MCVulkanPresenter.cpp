@@ -2516,9 +2516,14 @@ std::expected<void, std::string> MCVulkanPresenter::DrawMenus(SDL_GPUCommandBuff
                                                               SDL_GPUTextureFormat format, uint32_t width,
                                                               uint32_t height, const ShownLayout& layout)
 {
-    // A frame without them is shown alone.
+    // A frame without them is shown alone, the last ones' pictures let go of: a battle has none for long.
     if (layout.Overlay == nullptr || layout.Overlay->Draws.empty())
     {
+        if (_Ui != nullptr)
+        {
+            _Ui->ForgetDraws();
+        }
+
         return {};
     }
 

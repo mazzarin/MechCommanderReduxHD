@@ -2665,19 +2665,44 @@ namespace
     /// <summary>What the presenter's failure says of them (MCMenusFailure).</summary>
     constexpr std::string_view MenusNotDrawn = "the menus aren't drawn";
 
+    /// <summary>The menus' draws of <paramref name="picture"/> alone, at its size, each frame.</summary>
+    MCDisplay::MCOverlaySource MenusOf(std::shared_ptr<const MCUiTexture> picture)
+    {
+        return [picture = std::move(picture)](int width, int height)
+        {
+            auto draws = std::make_shared<MCUiDraws>(MCUiDraws{.Width = width, .Height = height});
+            draws->Draws.push_back(
+                MCUiDraw{.Geometry = MCUiPictureRectangle(picture->Width, picture->Height), .Texture = picture});
+            return std::shared_ptr<const MCUiDraws>(std::move(draws));
+        };
+    }
+
     /// <summary>
     /// The menus' draws no presenter can draw, as a texture or pipeline the GPU can't make leaves them: each frame's the
     /// same picture with no pixels.
     /// </summary>
     MCDisplay::MCOverlaySource UndrawableMenus()
     {
-        return [picture = MCUiMakeTexture(UndrawableSide, UndrawableSide, {}, false)](int width, int height)
+        return MenusOf(MCUiMakeTexture(UndrawableSide, UndrawableSide, {}, false));
+    }
+
+    /// <summary>
+    /// The display with a mission started on <paramref name="kind"/>'s renderer; none, said, where that can't start here.
+    /// </summary>
+    std::shared_ptr<MCDisplay> MissionOn(MCRendererKind kind)
+    {
+        GRenderer = static_cast<int>(kind);
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+
+        if (display->RendererKind() != kind)
         {
-            auto draws = std::make_shared<MCUiDraws>(MCUiDraws{.Width = width, .Height = height});
-            draws->Draws.push_back(
-                MCUiDraw{.Geometry = MCUiPictureRectangle(UndrawableSide, UndrawableSide), .Texture = picture});
-            return std::shared_ptr<const MCUiDraws>(std::move(draws));
-        };
+            std::cout << "  (skipped: the renderer can't start on this machine)\n";
+            return nullptr;
+        }
+
+        return display;
     }
 
     /// <summary>
@@ -2706,14 +2731,10 @@ namespace
     /// </summary>
     void CheckUndrawableMenus(MCRendererKind kind)
     {
-        GRenderer = static_cast<int>(kind);
-        REQUIRE(MCTestGame::StartMission(1));
-        const std::shared_ptr<MCDisplay> display = MCInput::Display();
-        REQUIRE(display != nullptr);
+        const std::shared_ptr<MCDisplay> display = MissionOn(kind);
 
-        if (display->RendererKind() != kind)
+        if (display == nullptr)
         {
-            std::cout << "  (skipped: the renderer can't start on this machine)\n";
             return;
         }
 
@@ -2757,6 +2778,42 @@ TEST_CASE_ISOLATED("game: a picture the GPU can't make is left blank, the menus 
     {
         CheckUndrawableMenus(MCRendererKind::Vulkan);
     }
+}
+
+/// <summary>
+/// Port-only (Astra's review of 0.9.5's memory work): a frame without menus lets go of the last menus' pictures (the
+/// software renderer's: SdlPresenterResetTests): the loading picture stayed through CLASSIC's battle, in memory and on the
+/// GPU, until the next menus.
+/// </summary>
+TEST_CASE_ISOLATED("game: a frame without menus lets go of the last menus' pictures on the GPU")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCDisplay> display = MissionOn(MCRendererKind::Vulkan);
+
+    if (display == nullptr)
+    {
+        return;
+    }
+
+    constexpr int32_t Side = 4;
+    constexpr size_t TexelBytes = 4;
+    constexpr uint8_t Opaque = 255;
+    // The window recorded: a test's hidden window has no image of the GPU's to draw the menus on.
+    REQUIRE(display->RecordWindow([](MCWindowFrame&&) {}));
+    std::shared_ptr<const MCUiTexture> picture =
+        MCUiMakeTexture(Side, Side, std::vector<uint8_t>(Side * Side * TexelBytes, Opaque), false);
+    const std::weak_ptr<const MCUiTexture> kept = picture;
+    display->SetOverlaySource(MenusOf(std::move(picture)));
+    REQUIRE(display->Present().has_value());
+    REQUIRE(!kept.expired());
+    display->SetOverlaySource(nullptr);
+    REQUIRE(display->Present().has_value());
+    CHECK(kept.expired());
+    display->RecordWindow({});
 }
 
 /// <summary>
