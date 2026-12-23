@@ -182,24 +182,6 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="warrior"/> aboard <paramref name="mech"/> as the 'MECH BAY's drag does it: one aboard back to the
-    /// spares first, then the pick-up's Assign and the put-down's Board.
-    /// </summary>
-    void BoardPilotHere(MCLogWarrior& warrior, MCLogMech& mech)
-    {
-        const MCLogistics& logistics = *GlobalLog();
-
-        if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
-        {
-            logistics.NumberPilots();
-        }
-
-        MCMechBay::Assign(warrior);
-        MCMechBay::Board(warrior, mech, mech.SlotIndex);
-        logistics.NumberPilots();
-    }
-
-    /// <summary>
     /// A guest's order sent to the host, numbered, kept as out with its things' names (<paramref name="thing"/>,
     /// <paramref name="other"/>) until its answer.
     /// </summary>
@@ -295,6 +277,35 @@ namespace
         }
 
         return std::nullopt;
+    }
+
+    /// <summary>
+    /// The part <paramref name="masterID"/> fitted into <paramref name="mech"/> by <paramref name="fit"/> (whether it went
+    /// in): a guest's order FitPart first.
+    /// </summary>
+    template <class Fit> std::expected<bool, MCAway> Fitted(const MCLogMech& mech, uint8_t masterID, const Fit& fit)
+    {
+        if (MCPlanningActions::Guest())
+        {
+            std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::FitPart, mech);
+
+            if (!order.has_value())
+            {
+                return NotHeld("a part's fitting", mech.FileName);
+            }
+
+            order->Other = masterID;
+            Send(*order, MasterComponentList[masterID].Name, mech.FileName);
+        }
+
+        const bool fitted = fit();
+
+        if (fitted)
+        {
+            Changed();
+        }
+
+        return fitted;
     }
 
     /// <summary>
@@ -1137,27 +1148,12 @@ MCPlanningActions::MCActed<void> MCPlanningActions::OutOfDrop(MCLogMech& mech)
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::Fit(MCLogMech& mech, uint8_t masterID)
 {
-    if (Guest())
-    {
-        std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::FitPart, mech);
+    return Fitted(mech, masterID, [&mech, masterID] { return MCMechBay::Fit(mech, masterID); });
+}
 
-        if (!order.has_value())
-        {
-            return NotHeld("a part's fitting", mech.FileName);
-        }
-
-        order->Other = masterID;
-        Send(*order, MasterComponentList[masterID].Name, mech.FileName);
-    }
-
-    const bool fitted = MCMechBay::Fit(mech, masterID);
-
-    if (fitted)
-    {
-        Changed();
-    }
-
-    return fitted;
+MCPlanningActions::MCActed<bool> MCPlanningActions::FitSpare(MCLogMech& mech, MCLogInventoryItem& part)
+{
+    return Fitted(mech, part.MasterID, [&mech, &part] { return MCMechBay::FitSpare(mech, part); });
 }
 
 MCPlanningActions::MCActed<std::string> MCPlanningActions::Refit(MCLogMech& mech,
@@ -1371,31 +1367,6 @@ MCPlanningActions::MCActed<bool> MCPlanningActions::RepairEach(const std::vector
     return shortOfPoints;
 }
 
-MCPlanningActions::MCActed<std::vector<std::vector<std::string>>> MCPlanningActions::RefitEach(
-    const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool strip)
-{
-    if (Guest())
-    {
-        return NotHeld("a refit's step", "the force");
-    }
-
-    std::vector<std::vector<std::string>> missing = MCMechBay::RefitEach(mechs, strip);
-    Changed();
-    return missing;
-}
-
-MCPlanningActions::MCActed<void> MCPlanningActions::BuyForRefit(const MCMechBay::MCRefitPlan& plan)
-{
-    if (Guest())
-    {
-        return NotHeld("a refit's buy", "the store's parts");
-    }
-
-    MCMechBay::BuyForRefit(plan);
-    Changed();
-    return {};
-}
-
 MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& warrior, MCLogMech& mech)
 {
     if (Guest())
@@ -1420,7 +1391,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& war
              warrior.Callsign, mech.FileName);
     }
 
-    BoardPilotHere(warrior, mech);
+    MCMechBay::BoardOver(warrior, mech);
     Changed();
     return {};
 }
@@ -1455,40 +1426,39 @@ MCPlanningActions::MCActed<void> MCPlanningActions::MovePilot(MCLogMech& from, M
         return {};
     }
 
-    logistics.NumberPilots();
-    BoardPilotHere(*pilot, to);
+    MCMechBay::BoardOver(*pilot, to);
     Changed();
     return {};
 }
 
-MCPlanningActions::MCActed<void> MCPlanningActions::SendRefit(MCOptionalRef<MCLogMech> mech, bool ok)
+MCPlanningActions::MCActed<void> MCPlanningActions::RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs,
+                                                                  bool force, bool ok)
 {
-    if (!Guest())
+    if (mechs.empty())
     {
-        SDL_Log("Planning: a refit's order made outside a co-op guest's planning; nothing sent");
-        return std::unexpected(MCAway::NotHeld);
+        return NotHeld("a refit", "'Mechs gone since");
     }
 
-    std::optional<MCCoopOrder> order = mech.has_value() ? MechOrder(MCCoopOp::RefitMech, mech->get())
-                                                        : std::optional(MCCoopOrder{.Op = MCCoopOp::RefitForce});
+    const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
 
-    if (!order.has_value())
+    if (Guest())
     {
-        return NotHeld("a refit", mech->get().FileName);
+        const MCLogMech& mech = *mechs.front();
+        std::optional<MCCoopOrder> order =
+            force ? std::optional(MCCoopOrder{.Op = MCCoopOp::RefitForce}) : MechOrder(MCCoopOp::RefitMech, mech);
+
+        if (!order.has_value())
+        {
+            return NotHeld("a refit", mech.FileName);
+        }
+
+        order->Value = static_cast<int16_t>(ok);
+        order->OtherName = ok ? MCMechBay::RefitQuote(plan) : std::string();
+        Send(*order, force ? std::string("The force") : mech.FileName);
     }
 
-    order->Value = static_cast<int16_t>(ok);
-
-    if (ok)
-    {
-        order->OtherName = MCMechBay::RefitQuote(MCMechBay::PlanRefit(
-            mech.has_value() ? std::vector{std::static_pointer_cast<MCLogMech>(mech->get().shared_from_this())}
-                             : MCMechBay::ForceToRefit()));
-    }
-
-    Send(*order, mech.has_value() ? mech->get().FileName : std::string("The force"));
-    // Shown at once: the host's own operation on this seat (MCCoopOrders::Apply), its answer to come.
-    MCCoopOrders::Apply(*order);
+    MCMechBay::RefitAnswered(mechs, plan, ok);
+    Changed();
     return {};
 }
 

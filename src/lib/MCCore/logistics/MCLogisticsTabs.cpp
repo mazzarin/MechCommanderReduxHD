@@ -2942,28 +2942,17 @@ bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
         return false;
     }
 
-    const bool joined = *acted;
-
-    if (!joined)
+    if (*acted)
+    {
+        PlayLogSound(PlacedSound);
+    }
+    else
     {
         PlayLogSound(RefusedSound);
         ShowLogMessage(ForceFullMessage);
     }
-    else
-    {
-        PlayLogSound(PlacedSound);
-    }
 
-    if (unit.PartType == MechPart)
-    {
-        GlobalLog()->NumberMechs();
-    }
-    else
-    {
-        GlobalLog()->NumberVehicles();
-    }
-
-    return joined;
+    return *acted;
 }
 
 void MCLogisticsTabs::OutOfForce(MCLogPart& unit)
@@ -2974,26 +2963,11 @@ void MCLogisticsTabs::OutOfForce(MCLogPart& unit)
     {
         auto& mech = static_cast<MCLogMech&>(unit);
         static_cast<void>(MCPlanningActions::OutOfDrop(mech));
-        const MCPlanningActions::MCActed<bool> freed = MCPlanningActions::LeaveForce(mech);
-
-        if (!Done(freed))
-        {
-            return;
-        }
-
-        if (*freed)
-        {
-            GlobalLog()->NumberPilots();
-        }
-
-        GlobalLog()->NumberMechs();
+        static_cast<void>(Done(MCPlanningActions::LeaveForce(mech)));
         return;
     }
 
-    if (Done(MCPlanningActions::LeaveForce(static_cast<MCLogVehicle&>(unit))))
-    {
-        GlobalLog()->NumberVehicles();
-    }
+    static_cast<void>(Done(MCPlanningActions::LeaveForce(static_cast<MCLogVehicle&>(unit))));
 }
 
 void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
@@ -3015,29 +2989,16 @@ void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
     // too, as CLASSIC's pick-up takes it, so the copy fitted can't be fitted again before the host's answer; one the
     // host refuses comes back with its seat's state.
     PlayPickedUp();
-    const auto giveBack = [&part]
-    {
-        ++part.Count;
-        GlobalLog()->ReIndexInventory();
-    };
-
-    if (--part.Count == 0)
-    {
-        GlobalLog()->ReIndexInventory();
-    }
-
-    const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::Fit(*mech, part.MasterID);
+    const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::FitSpare(*mech, part);
 
     if (!Done(fitted))
     {
-        giveBack();
         return;
     }
 
     if (!*fitted)
     {
         ShowLogMessage(TooHeavyMessage);
-        giveBack();
         PlayLogSound(RefusedSound);
         return;
     }
@@ -3066,21 +3027,16 @@ void MCLogisticsTabs::TakeOutPart(size_t fitted)
         return;
     }
 
-    // Into the component inventory (a damaged part is thrown away): a spare back from none gets its row again.
+    // Into the component inventory (a damaged part is thrown away).
     static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
     PlayLogSound(PlacedSound);
     std::shared_ptr<MCLogInventoryItem> spare;
     const MCPlanningActions::MCActed<MCMechBay::MCSpareRow> row = MCPlanningActions::ToSpares(**taken, spare);
 
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's pick-up not sent is put back.
-    if (!row.has_value())
+    if (!Done(row))
     {
         static_cast<void>(MCPlanningActions::PutBack(*mech, **taken));
-    }
-
-    if (Done(row) && *row == MCMechBay::MCSpareRow::Listed)
-    {
-        GlobalLog()->ReIndexInventory();
     }
 }
 
@@ -3115,7 +3071,6 @@ void MCLogisticsTabs::PilotLeaves(MCLogMech& mech)
 
     if (Done(pilot) && *pilot != nullptr)
     {
-        GlobalLog()->NumberPilots();
         SoundSystem()->PlayPilotSpeech((*pilot)->PilotAudio, PilotSpeech);
     }
 }
@@ -3360,61 +3315,64 @@ std::string MCLogisticsTabs::MechName(const MCLogMech& mech)
 void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
                             bool force)
 {
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's refit is the host's, one order.
-    if (MCPlanningActions::Guest())
-    {
-        GuestRefit(mechs, heading, force);
-        return;
-    }
+    using MCRefitAsk = MCMechBay::MCRefitAsk;
+    MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+    const MCRefitAsk asks = MCMechBay::RefitAsks(plan);
 
-    const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
-
-    if (!plan.Damaged)
+    if (asks == MCRefitAsk::Nothing)
     {
         return;
     }
 
     PlayLogSound(PickedUpSound);
+    const bool strip = asks == MCRefitAsk::Strip;
 
-    // The resource points don't pay for the store's parts: the spares alone, then 1998's question (the user's, 27 Nov).
-    if (plan.Cost > ResourcePoints)
+    // Nothing to buy and nothing coming off: refitted at once, no window (the user's). Short of the store's price: the
+    // spares in as the button is pressed, 1998's question after (the user's, 27 Nov); a co-op guest's go with the
+    // answer, its one order (the workspace's SPEC-coop.md, "Between missions").
+    if (asks == MCRefitAsk::AtOnce || (strip && !MCPlanningActions::Guest()))
     {
-        RefitFromSpares(mechs, heading, plan.Cost, force);
-        return;
-    }
-
-    // Nothing to buy and nothing coming off: refitted at once, no window (the user's).
-    if (plan.Cost == 0 && plan.Drops.empty())
-    {
-        static_cast<void>(MCPlanningActions::RefitEach(mechs, false));
+        const bool done = Done(MCPlanningActions::RefitAnswered(mechs, force, false));
         // The lists filled again (Refill's mark), here and below: a window's answer holds no tabs.
         MCDeploy::Changed();
-        return;
+
+        if (!done || !strip)
+        {
+            return;
+        }
+
+        plan = MCMechBay::PlanRefit(mechs);
     }
 
-    MCRmlDialogs::Show(
-        MCRmlDialog::MCSay{.Heading = heading,
-                           .Text = RefitQuestion(plan, force),
-                           .Main = std::string(RefitWord),
-                           .Other = std::string(CancelWord),
-                           .OnMain = [keys = KeysOf(mechs), quote = MCMechBay::RefitQuote(plan), heading, force]
-                           {
-                               // Planned again on the answer: a co-op player may have bought the store's
-                               // part or spent the points meanwhile. Not what was answered: asked again.
-                               const std::vector<std::shared_ptr<MCLogMech>> mechs = FoundAgain(keys);
-                               const MCMechBay::MCRefitPlan again = MCMechBay::PlanRefit(mechs);
+    const auto answer = [heading, force, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
+    {
+        const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
 
-                               if (MCMechBay::RefitQuote(again) != quote)
-                               {
-                                   Refit(mechs, heading, force);
-                                   return;
-                               }
+        // Planned again on the answer: a co-op player may have bought the store's part or spent the points meanwhile.
+        // Not what was answered: asked again.
+        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
+        {
+            Refit(again, heading, force);
+            return;
+        }
 
-                               static_cast<void>(MCPlanningActions::BuyForRefit(again));
-                               static_cast<void>(MCPlanningActions::RefitEach(mechs, true));
-                               // The lists filled again (Refill's mark: the window holds no tabs).
-                               MCDeploy::Changed();
-                           }});
+        static_cast<void>(Done(MCPlanningActions::RefitAnswered(again, force, ok)));
+        MCDeploy::Changed();
+    };
+
+    MCRmlDialogs::Show(MCRmlDialog::MCSay{
+        .Heading = heading,
+        .Text = strip ? RefitShortText(plan.Cost, MissingLines(plan.Unspared, force)) : RefitQuestion(plan, force),
+        .Main = std::string(strip ? OkWord : RefitWord),
+        .Other = std::string(CancelWord),
+        .OnMain = [answer] { answer(true); },
+        // Cancelled, a purchase isn't made; the spares go in whatever is answered.
+        .OnOther = strip ? std::function<void()>([answer] { answer(false); }) : std::function<void()>()});
+
+    if (strip)
+    {
+        PlayLogSound(RefusedSound);
+    }
 }
 
 std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force)
@@ -3469,130 +3427,6 @@ std::vector<std::string> MCLogisticsTabs::MissingLines(const std::vector<MCMechB
     }
 
     return lines;
-}
-
-void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                      int32_t cost, bool force)
-{
-    const MCPlanningActions::MCActed<std::vector<std::vector<std::string>>> missing =
-        MCPlanningActions::RefitEach(mechs, false);
-
-    if (!missing.has_value())
-    {
-        return;
-    }
-
-    std::vector<MCMechBay::MCRefitDrop> left;
-
-    for (size_t at = 0; at < mechs.size() && at < missing->size(); at++)
-    {
-        left.push_back({.Mech = mechs[at], .Parts = (*missing)[at]});
-    }
-
-    const std::vector<std::string> lines = MissingLines(left, force);
-    MCDeploy::Changed();
-
-    // A store's part costs only where there was no spare, so one is always missing; nothing asked otherwise.
-    if (lines.empty())
-    {
-        return;
-    }
-
-    // 1998's refit dialog, what the store's parts would have cost first: whether to strip the damaged parts left.
-    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                          .Text = RefitShortText(cost, lines),
-                                          .Main = std::string(OkWord),
-                                          .Other = std::string(CancelWord),
-                                          .OnMain = [keys = KeysOf(mechs)]
-                                          {
-                                              for (const std::shared_ptr<MCLogMech>& mech : FoundAgain(keys))
-                                              {
-                                                  static_cast<void>(MCPlanningActions::StripUnrepaired(*mech));
-                                              }
-
-                                              GlobalLog()->ReIndexInventory();
-                                              // The lists filled again (Refill's mark: the window holds no tabs).
-                                              MCDeploy::Changed();
-                                          }});
-    PlayLogSound(RefusedSound);
-}
-
-void MCLogisticsTabs::GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                 bool force)
-{
-    const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
-
-    if (!plan.Damaged)
-    {
-        return;
-    }
-
-    PlayLogSound(PickedUpSound);
-
-    // The answer's order: the host refits as this screen would (MCCoopOrders' DoRefit), the 'Mechs out of this game's
-    // own drop as the refit takes them.
-    const auto send = [force, heading, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
-    {
-        const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
-
-        // Another player bought the store's part or spent the points while the question stood: asked again.
-        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
-        {
-            GuestRefit(again, heading, force);
-            return;
-        }
-
-        if (again.empty())
-        {
-            SDL_Log("Planning: a refit's order not sent (%zu of %zu 'Mechs found)", again.size(), keys.size());
-            PlayLogSound(RefusedSound);
-            return;
-        }
-
-        for (const std::shared_ptr<MCLogMech>& mech : again)
-        {
-            static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
-        }
-
-        static_cast<void>(
-            MCPlanningActions::SendRefit(force ? MCOptionalRef<MCLogMech>() : MCOptionalOf(again.front()), ok));
-        // The lists filled again (Refill's mark: the window holds no tabs).
-        MCDeploy::Changed();
-    };
-
-    // Short of the store's price: the spares alone, then 1998's question whether to strip what they leave damaged, asked
-    // here first (its answer is the order's).
-    if (plan.Cost > ResourcePoints)
-    {
-        const std::vector<std::string> lines = MissingLines(plan.Unspared, force);
-
-        if (lines.empty())
-        {
-            send(false);
-            return;
-        }
-
-        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                              .Text = RefitShortText(plan.Cost, lines),
-                                              .Main = std::string(OkWord),
-                                              .Other = std::string(CancelWord),
-                                              .OnMain = [send] { send(true); },
-                                              .OnOther = [send] { send(false); }});
-        PlayLogSound(RefusedSound);
-        return;
-    }
-
-    if (plan.Cost == 0 && plan.Drops.empty())
-    {
-        send(false);
-        return;
-    }
-
-    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                          .Text = RefitQuestion(plan, force),
-                                          .Main = std::string(RefitWord),
-                                          .Other = std::string(CancelWord),
-                                          .OnMain = [send] { send(true); }});
 }
 
 // The deal window

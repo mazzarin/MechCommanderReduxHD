@@ -192,6 +192,8 @@ namespace MCPlanningActions
     int32_t PutDownSpare(MCLogInventoryItem& part, bool back);
     /// <summary>A part fitted (its spare's count the caller's, as MCMechBay's): a guest's order FitPart.</summary>
     MCActed<bool> Fit(MCLogMech& mech, uint8_t masterID);
+    /// <summary>A copy of a spare fitted whole, off its row or left on it (MCMechBay::FitSpare): a guest's order FitPart.</summary>
+    MCActed<bool> FitSpare(MCLogMech& mech, MCLogInventoryItem& part);
     /// <summary>1998's REFIT ALL (the spares alone): a guest's order RefitSpares; the parts with no spare are those left damaged.</summary>
     MCActed<std::string> Refit(MCLogMech& mech, std::vector<std::shared_ptr<MCLogInventoryItem>>& used);
     MCActed<void> StripUnrepaired(MCLogMech& mech);
@@ -208,13 +210,6 @@ namespace MCPlanningActions
     /// <summary>REPAIR FORCE (MCMechBay::RepairEach of MCMechBay::ForceToRepair()): a guest's order RepairForce.</summary>
     MCActed<bool> RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
     /// <summary>
-    /// The remade REFIT ALL's and REFIT FORCE's steps (MCMechBay::RefitEach, BuyForRefit), single player's and the host's:
-    /// a guest's refit is one order (<see cref="SendRefit"/>), so these send nothing there (NotHeld, logged).
-    /// </summary>
-    MCActed<std::vector<std::vector<std::string>>> RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs,
-                                                             bool strip);
-    MCActed<void> BuyForRefit(const MCMechBay::MCRefitPlan& plan);
-    /// <summary>
     /// The spare <paramref name="warrior"/> aboard <paramref name="mech"/>, one aboard to the spares first (MCMechBay's
     /// PilotOut, Assign and Board, the lists numbered): a guest's order BoardPilot.
     /// </summary>
@@ -225,12 +220,11 @@ namespace MCPlanningActions
     /// </summary>
     MCActed<void> MovePilot(MCLogMech& from, MCLogMech& to);
     /// <summary>
-    /// A guest's remade REFIT ALL on <paramref name="mech"/>, or REFIT FORCE (MCMechBay::ForceToRefit()) with none,
-    /// <paramref name="ok"/> the player's answer to its question: its order (RefitMech, RefitForce), which the host does as
-    /// the screen does (MCCoopOrders' DoRefit). Single player's and the host's the screen does itself, asking between its
-    /// steps; there this does nothing (NotHeld, logged).
+    /// The remade REFIT ALL (<paramref name="mechs"/> its one 'Mech) or REFIT FORCE (<paramref name="force"/>: MCMechBay's
+    /// ForceToRefit) done as the player answered its question, <paramref name="ok"/> (MCMechBay::RefitAnswered): a guest's
+    /// one order (RefitMech, RefitForce), which its host does the same way.
     /// </summary>
-    MCActed<void> SendRefit(MCOptionalRef<MCLogMech> mech, bool ok);
+    MCActed<void> RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool force, bool ok);
 
     // ---- A unit picked, found again once the lists are replaced (Replaced) ----
 

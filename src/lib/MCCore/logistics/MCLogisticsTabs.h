@@ -502,9 +502,6 @@ private:
     /// left and the points paying: a co-op player may have bought while its window was open.
     /// </summary>
     static bool StillSold(const MCDeal& deal);
-    /// <summary>A co-op guest's REFIT ALL or REFIT FORCE: its question asked first, the answer its one order.</summary>
-    static void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                           bool force);
     /// <summary>The refit window's text: the price of the store's parts, then what comes off (MCMechBay::PlanRefit's).</summary>
     static std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force);
     /// <summary>
@@ -688,9 +685,6 @@ private:
     /// spares alone, then 1998's question whether to take off what is still damaged.
     /// </summary>
     static void Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
-    /// <summary>The refit with the spares alone, then 1998's question (the store's parts, <paramref name="cost"/> RP, not paid for).</summary>
-    static void RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
-                                int32_t cost, bool force);
 };
 
 namespace MCLogisticsTabsWords

@@ -6,8 +6,9 @@
 // the mech arrived is the floor, a knob moved back refunds), REPAIR ALL (the engine, then structure, then armour, as
 // far as the resource points go), the refit (each damaged part swapped for a spare, what has none stripped), what
 // fits in a mech and why not, a part fitted, taken out and put back, the order a mech's fitted parts are listed in, a
-// MechWarrior boarding and leaving, a unit joining and leaving the force. The sounds, the words and the screens' rows
-// are the caller's.
+// MechWarrior boarding and leaving, a unit joining and leaving the force, each with the lists' rows numbered again after
+// it. Both menu styles and a co-op host's copy of a guest's order (MCCoopOrders) call them; the sounds, the words and the
+// screens' own rows are the caller's.
 
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -219,6 +220,30 @@ namespace MCMechBay
     /// <summary>The plan's buys: each part into the spares, the store's count down and the resource points paying.</summary>
     void BuyForRefit(const MCRefitPlan& plan);
 
+    /// <summary>What a refit asks its player before it's done.</summary>
+    enum class MCRefitAsk : uint8_t
+    {
+        /// <summary>Nothing is damaged: no refit.</summary>
+        Nothing,
+        /// <summary>A spare for every part: done, nothing asked.</summary>
+        AtOnce,
+        /// <summary>
+        /// The points don't pay for the store's parts: the spares go in whatever is answered, and what they leave damaged
+        /// comes off on OK (1998's question).
+        /// </summary>
+        Strip,
+        /// <summary>The store's parts bought and what neither has off on OK; nothing done on CANCEL.</summary>
+        Buy
+    };
+
+    MCRefitAsk RefitAsks(const MCRefitPlan& plan);
+
+    /// <summary>
+    /// The refit <paramref name="plan"/> of <paramref name="mechs"/> (<see cref="PlanRefit"/> of them now) done as its
+    /// player answered (<paramref name="ok"/>; <see cref="RefitAsks"/>).
+    /// </summary>
+    void RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const MCRefitPlan& plan, bool ok);
+
     /// <summary>Why a part can't go into a mech.</summary>
     enum class MCFit : uint8_t
     {
@@ -302,6 +327,13 @@ namespace MCMechBay
     /// <returns>Whether it went in.</returns>
     bool Fit(MCLogMech& mech, uint8_t masterID);
 
+    /// <summary>
+    /// A copy of the spare <paramref name="part"/> fitted into <paramref name="mech"/> whole (<see cref="Fit"/>): off its row
+    /// first, as 1998's pick-up took it (the last one's row goes), back on it when it doesn't go in.
+    /// </summary>
+    /// <returns>Whether it went in.</returns>
+    bool FitSpare(MCLogMech& mech, MCLogInventoryItem& part);
+
     /// <summary>A part taken out of a mech, on its way to the spares or back.</summary>
     struct MCTaken
     {
@@ -332,7 +364,7 @@ namespace MCMechBay
     {
         /// <summary>A damaged part, thrown away.</summary>
         Thrown,
-        /// <summary>The spare's row is new, or back from none: the inventory is listed again.</summary>
+        /// <summary>The spare's row is new, or back from none: the inventory's rows are numbered again.</summary>
         Listed,
         /// <summary>The spare's count went up: its rows take it.</summary>
         Counted
@@ -377,6 +409,12 @@ namespace MCMechBay
     /// battle rating worked out: the original's drop on the picked mech.
     /// </summary>
     void Board(MCLogWarrior& warrior, MCLogMech& mech, int32_t row);
+
+    /// <summary>
+    /// The spare <paramref name="warrior"/> aboard the force's <paramref name="mech"/> whole (1998's pick-up and drop): one
+    /// aboard goes back to the spares first.
+    /// </summary>
+    void BoardOver(MCLogWarrior& warrior, MCLogMech& mech);
 
     /// <summary>
     /// A unit joins the force at its head: the drop slots' mech (or <paramref name="vehicle"/>) rows move one on.

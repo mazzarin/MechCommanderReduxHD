@@ -1180,7 +1180,6 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
                     MCPlanningActions::ToSpares(*carry.Taken, spare);
                 Done(row) && *row == MCMechBay::MCSpareRow::Listed)
             {
-                GlobalLog()->ReIndexInventory();
                 _Inventory.SetUp(MCTab::Components, false, true);
             }
 
