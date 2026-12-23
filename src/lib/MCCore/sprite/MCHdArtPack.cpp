@@ -777,6 +777,7 @@ namespace MCHdArtParts
 
 namespace
 {
+    /// <summary>The base of the digits of the name a hash gives a frame (HashNameDigits).</summary>
     constexpr int HashNameBase = 16;
 }
 

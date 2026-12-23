@@ -128,7 +128,7 @@ namespace MCHdArtParts
     inline constexpr uint64_t FrameNumberMask = (uint64_t{1} << InBetweenNameShift) - 1;
     /// <summary>A loose frame's pictures' extension, as the generator writes them.</summary>
     inline constexpr std::string_view PngExtension = ".png";
-    /// <summary>A frame file's extension (MCHdArt::EncodeHdf), its header, and what it may be at most.</summary>
+    /// <summary>A frame file's extension (MCHdArt::EncodeHdf), and what it may be at most.</summary>
     inline constexpr std::string_view HdfExtension = ".hdf";
     inline constexpr size_t MaxHdfBytes = 64u * 1024u * 1024u;
 
@@ -1194,7 +1194,7 @@ namespace MCHdArtParts
         StepFamily Unwrapped() const { return {Turn, 0, Members, false}; }
     };
 
-    /// <summary>The digits of the name a hash gives a frame (HashName), and their base.</summary>
+    /// <summary>The digits of the name a hash gives a frame (HashName).</summary>
     inline constexpr size_t HashNameDigits = 16;
 
     /// <summary>

@@ -93,10 +93,6 @@ namespace
                 .Allocated = static_cast<int64_t>(frame.AllocatedBytes())};
     }
 
-    /// <summary>
-    /// Drops the kept frame <paramref name="key"/> (<paramref name="cached"/>); its entry stays, to be read again (or read
-    /// ahead again) with its Id.
-    /// </summary>
     /// <summary>Port-only: <paramref name="cached"/>'s colours let go of, out of the cache's bytes.</summary>
     void LetGoColors(State& state, Cached& cached)
     {
@@ -267,6 +263,10 @@ namespace MCHdArtParts
         }
     }
 
+    /// <summary>
+    /// Drops the kept frame <paramref name="key"/> (<paramref name="cached"/>); its entry stays, to be read again (or read
+    /// ahead again) with its Id.
+    /// </summary>
     void Drop(State& state, const FrameKey& key, Cached& cached)
     {
         cached.Undrawn = false;
