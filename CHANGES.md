@@ -747,6 +747,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   putting them on the other, empties the chat's box. Before, Enter said it to everyone, or to the other team.
 - **Redux HD.** A line entered in the moment before a room has given a player their number stays in the chat's box. Before,
   a launcher's game showed it as said, and nobody got it.
+- **Redux HD.** A line of chat is one line in one colour, of at most the 255 characters a player can type, whatever a
+  changed game sends as one. Before, it could colour its words, or add a line that read as another player's.
 - **Redux HD.** A match a launcher set up is played by the teams the launcher named. Before, a player the host had put on
   the other team while waiting in the room was on both: they got what that team said to its own, and that team's points
   were shared among one player more.

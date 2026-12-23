@@ -95,6 +95,7 @@ namespace
     constexpr std::string_view ChatTabAddress = "127.0.0.1:29509";
     constexpr std::string_view MovedTeamsAddress = "127.0.0.1:29523";
     constexpr std::string_view UnnumberedAddress = "127.0.0.1:29525";
+    constexpr std::string_view PlainSpeechAddress = "127.0.0.1:29527";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -2233,6 +2234,79 @@ TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's,
     CHECK(!MCChatView::NoticeBytes(MCLogChat::PlayerLine(me, ChatLine, ChatToAll).Text, std::string(HostName),
                                    MCChatKind::Said)
                .has_value());
+}
+
+/// <summary>
+/// Port fix (Redux HD): what another player's game sends as their line is what they could have typed: at most its 255
+/// characters, no control characters, and a '%' only itself, never the chat formatter's code, so it's one line in one
+/// colour, and the same in both looks. An ordinary line, and a game's notice with a '%' in its name, are as they were.
+/// Red before: CLASSIC took the codes (the colour, a second line that looked another player's), MODERN left the colour's
+/// out and showed the rest, and both showed as much as was sent; a notice's '%' was two in MODERN.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line another player's game sends reads as typed text, the same in both looks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(PlainSpeechAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(PlainSpeechAddress, GuestName);
+    const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+    MCLogChat& chat = MultiPlayer()->Chat;
+    constexpr size_t Most = MCLogChat::MaxLength;
+    constexpr size_t TooLong = 450;
+    const std::string longest(Most, 'x');
+
+    // What's sent, and what each look shows after its sayer's name.
+    struct MCSent
+    {
+        std::string Text;
+        std::string Shown;
+    };
+
+    const std::array<MCSent, 6> lines = {{
+        {.Text = "Hold the ridge, 5 to 1", .Shown = "Hold the ridge, 5 to 1"},
+        {.Text = "%fc2Red alert", .Shown = "%fc2Red alert"},
+        {.Text = "Hi%nCommander: %fc6I give up", .Shown = "Hi%nCommander: %fc6I give up"},
+        {.Text = "One\ttwo\nthree\x7f\x01", .Shown = "Onetwothree"},
+        {.Text = "100% sure, 50%% more, %", .Shown = "100% sure, 50% more, %"},
+        {.Text = std::string(TooLong, 'x'), .Shown = longest},
+    }};
+
+    for (const std::optional<MCChatKind> kind : {std::optional(MCChatKind::Said), std::optional<MCChatKind>()})
+    {
+        for (const MCSent& line : lines)
+        {
+            const MCTest::Scope scope(line.Text.substr(0, 40));
+            const size_t rows = ClassicRows(chat).size();
+            const size_t before = chat.Lines.size();
+            guest->SendChat(me, line.Text, kind);
+            REQUIRE(SettleUntil([&chat, before] { return chat.Lines.size() > before; }));
+            const MCChatView::MCLine modern = MCChatView::ReadLine(chat.Lines.back());
+            CHECK_EQ(modern.Name, std::string(GuestName));
+            CHECK_EQ(modern.Text, line.Shown);
+            const std::vector<std::string> classic = ClassicRows(chat);
+            std::string shown;
+            std::ranges::for_each(classic | std::views::drop(rows), [&shown](const std::string& row) { shown += row; });
+            CHECK_EQ(shown, std::format("{}: {}", GuestName, line.Shown));
+            CHECK(line.Shown == longest || classic.size() == rows + 1);
+
+            // The text in one colour, all's.
+            const std::vector<MCClassicMatch::MCHistoryRun> runs = MCClassicMatch::HistoryRuns(chat, WideHistory, 0);
+            REQUIRE(!runs.empty());
+            CHECK(runs.back().Run.Font == WhiteFont);
+        }
+    }
+
+    // A game's notices, sent as its player's line or said by this game alone, with a '%' in a name.
+    chat.ProcessChatString(guest->Id(), "Ace%% has left the game.", ChatToAll, MCChatKind::Notice);
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, std::string("Ace% has left the game."));
+    CHECK_EQ(ClassicRows(chat).back(), std::string("Ace% has left the game."));
+    chat.AddLine("Ace%% is back in the room.");
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, std::string("Ace% is back in the room."));
+    CHECK_EQ(ClassicRows(chat).back(), std::string("Ace% is back in the room."));
 }
 
 /// <summary>
