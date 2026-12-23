@@ -11,6 +11,7 @@
 #include "lib/MCDice.h"
 #include "lib/MCDiskFile.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFilePatch.h"
 #include "lib/MCFile.h"
 #include "lib/MCFilesAhead.h"
@@ -1014,6 +1015,8 @@ namespace
     constexpr std::string_view FaultOption = "runner-fault";
     /// <summary>A test that doesn't end.</summary>
     constexpr std::string_view NeverEnds = "never-ends";
+    /// <summary>An assert after the last test.</summary>
+    constexpr std::string_view FailsAtEnd = "fails-at-end";
     /// <summary>What the names of the tests that never end start with, one of each kind.</summary>
     constexpr std::string_view NeverEndsTests = "tests: a test that never ends";
 
@@ -1095,6 +1098,28 @@ TEST_CASE("tests: a test that never ends among those of the runner's own process
     }
 
     CheckEndedAndNamed(MCTest::CurrentTestName(), {MCTest::CurrentTestName()});
+}
+
+/// <summary>
+/// An assert after a run's last test (in the steps that end it: the menus stopped, the HD readers, the settings' last
+/// save) fails the run, which counted only its tests.
+/// </summary>
+TEST_CASE("tests: an assert after the last test fails the run")
+{
+    if (MCTest::Option(FaultOption) == FailsAtEnd)
+    {
+        MCTest::AtEnd([] { Assert(false, 0, "the end's own fault"); });
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FaultOption), std::string(FailsAtEnd)}}).get();
+    const bool named = CHECK(output.contains("  FAILED: the run's end\n"));
+
+    if (!CHECK(!passed) || !named)
+    {
+        ShowRun(output);
+    }
 }
 
 /// <summary>

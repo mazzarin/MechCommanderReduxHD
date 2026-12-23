@@ -1159,9 +1159,9 @@ int main(int argc, char** argv)
                   << test.Name << " (" << ms << MsWords << std::endl;
     }
 
-    // The process the tests sharing one ran in beside the workers, when it failed past what its tests' lines show (its
-    // exit after the last one's): named so the run fails.
-    std::optional<std::string> besideFailed;
+    // What failed past what the tests' lines show, named so the run fails: the process the tests sharing one ran in
+    // beside the workers (its exit after the last one's), and this one's own end.
+    std::vector<std::string> failedPastTests;
 
     if (!atOnce.empty())
     {
@@ -1210,12 +1210,15 @@ int main(int argc, char** argv)
 
             if (!passed && failed.size() == failedBefore)
             {
-                besideFailed = std::format("{}' process, which failed after them", besideCommand->Name);
+                failedPastTests.push_back(std::format("{}' process, which failed after them", besideCommand->Name));
             }
         }
     }
 
-    clock->Start("the run's end", life);
+    // What the steps from here on report (an assert, by its hook) is no test's: it fails the run by itself.
+    constexpr std::string_view RunsEnd = "the run's end";
+    const size_t failuresBeforeEnd = state.Failures;
+    clock->Start(RunsEnd, life);
 
     for (const std::function<void()>& run : MCTest::EndRuns())
     {
@@ -1240,6 +1243,11 @@ int main(int argc, char** argv)
         }
     }
 
+    if (state.Failures != failuresBeforeEnd)
+    {
+        failedPastTests.emplace_back(RunsEnd);
+    }
+
     const auto totalMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - runStart).count();
     std::cout << "\n"
@@ -1257,10 +1265,10 @@ int main(int argc, char** argv)
         std::cout << FailedLine << test.Name << "\n";
     }
 
-    if (besideFailed.has_value())
+    for (const std::string& what : failedPastTests)
     {
-        std::cout << FailedLine << *besideFailed << "\n";
+        std::cout << FailedLine << what << "\n";
     }
 
-    return failed.empty() && !besideFailed.has_value() ? 0 : 1;
+    return failed.empty() && failedPastTests.empty() ? EXIT_SUCCESS : EXIT_FAILURE;
 }
