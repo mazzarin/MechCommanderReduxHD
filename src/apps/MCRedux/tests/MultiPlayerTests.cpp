@@ -1224,6 +1224,10 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
                                    MCMPMessageType::MoverCriticalHitUpdate});
 
     // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
+    CHECK(game.NextEarlyShotsTime > 0.0f);
+    game.ResetForNewGame();
+    CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+    game.NextEarlyShotsTime = ScenarioTime;
     game.InitStartupParameters();
     CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
 }
