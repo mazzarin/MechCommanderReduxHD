@@ -601,6 +601,11 @@ namespace
         uint64_t Start = 0;
         uint64_t End = 0;
         uint64_t Generation = 0;
+        /// <summary>
+        /// Port-only: ReadAhead::GpuLeaves as it was taken: left since, the pictures it unpacks are dropped (ReadRun), so no
+        /// read for the GPU joins it.
+        /// </summary>
+        uint64_t GpuLeaves = 0;
         std::vector<std::pair<AheadKind, AheadRead>> Joined;
     };
 
@@ -3852,14 +3857,16 @@ namespace
 
         const auto start = static_cast<uint64_t>(entry.Offset);
         const uint64_t end = start + static_cast<uint64_t>(entry.Size);
-        const auto span = std::ranges::find_if(ahead.SpansRead,
-                                               [&](const SpanRead& one)
-                                               {
-                                                   return !one.Archive.owner_before(read.From->Archive) &&
-                                                          !read.From->Archive.owner_before(one.Archive) &&
-                                                          one.Generation == ahead.Generation && one.Start <= start &&
-                                                          end <= one.End;
-                                               });
+        const auto span =
+            std::ranges::find_if(ahead.SpansRead,
+                                 [&](const SpanRead& one)
+                                 {
+                                     return !one.Archive.owner_before(read.From->Archive) &&
+                                            !read.From->Archive.owner_before(one.Archive) &&
+                                            one.Generation == ahead.Generation &&
+                                            (kind != AheadKind::Gpu || one.GpuLeaves == ahead.GpuLeaves) &&
+                                            one.Start <= start && end <= one.End;
+                                 });
 
         if (span == ahead.SpansRead.end())
         {
@@ -4363,7 +4370,7 @@ namespace
 
         if (!alone && toRead)
         {
-            span = ahead.SpansRead.insert(ahead.SpansRead.end(), SpanRead{archive, start, end, generation, {}});
+            span = ahead.SpansRead.insert(ahead.SpansRead.end(), SpanRead{archive, start, end, generation, leaves, {}});
         }
 
         WaitWhileRunsHeld(ahead, lock);

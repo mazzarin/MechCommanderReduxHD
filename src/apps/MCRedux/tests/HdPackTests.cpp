@@ -5407,6 +5407,64 @@ TEST_CASE("hd art: a mission that no longer fits puts its opening on the GPU, a 
 }
 
 /// <summary>
+/// Port-only (MCHdArt::FillGpu): a frame the fill asks for as it's left, lying in a span of an archive a reader has been
+/// reading since before, is read on its own: that read's pictures are dropped (the fill was left since), and served by it
+/// this one's would be too (23 Dec, Astra's review). Read from the disk, as the hold keeps no such stream.
+/// </summary>
+TEST_CASE("hd art: a mission that no longer fits puts its opening on the GPU, a read round it under way as it left")
+{
+    constexpr size_t Held = 16;
+    constexpr size_t MostFrames = 64;
+    // Three frames in a row the hold doesn't keep: the opening's, and one each side of it.
+    constexpr size_t Before = Held;
+    constexpr size_t Opening = Held + 1;
+    constexpr size_t After = Held + 2;
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    std::vector<HoldPiece> pieces(Held, HoldPiece{StreamKind::Packet});
+    pieces.resize(After + 1, HoldPiece{StreamKind::Tiles});
+    const HoldPack pack("gpu-fill-left-span", pieces);
+    const FillSlotsScope slots;
+    const uint64_t before = MCHdArt::GpuFillNow().Up;
+    const std::vector<std::filesystem::path> folders = PacketFolders(pack);
+    const MCHdArt::GpuFill known = BriefWithNoRoom(std::span(folders).first(Held), {});
+
+    // In, and the mission up whole.
+    std::vector<MCHdArt::StagedPicture> up;
+    MCHdArt::NoteGpuRoom(RoomWhole(known));
+    FramesUntilUpAndCopied(before + Held, MostFrames, up);
+    REQUIRE_EQ(up.size(), Held);
+
+    // One read of the frames each side of the opening's, for the game, held as it begins.
+    HeldReaders reads(MCHdArt::HoldReads);
+    pack.AskStream(Before, MCHdArt::ReadAs::Soon);
+    pack.AskStream(After, MCHdArt::ReadAs::Soon);
+    HeldReaders runs(MCHdArt::HoldTakenRuns);
+    reads.Release();
+    const std::array<MCHdArt::OpeningPacket, 1> opening{MCHdArt::OpeningPacket{folders[Opening], std::nullopt}};
+    MCHdArt::SetOpening(opening);
+    MCHdArt::WaitForHeldRun();
+
+    // Out, the opening asked for within that read's span; then the read goes on.
+    MCHdArt::NoteGpuRoom(RoomShort(known));
+    MCHdArt::NextFrame(false);
+    REQUIRE(!MCHdArt::GpuFillNow().Fits);
+    REQUIRE_EQ(MCHdArt::GpuFillNow().OpeningAsked, opening.size());
+    MCHdArt::WaitForHeldRun();
+    runs.Release();
+
+    FramesUntilUpAndCopied(before + Held + opening.size(), MostFrames, up);
+    CHECK_EQ(up.size(), Held + opening.size());
+    const std::shared_ptr<const MCHdArt::Frame> found = pack.FindStream(Opening);
+    REQUIRE(found != nullptr);
+    CHECK(CameUp(up, *found));
+    MCHdArt::NoteGpuRoom(std::nullopt);
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's plan, item 2): a mission that no longer fits, its reads dropped, and then fits again goes up
 /// whole: its folders are asked for again from the first (23 Dec: the fill went on from where it had got to, and those
 /// asked for before it was left never went up).
