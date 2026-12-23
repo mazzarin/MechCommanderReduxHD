@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <atomic>
 #include <optional>
-#include <utility>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -58,7 +57,14 @@ bool MCFollowDrawingThreads()
 
     if (!raised)
     {
-        return SetThreadPriority(GetCurrentThread(), *std::exchange(BeforeStep, std::nullopt)) != 0;
+        // Its own is forgotten only once it's back: a second step would be measured from the first.
+        if (SetThreadPriority(GetCurrentThread(), *BeforeStep) == 0)
+        {
+            return false;
+        }
+
+        BeforeStep.reset();
+        return true;
     }
 
     const int own = GetThreadPriority(GetCurrentThread());

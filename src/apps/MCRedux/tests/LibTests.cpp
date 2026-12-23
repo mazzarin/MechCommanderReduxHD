@@ -2225,8 +2225,8 @@ TEST_CASE("workers: low-priority helpers run a step below the thread they were m
 
 /// <summary>
 /// Port-only: the drawing threads' step (Windows): the game's thread takes it at once and its drawing helpers with their
-/// next batch, other helpers never; what's run a step below the game's thread is measured from where it was without it;
-/// and both go back as they were.
+/// next batch, other helpers never; what's run a step below the game's thread, low-priority helpers made meanwhile too,
+/// is measured from where it was without it; and both go back as they were.
 /// </summary>
 TEST_CASE("workers: the drawing helpers follow the game's thread a step up and back, the others don't")
 {
@@ -2270,6 +2270,15 @@ TEST_CASE("workers: the drawing helpers follow the game's thread a step up and b
     int32_t helper = 0;
     std::thread([&] { helper = MCSystemThreadPriority().Value; }).join();
     CHECK(allAt(drawing, helper));
+    // What low-priority helpers made while nothing is raised run at.
+    int32_t low = 0;
+    std::thread(
+        [&, like = MCCurrentThreadPriority()]
+        {
+            MCWorkers::LowerThisThread(like);
+            low = MCSystemThreadPriority().Value;
+        })
+        .join();
 
     // Twice over: a step asked for again isn't a second one.
     for (int32_t asked = 0; asked < 2; ++asked)
@@ -2279,6 +2288,8 @@ TEST_CASE("workers: the drawing helpers follow the game's thread a step up and b
         CHECK_EQ(MCCurrentThreadPriority().Value, game);
         CHECK(allAt(drawing, helper + Step));
         CHECK(allAt(others, helper));
+        MCWorkers ahead(Helpers, MCWorkers::Priority::Low);
+        CHECK(allAt(ahead, low));
     }
 
     CHECK(MCRaiseDrawingThreads(false));

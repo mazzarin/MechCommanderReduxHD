@@ -96,12 +96,13 @@ namespace
 
     /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
-    /// is played, in front, with vsync on, whose waits leave the cores to the rest.
+    /// is played (not behind the loading screen, where a match waits for its players), in front, with vsync on, whose
+    /// waits leave the cores to the rest.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        const bool played =
-            Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Scenario;
+        const bool played = Scenario() != nullptr && Mission() != nullptr &&
+                            Mission()->State == MCMissionState::Scenario && !LoadingScreenUp && !MCScreenChange::Dark();
         return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
                (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }

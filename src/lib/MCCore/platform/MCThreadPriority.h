@@ -36,7 +36,7 @@ bool MCRaiseDrawingThreads(bool raised);
 /// Port-only: gives the calling thread the step the drawing threads have now, or takes it back; nothing when it has it
 /// right already.
 /// </summary>
-/// <returns>Whether the system took it (a step refused isn't asked for again until the next change).</returns>
+/// <returns>Whether the system took it (a step up refused isn't asked for again until it's taken back).</returns>
 bool MCFollowDrawingThreads();
 
 /// <summary>
