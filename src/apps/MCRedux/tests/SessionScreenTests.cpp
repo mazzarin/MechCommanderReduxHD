@@ -19,6 +19,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSystem.h"
+#include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCPacketFile.h"
@@ -934,6 +935,49 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture and the last
     CHECK(!HasMap(choose.Maps(), AddedMap));
     choose.PressCancel();
     Settle();
+}
+
+/// <summary>
+/// Port fix (Redux HD, 0.9.5; from the suite under the memory checker): a look at the maps off the game's thread, as a
+/// room opens, reads their missions through files of its own, leaving the game's archives' files to the game's thread,
+/// which reads them meanwhile (the room's check of its players' data); each map reads as it does on the game's. Red
+/// before: the look had opened MISSION.FST's own file, the set's list of those open changing under the game's reads.
+/// </summary>
+TEST_CASE_ISOLATED("game: a look at the maps off the game's thread leaves the game's own archives' files alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::vector<std::unique_ptr<MCFastFile>>& archives = MCGameContext::Current().FastFiles().Files();
+    const auto open = [&archives] { return std::ranges::count_if(archives, &MCFastFile::IsOpen); };
+
+    // Each archive's file closed: a read through it opens it again.
+    for (const std::unique_ptr<MCFastFile>& archive : archives)
+    {
+        archive->Release();
+    }
+
+    MCMatchMapCatalogue catalogue;
+    catalogue.Look();
+    catalogue.Finish();
+    CHECK_EQ(open(), 0);
+    REQUIRE(!catalogue.Maps().empty());
+    CHECK_EQ(catalogue.PacketsRead(), catalogue.Maps().size());
+
+    for (const MCMatchMap& map : catalogue.Maps())
+    {
+        const MCTest::Scope scope{map.File};
+        const std::optional<MCMatchMap> read = MCReadMatchMap(map.File);
+        REQUIRE(read.has_value());
+        CHECK(map.Seconds == read->Seconds);
+        CHECK_EQ(map.Needs.Features, read->Needs.Features);
+    }
+
+    // The game's thread reads them through the archives' own files, which hold the maps' missions.
+    CHECK(open() > 0);
 }
 
 namespace
