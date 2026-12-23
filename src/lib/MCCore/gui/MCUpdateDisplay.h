@@ -11,8 +11,11 @@
 
 class MCGuiObject;
 
-/// <summary>Counts the mouse timer's ticks (20 a second).</summary>
-extern uint32_t MouseTicks;
+/// <summary>
+/// Counts the mouse timer's ticks (20 a second). Port fix (0.9.5): atomic, as the timer's thread counts it while the
+/// results' steps, on the game's, read it.
+/// </summary>
+extern std::atomic<uint32_t> MouseTicks;
 /// <summary>The cursor on the screen, updated by <see cref="UpdateDisplay"/>.</summary>
 extern int MouseScreenX;
 extern int MouseScreenY;
