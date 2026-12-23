@@ -144,7 +144,7 @@ namespace
 
     /// <summary>
     /// Reads a chassis's maximum internal structure (<see cref="MechChassisInternals"/>); any failure is fatal
-    /// (0xbeef0006).
+    /// (0xbeef0006). A chassis with no packet keeps none.
     /// </summary>
     void ReadChassisInternals(MCLogMech& mech)
     {
@@ -152,6 +152,11 @@ namespace
 
         if (!internals.has_value())
         {
+            if (internals.error() == MCChassisFault::NoPacket)
+            {
+                return;
+            }
+
             Fatal(static_cast<int32_t>(0xbeef0006));
         }
 
@@ -239,16 +244,17 @@ namespace
     }
 }
 
-std::optional<std::array<uint8_t, MCLogMech::NumBodyLocations>> MechChassisInternals(uint32_t chassis)
+std::expected<std::array<uint8_t, MCLogMech::NumBodyLocations>, MCChassisFault> MechChassisInternals(uint32_t chassis)
 {
     std::array<uint8_t, MCLogMech::NumBodyLocations> internals{};
     MCPacketFile objects;
     const int32_t result = objects.Open(GamePath(ObjectPath, ObjectPakName));
     Assert(result == 0, 0, "(AddMech) could not open file 8");
 
-    if (objects.SeekPacket(static_cast<int32_t>(chassis)) != 0)
+    if (std::cmp_greater_equal(chassis, objects.GetNumPackets()) ||
+        objects.SeekPacket(static_cast<int32_t>(chassis)) != 0)
     {
-        return internals;
+        return std::unexpected(MCChassisFault::NoPacket);
     }
 
     MCFitIniFile file;
@@ -256,7 +262,7 @@ std::optional<std::array<uint8_t, MCLogMech::NumBodyLocations>> MechChassisInter
     if (file.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
         file.SeekBlock("InternalStructure") != 0)
     {
-        return std::nullopt;
+        return std::unexpected(MCChassisFault::NotMechs);
     }
 
     for (size_t location = 0; location < MCLogMech::NumBodyLocations; ++location)
@@ -265,7 +271,7 @@ std::optional<std::array<uint8_t, MCLogMech::NumBodyLocations>> MechChassisInter
 
         if (!points.has_value())
         {
-            return std::nullopt;
+            return std::unexpected(MCChassisFault::NotMechs);
         }
 
         internals[location] = *points;
