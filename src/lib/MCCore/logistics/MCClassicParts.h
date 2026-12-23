@@ -43,6 +43,8 @@ public:
     virtual bool BarHover(int x, int y) = 0;
     /// <summary>The bar's buttons pressed: whether one took it.</summary>
     virtual bool BarClick(int x, int y) = 0;
+    /// <summary>What the planning pages have open, MODERN's too (MCCampaignScreen's).</summary>
+    virtual MCPlanningActions::MCOpen& Open() const = 0;
     /// <summary>Release 12's ShowLogMessage: its message box, which takes every event till its OK.</summary>
     virtual void ShowMessage(std::string text) = 0;
     /// <summary>

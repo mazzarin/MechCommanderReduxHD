@@ -247,10 +247,7 @@ MCPurchaseClassic::MCPurchaseClassic(MCClassicHost& host) : _Host(host), _Invent
 void MCPurchaseClassic::SetUp()
 {
     OnHide();
-    const auto tab =
-        static_cast<MCTab>(GlobalLog() != nullptr ? std::clamp(GlobalLog()->CurrentInvTab, 0,
-                                                               static_cast<int32_t>(MCClassicInventory::Tabs) - 1)
-                                                  : 0);
+    const auto tab = static_cast<MCTab>(_Host.Open().Kind);
     _Inventory.SetUp(tab, true, true);
     // Release 12 made the store's rows afresh on each visit (SetUpMechPurchase): each 'Mech's picture taken again.
     _PictureIndex.clear();

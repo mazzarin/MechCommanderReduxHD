@@ -1535,6 +1535,11 @@ std::shared_ptr<MCLogPart> MCPlanningActions::Find(const MCUnitKey& key, bool ne
                      : FindIn(*logistics, spares, force, key, nearest);
 }
 
+MCPlanningActions::MCOpenUnit::MCOpenUnit(const std::shared_ptr<MCLogPart>& unit)
+    : _Unit(unit), _Key(unit != nullptr ? KeyOf(*unit) : std::nullopt), _Replaced(MCPlanningActions::Replaced())
+{
+}
+
 void MCPlanningActions::MCOpenUnit::Follow()
 {
     if (const uint64_t replaced = MCPlanningActions::Replaced(); std::exchange(_Replaced, replaced) != replaced)

@@ -417,7 +417,7 @@ public:
     const std::vector<MCSegment>& Ramp() const { return _Ramp; }
     const std::string& WeightNow() const { return _WeightNow; }
     /// <summary>The unit BRIEFING's foot row shows (the card last pressed, or with the keys' focus); its row.</summary>
-    std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.Get(); }
+    std::shared_ptr<MCLogPart> PickedUnit() const { return _Open.Unit.Get(); }
     const std::vector<MCUnitRow>& FootRow() const { return _FootRow; }
     /// <summary>
     /// Whether a match's chat shows: always on the remade BRIEFING, on CLASSIC's on its operation tab (release 12's).
@@ -440,7 +440,7 @@ public:
     const std::string& PlayerCount() const { return _PlayerCount; }
     /// <summary>A match's chat as shown, and whether the line typed goes to the team (TEAM) or to all (ALL).</summary>
     const std::vector<MCChatView::MCLine>& ChatLines() const { return _Chat.Lines(); }
-    bool ToTeam() const { return _ToTeam; }
+    bool ToTeam() const { return _Open.ToTeam; }
     /// <summary>The unit carried, by the mouse or the keys; none while none is.</summary>
     std::shared_ptr<MCLogPart> Carried() const { return _Carry.has_value() ? _Carry->Part.lock() : nullptr; }
 
@@ -490,6 +490,9 @@ public:
     bool SwitchesStyle() const override;
     bool SwitchesSoon() const override;
     void OnDestroy() override;
+
+    /// <summary>What the planning pages have open, whichever menu style shows them.</summary>
+    MCPlanningActions::MCOpen& Open() { return _Open; }
 
     /// <summary>PURCHASING and the 'MECH BAY (logistics/MCLogisticsTabs).</summary>
     MCLogisticsTabs& Logistics() const { return *_Logistics; }
@@ -723,7 +726,6 @@ private:
     std::vector<MCCard> _Ready;
     std::vector<MCGroup> _Groups;
     std::vector<MCCard> _Carried;
-    MCPlanningActions::MCOpenUnit _PickedUnit;
     /// <summary>The foot row: the picked unit's (none without one).</summary>
     std::vector<MCUnitRow> _FootRow;
     bool _ChatOpen = true;
@@ -754,7 +756,7 @@ private:
     MCChatView _Chat;
     /// <summary>The line being typed, one in all the chat's places (each box's value).</summary>
     std::string _Say;
-    bool _ToTeam = true;
+    MCPlanningActions::MCOpen _Open;
 };
 
 namespace MCCampaignMenu

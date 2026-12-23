@@ -143,36 +143,16 @@ bool MCMechBayClassic::Greyed(const MCClassicInventory::MCRow& row) const
 
 std::shared_ptr<MCLogMech> MCMechBayClassic::SelectedMech() const
 {
-    return _SelectedMech.lock();
+    const std::shared_ptr<MCLogPart> picked = PickedUnit();
+    return picked != nullptr && picked->PartType == MCClassicParts::MechPartType
+               ? std::static_pointer_cast<MCLogMech>(picked)
+               : nullptr;
 }
 
-std::shared_ptr<MCLogVehicle> MCMechBayClassic::SelectedVehicle() const
+void MCMechBayClassic::Select(const std::shared_ptr<MCLogPart>& unit)
 {
-    return _SelectedVehicle.lock();
-}
-
-void MCMechBayClassic::Select(const std::shared_ptr<MCLogMech>& mech)
-{
-    _SelectedMech = mech;
-    _SelectedVehicle.reset();
-    PickedNow(mech);
+    _Host.Open().Worked = unit;
     RefreshForPick();
-}
-
-void MCMechBayClassic::Select(const std::shared_ptr<MCLogVehicle>& vehicle)
-{
-    _SelectedVehicle = vehicle;
-    _SelectedMech.reset();
-    PickedNow(vehicle);
-    RefreshForPick();
-}
-
-void MCMechBayClassic::PickedNow(const std::shared_ptr<const MCLogPart>& unit)
-{
-    // Port-only (Redux HD; co-op): the pick's key is taken as it's made, not only on a frame with the lists as they were:
-    // a seat read back before the page's first frame (it picks the force's first 'Mech as it shows) found no key and lost
-    // the pick, every spare row then greyed.
-    _PickedKey = unit != nullptr ? MCPlanningActions::KeyOf(*unit) : std::nullopt;
 }
 
 void MCMechBayClassic::RefreshForPick()
@@ -194,11 +174,7 @@ void MCMechBayClassic::SetUp()
     _Knob.reset();
     _ButtonHeld.reset();
     _Grabbed = MCGrab::None;
-    const std::shared_ptr<MCLogistics> log = GlobalLog();
-    const int32_t tab = log != nullptr ? log->CurrentInvTab : 0;
-    _Inventory.SetUp(tab >= 0 && tab < static_cast<int32_t>(MCClassicInventory::Tabs) ? static_cast<MCTab>(tab)
-                                                                                      : MCTab::Mechs,
-                     true, true);
+    _Inventory.SetUp(static_cast<MCTab>(_Host.Open().Kind), true, true);
     std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
 
     KeepPickInForce();
@@ -284,38 +260,12 @@ void MCMechBayClassic::Resume(std::optional<MCTab> tab)
 {
     _Inventory.SetUp(tab.value_or(_Inventory.Tab()), tab.has_value(), true);
     std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
+    KeepPickInForce();
 }
 
 std::shared_ptr<MCLogPart> MCMechBayClassic::PickedUnit() const
 {
-    if (std::shared_ptr<MCLogMech> mech = SelectedMech(); mech != nullptr)
-    {
-        return mech;
-    }
-
-    return SelectedVehicle();
-}
-
-void MCMechBayClassic::PickUnit(const std::shared_ptr<MCLogPart>& unit)
-{
-    if (unit == nullptr || !InForce(*unit))
-    {
-        KeepPickInForce();
-        return;
-    }
-
-    if (unit == PickedUnit())
-    {
-        return;
-    }
-
-    if (unit->PartType == MCClassicParts::MechPartType)
-    {
-        Select(std::static_pointer_cast<MCLogMech>(unit));
-        return;
-    }
-
-    Select(std::static_pointer_cast<MCLogVehicle>(unit));
+    return _Host.Open().Worked.Get();
 }
 
 void MCMechBayClassic::ShowInventory(MCTab tab)
@@ -984,7 +934,7 @@ void MCMechBayClassic::VehicleRowMouse(int kind, int x, int y, int button, const
         return;
     }
 
-    if (SelectedVehicle() != vehicle)
+    if (PickedUnit() != vehicle)
     {
         Select(vehicle);
         return;
@@ -1147,9 +1097,9 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
 
         if (onInventory && Done(MCPlanningActions::LeaveForce(*carry.Vehicle)))
         {
-            if (SelectedVehicle() == carry.Vehicle)
+            if (PickedUnit() == carry.Vehicle)
             {
-                _SelectedVehicle.reset();
+                _Host.Open().Worked = {};
             }
 
             _Inventory.SetUp(MCTab::Vehicles, true, true);
@@ -1431,11 +1381,7 @@ void MCMechBayClassic::CatchUp()
 {
     if (!MCClassicParts::ListsReplaced(_Replaced))
     {
-        const std::shared_ptr<MCLogMech> mech = SelectedMech();
-        const std::shared_ptr<MCLogVehicle> vehicle = SelectedVehicle();
-        _PickedKey = mech != nullptr      ? MCPlanningActions::KeyOf(*mech)
-                     : vehicle != nullptr ? MCPlanningActions::KeyOf(*vehicle)
-                                          : std::nullopt;
+        _Host.Open().Worked.Follow();
         const std::shared_ptr<MCLogMech> knobbed = _Knob.has_value() ? _Knob->Mech.lock() : nullptr;
         _KnobKey = knobbed != nullptr ? MCPlanningActions::KeyOf(*knobbed) : std::nullopt;
         return;
@@ -1464,20 +1410,7 @@ void MCMechBayClassic::CatchUp()
     _GrabbedList.reset();
     _Inventory.Unlift();
     _Rows.clear();
-    const std::shared_ptr<MCLogPart> found =
-        _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : std::shared_ptr<MCLogPart>();
-    _SelectedMech.reset();
-    _SelectedVehicle.reset();
-
-    if (found != nullptr && found->PartType == MCClassicParts::MechPartType)
-    {
-        _SelectedMech = std::static_pointer_cast<MCLogMech>(found);
-    }
-    else if (found != nullptr)
-    {
-        _SelectedVehicle = std::static_pointer_cast<MCLogVehicle>(found);
-    }
-
+    _Host.Open().Worked.Follow();
     _Inventory.SetUp(_Inventory.Tab(), false, true);
 }
 
@@ -1588,7 +1521,7 @@ void MCMechBayClassic::PaintPane(MCPainter& painter, int emblemShift)
         }
         else
         {
-            MCClassicParts::PaintVehicleRow(row, *units[at].Vehicle, false, SelectedVehicle() == units[at].Vehicle);
+            MCClassicParts::PaintVehicleRow(row, *units[at].Vehicle, false, PickedUnit() == units[at].Vehicle);
         }
     }
 

@@ -41,9 +41,8 @@ public:
     MCTab ShownTab() const { return _Inventory.Tab(); }
     /// <summary>Port-only (SPEC-menus.md's INTERFACE STYLE): the page back from MODERN, as MCPurchaseClassic::Resume's.</summary>
     void Resume(std::optional<MCTab> tab);
-    /// <summary>Port-only: the unit picked, and <paramref name="unit"/> picked (MODERN's one worked on).</summary>
+    /// <summary>The unit picked: the one worked on, MODERN's too (MCPlanningActions::MCOpen).</summary>
     std::shared_ptr<MCLogPart> PickedUnit() const;
-    void PickUnit(const std::shared_ptr<MCLogPart>& unit);
     /// <summary>Escape: what's carried back where it was; whether anything was.</summary>
     bool Back();
     /// <summary>The page left: anything carried put back, a knob let go.</summary>
@@ -162,12 +161,8 @@ private:
     /// <summary>Release 12's 'MECH BAY's greyed rows: a part the picked 'Mech can't take, a MechWarrior with no seat in it.</summary>
     bool Greyed(const MCClassicInventory::MCRow& row) const;
     std::shared_ptr<MCLogMech> SelectedMech() const;
-    std::shared_ptr<MCLogVehicle> SelectedVehicle() const;
-    /// <summary>Release 12's SelectMech: the 'Mech picked (none: no unit), the pilots' or components' list set up again.</summary>
-    void Select(const std::shared_ptr<MCLogMech>& mech);
-    void Select(const std::shared_ptr<MCLogVehicle>& vehicle);
-    /// <summary>The key of the unit just picked (<paramref name="unit"/>; none: nothing), to find it again (CatchUp).</summary>
-    void PickedNow(const std::shared_ptr<const MCLogPart>& unit);
+    /// <summary>Release 12's SelectMech: the unit picked (none: no unit), the pilots' or components' list set up again.</summary>
+    void Select(const std::shared_ptr<MCLogPart>& unit);
     /// <summary>The pilots' or components' list set up again for a new pick (their greyed rows).</summary>
     void RefreshForPick();
     MCRowState& RowOf(const std::shared_ptr<MCLogMech>& mech);
@@ -245,8 +240,6 @@ private:
     MCClassicHost& _Host;
     MCClassicInventory _Inventory;
     MCClassicParts::MCScroll _UnitScroll;
-    std::weak_ptr<MCLogMech> _SelectedMech;
-    std::weak_ptr<MCLogVehicle> _SelectedVehicle;
     std::map<std::weak_ptr<MCLogMech>, MCRowState, std::owner_less<>> _Rows;
     std::optional<MCCarry> _Carry;
     std::optional<MCKnobHold> _Knob;
@@ -267,9 +260,8 @@ private:
     std::weak_ptr<MCLogMech> _GrabbedList;
     int _GrabbedTop = 0;
     uint64_t _RepeatAt = 0;
-    /// <summary>MCPlanningActions::Replaced as the lists were last shown, and the pick as it was then.</summary>
+    /// <summary>MCPlanningActions::Replaced as the lists were last shown.</summary>
     uint64_t _Replaced = 0;
-    std::optional<MCPlanningActions::MCUnitKey> _PickedKey;
     /// <summary>The 'Mech whose knob is held, as it was (the host's own seat is replaced while a knob is dragged).</summary>
     std::optional<MCPlanningActions::MCUnitKey> _KnobKey;
     int _MouseY = 0;

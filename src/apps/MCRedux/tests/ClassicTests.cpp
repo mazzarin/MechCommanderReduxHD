@@ -107,6 +107,7 @@ namespace
     constexpr std::string_view GuestRefusedAddress = "127.0.0.1:29553";
     constexpr std::string_view GuestReplacedAddress = "127.0.0.1:29555";
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
+    constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4181,6 +4182,43 @@ TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the 
     RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([] { return ChatEndsWith("Hello"); }));
     CHECK(!ChatEndsWith("bridge"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-menus.md, INTERFACE STYLE): who a match's chat line goes to, the team or
+/// all, is one choice for both looks: made in either, the other has it after F7.
+/// </summary>
+TEST_CASE_ISOLATED("game: who a line on BRIEFING goes to, chosen in one look, holds in the other")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(ChatTargetAddress);
+    // CLASSIC's TEAM starts out, as release 12's.
+    CHECK(!SwitchScreen().ToTeam());
+    constexpr int32_t TeamX = 13;
+    constexpr int32_t TeamY = 310;
+    StageClick(TeamX, TeamY);
+    Settle();
+    CHECK(SwitchScreen().ToTeam());
+
+    SwitchTo(false);
+    Settle();
+    CHECK(SwitchScreen().ToTeam());
+    constexpr int AllChoice = 1;
+    Rml::Element& target = MCRemadeTest::ElementOf(SwitchScreen(), "to-brief");
+    REQUIRE_EQ(MCRmlKit::Choice(target), 0);
+    REQUIRE(target.GetNumChildren() > AllChoice);
+    MCRemadeTest::ClickOn(*target.GetChild(AllChoice));
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+
+    SwitchTo(true);
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
 }
 
 /// <summary>

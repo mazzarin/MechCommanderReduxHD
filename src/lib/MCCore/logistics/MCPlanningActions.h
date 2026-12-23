@@ -256,14 +256,18 @@ namespace MCPlanningActions
     std::shared_ptr<MCLogPart> Find(const MCUnitKey& key, bool nearest = true);
 
     /// <summary>
-    /// A unit a planning page has open (BRIEFING's box or foot row), the same one once a co-op seat's lists are replaced
-    /// under it (<see cref="Replaced"/>).
+    /// A unit a planning page has open, the same one once a co-op seat's lists are replaced under it (<see
+    /// cref="Replaced"/>).
     /// </summary>
     class MCOpenUnit
     {
     public:
         MCOpenUnit() = default;
-        MCOpenUnit(const std::shared_ptr<MCLogPart>& unit) : _Unit(unit) {}
+        /// <summary>
+        /// Its key taken as it's opened, not only as it's next shown: a seat read back before a page's first frame found
+        /// none, and lost it.
+        /// </summary>
+        MCOpenUnit(const std::shared_ptr<MCLogPart>& unit);
 
         std::shared_ptr<MCLogPart> Get() const { return _Unit.lock(); }
         /// <summary>Each frame, before it's shown: found again by what it was if the lists were replaced.</summary>
@@ -273,5 +277,24 @@ namespace MCPlanningActions
         std::weak_ptr<MCLogPart> _Unit;
         std::optional<MCUnitKey> _Key;
         uint64_t _Replaced = 0;
+    };
+
+    /// <summary>
+    /// What the planning pages have open, one for both menu styles (MCCampaignScreen holds it; each reads it and writes
+    /// it), so F7 hands nothing over.
+    /// </summary>
+    struct MCOpen
+    {
+        /// <summary>The goods INVENTORY and PURCHASING's store list: 'Mechs, MechWarriors, components, vehicles (0 to 3).</summary>
+        int Kind = 0;
+        /// <summary>The unit BRIEFING's box (CLASSIC's) or foot row (MODERN's) shows.</summary>
+        MCOpenUnit Unit;
+        /// <summary>The unit the 'MECH BAY works on: a force's row picked, in MODERN one just out of the force too.</summary>
+        MCOpenUnit Worked;
+        /// <summary>
+        /// Whether a line typed in a match's chat goes to the team, or to all. Each style starts its own way: MODERN to the
+        /// team, CLASSIC to all, as release 12's TEAM starts out.
+        /// </summary>
+        bool ToTeam = false;
     };
 }

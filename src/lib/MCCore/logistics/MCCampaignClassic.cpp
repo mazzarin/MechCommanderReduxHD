@@ -434,13 +434,12 @@ bool MCCampaignClassic::Holds() const
     return _Carry.has_value() || _Message.has_value() || _Slide.has_value() || _Purchase.Holds() || _MechBay.Holds();
 }
 
-MCCampaignClassic::MCHandover MCCampaignClassic::Leave()
+void MCCampaignClassic::Leave()
 {
     OnHide();
     _Model.reset();
     // The mouse is over nothing here as it comes back.
     _Ticker.clear();
-    return {.Kind = KindShown(), .Unit = _BoxUnit.Get(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
 }
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
@@ -448,45 +447,36 @@ MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
     return _Page == MCTab::MechBay ? _MechBay.ShownTab() : _Purchase.StoreTab();
 }
 
-void MCCampaignClassic::Resume(MCTab tab, const MCHandover& from)
+void MCCampaignClassic::Resume(MCTab tab)
 {
-    const bool changed = from.Kind != KindShown();
+    // (A page set up afresh empties the box.)
+    const MCPlanningActions::MCOpenUnit boxed = Open().Unit;
+    const auto kind = static_cast<MCClassicInventory::MCTab>(Open().Kind);
+    const std::optional<MCClassicInventory::MCTab> turned = kind != KindShown() ? std::optional(kind) : std::nullopt;
 
-    if (changed && GlobalLog() != nullptr)
+    if (!SetUpOnce())
     {
-        GlobalLog()->CurrentInvTab = static_cast<int32_t>(from.Kind);
+        SetUp(tab);
     }
-
-    if (tab != _Page)
+    else if (tab != _Page)
     {
         ShowPage(tab);
     }
     else if (tab == MCTab::Purchasing)
     {
-        _Purchase.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+        _Purchase.Resume(turned);
     }
     else if (tab == MCTab::MechBay)
     {
-        _MechBay.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+        _MechBay.Resume(turned);
     }
     else
     {
         MCDeploy::CountTons();
     }
 
-    Take(from);
+    ShowBox(boxed.Get());
     ListPagesPictures();
-}
-
-void MCCampaignClassic::Take(const MCHandover& from)
-{
-    _TeamChat = from.ToTeam;
-    _MechBay.PickUnit(from.Worked);
-
-    if (from.Unit != nullptr)
-    {
-        ShowBox(from.Unit);
-    }
 }
 
 void MCCampaignClassic::LetGoColumns()
@@ -543,6 +533,16 @@ bool MCCampaignClassic::Back()
     }
 
     return false;
+}
+
+MCPlanningActions::MCOpen& MCCampaignClassic::Open() const
+{
+    return _Screen.Open();
+}
+
+std::shared_ptr<MCLogPart> MCCampaignClassic::BoxUnit() const
+{
+    return Open().Unit.Get();
 }
 
 std::string MCCampaignClassic::MessageWords() const
@@ -1037,7 +1037,7 @@ void MCCampaignClassic::BriefingSetUp()
     _ReadyScroll.SetScrollPos(0.0f);
     MCDeploy::CountTons();
     const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
-    _BoxUnit = {};
+    Open().Unit = {};
     _BoxLines = -1;
 
     if (!ready.empty())
@@ -1125,12 +1125,13 @@ void MCCampaignClassic::StopMovie()
 
 void MCCampaignClassic::ShowBox(const std::shared_ptr<MCLogPart>& part)
 {
-    if (part == _BoxUnit.Get())
+    if (part == _BoxListed.lock() && part == BoxUnit())
     {
         return;
     }
 
-    _BoxUnit = part;
+    Open().Unit = part;
+    _BoxListed = part;
     _BoxLines = -1;
     _BoxScroll = MCClassicParts::MCScroll(BoxListHeight);
 }
@@ -1358,7 +1359,7 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     // A match's TEAM, pressed in or out (release 12's MCLogToolButton, a toggle).
     if (ChatOpen() && TeamZone.Holds(x, y))
     {
-        _TeamChat = !_TeamChat;
+        Open().ToTeam = !Open().ToTeam;
         return;
     }
 
@@ -1445,7 +1446,7 @@ MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
 bool MCCampaignClassic::Shows(MCPane pane) const
 {
     return (pane != MCPane::Mission || !_OperationTab) && (pane != MCPane::Chat || ChatOpen()) &&
-           (pane != MCPane::Box || _BoxUnit.Get() != nullptr);
+           (pane != MCPane::Box || BoxUnit() != nullptr);
 }
 
 MCCampaignClassic::MCPane MCCampaignClassic::PaneAt(int x, int y) const
@@ -1745,7 +1746,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     }
 
     // The box: the unit shown, darkened (#box-fade: release 12's darkening as its GPU drew it), or blank.
-    const std::shared_ptr<MCLogPart> shown = _BoxUnit.Get();
+    const std::shared_ptr<MCLogPart> shown = BoxUnit();
     const std::shared_ptr<MCLogMech> mech = MechOf(shown);
 
     if (mech != nullptr)
@@ -1866,7 +1867,7 @@ void MCCampaignClassic::Said(const std::string& line) const
     const std::vector<MCRoomModel::MCPlayer> players =
         logistics != nullptr ? logistics->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
     const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-    MCChatView::Say(line, _TeamChat && me != players.end() && me->Team != MCRoomModel::NoTeam);
+    MCChatView::Say(line, Open().ToTeam && me != players.end() && me->Team != MCRoomModel::NoTeam);
 }
 
 void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
@@ -1941,9 +1942,9 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
                                               .Runs = _ChatRuns,
                                               .Scroll = _ChatScroll,
                                               .Box = _Box,
-                                              .Team = _TeamChat  ? Pressed
-                                                      : _TeamLit ? Lit
-                                                                 : Up});
+                                              .Team = Open().ToTeam ? Pressed
+                                                      : _TeamLit    ? Lit
+                                                                    : Up});
 }
 
 void MCCampaignClassic::PaintLights(MCPainter& painter) const
@@ -2049,7 +2050,7 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     PaintBriefingLook(painter);
     Keep(model, "c_look", _Look, std::move(look));
     Keep(model, "c_box_fade", _BoxFade,
-         _BoxUnit.Get() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
+         BoxUnit() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
 
     std::vector<MCDrawn> mission;
     MCPainter missionPainter(mission);
@@ -2268,7 +2269,7 @@ void MCCampaignClassic::PaintBriefingPicture(MCPainter& stage, int x, int y, int
     stage.Fill(x, y, width, height, Wiped);
     PaintBriefingLook(stage);
 
-    if (_BoxUnit.Get() != nullptr)
+    if (BoxUnit() != nullptr)
     {
         stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
     }
@@ -2608,7 +2609,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
                                                                  : std::vector<MCClassicMatch::MCLight>();
     FollowChat(model);
     TakeAnswer();
-    _BoxUnit.Follow();
+    Open().Unit.Follow();
 
     if (_Page == MCTab::Purchasing)
     {

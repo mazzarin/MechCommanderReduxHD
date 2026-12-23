@@ -210,10 +210,10 @@ public:
     /// </summary>
     bool Holds() const { return _Deal.has_value() || _Hold.has_value() || !_Lifted.empty(); }
     /// <summary>
-    /// Port-only: the kind of goods and the lab's unit as CLASSIC leaves them, before the tabs show again: a kind it
-    /// didn't change keeps what was picked here.
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): back from CLASSIC, before the lists are filled: what was picked among
+    /// goods or in a 'Mech it has turned from is let go.
     /// </summary>
-    void Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab);
+    void Resume();
 
     /// <summary>PURCHASING (or the 'MECH BAY) shown: everything read afresh.</summary>
     void Show(MCCampaignScreen::MCTab tab);
@@ -313,7 +313,7 @@ public:
     void RefitForce();
 
     /// <summary>What shows (the tests read it).</summary>
-    MCKind Kind() const { return static_cast<MCKind>(_Kind); }
+    MCKind Kind() const;
     /// <summary>The 'MECH BAY's force rows, in the force's order.</summary>
     const std::vector<MCCampaignScreen::MCUnitRow>& Rows() const { return _Rows; }
     /// <summary>INVENTORY INFORMATION: whether it shows, its name, its fields, SELL's price and whether it sells.</summary>
@@ -343,7 +343,7 @@ public:
     const MCRepair& StructureRepair() const { return _Structure; }
     const MCRepair& EngineRepair() const { return _Engine; }
     /// <summary>The unit the lab shows, the unit or thing picked.</summary>
-    std::shared_ptr<MCLogPart> LabUnit() const { return _LabPart.lock(); }
+    std::shared_ptr<MCLogPart> LabUnit() const;
     /// <summary>The unit a card stands for (<paramref name="place"/> Force or Stored), if any.</summary>
     std::shared_ptr<MCLogPart> UnitAt(MCPlace place, size_t index) const;
     /// <summary>Whether the lab's 'Mech can be repaired here (a force 'Mech's, outside a match): sliders, not meters.</summary>
@@ -578,6 +578,9 @@ private:
     /// The lab's mech when it is one the player can work on (a force mech, not one stored in the INVENTORY).
     /// </summary>
     std::shared_ptr<MCLogMech> WorkedMech() const;
+    /// <summary><paramref name="unit"/> the one worked on, a 'Mech's sliders' floor and scale its own (<see cref="ReadKnobs"/>).</summary>
+    void WorkOn(const std::shared_ptr<MCLogPart>& unit);
+    void ReadKnobs();
     /// <summary>Every binding marked changed; or the one bound as <paramref name="name"/>.</summary>
     void Changed();
     void Changed(const std::string& name);
@@ -598,7 +601,9 @@ private:
     std::optional<MCHold> _Hold;
     /// <summary>The FORCE card a held MechWarrior would board (edged cyan).</summary>
     std::optional<size_t> _Landing;
-    std::weak_ptr<MCLogPart> _LabPart;
+    /// <summary>What was open as the lists were last filled: CLASSIC may have turned to other goods or another 'Mech since.</summary>
+    MCKind _ListedKind = MCKind::Mechs;
+    std::weak_ptr<MCLogPart> _ListedLab;
     /// <summary>The lab mech's knobs (where it arrived), read as it is picked.</summary>
     MCMechBay::MCKnobs _Knobs;
     std::vector<MCThing> _ForceThings;
@@ -612,7 +617,6 @@ private:
     /// </summary>
     std::optional<MCThingKey> _PickedKey;
     std::optional<MCThingKey> _InvPickedKey;
-    std::optional<MCThingKey> _LabKey;
     std::optional<MCThingKey> _DealKey;
     /// <summary>Port-only: each store 'Mech's shown variant, by its first variant's file (a co-op seat's state resets them).</summary>
     std::map<std::string, int32_t> _ShownVariants;
@@ -623,7 +627,6 @@ private:
     double _WhyUntil = 0;
 
     // The model's values.
-    int _Kind = 0;
     /// <summary>What the INVENTORY shows (an MCStock): the kind's.</summary>
     int _StockKind = 0;
     std::string _StockCount;

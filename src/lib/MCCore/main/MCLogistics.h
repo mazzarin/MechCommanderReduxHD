@@ -882,8 +882,6 @@ public:
     std::array<std::array<MCDropSlot, LanceSlots>, NumLances> OpponentDropSlots{};
     /// <summary>The current mission's map file.</summary>
     std::string MissionFileName;
-    /// <summary>The inventory tab shown: 0 mechs, 1 pilots, 2 components, 3 vehicles.</summary>
-    int32_t CurrentInvTab = 0;
     /// <summary>The cost of an armor point (the purchase file's PurchaseCosts).</summary>
     int32_t ArmorCost = 0;
     /// <summary>The cost of an internal structure point.</summary>

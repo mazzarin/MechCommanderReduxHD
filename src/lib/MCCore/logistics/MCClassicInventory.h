@@ -27,7 +27,7 @@ struct MCLogInventoryItem;
 class MCClassicInventory
 {
 public:
-    /// <summary>The inventory's tabs, release 12's CurrentInvTab's numbers.</summary>
+    /// <summary>The inventory's tabs, as MCPlanningActions::MCOpen's Kind numbers them.</summary>
     enum class MCTab : uint8_t
     {
         Mechs,

@@ -395,10 +395,9 @@ namespace
     }
 }
 
-/// <summary>Port-only: what one style hands the other as the screen switches: the chat's line typed there too.</summary>
+/// <summary>Port-only: the chat's line one style hands the other as the screen switches, typed there too.</summary>
 struct MCCampaignScreen::MCStyleKept
 {
-    MCCampaignClassic::MCHandover From;
     /// <summary>The chat's box, when it had the keys.</summary>
     MCTyping Typing;
 };
@@ -518,6 +517,12 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
 
     if (DocumentPath() == MCCampaignClassic::Document)
     {
+        // Made as it opens, not by a switch from MODERN: its chat starts to all.
+        if (_ParkedClassic == nullptr && _StyleKept == nullptr)
+        {
+            _Open.ToTeam = false;
+        }
+
         _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic) : std::make_unique<MCCampaignClassic>(*this);
         _Classic->Bind(model);
     }
@@ -548,7 +553,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     // BRIEFING's foot row's REFIT ALL and REPAIR ALL: the unit it shows.
-    Listen(FootId, Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->FootClick(event, _PickedUnit.Get()); });
+    Listen(FootId, Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->FootClick(event, _Open.Unit.Get()); });
     OnClick("deal-cancel", [this] { _Logistics->DealCancel(); });
     OnClick("deal-confirm", [this] { _Logistics->DealConfirm(); });
     OnClick("repair-force", [this] { _Logistics->RepairForce(); });
@@ -630,7 +635,7 @@ void MCCampaignScreen::OnStyleLeft()
 
     if (_Classic != nullptr)
     {
-        _StyleKept->From = _Classic->Leave();
+        _Classic->Leave();
         const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
 
         if (const auto* typed =
@@ -645,10 +650,6 @@ void MCCampaignScreen::OnStyleLeft()
     }
     else
     {
-        _StyleKept->From = {.Kind = static_cast<MCClassicInventory::MCTab>(_Logistics->Kind()),
-                            .Unit = _PickedUnit.Get(),
-                            .Worked = _Logistics->LabUnit(),
-                            .ToTeam = _ToTeam};
         _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), SayIds[0], _Say);
         MCVideoMenu::Close();
         MCVideoMenu::Unprepare();
@@ -675,33 +676,20 @@ void MCCampaignScreen::OnStyleTaken(bool shown)
         return;
     }
 
-    const MCCampaignClassic::MCHandover& from = _StyleKept->From;
     const MCTab tab = Tab();
     _Chat.Forget();
 
     if (_Classic != nullptr)
     {
-        // The first time here in this mission: set up as it opens, on the tab MODERN shows.
-        if (_Classic->SetUpOnce())
-        {
-            _Classic->Resume(tab, from);
-        }
-        else
-        {
-            GlobalLog()->CurrentInvTab = static_cast<int32_t>(from.Kind);
-            _Classic->SetUp(tab);
-            _Classic->Take(from);
-        }
-
+        _Classic->Resume(tab);
         _Classic->Show(*_Model);
         Changed();
         return;
     }
 
-    _PickedUnit = from.Unit;
     MCDeploy::CountTons();
-    _Logistics->Take(static_cast<MCLogisticsTabs::MCKind>(from.Kind), from.Worked);
-    FillRemade(from.ToTeam);
+    _Logistics->Resume();
+    FillRemade(_Open.ToTeam);
 }
 
 void MCCampaignScreen::TakeTyped()
@@ -842,7 +830,7 @@ void MCCampaignScreen::SetUp(MCTab tab)
         return;
     }
 
-    _PickedUnit = {};
+    _Open.Unit = {};
     FillRemade(true);
 }
 
@@ -1073,7 +1061,7 @@ bool MCCampaignScreen::FillPlayers()
 
 void MCCampaignScreen::ChooseWhoReads(bool toTeam)
 {
-    _ToTeam = toTeam;
+    _Open.ToTeam = toTeam;
     const int choice = toTeam ? TeamChoice : AllChoice;
 
     // One place of the chat shows at a time (a tab's, or its column at 21:9): the others follow it.
@@ -1089,7 +1077,7 @@ void MCCampaignScreen::ChooseWhoReads(bool toTeam)
 void MCCampaignScreen::SayTyped(const std::string& typed)
 {
     // As the room's chat says it: to the team or to all, sent to the room and put in the chat.
-    MCChatView::Say(typed, _ToTeam);
+    MCChatView::Say(typed, _Open.ToTeam);
     EmptySay();
 }
 
@@ -1210,8 +1198,8 @@ void MCCampaignScreen::FillCards()
     const bool whyShows = _WhyCard.has_value() && RmlNow() < _WhyUntil;
     // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's. (Found again
     // first: a co-op seat may have replaced the lists since the last frame.)
-    _PickedUnit.Follow();
-    std::shared_ptr<MCLogPart> picked = _PickedUnit.Get();
+    _Open.Unit.Follow();
+    std::shared_ptr<MCLogPart> picked = _Open.Unit.Get();
     const auto inDrop = [](const std::shared_ptr<MCLogPart>& unit)
     {
         return std::ranges::any_of(std::views::iota(size_t{0}, MCDeploy::Slots),
@@ -1232,7 +1220,7 @@ void MCCampaignScreen::FillCards()
             picked = units.front();
         }
 
-        _PickedUnit = picked;
+        _Open.Unit = picked;
     }
 
     _ReadyUnits.clear();
@@ -1314,19 +1302,19 @@ void MCCampaignScreen::FillCards()
 
 bool MCCampaignScreen::PickUnit(const std::shared_ptr<MCLogPart>& unit)
 {
-    if (unit == nullptr || unit == _PickedUnit.Get())
+    if (unit == nullptr || unit == _Open.Unit.Get())
     {
         return false;
     }
 
-    _PickedUnit = unit;
+    _Open.Unit = unit;
     FillCards();
     return true;
 }
 
 void MCCampaignScreen::FillFoot()
 {
-    const std::shared_ptr<MCLogPart> picked = _PickedUnit.Get();
+    const std::shared_ptr<MCLogPart> picked = _Open.Unit.Get();
     _FootRow.clear();
 
     if (picked != nullptr && GlobalLog() != nullptr)
@@ -1838,7 +1826,7 @@ void MCCampaignScreen::PickUpReady(size_t ready, bool byKeys)
     }
 
     Sound(PickedUpSound);
-    _PickedUnit = part;
+    _Open.Unit = part;
 
     if (lifted != MCDeploy::MCRefusal::None)
     {
@@ -1866,7 +1854,7 @@ void MCCampaignScreen::PickUpSlot(size_t slot, bool byKeys)
     }
 
     Sound(PickedUpSound);
-    _PickedUnit = part;
+    _Open.Unit = part;
     _Carry =
         MCCarry{.Part = part, .FromSlot = slot, .ByKeys = byKeys, .Over = byKeys ? std::optional(slot) : std::nullopt};
     SetKeys();
@@ -2461,7 +2449,7 @@ void MCCampaignScreen::OnFrame()
     }
 
     ShowWantedKind();
-    _PickedUnit.Follow();
+    _Open.Unit.Follow();
 
     // Port-only (co-op): a carried unit holds the host's seat state back until it's put down, as the other tabs' do.
     if (_Carry.has_value())

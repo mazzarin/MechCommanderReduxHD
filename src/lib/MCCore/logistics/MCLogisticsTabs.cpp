@@ -1040,21 +1040,9 @@ void MCLogisticsTabs::CatchUp()
     MCStore::ShowVariants(_ShownVariants);
 
     // The lab's 'Mech first: a payload's pick is one of its parts.
-    if (const std::optional<MCThing> lab = _LabKey.has_value() ? Again(*_LabKey, true) : std::nullopt; lab.has_value())
-    {
-        _LabPart = lab->Unit;
-
-        // Its sliders' floor and scale its own (the one found again may be another 'Mech, the old one gone).
-        if (const std::shared_ptr<MCLogPart> unit = lab->Unit.lock(); unit != nullptr && unit->PartType == MechPart)
-        {
-            _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-        }
-    }
-    else
-    {
-        _LabPart.reset();
-    }
-
+    _Screen.Open().Worked.Follow();
+    // Its sliders' floor and scale its own (the one found again may be another 'Mech, the old one gone).
+    ReadKnobs();
     _Picked = _PickedKey.has_value() ? Again(*_PickedKey, true) : std::nullopt;
     _InvPicked = _InvPickedKey.has_value() ? Again(*_InvPickedKey, true) : std::nullopt;
 
@@ -1080,8 +1068,7 @@ void MCLogisticsTabs::KeepKeys()
 {
     const auto keep = [this](const std::optional<MCThing>& thing)
     { return thing.has_value() ? std::optional(KeyOf(*thing)) : std::nullopt; };
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
-    _LabKey = lab != nullptr ? keep(MCThing{.Unit = lab}) : std::nullopt;
+    _Screen.Open().Worked.Follow();
     _PickedKey = keep(_Picked);
     _InvPickedKey = keep(_InvPicked);
     _DealKey = _Deal.has_value() ? keep(_Deal->Thing) : std::nullopt;
@@ -1280,7 +1267,7 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
         logistics.ForceMechList->Mechs, [&mech](const std::shared_ptr<MCLogMech>& in) { return in.get() == &mech; });
     const std::shared_ptr<MCLogMech> own =
         inForce != logistics.ForceMechList->Mechs.end() && mech.LocalPart != 0 ? *inForce : nullptr;
-    const bool lab = _LabPart.lock().get() == &unit;
+    const bool lab = LabUnit().get() == &unit;
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op campaign's too.
     row.Buttons = own != nullptr && MCPlanningActions::Repairs();
     row.Live = row.Buttons && lab && _Screen.Tab() == MCTab::MechBay;
@@ -1338,27 +1325,33 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     return row;
 }
 
-void MCLogisticsTabs::Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab)
+void MCLogisticsTabs::Resume()
 {
-    if (static_cast<int>(kind) != _Kind)
+    if (_ListedKind != Kind())
     {
-        _Kind = static_cast<int>(kind);
         _Picked.reset();
         _InvPicked.reset();
     }
 
-    if (lab == nullptr || lab == _LabPart.lock())
+    if (_ListedLab.lock() != LabUnit())
     {
-        return;
+        _Picked.reset();
+        ReadKnobs();
     }
+}
 
-    _Picked.reset();
-    _LabPart = lab;
-
-    if (lab->PartType == MechPart)
+void MCLogisticsTabs::ReadKnobs()
+{
+    if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
     {
-        _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*lab));
+        _Knobs = MCMechBay::KnobsOf(*mech);
     }
+}
+
+void MCLogisticsTabs::WorkOn(const std::shared_ptr<MCLogPart>& unit)
+{
+    _Screen.Open().Worked = unit;
+    ReadKnobs();
 }
 
 void MCLogisticsTabs::Show(MCTab tab)
@@ -1367,15 +1360,13 @@ void MCLogisticsTabs::Show(MCTab tab)
     FocusOffHidden(tab);
 
     // The 'MECH BAY opens on the force's first 'Mech, as 1998's did; PURCHASING on nothing picked.
-    if (tab == MCTab::MechBay && _LabPart.expired())
+    if (tab == MCTab::MechBay && LabUnit() == nullptr)
     {
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
         if (logistics != nullptr && !logistics->ForceMechList->Mechs.empty())
         {
-            const std::shared_ptr<MCLogMech>& first = logistics->ForceMechList->Mechs.front();
-            _LabPart = first;
-            _Knobs = MCMechBay::KnobsOf(*first);
+            WorkOn(logistics->ForceMechList->Mechs.front());
         }
     }
 
@@ -1611,12 +1602,8 @@ void MCLogisticsTabs::Fill()
     ++_Fills;
     CatchUp();
 
-    // A 'Mech in the lab that left (sold): the lab empty.
-    if (const std::shared_ptr<MCLogPart> lab = _LabPart.lock(); lab == nullptr)
-    {
-        _LabPart.reset();
-    }
-
+    _ListedKind = Kind();
+    _ListedLab = LabUnit();
     _StockKind = static_cast<int>(Shelf());
     FillUnits();
     FillForceRepair();
@@ -1640,7 +1627,8 @@ void MCLogisticsTabs::MarkSwitches() const
     }
 
     // The switches as the lists stand, however they were chosen (a click, the tests).
-    for (const auto& [id, choice] : {std::pair{"kinds", _Kind}, std::pair{"stock-kinds", _StockKind}})
+    for (const auto& [id, choice] :
+         {std::pair{"kinds", static_cast<int>(Kind())}, std::pair{"stock-kinds", _StockKind}})
     {
         if (Rml::Element* control = document->get().GetElementById(id);
             control != nullptr && MCRmlKit::Choice(*control) != choice)
@@ -1665,7 +1653,7 @@ void MCLogisticsTabs::FillUnits()
         _Rows.clear();
     }
 
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
 
     const auto add = [&](const std::shared_ptr<MCLogPart>& part, MCPlace place)
     {
@@ -1764,6 +1752,16 @@ bool MCLogisticsTabs::FocusInRows() const
 {
     Rml::Element* focus = _Screen.Layer().Context().GetFocusElement();
     return RowHolding(focus, ForcePrefix) != nullptr || RowHolding(focus, StorePrefix) != nullptr;
+}
+
+MCLogisticsTabs::MCKind MCLogisticsTabs::Kind() const
+{
+    return static_cast<MCKind>(_Screen.Open().Kind);
+}
+
+std::shared_ptr<MCLogPart> MCLogisticsTabs::LabUnit() const
+{
+    return _Screen.Open().Worked.Get();
 }
 
 MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
@@ -2020,7 +2018,7 @@ void MCLogisticsTabs::FillStock()
 
 std::shared_ptr<MCLogMech> MCLogisticsTabs::WorkedMech() const
 {
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (lab == nullptr || lab->PartType != MechPart || logistics == nullptr ||
@@ -2120,7 +2118,7 @@ void MCLogisticsTabs::FillLab()
     _Fits.clear();
     _FitThings.clear();
 
-    const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    const std::shared_ptr<MCLogPart> lab = LabUnit();
 
     if (Purchasing() || lab == nullptr || lab->PartType != MechPart)
     {
@@ -2624,7 +2622,7 @@ bool MCLogisticsTabs::Back()
 
 void MCLogisticsTabs::StartAtMechs()
 {
-    _Kind = static_cast<int>(MCKind::Mechs);
+    _Screen.Open().Kind = static_cast<int>(MCKind::Mechs);
     _Picked.reset();
     _InvPicked.reset();
     _Due = true;
@@ -2632,7 +2630,7 @@ void MCLogisticsTabs::StartAtMechs()
 
 void MCLogisticsTabs::ChooseKind(MCKind kind)
 {
-    _Kind = static_cast<int>(kind);
+    _Screen.Open().Kind = static_cast<int>(kind);
     _Picked.reset();
     _InvPicked.reset();
     // The WIP 16 review: a hold (a drag begun) is let go of as the list changes under it, as a tab's change does
@@ -2668,7 +2666,7 @@ void MCLogisticsTabs::ChooseStock(MCStock stock)
         return;
     }
 
-    _Kind = static_cast<int>(kind);
+    _Screen.Open().Kind = static_cast<int>(kind);
     _InvPicked.reset();
     Refill();
 }
@@ -2714,17 +2712,12 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
 
             PlayLogSound(PlacedSound);
 
-            if (unit != _LabPart.lock())
+            if (unit != LabUnit())
             {
                 _Picked.reset();
             }
 
-            _LabPart = unit;
-
-            if (unit->PartType == MechPart)
-            {
-                _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-            }
+            WorkOn(unit);
 
             break;
         }
@@ -2853,10 +2846,9 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
             return;
         }
 
-        if (fitted != _LabPart.lock())
+        if (fitted != LabUnit())
         {
-            _LabPart = fitted;
-            _Knobs = MCMechBay::KnobsOf(*fitted);
+            WorkOn(fitted);
             _Picked.reset();
         }
 
@@ -2913,12 +2905,7 @@ void MCLogisticsTabs::MoveUnit(const MCThing& thing)
     else if (IntoForce(*unit))
     {
         // Into the lab, its knobs where it arrived, to be worked on.
-        _LabPart = unit;
-
-        if (unit->PartType == MechPart)
-        {
-            _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
-        }
+        WorkOn(unit);
     }
 }
 
@@ -3878,10 +3865,9 @@ void MCLogisticsTabs::FootClick(Rml::Event& event, const std::shared_ptr<MCLogPa
 
 void MCLogisticsTabs::Mend(const std::shared_ptr<MCLogMech>& mech, bool refit)
 {
-    if (mech != _LabPart.lock())
+    if (mech != LabUnit())
     {
-        _LabPart = mech;
-        _Knobs = MCMechBay::KnobsOf(*mech);
+        WorkOn(mech);
         _Picked.reset();
         Refill();
     }

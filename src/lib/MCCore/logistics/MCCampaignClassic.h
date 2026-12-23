@@ -54,31 +54,17 @@ public:
     void ShowPage(MCCampaignScreen::MCTab tab);
     void OnHide();
 
-    /// <summary>
-    /// Port-only (SPEC-menus.md's INTERFACE STYLE): what one style hands the other, beside what logistics holds: the kind of
-    /// goods shown, READY AREA's picked unit, the 'MECH BAY's, and whether the chat's lines go to the team.
-    /// </summary>
-    struct MCHandover
-    {
-        MCClassicInventory::MCTab Kind = MCClassicInventory::MCTab::Mechs;
-        std::shared_ptr<MCLogPart> Unit;
-        std::shared_ptr<MCLogPart> Worked;
-        bool ToTeam = false;
-    };
-
     /// <summary>Port-only: whether something is held half done: a carry, a deal, a knob, a message, a slide.</summary>
     bool Holds() const;
     /// <summary>Port-only: whether the pages are set up for the mission logistics has now.</summary>
     bool SetUpOnce() const;
-    /// <summary>Port-only: CLASSIC left for MODERN: what it hands over, the video stopped, its model let go.</summary>
-    MCHandover Leave();
+    /// <summary>Port-only: CLASSIC left for MODERN: the video stopped, its model let go.</summary>
+    void Leave();
     /// <summary>
     /// Port-only: back from MODERN on <paramref name="tab"/> (<see cref="Bind"/> done): the page where it was left, its
-    /// lists as scrolled, or another shown; what MODERN changed taken.
+    /// lists as scrolled, or another shown, the first time set up as it opens; on what MODERN has open (<see cref="Open"/>).
     /// </summary>
-    void Resume(MCCampaignScreen::MCTab tab, const MCHandover& from);
-    /// <summary>Port-only: what MODERN hands over but its kind (the first time: after <see cref="SetUp"/>).</summary>
-    void Take(const MCHandover& from);
+    void Resume(MCCampaignScreen::MCTab tab);
     /// <summary>The chat's line MODERN had, whole.</summary>
     void TakeSaid(const std::string& typed) { _Box.Take(typed); }
     /// <summary>
@@ -116,7 +102,8 @@ public:
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
     /// <summary>The unit BRIEFING's box shows (the tests); null with none.</summary>
-    std::shared_ptr<MCLogPart> BoxUnit() const { return _BoxUnit.Get(); }
+    std::shared_ptr<MCLogPart> BoxUnit() const;
+    MCPlanningActions::MCOpen& Open() const override;
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;
@@ -415,8 +402,9 @@ private:
     MCClassicParts::MCScroll _MissionScroll;
     std::vector<std::weak_ptr<MCLogPart>> _Ready;
     MCClassicParts::MCScroll _ReadyScroll;
-    MCPlanningActions::MCOpenUnit _BoxUnit;
+    /// <summary>The box's parts' list, and the unit it was scrolled for.</summary>
     MCClassicParts::MCScroll _BoxScroll;
+    std::weak_ptr<MCLogPart> _BoxListed;
     int _BoxLines = -1;
     std::optional<MCCarry> _Carry;
     MCPane _Grabbed = MCPane::None;
@@ -434,7 +422,6 @@ private:
     std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
     std::optional<std::array<size_t, 3>> _ChatFrom;
     MCClassicMatch::MCChatBox _Box;
-    bool _TeamChat = false;
     bool _TeamLit = false;
     bool _ChatOn = false;
     int _SayWidth = 0;
