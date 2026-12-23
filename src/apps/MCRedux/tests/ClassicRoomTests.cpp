@@ -1006,7 +1006,8 @@ namespace
 /// modes"): the room's actions with the style switched after each one's press, at 4:3, 16:9 and 21:9: what each leaves is
 /// the same (a team, the points typed, the chat, MATCH OPTIONS' window or tab, CHOOSE MAP over the room); REMOVE's
 /// question holds the style until it's answered. Then a chat line switched away from as it's typed: its words, its caret,
-/// TEAM and the keys stay, and Enter sends it whole. The choice is kept in the settings; the battle's stays CLASSIC.
+/// TEAM and the keys stay, and Enter sends it whole; one not sent goes with its TEAM as the room's match starts. The
+/// choice is kept in the settings; the battle's stays CLASSIC.
 /// </summary>
 TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-way, everything in it as it stood")
 {
@@ -1097,6 +1098,18 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
     Settle();
     CHECK(Said("half a line"));
     CHECK_EQ(SayTyped(), std::string());
+
+    // Half a line to the team again, and the room's match starts (MCLogistics::InitializeMultiplayer): it goes with its
+    // TEAM, for the next match's teams may be others.
+    Click(ChatKeys());
+    MCTestGuest::RealType("half a ");
+    Settle();
+    REQUIRE_EQ(SayTyped(), std::string("half a "));
+    REQUIRE(Classic().TeamChat);
+    MultiPlayer()->Chat.StartMatch();
+    Settle();
+    CHECK_EQ(SayTyped(), std::string());
+    CHECK(!Classic().TeamChat);
 
     // CLASSIC's: the red help line says what it does, whole, while the mouse is on it; a click switches, and the line is
     // clear on the way back.
