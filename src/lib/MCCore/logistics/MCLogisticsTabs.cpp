@@ -4081,10 +4081,12 @@ void MCLogisticsTabs::Sell()
     }
 }
 
-void MCLogisticsTabs::RowChange(const std::string& control, int choice)
+void MCLogisticsTabs::RowChange(const Rml::Element& control, int choice)
 {
+    const std::string& changed = control.GetId();
+
     // A store row's A W J: its switch's choice is its row's variant's place among those shown.
-    if (const std::optional<size_t> row = MCCampaignMenu::NumberAfter(control, VariantsPrefix); row.has_value())
+    if (const std::optional<size_t> row = MCCampaignMenu::NumberAfter(changed, VariantsPrefix); row.has_value())
     {
         if (*row < _Store.size() && choice >= 0 && static_cast<size_t>(choice) < _Store[*row].Variants.size())
         {
@@ -4097,9 +4099,16 @@ void MCLogisticsTabs::RowChange(const std::string& control, int choice)
     // The picked force row's sliders.
     for (const auto& [id, knob] : SliderIds)
     {
-        if (control == id)
+        if (changed == id)
         {
-            MoveSlider(knob, choice);
+            // Its row's 'Mech the one worked on. (The force's rows moved up, one's sliders are still the picked row's as
+            // they're set for the 'Mech now there: taken for the player's, they repaired the one worked on, for RP.)
+            if (const std::optional<std::pair<MCPlace, size_t>> card = CardOf(std::cref(control));
+                card.has_value() && ForceMechAt(card->second) == WorkedMech())
+            {
+                MoveSlider(knob, choice);
+            }
+
             return;
         }
     }

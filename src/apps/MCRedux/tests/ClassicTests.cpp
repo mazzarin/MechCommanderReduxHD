@@ -2429,6 +2429,13 @@ namespace
         const auto vehicleOut = [](MCScriptRun&) { Drag(FirstForceVehicle(), InventoryColumn); };
         const auto vehicleOutRight = [](MCScriptRun&) { RightClick(FirstForceVehicle()); };
         const auto second = [] { return ForceUnit(1); };
+        // A whole 'Mech first in the force, then the damaged one worked on.
+        const auto joined = []
+        {
+            MCMechBay::JoinForce(*GlobalLog()->MechList->Mechs.front());
+            GlobalLog()->NumberHoldings();
+        };
+
         using enum MCShelf;
 
         return {
@@ -2449,6 +2456,8 @@ namespace
             {"Escape with a spare vehicle in hand", EscapeCarrying(SpareUnit), Vehicles},
             {"a 'Mech into a full force", Dragged(SpareUnit, ForceUnit(0)), Mechs, FillForce},
             {"a vehicle into a full force", Dragged(SpareUnit, ForceUnit(0)), Vehicles},
+            {"the 'Mech over the one worked on out", Dragged(ForceUnit(0), InventoryColumn), Mechs, joined, true,
+             second},
             {"a 'Mech with its MechWarrior out of the force",
              Dragged(ForceUnit(1), InventoryColumn),
              Mechs,

@@ -554,6 +554,20 @@ says "The Ready Area only has room for 15 units."
 sounds 0x33
 says "The Ready Area only has room for 15 units."
 )"},
+        {"the 'MECH BAY's force", "the 'Mech over the one worked on out",
+         R"(force 0: Commando A list 0 slot 0 MechWarrior 0=BEAST armour 35 #f63037f2 engine 2 parts 6 #5f6d2379
+force 1: Commando W list 1 slot 1 MechWarrior 1=HUNTER armour 103 #1ec6d94c engine 0 parts 6 #600be175
+force 2: Firestarter W list 2 slot 2 MechWarrior 2=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
+spare 0: Commando A list 0 slot 0 MechWarrior -1=- armour 163 #4e15c17e engine 0 parts 6 #5f6d2379
+save: #5d469dab
+force 3: gone
+worked on: force 0
+sounds 0x35
+sounds 0x35
+sounds 0x34
+)",
+         R"(worked on: force 0
+)"},
         {"the 'MECH BAY's force", "a 'Mech with its MechWarrior out of the force",
          R"(force 1: Firestarter W list 1 slot 1 MechWarrior 1=LYNX armour 131 #4ed2c316 engine 0 parts 5 #66706467
 spare 1: Commando W list 1 slot 1 MechWarrior -1=- armour 103 #1ec6d94c engine 0 parts 6 #600be175

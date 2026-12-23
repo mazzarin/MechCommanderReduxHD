@@ -544,8 +544,8 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnClick("sell", [this] { _Logistics->Sell(); });
     // The rows' own controls (made with the rows): the store's A W J and BUY, the force's sliders, REFIT ALL and REPAIR
     // ALL.
-    OnChangeIn("store", [this](const std::string& control, int choice) { _Logistics->RowChange(control, choice); });
-    OnChangeIn("units", [this](const std::string& control, int choice) { _Logistics->RowChange(control, choice); });
+    OnChangeIn("store", [this](const Rml::Element& control, int choice) { _Logistics->RowChange(control, choice); });
+    OnChangeIn("units", [this](const Rml::Element& control, int choice) { _Logistics->RowChange(control, choice); });
     Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     // BRIEFING's foot row's REFIT ALL and REPAIR ALL: the unit it shows.

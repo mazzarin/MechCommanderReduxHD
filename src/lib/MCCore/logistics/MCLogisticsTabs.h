@@ -280,7 +280,7 @@ public:
     /// A control in a row changed (OnChangeIn): a store row's A W J (<c>variants3</c>), the picked force row's sliders
     /// (<c>armor</c>, <c>structure</c>, <c>engine</c>).
     /// </summary>
-    void RowChange(const std::string& control, int choice);
+    void RowChange(const Rml::Element& control, int choice);
     /// <summary>A click in the rows: the picked store row's BUY, a force row's REFIT ALL or REPAIR ALL (its 'Mech's).</summary>
     void RowClick(Rml::Event& event);
     /// <summary>
