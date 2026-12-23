@@ -2105,6 +2105,137 @@ TEST_CASE_ISOLATED("game: a co-op guest's NEXT MISSION goes from its results wit
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// This game hosting a co-op mission from the menus on <paramref name="port"/>, played to its results: ANN's game in
+    /// it with <paramref name="ann"/>'s features and BOB's, this build's.
+    /// </summary>
+    struct MCCoopResultsHosted
+    {
+        Guest Ann{"ANN", MCMatchRule::Supported};
+        Guest Bob{"BOB", MCMatchRule::Supported};
+        std::shared_ptr<MCFidpSession> Session;
+        std::shared_ptr<MCResultsScreen> Results;
+
+        MCCoopResultsHosted(std::string_view port, uint32_t ann)
+        {
+            REQUIRE(MCTestGame::StartLogistics());
+            REQUIRE(MCTestGame::StartCampaignMission());
+            const std::string address = std::format("127.0.0.1:{}", port);
+            MCSessionManager& manager = HostMatchRoom(address);
+            Session = manager.CurrentSession();
+            Ann.SayItHas(ann);
+            Bob.SayItHas(MCMatchFeature::Supported);
+            REQUIRE(Ann.Join(*manager.DirectPlay, address));
+            REQUIRE(Bob.Join(*manager.DirectPlay, address));
+            const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
+            REQUIRE(SettleUntil(
+                [&] { return host->PlayerFeatures.contains(Ann.Id()) && host->PlayerFeatures.contains(Bob.Id()); }));
+            REQUIRE(manager.LockSession());
+            MCRoomEnd::MatchStarts();
+            host->Played.Features = MCCoopNeeds;
+            host->InMission = true;
+            IsMPlayerGame = true;
+            Results = PlayToResults();
+            REQUIRE(Results != nullptr);
+            REQUIRE(Results->RematchShown());
+        }
+
+        MCCoopResultsHosted(const MCCoopResultsHosted&) = delete;
+        MCCoopResultsHosted& operator=(const MCCoopResultsHosted&) = delete;
+
+        ~MCCoopResultsHosted() { IsMPlayerGame = false; }
+    };
+
+    /// <summary>A co-op host's room open again in <paramref name="session"/>, taking joins.</summary>
+    void CheckRoomKept(const std::shared_ptr<MCFidpSession>& session)
+    {
+        REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+        const MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        CHECK(manager.CurrentSession() == session);
+        CHECK(!manager.SessionLocked());
+        CHECK(manager.HandsOn);
+        CHECK(!MultiPlayer()->InMission);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-coop.md, "After the mission"): a co-op host's NEXT MISSION from the menus with its guests
+/// from the menus too: the room goes on in its session, each told so (GoesOn), the host's results waiting for every
+/// guest's room. Red before: the room was hosted again, everyone leaving it to join again. ANN's room open first is no
+/// choice of hers on the host's results, as a match's REMATCH would be.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION from the menus keeps the room's session and everyone in it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29491", MCMatchFeature::Supported);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    game.Results->Rematch();
+    REQUIRE(SettleUntil([&] { return !game.Ann.RoomEnds().empty() && !game.Bob.RoomEnds().empty(); }));
+    CHECK_EQ(game.Ann.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::GoesOn));
+    CHECK_EQ(game.Bob.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::GoesOn));
+
+    game.Ann.SendSeatsInPlace(manager.MyPlayerID);
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(game.Results->ChoicesText().empty());
+
+    game.Bob.SendSeatsInPlace(manager.MyPlayerID);
+    CheckRoomKept(game.Session);
+    CHECK(manager.GetPlayer(game.Ann.Id()) != nullptr);
+    CHECK(manager.GetPlayer(game.Bob.Id()) != nullptr);
+    CHECK(!game.Ann.Lost());
+    CHECK(!game.Bob.Lost());
+}
+
+/// <summary>
+/// Port-only (the same): with a guest of 0.9.2 or earlier (no FromMenus), whose game doesn't go on in the session, the
+/// room is hosted again for everyone, as before: both guests told to join it again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION hosts the room again for a guest whose build can't stay in it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29492", MCMatchFeature::Supported & ~MCMatchFeature::FromMenus);
+    game.Results->Rematch();
+    REQUIRE(SettleUntil([&] { return !game.Ann.RoomEnds().empty() && !game.Bob.RoomEnds().empty(); }));
+    CHECK_EQ(game.Ann.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    CHECK_EQ(game.Bob.RoomEnds().front(), std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    game.Ann.Leave();
+    game.Bob.Leave();
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+    CHECK(MultiPlayer()->SessionManager->CurrentSession() != nullptr);
+    CHECK(MultiPlayer()->SessionManager->CurrentSession() != game.Session);
+}
+
+/// <summary>Port-only (the same): every guest gone from the results, NEXT MISSION goes on in the session alone.</summary>
+TEST_CASE_ISOLATED("game: a co-op host's NEXT MISSION with its guests gone keeps the room's session")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    MCCoopResultsHosted game("29493", MCMatchFeature::Supported);
+    game.Ann.Leave();
+    game.Bob.Leave();
+    REQUIRE(SettleUntil([] { return MultiPlayer()->SessionManager->GetPlayers(nullptr).size() == 1; }));
+    CHECK(game.Results->RematchShown());
+    game.Results->Rematch();
+    CheckRoomKept(game.Session);
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): this game took its internet game over from BOB, whose computer went without a word just
 /// before the match's end, and is at its results before the service has let it: its REMATCH waits, and the room goes on to

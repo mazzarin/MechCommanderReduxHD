@@ -37,9 +37,10 @@
 //   GoesOn); each closes its results into its room in the session, and the host's close once every guest's room is
 //   open again (or it left), ReturnWait at most: its room opens again in the session, which takes joins again (a guest
 //   who dropped mid-mission comes back by its launcher), at the campaign's mission, every player seated again by key.
-//   DONE, and LEAVE in the room, end a launcher's game as before. A co-op host from the menus goes on so too while an
-//   MCO player let in is in its game (GoesOnInSession): that player's launcher's game can't join the room hosted again.
-//   Its MCO match stays open for them (KeepsMcoMatch), so MCO's other players wait for LET IN until it's over.
+//   DONE, and LEAVE in the room, end a launcher's game as before. A co-op host from the menus goes on so too, alone or
+//   with guests whose games all follow (GoesOnInSession): every one's from the menus since 0.9.3, and an MCO player's
+//   let in, whose launcher's can't join a room hosted again; its MCO match stays open for them (KeepsMcoMatch), so
+//   MCO's other players wait for LET IN until it's over. With an earlier build's guest the room is hosted again.
 
 class MCRoomModel;
 struct MCRoomPicks;
@@ -155,12 +156,6 @@ namespace MCRoomEnd
     /// the screen waiting for it. Nothing happens without one.
     /// </summary>
     void FinishGoodbye(std::chrono::milliseconds internetWait);
-
-    /// <summary>
-    /// Port-only (SPEC-menus.md's stage 2): whether the host's REMATCH waits for its guests to leave: nothing more to
-    /// press on its room, though it's shown again (a guest's join).
-    /// </summary>
-    bool WaitsForGuests();
 
     /// <summary>The host tells player <paramref name="playerId"/> it removed it (MCHow::Removed).</summary>
     void TellRemoved(uint32_t playerId);
