@@ -245,12 +245,13 @@ namespace
     /// Port fix: how many of a window's lines, <paramref name="pixelHeight"/> of them, each of AUTO's screen lines takes:
     /// the whole number nearest its stretch over <paramref name="autoLines"/>, its screen (the window's lines over it)
     /// within <paramref name="fit"/>'s smallest and <paramref name="most"/> lines; 0 when it shows as it is (a size the
-    /// player chose, no taller than the window) or the nearest whole number would take it past either. Shown at a
+    /// player chose, no taller than the window) or the nearest whole number would take it past either, or a window
+    /// <paramref name="pixelWidth"/> pixels wide under its narrowest (half a 1440-line screen). Shown at a
     /// fraction (540 lines in 1440, 2.67 each), the 1998 art's pixels took 2 or 3 of the window's: the battle cards'
     /// health pips 5 or 6 pixels wide, letters' strokes thick and thin. Drawn at the size it is shown (HD art on the
     /// GPU), its letters are 1998's pixels too (MCVulkanRenderer::WholePixelScreen).
     /// </summary>
-    int WholeStretch(int pixelHeight, int autoLines, int most, const MCScreenFit& fit)
+    int WholeStretch(int pixelWidth, int pixelHeight, int autoLines, int most, const MCScreenFit& fit)
     {
         if (fit.InterfaceScale != MCDisplay::AutoInterface || autoLines <= 0 || pixelHeight <= autoLines)
         {
@@ -259,7 +260,7 @@ namespace
 
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
-        return lines >= fit.MinHeight && lines <= most ? whole : 0;
+        return lines >= fit.MinHeight && lines <= most && pixelWidth / whole >= fit.MinWidth ? whole : 0;
     }
 }
 
@@ -334,7 +335,7 @@ float MCDisplay::AutoInterfaceScaleNow(int maxHeight, bool followDisplayScale) c
     const int autoLines =
         scale > 1.0f ? std::max(static_cast<int>(std::lround(static_cast<double>(lines) / scale)), fit.MinHeight)
                      : lines;
-    const int whole = WholeStretch(pixelHeight, autoLines, lines, fit);
+    const int whole = WholeStretch(pixelWidth, pixelHeight, autoLines, lines, fit);
     return whole > 0 ? static_cast<float>(lines) / static_cast<float>(pixelHeight / whole) : scale;
 }
 
@@ -354,9 +355,10 @@ SDL_Point MCDisplay::FollowingScreenSize(int pixelWidth, int pixelHeight, float 
 
     // Port fix: AUTO's screen a whole number of the window's pixels each (WholeStretch), across as well as down
     // (MCPresentViewport shows it so).
-    if (const int whole = WholeStretch(pixelHeight, maxHeight > 0 ? maxHeight : pixelHeight, lines, fit); whole > 0)
+    if (const int whole = WholeStretch(pixelWidth, pixelHeight, maxHeight > 0 ? maxHeight : pixelHeight, lines, fit);
+        whole > 0)
     {
-        return SDL_Point{std::max(pixelWidth / whole, fit.MinWidth), pixelHeight / whole};
+        return SDL_Point{pixelWidth / whole, pixelHeight / whole};
     }
 
     // A window taller than the most: that many lines, as wide as the window's aspect makes them.

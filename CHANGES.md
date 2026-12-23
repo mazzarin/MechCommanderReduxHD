@@ -82,9 +82,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the keys step on from. Alt with the keypad's + and - does the same. The size is kept in `PREFS.CFG`
   (`InterfaceSize`), and the keys can be changed on the CONTROLS screen.
 - **Redux HD.** The Preferences screen's INTERFACE SIZE sets the same size (AUTO, or 100% to 200%) for the next mission. AUTO
-  shows the size it picks for the window, e.g. AUTO (200%). Without HD art (or on the CPU), AUTO picks the size nearest
-  its own that shows every pixel of the interface as the same whole number of the window's: a 1440-line window shows 480
-  lines, three window pixels each, where 540 lines took two or three (health pips and letters uneven).
+  shows the size it picks for the window, e.g. AUTO (200%). Where it can, AUTO picks the size nearest its own that shows
+  every pixel of the interface as the same whole number of the window's: a 1440-line window shows 480 lines, three
+  window pixels each, where 540 lines took two or three (health pips and letters uneven).
+- **Redux HD.** With HD art, the mission's interface writes its words in the original fonts' own pixels where each can be a
+  whole number of the window's (as AUTO picks where it can), and smooths them at other sizes.
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
