@@ -277,6 +277,21 @@ namespace MCRoomEnd
     void RoomOpenedBy(uint32_t playerId);
 
     /// <summary>
+    /// Port-only (Redux HD): whether the match just played is a co-op mission, as it was at START: its results offer by it
+    /// what follows, whatever the host picks meanwhile in the room opened again (the match options MCCoopIds::Played
+    /// reads).
+    /// </summary>
+    bool PlayedCoop();
+
+    /// <summary>
+    /// Port fix (Redux HD): DONE pressed on a match's results, which may wait a moment before they close (a co-op guest's,
+    /// for its host's save). A co-op guest's, or a launcher's co-op game's, stands from then: its host's NEXT MISSION
+    /// (<see cref="MCHow::GoesOn"/>, or <see cref="MCHow::Rematch"/> with an older guest in the room) no longer takes it
+    /// along, one heard and not acted on yet included. Nobody is told.
+    /// </summary>
+    void DonePressed();
+
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match: in one offering REMATCH for every player, the
     /// choice told to everyone before this game leaves.
     /// </summary>

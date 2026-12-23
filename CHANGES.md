@@ -816,6 +816,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   force after it, as they do when the host leaves the battle. Before, the next host's own came back.
 - **Redux HD.** A co-op player's results have only DONE once the host's game has crashed. Before, NEXT MISSION went on
   waiting, with nobody left to go on with the campaign.
+- **Redux HD.** A co-op player who presses DONE leaves, even if the host presses NEXT MISSION a moment later. Before,
+  their game could follow the host into the next mission's room.
+- **Redux HD.** A match's results keep REMATCH when the host, back in the room first, picks a co-op campaign there.
+  Before, it became NEXT MISSION, and waited for the host.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 
 ### Graphics and Text
