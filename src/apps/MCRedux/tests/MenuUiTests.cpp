@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../MCMemorySystem.h"
 #include "MCHdMovieFixture.h"
 #include "MCScratchFolder.h"
 #include "MCMenusPictures.h"
@@ -2482,7 +2483,7 @@ namespace
     /// <summary>SDL's GPU device of <paramref name="driver"/>; none (why printed) when this machine has none.</summary>
     std::shared_ptr<SDL_GPUDevice> GpuDevice(SDL_GPUShaderFormat format, const char* driver)
     {
-        std::shared_ptr<SDL_GPUDevice> device(SDL_CreateGPUDevice(format, false, driver), MCSdlDeleter{});
+        std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(format, driver);
 
         if (device == nullptr)
         {
@@ -2656,6 +2657,132 @@ TEST_CASE_ISOLATED("menus: the GPU's largest texture is the device's own, and a 
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+namespace
+{
+    constexpr char VulkanName[] = "vulkan";
+    constexpr std::string_view VulkanNotAsked = "Vulkan wasn't asked before SDL's device";
+    /// <summary>
+    /// A name no device has: what's said of it tells whether Vulkan was asked, on a machine without it too.
+    /// </summary>
+    constexpr std::string_view NoDevice = "no such device";
+}
+
+/// <summary>
+/// Port fix (23 Dec, crashes as the game closed, reported from 0.9.2 on): the game asks Vulkan for its devices once,
+/// before SDL makes the device it draws with (MCGpuLimits::MakeDevice, the presenter's too), and makes no Vulkan
+/// instance after, whatever it asks of the device: the largest texture, or the card's memory. An overlay that keeps an
+/// instance's end from Vulkan's loader leaves the loader reading a freed one made after SDL's as the window closes. The
+/// instances are counted as SDL is asked for the device, not at the end, when a late one looks the same. Skipped
+/// without a Vulkan device.
+/// </summary>
+TEST_CASE_ISOLATED("gpu: Vulkan is asked for its devices once, before SDL's device, and no instance is made after")
+{
+    constexpr int32_t Asks = 2;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
+        return;
+    }
+
+    // The game's own presenter: its device is Vulkan's but on the Mac, where nothing is asked of Vulkan.
+    {
+        const auto display = MCDisplay::Create({.Hidden = true, .Renderer = MCRendererKind::Vulkan});
+        REQUIRE_EQ(WhyNot(display), "");
+
+        if ((*display)->RendererKind() == MCRendererKind::Vulkan)
+        {
+            const int32_t asked = std::string_view(MCVulkanShaders::Driver) == VulkanName ? 1 : 0;
+            CHECK_EQ(MCGpuLimits::VulkanInstancesBeforeDevice(), asked);
+            CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), asked);
+        }
+    }
+
+    // SDL's Vulkan device made as the presenter makes its own, on every machine that has one.
+    if (const std::shared_ptr<SDL_GPUDevice> device = GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, VulkanName))
+    {
+        CHECK_EQ(MCGpuLimits::VulkanInstancesBeforeDevice(), 1);
+        const std::shared_ptr<MCMemoryRoom::MCSystem> system = MCMakeMemorySystem();
+
+        for (int32_t ask = 0; ask < Asks; ask++)
+        {
+            CHECK(MCGpuLimits::LargestTextureSide(*device) >= MCGpuLimits::VulkanLeast);
+            static_cast<void>(system->Card(DeviceName(*device)));
+            CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), 1);
+        }
+    }
+    else
+    {
+        MCTest::ReportSkip("no Vulkan device on this machine");
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// What's asked of Vulkan's devices before the game's device is made is answered as for a device Vulkan doesn't list,
+/// and asks Vulkan nothing: only MakeDevice does, so no question put late can make an instance.
+/// </summary>
+TEST_CASE_ISOLATED("gpu: a question of Vulkan's devices never asks Vulkan itself")
+{
+    CHECK_EQ(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)), VulkanNotAsked);
+    CHECK_EQ(WhyNot(MCGpuLimits::VulkanLuid(NoDevice)), VulkanNotAsked);
+    CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), 0);
+}
+
+/// <summary>
+/// SDL's driver hint (SDL_GPU_DRIVER) naming another driver leaves Vulkan unasked, as SDL leaves it untried: the way
+/// round a Vulkan driver that hangs. Naming Vulkan, in any case of letters as SDL reads it, asks it.
+/// </summary>
+TEST_CASE_ISOLATED("gpu: Vulkan isn't asked for its devices when SDL's hint names another driver")
+{
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
+        return;
+    }
+
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "direct3d12", SDL_HINT_OVERRIDE));
+    CHECK(GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, VulkanName) == nullptr);
+    CHECK_EQ(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)), VulkanNotAsked);
+    CHECK_EQ(MCGpuLimits::VulkanInstancesMade(), 0);
+
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "VULKAN", SDL_HINT_OVERRIDE));
+    static_cast<void>(GpuDevice(SDL_GPU_SHADERFORMAT_SPIRV, VulkanName));
+    CHECK(WhyNot(MCGpuLimits::VulkanLargestSide(NoDevice)) != VulkanNotAsked);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// What's asked of Vulkan's kept list: the least of the largest textures of the devices of a name, and the LUID of the
+/// one SDL would pick among them (the first of the best type: a discrete GPU before an integrated one); why not for a
+/// name it doesn't hold, or a device without a LUID.
+/// </summary>
+TEST_CASE("gpu: a Vulkan device's largest texture and LUID are read from the kept list")
+{
+    using MCGpuLimits::MCLuid;
+    // VkPhysicalDeviceType's.
+    constexpr uint32_t Integrated = 1;
+    constexpr uint32_t Discrete = 2;
+    constexpr uint32_t Unknown = 99;
+    constexpr MCLuid First{1};
+    constexpr MCLuid Second{2};
+    constexpr MCLuid Third{3};
+    const std::vector<MCGpuLimits::MCVulkanDevice> devices{
+        {.Name = "twin", .Type = Unknown, .LargestSide = 32768, .Luid = First},
+        {.Name = "twin", .Type = Integrated, .LargestSide = 16384, .Luid = Second},
+        {.Name = "twin", .Type = Discrete, .LargestSide = 32768, .Luid = Third},
+        {.Name = "twin", .Type = Discrete, .LargestSide = 32768, .Luid = First},
+        {.Name = "no luid", .Type = Discrete, .LargestSide = 8192, .Luid = std::nullopt}};
+
+    CHECK_EQ(MCGpuLimits::LargestSideAmong(devices, "twin").value_or(0), 16384);
+    CHECK_EQ(MCGpuLimits::LargestSideAmong(devices, "no luid").value_or(0), 8192);
+    CHECK_EQ(WhyNot(MCGpuLimits::LargestSideAmong(devices, "none")), "Vulkan lists no device \"none\" among its 5");
+    CHECK(MCGpuLimits::LuidAmong(devices, "twin") == Third);
+    CHECK_EQ(WhyNot(MCGpuLimits::LuidAmong(devices, "no luid")), "Vulkan names no device \"no luid\" with a LUID");
+    CHECK_EQ(WhyNot(MCGpuLimits::LuidAmong({}, "twin")), "Vulkan names no device \"twin\" with a LUID");
 }
 
 /// <summary>

@@ -30,6 +30,7 @@
 #include "mission/MCMission.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCSdlHandle.h"
@@ -689,8 +690,7 @@ TEST_CASE_ISOLATED("reports: a report says the card SDL's GPU device runs on, as
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device(SDL_CreateGPUDevice(MCVulkanShaders::Format, false, MCVulkanShaders::Driver),
-                                          MCSdlDeleter{});
+    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
 
     if (device == nullptr)
     {
