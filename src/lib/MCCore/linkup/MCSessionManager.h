@@ -184,7 +184,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
     /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
-    /// begins then.
+    /// begins then. The service tells a guest of the new host for as long (its SLOT_KEPT_MS, the workspace's
+    /// tools/cloudflare/games/src/game.js): the two change together.
     /// </summary>
     static constexpr std::chrono::milliseconds InternetReturnWait{45000};
 
