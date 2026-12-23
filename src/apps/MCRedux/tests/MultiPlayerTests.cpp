@@ -2445,6 +2445,47 @@ namespace
 }
 
 /// <summary>
+/// Port fix (Redux HD): who is ready stays as it is when a player checks in outside a battle's load, and no game says
+/// the check-in's receipt (17). Red before: either one sent in the planning, by a changed game as the last not ready,
+/// wiped the host's list, and the match never started. A check-in in the load still counts, and starts the battle.
+/// </summary>
+TEST_CASE("network: a check-in outside a battle's load, or its receipt, leaves who is ready alone")
+{
+    constexpr uint32_t GuestId = 5;
+    ClientGame host;
+    host.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = *host.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    game.IsServer = true;
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp("127.0.0.1:29689");
+    MCFidpSession hosted(MultiPlayerAppGuid);
+    hosted.SetName("Ready or not");
+    REQUIRE_EQ(manager.HostSession(hosted, "HOST"), 0);
+    const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
+    guest->PlayerNumber = 1;
+    manager.Players.push_back(guest);
+    const std::vector<uint8_t> checkIn = Message(MCMPMessageType::PlayerCheckIn, {0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
+    const std::vector<uint8_t> receipt = Message(MCMPMessageType::PlayerCheckInReceipt, {0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
+    game.InMission = false;
+    game.InLogistics = true;
+    game.PlayerCheckedIn[0] = static_cast<int32_t>(manager.MyPlayerID);
+    const auto hostAlone = game.PlayerCheckedIn;
+
+    Deliver(GuestId, receipt);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    Deliver(GuestId, checkIn);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    CHECK(!game.InMission);
+
+    game.PrepareScenarioReceived = true;
+    Deliver(GuestId, receipt);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    Deliver(GuestId, checkIn);
+    CHECK(game.InMission);
+}
+
+/// <summary>
 /// A guest's order reaches its units whatever its message holds where a move or jump order has its way point: the
 /// original's guest, and ours before the fix, left the last message's bytes there for any other order, and the host
 /// dropped the attack or stop whose bytes (a chat's letters) put it off the map. A move still has to stay on the map.

@@ -379,6 +379,14 @@ void HandleAppPlayerCheckIn(uint32_t fromID, std::span<const uint8_t> msg)
 
     if (game.IsServer)
     {
+        // Port fix (Redux HD): counted only while the battle loads. The planning counts who is ready in the same list: a
+        // check-in sent then (by a changed game) as the last not ready started nothing and wiped it, for good.
+        if (!game.PrepareScenarioReceived)
+        {
+            Dropped("a check-in outside a battle's load", fromID);
+            return;
+        }
+
         game.PlayerCheckedIn[static_cast<size_t>(checkIn.CheckInId)] = static_cast<int32_t>(fromID);
 
         if (game.AllPlayersCheckedIn())
@@ -422,27 +430,6 @@ void HandleAppPlayerSetup(uint32_t, std::span<const uint8_t> msg)
     }
 
     sessionManager.AddPlayerToGroup(game.AllPlayerGroupID, 0);
-}
-
-void HandleAppPlayerCheckInReceipt(uint32_t fromID, std::span<const uint8_t> msg)
-{
-    const int32_t checkInId = ReadLinkupMessage<MCMPLongMessage>(msg).Value;
-    MCMultiPlayer& game = Game();
-
-    if (!IsSendersOwn(fromID, checkInId))
-    {
-        Dropped("a check-in receipt for another player", fromID);
-        return;
-    }
-
-    game.PlayerCheckedIn[static_cast<size_t>(checkInId)] = static_cast<int32_t>(fromID);
-
-    if (game.AllPlayersCheckedIn())
-    {
-        game.HandleOwnMessages = true;
-        game.SendStartPlanning();
-        game.HandleOwnMessages = false;
-    }
 }
 
 void HandleAppStartPlanning(uint32_t, std::span<const uint8_t>)
@@ -2498,7 +2485,9 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::PlayerCheckInReceipt:
         {
-            HandleAppPlayerCheckInReceipt(fromID, bytes);
+            // Port fix (Redux HD): no game sends one. The original counted it with who is ready, and the last one wiped
+            // the list as it started the planning again (a changed game's, in the planning: the match never started).
+            Dropped("a check-in's receipt", fromID);
             break;
         }
 

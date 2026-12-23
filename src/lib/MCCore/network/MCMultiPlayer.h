@@ -926,8 +926,6 @@ public:
     /// <summary>The server's setup message to <paramref name="toID"/> (0 = everyone): the group ids.</summary>
     int32_t SendPlayerSetup(uint32_t toID, uint32_t innerSphereGroupID, uint32_t clanGroupID);
 
-    int32_t SendStartPlanning();
-
     int32_t SendReadyForBattle();
 
     int32_t SendPrepareScenario();
