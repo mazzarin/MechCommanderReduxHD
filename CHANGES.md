@@ -758,6 +758,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   game looked for their old room by its name, and never found the host's.
 - **Redux HD.** An internet game whose host drops in the battle stays listed as in battle, on its map. Before, it was
   listed as an open room with no map, which nobody could join.
+- **Redux HD.** RESTART in a room no longer crashes the game when a name in it has an accented letter saved by 0.7.3 or
+  older. A long name with an emoji at its end is no longer cut in the middle of it.
 
 ### Graphics and Text
 

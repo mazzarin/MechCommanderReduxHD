@@ -284,6 +284,17 @@ TEST_CASE("linkup: a session keeps its own name and password, cut to 63 characte
     session.SetName(longName);
     CHECK_EQ(session.Name.size(), size_t{63});
     CHECK(session.SessionDesc.SessionName == session.Name);
+    // Port fix (Redux HD): at a character's start: 16 emoji, 64 bytes, left half of the last one.
+    std::string emoji;
+
+    for (int32_t i = 0; i < 16; i++)
+    {
+        emoji += "\xf0\x9f\x98\x80";
+    }
+
+    session.SetName(emoji);
+    CHECK_EQ(session.Name, emoji.substr(0, 60));
+    session.SetName(longName);
     session.SetPassword("secret");
     CHECK((session.SessionDesc.dwFlags & DPSESSION_PASSWORDREQUIRED) != 0);
 

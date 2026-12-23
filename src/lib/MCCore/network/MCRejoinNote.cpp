@@ -126,7 +126,9 @@ auto MCRejoinNote::Write(const std::filesystem::path& userFolder, const MCNote& 
 {
     const std::filesystem::path path = userFolder / FileName;
     MCUpdateJson::MCJson object = MCUpdateJson::MCJson::object();
-    object[std::string(CommandLineKey)] = note.CommandLine;
+    // Port fix (Redux HD): a name in it may not be UTF-8 (one saved by 0.7.3 or older in Windows-1252), which JSON
+    // doesn't take: RESTART in the room crashed.
+    object[std::string(CommandLineKey)] = MCFileSystem::MendUtf8(note.CommandLine);
     object[std::string(BuildKey)] = note.Build;
     object[std::string(TimeKey)] = note.Time;
     const std::string text = object.dump() + "\n";

@@ -242,6 +242,18 @@ TEST_CASE("lobby updates: a rejoin note too big to read back isn't written")
     CHECK(!std::filesystem::exists(NotePath(folder)));
 }
 
+/// <summary>
+/// Port fix (Redux HD): a room's or player's name with bytes that aren't UTF-8 (one saved by 0.7.3 or older in
+/// Windows-1252) goes in the note as the letters it shows. Red before: RESTART in the room crashed.
+/// </summary>
+TEST_CASE("lobby updates: a rejoin note takes a name that isn't UTF-8")
+{
+    const MCScratchFolder folder(ScratchGroup, "not utf-8");
+    WriteNote(folder, NoteBuild, WrittenAt, "-join K7QF -internet -player Jos\xe9 -menus -rejoin");
+    CHECK_EQ(MCRejoinNote::TakeAtStart(folder.Path(), NoteBuild, WrittenAt).value_or(""),
+             std::string("-join K7QF -internet -player Jos\xc3\xa9 -menus -rejoin"));
+}
+
 TEST_CASE("lobby updates: a start with no command line takes a fresh rejoin note for its build, once")
 {
     const MCScratchFolder folder(ScratchGroup, "fresh");

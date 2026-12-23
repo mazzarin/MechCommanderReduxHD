@@ -272,10 +272,6 @@ namespace
     /// <summary>The most bytes of a player's name a co-op save keeps: the multiplayer screens' name boxes hold 63.</summary>
     constexpr size_t MostNameBytes = 63;
 
-    /// <summary>A UTF-8 byte that continues a character: its top two bits 10.</summary>
-    constexpr unsigned char ContinuationMask = 0xc0;
-    constexpr unsigned char ContinuationBits = 0x80;
-
     /// <summary>The name a seat's image is made and read under in memory (for the log's lines: it's never on the disk).</summary>
     constexpr std::string_view SeatImageName = "coopseat";
 
@@ -469,20 +465,7 @@ namespace
     {
         std::string kept;
         std::ranges::copy_if(name, std::back_inserter(kept), MCFitIniFile::TextHolds);
-
-        if (kept.size() > MostNameBytes)
-        {
-            size_t cut = MostNameBytes;
-
-            while (cut > 0 && (static_cast<unsigned char>(kept[cut]) & ContinuationMask) == ContinuationBits)
-            {
-                cut--;
-            }
-
-            kept.resize(cut);
-        }
-
-        return kept;
+        return std::string(MCFileSystem::WholeCharacters(kept, MostNameBytes));
     }
 
     /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a public key as games spell them (MCCoopIsKey).</summary>
