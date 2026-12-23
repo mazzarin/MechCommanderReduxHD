@@ -462,7 +462,6 @@ namespace
         RoomLeft = manager.CurrentSession()->SessionDesc.guidInstance;
         GlobalLog()->DestroyMultiplayer();
         game.LeaveSession();
-        game.ForgetPlayersRules();
         // The places this guest saw kept: the room's guests back (or not) while it is away go unseen. Which places the
         // room has kept stands until this guest knows whether it comes back to the same room (TryHostAgain).
         Coming.clear();

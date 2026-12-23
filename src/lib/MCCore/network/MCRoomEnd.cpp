@@ -567,7 +567,6 @@ namespace
         MCSessionManager& manager = *game->SessionManager;
         SDL_Log("Room end: hosting \"%s\" again for the rematch", room.Name.c_str());
         LeaveRoomNow(*game);
-        game->ForgetPlayersRules();
         Returning = room.Picks;
 
         if (room.From == MCRoomEnd::MCGames::Internet)
@@ -642,7 +641,6 @@ namespace
             LeaveRoomNow(*game);
         }
 
-        game->ForgetPlayersRules();
         // The wait (its REJOINING line) over the games once they show.
         MCRoomEnd::ShowGames(rejoin->From, {}, [room = rejoin->Room] { MCLobbyUpdate::WaitForRoom(room); });
     }
@@ -840,7 +838,6 @@ namespace
             game->InMission = true;
         }
 
-        game->ForgetPlayersRules();
         Returning = room.Picks;
         Next = MCNext{.Hosting = true, .From = room.From};
 

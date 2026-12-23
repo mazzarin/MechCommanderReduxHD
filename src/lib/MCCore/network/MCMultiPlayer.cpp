@@ -2240,6 +2240,8 @@ void MCMultiPlayer::LeaveSession()
 {
     SessionManager->LeaveSession();
     InitStartupParameters();
+    // Port-only (Redux HD): what its players' builds can do goes with it: the next room's say for themselves.
+    ForgetPlayersRules();
     // Port-only (Redux HD): no report is owed the host left, nor an inquiry held for its players.
     OwedReport.reset();
     HeldInquiry.reset();
@@ -2252,6 +2254,11 @@ void MCMultiPlayer::ResetForNewGame()
         SessionManager->RemovePlayerFromGroup(HomeTeamGroupID, 0);
     }
 
+    ClearMatch();
+}
+
+void MCMultiPlayer::ClearMatch()
+{
     HomeTeamGroupID = 0;
     EnemyTeamGroupID = 0;
     NumLocalMovers = 0;
@@ -2262,6 +2269,7 @@ void MCMultiPlayer::ResetForNewGame()
     HostLeft = false;
     HomeTeam = -1;
     PlayerCheckedIn.fill(0);
+    PrepareWaits = false;
     PlayerMoverRoster = {};
     InLogistics = false;
     InMission = false;
@@ -2285,49 +2293,21 @@ void MCMultiPlayer::ResetForNewGame()
 
 void MCMultiPlayer::InitStartupParameters()
 {
+    ClearMatch();
     AllPlayerGroupID = 0;
     InnerSphereGroupID = 0;
     ClanGroupID = 0;
     ServerID = 0;
-    HomeTeamGroupID = 0;
-    EnemyTeamGroupID = 0;
     HostID = 0;
-    NumLocalMovers = 0;
-    NumMovers = 0;
-    NumTurrets = 0;
-    TurretRoster.clear();
-    HandleOwnMessages = false;
-    HostLeft = false;
     IsHost = false;
     IsServer = false;
     CheckInId = -1;
     NumLanPlayers = 1;
-    HomeTeam = -1;
     SessionName.clear();
     PlayerName.clear();
     // Port-only (Redux HD): the next room's map says its own needs and settings.
     RoomNeeds = {};
     RoomMap = {};
-    PlayerCheckedIn.fill(0);
-    PlayerMoverRoster = {};
-    InLogistics = false;
-    InMission = false;
-    PrepareScenarioReceived = false;
-    SessionLostHeld = false;
-    ScenarioResult = 0;
-    MoverRoster.fill({});
-    CoopCars.clear();
-    PlayerTeams = {};
-    NextMoverUpdateTime = 0.0f;
-    MoverUpdateSequence = 0;
-    NextTurretUpdateTime = 0.0f;
-    TurretUpdateSequence = 0;
-    NextWorldStateUpdateTime = 0.0f;
-    CoopCheck = {};
-    CoopDropTons.clear();
-    CoopDropSent.reset();
-    WeaponHitChunks.clear();
-    WorldStateChunks.clear();
 }
 
 void MCMultiPlayer::StartGuaranteedMessage(MCMPMessageType type)

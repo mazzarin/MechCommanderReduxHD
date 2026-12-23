@@ -666,6 +666,33 @@ TEST_CASE("network: chunks queue in order, world events tallied by type, hits ta
 }
 
 /// <summary>
+/// Port-only (Redux HD): what a match left goes with it: a start that waited on a guest's co-op save as the room goes on
+/// to another match, and what the players' builds said as this game leaves the room, whichever way it leaves. (That a
+/// co-op mission's host was lost stays: its results, up after the leave, read it.)
+/// </summary>
+TEST_CASE("network: a start left waiting goes with its match, and the players' rules with their room")
+{
+    constexpr uint32_t Guest = 7;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    game.PrepareWaits = true;
+    game.ResetForNewGame();
+    CHECK(!game.PrepareWaits);
+
+    game.PrepareWaits = true;
+    game.CoopHostGone = true;
+    game.LearnRules(Guest, MCMatchRule::Supported, "the test");
+    game.LearnFeatures(Guest, MCMatchFeature::Supported, "the test");
+    game.LeaveSession();
+    CHECK(!game.PrepareWaits);
+    CHECK(game.PlayerRules.empty());
+    CHECK(game.PlayerFeatures.empty());
+    CHECK(game.CoopHostGone);
+}
+
+/// <summary>
 /// A world update of more chunks than one message holds goes in pages of 125, in order, each a world-state update as
 /// every game reads one: its count at byte 8 and its chunks from byte 10, within the 0x200 bytes a message carries. The
 /// original sent the whole queue in one update, whose chunks past the 125th were lost (and at 256, every one).

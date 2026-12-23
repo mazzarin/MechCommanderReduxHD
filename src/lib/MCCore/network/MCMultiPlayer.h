@@ -1279,11 +1279,20 @@ public:
 
     void LeaveSession();
 
-    /// <summary>Clears the rosters, check-ins, teams, timers and queues for the next game.</summary>
+    /// <summary>
+    /// Clears the last match's rosters, check-ins, teams, timers and queues for the next game in the session: this machine's
+    /// player leaves its team's group there first.
+    /// </summary>
     void ResetForNewGame();
 
-    /// <summary>Clears everything <see cref="ResetForNewGame"/> does and the groups, ids, names and roles.</summary>
+    /// <summary>Out of a session: clears the match's state (<see cref="ClearMatch"/>) and the groups, ids, names and roles.</summary>
     void InitStartupParameters();
+
+    /// <summary>
+    /// The one list of a match's state, cleared for the next (<see cref="ResetForNewGame"/>) and out of a session
+    /// (<see cref="InitStartupParameters"/>). Not <see cref="CoopHostGone"/>, which a co-op mission's results still read.
+    /// </summary>
+    void ClearMatch();
 
     /// <summary>Starts a guaranteed message of <paramref name="type"/> in the message buffer.</summary>
     void StartGuaranteedMessage(MCMPMessageType type);
