@@ -1,10 +1,10 @@
 #include "stdafx.h"
 #include "platform/MCCursor.h"
-#include "color/MCWaterCycle.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include "platform/MCSdlHandle.h"
+#include "shaders/channels.hlsli"
 
 MCCursorImage MCCursorImage::Blank(int width, int height, int hotX, int hotY)
 {
@@ -122,12 +122,6 @@ namespace
         return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
     }
 
-    /// <summary>Whether <paramref name="entry"/> is one of the water's, which the game rewrites as the water moves.</summary>
-    bool Water(size_t entry)
-    {
-        return entry >= FirstWaterColor && entry - FirstWaterColor < WaterMagicColors.size();
-    }
-
     /// <summary>
     /// The curve taking <paramref name="madeWith"/>'s game entries to <paramref name="colors"/>' (the water's left
     /// out): at each value the pack has, today's mean of the channels that had it; between them and past the last, a
@@ -144,7 +138,7 @@ namespace
         {
             for (size_t entry = FirstGameEntry; entry < EndGameEntry; ++entry)
             {
-                if (Water(entry))
+                if (MCGpuChannels::IsCycledWaterIndex(static_cast<uint32_t>(entry)))
                 {
                     continue;
                 }

@@ -56,6 +56,7 @@
 #define MC_GPU_CHANNELS_HLSLI
 
 #ifdef __cplusplus
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -91,6 +92,18 @@ MC_CHANNEL uint WaterColors = 8;
 MC_CHANNEL uint BlankIndex = 0;
 MC_CHANNEL uint UnseenIndex = 0x10;
 
+// Whether a palette index is one of the water's colour-cycled entries, and whether it is the water's at all: those, or its
+// blues. The index target's reds tell the water by it.
+MC_CHANNEL_FUNCTION bool IsCycledWaterIndex(uint index)
+{
+    return index - FirstWaterColor < WaterColors;
+}
+
+MC_CHANNEL_FUNCTION bool IsWaterIndex(uint index)
+{
+    return index - FirstWaterBlue < WaterBlues || IsCycledWaterIndex(index);
+}
+
 // The most draw.pshader's Corrected scales an HD colour's channel by where today's colour differs from the pack's, and
 // the least pack colour it divides by: the kept ground's lay (ground.pshader) scales its weights (above) as it does.
 MC_CHANNEL float MaxCorrection = 4.0f;
@@ -108,6 +121,11 @@ MC_CHANNEL float GroundTintKept = 0.25f;
 MC_CHANNEL float LumaRed = 0.299f;
 MC_CHANNEL float LumaGreen = 0.587f;
 MC_CHANNEL float LumaBlue = 0.114f;
+#ifdef __cplusplus
+MC_CHANNEL std::array<float, 3> Luma{LumaRed, LumaGreen, LumaBlue};
+#else
+MC_CHANNEL float3 Luma = float3(LumaRed, LumaGreen, LumaBlue);
+#endif
 
 // The palette texture's rows (MCVulkanRenderer's), 256 wide: the colours shown (gamma applied), the colours the HD art
 // pack was made from (port-only: A 0 at every entry while the palette in use recolours the pack's, RecolouredBy, else

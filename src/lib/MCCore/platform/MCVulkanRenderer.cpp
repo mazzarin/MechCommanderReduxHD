@@ -24,6 +24,7 @@
 #include "vfx/MCAgShape.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "shaders/draws.hlsli"
 // xxHash, header-only: its functions inline in this file alone (the kept surfaces' tiles).
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -73,136 +74,16 @@ namespace
     constexpr size_t ShapeYMaxAt = 0x14;
     constexpr size_t ShapeHeaderBytes = 0x18;
 
-    // shaders/draw.pshader's kinds and flags.
-    constexpr uint32_t KindFill = 0;
-    constexpr uint32_t KindHash = 1;
-    constexpr uint32_t KindTexture = 2;
-    constexpr uint32_t KindGouraud = 3;
-    constexpr uint32_t KindTexelWalk = 4;
-    constexpr uint32_t KindHd = 5;
-    /// <summary>Port-only: a glyph redrawn sharp (MCSharpText), on a sharp screen.</summary>
-    constexpr uint32_t KindSharpGlyph = 6;
-    /// <summary>Port-only: a line's and an ellipse's colour pass at the output's resolution (shaders/draw.pshader).</summary>
-    constexpr uint32_t KindSmoothLine = 7;
-    constexpr uint32_t KindSmoothEllipse = 8;
-    /// <summary>Port-only: a textured polygon's picture shown from the HD art pack, turned and scaled (draw.pshader).</summary>
-    constexpr uint32_t KindHdMap = 9;
-    /// <summary>Port-only: a game-drawn picture mapped with its key transparent (the fog of war), its edges smooth.</summary>
-    constexpr uint32_t KindSmoothMap = 10;
-    /// <summary>Port-only: a flat or Gouraud polygon's colour pass at the output's resolution (a laser's beam).</summary>
-    constexpr uint32_t KindSmoothPolygon = 11;
-    /// <summary>Port-only: a status bar's part at the output's resolution, its fill ending where the game measured it.</summary>
-    constexpr uint32_t KindSmoothBar = 12;
-    /// <summary>
-    /// Port-only (HD lighting): a unit's shadow (MCShadowCommand), drawn into the colours' alpha alone (the shadow
-    /// pipeline): the composite lights the world that much less there.
-    /// </summary>
-    constexpr uint32_t KindShadow = 13;
-    /// <summary>
-    /// Port-only: an HD art frame drawn as KindHd is, its edges from the original's pixels it draws, smoothed
-    /// (draw.pshader).
-    /// </summary>
-    constexpr uint32_t KindHdSmooth = 14;
-    /// <summary>Port-only: a terrain tile's seam pass (shaders/terrain.vshader; drawn only there).</summary>
-    [[maybe_unused]] constexpr uint32_t KindTerrainSeam = 15;
-    /// <summary>The kind's bits of a draw's op.</summary>
-    constexpr uint32_t KindMask = 15;
-    constexpr uint32_t OpaqueSource = 1u << 4;
-    constexpr uint32_t FillSkipped = 1u << 5;
-    constexpr uint32_t SkipRunKey = 1u << 6;
-    constexpr uint32_t TableBefore = 1u << 7;
-    constexpr uint32_t SkipKeyAfterTable = 1u << 8;
-    constexpr uint32_t ColorKey = 1u << 9;
-    constexpr uint32_t UseColor = 1u << 10;
-    /// <summary>
-    /// Port-only (HD lighting): a light's glow (MCRenderer::GlowScope), blended as strong as the frame's look.x
-    /// (shaders/draw.pshader).
-    /// </summary>
-    constexpr uint32_t Glow = 1u << 11;
-    constexpr uint32_t AlphaBlend = 1u << 12;
-    constexpr uint32_t TableAfter = 1u << 13;
-    /// <summary>The alpha colour is the draw's op.w, not the pixel's value.</summary>
-    constexpr uint32_t GivenAlpha = 1u << 14;
-    /// <summary>The draw writes the indices alone (the index-only pipeline); the shader doesn't read it.</summary>
-    constexpr uint32_t IndexOnly = 1u << 15;
-    /// <summary>
-    /// Port-only: a translucent shape's coverage taken between its pixels (smooth edges), its place in the source in
-    /// the draw's walk (shaders/draw.pshader). Bit 16 is the terrain shader's HdColors.
-    /// </summary>
-    constexpr uint32_t SmoothEdges = 1u << 17;
-    /// <summary>
-    /// Port-only, for a translucent shape drawn from the HD art pack: only its opaque pixels, or only its blended ones
-    /// (shaders/draw.pshader).
-    /// </summary>
-    constexpr uint32_t OpaqueOnly = 1u << 18;
-    constexpr uint32_t BlendedOnly = 1u << 19;
-    /// <summary>Port-only: an HD frame's colours shown as made, not corrected by the palette (MCVulkanRenderer::HdColours).</summary>
-    constexpr uint32_t HdAsMade = 1u << 20;
-    /// <summary>Port-only: an HD art frame holding its blended pixels, some of which may add light (MCHdArt::Frame).</summary>
-    constexpr uint32_t HdLight = 1u << 21;
-    /// <summary>Port-only (sun shadows): an HD art frame drawn as a unit's shadow (AddSunShadow).</summary>
-    constexpr uint32_t SunShadowDraw = 1u << 22;
-    /// <summary>
-    /// Port-only (HD particles): a KindSmoothEllipse draw that is a particle (MCParticleCommand), not an ellipse's colour
-    /// pass (shaders/draw.pshader's ParticlePixel).
-    /// </summary>
-    constexpr uint32_t ParticleDraw = 1u << 23;
-    /// <summary>
-    /// Port-only (HDSway): a draw of a forest's canopy. Its index pass, drawn first, marks its pixels in the index
-    /// target's alpha for the composite to sway (shaders/draw.pshader's SwayMark); its HD frame then takes the mark off
-    /// its painted shadow, which shows the ground under it (_BlendMarks: the indices' alpha alone).
-    /// </summary>
-    constexpr uint32_t Sways = 1u << 24;
-    /// <summary>
-    /// Port-only (HD weather's snow): a footprint's or a crater's draw under the snow (MCRenderer::GroundFillScope),
-    /// filled in as far as the op's bits from GroundFillShift say (of GroundFillMost): it marks its pixels in the index
-    /// target as flat ground filled in so far (shaders/draw.pshader), for the composite to lay the snow over them as far.
-    /// </summary>
-    constexpr uint32_t GroundFill = 1u << 25;
-    constexpr uint32_t GroundFillShift = 26;
-    constexpr uint32_t GroundFillMost = 63;
-    /// <summary>
-    /// Port-only: a KindHd draw's op.w, its edges: a picture's border is hard (HdEdges::Picture; shaders/draw.pshader's
-    /// PictureBorder).
-    /// </summary>
-    constexpr uint32_t PictureBorder = 1u;
-    /// <summary>
-    /// Port-only: a KindHd draw's op.w bit for a forest's version 2 frame drawn with its index pass folded in
-    /// (HdMarks::Folded; shaders/draw.pshader's FoldsIndex).
-    /// </summary>
-    constexpr uint32_t FoldsIndex = 2u;
-    /// <summary>
-    /// Port-only: the flags whose values a forest's HD frame's draw has (TreeFlags: smooth-edged, blended, swaying, and
-    /// none of the rest), which the tree build of the draws' shader takes as given (shaders/draw.pshader's TreeKnown and
-    /// TreeFlags): only such a draw goes through it (VariantOf).
-    /// </summary>
-    constexpr uint32_t TreeKnown =
-        KindMask | ColorKey | Glow | AlphaBlend | IndexOnly | HdAsMade | HdLight | SunShadowDraw | Sways | GroundFill;
-    constexpr uint32_t TreeFlags = KindHdSmooth | AlphaBlend | Sways;
-    /// <summary>
-    /// Port-only (SPEC-memory.md's indices): a draw's place.w bit for a source that is a version 2 HD frame's own index
-    /// picture, read as its marks (Picture::HdMarks; shaders/draw.pshader's HdMarksSource).
-    /// </summary>
-    constexpr uint32_t HdMarksSource = 1u;
+    // A draw's kinds and flags, and what its fields' bits hold (KindFill and the rest).
+    using namespace MCGpuDraws;
     /// <summary>The draw field carrying place.w (shaders/instance.vshader's <c>Draw::place</c>).</summary>
     constexpr size_t PlaceFlagsField = 23;
     /// <summary>
-    /// Port-only (HDSmoothPlace): place.w's bit for a draw placed past its whole window pixel
-    /// (MCRenderer::SubPixelScope), by SubPixelSteps-ths of one across (from SubPixelXShift) and down (SubPixelYShift):
-    /// the shaders move it by that on the target's drawn grid (shaders/pixels.hlsli's SubPixelOffset).
+    /// Port-only (HDSmoothPlace): the steps of a window pixel a draw placed past its whole one is placed by
+    /// (SubPixelPlaced), and the most of them.
     /// </summary>
-    constexpr uint32_t SubPixelPlaced = 2u;
-    constexpr uint32_t SubPixelXShift = 8;
-    constexpr uint32_t SubPixelYShift = 16;
-    /// <summary>
-    /// Port-only (HD lighting's sun relief): place.w's bit for a draw laid on the ground (a terrain overlay's, a crater's
-    /// or a footprint's: MCRenderer::OnGroundScope), whose pixels draw.pshader marks as the ground's (TerrainMark), not
-    /// what stands on it's (shaders/draw.pshader's LaidOnGround).
-    /// </summary>
-    constexpr uint32_t LaidOnGround = 4u;
-
     constexpr float SubPixelSteps = 256.0f;
-    constexpr int32_t SubPixelMost = 255;
+    constexpr auto SubPixelMost = static_cast<int32_t>(SubPixelMask);
 
     /// <summary>A fraction of a window pixel (0 to 1) as place.w's steps.</summary>
     uint32_t SubPixelBits(float fraction)
@@ -212,11 +93,10 @@ namespace
     }
 
     /// <summary>
-    /// Port-only: the most keyed holes a KindHd draw carries that later copies fill (FillHoles), in its draw's span and
-    /// walk from FilledHolesSlot, two words a hole: its first original pixel and the one past its last, x in the low
-    /// half and y in the high (shaders/draw.pshader's FilledHolesMost).
+    /// Port-only: where the keyed holes a KindHd draw carries that later copies fill (FillHoles, at most FilledHolesMost)
+    /// start in its draw, in its span and walk, two words a hole: its first original pixel and the one past its last, x in
+    /// the low half and y in the high.
     /// </summary>
-    constexpr int32_t FilledHolesMost = 4;
     constexpr size_t FilledHolesSlot = 12;
     constexpr uint32_t HalfShift = 16;
     /// <summary>
@@ -464,13 +344,11 @@ namespace
     {
         constexpr size_t Channels = 3;
         constexpr float ByteMax = 255.0f;
-        constexpr std::array<float, Channels> Luma{MCGpuChannels::LumaRed, MCGpuChannels::LumaGreen,
-                                                   MCGpuChannels::LumaBlue};
         uint32_t recoloured = 0;
 
         for (size_t i = 0; i < before.size() && (i + 1) * Channels <= made.size(); ++i)
         {
-            if (i - MCGpuChannels::FirstWaterColor < MCGpuChannels::WaterColors)
+            if (MCGpuChannels::IsCycledWaterIndex(static_cast<uint32_t>(i)))
             {
                 continue;
             }
@@ -483,8 +361,8 @@ namespace
             for (size_t c = 0; c < Channels; ++c)
             {
                 then[c] = made[i * Channels + c] / ByteMax;
-                nowLight += now[c] * Luma[c];
-                thenLight += then[c] * Luma[c];
+                nowLight += now[c] * MCGpuChannels::Luma[c];
+                thenLight += then[c] * MCGpuChannels::Luma[c];
             }
 
             const float scale = std::clamp(nowLight / std::max(thenLight, MCGpuChannels::MadeWithFloor), 0.0f,
@@ -508,11 +386,6 @@ namespace
     constexpr size_t TerrainCellInts = 4;
     /// <summary>The bytes the glyphs redrawn sharp may take on the GPU (each a few kilobytes; RGBA8).</summary>
     constexpr size_t SharpGlyphBudget = 32 * 1024 * 1024;
-    /// <summary>
-    /// Port-only: a sharp glyph's colour field, above its scale (the low byte): the layer runs on past the glyph's
-    /// border (MCSharpText::MCGlyphLayers::RunsOn), so its texels outside are its border's (shaders/draw.pshader).
-    /// </summary>
-    constexpr uint32_t SharpGlyphRunsOn = 1u << 8;
     /// <summary>A VFX font glyph's pixels follow its width (vfx/MCVfxFunctions.h's fonts).</summary>
     constexpr size_t GlyphPixelsAt = 4;
     /// <summary>FNV-1a's 64-bit offset basis, and a value mixed into a key (lib/MCFnvHash.h).</summary>
@@ -570,11 +443,6 @@ namespace
         /// </summary>
         int32_t Moved[4];
     };
-
-    /// <summary>shaders/draw.pshader's alpha colour kinds.</summary>
-    constexpr float AlphaNothing = 0.0f;
-    constexpr float AlphaOpaque = 1.0f;
-    constexpr float AlphaBlended = 2.0f;
 
     /// <summary>
     /// Whether a translucent draw shows <paramref name="color"/> opaque (AlphaOpaque): not 0 or 0xff, which it leaves
@@ -2765,16 +2633,16 @@ void MCVulkanRenderer::UploadAlphaColors()
 
         if (color == 0 || color == 0xff)
         {
-            kind[0] = AlphaNothing;
+            kind[0] = static_cast<float>(AlphaNothing);
         }
         else if (OpaqueAlphaColor(color))
         {
-            kind[0] = AlphaOpaque;
+            kind[0] = static_cast<float>(AlphaOpaque);
         }
         else
         {
             const MCAlphaBlend drawn = AlphaColorBlend(entry);
-            kind[0] = AlphaBlended;
+            kind[0] = static_cast<float>(AlphaBlended);
             blend[0] = drawn.R;
             blend[1] = drawn.G;
             blend[2] = drawn.B;
@@ -3811,8 +3679,8 @@ void MCVulkanRenderer::FillHoles(uint16_t surface, const Quad& at)
 {
     for (KeyedPicture& keyed : _KeyedPictures | std::views::reverse)
     {
-        if (keyed.Surface != surface || keyed.Holes >= FilledHolesMost || at[0] < keyed.At[0] || at[1] < keyed.At[1] ||
-            at[2] > keyed.At[2] || at[3] > keyed.At[3])
+        if (keyed.Surface != surface || keyed.Holes >= static_cast<int32_t>(FilledHolesMost) || at[0] < keyed.At[0] ||
+            at[1] < keyed.At[1] || at[2] > keyed.At[2] || at[3] > keyed.At[3])
         {
             continue;
         }
@@ -8592,9 +8460,7 @@ auto MCVulkanRenderer::CompareKeptGround() -> std::expected<std::optional<Ground
                                    static_cast<int32_t>(p / static_cast<size_t>(width)));
 
         ++comparison.Pixels;
-        comparison.Cycled +=
-            static_cast<uint32_t>(drawnIndices[at]) - MCGpuChannels::FirstWaterColor < MCGpuChannels::WaterColors ? 1
-                                                                                                                  : 0;
+        comparison.Cycled += MCGpuChannels::IsCycledWaterIndex(drawnIndices[at]) ? 1 : 0;
         comparison.DifferentIndices += laidIndices[at] != drawnIndices[at] ? 1 : 0;
 
         if (seam)

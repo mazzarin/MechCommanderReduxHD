@@ -304,12 +304,6 @@ namespace
         return colors;
     }
 
-    /// <summary>Whether <paramref name="color"/> is one of the water entries the palette's colour cycle steps.</summary>
-    bool IsCycledWater(uint8_t color)
-    {
-        return color >= FirstWaterColor && color < FirstWaterColor + WaterMagicColors.size();
-    }
-
     /// <summary>A frame's glow (none without such pixels), and whether it has pixels of the water's cycled entries.</summary>
     struct Measured
     {
@@ -335,7 +329,7 @@ namespace
         MCHdArt::VisitShape(shapeTable, frame,
                             [&](int32_t x, int32_t y, uint8_t color)
                             {
-                                water = water || IsCycledWater(color);
+                                water = water || MCGpuChannels::IsCycledWaterIndex(color);
                                 const std::optional<ShiningPixel>& shone = lights[color];
 
                                 if (!shone.has_value())

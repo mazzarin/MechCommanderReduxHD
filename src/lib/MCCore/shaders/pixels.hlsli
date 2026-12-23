@@ -12,6 +12,9 @@
 // only the original's kinds that read the window pixel work it out; and a surface drawn at its window's size (all but
 // the world view, and every source that isn't a surface) needs no divide.
 
+// A draw's place's flags (SubPixelOffset).
+#include "draws.hlsli"
+
 // The window pixel under drawn pixel p's centre, with sizes s (window xy, drawn zw) and the grid's offset r (never
 // past W/2: the sum isn't below 0 for any drawn pixel).
 int2 WindowPixel(int2 p, int4 s, int2 r)
@@ -36,12 +39,10 @@ int2 DrawnPixel(int2 t, int4 s, int2 r)
     return int2(uint2(max((2 * t + 1) * s.zw + 2 * r, 0)) / (2u * uint2(s.xy)));
 }
 
-// Port-only (HDSmoothPlace): place.w's bit for a draw placed past its whole window pixel by 256ths of one
-// (bits 8-15 across, 16-23 down; MCVulkanRenderer's SubPixelPlaced), and the grid offset that moves it there on a
-// target drawn at sizes s.zw: drawn pixel p shows window place ((2p + 1) W - 2r) / 2D, so r + f D moves what it shows f
-// window pixels right (and down). Only a surface drawn larger than its window moves it (WindowPixel ignores r at 1:1).
-static const uint SubPixelPlaced = 2u;
-
+// Port-only (HDSmoothPlace): the grid offset that moves a draw placed past its whole window pixel by 256ths of one
+// (SubPixelPlaced, of place.w's `flags`) there on a target drawn at `drawn`: drawn pixel p shows window place
+// ((2p + 1) W - 2r) / 2D, so r + f D moves what it shows f window pixels right (and down). Only a surface drawn larger
+// than its window moves it (WindowPixel ignores r at 1:1).
 int2 SubPixelOffset(uint flags, int2 drawn)
 {
     if ((flags & SubPixelPlaced) == 0u)
@@ -49,7 +50,7 @@ int2 SubPixelOffset(uint flags, int2 drawn)
         return int2(0, 0);
     }
 
-    const int2 steps = int2((flags >> 8) & 255u, (flags >> 16) & 255u);
+    const int2 steps = int2((flags >> SubPixelXShift) & SubPixelMask, (flags >> SubPixelYShift) & SubPixelMask);
     return (steps * drawn + 128) / 256;
 }
 

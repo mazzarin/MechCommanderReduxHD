@@ -1398,7 +1398,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1408,7 +1408,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1417,7 +1417,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1426,7 +1426,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1445,7 +1445,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1454,7 +1454,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_basic.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_basic.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1463,7 +1463,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_hd.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_hd.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1472,7 +1472,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_terrain.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_terrain.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1481,7 +1481,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1490,7 +1490,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_trees.pshader;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;%(RootDir)%(Directory)draw.pshader;%(RootDir)%(Directory)draw_trees.pshader;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1539,7 +1539,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T vs_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL vertex shader %(Filename).vshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1557,7 +1557,7 @@
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T vs_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
       <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
-      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)draws.hlsli;%(RootDir)%(Directory)pixels.hlsli;$(MCDxc)</AdditionalInputs>
       <Message>Compiling HLSL vertex shader %(Filename).vshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
@@ -1584,6 +1584,8 @@
     <None Include="shaders\pixels.hlsli" />
     <!-- Port-only: the GPU's channels, which the draw, composite and coverage shaders and the C++ include. -->
     <None Include="shaders\channels.hlsli" />
+    <!-- Port-only: a draw's kinds, flags and fields, which the draw shaders, their vertex shaders and the C++ include. -->
+    <None Include="shaders\draws.hlsli" />
   </ItemGroup>
   <!-- mimalloc (src\lib\mimalloc-3.3.1): static.c compiles the whole allocator in one unit. It lives outside MCCore,
        so it has its own ItemGroup, which sync_projects.py leaves alone. platform\MCAllocator.cpp wires it in. -->

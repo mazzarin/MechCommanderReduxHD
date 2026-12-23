@@ -273,11 +273,6 @@ namespace
     constexpr float StepRingLifeHigh = 1.1f;
     constexpr float StepRingAlpha = 0.5f;
 
-    // The water's palette entries (composite.pshader's IsWater, shaders/channels.hlsli): its blues, and the colour
-    // cycle's (MCWaterCycle's FirstWaterColor on).
-    using MCGpuChannels::FirstWaterBlue;
-    using MCGpuChannels::WaterBlues;
-    using MCGpuChannels::WaterColors;
     /// <summary>The tile drawn over a world point is its own map vertex's, or one this many rows or columns off.</summary>
     constexpr int32_t TileNear = 2;
     /// <summary>A terrain tile's header, its hot spot and rows first (VfxTilePixel finds nothing in less).</summary>
@@ -2113,8 +2108,7 @@ auto MCParticles::BridgedAt(float x, float y) -> bool
 
 auto MCParticles::IsWaterColor(uint8_t index) -> bool
 {
-    return static_cast<uint8_t>(index - FirstWaterBlue) < WaterBlues ||
-           static_cast<uint8_t>(index - FirstWaterColor) < WaterColors;
+    return MCGpuChannels::IsWaterIndex(index);
 }
 
 auto MCParticles::Draw(const MCCamera& camera) -> void

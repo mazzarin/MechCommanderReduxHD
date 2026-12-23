@@ -27,6 +27,7 @@
 #include "vfx/MCAgShape.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "shaders/channels.hlsli"
 #include "smol-atlas.h"
 // xxHash, header-only: its functions inline in this file alone (an HD copy's hash).
 #define XXH_INLINE_ALL
@@ -1445,7 +1446,7 @@ namespace
     }
 
     /// <summary>The share each channel gives a colour's brightness, as the draw shader's Corrected weighs them.</summary>
-    constexpr std::array<float, 3> Luma = {0.299f, 0.587f, 0.114f};
+    using MCGpuChannels::Luma;
     constexpr float ByteMax = 255.0f;
     /// <summary>An HD frame's index picture: two bytes a 1998 pixel, its index and whether it has one.</summary>
     constexpr size_t IndexBytes = 2;
