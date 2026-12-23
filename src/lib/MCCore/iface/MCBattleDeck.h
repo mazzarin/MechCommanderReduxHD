@@ -186,12 +186,13 @@ public:
         bool operator==(const MCPayloadRow&) const = default;
     };
 
-    /// <summary>A chat line (CHAT), its speaker in their colour.</summary>
+    /// <summary>A chat line (CHAT), its speaker in their colour, and whether it was said to the team.</summary>
     struct MCChatLine
     {
         std::string Name;
         std::string Colour;
         std::string Text;
+        bool Team = false;
 
         bool operator==(const MCChatLine&) const = default;
     };

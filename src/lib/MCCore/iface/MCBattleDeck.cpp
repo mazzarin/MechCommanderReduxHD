@@ -399,7 +399,7 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
     model.List("salvage", _Salvage, std::pair{"picture", &MCSalvageRow::Picture},
                std::pair{"name", &MCSalvageRow::Name}, std::pair{"note", &MCSalvageRow::Note});
     model.List("chat", _Chat, std::pair{"name", &MCChatLine::Name}, std::pair{"colour", &MCChatLine::Colour},
-               std::pair{"text", &MCChatLine::Text});
+               std::pair{"text", &MCChatLine::Text}, std::pair{"team", &MCChatLine::Team});
     model.List("views", _Views, std::pair{"index", &MCTab::Index}, std::pair{"cls", &MCTab::Cls},
                std::pair{"word", &MCTab::Word});
     model.List("parts", _Parts, std::pair{"source", &MCDrawn::Source}, std::pair{"rect", &MCDrawn::Rect},
@@ -1264,7 +1264,7 @@ auto MCBattleDeck::FillChat(MCBattleModel& battle) -> void
          said.Lines | std::views::drop(said.Lines.size() - std::min(said.Lines.size(), MostChatLines)))
     {
         const MCChatView::MCLine read = MCChatView::ReadLine(line);
-        chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
+        chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text, .Team = read.Team});
     }
 
     Keep(*_Model, "chat", _Chat, std::move(chat));
