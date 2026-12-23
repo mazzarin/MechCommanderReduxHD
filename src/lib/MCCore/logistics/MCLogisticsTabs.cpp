@@ -1052,7 +1052,15 @@ void MCLogisticsTabs::CatchUp()
         }
         else
         {
+            // Port-only (co-op): a MechWarrior another player hired meanwhile is off the store's list, and the host is
+            // told so. (Anything else sold out keeps its row, and is refused as the window is confirmed.)
+            const bool hire = _DealKey.has_value() && _DealKey->Kind == MCThingKey::MCKind::StorePilot;
             DealCancel();
+
+            if (hire)
+            {
+                Refused(MCStore::MCRefusal::SoldOut, _DealName, MCStore::NotHired);
+            }
         }
     }
 

@@ -171,6 +171,7 @@ namespace
     constexpr std::string_view NameOnTickerPort = "29673";
     constexpr std::string_view SmoothFontPort = "29674";
     constexpr std::string_view HostsFirstPort = "29675";
+    constexpr std::string_view HireGonePort = "29676";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -3270,6 +3271,58 @@ TEST_CASE_ISOLATED("game: a co-op host's buy is told before a guest's order of t
     CHECK_EQ(size_t{sent.back().Seat}, IronsideSeat);
     CHECK_EQ(sent.back().Order, answer.Order);
     CHECK_EQ(sent[before].Serial + 1, answer.Serial);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's hire window open on a MechWarrior a guest hires meanwhile: it closes, and the host is
+/// told, in the words a refused hire has. It closed without a word.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host is told when a guest hires the MechWarrior its window offers")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Modern;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(HireGonePort, TwoSeats);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    ResourcePoints = PlentyOfPoints;
+    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+
+    // One alone to hire.
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        if (pilot->Status == MCPurPilotData::ForHire)
+        {
+            pilot->Status = MCPurPilotData::OffShop;
+        }
+    }
+
+    const auto hire = std::ranges::find(pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+    REQUIRE(hire != pilots.end());
+    (*hire)->Status = MCPurPilotData::ForHire;
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    screen.Logistics().ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+    Settle();
+    screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    screen.Logistics().PressDeal();
+    Settle();
+    REQUIRE(screen.Logistics().DealOpen());
+    CHECK_EQ(room.Order(IronsideSeat, {.Op = MCCoopOp::HirePilot,
+                                       .Index = static_cast<int16_t>(hire - pilots.begin()),
+                                       .First = CompanyOf(IronsideSeat).NextSeatNumber,
+                                       .Name = (*hire)->FileName})
+                 .Answer,
+             MCCoopAnswer::Done);
+    Settle();
+    CHECK(!screen.Logistics().DealOpen());
+    REQUIRE(MCRmlDialogs::Shown());
+    MCRemadeTest::CloseDialog(std::format("{} wasn't hired: none left.", (*hire)->Callsign));
 }
 
 namespace
