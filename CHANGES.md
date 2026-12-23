@@ -175,6 +175,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   or the match over: the chat says who is now the host, and everyone's picks stay. In the match's battle, every unit
   stops and waits for new orders, as in the original. With no game able to take over (only older builds left), the room or match
   ends as before.
+- **Redux HD.** When the host's game crashes in an internet game, another player's game takes over in about 5 seconds.
+  Before, everyone waited about half a minute. It takes the games service's word that the host has gone and 3 seconds
+  of silence from the host's game, so a host who is still there keeps the room.
+- **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
+  resized, or has a menu open. Before, a player who held the title bar long enough was dropped from the battle.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
@@ -752,6 +757,32 @@ adds are in the [README](README.md#what-redux-hd-adds).
   in one hosted from the menus. Before, a hit could show up to 0.75 seconds late there, and 0.33 in the others.
 - **Redux HD.** After a co-op game is left, the main menu no longer shows RETURN TO GAME and SAVE GAME for its campaign.
   Neither did anything.
+- **Redux HD.** A damaged co-op campaign with a 'Mech, vehicle or MechWarrior the game can't read is refused, and the
+  last good copy stays. Before, opening it, or getting it from a room's host, ended the game.
+- **Redux HD.** A room or player named with accented letters shows on INTERNET with the plain ones: José as Jose.
+  Before, another letter showed in their place.
+- **Redux HD.** A player whose HOST GAME failed can join another's game after it. Before, their game took itself for
+  that room's host.
+- **Redux HD.** A co-op room whose CHANGE fails stays on the campaign it plays. Before, it took the other campaign with
+  the old one's mission, and could start it.
+- **Redux HD.** A co-op player who loses the connection and joins again at once sits in their own seat. Before, they
+  got another seat, or waited for the host to seat them.
+- **Redux HD.** A player whose own room once came back from an update can follow another host through one. Before, their
+  game looked for their old room by its name, and never found the host's.
+- **Redux HD.** An internet game whose host drops in the battle stays listed as in battle, on its map. Before, it was
+  listed as an open room with no map, which nobody could join.
+- **Redux HD.** RESTART in a room no longer crashes the game when a name in it has an accented letter saved by 0.7.3 or
+  older. A long name with an emoji at its end is no longer cut in the middle of it.
+- **Redux HD.** An internet game that is on MechCommander Online too no longer opens a second room there while its
+  players plan the battle or load it.
+- **Redux HD.** A co-op room hosted by RETRY, after it couldn't be the first time, plays the campaign picked for it.
+  Before, it was an ordinary match's room.
+- **Redux HD.** A player left hosting a MechCommander Online room comes back to it from an update where the others look
+  for it. Before, it came back as another room, which they couldn't find.
+- **Redux HD.** A launcher's match on a fan map starts with the points the map's room would. Before, a map whose file
+  gives a team none left that team nothing to buy with.
+- **Redux HD.** A match's host who presses DONE the moment the results show hands the room on, as at any other time.
+  Before, the room closed for everyone.
 
 ### Graphics and Text
 

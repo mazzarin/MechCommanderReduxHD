@@ -14,6 +14,7 @@
 #include "network/MCMcoApi.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCMultiPlayer.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
 #include "platform/MCNetSwitch.h"
@@ -749,6 +750,9 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
             {
                 return started;
             }
+
+            // Port-only (Redux HD): back after a restart into an update, still MCO's (a guest hears it from the service).
+            McoMatch = LobbyLaunchArgs.McoMatch;
         }
 
         // Port-only (Redux HD; SPEC-mco-hosting.md's "Our network in an MCO host's battles"): MCO's launcher's game
@@ -907,7 +911,15 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
     if (Internet != nullptr && DirectPlay != nullptr)
     {
         DirectPlay->SetRolloverReach([this] { return Internet != nullptr && Internet->HostReached(); },
-                                     InternetRolloverWait);
+                                     InternetRolloverWait, InternetReturnWait);
+        // Not as a battle loads: each game's thread stands still for seconds then, a live host's too.
+        DirectPlay->SetHostWords(
+            [this]() -> std::optional<MCHostWords>
+            {
+                const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+                const bool loading = match != nullptr && match->PrepareScenarioReceived && !match->InMission;
+                return Internet != nullptr && !loading ? Internet->HostWords() : std::nullopt;
+            });
     }
 
     return Internet != nullptr;
@@ -1098,6 +1110,13 @@ void MCSessionManager::TendInternet()
     // its place on the service is gone (Update says why in the log).
     Internet->Update();
     const std::shared_ptr<MCFidpSession> session = CurrentSession();
+    const bool inRoom = GlobalLog() != nullptr && GlobalLog()->Room.Made();
+
+    // (A guest's too: the battle may be left to it.)
+    if (inRoom)
+    {
+        _ListedMission = GlobalLog()->Room.MissionName;
+    }
 
     if (!IsHost || session == nullptr)
     {
@@ -1111,16 +1130,14 @@ void MCSessionManager::TendInternet()
 
     // The room as the service's list shows it, with the mission the host picked on its room's screen. Port-only (Redux
     // HD): in battle, once its room's screens are gone (MCMission::StartScenario), the mission it last showed.
+    // Port fix (Redux HD): in battle too when its first host locked it (LockSession), the session since left to this
+    // machine: it was listed as an open room, which nobody who picked it could join.
+    const bool closed = (session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0;
     MCServiceRoom room{.Name = session->Name,
                        .Max = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
-                       .Battle = GameStarted || _SessionLocked};
+                       .Battle = GameStarted || _SessionLocked || closed};
 
-    if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
-    {
-        room.Mission = GlobalLog()->Room.MissionName;
-        _ListedMission = room.Mission;
-    }
-    else if (room.Battle)
+    if (inRoom || room.Battle)
     {
         room.Mission = _ListedMission;
     }
@@ -1386,7 +1403,6 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
     Assert(DirectPlay != nullptr, 0, "Can't host session.  No DirectPlayObject");
     // Port-only (Redux HD): the last room's goodbye ends first: it holds the port, which this session may take.
     EndGoodbye();
-    IsHost = true;
     // Port-only (Redux HD): a room hosted again for a rematch (MCRoomEnd) is listed out of battle, as its guests can
     // join it: the last match's start was that session's, and its mission too.
     GameStarted = false;
@@ -1397,6 +1413,9 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
         return -1;
     }
 
+    // Port fix (Redux HD): a host only once there's a session to host. One whose port was taken stayed a host in name,
+    // and joined the next room as if it were its own: numbered 0, deaf to the room's host.
+    IsHost = true;
     // Port: the game's say on each player who joins, at the door, and (Port-only, Redux HD) the name it's told.
     DirectPlay->SetAdmission(Admission);
     DirectPlay->SetJoinName(JoinName);
@@ -1405,6 +1424,7 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
 
     if (CreatePlayer(playerName) != 0)
     {
+        IsHost = false;
         return -2;
     }
 
@@ -1769,6 +1789,22 @@ const std::vector<std::shared_ptr<MCFidpPlayer>>& MCSessionManager::GetPlayers(s
     }
 
     return Players;
+}
+
+std::vector<std::shared_ptr<MCFidpPlayer>> MCSessionManager::OtherPlayers()
+{
+    std::vector<std::shared_ptr<MCFidpPlayer>> others;
+    std::ranges::copy_if(GetPlayers(nullptr), std::back_inserter(others),
+                         [this](const std::shared_ptr<MCFidpPlayer>& player)
+                         { return player != nullptr && player->Id != MyPlayerID; });
+    return others;
+}
+
+std::vector<uint32_t> MCSessionManager::OtherIds()
+{
+    std::vector<uint32_t> ids;
+    std::ranges::transform(OtherPlayers(), std::back_inserter(ids), &MCFidpPlayer::Id);
+    return ids;
 }
 
 void MCSessionManager::EnumeratePlayers(std::shared_ptr<MCFidpSession> session)

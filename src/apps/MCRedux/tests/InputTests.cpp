@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCScratchFolder.h"
+#include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiInput.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCHardwareCursor.h"
@@ -60,6 +62,29 @@ namespace
         const std::optional<SDL_Rect> picture = MCInput::PictureArea();
         REQUIRE(picture.has_value());
         return MCInput::GuardEdges(*picture);
+    }
+
+    /// <summary>The exposed event's data1 from SDL's timer in the system's own loop (a plain expose's is 0).</summary>
+    constexpr int32_t FromHeldLoop = 1;
+
+    /// <summary>What SDL sends its watches when the window is exposed, by the system or by its timer in a held loop.</summary>
+    void PushExposed(int32_t data1)
+    {
+        SDL_Event exposed{};
+        exposed.type = SDL_EVENT_WINDOW_EXPOSED;
+        exposed.window.data1 = data1;
+        REQUIRE(SDL_PushEvent(&exposed));
+    }
+
+    /// <summary>
+    /// The player takes hold of the window: its close button stands in for its title bar, an event of SDL's the window
+    /// procedure hears of within the pump (WM_CLOSE), where a test's own holds it.
+    /// </summary>
+    void PushHold()
+    {
+        SDL_Event press{};
+        press.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+        REQUIRE(SDL_PushEvent(&press));
     }
 
     /// <summary>MCTestGame::RunWhileChanging, at these tests' frames.</summary>
@@ -505,6 +530,128 @@ TEST_CASE("input: posted messages reach the window procedure")
     CHECK_EQ(MCInput::QuitCode(), 3);
     MCInput::SetWindowProc({});
     MCInput::Reset();
+}
+
+/// <summary>
+/// H010: while the system holds the pump (Windows' own loop for a move, a resize or a menu, which SDL's timer reaches
+/// into with an exposed event), the frame's work goes on: once for each of the timer's events, never within itself, not
+/// for a plain expose, and not outside the pump. What it throws comes out of the pump, not through the system's loop.
+/// </summary>
+TEST_CASE_ISOLATED("input: the pump's work goes on while the system holds the window")
+{
+    constexpr int32_t Ticks = 3;
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_EVENTS));
+    MCInput::Reset();
+    int32_t held = 0;
+    int32_t atEnd = 0;
+    MCInput::SetWindowProc(
+        [&](uint32_t message, uint32_t, int32_t)
+        {
+            if (message == WM_CLOSE)
+            {
+                PushExposed(0);
+
+                for (int32_t tick = 0; tick < Ticks; tick++)
+                {
+                    PushExposed(FromHeldLoop);
+                }
+
+                atEnd = held;
+            }
+
+            return 1;
+        });
+    const auto hold = [](const std::function<void()>& work)
+    {
+        PushHold();
+        return MCInput::PumpMessages(work);
+    };
+
+    CHECK(hold(
+        [&]
+        {
+            held++;
+            PushExposed(FromHeldLoop);
+        }));
+    CHECK_EQ(atEnd, Ticks);
+    CHECK_EQ(held, Ticks);
+
+    // Outside the pump, and in a pump given no work: nothing.
+    PushExposed(FromHeldLoop);
+    CHECK(hold({}));
+    CHECK_EQ(held, Ticks);
+
+    // The game ended from within (a launcher's room closed): once the system lets go.
+    std::string thrown;
+
+    try
+    {
+        hold(
+            [&]
+            {
+                held++;
+                throw std::runtime_error("the game ends");
+            });
+    }
+    catch (const std::runtime_error& ended)
+    {
+        thrown = ended.what();
+    }
+
+    CHECK_EQ(thrown, "the game ends");
+    CHECK_EQ(atEnd, Ticks + 1);
+    CHECK_EQ(held, Ticks + 1);
+    MCInput::SetWindowProc({});
+    MCInput::Reset();
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}
+
+/// <summary>
+/// H010: a host whose player holds the window's title bar still runs its room: a guest who leaves meanwhile is heard to
+/// leave before the window is let go. Red before: nothing was read or answered until then, and long enough in a battle
+/// had the host drop a guest who held it (128 messages unanswered).
+/// </summary>
+TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system holds the window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29721";
+    REQUIRE(MCTestGame::StartLobby(std::format("-host -port {} -player BOB", Port)));
+    REQUIRE(MCTestGuest::SettleUntil(
+        [] { return MCTestGuest::InSession() && MCTestGuest::OnScreen(MCMenuScreens::Room()); }));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", Port)));
+    REQUIRE(MCTestGuest::SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()); }));
+    const uint32_t annId = ann.Id();
+    bool heardInHold = false;
+    MCInput::SetWindowProc(
+        [&](uint32_t message, uint32_t wParam, int32_t lParam)
+        {
+            if (message == WM_CLOSE)
+            {
+                ann.Leave();
+                const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
+
+                while (manager.GetPlayer(annId) != nullptr && std::chrono::steady_clock::now() < until)
+                {
+                    PushExposed(FromHeldLoop);
+                    SDL_Delay(1);
+                }
+
+                heardInHold = manager.GetPlayer(annId) == nullptr;
+                return 1;
+            }
+
+            return WindowProc(message, wParam, lParam);
+        });
+    PushHold();
+    MCTestGame::RunFrame(FlowFrame);
+    MCInput::SetWindowProc(WindowProc);
+    CHECK(heardInHold);
 }
 
 TEST_CASE("input: a posted WM_CLOSE destroys the window and quits, as DefWindowProc did")

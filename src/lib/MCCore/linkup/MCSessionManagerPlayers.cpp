@@ -311,9 +311,20 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
         // game's host on the service now, and the game's other guests reach it there.
         Internet->TakeOver(InternetRolloverWait);
     }
-    else if (type == DPSYS_SETSESSIONDESC && LaunchedFromLobby)
+    else if (type == DPSYS_SETSESSIONDESC)
     {
-        if ((ReadLinkupMessage<DPMSG_SETSESSIONDESC>(buffer).dpDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0)
+        const uint32_t closed =
+            ReadLinkupMessage<DPMSG_SETSESSIONDESC>(buffer).dpDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED;
+
+        // Port fix (Redux HD): this machine's own description of the session says whether it's closed too: a guest the
+        // battle's session rolls over to lists it by it (TendInternet), and sends it on as its own.
+        if (const std::shared_ptr<MCFidpSession> session = CurrentSession(); session != nullptr)
+        {
+            session->SessionDesc.dwFlags =
+                (session->SessionDesc.dwFlags & ~uint32_t{DPSESSION_NEWPLAYERSDISABLED}) | closed;
+        }
+
+        if (closed != 0 && LaunchedFromLobby)
         {
             _SessionLocked = true;
         }

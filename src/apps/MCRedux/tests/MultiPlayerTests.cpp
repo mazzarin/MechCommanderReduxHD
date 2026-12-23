@@ -253,6 +253,45 @@ TEST_CASE("network: a weapon hit on a mover packs its damage in quarter points a
 }
 
 /// <summary>
+/// Port fix (Redux HD): a value a world event's or a hit's bits can't carry (a script's message past 255 or 32,000, a
+/// strike off the map's edge, a hit past 255.75 points) is left out, and the ones after it still go. Red before: it
+/// ended the host's game, and with it everyone's match.
+/// </summary>
+TEST_CASE("network: a world event or hit whose value doesn't fit is left out, and the host plays on")
+{
+    constexpr int32_t Movers = 4;
+    MCTestContextScope scope;
+    MCMultiPlayer& game = InstallGame(scope);
+    game.NumMovers = Movers;
+
+    {
+        const MCTest::ExpectAssert badCode("bad message Code", 1);
+        CHECK_EQ(game.AddMissionScriptMessageChunk(256, 0), 0);
+    }
+
+    {
+        const MCTest::ExpectAssert badValue("bad message Param", 1);
+        CHECK_EQ(game.AddMissionScriptMessageChunk(12, 40000), 0);
+    }
+
+    MCWorldStateChunk strike;
+    strike.Type = MCWorldStateChunk::Artillery;
+    strike.TileRow = -3;
+    strike.TileCol = 10;
+    CHECK_EQ(game.AddWorldStateChunk(strike), 0);
+    CHECK_EQ(game.AddMissionScriptMessageChunk(12, 5), 1);
+    CHECK_EQ(game.WorldStateChunks.size(), size_t{1});
+
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.TargetType = 0;
+    hit.TargetId = 3;
+    hit.Damage = 300.0f;
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 0);
+    hit.Damage = 12.25f;
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 1);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit travels among its weapon hits
 /// as target type 3: its critical space at bits 2-5, its body location at 6-9, the mover's roster index at 10-19, the
 /// roster's last index included; it carries no damage.
@@ -624,6 +663,33 @@ TEST_CASE("network: chunks queue in order, world events tallied by type, hits ta
     game.ResetForNewGame();
     CHECK(game.WorldStateChunks.empty());
     CHECK(game.WeaponHitChunks.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): what a match left goes with it: a start that waited on a guest's co-op save as the room goes on
+/// to another match, and what the players' builds said as this game leaves the room, whichever way it leaves. (That a
+/// co-op mission's host was lost stays: its results, up after the leave, read it.)
+/// </summary>
+TEST_CASE("network: a start left waiting goes with its match, and the players' rules with their room")
+{
+    constexpr uint32_t Guest = 7;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    game.PrepareWaits = true;
+    game.ResetForNewGame();
+    CHECK(!game.PrepareWaits);
+
+    game.PrepareWaits = true;
+    game.CoopHostGone = true;
+    game.LearnRules(Guest, MCMatchRule::Supported, "the test");
+    game.LearnFeatures(Guest, MCMatchFeature::Supported, "the test");
+    game.LeaveSession();
+    CHECK(!game.PrepareWaits);
+    CHECK(game.PlayerRules.empty());
+    CHECK(game.PlayerFeatures.empty());
+    CHECK(game.CoopHostGone);
 }
 
 /// <summary>
@@ -2442,6 +2508,47 @@ namespace
         std::shared_ptr<FakeMover> Target = std::make_shared<FakeMover>();
         std::shared_ptr<OrderedMover> Mover = std::make_shared<OrderedMover>();
     };
+}
+
+/// <summary>
+/// Port fix (Redux HD): who is ready stays as it is when a player checks in outside a battle's load, and no game says
+/// the check-in's receipt (17). Red before: either one sent in the planning, by a changed game as the last not ready,
+/// wiped the host's list, and the match never started. A check-in in the load still counts, and starts the battle.
+/// </summary>
+TEST_CASE("network: a check-in outside a battle's load, or its receipt, leaves who is ready alone")
+{
+    constexpr uint32_t GuestId = 5;
+    ClientGame host;
+    host.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = *host.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    game.IsServer = true;
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp("127.0.0.1:29689");
+    MCFidpSession hosted(MultiPlayerAppGuid);
+    hosted.SetName("Ready or not");
+    REQUIRE_EQ(manager.HostSession(hosted, "HOST"), 0);
+    const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
+    guest->PlayerNumber = 1;
+    manager.Players.push_back(guest);
+    const std::vector<uint8_t> checkIn = Message(MCMPMessageType::PlayerCheckIn, {0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
+    const std::vector<uint8_t> receipt = Message(MCMPMessageType::PlayerCheckInReceipt, {0, 0, 0, 0, 0, 0, 1, 0, 0, 0});
+    game.InMission = false;
+    game.InLogistics = true;
+    game.PlayerCheckedIn[0] = static_cast<int32_t>(manager.MyPlayerID);
+    const auto hostAlone = game.PlayerCheckedIn;
+
+    Deliver(GuestId, receipt);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    Deliver(GuestId, checkIn);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    CHECK(!game.InMission);
+
+    game.PrepareScenarioReceived = true;
+    Deliver(GuestId, receipt);
+    CHECK(game.PlayerCheckedIn == hostAlone);
+    Deliver(GuestId, checkIn);
+    CHECK(game.InMission);
 }
 
 /// <summary>

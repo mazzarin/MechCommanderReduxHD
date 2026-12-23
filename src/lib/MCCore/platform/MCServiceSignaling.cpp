@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "platform/MCServiceSignaling.h"
 
+#include "platform/MCInput.h"
+#include "platform/MCUtf8Path.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -52,23 +55,31 @@ namespace
         {0xa0, " "},
     }};
 
-    /// <summary>The plain ASCII for Windows-1252's <paramref name="c"/>: itself, its letter's, or nothing.</summary>
-    std::string_view PlainOf(const char& c)
+    /// <summary>
+    /// The plain ASCII for Windows-1252's <paramref name="letter"/>: itself, its letter's, or nothing (as for -1: a
+    /// character Windows-1252 has none of).
+    /// </summary>
+    std::string PlainOf(int letter)
     {
-        if (c >= FirstPrintable && c <= LastPrintable)
+        if (letter >= FirstPrintable && letter <= LastPrintable)
         {
-            return {&c, 1};
+            return std::string(1, static_cast<char>(letter));
         }
 
-        const auto code = static_cast<uint8_t>(c);
+        if (letter < 0)
+        {
+            return {};
+        }
+
+        const auto code = static_cast<uint8_t>(letter);
 
         if (code >= FirstLatinLetter)
         {
-            return LatinLetters[code - FirstLatinLetter];
+            return std::string(LatinLetters[code - FirstLatinLetter]);
         }
 
         const auto other = std::ranges::find(OtherLetters, code, &std::pair<uint8_t, std::string_view>::first);
-        return other != OtherLetters.end() ? other->second : std::string_view();
+        return std::string(other != OtherLetters.end() ? other->second : std::string_view());
     }
 
     /// <summary>The service's STUN and relays: a handful of each, their names and credentials short.</summary>
@@ -798,6 +809,13 @@ int32_t MCServiceSignaling::HostMoves(std::string_view game)
     return found != _Games.end() ? found->second.HostMoves : 0;
 }
 
+int32_t MCServiceSignaling::HostDrops(std::string_view game)
+{
+    const std::scoped_lock lock(_Lock);
+    const auto found = _Games.find(game);
+    return found != _Games.end() ? found->second.HostDrops : 0;
+}
+
 bool MCServiceSignaling::GamePublic(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
@@ -1451,6 +1469,7 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
         SDL_Log("MCServiceSignaling: game \"%.*s\"'s host is away from the service", static_cast<int>(game.size()),
                 game.data());
         socket.HostAway = true;
+        socket.HostDrops++;
         TellGone(game, heard);
         return;
     }
@@ -1493,10 +1512,24 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
 std::string MCServiceName(std::string_view text, size_t most, std::string_view fallback)
 {
     std::string name;
+    // Port fix (Redux HD): a name typed in the menus is UTF-8, a mission's and an old player's Windows-1252: each read
+    // as what it is (José went as JosA).
+    const std::string mended = MCFileSystem::MendUtf8(text);
+    const char* at = mended.data();
+    size_t left = mended.size();
 
-    for (const char& c : text)
+    while (left > 0)
     {
-        for (const char plain : PlainOf(c))
+        const char* start = at;
+        const int letter = MCInput::CodePointToWindows1252(SDL_StepUTF8(&at, &left));
+
+        // (SDL stops at a NUL without passing it.)
+        if (at == start)
+        {
+            break;
+        }
+
+        for (const char plain : PlainOf(letter))
         {
             // Runs of spaces as one, none leading.
             if (plain != ' ' || (!name.empty() && name.back() != ' '))

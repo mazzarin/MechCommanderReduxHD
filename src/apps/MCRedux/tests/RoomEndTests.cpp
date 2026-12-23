@@ -1403,6 +1403,85 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search f
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): this game in BOB's internet match, the next in line, as his game goes without a word: his
+    /// socket to the stand-in service closes with it, while his session's link stays up, silent, as a link does for up to
+    /// half a minute. The match is this game's within seconds; not while its battle loads (<paramref name="loading"/>),
+    /// when every game stands still for seconds, his too if it were alive. Played at the results, which outlast a match
+    /// of two with one gone.
+    /// </summary>
+    void CheckHostsGameGone(std::string_view port, bool loading)
+    {
+        // The silence, and the takeover's steps.
+        constexpr auto Soon = std::chrono::seconds(6);
+        constexpr auto Loading = std::chrono::seconds(4);
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        Host bob;
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+        MCSessionManager& manager = JoinBobsMatch(bob, port);
+        const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+        MCInternetSpots::MCBobsGame bobsGame;
+        REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                static_cast<void>(bobsGame.Game->Update());
+                return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+            }));
+        REQUIRE(PlayToResults() != nullptr);
+        match->PrepareScenarioReceived = loading;
+        match->InMission = !loading;
+
+        bobsGame.Game->KeepPlace(true);
+        bobsGame.Game->End();
+        auto since = std::chrono::steady_clock::now();
+
+        if (loading)
+        {
+            REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - since > Loading; }));
+            CHECK(!manager.Internet->Hosting());
+            match->PrepareScenarioReceived = false;
+            match->InMission = true;
+            since = std::chrono::steady_clock::now();
+        }
+
+        // The session rolled over to this game, and the service gave it Bob's.
+        REQUIRE(SettleUntil([&] { return manager.Internet->Place().has_value(); }));
+        CHECK(std::chrono::steady_clock::now() - since < Soon);
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet host's game crashed: the service says he's away, his game has been silent for 3
+/// seconds, and the next in line has his match. Red before: 31 seconds, his link's own end.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's game gone without a word, the next in line has his match within seconds")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostsGameGone("29731", false);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same as the match's battle loads: the word waits for the battle to start.</summary>
+TEST_CASE_ISOLATED(
+    "game: an internet host's game gone as the battle loads, his match is taken over once it has started")
+{
+    if (MCTestGame::Available())
+    {
+        CheckHostsGameGone("29732", true);
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): a guest still in battle as its host moves the room: BOB's word, then his leave, come
 /// before this game's results; its battle plays on to them, and it follows his room's next session once they show.
@@ -2313,6 +2392,56 @@ TEST_CASE_ISOLATED(
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a LAN host's DONE on <paramref name="port"/>, as its results show or
+    /// (<paramref name="told"/>) once ANN's game is told of the room's next session: its results stay until the step to
+    /// it is over and her game is in it, then close, handing the room on.
+    /// </summary>
+    void CheckDoneHandsOn(std::string_view port, bool told)
+    {
+        const std::string address = std::format("127.0.0.1:{}", port);
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        ManualClock clock;
+        MCSessionManager& manager = HostMatchRoom(address);
+        Guest ann("ANN", MCMatchRule::Supported);
+        ann.SayItHas(MCMatchFeature::Supported);
+        REQUIRE(ann.Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann.Id()); }));
+        MCRoomEnd::MatchStarts();
+        MultiPlayer()->InMission = true;
+        IsMPlayerGame = true;
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+
+        if (told)
+        {
+            REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
+        }
+
+        // DONE: the results stay, REMATCH gone, through the step and the next session's first moments.
+        results->MoveOn();
+        Settle();
+        CHECK(Mission()->State == MCMissionState::Results);
+        CHECK(!results->RematchShown());
+        REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
+        ann.Leave();
+        REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+        Settle();
+        CHECK(Mission()->State == MCMissionState::Results);
+
+        // ANN's game in: the results close onto the games, the room handed on.
+        Guest annNext("ANN", MCMatchRule::Supported);
+        annNext.SayItHas(MCMatchFeature::Supported);
+        REQUIRE(annNext.Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+        IsMPlayerGame = false;
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): the host's DONE as its results show, its step to the room's next session under way:
 /// its results stay until the step is over and ANN's game is in the next session, then close, handing the room on.
@@ -2320,45 +2449,23 @@ TEST_CASE_ISOLATED(
 TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN host's DONE during its step to the next session waits to "
                    "hand the room on")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        CheckDoneHandsOn("28930", true);
     }
+}
 
-    constexpr std::string_view Port = "28930";
-    const std::string address = std::format("127.0.0.1:{}", Port);
-    const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::StartLogistics());
-    REQUIRE(MCTestGame::StartCampaignMission());
-    ManualClock clock;
-    MCSessionManager& manager = HostMatchRoom(address);
-    Guest ann("ANN", MCMatchRule::Supported);
-    ann.SayItHas(MCMatchFeature::Supported);
-    REQUIRE(ann.Join(*manager.DirectPlay, address));
-    REQUIRE(SettleUntil([&] { return MultiPlayer()->PlayerFeatures.contains(ann.Id()); }));
-    MCRoomEnd::MatchStarts();
-    MultiPlayer()->InMission = true;
-    IsMPlayerGame = true;
-
-    // DONE as ANN is told: the results stay, REMATCH gone, through the step and the next session's first moments.
-    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
-    REQUIRE(results != nullptr);
-    REQUIRE(SettleUntil([&] { return !ann.RoomEnds().empty(); }));
-    results->MoveOn();
-    Settle();
-    CHECK(Mission()->State == MCMissionState::Results);
-    CHECK(!results->RematchShown());
-    ann.Leave();
-    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
-    Settle();
-    CHECK(Mission()->State == MCMissionState::Results);
-
-    // ANN's game in: the results close onto the games, the room handed on.
-    Guest annNext("ANN", MCMatchRule::Supported);
-    annNext.SayItHas(MCMatchFeature::Supported);
-    REQUIRE(annNext.Join(*manager.DirectPlay, address));
-    REQUIRE(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
-    IsMPlayerGame = false;
+/// <summary>
+/// Port fix (Redux HD; SPEC-rematch.md): the host's DONE in the instant its results show, before its room's next session
+/// is begun, hands the room on too. Red before: its game left at once, and the room ended for everyone in it.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN host's DONE before its room's next session begins hands the "
+                   "room on")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneHandsOn("29695", false);
+    }
 }
 
 namespace

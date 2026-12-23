@@ -175,9 +175,10 @@ bool MCWorldStateChunk::Unpack()
             VertexNum = (packed >> 7) & 0x1ff;
             BlockNum = (packed >> 16) & 0xff;
             ObjectWid = VertexNum * 8 + 0x1000 + BlockNum * 0xc80 + Item;
-            // Original behaviour (OB-104): only 6 of the 8 bits pack wrote come back, so a fire of 64 seconds or more
-            // arrives shorter.
-            Param1 = (packed >> 24) & 0x3f;
+            // Original behaviour (OB-104): only 6 of the 8 bits pack wrote come back. The sender compares the two
+            // (MCMultiPlayer::AddWorldStateChunk), so a fire of 64 seconds or more never went: it ended the host's game.
+            // Port fix: such a fire is sent as MostFireSeconds long (MCFireType::HandleCollision).
+            Param1 = (packed >> 24) & MostFireSeconds;
             break;
         }
 

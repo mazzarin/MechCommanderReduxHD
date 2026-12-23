@@ -66,6 +66,8 @@ namespace
     constexpr std::string_view AskLabel = "Redux HD co-op seat ask ";
     /// <summary>How much of a seat's key the log says: enough to tell two apart.</summary>
     constexpr size_t LoggedKey = 8;
+    /// <summary>Port-only (Redux HD): how often the host takes another name of a player in its seat (TakeSeatAsk).</summary>
+    constexpr std::chrono::seconds SeatNameEvery{5};
 
     /// <summary>libsodium set up, once, as it asks before its first use.</summary>
     void SodiumReady()
@@ -349,6 +351,23 @@ MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
     return MCOptionalOf(game->CoopSession);
 }
 
+bool MCCoopSession::HostMade(const std::shared_ptr<MCCoopSession>& made)
+{
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCCoopSession> before = std::exchange(game.CoopSession, made);
+
+    if (made->Commit() && made->ChooseMission())
+    {
+        return true;
+    }
+
+    // Port fix (Redux HD): the campaign the room plays (or none) stays. A CHANGE that failed left the new campaign over
+    // the old one's mission, which the room could then begin.
+    game.CoopSession = before;
+    SDL_Log("Co-op: campaign %s not hosted in the room, which stays as it was", made->Campaign.Id.c_str());
+    return false;
+}
+
 bool MCCoopSession::HostNew(std::string_view startFile, std::optional<bool> allTech)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -373,15 +392,15 @@ bool MCCoopSession::HostNew(std::string_view startFile, std::optional<bool> allT
     }
 
     // A new campaign: whatever the room hosted before goes.
-    game->CoopSession = std::make_shared<MCCoopSession>();
-    MCCoopSession& session = *game->CoopSession;
+    const auto made = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *made;
     session.Hosting = true;
     session._StartFile = startFile;
     session._Fresh = true;
     session.Campaign = std::move(campaign);
     SDL_Log("Co-op: new campaign %s hosted from %.*s", session.Campaign.Id.c_str(), static_cast<int>(startFile.size()),
             startFile.data());
-    return session.Commit() && session.ChooseMission();
+    return HostMade(made);
 }
 
 bool MCCoopSession::HostKept(std::string_view id)
@@ -410,8 +429,8 @@ bool MCCoopSession::HostKept(std::string_view id)
         return false;
     }
 
-    game->CoopSession = std::make_shared<MCCoopSession>();
-    MCCoopSession& session = *game->CoopSession;
+    const auto made = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *made;
     session.Hosting = true;
     session._Save = *kept;
     session.Campaign = std::move(*campaign);
@@ -424,7 +443,7 @@ bool MCCoopSession::HostKept(std::string_view id)
     }
 
     SDL_Log("Co-op: kept campaign %s hosted at serial %u", session.Campaign.Id.c_str(), session.Campaign.Serial);
-    return session.Commit() && session.ChooseMission();
+    return HostMade(made);
 }
 
 bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
@@ -962,13 +981,7 @@ void MCCoopSession::TendRoom()
     {
         SDL_Log("Co-op: player %u left the room; seat %zu of campaign %s is kept for its key", player,
                 session.Campaign.SeatOf(player).value_or(0), session.Campaign.Id.c_str());
-
-        if (const std::optional<size_t> seat = session.Campaign.SeatOf(player); seat.has_value())
-        {
-            session.Drops.erase(*seat);
-        }
-
-        session.Campaign.Leave(player);
+        session.LeaveSeat(player);
         tell = true;
     }
 
@@ -998,6 +1011,15 @@ void MCCoopSession::TendRoom()
     {
         session.SendTable();
         CheckRoom();
+    }
+}
+
+void MCCoopSession::LeaveSeat(uint32_t player)
+{
+    if (const std::optional<size_t> seat = Campaign.SeatOf(player); seat.has_value())
+    {
+        Drops.erase(*seat);
+        Campaign.Leave(player);
     }
 }
 
@@ -1199,8 +1221,39 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     MCGuest& guest = session._Guests[from];
+
+    // Port fix (Redux HD): asked with its own key by a player who sits in its seat, it can only change their name: the
+    // same one changes nothing, and another is taken once in a while. Each ask saved the campaign and sent it to every
+    // guest. (Not logged: a game asks once a room, so more than a few are a changed game's, as fast as it likes.)
+    if (const std::optional<size_t> sits = session.Campaign.SeatOf(from);
+        sits.has_value() && session.Campaign.Seats[*sits].Key == ask.Key)
+    {
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+
+        if (session.Campaign.Seats[*sits].Name == ask.Name || now < guest.NameFrom)
+        {
+            return;
+        }
+
+        guest.NameFrom = now + SeatNameEvery;
+    }
+
     guest.Key = ask.Key;
     guest.Name = ask.Name;
+    const std::vector<MCSeated> before = session.SeatedNow();
+
+    // Port fix (Redux HD): its player back before the room knew their last connection was gone (up to half a minute): the
+    // old one leaves the key's seat at once. Another seat was dealt them, or none was left, and a game asks once. (This
+    // game's own seat is never given up: its key asked with is another game's of the same player's.)
+    if (const auto lost = std::ranges::find_if(
+            session.Campaign.Seats, [&](const MCCoopSeat& seat)
+            { return seat.Present && seat.Key == ask.Key && seat.Player != from && seat.Player != OwnId(); });
+        lost != session.Campaign.Seats.end())
+    {
+        SDL_Log("Co-op: player %u is player %u back: their seat in campaign %s is theirs again", from, lost->Player,
+                session.Campaign.Id.c_str());
+        session.LeaveSeat(lost->Player);
+    }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
     // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
@@ -1218,7 +1271,6 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
         return;
     }
 
-    const std::vector<MCSeated> before = session.SeatedNow();
     // (Neither is refused: the key's seat is free or theirs already, and there is room for a new one.)
     const size_t seat = kept ? session.Campaign.Seat(guest.Key, ask.Name, from).value_or(seats) : seats;
 
@@ -1549,8 +1601,6 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     const bool seated =
         std::ranges::any_of(table.Rows, [me](const MCCoopSeatRow& row) { return row.Present && row.Player == me; });
     const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(table.CampaignId);
-    const std::optional<MCCoopCopy> keptFacts =
-        kept.has_value() ? std::optional(MCCoopCampaign::Facts(*kept).value_or(MCCoopCopy{})) : std::nullopt;
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
     // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose

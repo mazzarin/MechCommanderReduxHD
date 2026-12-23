@@ -92,18 +92,11 @@ namespace
         map.Needs = MCMatchNeedsOf(facts.Read<std::string>(MCMatchNeedsKey).value_or(""));
         map.Needs.Features |= own.has_value() ? MCNeedsOf(*own, map.Needs.Features) : 0;
 
-        // Each team's points; an older file has one figure for both (as the room reads it).
         if (facts.SeekBlock("ResourcePoints") == 0)
         {
-            uint32_t points = 0;
-            uint32_t both = 0;
-            const bool hasBoth = facts.ReadIdULong("numPoints", both) == 0;
-            map.Team1Points = static_cast<int32_t>(facts.ReadIdULong("Team1Points", points) == 0 ? points
-                                                   : hasBoth                                     ? both
-                                                                                                 : 0);
-            map.Team2Points = static_cast<int32_t>(facts.ReadIdULong("Team2Points", points) == 0 ? points
-                                                   : hasBoth                                     ? both
-                                                                                                 : 0);
+            const std::array<int32_t, 2> points = MCReadMapPoints(facts);
+            map.Team1Points = points[0];
+            map.Team2Points = points[1];
         }
 
         facts.Close();
@@ -129,18 +122,14 @@ namespace
     {
         map.Name = MCMissionNames::Map(map.File, map.Written);
         map.Fan = !MCFanMaps::Original(map.File);
+        const std::array<int32_t, 2> points = MCMapStartPoints(map.File, {map.Team1Points, map.Team2Points});
+        map.Team1Points = points[0];
+        map.Team2Points = points[1];
 
         if (const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(map.File); fan.has_value())
         {
             map.By = fan->get().By;
             map.Listed = fan->get().Listed;
-
-            if (fan->get().Points.has_value())
-            {
-                map.Team1Points = (*fan->get().Points)[0];
-                map.Team2Points = (*fan->get().Points)[1];
-            }
-
             MCFanMaps::FixDescription(map.File, map.Description);
         }
 
@@ -173,6 +162,30 @@ namespace
         std::ranges::sort(maps, {},
                           [&folded](const MCMatchMap& map) { return std::tuple(map.Fan, folded(map.Name), map.File); });
     }
+}
+
+std::array<int32_t, 2> MCReadMapPoints(MCFitIniFile& facts)
+{
+    uint32_t both = 0;
+
+    if (facts.ReadIdULong("numPoints", both) != 0)
+    {
+        both = 0;
+    }
+
+    const auto team = [&facts, both](std::string_view key)
+    {
+        uint32_t points = 0;
+        return static_cast<int32_t>(facts.ReadIdULong(key, points) == 0 ? points : both);
+    };
+
+    return {team("Team1Points"), team("Team2Points")};
+}
+
+std::array<int32_t, 2> MCMapStartPoints(std::string_view file, const std::array<int32_t, 2>& written)
+{
+    const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(file);
+    return fan.has_value() ? fan->get().Points.value_or(written) : written;
 }
 
 std::string MCGroupedPoints(int32_t points)

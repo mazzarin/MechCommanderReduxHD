@@ -3,6 +3,7 @@
 
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
 
@@ -113,9 +114,6 @@ namespace
     /// embeddings and overrides (U+202A to U+202E), isolates (U+2066 to U+2069) and marks.
     /// </summary>
     constexpr Uint32 ControlsEnd = 0x20;
-    /// <summary>A UTF-8 character's continuation bytes: 10xxxxxx.</summary>
-    constexpr unsigned char ContinuationMask = 0xC0u;
-    constexpr unsigned char ContinuationBits = 0x80u;
     constexpr Uint32 DeleteFirst = 0x7f;
     constexpr Uint32 C1End = 0xa0;
     constexpr Uint32 DirectionFirst = 0x202a;
@@ -286,7 +284,7 @@ namespace
     /// <summary>A string member of <paramref name="object"/>, its first <paramref name="most"/> bytes (whole characters).</summary>
     std::string TextCut(const Json& object, std::string_view key, size_t most)
     {
-        return std::string(MCMcoApi::WholeCharacters(TextOf(object, key), most));
+        return std::string(MCFileSystem::WholeCharacters(TextOf(object, key), most));
     }
 
     /// <summary>A room of a lobby's "rooms".</summary>
@@ -777,23 +775,6 @@ namespace MCMcoApi
                                       return std::tolower(static_cast<unsigned char>(a)) ==
                                              std::tolower(static_cast<unsigned char>(b));
                                   });
-    }
-
-    std::string_view WholeCharacters(std::string_view text, size_t most)
-    {
-        if (text.size() <= most)
-        {
-            return text;
-        }
-
-        size_t end = most;
-
-        while (end > 0 && (static_cast<unsigned char>(text[end]) & ContinuationMask) == ContinuationBits)
-        {
-            end--;
-        }
-
-        return text.substr(0, end);
     }
 
     std::string Printable(std::string_view text)

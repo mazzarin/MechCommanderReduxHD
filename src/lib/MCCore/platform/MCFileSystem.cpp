@@ -764,6 +764,26 @@ namespace
 
 namespace MCFileSystem
 {
+    std::string_view WholeCharacters(std::string_view text, size_t most)
+    {
+        if (text.size() <= most)
+        {
+            return text;
+        }
+
+        // A UTF-8 character's bytes past its first are 10xxxxxx.
+        constexpr unsigned char ContinuationMask = 0xC0;
+        constexpr unsigned char ContinuationBits = 0x80;
+        size_t end = most;
+
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & ContinuationMask) == ContinuationBits)
+        {
+            end--;
+        }
+
+        return text.substr(0, end);
+    }
+
     std::string MendUtf8(std::string_view text)
     {
         std::string mended;

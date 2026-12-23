@@ -2,6 +2,7 @@
 #include "network/MCMcoRooms.h"
 
 #include "network/MCInternetGame.h"
+#include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
 
@@ -118,7 +119,7 @@ namespace
         }
 
         text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
-        return std::string(MCMcoApi::WholeCharacters(text, most));
+        return std::string(MCFileSystem::WholeCharacters(text, most));
     }
 
     /// <summary>Whether <paramref name="text"/> says a match's session has gone (any case).</summary>

@@ -140,15 +140,17 @@ namespace
         }
     }
 
-    /// <summary>The session's players with a number, but for this machine's.</summary>
+    /// <summary>
+    /// The session's players with a number, but for this machine's: those the match's rules go by (one without a number
+    /// isn't in the room yet).
+    /// </summary>
     std::vector<uint32_t> OtherPlayers(MCSessionManager& manager)
     {
-        const std::shared_ptr<MCFidpPlayer> me = manager.MyPlayer();
         std::vector<uint32_t> players;
 
-        for (const auto& player : manager.GetPlayers(nullptr))
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.OtherPlayers())
         {
-            if (player->HasPlayerNumber && player != me)
+            if (player->HasPlayerNumber)
             {
                 players.push_back(player->Id);
             }
@@ -567,9 +569,13 @@ int32_t MCMultiPlayer::AddWorldStateChunk(MCWorldStateChunk& chunk)
     check.Data = chunk.Data;
     check.Unpack();
 
+    // Port fix (Redux HD): a value past its bits (a script's message, a strike off the map's edge) is left out: one event
+    // the others don't see. The original ended the host's game, and with it everyone's.
     if (!chunk.EqualTo(check))
     {
-        Fatal(0, " MultiPlayer.addWorldStateChunk: WorldState Chunks don't match ");
+        SDL_Log("MCMultiPlayer: a world event of type %d left out: its values (%d, %d) don't fit its message",
+                chunk.Type, chunk.Param1, chunk.Param2);
+        return static_cast<int32_t>(WorldStateChunks.size());
     }
 
     WorldStateChunkTally[chunk.Type]++;
@@ -642,9 +648,12 @@ int32_t MCMultiPlayer::AddWeaponHitChunk(MCWeaponHitChunk& chunk)
     check.Data = chunk.Data;
     check.Unpack();
 
+    // Port fix (Redux HD): as a world event's (AddWorldStateChunk): the hit is left out, the match goes on.
     if (chunk.EqualTo(check) == 0)
     {
-        Fatal(0, " MultiPlayer.addWeaponHitChunk: WeaponHit chunks don't match (save whchunk.dbg file) ");
+        SDL_Log("MCMultiPlayer: a hit of %.2f on target %d (type %d) left out: it doesn't fit its message",
+                chunk.Damage, chunk.TargetId, chunk.TargetType);
+        return static_cast<int32_t>(WeaponHitChunks.size());
     }
 
     WeaponHitChunks.push_back(chunk.Data);
@@ -2233,6 +2242,8 @@ void MCMultiPlayer::LeaveSession()
 {
     SessionManager->LeaveSession();
     InitStartupParameters();
+    // Port-only (Redux HD): what its players' builds can do goes with it: the next room's say for themselves.
+    ForgetPlayersRules();
     // Port-only (Redux HD): no report is owed the host left, nor an inquiry held for its players.
     OwedReport.reset();
     HeldInquiry.reset();
@@ -2245,6 +2256,11 @@ void MCMultiPlayer::ResetForNewGame()
         SessionManager->RemovePlayerFromGroup(HomeTeamGroupID, 0);
     }
 
+    ClearMatch();
+}
+
+void MCMultiPlayer::ClearMatch()
+{
     HomeTeamGroupID = 0;
     EnemyTeamGroupID = 0;
     NumLocalMovers = 0;
@@ -2255,6 +2271,7 @@ void MCMultiPlayer::ResetForNewGame()
     HostLeft = false;
     HomeTeam = -1;
     PlayerCheckedIn.fill(0);
+    PrepareWaits = false;
     PlayerMoverRoster = {};
     InLogistics = false;
     InMission = false;
@@ -2278,49 +2295,21 @@ void MCMultiPlayer::ResetForNewGame()
 
 void MCMultiPlayer::InitStartupParameters()
 {
+    ClearMatch();
     AllPlayerGroupID = 0;
     InnerSphereGroupID = 0;
     ClanGroupID = 0;
     ServerID = 0;
-    HomeTeamGroupID = 0;
-    EnemyTeamGroupID = 0;
     HostID = 0;
-    NumLocalMovers = 0;
-    NumMovers = 0;
-    NumTurrets = 0;
-    TurretRoster.clear();
-    HandleOwnMessages = false;
-    HostLeft = false;
     IsHost = false;
     IsServer = false;
     CheckInId = -1;
     NumLanPlayers = 1;
-    HomeTeam = -1;
     SessionName.clear();
     PlayerName.clear();
     // Port-only (Redux HD): the next room's map says its own needs and settings.
     RoomNeeds = {};
     RoomMap = {};
-    PlayerCheckedIn.fill(0);
-    PlayerMoverRoster = {};
-    InLogistics = false;
-    InMission = false;
-    PrepareScenarioReceived = false;
-    SessionLostHeld = false;
-    ScenarioResult = 0;
-    MoverRoster.fill({});
-    CoopCars.clear();
-    PlayerTeams = {};
-    NextMoverUpdateTime = 0.0f;
-    MoverUpdateSequence = 0;
-    NextTurretUpdateTime = 0.0f;
-    TurretUpdateSequence = 0;
-    NextWorldStateUpdateTime = 0.0f;
-    CoopCheck = {};
-    CoopDropTons.clear();
-    CoopDropSent.reset();
-    WeaponHitChunks.clear();
-    WorldStateChunks.clear();
 }
 
 void MCMultiPlayer::StartGuaranteedMessage(MCMPMessageType type)

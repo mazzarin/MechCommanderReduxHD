@@ -9,6 +9,7 @@
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
+#include "network/MCLobbyUpdate.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 
@@ -283,6 +284,17 @@ TEST_CASE("linkup: a session keeps its own name and password, cut to 63 characte
     session.SetName(longName);
     CHECK_EQ(session.Name.size(), size_t{63});
     CHECK(session.SessionDesc.SessionName == session.Name);
+    // Port fix (Redux HD): at a character's start: 16 emoji, 64 bytes, left half of the last one.
+    std::string emoji;
+
+    for (int32_t i = 0; i < 16; i++)
+    {
+        emoji += "\xf0\x9f\x98\x80";
+    }
+
+    session.SetName(emoji);
+    CHECK_EQ(session.Name, emoji.substr(0, 60));
+    session.SetName(longName);
     session.SetPassword("secret");
     CHECK((session.SessionDesc.dwFlags & DPSESSION_PASSWORDREQUIRED) != 0);
 
@@ -564,6 +576,71 @@ TEST_CASE("linkup: a host that ends its session keeps its joiner's link until th
     CHECK(host.KeepsClosedLinks());
     CHECK(joiner.LeaveSession());
     CHECK(Exchange(host, joiner, [&] { return !host.KeepsClosedLinks(); }));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a game whose HOST GAME failed (another program holds the port) then joins a room as its guest.
+/// Red before: it still took itself for a host, so it gave itself the host's number and heard nothing the host said: the
+/// room looked joined, and never worked.
+/// </summary>
+TEST_CASE("linkup: a game that couldn't host then joins another's session as a guest")
+{
+    constexpr std::string_view address = "127.0.0.1:29690";
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Port taken");
+    REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+
+    MCSessionManager guest(TestApplication);
+    guest.ConnectTcp(address);
+    REQUIRE(guest.HostSession(hosted, "Guest") != 0);
+    CHECK(!guest.IsHost);
+
+    const std::shared_ptr<MCFidpSession> found = FindSession(host, guest);
+    REQUIRE(found != nullptr);
+    const _GUID instance = found->SessionDesc.guidInstance;
+    REQUIRE_EQ(WhilePumping(host, [&] { return guest.JoinSession(instance, "Guest"); }), 0);
+    CHECK(Exchange(host, guest, [&] { return guest.HasPlayerNumber; }));
+    CHECK_EQ(guest.ServerID, host.MyPlayerID);
+    CHECK_EQ(guest.MyPlayer()->PlayerNumber, 1);
+}
+
+/// <summary>
+/// Port fix (Redux HD): the game back in a room its menus opened (after an update) is the menus' again: the next room it
+/// joins, as after a rematch another player hosts, is found whatever its name. Red before: only one named as the first
+/// host's was, so the join never found it.
+/// </summary>
+TEST_CASE("linkup: a room the menus opened doesn't leave its name on the next room's join")
+{
+    constexpr std::string_view address = "127.0.0.1:29691";
+    constexpr int32_t MostTries = 200;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    const MCLobbyLaunchArgs kept = LobbyLaunchArgs;
+    MCSessionManager host(TestApplication);
+    host.ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Ann's game");
+    REQUIRE_EQ(host.HostSession(hosted, "Ann"), 0);
+
+    LobbyLaunchArgs = {.Active = true, .SessionName = "Bob's game", .Rejoin = true, .FromMenus = true};
+    MCLobbyUpdate::BackToMenus();
+    MCSessionManager guest(TestApplication);
+    guest.ConnectTcp(address);
+    MCLobbyJoin tried = MCLobbyJoin::NoRoom;
+
+    for (int32_t tries = 0; tries < MostTries && tried != MCLobbyJoin::Joined; tries++)
+    {
+        host.DirectPlay->Pump();
+        tried = guest.TryLobbyJoin("Guest", false);
+        SDL_Delay(1);
+    }
+
+    CHECK(tried == MCLobbyJoin::Joined);
+    LobbyLaunchArgs = kept;
 }
 
 /// <summary>
@@ -973,6 +1050,54 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
     host.SendInTurn(silent.MyPlayerID, BurstPieces(1));
     CHECK(silentOnHost->Waiting.empty());
     CHECK(host.GetPlayer(guest.MyPlayerID)->HasPlayerNumber);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host gone, Ann's machine has the session at once, and Cat's comes back to it only later (a
+/// build that waits for its link's own end). A battle's messages to her pass the 128 a player is removed at meanwhile,
+/// for longer than the patience: they wait for her, none of that time counted, and she has them all in order once back.
+/// Red before: removed from the game, her units taken, while on her way.
+/// </summary>
+TEST_CASE("linkup: a player yet to come back to a new host isn't removed for the messages it can't have answered")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Count = 200;
+    constexpr uint64_t PatienceMs = 200;
+    constexpr std::string_view Address = "127.0.0.1:29730";
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    MCSessionManager ann(TestApplication);
+    MCSessionManager cat(TestApplication);
+    HostWithGuest(*host, ann, Address);
+    JoinSecond(*host, ann, cat, Address);
+    REQUIRE(Exchange(ann, cat,
+                     [&]
+                     {
+                         host->ProcessMessages();
+                         return cat.Players.size() == 3;
+                     }));
+    ann.StallPatienceMs = PatienceMs;
+    std::vector<uint32_t> received;
+    cat.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+
+    host.reset();
+    REQUIRE(Exchange(ann, ann, [&] { return ann.IsHost != 0; }));
+    const std::shared_ptr<MCFidpPlayer> catOnAnn = ann.GetPlayer(cat.MyPlayerID);
+    REQUIRE(catOnAnn != nullptr);
+    REQUIRE(ann.DirectPlay->ComingBack(cat.MyPlayerID));
+
+    for (uint32_t index = 0; index < Count; index++)
+    {
+        SendBurstMessage(ann, cat, index);
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(Exchange(ann, ann, [&]
+                     { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(3 * PatienceMs); }));
+    CHECK(catOnAnn->HasPlayerNumber);
+    REQUIRE(Exchange(ann, cat, [&] { return received.size() >= Count; }));
+    CHECK(received == InOrder(Count));
+    CHECK(catOnAnn->HasPlayerNumber);
 }
 
 /// <summary>

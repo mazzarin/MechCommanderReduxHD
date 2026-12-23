@@ -28,7 +28,6 @@ void HandleAppChat(MCFidpMessage& msg);
 void HandleAppNewServer(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppPlayerCheckIn(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppPlayerSetup(uint32_t fromID, std::span<const uint8_t> msg);
-void HandleAppPlayerCheckInReceipt(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppStartPlanning(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppJoinTeam(uint32_t fromID, std::span<const uint8_t> msg);

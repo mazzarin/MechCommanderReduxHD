@@ -88,12 +88,12 @@ auto MCRejoinNote::LobbyCommandLine(const MCLobbyLaunchArgs& args) -> std::strin
     return words.empty() ? std::string(RejoinSwitch) : std::format("{} {}", words, RejoinSwitch);
 }
 
-auto MCRejoinNote::InternetRoomCommandLine(const MCInternetRoom& room) -> std::string
+auto MCRejoinNote::InternetRoomCommandLine(const MCRoom& room) -> std::string
 {
     std::vector<std::string> words;
 
     words = room.Hosting ? std::vector<std::string>{"-host", "-internet"}
-                         : std::vector<std::string>{"-join", room.Code, "-internet"};
+                         : std::vector<std::string>{"-join", room.Address, "-internet"};
 
     // A public game's guest comes back to it through relays only, as it played it.
     if (room.Public)
@@ -103,8 +103,23 @@ auto MCRejoinNote::InternetRoomCommandLine(const MCInternetRoom& room) -> std::s
 
     if (room.Hosting)
     {
-        words.insert(words.end(), {"-player", room.PlayerName, "-session", room.SessionName, "-maxplayers",
-                                   std::to_string(room.MaxPlayers), "-place", room.Code, room.Token});
+        const MCInternetPlace place = room.Place.value_or(MCInternetPlace());
+        words.insert(words.end(), {"-player", room.PlayerName, "-session", room.Name, "-maxplayers",
+                                   std::to_string(room.MaxPlayers)});
+
+        // Port fix (Redux HD): an MCO room's battle left to this game came back as an ordinary internet game's, on the
+        // game's own port.
+        if (room.Port != 0)
+        {
+            words.insert(words.end(), {"-port", std::to_string(room.Port)});
+        }
+
+        if (room.McoMatch)
+        {
+            words.emplace_back(McoMatchSwitch);
+        }
+
+        words.insert(words.end(), {"-place", place.Code, place.Token});
     }
     else
     {
@@ -126,7 +141,9 @@ auto MCRejoinNote::Write(const std::filesystem::path& userFolder, const MCNote& 
 {
     const std::filesystem::path path = userFolder / FileName;
     MCUpdateJson::MCJson object = MCUpdateJson::MCJson::object();
-    object[std::string(CommandLineKey)] = note.CommandLine;
+    // Port fix (Redux HD): a name in it may not be UTF-8 (one saved by 0.7.3 or older in Windows-1252), which JSON
+    // doesn't take: RESTART in the room crashed.
+    object[std::string(CommandLineKey)] = MCFileSystem::MendUtf8(note.CommandLine);
     object[std::string(BuildKey)] = note.Build;
     object[std::string(TimeKey)] = note.Time;
     const std::string text = object.dump() + "\n";

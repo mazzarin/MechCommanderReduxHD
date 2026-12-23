@@ -241,6 +241,24 @@ namespace
     constexpr std::string_view SavePlanetBlock = "Planet";
     constexpr std::string_view SavePlanetEntry = "Setting";
 
+    /// <summary>
+    /// A save's units of one kind: how many its campaign file names, spare and in the force (each block's entry), and
+    /// each one's own block (this and its index, the force's numbered on from the spare ones').
+    /// </summary>
+    struct MCSaveUnits
+    {
+        std::string_view Block;
+        std::array<std::pair<std::string_view, std::string_view>, 2> Counts;
+    };
+
+    constexpr std::array<MCSaveUnits, 3> SaveUnits{
+        {{.Block = "Warrior", .Counts = {{{"Warriors", "NumWarriors"}, {"AssWarriors", "NumAssWarriors"}}}},
+         {.Block = "Mech", .Counts = {{{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}}},
+         {.Block = "Vehicle", .Counts = {{{"Vehicles", "NumVehicles"}, {"AssVehicles", "NumAssVehicles"}}}}}};
+    /// <summary>In a unit's block: the packet its profile is in, counted from the campaign file's next.</summary>
+    constexpr std::string_view SavePacketEntry = "PacketNum";
+    constexpr std::string_view SaveProfileEntry = "Profile";
+
     /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
     constexpr int32_t LeastSavePackets = 2;
 
@@ -261,10 +279,6 @@ namespace
 
     /// <summary>The most bytes of a player's name a co-op save keeps: the multiplayer screens' name boxes hold 63.</summary>
     constexpr size_t MostNameBytes = 63;
-
-    /// <summary>A UTF-8 byte that continues a character: its top two bits 10.</summary>
-    constexpr unsigned char ContinuationMask = 0xc0;
-    constexpr unsigned char ContinuationBits = 0x80;
 
     /// <summary>The name a seat's image is made and read under in memory (for the log's lines: it's never on the disk).</summary>
     constexpr std::string_view SeatImageName = "coopseat";
@@ -459,20 +473,7 @@ namespace
     {
         std::string kept;
         std::ranges::copy_if(name, std::back_inserter(kept), MCFitIniFile::TextHolds);
-
-        if (kept.size() > MostNameBytes)
-        {
-            size_t cut = MostNameBytes;
-
-            while (cut > 0 && (static_cast<unsigned char>(kept[cut]) & ContinuationMask) == ContinuationBits)
-            {
-                cut--;
-            }
-
-            kept.resize(cut);
-        }
-
-        return kept;
+        return std::string(MCFileSystem::WholeCharacters(kept, MostNameBytes));
     }
 
     /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a public key as games spell them (MCCoopIsKey).</summary>
@@ -555,6 +556,51 @@ namespace
     };
 
     /// <summary>
+    /// Port fix (Redux HD): why the load of a seat's save would end the game at one of its units of the kind
+    /// <paramref name="units"/> (the entries of its campaign file <paramref name="campaign"/>, each a packet of
+    /// <paramref name="file"/>'s): AddWarrior, AddMech and AddVehicle stop it at a profile with no [General] block. Single
+    /// player's own saves have none such; a co-op save comes from another game. None: each reads.
+    /// </summary>
+    std::optional<std::string> UnitRefusal(MCPacketFile& file, MCFitIniFile& campaign, const MCSaveUnits& units)
+    {
+        size_t entries = 0;
+
+        for (const auto& [block, count] : units.Counts)
+        {
+            entries += campaign.SeekBlock(block) == 0 ? campaign.Read<uint32_t>(count).value_or(0) : 0;
+        }
+
+        const auto packets = static_cast<uint32_t>(file.GetNumPackets());
+
+        for (size_t index = 0; index < entries; index++)
+        {
+            const std::string entry = IndexedBlock(units.Block, index);
+            const std::expected<uint32_t, std::string> number = ReadEntry<uint32_t>(campaign, entry, SavePacketEntry);
+
+            if (!number.has_value())
+            {
+                return std::format("its campaign file: {}", number.error());
+            }
+
+            // (A profile of the game's own instead of a packet: a start file's way, never a seat's save's.)
+            const uint32_t packet = *number + SaveCampaignPacket + 1;
+            std::optional<std::vector<uint8_t>> profile =
+                packet < packets && !campaign.Read<std::string>(SaveProfileEntry).has_value()
+                    ? PacketBytes(file, static_cast<int32_t>(packet))
+                    : std::nullopt;
+            MCFitIniFile unit;
+
+            if (!profile.has_value() || unit.OpenImage(SeatImageName, std::move(*profile)) != 0 ||
+                unit.SeekBlock(SaveGeneralBlock) != 0)
+            {
+                return std::format("its {} has no [{}]", entry, SaveGeneralBlock);
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
     /// The mission and planet seat's image <paramref name="image"/> is a save of (its campaign file's [General]
     /// MissionNumber and [Planet] Setting), checked as the load opens a save (its length, checksum and table) and its
     /// campaign file read; or why it isn't a save.
@@ -605,6 +651,14 @@ namespace
         if (const std::optional<std::string> missing = FirstMissing(mission, planet); missing.has_value())
         {
             return std::unexpected(std::format("its campaign file: {}", *missing));
+        }
+
+        for (const MCSaveUnits& units : SaveUnits)
+        {
+            if (std::optional<std::string> refused = UnitRefusal(file, campaign, units); refused.has_value())
+            {
+                return std::unexpected(std::move(*refused));
+            }
         }
 
         return MCSeatFacts{.Mission = *mission, .Planet = *planet};
@@ -1150,6 +1204,17 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
         result != 0)
     {
         return Refused(std::format("a seat's image was refused by the load ({})", CodeText(result)));
+    }
+
+    // Port fix (Redux HD): nor one with a 'Mech without an engine: 'MECH BAY reads every 'Mech's.
+    for (const MCLogMechList& mechs : {std::cref(*company.ForceMechList), std::cref(*company.MechList)})
+    {
+        if (const auto bare = std::ranges::find_if(mechs.Mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                                                   { return MCMechBay::EngineOf(*mech) == nullptr; });
+            bare != mechs.Mechs.end())
+        {
+            return Refused(std::format("a seat's image refused: its {} has no engine", (*bare)->MechName));
+        }
     }
 
     CopiesInFileOrder(company);

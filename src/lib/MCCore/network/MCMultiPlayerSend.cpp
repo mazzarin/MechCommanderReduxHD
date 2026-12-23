@@ -420,20 +420,6 @@ int32_t MCMultiPlayer::SendPlayerSetup(uint32_t toID, uint32_t setupInnerSphereG
     return 0;
 }
 
-int32_t MCMultiPlayer::SendStartPlanning()
-{
-    StartGuaranteedMessage(MCMPMessageType::StartPlanning);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCFIGuaranteedMessageHeader)));
-
-    if (HandleOwnMessages)
-    {
-        HandleAppStartPlanning(SessionManager->MyPlayer()->Id, Built(sizeof(MCFIGuaranteedMessageHeader)));
-        PlayerCheckedIn.fill(0);
-    }
-
-    return 0;
-}
-
 int32_t MCMultiPlayer::SendReadyForBattle()
 {
     auto ready = StartGuaranteedMessage<MCMPPlayerCheckInMessage>(MCMPMessageType::ReadyForBattle);

@@ -80,27 +80,42 @@ TEST_CASE("lobby updates: the rejoin note holds the words the lobby started the 
 TEST_CASE("lobby updates: an internet room the menus opened comes back by a host's place or a guest's code")
 {
     constexpr std::string_view Token = "0123456789abcdef0123456789abcdef";
-    const std::string host = MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
-                                                                    .Code = "K7QF",
-                                                                    .Token = std::string(Token),
-                                                                    .Public = true,
-                                                                    .PlayerName = "Big Bob",
-                                                                    .SessionName = "Big Bob's game",
-                                                                    .MaxPlayers = 4});
+    const std::string host =
+        MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
+                                               .Place = MCInternetPlace{.Code = "K7QF", .Token = std::string(Token)},
+                                               .Public = true,
+                                               .PlayerName = "Big Bob",
+                                               .Name = "Big Bob's game",
+                                               .MaxPlayers = 4});
     CHECK_EQ(host, std::format("-host -internet -public -player \"Big Bob\" -session \"Big Bob's game\" -maxplayers 4 "
                                "-place K7QF {} -menus -rejoin",
                                Token));
     CHECK_EQ(LobbyWords(host), host);
     CHECK(StartsInLobby(host));
 
+    // One a MechCommander Online room's battle was left to: on its host's port, and MCO's.
+    const std::string mco =
+        MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
+                                               .Place = MCInternetPlace{.Code = "K7QF", .Token = std::string(Token)},
+                                               .Public = true,
+                                               .PlayerName = "Ann",
+                                               .Name = "Steel Rain",
+                                               .MaxPlayers = 4,
+                                               .Port = 28805,
+                                               .McoMatch = true});
+    CHECK_EQ(mco, std::format("-host -internet -public -player Ann -session \"Steel Rain\" -maxplayers 4 -port 28805 "
+                              "-mcomatch -place K7QF {} -menus -rejoin",
+                              Token));
+    CHECK_EQ(LobbyWords(mco), mco);
+
     const std::string guest =
-        MCRejoinNote::InternetRoomCommandLine({.Code = "K7QF", .PlayerName = "Ann", .SessionName = "Big Bob's game"});
+        MCRejoinNote::InternetRoomCommandLine({.Address = "K7QF", .PlayerName = "Ann", .Name = "Big Bob's game"});
     CHECK_EQ(guest, std::string("-join K7QF -internet -player Ann -menus -rejoin"));
     CHECK_EQ(LobbyWords(guest), guest);
 
     // A public game's guest comes back through relays only, as it played it.
     const std::string relayed =
-        MCRejoinNote::InternetRoomCommandLine({.Code = "K7QF", .Public = true, .PlayerName = "Ann"});
+        MCRejoinNote::InternetRoomCommandLine({.Address = "K7QF", .Public = true, .PlayerName = "Ann"});
     CHECK_EQ(relayed, std::string("-join K7QF -internet -public -player Ann -menus -rejoin"));
     CHECK_EQ(LobbyWords(relayed), relayed);
 }
@@ -172,18 +187,18 @@ TEST_CASE("lobby updates: the rejoin note keeps only the lobby's words, written 
 TEST_CASE("lobby updates: a rejoin note's start is logged by what it starts, never a place's token")
 {
     constexpr std::string_view Token = "0123456789abcdef0123456789abcdef";
-    const std::string host = MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
-                                                                    .Code = "K7QF",
-                                                                    .Token = std::string(Token),
-                                                                    .Public = true,
-                                                                    .PlayerName = "Big Bob",
-                                                                    .SessionName = "Big Bob's game",
-                                                                    .MaxPlayers = 4});
+    const std::string host =
+        MCRejoinNote::InternetRoomCommandLine({.Hosting = true,
+                                               .Place = MCInternetPlace{.Code = "K7QF", .Token = std::string(Token)},
+                                               .Public = true,
+                                               .PlayerName = "Big Bob",
+                                               .Name = "Big Bob's game",
+                                               .MaxPlayers = 4});
     CHECK_EQ(LobbyStartLogged(host), std::string("hosting K7QF again"));
     CHECK(!LobbyStartLogged(host).contains(Token));
-    CHECK_EQ(
-        LobbyStartLogged(MCRejoinNote::InternetRoomCommandLine({.Code = "K7QF", .Public = true, .PlayerName = "Ann"})),
-        std::string("joining K7QF"));
+    CHECK_EQ(LobbyStartLogged(
+                 MCRejoinNote::InternetRoomCommandLine({.Address = "K7QF", .Public = true, .PlayerName = "Ann"})),
+             std::string("joining K7QF"));
     CHECK_EQ(LobbyStartLogged("-host -port 28800 -player BOB -rejoin"), std::string("hosting"));
     CHECK_EQ(LobbyStartLogged("-join 192.168.1.5:28801 -player \"Ann Lee\" -rejoin"),
              std::string("joining 192.168.1.5:28801"));
@@ -240,6 +255,18 @@ TEST_CASE("lobby updates: a rejoin note too big to read back isn't written")
     CHECK(!MCRejoinNote::Write(folder.Path(),
                                {.CommandLine = std::string(Long, 'x'), .Build = NoteBuild, .Time = WrittenAt}));
     CHECK(!std::filesystem::exists(NotePath(folder)));
+}
+
+/// <summary>
+/// Port fix (Redux HD): a room's or player's name with bytes that aren't UTF-8 (one saved by 0.7.3 or older in
+/// Windows-1252) goes in the note as the letters it shows. Red before: RESTART in the room crashed.
+/// </summary>
+TEST_CASE("lobby updates: a rejoin note takes a name that isn't UTF-8")
+{
+    const MCScratchFolder folder(ScratchGroup, "not utf-8");
+    WriteNote(folder, NoteBuild, WrittenAt, "-join K7QF -internet -player Jos\xe9 -menus -rejoin");
+    CHECK_EQ(MCRejoinNote::TakeAtStart(folder.Path(), NoteBuild, WrittenAt).value_or(""),
+             std::string("-join K7QF -internet -player Jos\xc3\xa9 -menus -rejoin"));
 }
 
 TEST_CASE("lobby updates: a start with no command line takes a fresh rejoin note for its build, once")

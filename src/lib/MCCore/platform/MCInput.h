@@ -74,8 +74,13 @@ namespace MCInput
     /// <summary>
     /// Handles every pending event and posted message (the <c>PeekMessage</c> loop of <c>aSystem::run</c>).
     /// </summary>
+    /// <param name="held">
+    /// Port fix (Redux HD, H010): called every few milliseconds for as long as the system keeps the pump to itself: on
+    /// Windows while the player holds the window's title bar or an edge, or has its menu open, on the Mac while a resize
+    /// goes on. Never while it already runs; what it throws comes out of the pump, once the system lets go.
+    /// </param>
     /// <returns>False once the game should quit (WM_QUIT: <see cref="PostQuitMessage"/>, or a close the procedure didn't cancel).</returns>
-    bool PumpMessages();
+    bool PumpMessages(const std::function<void()>& held = {});
 
     /// <summary>
     /// Waits up to <paramref name="timeoutMs"/> for an event, then pumps (<c>WaitMessage</c>, which the original

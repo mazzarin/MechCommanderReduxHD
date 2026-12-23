@@ -569,6 +569,18 @@ double MCFrameCounts(int64_t start, int64_t stop)
     return counts == 0.0 ? NoFrameCounts : counts;
 }
 
+auto MCGuiSystem::PumpMessages() -> bool
+{
+    return MCInput::PumpMessages(
+        []
+        {
+            if (Mission() != nullptr)
+            {
+                Mission()->TendNetwork();
+            }
+        });
+}
+
 auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
 {
     CloseRetired();
@@ -675,7 +687,7 @@ auto MCGuiSystem::Run() -> void
         MCWeatherPacing::Frame(drewWeather);
 
         // The PeekMessage / TranslateMessage / DispatchMessage loop, which stopped at WM_QUIT.
-        if (MCFrameLog::Scope pump("pump"); !MCInput::PumpMessages())
+        if (MCFrameLog::Scope pump("pump"); !PumpMessages())
         {
             quit = true;
         }

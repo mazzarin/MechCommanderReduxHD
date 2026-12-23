@@ -1416,27 +1416,19 @@ namespace
     }
 
     /// <summary>
-    /// Co-op save <paramref name="save"/> as version <paramref name="version"/> made it before the numbers: none in its
-    /// seats' images, each image's digest in its header its own.
+    /// Co-op save <paramref name="save"/>, the parts of each seat's and opening's image as <paramref name="change"/>
+    /// leaves them, each image's digest in the save's header its own.
     /// </summary>
-    std::vector<uint8_t> WithoutNumbers(std::span<const uint8_t> save, int32_t version)
+    std::vector<uint8_t> WithImages(std::span<const uint8_t> save,
+                                    const std::function<void(std::vector<std::vector<uint8_t>>& parts)>& change)
     {
         std::vector<std::vector<uint8_t>> packets = PacketsIn(save);
         std::string header(packets.front().begin(), packets.front().end());
-        Replace(header, "Version=4", std::format("Version={}", version));
 
         for (std::vector<uint8_t>& image : std::views::drop(packets, 1))
         {
             std::vector<std::vector<uint8_t>> parts = PacketsIn(image);
-            size_t gone = 0;
-
-            for (std::vector<uint8_t>& part : parts)
-            {
-                gone += TakeLinesOut(part, MCLogistics::SeatNumberEntry);
-                gone += TakeLinesOut(part, MCLogistics::NextSeatNumberEntry);
-            }
-
-            CHECK(gone > 1);
+            change(parts);
             const std::expected<std::vector<uint8_t>, int32_t> packed =
                 MCMissionLogisticsBridge::PackSaveImage("seat", parts);
             REQUIRE(packed.has_value());
@@ -1446,6 +1438,62 @@ namespace
 
         packets.front().assign(header.begin(), header.end());
         return CoopFileOf(packets);
+    }
+
+    /// <summary>
+    /// Co-op save <paramref name="save"/> as version <paramref name="version"/> made it before the numbers: none in its
+    /// seats' images.
+    /// </summary>
+    std::vector<uint8_t> WithoutNumbers(std::span<const uint8_t> save, int32_t version)
+    {
+        const std::vector<uint8_t> unnumbered =
+            WithImages(save,
+                       [](std::vector<std::vector<uint8_t>>& parts)
+                       {
+                           size_t gone = 0;
+
+                           for (std::vector<uint8_t>& part : parts)
+                           {
+                               gone += TakeLinesOut(part, MCLogistics::SeatNumberEntry);
+                               gone += TakeLinesOut(part, MCLogistics::NextSeatNumberEntry);
+                           }
+
+                           CHECK(gone > 1);
+                       });
+        std::vector<std::vector<uint8_t>> packets = PacketsIn(unnumbered);
+        std::string header(packets.front().begin(), packets.front().end());
+        Replace(header, "Version=4", std::format("Version={}", version));
+        packets.front().assign(header.begin(), header.end());
+        return CoopFileOf(packets);
+    }
+
+    /// <summary>
+    /// Co-op save <paramref name="save"/>, the first unit's profile with <paramref name="mark"/> in it (a kind's own) of
+    /// each image that has one as <paramref name="change"/> leaves it.
+    /// </summary>
+    std::vector<uint8_t> WithFirstUnits(std::span<const uint8_t> save, std::string_view mark,
+                                        const std::function<void(std::string& profile)>& change)
+    {
+        size_t changed = 0;
+        std::vector<uint8_t> made = WithImages(save,
+                                               [&](std::vector<std::vector<uint8_t>>& parts)
+                                               {
+                                                   for (std::vector<uint8_t>& part : parts)
+                                                   {
+                                                       std::string text(part.begin(), part.end());
+
+                                                       if (text.contains(mark))
+                                                       {
+                                                           const std::string before = text;
+                                                           change(text);
+                                                           changed += text != before ? 1 : 0;
+                                                           part.assign(text.begin(), text.end());
+                                                           return;
+                                                       }
+                                                   }
+                                               });
+        CHECK(changed > 0);
+        return made;
     }
 
     /// <summary>The numbers of <paramref name="company"/>'s things, in its lists' order (MCLogistics::GiveSeatNumbers').</summary>
@@ -1468,6 +1516,59 @@ namespace
         add(company.WarriorList->Warriors);
         return numbers;
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a save another game sends, one of its units without its [General] block or a 'Mech without an
+/// engine, is refused: the guest leaves the room with a line. Red before: it ended the guest's game, each time it joined.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: one with a unit that would end the game is refused")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The expansion's start: it deals each seat a vehicle too.
+    const StartedCampaign started;
+    MCCoopCampaign campaign;
+    REQUIRE(campaign.Seat(AnnKey, Ann, AnnPlayer).has_value());
+    REQUIRE(campaign.Seat(BobKey, Bob, BobPlayer).has_value());
+    REQUIRE(campaign.DealStart(ExpansionStartFile));
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+
+    // Its block named another way: refused as the save is read, so it never takes the place of the copy kept.
+    constexpr std::string_view mechs = "\"MechProfile\"";
+
+    for (const std::string_view mark :
+         {mechs, std::string_view("\"GroundVehicleProfile\""), std::string_view("[PersonalityTraits]")})
+    {
+        const std::vector<uint8_t> noGeneral =
+            WithFirstUnits(*image, mark, [](std::string& profile) { Replace(profile, "[General]", "[Generally]"); });
+        CHECK(!MCCoopCampaign::Facts(noGeneral).has_value());
+        CHECK(!MCCoopCampaign::FromImage(noGeneral).has_value());
+    }
+
+    // Its engine made another component.
+    const auto lineOf = [](size_t component) { return std::format("MasterID={}\r\n", component); };
+    const auto sensor = std::ranges::find(MasterComponentList, MCComponentForm::Sensor, &MCMasterComponent::Form);
+    REQUIRE(sensor != MasterComponentList.end());
+    const std::string sensorLine = lineOf(static_cast<size_t>(sensor - MasterComponentList.begin()));
+    const std::vector<uint8_t> noEngine =
+        WithFirstUnits(*image, mechs,
+                       [&](std::string& profile)
+                       {
+                           for (size_t component = 0; component < MasterComponentList.size(); component++)
+                           {
+                               if (MasterComponentList[component].Form == MCComponentForm::Engine)
+                               {
+                                   Replace(profile, lineOf(component), sensorLine);
+                               }
+                           }
+                       });
+    CHECK(!MCCoopCampaign::FromImage(noEngine).has_value());
+    CHECK(MCCoopCampaign::FromImage(*image).has_value());
 }
 
 /// <summary>

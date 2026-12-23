@@ -280,17 +280,6 @@ namespace
         PlacesChanged();
     }
 
-    /// <summary>The players in the room other than this game's.</summary>
-    std::vector<std::shared_ptr<MCFidpPlayer>> Others()
-    {
-        MCSessionManager& manager = *MultiPlayer()->SessionManager;
-        std::vector<std::shared_ptr<MCFidpPlayer>> others;
-        std::ranges::copy_if(manager.GetPlayers(nullptr), std::back_inserter(others),
-                             [&](const std::shared_ptr<MCFidpPlayer>& player)
-                             { return player != nullptr && player->Id != manager.MyPlayerID; });
-        return others;
-    }
-
     /// <summary>
     /// Whether <paramref name="player"/>'s build can rejoin around a restart into an update: it keeps a restarting
     /// guest's place, and waits for its restarting host.
@@ -308,8 +297,9 @@ namespace
     /// </summary>
     bool GuestsUp()
     {
-        return !MultiPlayer()->IsHost || std::ranges::all_of(Others(), [](const std::shared_ptr<MCFidpPlayer>& player)
-                                                             { return player->HeardPing; });
+        return !MultiPlayer()->IsHost ||
+               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
+                                   [](const std::shared_ptr<MCFidpPlayer>& player) { return player->HeardPing; });
     }
 
     /// <summary>Whether this game is a guest whose room has kept its place once already (OwnPlaceKept).</summary>
@@ -377,35 +367,14 @@ namespace
             return MCRejoinNote::LobbyCommandLine(LobbyLaunchArgs);
         }
 
-        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
-        const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
+        const std::optional<MCRejoinNote::MCRoom> room = MCLobbyUpdate::RoomNow();
 
-        if (manager.Internet == nullptr || session == nullptr || self == nullptr)
+        if (manager.Internet == nullptr || !room.has_value() || (room->Hosting && !room->Place.has_value()))
         {
             return std::nullopt;
         }
 
-        MCRejoinNote::MCInternetRoom room{.Hosting = MultiPlayer()->IsHost != 0,
-                                          .Code = manager.Internet->Code(),
-                                          .Public = manager.Internet->Public(),
-                                          .PlayerName = self->Name,
-                                          .SessionName = session->Name,
-                                          .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers)};
-
-        if (room.Hosting)
-        {
-            const std::optional<MCInternetPlace> place = manager.Internet->Place();
-
-            if (!place.has_value())
-            {
-                return std::nullopt;
-            }
-
-            room.Code = place->Code;
-            room.Token = place->Token;
-        }
-
-        return MCRejoinNote::InternetRoomCommandLine(room);
+        return MCRejoinNote::InternetRoomCommandLine(*room);
     }
 
     /// <summary>
@@ -483,7 +452,6 @@ namespace
         RoomLeft = manager.CurrentSession()->SessionDesc.guidInstance;
         GlobalLog()->DestroyMultiplayer();
         game.LeaveSession();
-        game.ForgetPlayersRules();
         // The places this guest saw kept: the room's guests back (or not) while it is away go unseen. Which places the
         // room has kept stands until this guest knows whether it comes back to the same room (TryHostAgain).
         Coming.clear();
@@ -830,7 +798,8 @@ namespace
     {
         return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() && !MCLobbyUpdate::MatchUnderWay() &&
                Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() && MCUpdater::ExpectedBuild().has_value() &&
-               std::ranges::all_of(Others(), [](const auto& player) { return Rejoins(*player); });
+               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
+                                   [](const auto& player) { return Rejoins(*player); });
     }
 }
 
@@ -870,7 +839,7 @@ auto MCLobbyUpdate::ReadyText() -> std::string
         return std::string(GuestRestartText);
     }
 
-    return std::string(Others().empty() ? HostAloneRestartText : HostRestartText);
+    return std::string(MultiPlayer()->SessionManager->OtherPlayers().empty() ? HostAloneRestartText : HostRestartText);
 }
 
 auto MCLobbyUpdate::JoinAfterLine() -> std::string
@@ -950,6 +919,52 @@ auto MCLobbyUpdate::Away(uint32_t playerId) -> bool
            game->SessionManager != nullptr && game->SessionManager->GetPlayer(playerId) == nullptr;
 }
 
+auto MCLobbyUpdate::RoomNow() -> std::optional<MCRejoinNote::MCRoom>
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const MCSessionManager& manager = *game->SessionManager;
+    const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+    const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
+
+    if (session == nullptr || self == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    MCRejoinNote::MCRoom room{.Hosting = game->IsHost != 0,
+                              .PlayerName = self->Name,
+                              .Name = session->Name,
+                              .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
+                              .McoMatch = manager.McoMatch};
+
+    // The port it hosts on (the internet game's own HostPort is a guest's word from the service, none on a host).
+    if (const uint16_t port = manager.DirectPlay != nullptr ? manager.DirectPlay->HostPort() : uint16_t{0};
+        port != MCDirectPlay::DefaultPort)
+    {
+        room.Port = port;
+    }
+
+    if (manager.Internet != nullptr)
+    {
+        room.Address = manager.Internet->Code();
+        room.Public = manager.Internet->Public();
+        room.Place = room.Hosting ? manager.Internet->Place() : std::nullopt;
+        return room;
+    }
+
+    // A LAN guest's host's address as it reached it, else the connection's own.
+    const std::optional<std::string> reached =
+        !room.Hosting && manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
+    room.Address = reached.value_or(manager.TcpAddress());
+    return room;
+}
+
 auto MCLobbyUpdate::Restart() -> bool
 {
     if (!InRoom())
@@ -957,7 +972,7 @@ auto MCLobbyUpdate::Restart() -> bool
         // Port (Redux HD): a game the INTERNET screen picked, joined by the new version (the page then installs).
         if (const std::optional<uint64_t> build = MCUpdater::ExpectedBuild(); JoinAfter.has_value() && build)
         {
-            const std::string words = MCRejoinNote::InternetRoomCommandLine({.Code = JoinAfter->Code,
+            const std::string words = MCRejoinNote::InternetRoomCommandLine({.Address = JoinAfter->Code,
                                                                              .Public = JoinAfter->RelayOnly,
                                                                              .PlayerName = JoinAfter->PlayerName,
                                                                              .Rejoin = false});
@@ -1023,7 +1038,7 @@ auto MCLobbyUpdate::Restart() -> bool
 
     if (MultiPlayer()->IsHost)
     {
-        for (const std::shared_ptr<MCFidpPlayer>& guest : Others())
+        for (const std::shared_ptr<MCFidpPlayer>& guest : MultiPlayer()->SessionManager->OtherPlayers())
         {
             RoomAtRestart.push_back({.Id = guest->Id, .Name = guest->Name});
         }
@@ -1363,6 +1378,8 @@ auto MCLobbyUpdate::BackToMenus() -> void
     LobbyLaunchArgs.Active = false;
     LobbyLaunchArgs.FromMenus = false;
     LobbyLaunchArgs.Place.reset();
+    // Port fix (Redux HD): and the next room it joins is another (TryLobbyJoin looks for the one named).
+    LobbyLaunchArgs.SessionName.clear();
 }
 
 auto MCLobbyUpdate::KeepsPlaceOf(std::string_view name) -> bool

@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+class MCFitIniFile;
+
 /// <summary>A room packet, as CHOOSE MAP lists it.</summary>
 struct MCMatchMap
 {
@@ -195,6 +197,19 @@ private:
 /// name, when they show by one; else as written (a map this game hasn't, or packets that show apart, Power Surge's).
 /// </summary>
 std::string MCShownMapName(std::string_view written, std::span<const MCMatchMap> maps);
+
+/// <summary>
+/// Port-only (Redux HD): a map's points, each team's: what its room packet's facts say, read from
+/// <paramref name="facts"/> at its ResourcePoints block (an older file has one figure for both teams). Any thread.
+/// </summary>
+std::array<int32_t, 2> MCReadMapPoints(MCFitIniFile& facts);
+
+/// <summary>
+/// Port-only (Redux HD): the points map <paramref name="file"/>'s matches start with, its file saying
+/// <paramref name="written"/>: a fan map whose file's are a slip (a team with none to buy with) has the fan maps' table's
+/// (MCFanMaps); its file stays as its author made it. The game's thread's.
+/// </summary>
+std::array<int32_t, 2> MCMapStartPoints(std::string_view file, const std::array<int32_t, 2>& written);
 
 /// <summary>Points as the menus write them, grouped by thousands: "300,000".</summary>
 std::string MCGroupedPoints(int32_t points);

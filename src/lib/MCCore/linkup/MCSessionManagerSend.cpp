@@ -221,8 +221,8 @@ void MCSessionManager::SendMessageToGroup(uint32_t groupID, std::span<uint8_t> m
     const std::vector<std::shared_ptr<MCFidpPlayer>> list = groupID == 0 ? Players : GetPlayerListForGroup(groupID);
 
     // Port-only (SendInTurn): while messages wait for a member, each member is sent its own, that one's after them.
-    const bool waited = std::ranges::any_of(list, [](const std::shared_ptr<MCFidpPlayer>& player)
-                                            { return player != nullptr && !player->Waiting.empty(); });
+    const bool waited = std::ranges::any_of(list, [this](const std::shared_ptr<MCFidpPlayer>& player)
+                                            { return player != nullptr && WaitsInTurn(*player); });
 
     if (!_SessionLocked || !LaunchedFromLobby || waited)
     {
@@ -370,13 +370,15 @@ void MCSessionManager::SendMessageToPlayerGuaranteed(uint32_t playerID, std::spa
 
     if ((LinkupHeaderOf(message) & FIMSG_TYPE_MASK) != PlayerRemovedType)
     {
-        if (!player->HasPlayerNumber || (player->IsVerifyListFull() && RemovePlayerFromGame(*player) == 0))
+        const bool waits = firstSend && WaitsInTurn(*player);
+
+        if (!player->HasPlayerNumber || (!waits && player->IsVerifyListFull() && RemovePlayerFromGame(*player) == 0))
         {
             return;
         }
 
         // Port-only (SendInTurn): after what waits for the player, so it gets all in the order sent.
-        if (std::scoped_lock lock(CriticalSection); firstSend && !player->Waiting.empty())
+        if (std::scoped_lock lock(CriticalSection); waits)
         {
             player->Waiting.emplace_back(message.begin(), message.end());
 
@@ -579,6 +581,12 @@ void MCSessionManager::SendInTurn(uint32_t playerID, const std::vector<std::vect
     SendWaiting(*player);
 }
 
+bool MCSessionManager::WaitsInTurn(MCFidpPlayer& player) const
+{
+    return !player.Waiting.empty() ||
+           (player.VerifyCountDifference() >= RoomInTurn && DirectPlay->ComingBack(player.Id));
+}
+
 void MCSessionManager::GiveUpOn(MCFidpPlayer& player, std::string_view why)
 {
     SDL_Log("MCSessionManager: player %u given up on: %.*s (%zu waiting, none verified for %llu ms)", player.Id,
@@ -603,7 +611,8 @@ void MCSessionManager::SendWaiting(MCFidpPlayer& player)
         SendGuaranteedNow(player, message, true);
     }
 
-    if (player.Waiting.empty())
+    // (One yet to come back to this new host can't have answered: its patience begins once it's back.)
+    if (player.Waiting.empty() || DirectPlay->ComingBack(player.Id))
     {
         player.StalledMs = 0;
         player.StallCounted = 0;

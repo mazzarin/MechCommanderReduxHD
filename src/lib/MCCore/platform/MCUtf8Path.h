@@ -25,6 +25,9 @@ namespace MCFileSystem
     /// </summary>
     std::string MendUtf8(std::string_view text);
 
+    /// <summary>Port-only: the UTF-8 <paramref name="text"/> cut to <paramref name="most"/> bytes where a character starts.</summary>
+    std::string_view WholeCharacters(std::string_view text, size_t most);
+
     /// <summary>
     /// The path that the UTF-8 string <paramref name="text"/> spells, mended first (<see cref="MendUtf8"/>): a name from a
     /// map or another machine may not be UTF-8, and Windows' library throws on one that isn't.

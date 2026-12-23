@@ -655,6 +655,8 @@ private:
         /// <summary>The key it asked with, which signed its ask (MCCoopAskSigned).</summary>
         std::string Key;
         std::string Name;
+        /// <summary>Port-only (Redux HD): when another name of a player in its seat is taken next (TakeSeatAsk).</summary>
+        std::chrono::steady_clock::time_point NameFrom;
         /// <summary>
         /// The serial of the campaign's save last sent it; none: none. Port-only (the workspace's SPEC-coop.md, "Seats
         /// and the save"): never the serial of a copy it keeps, which the room doesn't play: two copies of one serial
@@ -718,6 +720,13 @@ private:
     /// cref="NotSavedText"/>), a guest's copy (KeepHosts: <see cref="CopyNotSavedText"/>).
     /// </summary>
     void TellNotSaved();
+    /// <summary>
+    /// The room plays <paramref name="made"/>, its campaign saved and its mission chosen. Whether it could be: a room
+    /// where it couldn't goes on with the campaign it had, or none.
+    /// </summary>
+    static bool HostMade(const std::shared_ptr<MCCoopSession>& made);
+    /// <summary>The host: player <paramref name="player"/>, gone from the room, is out of their seat, kept for its key, and its drop.</summary>
+    void LeaveSeat(uint32_t player);
     /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
     struct MCSeated
     {

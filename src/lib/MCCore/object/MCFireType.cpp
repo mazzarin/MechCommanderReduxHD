@@ -90,7 +90,10 @@ auto MCFireType::HandleCollision(MCGameObject&, MCGameObject& collider) -> int
 
         if (MultiPlayer() != nullptr)
         {
-            MultiPlayer()->AddLightOnFireChunk(collider, static_cast<int32_t>(timeToBurn));
+            // Port fix (Redux HD): no longer than its message carries (a building's data says how long: OB-104).
+            constexpr auto mostSeconds = static_cast<float>(MCWorldStateChunk::MostFireSeconds);
+            MultiPlayer()->AddLightOnFireChunk(collider,
+                                               static_cast<int32_t>(std::clamp(timeToBurn, 0.0f, mostSeconds)));
         }
     };
 

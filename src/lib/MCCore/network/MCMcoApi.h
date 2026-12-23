@@ -381,12 +381,6 @@ namespace MCMcoApi
     std::optional<std::string> LauncherSessionKey(std::string_view sessionName);
 
     /// <summary>
-    /// <paramref name="text"/>'s first <paramref name="most"/> bytes at most, cut before a UTF-8 character's continuation
-    /// bytes, never inside one.
-    /// </summary>
-    std::string_view WholeCharacters(std::string_view text, size_t most);
-
-    /// <summary>
     /// <paramref name="text"/> from MCO (a room's name, its error) as it may be shown at a terminal: each control
     /// character (C0, DEL, C1: an escape sequence), text-direction control and byte that isn't UTF-8 as '?'.
     /// </summary>

@@ -27,6 +27,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCRejoinNote.h"
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "platform/MCDirectPlay.h"
@@ -173,20 +174,9 @@ namespace
     };
 
     /// <summary>The room a match is played from (MCRoomEnd::MatchStarts), which its end goes back to.</summary>
-    struct MCMatchRoom
+    struct MCMatchRoom : MCRejoinNote::MCRoom
     {
         MCRoomEnd::MCGames From = MCRoomEnd::MCGames::None;
-        bool Hosting = false;
-        /// <summary>The session's name and size, and this game's player's name.</summary>
-        std::string Name;
-        int32_t MaxPlayers = 0;
-        std::string PlayerName;
-        /// <summary>A LAN host's own address (where it hosts again), a LAN guest's host's; an internet game's code.</summary>
-        std::string Address;
-        /// <summary>An internet game is public: a host's listed and relayed, a guest's relayed (as it knew it).</summary>
-        bool Public = false;
-        /// <summary>A host's internet game's place on the service, kept through its rematch's leave.</summary>
-        std::optional<MCInternetPlace> Place;
         /// <summary>The host's picks as the match started.</summary>
         MCRoomPicks Picks;
         /// <summary>The guests whose places the rematch's room keeps.</summary>
@@ -478,9 +468,9 @@ namespace
     {
         std::vector<MCLobbyUpdate::MCPlace> guests;
 
-        for (const std::shared_ptr<MCFidpPlayer>& player : game.SessionManager->GetPlayers(nullptr))
+        for (const std::shared_ptr<MCFidpPlayer>& player : game.SessionManager->OtherPlayers())
         {
-            if (player != nullptr && player->Id != game.SessionManager->MyPlayerID && HearsRoomEnds(game, player->Id))
+            if (HearsRoomEnds(game, player->Id))
             {
                 guests.push_back({.Id = player->Id, .Name = player->Name});
             }
@@ -489,49 +479,18 @@ namespace
         return guests;
     }
 
-    /// <summary>A LAN guest's host's address as it reached it, else the connection's own.</summary>
-    std::string LanAddress(MCSessionManager& manager, bool hosting)
-    {
-        const std::optional<std::string> joined =
-            !hosting && manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
-        return joined.value_or(manager.TcpAddress());
-    }
-
     /// <summary>The room this game is in as it stands, as a match is started from it or a rematch rejoins it.</summary>
     std::optional<MCMatchRoom> RoomNow()
     {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
         const MCRoomEnd::MCGames from = MCRoomEnd::GamesOf();
+        std::optional<MCRejoinNote::MCRoom> now = MCLobbyUpdate::RoomNow();
 
-        if (game == nullptr || from == MCRoomEnd::MCGames::None)
+        if (from == MCRoomEnd::MCGames::None || !now.has_value())
         {
             return std::nullopt;
         }
 
-        MCSessionManager& manager = *game->SessionManager;
-        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
-        const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
-
-        if (session == nullptr || self == nullptr)
-        {
-            return std::nullopt;
-        }
-
-        MCMatchRoom room{.From = from,
-                         .Hosting = game->IsHost != 0,
-                         .Name = session->Name,
-                         .MaxPlayers = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
-                         .PlayerName = self->Name};
-
-        if (from == MCRoomEnd::MCGames::Internet)
-        {
-            room.Address = manager.Internet->Code();
-            room.Public = manager.Internet->Public();
-        }
-        else
-        {
-            room.Address = LanAddress(manager, room.Hosting);
-        }
+        MCMatchRoom room{std::move(*now), from};
 
         // Port-only (SPEC-rematch.md): every game's, so whoever hosts the room's next session takes them again.
         if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
@@ -608,7 +567,6 @@ namespace
         MCSessionManager& manager = *game->SessionManager;
         SDL_Log("Room end: hosting \"%s\" again for the rematch", room.Name.c_str());
         LeaveRoomNow(*game);
-        game->ForgetPlayersRules();
         Returning = room.Picks;
 
         if (room.From == MCRoomEnd::MCGames::Internet)
@@ -683,7 +641,6 @@ namespace
             LeaveRoomNow(*game);
         }
 
-        game->ForgetPlayersRules();
         // The wait (its REJOINING line) over the games once they show.
         MCRoomEnd::ShowGames(rejoin->From, {}, [room = rejoin->Room] { MCLobbyUpdate::WaitForRoom(room); });
     }
@@ -722,14 +679,6 @@ namespace
 
         return std::ranges::any_of(std::array{game.HostID, game.ServerID, manager.ServerID},
                                    [&game](uint32_t id) { return id != 0 && TakesRematchAll(game, id); });
-    }
-
-    /// <summary>Port-only (SPEC-rematch.md): whether this game hosts its room's next session (a host handed it on, too).</summary>
-    bool HostsNext()
-    {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        return Next.has_value() && game != nullptr && game->SessionManager != nullptr &&
-               (Next->In ? game->SessionManager->IsHost : Next->Hosting);
     }
 
     /// <summary>
@@ -881,7 +830,6 @@ namespace
             game->InMission = true;
         }
 
-        game->ForgetPlayersRules();
         Returning = room.Picks;
         Next = MCNext{.Hosting = true, .From = room.From};
 
@@ -1266,22 +1214,6 @@ namespace
         return LaunchedFromLobby && MCCoopIds::Played();
     }
 
-    /// <summary>Port-only (the same): the session's players but this game's.</summary>
-    std::vector<uint32_t> OtherIds(MCSessionManager& manager)
-    {
-        std::vector<uint32_t> ids;
-
-        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->Id != manager.MyPlayerID)
-            {
-                ids.push_back(player->Id);
-            }
-        }
-
-        return ids;
-    }
-
     /// <summary>
     /// Port-only (the same): whether this co-op host's NEXT MISSION goes on in its session: a launcher's always, and one's
     /// from the menus if every guest's game follows there: one from the menus says so (MCMatchFeature::FromMenus), and an
@@ -1301,7 +1233,7 @@ namespace
         }
 
         return std::ranges::all_of(
-            OtherIds(*game.SessionManager), [&game](uint32_t id)
+            game.SessionManager->OtherIds(), [&game](uint32_t id)
             { return MCMcoSeats::CameByRelay(id) || (game.FeaturesOf(id) & MCMatchFeature::FromMenus) != 0; });
     }
 
@@ -1662,16 +1594,7 @@ auto MCRoomEnd::EndMcoBattle() -> void
     }
 
     MCSessionManager& manager = *game->SessionManager;
-    std::vector<uint32_t> told;
-
-    for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
-    {
-        if (player != nullptr && player->Id != manager.MyPlayerID)
-        {
-            told.push_back(player->Id);
-        }
-    }
-
+    std::vector<uint32_t> told = manager.OtherIds();
     SDL_Log("Room end: MechCommander Online's battle over; its session ends with a goodbye to its %zu guests",
             told.size());
     manager.LeaveAfterGoodbye(std::move(told), LeaveWait);
@@ -2087,6 +2010,14 @@ auto MCRoomEnd::Done() -> bool
         MCRematch::Choose(MCRematch::MCChoice::Done);
     }
 
+    // Port fix (Redux HD; SPEC-rematch.md): pressed before the first frame of its results began the room's next session,
+    // it left at once, and the room ended for everyone in it: begun now, it's handed on as at any other moment.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        game != nullptr && game->SessionManager != nullptr && NextDue(*game))
+    {
+        BeginNext();
+    }
+
     if (HandingOnWaits())
     {
         SDL_Log("Room end: DONE waits for the room's next session, to hand it on");
@@ -2310,7 +2241,7 @@ auto MCRoomEnd::KeepsMcoMatch() -> bool
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return Way == MCRoomWay::SameSession && game != nullptr && game->SessionManager != nullptr &&
            game->SessionManager->CurrentSession() != nullptr &&
-           std::ranges::any_of(OtherIds(*game->SessionManager), MCMcoSeats::CameByRelay);
+           std::ranges::any_of(game->SessionManager->OtherIds(), MCMcoSeats::CameByRelay);
 }
 
 auto MCRoomEnd::WaitedHostName() -> std::string

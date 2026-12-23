@@ -238,11 +238,6 @@ int32_t MCStore::SalePrice(int32_t value)
     return value;
 }
 
-int32_t MCStore::MostUnits(int32_t available)
-{
-    return MaxPurchase(available);
-}
-
 int32_t MCStore::MostParts(int32_t inStore)
 {
     return inStore < 0 ? MostInADeal : inStore;

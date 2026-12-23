@@ -156,14 +156,20 @@ void MCMechBay::PlaceKnob(MCLogMech& mech, MCKnob knob)
     {
         case MCKnob::Engine:
         {
-            MCLogInventoryStat& engine = *EngineOf(mech);
+            const std::shared_ptr<MCLogInventoryStat> engine = EngineOf(mech);
 
-            if (engine.Hits > MostEngineHits)
+            // Port fix (Redux HD): a save's 'Mech without one (another game's co-op save, refused once it's read).
+            if (engine == nullptr)
             {
-                engine.Hits = MostEngineHits;
+                return;
             }
 
-            mech.RepairSliders.Engine = EngineKnob(engine.Hits);
+            if (engine->Hits > MostEngineHits)
+            {
+                engine->Hits = MostEngineHits;
+            }
+
+            mech.RepairSliders.Engine = EngineKnob(engine->Hits);
             return;
         }
         case MCKnob::Internal:

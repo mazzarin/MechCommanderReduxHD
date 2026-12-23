@@ -1291,7 +1291,7 @@ namespace MCTestGame
         BootClock().Advance(static_cast<uint64_t>(static_cast<double>(seconds) * 1e9));
         FrameLength = seconds;
         FrameRate = 1.0f / seconds;
-        MCInput::PumpMessages();
+        GuiSystem().PumpMessages();
 
         if (GuiSystem().SmackerWindow == nullptr)
         {

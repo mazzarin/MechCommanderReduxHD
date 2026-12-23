@@ -104,6 +104,12 @@ public:
     void CloseMovie();
     /// <summary>The main loop: pumps messages, runs the callbacks and redraws until the game quits.</summary>
     void Run();
+    /// <summary>
+    /// Port fix (Redux HD, H010): one frame's messages (<see cref="MCInput::PumpMessages"/>), a multiplayer game's network
+    /// kept going while the system holds the window (<see cref="MCMission::TendNetwork"/>).
+    /// </summary>
+    /// <returns>False once the game should quit.</returns>
+    bool PumpMessages();
     /// <summary>Runs the frame callbacks (the ones there when the frame starts; one removed meanwhile is skipped).</summary>
     /// <param name="includeAdded">Also runs the ones added while they run, as the tests' frame step always has.</param>
     void RunFrameCallbacks(bool includeAdded = false);

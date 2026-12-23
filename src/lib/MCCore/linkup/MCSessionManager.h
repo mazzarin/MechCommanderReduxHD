@@ -84,6 +84,11 @@ struct MCLobbyLaunchArgs
     /// game is the menus' again, its room's EXIT going back to the games rather than ending the game.
     /// </summary>
     bool FromMenus = false;
+    /// <summary>
+    /// Port-only (Redux HD): a host's internet game is a MechCommander Online match's (-mcomatch, from the rejoin note of
+    /// a game its battle was left to): MCSessionManager::McoMatch once it's hosted again.
+    /// </summary>
+    bool McoMatch = false;
 };
 
 extern MCLobbyLaunchArgs LobbyLaunchArgs;
@@ -169,6 +174,12 @@ public:
     /// taking the game over on the service, then each guest's link to it through the relays.
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
+    /// <summary>
+    /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
+    /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
+    /// begins then.
+    /// </summary>
+    static constexpr std::chrono::milliseconds InternetReturnWait{45000};
 
     /// <summary>
     /// Makes the session manager for application <paramref name="appGUID"/>: creates the DirectPlay object and
@@ -385,6 +396,12 @@ public:
     /// </summary>
     const std::vector<std::shared_ptr<MCFidpPlayer>>& GetPlayers(std::shared_ptr<MCFidpSession> session);
     /// <summary>
+    /// Port-only (Redux HD): the session's players but this machine's, with a number or not yet (each caller asks more of
+    /// them as it needs); and their ids.
+    /// </summary>
+    std::vector<std::shared_ptr<MCFidpPlayer>> OtherPlayers();
+    std::vector<uint32_t> OtherIds();
+    /// <summary>
     /// The groups of the current session (enumerated first: those of the listed <paramref name="session"/>, or of the
     /// session joined when null).
     /// </summary>
@@ -453,6 +470,12 @@ public:
     void UpdateGuaranteedMessages();
     /// <summary>Port-only: sends <paramref name="player"/> what waits for it (<see cref="SendInTurn"/>) while it has room.</summary>
     void SendWaiting(MCFidpPlayer& player);
+    /// <summary>
+    /// Port-only (Redux HD): whether the next message to <paramref name="player"/> waits its turn: others wait for it
+    /// already, or it's yet to come back to this machine, the session's new host, with all the room it has taken. It
+    /// comes back up to InternetReturnWait later, and a battle's messages pass the 128 it's removed at within 20 s.
+    /// </summary>
+    bool WaitsInTurn(MCFidpPlayer& player) const;
     /// <summary>Port-only: the player removed from the game, what waits for it dropped, saying <paramref name="why"/>.</summary>
     void GiveUpOn(MCFidpPlayer& player, std::string_view why);
     /// <summary>Port-only: numbers (when <paramref name="firstSend"/>) and sends a guaranteed message at once, past any that wait.</summary>
@@ -841,8 +864,9 @@ private:
     /// <summary>Set once the host locked the session (no new players).</summary>
     bool _SessionLocked = false;
     /// <summary>
-    /// Port-only (Redux HD): the mission the host's room last showed on the service's list, kept for its battle once its
-    /// room's screens are gone (the REMATCH live check, 7 Dec: the list lost the map's name as the host's battle began).
+    /// Port-only (Redux HD): the mission this game's room last showed (a guest's too: the session may be left to it), kept
+    /// for the service's list in its battle once the room's screens are gone (the REMATCH live check, 7 Dec: the list lost
+    /// the map's name as the host's battle began).
     /// </summary>
     std::string _ListedMission;
     /// <summary>Port-only (Redux HD): the last TCP/IP connection's address (<see cref="TcpAddress"/>).</summary>

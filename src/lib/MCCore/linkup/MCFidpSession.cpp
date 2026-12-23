@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "linkup/MCFidpSession.h"
+#include "platform/MCUtf8Path.h"
 
 MCFidpSession::MCFidpSession(const _GUID& application)
 {
@@ -43,10 +44,14 @@ void MCFidpSession::Initialize(const DPSESSIONDESC2& desc)
 
 namespace
 {
-    /// <summary>A session's name or password as the original's strncpy kept it: up to 63 characters, or to a null.</summary>
+    /// <summary>
+    /// A session's name or password as the original's strncpy kept it: up to 63 characters, or to a null. Port fix (Redux
+    /// HD): never part of a UTF-8 character at the cut.
+    /// </summary>
     std::string_view SessionText(std::string_view text)
     {
-        return text.substr(0, std::min(text.find('\0'), size_t{0x3f}));
+        constexpr size_t MostBytes = 0x3f;
+        return MCFileSystem::WholeCharacters(text.substr(0, text.find('\0')), MostBytes);
     }
 }
 

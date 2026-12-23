@@ -926,8 +926,6 @@ public:
     /// <summary>The server's setup message to <paramref name="toID"/> (0 = everyone): the group ids.</summary>
     int32_t SendPlayerSetup(uint32_t toID, uint32_t innerSphereGroupID, uint32_t clanGroupID);
 
-    int32_t SendStartPlanning();
-
     int32_t SendReadyForBattle();
 
     int32_t SendPrepareScenario();
@@ -1281,11 +1279,20 @@ public:
 
     void LeaveSession();
 
-    /// <summary>Clears the rosters, check-ins, teams, timers and queues for the next game.</summary>
+    /// <summary>
+    /// Clears the last match's rosters, check-ins, teams, timers and queues for the next game in the session: this machine's
+    /// player leaves its team's group there first.
+    /// </summary>
     void ResetForNewGame();
 
-    /// <summary>Clears everything <see cref="ResetForNewGame"/> does and the groups, ids, names and roles.</summary>
+    /// <summary>Out of a session: clears the match's state (<see cref="ClearMatch"/>) and the groups, ids, names and roles.</summary>
     void InitStartupParameters();
+
+    /// <summary>
+    /// The one list of a match's state, cleared for the next (<see cref="ResetForNewGame"/>) and out of a session
+    /// (<see cref="InitStartupParameters"/>). Not <see cref="CoopHostGone"/>, which a co-op mission's results still read.
+    /// </summary>
+    void ClearMatch();
 
     /// <summary>Starts a guaranteed message of <paramref name="type"/> in the message buffer.</summary>
     void StartGuaranteedMessage(MCMPMessageType type);

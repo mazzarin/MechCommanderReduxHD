@@ -2,6 +2,11 @@
 
 enum class MCRoomRefusal : uint8_t;
 
+namespace MCRejoinNote
+{
+    struct MCRoom;
+}
+
 // Port-only (the personal build): updates for players a multiplayer lobby starts (SPEC-install-and-updates.md's
 // "Players who come from a multiplayer lobby"). Their game exits back to the lobby when they leave the room or the match
 // ends, so the session screen offers the update (logistics/MCUpdatePage.h), and RESTART brings the player back to the
@@ -106,6 +111,12 @@ namespace MCLobbyUpdate
     /// join Steel Rain."); empty without one.
     /// </summary>
     std::string JoinAfterLine();
+
+    /// <summary>
+    /// Port-only (Redux HD): the room this game is in as it stands, to come back to: after a restart into an update (the
+    /// rejoin note's words), or its match's end (network/MCRoomEnd.h). None out of a session.
+    /// </summary>
+    std::optional<MCRejoinNote::MCRoom> RoomNow();
 
     /// <summary>
     /// RESTART with an update ready. In a room that can (<see cref="CanRestart"/>): the note is written, the room told,
