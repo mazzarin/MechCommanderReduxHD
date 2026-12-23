@@ -4937,7 +4937,7 @@ TEST_CASE_ISOLATED("game: the pictures a new pack's load puts on the GPU stay th
 
     if (MCRenderer::GpuDrawing() != MCGpuDrawing::On || renderer == nullptr)
     {
-        std::cout << "  (skipped: no GPU renderer on this machine)\n";
+        MCTest::ReportSkip("no GPU renderer on this machine");
         return;
     }
 
