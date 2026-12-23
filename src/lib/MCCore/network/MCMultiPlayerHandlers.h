@@ -22,8 +22,6 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
 /// <summary>System message: a player was added to a group (its team is recorded).</summary>
 void HandleSysAddPlayerToGroup(const DPMSG_ADDPLAYERTOGROUP& msg);
 
-/// <summary>The default chat handler: prints the line in the ABL debugger.</summary>
-
 void HandleAppNewServer(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppPlayerCheckIn(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppPlayerSetup(uint32_t fromID, std::span<const uint8_t> msg);

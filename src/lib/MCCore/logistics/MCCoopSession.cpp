@@ -977,8 +977,8 @@ void MCCoopSession::TendRoom()
     }
 
     MCCoopSession& session = *current;
-    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
-    // clears the chat after) said in the room's chat: the host's, or a guest's copy.
+    // Port-only (the r16 review): a save the disk didn't take (at a mission's results, before the menus are back to say
+    // it) said in the room's chat: the host's, or a guest's copy.
     session.TellNotSaved();
 
     if (!session.Hosting || session.Campaign.Id.empty())
