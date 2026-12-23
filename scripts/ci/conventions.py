@@ -7,6 +7,8 @@
   all. A test in a process of its own (TEST_CASE_ISOLATED) runs beside every other; the rest share a process and run in
   turn, so may share a port. A port counts as a test's where the test names it or a constant of its file that holds it;
   one only a helper holds counts as its whole file's.
+- No header that many files include brings in one that changes often, nor a big file one that every commit changes
+  (REFUSED_INCLUDES): each change of it would compile them all again.
 
 Usage:
     python scripts/ci/conventions.py                 # report every break; exit 1 if any
@@ -53,6 +55,14 @@ CONSTANT = re.compile(r"\bconstexpr\s+[\w:<>]+\s+(\w+)\s*=\s*([^;]*);")
 # only on a loopback in the process.
 PORT = re.compile(r"(?<![\w.])2[89]\d{3}(?![\w.])")
 GAME_PORT = "28800"
+# The includes refused: the header, where, but for which file, and what to do instead.
+REFUSED_INCLUDES = [
+    ("linkup/MCSessionManager.h", os.path.join(REPO, "src", "lib", "MCCore", "network", "MCMultiPlayer.h"), None,
+     "some 200 files include this one, which needs only the class's name: include it where it's used"),
+    ("MCVersion.h", TESTS, os.path.join(TESTS, "VersionTests.cpp"),
+     "every commit changes it: take the version from MCTestVersion.h"),
+]
+INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 # Raw string literals (R"delim(...)delim", over lines, quotes inside), string and character literals and both kinds of
 # comment, in one left-to-right pass, so whichever starts first wins: a "/*" in a // comment or in a string
 # ("vfx/*.cpp") opens nothing, and a "//" in a string ("http://") comments nothing out.
@@ -72,6 +82,18 @@ def blank_only_comments(text):
     """The text with its comments blanked, its literals kept."""
     return LITERAL_OR_COMMENT.sub(
         lambda match: NOT_NEWLINE.sub(" ", match.group(0)) if match.group(0).startswith("/") else match.group(0), text)
+
+
+def refused_includes(path):
+    """(line, header, why) for each include the file may not have."""
+    rules = [(header, why) for header, where, but, why in REFUSED_INCLUDES
+             if (path == where or path.startswith(where + os.sep)) and path != but]
+    if not rules:
+        return []
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        text = blank_only_comments(f.read())
+    return [(text.count("\n", 0, m.start(1)) + 1, header, why)
+            for m in INCLUDE.finditer(text) for header, why in rules if m.group(1) == header]
 
 
 def ports_in(text):
@@ -134,6 +156,9 @@ def main():
             found += 1
             print(f"{os.path.relpath(path, REPO)}:{line}: a pointer parameter defaults to nullptr ({text}): take an "
                   "MCOptionalRef<T> = std::nullopt (lib/MCOptionalRef.h)")
+        for line, header, why in refused_includes(path):
+            found += 1
+            print(f"{os.path.relpath(path, REPO)}:{line}: includes {header}: {why}")
     # Every test file, whichever are asked for: a port is shared with a file that isn't.
     for path, line, text in shared_ports(ci_format.expand([TESTS])):
         found += 1

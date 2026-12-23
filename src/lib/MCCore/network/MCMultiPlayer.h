@@ -11,7 +11,6 @@
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
 #include "linkup/MCFidpNetworkProtocol.h"
-#include "linkup/MCSessionManager.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCDataReport.h"
 #include "network/MCGameDataHash.h"
@@ -31,6 +30,7 @@
 #include <utility>
 
 class MCFidpMessage;
+class MCFidpPlayer;
 class MCFitIniFile;
 class MCGameObject;
 class MCSessionManager;
