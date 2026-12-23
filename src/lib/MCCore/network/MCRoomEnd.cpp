@@ -2010,14 +2010,6 @@ auto MCRoomEnd::Done() -> bool
         MCRematch::Choose(MCRematch::MCChoice::Done);
     }
 
-    // Port fix (Redux HD; SPEC-rematch.md): pressed before the first frame of its results began the room's next session,
-    // it left at once, and the room ended for everyone in it: begun now, it's handed on as at any other moment.
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        game != nullptr && game->SessionManager != nullptr && NextDue(*game))
-    {
-        BeginNext();
-    }
-
     if (HandingOnWaits())
     {
         SDL_Log("Room end: DONE waits for the room's next session, to hand it on");

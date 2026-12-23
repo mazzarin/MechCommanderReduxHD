@@ -780,8 +780,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for it. Before, it came back as another room, which they couldn't find.
 - **Redux HD.** A launcher's match on a fan map starts with the points the map's room would. Before, a map whose file
   gives a team none left that team nothing to buy with.
-- **Redux HD.** A match's host who presses DONE the moment the results show hands the room on, as at any other time.
-  Before, the room closed for everyone.
 
 ### Graphics and Text
 
