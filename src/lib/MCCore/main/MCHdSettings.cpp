@@ -29,6 +29,9 @@ namespace
     constexpr std::array Settings = {
         // HDArt draws the HD art pack's frames where it has them (sprite/MCHdArt.h).
         MCSetting{.Key = "HDArt", .Value = GHdArt},
+        // SmoothFont redraws the words of CLASSIC's menus and battle smooth over the HD art; off, they are 1998's pixels
+        // (ui/MCRmlClassic.h's LetteringAt, MCVulkanRenderer::WholePixelScreen).
+        MCSetting{.Key = "SmoothFont", .Value = GSmoothFont},
         // HDAudio plays the HD audio pack's music, effects and voices (sound/MCHdAudio.h).
         MCSetting{
             .Key = "HDAudio", .Value = GHdAudio, .Most = HdAudioOrchestral, .Boolean = false, .Personal = HdAudioOn},

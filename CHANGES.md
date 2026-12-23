@@ -86,6 +86,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   its own that shows every pixel of the interface as the same whole number of the window's: a 1440-line window shows 480
   lines, three window pixels each, where 540 lines took two or three (health pips and letters uneven). With HD art it does
   the same where that makes the interface bigger, as at 1440 lines (AUTO (225%)).
+- **Redux HD.** DISPLAY's SMOOTH FONT (on by default) draws the words of CLASSIC's menus and battle smooth over the HD art, as
+  they were. Off, they are the original fonts' own pixels, in the menus and the pictures' labels too: each a whole number of
+  the window's where one is near its size (at 1080, 1440 and 1600 lines), its shape kept at 4K, and smooth elsewhere.
 - The game still draws in 256 colours as the original did; the GPU (Vulkan where available) scales the picture to the
   window.
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER

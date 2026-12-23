@@ -137,7 +137,7 @@ auto MCSmuti::Write(int32_t x, int32_t y, std::string_view text) -> void
 
     if (Runs.has_value())
     {
-        Runs->get().push_back(MCRun{.X = x, .Y = y, .Font = Font, .Text = std::string(text)});
+        Runs->get().push_back(MCRun{.X = x, .Y = y, .Font = Font, .Text = std::string(text), .Centred = Centered});
     }
 }
 

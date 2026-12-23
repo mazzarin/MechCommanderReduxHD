@@ -147,6 +147,13 @@ MCPainter MCPainter::Clipped(int x, int y, int width, int height) const
     return clipped;
 }
 
+MCPainter MCPainter::OnPane() const
+{
+    MCPainter pane = *this;
+    pane._Part = MCRmlGameFonts::MCPart::Pane;
+    return pane;
+}
+
 MCPainter::MCBox MCPainter::Cut(int x, int y, int width, int height) const
 {
     const MCBox box{_Left + x, _Top + y, _Left + x + width, _Top + y + height};
@@ -407,11 +414,13 @@ void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes
     // Port-only: words RmlUi would break or space other than by their glyphs (white-space: pre) count as reaching past
     // any box, so they stay clipped.
     const bool oneLine = words.find_first_of(LaidOutApart) == std::string::npos;
-    const int wordsWidth = oneLine ? WordsWidth(font, words) : PastAnyBox;
+    // Letters a hair larger than their place (MCLettering::Share) reach as far as they're drawn.
+    const int width = oneLine ? WordsWidth(font, words) : PastAnyBox;
+    const int wordsWidth = oneLine ? std::max(width, MCRmlGameFonts::WidthShown(width, _Part)) : width;
     Add(MCDrawn{.Kind = TextKind,
                 .Height = font.Height(),
                 .Colour = std::string(NoColour),
-                .Family = MCRmlGameFonts::FamilyOf(font),
+                .Family = MCRmlGameFonts::FamilyOf(font, _Part),
                 .Text = std::move(words)},
         x, y, cutWidth > 0 ? cutWidth : Uncut, font.Height(), wordsWidth, font.Height());
 }

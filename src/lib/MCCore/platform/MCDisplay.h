@@ -79,9 +79,9 @@ struct MCScreenFit
     /// </summary>
     float InterfaceScale = 1.0f;
     /// <summary>
-    /// Port-only: the screen is shown in its own pixels, so AUTO's lines are those a whole number of the window's take
-    /// each. Drawn at the size it is shown (<see cref="MCDisplay::SharpScreen"/>), they are only where that makes the
-    /// interface bigger.
+    /// Port-only: the screen, or its words with the smooth font off (<see cref="GSmoothFont"/>), is shown in its own pixels, so
+    /// AUTO's lines are those a whole number of the window's take each. Drawn at the size it is shown
+    /// (<see cref="MCDisplay::SharpScreen"/>), they are only where that makes the interface bigger.
     /// </summary>
     bool OwnPixels = false;
 };

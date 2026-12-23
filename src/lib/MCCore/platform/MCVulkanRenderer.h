@@ -1452,6 +1452,17 @@ private:
     bool DrawnLarger(uint16_t surface) const;
     /// <summary>Port-only: whether <paramref name="surface"/> is the sharp screen (<see cref="SetScreenScale"/>).</summary>
     bool SharpScreenSurface(uint16_t surface) const;
+    /// <summary>
+    /// Port-only: whether <paramref name="surface"/> is the sharp screen with each of its window's pixels shown by the
+    /// same whole number of drawn ones, at least two, across and down, and the smooth font off (<see cref="GSmoothFont"/>):
+    /// 1998's letters then show whole as they are.
+    /// </summary>
+    bool WholePixelScreen(uint16_t surface) const;
+    /// <summary>
+    /// Port-only: the part of the source <paramref name="command"/> copies to <paramref name="surface"/> that has words
+    /// painted in (<see cref="MCTexture::Words"/>), when its pixels show whole; none otherwise.
+    /// </summary>
+    std::optional<MCRect> WordsCopied(uint16_t surface, const MCCopyCommand& command) const;
 
     /// <summary>
     /// Port-only: adds the draw of an HD art frame of a textured polygon's picture (a tactical or briefing map's) as the

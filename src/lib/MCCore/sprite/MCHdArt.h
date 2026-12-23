@@ -1740,3 +1740,9 @@ namespace MCHdArt
 
 /// <summary>Port-only: draw the HD art pack's frames where it has them (PREFS "HDArt"; off by default).</summary>
 extern int GHdArt;
+
+/// <summary>
+/// Port-only: with HD art, CLASSIC's words are redrawn smooth (PREFS "SmoothFont"; off, they are 1998's own pixels, wherever
+/// each can show near its size as a whole number of the window's).
+/// </summary>
+extern int GSmoothFont;

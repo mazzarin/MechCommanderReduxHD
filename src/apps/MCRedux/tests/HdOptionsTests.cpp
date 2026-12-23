@@ -124,7 +124,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.NeedsNoHd, setting.Key == "RangeRings");
     }
 
-    CHECK_EQ(keys.size(), size_t{24});
+    CHECK_EQ(keys.size(), size_t{25});
 }
 
 /// <summary>
@@ -729,7 +729,9 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 9> cpuKeeps = {"hd-audio",     "footprints",    "smooth-turns",
                                                           "held-strides", "braking",       "reports",
                                                           "range-rings",  "campaign-tech", "better-pathfinding"};
-    CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
+    // Held for HD ART, off here (DISPLAY's).
+    constexpr std::array<std::string_view, 1> artOnly = {"smooth-font"};
+    CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + artOnly.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.
     std::string wrong;
@@ -754,6 +756,14 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     // SOFTWARE chosen: they stay held.
     prefs->ShowSection(MCSettingsModel::MCSection::Display);
     MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+
+    for (const std::string_view id : artOnly)
+    {
+        MCTest::Scope scope{std::string(id)};
+        CHECK(Held(*prefs, std::string(id)));
+        CHECK_EQ(Line(*prefs, std::string(id)), "Needs HD art.");
+    }
+
     REQUIRE(MCRemadeTest::ClickChoice(*prefs, "renderer", 1));
     CHECK_EQ(GRendererPreference, static_cast<int>(MCRendererKind::Software));
     CHECK(Held(*prefs, "cloud-shadows"));

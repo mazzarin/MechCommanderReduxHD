@@ -139,6 +139,15 @@
     <CopyFileToFolders Include="..\..\res\ui\art\hd7\wide_ses_bk00_64.png">
       <DestinationFolders>$(OutDir)ui\art\hd7</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\ground.png">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\labels.json">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\labels\letters.png">
+      <DestinationFolders>$(OutDir)ui\art\labels</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\own\0adf3be848153c06.png">
       <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
     </CopyFileToFolders>

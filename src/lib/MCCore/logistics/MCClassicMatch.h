@@ -138,6 +138,8 @@ namespace MCClassicMatch
         int32_t _Left = -1;
         int32_t _Top = 0;
         int32_t _Extra = 0;
+        /// <summary>The letters' share of their place (MCRmlGameFonts::MCLettering) the caret was put by.</summary>
+        float _Share = 1.0f;
         std::string _Typed;
         /// <summary>The line's value as last read (UTF-8).</summary>
         std::string _Value;

@@ -70,13 +70,17 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlFlow.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -165,6 +169,7 @@ namespace
     constexpr std::string_view VariantKeptPort = "29671";
     constexpr std::string_view ReadyMendPort = "29672";
     constexpr std::string_view NameOnTickerPort = "29673";
+    constexpr std::string_view SmoothFontPort = "29674";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -4496,6 +4501,74 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING names a player by their light wit
     }
 
     CHECK_EQ(std::ranges::count(named, "Ann\x99"), 1);
+}
+
+/// <summary>
+/// SMOOTH FONT switches the words of CLASSIC's screen shown at once, those the game writes and its pictures' labels: smooth
+/// with it on, 1998's pixels with it off, each as on a page laid out afresh (its window made another size and back). In a
+/// co-op room, whose orders the page itself wraps, at 1080p, where the pixels' lines are shorter, and at 1440p.
+/// </summary>
+TEST_CASE_ISOLATED("game: SMOOTH FONT switches the words of CLASSIC's co-op room as it's shown")
+{
+    using MCWay = MCRmlGameFonts::MCLettering::MCWay;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The bar along the top, whose clock runs, in 480ths of the window's height.
+    constexpr int32_t BarLines = 20;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(SmoothFontPort, TwoSeats);
+    REQUIRE(RoomShown().Classic().has_value());
+    CHECK(!RoomShown().Coop().Seen().Orders.empty());
+    GHdArt = 1;
+    MCRmlFlow::Menus();
+    // The chat box's caret held still (it blinks by the menus' clock).
+    MCRmlMenus::Running()->get().SetClock([] { return 0.0; });
+    const auto setWindow = [](int32_t width, int32_t height)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), width, height));
+        Settle();
+    };
+
+    const auto shown = []
+    {
+        Settle();
+        auto screen = MCInput::Display()->ReadWindow();
+        REQUIRE(screen.has_value());
+        const auto bar = static_cast<size_t>(screen->Width) *
+                         static_cast<size_t>(screen->Height * BarLines / MCRmlClassic::ScreenHeight);
+        std::fill_n(screen->Pixels.begin(), bar, SDL_Color{});
+        return MCMenusPictures::PictureHash(*screen);
+    };
+
+    for (const auto& [width, height] : {std::pair{1920, 1080}, std::pair{2560, 1440}})
+    {
+        MCTest::Scope scope(std::format("{}x{}", width, height));
+        const auto afresh = [&](int font)
+        {
+            GSmoothFont = font;
+            setWindow(1280, 720);
+            setWindow(width, height);
+            return shown();
+        };
+
+        const uint32_t smooth = afresh(1);
+        CHECK(MCRmlGameFonts::Lettering().Way == MCWay::Strokes);
+        const uint32_t pixels = afresh(0);
+        CHECK(MCRmlGameFonts::Lettering().Way == MCWay::Whole);
+        CHECK(smooth != pixels);
+
+        GSmoothFont = 1;
+        CHECK_EQ(shown(), smooth);
+        GSmoothFont = 0;
+        CHECK_EQ(shown(), pixels);
+    }
 }
 
 /// <summary>

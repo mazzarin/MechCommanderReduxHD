@@ -283,7 +283,7 @@ MCScreenFit MCDisplay::ScreenFit() const
                        .MaxHeight = _MaxHeight,
                        .FollowDisplayScale = _FollowDisplayScale,
                        .InterfaceScale = _InterfaceScale,
-                       .OwnPixels = !SharpScreen()};
+                       .OwnPixels = !SharpScreen() || GSmoothFont == 0};
 }
 
 void MCDisplay::WindowScreenSize(int& width, int& height) const

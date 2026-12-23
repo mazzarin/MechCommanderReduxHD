@@ -553,6 +553,15 @@ namespace
             .Quick = MCQuick::View,
             // AUTO's percent is the window's, which can change while the page is open.
             .Live = true});
+        all.push_back(HdSetting({.Id = "smooth-font",
+                                 .Section = MCSection::Display,
+                                 .Group = PictureGroup,
+                                 .Name = "Smooth font",
+                                 .Key = "SmoothFont",
+                                 .Choices = OffOn,
+                                 .Needs = HdArtKey,
+                                 .NeedsName = "HD art",
+                                 .Look = false}));
         all.push_back(MCSetting{.Id = "ui-resolution",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,

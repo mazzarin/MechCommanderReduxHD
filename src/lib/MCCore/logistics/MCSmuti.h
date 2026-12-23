@@ -31,6 +31,8 @@ public:
         int32_t Y = 0;
         std::shared_ptr<MCGuiFont> Font;
         std::string Text;
+        /// <summary>Whether it's a <c>%c</c> line's, in the middle of the width.</summary>
+        bool Centred = false;
     };
 
     /// <summary>

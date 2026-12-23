@@ -5,6 +5,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlRecorder.h"
 #include "ui/MCRmlSystem.h"
@@ -339,6 +340,16 @@ void MCRmlMenus::SetWindow(int32_t width, int32_t height)
     _Deck->SetWindow(_Width, _Height);
     _Mission->SetWindow(_Width, _Height);
     _Menus->SetWindow(_Width, _Height);
+}
+
+void MCRmlMenus::FollowWindow(Rml::Vector2i window)
+{
+    if (const std::tuple now{window, _Hd.On, GSmoothFont}; _Followed != now)
+    {
+        _Followed = now;
+        SetWindow(window.x, window.y);
+        MCRmlClassic::FollowLettering(window, _Hd.On);
+    }
 }
 
 void MCRmlMenus::SetHd(MCRmlArt::MCHd hd)

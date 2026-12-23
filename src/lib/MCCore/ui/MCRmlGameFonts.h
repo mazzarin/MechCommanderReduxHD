@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/MCRmlLettering.h"
 #include "ui/MCRmlRecorder.h"
 
 class MCGuiFont;
@@ -31,14 +32,19 @@ namespace MCRmlGameFonts
     inline constexpr std::string_view FamilyPrefix = "mc-";
     /// <summary>The end of a family drawn in the text's colour.</summary>
     inline constexpr std::string_view InkSuffix = "-ink";
+    /// <summary>The end of a family drawn by the lettering of <see cref="MCPart::Pane"/>.</summary>
+    inline constexpr std::string_view PaneSuffix = "-pane";
     /// <summary>The scheme of a font's glyph picture, which the engine names and <see cref="Load"/> makes.</summary>
     inline constexpr std::string_view Scheme = "mc-font:";
 
     /// <summary>The font engine to give RmlUi before it starts (it lives until RmlUi has shut down).</summary>
     std::unique_ptr<Rml::FontEngineInterface> MakeEngine();
 
-    /// <summary>The family of one of the game's fonts (<c>mc-white10</c>); empty for a font not loaded as one.</summary>
-    std::string FamilyOf(const MCGuiFont& font);
+    /// <summary>
+    /// The family of one of the game's fonts (<c>mc-white10</c>) for words on <paramref name="part"/>; empty for a font
+    /// not loaded as one.
+    /// </summary>
+    std::string FamilyOf(const MCGuiFont& font, MCPart part = MCPart::Stage);
 
     /// <summary>Whether <paramref name="source"/> is a glyph picture's (<see cref="Scheme"/>).</summary>
     bool Names(std::string_view source);
@@ -47,13 +53,24 @@ namespace MCRmlGameFonts
     std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source);
 
     /// <summary>
-    /// Once a frame from CLASSIC's stage: whether its words are drawn sharp (its view shown larger than 640x480 with HD
-    /// art on, as release 12's sharp screen) and the palette now; the words are made again when either changed.
+    /// Once a frame from CLASSIC's stage (MCRmlClassic::FollowLettering): how its words are drawn, and its enlarged
+    /// part's, and the palette now; the words are made again when any changed.
     /// </summary>
-    void Refresh(bool sharp);
+    void Refresh(const MCLettering& stage, const MCLettering& pane);
+    /// <summary>The same with nothing enlarged.</summary>
+    void Refresh(const MCLettering& lettering);
 
-    /// <summary>Whether the words are drawn sharp (<see cref="Refresh"/>'s).</summary>
-    bool Sharp();
+    /// <summary>How the words on <paramref name="part"/> are drawn (<see cref="Refresh"/>'s).</summary>
+    const MCLettering& Lettering(MCPart part = MCPart::Stage);
+
+    /// <summary>
+    /// The stage's pixels a line <paramref name="width"/> long by its glyphs' widths is drawn over: fewer where its
+    /// letters are drawn smaller than their place (what stands at a line's end, as the chat's caret, is put by it).
+    /// </summary>
+    int WidthShown(int width, MCPart part = MCPart::Stage);
+
+    /// <summary>The stage's pixels <paramref name="text"/> is drawn over in <paramref name="font"/>.</summary>
+    int WidthShown(const MCGuiFont& font, std::string_view text);
 
     /// <summary>Lets go of the glyph pictures made (RmlUi's shut down; tests).</summary>
     void Forget();

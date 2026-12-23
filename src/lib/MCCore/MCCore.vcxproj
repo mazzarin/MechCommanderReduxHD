@@ -1283,6 +1283,7 @@
     <ClInclude Include="ui\MCRmlGameFonts.h" />
     <ClInclude Include="ui\MCRmlKit.h" />
     <ClInclude Include="ui\MCRmlLayer.h" />
+    <ClInclude Include="ui\MCRmlLettering.h" />
     <ClInclude Include="ui\MCRmlMenus.h" />
     <ClInclude Include="ui\MCRmlModel.h" />
     <ClInclude Include="ui\MCRmlPictureSlot.h" />

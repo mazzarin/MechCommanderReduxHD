@@ -1,6 +1,7 @@
 #pragma once
 
 #include "logistics/MCClassicTokens.h"
+#include "ui/MCRmlGameFonts.h"
 
 #include <RmlUi/Core/Types.h>
 
@@ -60,6 +61,38 @@ namespace MCRmlClassic
     /// the view larger than 640x480 both ways), else at 640x480, shown scaled.
     /// </summary>
     bool DrawnSharp(const MCView& view, bool hd);
+
+    /// <summary>
+    /// How the words are drawn on <paramref name="view"/> with HD art on or not (<paramref name="hd"/>). Not
+    /// <see cref="DrawnSharp"/>: their pixels, scaled with the screen. Else 1998's own letters, their pixels a whole
+    /// number of the window's, wherever that number is near the view's scale (1080, 1440 and 1600 lines); on a view of
+    /// four times and more that no whole number is as near, as shapes at the full size (4K). Any other, and every one with
+    /// the smooth font on (<see cref="GSmoothFont"/>): the strokes.
+    /// </summary>
+    MCRmlGameFonts::MCLettering LetteringOf(const MCView& view, bool hd);
+    /// <summary>The same where the screen is sharp, at <paramref name="scale"/> window pixels a font pixel.</summary>
+    MCRmlGameFonts::MCLettering LetteringAt(float scale);
+
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's right part on a stage <paramref name="stageWidth"/> wide: up to 16:9
+    /// 1998's moved right; past it drawn larger by the stage's width over 16:9's, as wide as it was there (its left on a
+    /// whole pixel, its scale from there to the stage's right: none of it past the window), the left column taking the
+    /// rest.
+    /// </summary>
+    struct MCPanePlace
+    {
+        int Left = 0;
+        double Scale = 1.0;
+    };
+
+    MCPanePlace PaneOf(int stageWidth);
+
+    /// <summary>
+    /// The lettering of every CLASSIC screen in a window of <paramref name="window"/>, for the game's fonts
+    /// (MCRmlGameFonts::Refresh). By the window alone: a hidden screen's stage keeps the width it was last shown at, and
+    /// two stages asking for two letterings had every word made again each frame.
+    /// </summary>
+    void FollowLettering(Rml::Vector2i window, bool hd);
 
     /// <summary>
     /// Registers CLASSIC's elements with RmlUi (after its start): <c>&lt;classic-stage&gt;</c>, the 1998 screen, laid out in

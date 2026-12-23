@@ -280,6 +280,8 @@ private:
     bool _BeginOn = false;
     bool _LetsIn = false;
     std::string _WaitsFrom;
+    /// <summary>The letters' share of their place (MCRmlGameFonts::MCLettering) they were centred by.</summary>
+    float _WaitsShare = 1.0f;
     std::vector<MCFootRow> _Waits;
     int _WaitsTop = 0;
     int _WaitsHeight = 0;

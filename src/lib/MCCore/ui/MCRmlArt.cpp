@@ -32,6 +32,8 @@
 #define XXH_INLINE_ALL
 #include "xxhash.h"
 
+#include <nlohmann/json.hpp>
+
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
@@ -860,15 +862,6 @@ namespace
     }
 
     /// <summary>
-    /// The pack's HD copy of <paramref name="picture"/>, made now; none without one. The game's thread's.
-    /// </summary>
-    std::optional<MCRmlRecorder::MCLoaded> HdCopy(const MCArtPicture& picture)
-    {
-        const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found = FindHd(picture);
-        return found.has_value() ? MakeHdCopy(picture, found->first, found->second) : std::nullopt;
-    }
-
-    /// <summary>
     /// Port-only (MCRmlArt::WideScheme): the pack's piece for <paramref name="wide"/>'s band of the page picture whose
     /// pixels hash to <paramref name="pageHash"/>: its shape and colours as the cache holds them (valid until the cache
     /// next changes); none without one. The game's thread's.
@@ -1028,6 +1021,182 @@ namespace
         const int height = rgba->h;
         rgba.reset();
         return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), smooth);
+    }
+
+    // Port-only: the labels painted into 1998's pictures and the fan campaigns' own (MCRmlRecorder::MCLabels), made by
+    // tools/upscale's painted_labels.py: which picture, by its pixels' hash and its HD copy's colours' (a pack with
+    // another copy keeps its labels as painted), and where each label and its two parts lie.
+    constexpr std::string_view LabelsList = "art/labels/labels.json";
+    constexpr std::string_view LabelsGround = "art/labels/ground.png";
+    constexpr std::string_view LabelsLetters = "art/labels/letters.png";
+    /// <summary>A label's numbers in the list: its box, what's laid under it, their places in the two pictures, its side.</summary>
+    constexpr size_t LabelNumbers = 13;
+    constexpr int HexBase = 16;
+
+    struct MCLabelBook
+    {
+        struct MCEntry
+        {
+            uint64_t HdHash = 0;
+            std::shared_ptr<const MCRmlRecorder::MCLabels> Labels;
+        };
+
+        std::unordered_map<uint64_t, MCEntry> Pictures;
+    };
+
+    std::optional<uint64_t> HexNumber(std::string_view text)
+    {
+        uint64_t number = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number, HexBase);
+        return !text.empty() && error == std::errc() && end == text.data() + text.size() ? std::optional(number)
+                                                                                         : std::nullopt;
+    }
+
+    /// <summary>Whether <paramref name="part"/> scaled lies in <paramref name="texture"/>.</summary>
+    bool LiesIn(SDL_Point at, const SDL_Rect& part, int32_t scale, const MCUiTexture& texture)
+    {
+        const auto end = [scale](int start, int length)
+        { return static_cast<int64_t>(start) + static_cast<int64_t>(length) * scale; };
+        return part.w > 0 && part.h > 0 && at.x >= 0 && at.y >= 0 && end(at.x, part.w) <= texture.Width &&
+               end(at.y, part.h) <= texture.Height;
+    }
+
+    /// <summary>The labels' list and pictures read, or why not; any thread.</summary>
+    std::expected<MCLabelBook, std::string> ReadLabelBook(const MCRmlFiles& files)
+    {
+        const std::expected<std::vector<char>, std::string> list = files.ReadFile(LabelsList);
+        const std::expected<std::vector<char>, std::string> groundBytes = files.ReadFile(LabelsGround);
+        const std::expected<std::vector<char>, std::string> lettersBytes = files.ReadFile(LabelsLetters);
+
+        for (const auto* bytes : {&list, &groundBytes, &lettersBytes})
+        {
+            if (!bytes->has_value())
+            {
+                return std::unexpected(bytes->error());
+            }
+        }
+
+        const auto ground = DecodePng(*groundBytes, LabelsGround);
+        const auto letters = DecodePng(*lettersBytes, LabelsLetters, false);
+
+        if (!ground || !letters)
+        {
+            return std::unexpected(!ground ? ground.error() : letters.error());
+        }
+
+        const nlohmann::json read = nlohmann::json::parse(list->begin(), list->end(), nullptr, false);
+
+        if (!read.is_object() || !read.contains("pictures") || !read["pictures"].is_object())
+        {
+            return std::unexpected(std::format("{} isn't the labels' list", LabelsList));
+        }
+
+        MCLabelBook book;
+
+        for (const auto& [name, picture] : read["pictures"].items())
+        {
+            const auto wrong = [&name] { return std::unexpected(std::format("{}: {} is wrong", LabelsList, name)); };
+            const std::optional<uint64_t> hash = HexNumber(name);
+
+            if (!hash.has_value() || !picture.is_object() || !picture.contains("hd") || !picture["hd"].is_string() ||
+                !picture.contains("scale") || !picture["scale"].is_number_integer() || !picture.contains("labels") ||
+                !picture["labels"].is_array())
+            {
+                return wrong();
+            }
+
+            const std::optional<uint64_t> hd = HexNumber(picture["hd"].get<std::string>());
+            MCRmlRecorder::MCLabels labels{
+                .Ground = *ground, .Scale = picture["scale"].get<int32_t>(), .Letters = *letters, .Labels = {}};
+
+            if (!hd.has_value() || labels.Scale <= 0)
+            {
+                return wrong();
+            }
+
+            for (const nlohmann::json& numbers : picture["labels"])
+            {
+                if (!numbers.is_array() || numbers.size() != LabelNumbers ||
+                    !std::ranges::all_of(numbers, [](const nlohmann::json& at) { return at.is_number_integer(); }))
+                {
+                    return wrong();
+                }
+
+                std::array<int32_t, LabelNumbers> at{};
+                std::ranges::transform(numbers, at.begin(), [](const nlohmann::json& n) { return n.get<int32_t>(); });
+                const auto [x, y, width, height, underX, underY, underWidth, underHeight, groundX, groundY, lettersX,
+                            lettersY, right] = at;
+                const MCRmlRecorder::MCLabels::MCLabel label{.Box = {x, y, width, height},
+                                                             .Under = {underX, underY, underWidth, underHeight},
+                                                             .GroundAt = {groundX, groundY},
+                                                             .LettersAt = {lettersX, lettersY},
+                                                             .Right = right != 0};
+
+                // What's drawn under a label covers all of the painted one.
+                SDL_Rect both{};
+
+                if (!LiesIn(label.GroundAt, label.Under, labels.Scale, **ground) ||
+                    !LiesIn(label.LettersAt, label.Box, 1, **letters) ||
+                    !SDL_GetRectUnion(&label.Under, &label.Box, &both) || !SDL_RectsEqual(&both, &label.Under))
+                {
+                    return wrong();
+                }
+
+                labels.Labels.push_back(label);
+            }
+
+            book.Pictures.emplace(
+                *hash, MCLabelBook::MCEntry{*hd, std::make_shared<const MCRmlRecorder::MCLabels>(std::move(labels))});
+        }
+
+        return book;
+    }
+
+    /// <summary>
+    /// The labels' book of <paramref name="files"/>, read the first time one is asked for; empty when it can't be (said
+    /// once). Any thread: another asking meanwhile waits for it.
+    /// </summary>
+    std::shared_ptr<const MCLabelBook> LabelBook(const MCRmlFiles& files)
+    {
+        struct MCBooks
+        {
+            std::mutex Reading;
+            std::map<std::filesystem::path, std::shared_ptr<const MCLabelBook>> Books;
+        };
+
+        // Never destroyed: a reader's thread may still be in it as the game ends.
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        static auto* const books = new MCBooks();
+        const std::scoped_lock lock(books->Reading);
+        std::shared_ptr<const MCLabelBook>& book = books->Books[files.Folder()];
+
+        if (book == nullptr)
+        {
+            std::expected<MCLabelBook, std::string> read = ReadLabelBook(files);
+
+            if (!read)
+            {
+                SDL_Log("Menus: the pictures' labels stay as painted: %s", read.error().c_str());
+            }
+
+            book = std::make_shared<const MCLabelBook>(read ? std::move(*read) : MCLabelBook{});
+        }
+
+        return book;
+    }
+
+    /// <summary>
+    /// The labels of the picture whose pixels hash to <paramref name="pictureHash"/>, when its HD copy
+    /// (<paramref name="colors"/>, as the cache holds them) is the one they were made for; none otherwise. Any thread.
+    /// </summary>
+    std::shared_ptr<const MCRmlRecorder::MCLabels> LabelsFor(uint64_t pictureHash, std::span<const uint8_t> colors,
+                                                             const MCRmlFiles& files)
+    {
+        const std::shared_ptr<const MCLabelBook> book = LabelBook(files);
+        const auto found = book->Pictures.find(pictureHash);
+        return found != book->Pictures.end() && XXH3_64bits(colors.data(), colors.size()) == found->second.HdHash
+                   ? found->second.Labels
+                   : nullptr;
     }
 
     /// <summary>
@@ -2284,7 +2453,6 @@ namespace
     constexpr size_t ShapeFileDigits = 2;
     /// <summary>A <c>classic-shapes:</c> source's drawn colours: every pixel, or one palette entry's in hex.</summary>
     constexpr std::string_view EveryPixel = "all";
-    constexpr int HexBase = 16;
 
     /// <summary>The repair shape file <paramref name="name"/> (<c>vr103</c>), read at its first use; empty when missing.</summary>
     std::span<const uint8_t> NamedShapes(const std::string& name)
@@ -2955,7 +3123,11 @@ namespace
         std::optional<MCRmlRecorder::MCLoaded> made =
             part.Shape.has_value() ? MakeHdCopy(part.Picture, *part.Shape, part.HdColors) : std::nullopt;
 
-        if (!made.has_value())
+        if (made.has_value())
+        {
+            made->Labels = LabelsFor(part.Hash, part.HdColors, MCRmlFiles(part.Folder));
+        }
+        else
         {
             made = ColouredTexture(part.Picture);
         }
@@ -3315,8 +3487,14 @@ namespace
 
         if (hd)
         {
-            if (std::optional<MCRmlRecorder::MCLoaded> copy = HdCopy(*picture); copy.has_value())
+            const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found = FindHd(*picture);
+            std::optional<MCRmlRecorder::MCLoaded> copy =
+                found.has_value() ? MakeHdCopy(*picture, found->first, found->second) : std::nullopt;
+
+            if (copy.has_value())
             {
+                copy->Labels = LabelsFor(MCHdArt::PictureHash(picture->Pixels, picture->Width, picture->Height),
+                                         found->second, files);
                 return std::move(*copy);
             }
         }

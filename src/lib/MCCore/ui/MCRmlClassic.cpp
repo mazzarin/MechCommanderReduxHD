@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ui/MCRmlClassic.h"
 
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlGameFonts.h"
 
 #include <RmlUi/Core/Context.h>
@@ -14,6 +15,19 @@ namespace
     constexpr const char* StageTag = "classic-stage";
     /// <summary>The stage's width in its own pixels, where it isn't 640 (a page filling a wide window).</summary>
     constexpr const char* StageWidthAttribute = "stage-width";
+
+    /// <summary>How much larger than their place whole letters may be: a hair, so a view just short of a whole scale has
+    /// it.</summary>
+    constexpr float LettersMostOver = 1.02f;
+    /// <summary>How much of their place's size whole letters must have (2 of 1080 lines' 2.25 is 0.89).</summary>
+    constexpr float LettersLeastShare = 0.85f;
+    /// <summary>The fewest window pixels a font pixel is drawn as.</summary>
+    constexpr int32_t LettersLeastTimes = 2;
+    /// <summary>The steps of a pixel a scale is taken to, so one worked out two ways (the words', their labels') is one.</summary>
+    constexpr float ScaleSteps = 1024.0f;
+    /// <summary>The scale from which letters are drawn as shapes, unless whole ones have this much of the size.</summary>
+    constexpr float ShapesFromScale = 4.0f;
+    constexpr float ShapesUnlessShare = 0.97f;
 
     /// <summary>
     /// CLASSIC's stage: a 640x480 box in the 1998 screens' pixels (its sheet places it at the window's corner), whose
@@ -44,7 +58,7 @@ namespace
             const Rml::Vector2i window = context->GetDimensions();
             const int stageWidth = std::max(GetAttribute<int>(StageWidthAttribute, MCRmlClassic::ScreenWidth), 1);
             const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, stageWidth);
-            MCRmlGameFonts::Refresh(MCRmlClassic::DrawnSharp(view, HdOn() && HdOn()()));
+            MCRmlClassic::FollowLettering(window, HdOn() && HdOn()());
 
             if (window == _Fitted && stageWidth == _FittedWidth)
             {
@@ -120,6 +134,66 @@ float MCRmlClassic::PixelsAStagePixel(Rml::Vector2i window, int stageWidth)
 bool MCRmlClassic::DrawnSharp(const MCView& view, bool hd)
 {
     return hd && view.Width > ScreenWidth && view.Height > ScreenHeight;
+}
+
+MCRmlGameFonts::MCLettering MCRmlClassic::LetteringOf(const MCView& view, bool hd)
+{
+    return DrawnSharp(view, hd) ? LetteringAt(static_cast<float>(view.Height) / static_cast<float>(ScreenHeight))
+                                : MCRmlGameFonts::MCLettering{};
+}
+
+MCRmlGameFonts::MCLettering MCRmlClassic::LetteringAt(float scale)
+{
+    using MCWay = MCRmlGameFonts::MCLettering::MCWay;
+
+    if (GSmoothFont != 0)
+    {
+        return {.Way = MCWay::Strokes};
+    }
+
+    scale = std::round(scale * ScaleSteps) / ScaleSteps;
+    const auto times = static_cast<int32_t>(std::floor(scale * LettersMostOver));
+    const float share = static_cast<float>(times) / scale;
+    const bool asShapes = scale >= ShapesFromScale && share < ShapesUnlessShare;
+
+    if (asShapes)
+    {
+        return {.Way = MCWay::Shapes, .Times = static_cast<int32_t>(std::lround(scale))};
+    }
+
+    if (times >= LettersLeastTimes && share >= LettersLeastShare)
+    {
+        return {.Way = MCWay::Whole, .Times = times, .Share = share};
+    }
+
+    return {.Way = MCWay::Strokes};
+}
+
+MCRmlClassic::MCPanePlace MCRmlClassic::PaneOf(int stageWidth)
+{
+    using MCClassicTokens::Campaign::WidestPlainHeight;
+    using MCClassicTokens::Campaign::WidestPlainWidth;
+    using MCClassicTokens::Screen::PaneWidth;
+
+    if (stageWidth <= FillingWidth(WidestPlainWidth, WidestPlainHeight))
+    {
+        return {.Left = MCClassicTokens::Screen::PaneLeft + stageWidth - ScreenWidth};
+    }
+
+    const double scale =
+        static_cast<double>(stageWidth) * WidestPlainHeight / (static_cast<double>(WidestPlainWidth) * ScreenHeight);
+    const int left = stageWidth - static_cast<int>(std::floor(PaneWidth * scale));
+    return {.Left = left, .Scale = static_cast<double>(stageWidth - left) / PaneWidth};
+}
+
+void MCRmlClassic::FollowLettering(Rml::Vector2i window, bool hd)
+{
+    const MCView view = ViewOf(window.x, window.y);
+    const MCRmlGameFonts::MCLettering stage = LetteringOf(view, hd);
+    const double pane = PaneOf(FillingWidth(window.x, window.y)).Scale;
+    MCRmlGameFonts::Refresh(stage, pane > 1.0 && DrawnSharp(view, hd)
+                                       ? LetteringAt(PixelsAStagePixel(window, ScreenWidth) * static_cast<float>(pane))
+                                       : stage);
 }
 
 void MCRmlClassic::Register(std::function<bool()> hd)

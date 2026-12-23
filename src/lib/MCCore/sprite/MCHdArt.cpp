@@ -45,6 +45,7 @@
 #include <unordered_set>
 
 int GHdArt = 0;
+int GSmoothFont = 0;
 
 namespace
 {

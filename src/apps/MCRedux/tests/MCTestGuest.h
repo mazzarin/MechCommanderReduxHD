@@ -12,6 +12,7 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
@@ -2322,5 +2323,25 @@ namespace MCTestGuest
         settle();
         CHECK(list->GetScrollTop() < scrolled);
         CHECK(fade->IsVisible());
+    }
+
+    /// <summary>
+    /// CAMPAIGNS opened from the main menu, package <paramref name="package"/>'s campaign in <paramref name="campaign"/>'s
+    /// slot picked and its NEW CAMPAIGN pressed, as a player starts one (SPEC-campaigns.md: the data changed in place).
+    /// </summary>
+    inline void NewFromCampaigns(std::string_view package, MCSaves::MCCampaign campaign)
+    {
+        MCCampaignsMenu::Open();
+        Settle();
+        const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
+        REQUIRE(screen.has_value());
+        const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen->get().Campaigns();
+        const auto found = std::ranges::find_if(campaigns, [&](const MCMainMenuModel::MCCampaignEntry& entry)
+                                                { return entry.Package == package && entry.Campaign == campaign; });
+        REQUIRE(found != campaigns.end());
+        screen->get().Pick(static_cast<int>(found - campaigns.begin()));
+        std::cout << std::format("  CAMPAIGNS: {} picked ({})\n", found->Name, found->Line());
+        screen->get().PressNew();
+        Settle();
     }
 }

@@ -3770,11 +3770,39 @@ void MCVulkanRenderer::Copy(MCWindow& target, const MCCopyCommand& command)
             }
 
             Add(surface, source->Kind, source->Index, at, from, op | IndexOnly, color, 0, 0);
+
+            // The words painted in it: 1998's own pixels, as the words written round them are (Glyph).
+            if (const std::optional<MCRect> words = WordsCopied(surface, command))
+            {
+                const int32_t acrossBy = command.X - rect.X0;
+                const int32_t downBy = command.Y - rect.Y0;
+                const Quad wordsAt = {words->X0 + acrossBy, words->Y0 + downBy, words->X1 + acrossBy,
+                                      words->Y1 + downBy};
+                const Quad wordsFrom = {words->X0, words->Y0, 1, 1};
+                Add(surface, source->Kind, source->Index, wordsAt, wordsFrom, op, color, 0, 0);
+            }
+
             return;
         }
     }
 
     Add(surface, source->Kind, source->Index, at, from, op, color, 0, 0);
+}
+
+std::optional<MCRect> MCVulkanRenderer::WordsCopied(uint16_t surface, const MCCopyCommand& command) const
+{
+    const std::shared_ptr<const MCTexture> texture = command.Source.get().Texture.lock();
+
+    if (texture == nullptr || !texture->Words.has_value() || !WholePixelScreen(surface))
+    {
+        return std::nullopt;
+    }
+
+    const MCRect& words = *texture->Words;
+    const MCRect& copied = command.SourceRect;
+    const MCRect part{std::max(words.X0, copied.X0), std::max(words.Y0, copied.Y0), std::min(words.X1, copied.X1),
+                      std::min(words.Y1, copied.Y1)};
+    return part.X1 >= part.X0 && part.Y1 >= part.Y0 ? std::optional(part) : std::nullopt;
 }
 
 void MCVulkanRenderer::FillHoles(uint16_t surface, const Quad& at)
@@ -4949,6 +4977,17 @@ bool MCVulkanRenderer::DrawnLarger(uint16_t surface) const
 bool MCVulkanRenderer::SharpScreenSurface(uint16_t surface) const
 {
     return _ScaledScreen && _Surfaces[surface].Key == _ScaledScreen;
+}
+
+bool MCVulkanRenderer::WholePixelScreen(uint16_t surface) const
+{
+    constexpr long LeastWhole = 2;
+    const long whole = std::lround(_ScreenScaleX);
+    // As PlaceSurfaces sizes it: every window pixel then takes exactly that many.
+    const auto exact = [whole](int32_t extent, float scale)
+    { return std::lround(static_cast<float>(extent) * scale) == static_cast<long>(extent) * whole; };
+    return GSmoothFont == 0 && SharpScreenSurface(surface) && whole >= LeastWhole &&
+           exact(_ScreenRight, _ScreenScaleX) && exact(_ScreenBottom, _ScreenScaleY);
 }
 
 bool MCVulkanRenderer::AddHd(uint16_t surface, const MCHdArt::Frame& frame, const Quad& at, const Quad& from,
@@ -6748,8 +6787,9 @@ void MCVulkanRenderer::Glyph(MCWindow& target, const MCGlyphCommand& command)
         before = TableRow(*command.Table);
 
         // Port-only: on a sharp screen, the text is shown from its glyphs redrawn sharp (whole, the drawn part shown);
-        // the original's draw keeps the indices.
-        if (SharpScreenSurface(surface))
+        // the original's draw keeps the indices. Where each of its pixels shows as a whole number of the screen's, the
+        // original's draw shows it: 1998's letters, every stroke alike.
+        if (SharpScreenSurface(surface) && !WholePixelScreen(surface))
         {
             if (const std::optional<MCSharpPictures::MCFontGlyph> glyph =
                     MCSharpPictures::FontGlyph(font, command.Character);

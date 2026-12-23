@@ -22,6 +22,7 @@
 #include "object/MCMasterComponent.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlGameFonts.h"
 
 #include <algorithm>
 #include <array>
@@ -417,6 +418,24 @@ void MCClassicParts::PaintPips(MCPainter& painter, int x, int y, int pips)
     }
 }
 
+int MCClassicParts::MCRunPlaces::LeftOf(const MCSmuti::MCRun& run, MCRmlGameFonts::MCPart part)
+{
+    // Letters as large as their place: where the formatter put them.
+    if (run.Font == nullptr || MCRmlGameFonts::Lettering(part).Share == 1.0f)
+    {
+        return run.X;
+    }
+
+    const int width = run.Font->Width(run.Text);
+    const int shown = MCRmlGameFonts::WidthShown(width, part);
+    const bool goesOn = _Line == run.Y && _End == run.X;
+    const int left = goesOn ? _ShownEnd : run.X + (run.Centred ? (width - shown) / 2 : 0);
+    _Line = run.Y;
+    _End = run.X + width;
+    _ShownEnd = left + shown;
+    return left;
+}
+
 void MCClassicParts::PaintDescription(MCPainter& painter, std::string_view description, int x, int y, int width,
                                       int height)
 {
@@ -439,11 +458,13 @@ void MCClassicParts::PaintDescription(MCPainter& painter, std::string_view descr
     formatter.Runs.reset();
     MCPainter view = painter.Clipped(x, y, width, height).At(x, y);
 
+    MCRunPlaces places;
+
     for (const MCSmuti::MCRun& run : runs)
     {
         if (run.Font != nullptr)
         {
-            view.Text(run.X, run.Y, *run.Font, run.Text);
+            view.Text(places.LeftOf(run, view.Part()), run.Y, *run.Font, run.Text);
         }
     }
 }
@@ -455,7 +476,7 @@ void MCClassicParts::PaintTile(MCPainter& painter, const MCLogPart& part, bool f
     const auto writeName = [&painter](std::string_view name)
     {
         const std::string text(name);
-        painter.Text((TileWidth - GreenFont->Width(text)) / 2, NameTop, *GreenFont, text);
+        painter.Text((TileWidth - MCRmlGameFonts::WidthShown(*GreenFont, text)) / 2, NameTop, *GreenFont, text);
     };
 
     if (!isMech)

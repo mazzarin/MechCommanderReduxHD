@@ -5,6 +5,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlMenus.h"
 
@@ -48,6 +49,12 @@ namespace MCMenusPictures
 
     /// <summary>A remade screen's recorded frames' windows (SPEC-menus.md, "Testing"): 4:3, 16:9 and 5:4.</summary>
     inline constexpr std::array<MCWindowSize, 3> FrameWindows = {{{640, 480}, {1280, 720}, {1280, 1024}}};
+
+    /// <summary>--smooth-font off: 1998's pixel letters over the HD art; else the smooth ones a release has.</summary>
+    inline void SetSmoothFontFromOption()
+    {
+        GSmoothFont = MCTest::Option("smooth-font") == std::optional<std::string_view>("off") ? 0 : 1;
+    }
 
     inline constexpr uint32_t FnvBasis = 0x811c9dc5;
     inline constexpr uint32_t FnvPrime = 0x01000193;

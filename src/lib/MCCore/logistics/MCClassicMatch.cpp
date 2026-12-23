@@ -9,6 +9,7 @@
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
 #include "main/MCMPPlayerLights.h"
+#include "ui/MCRmlGameFonts.h"
 #include "MCPort.h"
 
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
@@ -144,10 +145,15 @@ void MCClassicMatch::TypeAtEnd(Rml::Element& box)
 
 void MCClassicMatch::MCChatBox::Place(int32_t left, int32_t top, int32_t extra)
 {
-    if (left == _Left && top == _Top && extra == _Extra)
+    // The caret stands by the letters as they're drawn, which a window's size changes.
+    const float share = MCRmlGameFonts::Lettering().Share;
+
+    if (left == _Left && top == _Top && extra == _Extra && share == _Share)
     {
         return;
     }
+
+    _Share = share;
 
     _Left = left;
     _Top = top;
@@ -197,8 +203,11 @@ bool MCClassicMatch::MCChatBox::Update(bool focused, const std::string& typed, u
 std::vector<std::string_view> MCClassicMatch::MCChatBox::Broken(std::string_view line, bool atSpaces) const
 {
     const MCGuiFont& font = *WhiteFont;
-    const int32_t firstRow = MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess;
-    const int32_t row = MCClassicTokens::ChatBox::Width + _Extra - TextX;
+    // Letters a hair larger than their place (a view just short of a whole scale) have that much less of it.
+    const float larger = std::max(MCRmlGameFonts::Lettering().Share, 1.0f);
+    const auto fitted = [larger](int32_t width) { return static_cast<int32_t>(static_cast<float>(width) / larger); };
+    const int32_t firstRow = fitted(MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess);
+    const int32_t row = fitted(MCClassicTokens::ChatBox::Width + _Extra - TextX);
     std::vector<std::string_view> broken;
 
     if (line.empty())
@@ -292,7 +301,8 @@ void MCClassicMatch::MCChatBox::Layout()
 
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
     const std::vector<std::string_view> measured = Broken(shown, false);
-    _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
+    _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX)
+                                        : MCRmlGameFonts::WidthShown(font, measured.back()) + TextX + 1);
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }
 
@@ -343,16 +353,19 @@ void MCClassicMatch::PaintChatWindow(MCPainter& painter, const MCChatWindow& cha
     const int offset = chat.Scroll.Offset();
     MCPainter view = window.Clipped(ChatInset, ChatInset, historyWidth, paneHeight).At(ChatInset, ChatInset - offset);
 
+    MCClassicParts::MCRunPlaces places;
+
     for (const MCHistoryRun& piece : chat.Runs)
     {
         const MCSmuti::MCRun& run = piece.Run;
+        const int left = places.LeftOf(run);
 
         if (run.Y + piece.Shown <= offset || run.Y >= offset + paneHeight)
         {
             continue;
         }
 
-        view.Clipped(run.X, run.Y, MCPainter::Uncut, piece.Shown).Text(run.X, run.Y, *run.Font, run.Text);
+        view.Clipped(left, run.Y, MCPainter::Uncut, piece.Shown).Text(left, run.Y, *run.Font, run.Text);
     }
 
     MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, paneHeight, chat.Scroll);
