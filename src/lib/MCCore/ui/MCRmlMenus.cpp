@@ -462,10 +462,53 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
 
     // Port-only: a layer with nothing shown is left alone (the menus' screens, kept through a battle: walked every frame
     // of it before).
-    for (MCRmlLayer* const layer : {_Deck.get(), _Mission.get(), _Menus.get()})
+    // PROBE (scratch): MC_REST_OFF=1 updates every layer as before; each layer's update timed; MC_REST_COUNT=1 says what
+    // each layer keeps, every 600th frame.
+    static const bool everyLayer = SDL_getenv("MC_REST_OFF") != nullptr;
+    static const bool counted = SDL_getenv("MC_REST_COUNT") != nullptr;
+    static uint32_t frames = 0;
+    const std::array<std::pair<MCRmlLayer*, const char*>, 3> layers = {{{_Deck.get(), "overlay.deck"},
+                                                                        {_Mission.get(), "overlay.mission"},
+                                                                        {_Menus.get(), "overlay.menus"}}};
+    constexpr uint32_t CountEvery = 600;
+
+    if (counted && frames++ % CountEvery == 0)
     {
-        if (layer->NeedsUpdate())
+        for (const auto& [layer, name] : layers)
         {
+            std::string line = std::format("elements {} (shows {}):", name, layer->Showing());
+            Rml::Context& context = layer->Context();
+
+            for (int at = 0; at < context.GetNumDocuments(); ++at)
+            {
+                std::vector<Rml::Element*> left = {context.GetDocument(at)};
+                size_t count = 0;
+
+                while (!left.empty())
+                {
+                    Rml::Element* const element = left.back();
+                    left.pop_back();
+                    ++count;
+
+                    for (int child = 0; child < element->GetNumChildren(true); ++child)
+                    {
+                        left.push_back(element->GetChild(child));
+                    }
+                }
+
+                line += std::format(" {}={}{}", context.GetDocument(at)->GetSourceURL(), count,
+                                    context.GetDocument(at)->IsVisible() ? "" : " hidden");
+            }
+
+            MCFrameLog::Line(line);
+        }
+    }
+
+    for (const auto& [layer, name] : layers)
+    {
+        if (everyLayer || layer->NeedsUpdate())
+        {
+            const MCFrameLog::Scope part(name);
             layer->Update();
         }
     }

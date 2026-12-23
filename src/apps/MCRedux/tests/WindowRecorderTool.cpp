@@ -1317,6 +1317,13 @@ TEST_CASE_ISOLATED("tool: --record-window records the window through BEGIN MISSI
     MCTestGame::BootOptions.WindowWidth = width;
     MCTestGame::BootOptions.WindowHeight = height;
     MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
+
+    // PROBE (scratch): the menus in CLASSIC, as players start.
+    if (SDL_getenv("MC_REST_CLASSIC") != nullptr)
+    {
+        MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    }
+
     const std::optional<std::string_view> packOption = MCTest::Option("record-window-pack");
     const bool hd = packOption.has_value();
 
