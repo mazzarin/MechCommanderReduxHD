@@ -1043,6 +1043,16 @@ namespace
         return manager;
     }
 
+    /// <summary>BOB's game tells this one which rules and features it has: this build's.</summary>
+    void BobSaysWhatItHas(Host& bob, const MCSessionManager& manager)
+    {
+        MCMPPlayerRulesMessage rules{};
+        rules.Header = PlainHeader(MCMPMessageType::PlayerRules);
+        rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
+        rules.Features = MCMatchFeature::Supported;
+        bob.SendTo(manager.MyPlayerID, rules);
+    }
+
     /// <summary>
     /// Port-only (SPEC-rematch.md): this game in <paramref name="bob"/>'s match on <paramref name="port"/> as ANN, BOB's
     /// build taking REMATCH for every player, the match started (the campaign mission standing in for it).
@@ -1057,11 +1067,7 @@ namespace
         REQUIRE(SettleUntil([&] { return manager.TryLobbyJoin("ANN", false) == MCLobbyJoin::Joined; }));
         game->InMission = true;
         IsMPlayerGame = true;
-        MCMPPlayerRulesMessage rules{};
-        rules.Header = PlainHeader(MCMPMessageType::PlayerRules);
-        rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
-        rules.Features = MCMatchFeature::Supported;
-        bob.SendTo(manager.MyPlayerID, rules);
+        BobSaysWhatItHas(bob, manager);
         REQUIRE(SettleUntil([&] { return !game->PlayerFeatures.empty(); }));
         MCRoomEnd::MatchStarts();
         return manager;
@@ -1414,8 +1420,8 @@ namespace
     /// </summary>
     void CheckHostsGameGone(std::string_view port, bool loading)
     {
-        // The silence, and the takeover's steps.
-        constexpr auto Soon = std::chrono::seconds(6);
+        // The silence, as long as the one before the word (the load's), and the takeover's steps.
+        constexpr auto Soon = std::chrono::seconds(8);
         constexpr auto Loading = std::chrono::seconds(4);
         MCServiceScript::ListScript list;
         MCFakeGames::MCFakeGamesService service;
@@ -1440,6 +1446,8 @@ namespace
         match->PrepareScenarioReceived = loading;
         match->InMission = !loading;
 
+        // His game speaks up to its end, as one does with its pings.
+        BobSaysWhatItHas(bob, manager);
         bobsGame.Game->KeepPlace(true);
         bobsGame.Game->End();
         auto since = std::chrono::steady_clock::now();
