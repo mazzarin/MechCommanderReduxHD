@@ -241,6 +241,16 @@ namespace
     constexpr std::string_view SavePlanetBlock = "Planet";
     constexpr std::string_view SavePlanetEntry = "Setting";
 
+    /// <summary>
+    /// How many 'Mechs a save's campaign file names, in the bay and in the drop (each block's entry), and each one's own
+    /// block (this and its index) with the packet its profile is in, counted from the campaign file's next.
+    /// </summary>
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> SaveMechCounts{
+        {{"Mechs", "NumMechs"}, {"AssMechs", "NumAssMechs"}}};
+    constexpr std::string_view SaveMechBlock = "Mech";
+    constexpr std::string_view SaveMechPacketEntry = "PacketNum";
+    constexpr std::string_view SaveProfileEntry = "Profile";
+
     /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
     constexpr int32_t LeastSavePackets = 2;
 
@@ -555,6 +565,52 @@ namespace
     };
 
     /// <summary>
+    /// Port fix (Redux HD): why the load of a seat's save would end the game at one of its 'Mechs (the entries of its
+    /// campaign file <paramref name="campaign"/>, each a packet of <paramref name="file"/>'s): MCLogMechList::AddMech
+    /// stops it at a profile with no [General] block. Single player's own saves have none such; a co-op save comes from
+    /// another game. None: each 'Mech reads.
+    /// </summary>
+    std::optional<std::string> MechRefusal(MCPacketFile& file, MCFitIniFile& campaign)
+    {
+        size_t mechs = 0;
+
+        for (const auto& [block, count] : SaveMechCounts)
+        {
+            mechs += campaign.SeekBlock(block) == 0 ? campaign.Read<uint32_t>(count).value_or(0) : 0;
+        }
+
+        const auto packets = static_cast<uint32_t>(file.GetNumPackets());
+
+        for (size_t index = 0; index < mechs; index++)
+        {
+            const std::string entry = IndexedBlock(SaveMechBlock, index);
+            const std::expected<uint32_t, std::string> number =
+                ReadEntry<uint32_t>(campaign, entry, SaveMechPacketEntry);
+
+            if (!number.has_value())
+            {
+                return std::format("its campaign file: {}", number.error());
+            }
+
+            // (A profile of the game's own instead of a packet: a start file's way, never a seat's save's.)
+            const uint32_t packet = *number + SaveCampaignPacket + 1;
+            std::optional<std::vector<uint8_t>> profile =
+                packet < packets && !campaign.Read<std::string>(SaveProfileEntry).has_value()
+                    ? PacketBytes(file, static_cast<int32_t>(packet))
+                    : std::nullopt;
+            MCFitIniFile mech;
+
+            if (!profile.has_value() || mech.OpenImage(SeatImageName, std::move(*profile)) != 0 ||
+                mech.SeekBlock(SaveGeneralBlock) != 0)
+            {
+                return std::format("its {} has no [{}]", entry, SaveGeneralBlock);
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
     /// The mission and planet seat's image <paramref name="image"/> is a save of (its campaign file's [General]
     /// MissionNumber and [Planet] Setting), checked as the load opens a save (its length, checksum and table) and its
     /// campaign file read; or why it isn't a save.
@@ -605,6 +661,11 @@ namespace
         if (const std::optional<std::string> missing = FirstMissing(mission, planet); missing.has_value())
         {
             return std::unexpected(std::format("its campaign file: {}", *missing));
+        }
+
+        if (std::optional<std::string> refused = MechRefusal(file, campaign); refused.has_value())
+        {
+            return std::unexpected(std::move(*refused));
         }
 
         return MCSeatFacts{.Mission = *mission, .Planet = *planet};
@@ -1150,6 +1211,17 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
         result != 0)
     {
         return Refused(std::format("a seat's image was refused by the load ({})", CodeText(result)));
+    }
+
+    // Port fix (Redux HD): nor one with a 'Mech without an engine: 'MECH BAY reads every 'Mech's.
+    for (const MCLogMechList& mechs : {std::cref(*company.ForceMechList), std::cref(*company.MechList)})
+    {
+        if (const auto bare = std::ranges::find_if(mechs.Mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                                                   { return MCMechBay::EngineOf(*mech) == nullptr; });
+            bare != mechs.Mechs.end())
+        {
+            return Refused(std::format("a seat's image refused: its {} has no engine", (*bare)->MechName));
+        }
     }
 
     CopiesInFileOrder(company);
