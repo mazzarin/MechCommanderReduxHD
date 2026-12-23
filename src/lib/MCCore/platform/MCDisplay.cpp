@@ -164,6 +164,7 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
         display->_MinHeight = options.Height;
         display->_MaxHeight = std::max(options.MaxHeight, 0);
         display->_FollowDisplayScale = options.FollowDisplayScale;
+        display->_Stretch = options.Stretch;
         display->SetInterfaceScale(options.InterfaceScale);
         SDL_SetWindowMinimumSize(window, options.Width, options.Height);
         SDL_SyncWindow(window);
@@ -260,7 +261,8 @@ namespace
 
         const auto whole = static_cast<int>(std::lround(static_cast<double>(pixelHeight) / autoLines));
         const int lines = pixelHeight / whole;
-        const int tallest = fit.OwnPixels ? most : std::min(most, autoLines);
+        const bool exact = pixelWidth % whole == 0 && pixelHeight % whole == 0;
+        const int tallest = fit.OwnPixels && (exact || !fit.OnlyExact) ? most : std::min(most, autoLines);
         return lines >= fit.MinHeight && lines <= tallest && pixelWidth / whole >= fit.MinWidth ? whole : 0;
     }
 }
@@ -283,7 +285,8 @@ MCScreenFit MCDisplay::ScreenFit() const
                        .MaxHeight = _MaxHeight,
                        .FollowDisplayScale = _FollowDisplayScale,
                        .InterfaceScale = _InterfaceScale,
-                       .OwnPixels = !SharpScreen() || GSmoothFont == 0};
+                       .OwnPixels = !SharpScreen() || GSmoothFont == 0,
+                       .OnlyExact = SharpScreen() && _Stretch};
 }
 
 void MCDisplay::WindowScreenSize(int& width, int& height) const
