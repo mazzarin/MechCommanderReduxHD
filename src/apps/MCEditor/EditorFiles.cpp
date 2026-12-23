@@ -288,6 +288,42 @@ CString QuickOrdersPath(const CString& scriptName)
     return EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + scriptName + QUICK_ORDERS_EXTENSION;
 }
 
+std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
+{
+    for (const EditorSaveFile& file : files)
+    {
+        // A file named without a folder is in the current one.
+        const fs::path folder = fs::path(static_cast<LPCTSTR>(file.path)).parent_path();
+
+        if (!folder.empty() && !makeFolder(folder))
+        {
+            return file.path;
+        }
+
+        const DWORD access = file.how == EditorFileWrite::Replaced ? GENERIC_WRITE | DELETE : GENERIC_WRITE;
+        const DWORD sharing =
+            file.how == EditorFileWrite::Alone ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        const HANDLE opened =
+            CreateFileA(file.path, access, sharing, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const bool made = GetLastError() != ERROR_ALREADY_EXISTS;
+
+        if (opened == INVALID_HANDLE_VALUE)
+        {
+            return file.path;
+        }
+
+        CloseHandle(opened);
+
+        if (made)
+        {
+            // One that can't be deleted again stays empty until the save writes it.
+            DeleteFileA(file.path);
+        }
+    }
+
+    return std::nullopt;
+}
+
 bool IsGameFolder(const CString& folder)
 {
     return isFile(toPath(folder) / SYSTEM_CONFIG);

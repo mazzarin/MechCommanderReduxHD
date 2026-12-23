@@ -18,10 +18,6 @@ namespace
     /// <summary>A map file's extension.</summary>
     const char* const MAP_EXTENSION = ".fit";
 
-    /// <summary>The files a mission is made of in Data\Missions, deleted with it.</summary>
-    inline constexpr const char* MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
-                                                            "_INIT.abi", "_STR.abi", "_Var.abi"};
-
     /// <summary>The game's own maps and missions, which a map may not be saved as (any case) (0x0052f528).</summary>
     inline constexpr const char* RESERVED_NAMES[] = {
         "AceHunt",  "Achilles", "Bakwoods",  "brf0101",   "brf0102",   "brf0103",  "brf0104",  "brf0105",  "brf0106",
@@ -323,7 +319,7 @@ void SaveDialog::OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
                     DeleteFile(mapBase + extension);
                 }
 
-                for (const char* suffix : MISSION_FILE_SUFFIXES)
+                for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
                 {
                     DeleteFile(missionBase + suffix);
                 }

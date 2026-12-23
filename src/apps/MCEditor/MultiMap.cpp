@@ -87,6 +87,12 @@ namespace
         const CString folder = dataPath() + "\\Data\\Missions\\";
         return {folder + "is" + (name + ".txt"), folder + "c" + (name + ".txt")};
     }
+
+    /// <summary>A match map's save game, <paramref name="name"/>.mpk.</summary>
+    CString matchSavePathOf(const CString& name)
+    {
+        return dataPath() + "\\Data\\Savegame\\" + name + ".mpk";
+    }
 }
 
 MultiMap::MultiMap(int32_t maxRow, int32_t maxCol) : EditorMap(maxRow, maxCol)
@@ -285,12 +291,21 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     return true;
 }
 
+std::vector<EditorSaveFile> MultiMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
+{
+    std::vector<EditorSaveFile> files = EditorMap::missionFiles(database, name, save);
+    const auto [team1Path, team2Path] = dispatchPaths(name);
+    files.push_back({team1Path, EditorFileWrite::Alone});
+    files.push_back({team2Path, EditorFileWrite::Alone});
+    files.push_back({matchSavePathOf(name), EditorFileWrite::Alone});
+    return files;
+}
+
 void MultiMap::writeSave(const CString& name, const char* saveName, MissionSave kind)
 {
-    const CString path = dataPath();
-    const std::vector<char> save = readTemplate(path + "\\Teditor\\MPK.txt");
+    const std::vector<char> save = readTemplate(dataPath() + "\\Teditor\\MPK.txt");
     const CString gameName = saveName != nullptr ? CString(saveName) : name;
-    const CString savePath = path + "\\Data\\Savegame\\" + gameName + ".mpk";
+    const CString savePath = matchSavePathOf(gameName);
     std::string needs = MCNeedsWords(MCMapNeedsOf(contents()));
 
     // Port-only (Redux HD): a Quick Save keeps the needs of the save it replaces, read before it is written over.
@@ -409,7 +424,7 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     thirdSide = ThirdSideOfColumns(mission.m_ThirdSide, mission.m_ThirdSideAlly);
     const long missionId = mission.m_MissionID;
     mission.Close();
-    const CString savePath = dataPath() + "\\Data\\Savegame\\" + name + ".mpk";
+    const CString savePath = matchSavePathOf(name);
 
     // The save's text up to its FITend line; what it doesn't give stays as it is. Port: the original read it as lines up to
     // one with a FITend in it, which the name of a map called FITend1 is, before the points; and opened it as text, which a

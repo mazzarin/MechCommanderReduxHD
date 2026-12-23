@@ -2,6 +2,7 @@
 
 #include <list>
 
+#include "EditorFiles.h"
 #include "EditorTile.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
@@ -117,6 +118,11 @@ public:
     /// <summary>The most players the mission may have.</summary>
     /// <remarks>Virtual table slot 6. Nothing in the editor calls it.</remarks>
     virtual int32_t maxPlayers() = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the files <see cref="saveMission"/> writes for mission <paramref name="name"/>, for the
+    /// document to check before its save writes any; the base's are the units' orders (<see cref="writeUnits"/>).
+    /// </summary>
+    virtual std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save);
     /// <summary>
     /// Draws the mission's marks (its drop zones and the like) on the tactical map picture <paramref name="image"/>
     /// (<paramref name="width"/> x <paramref name="height"/>, 3 bytes a pixel).
@@ -258,8 +264,7 @@ public:
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>
-    /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written, or the last Quick Save's
-    /// couldn't be replaced.
+    /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.
     /// </remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
     /// <summary>
@@ -768,6 +773,8 @@ public:
     /// it, on a file it can't write; the original stopped without a word or went on.
     /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
+    /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
+    std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>
     /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
     /// overlays) and hasn't too many game play objects.
