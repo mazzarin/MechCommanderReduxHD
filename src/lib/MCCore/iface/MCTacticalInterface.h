@@ -480,6 +480,13 @@ private:
     void HandleClick(MCGuiEvent& event);
     /// <summary>Sends <paramref name="order"/> as a forced order to the selected movers' pilots (and the server).</summary>
     void QueueForcedOrder(MCTacticalOrder& order);
+    /// <summary>
+    /// Port-only (Redux HD): the mouse taken off the battle (a menu over it or MODERN's deck has it): it's over nothing,
+    /// nothing is named, lit in the bar or shows its health bar. The pointer stays as it was.
+    /// </summary>
+    void MouseOffBattle();
+    /// <summary>No building shows its health bar for the mouse any more (<see cref="_HighlightedObject"/>).</summary>
+    void DropHighlight();
     /// <summary>Picks the cursor for the mode over what the mouse is on (<see cref="UpdateMouseState"/>'s end).</summary>
     void UpdateCursor(MCGuiObject& window, MCVector2D mousePos);
     /// <summary>The cursor over an ally or a plain spot, by the mode.</summary>

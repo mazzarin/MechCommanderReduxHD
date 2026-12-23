@@ -5,6 +5,7 @@
 #include "camera/MCMainWindow.h"
 #include "gui/MCFloatHelp.h"
 #include "gui/MCFontGlyphs.h"
+#include "gui/MCGuiChatWindow.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "linkup/MCFidpPlayer.h"
@@ -32,6 +33,20 @@ namespace
     void SetCursor(MCInterfaceCursor cursor)
     {
         GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(cursor));
+    }
+
+    /// <summary>Whether <paramref name="object"/> is CLASSIC's CHAT, its typed line or its TEAM button.</summary>
+    bool OverChat(std::shared_ptr<MCGuiObject> object)
+    {
+        const std::shared_ptr<MCTacticalMap> map = ::TacticalMap();
+        const std::shared_ptr<MCGuiObject> chat = map != nullptr ? map->ChatWindow.Lock() : nullptr;
+
+        while (object != nullptr && object != chat)
+        {
+            object = object->ParentObject();
+        }
+
+        return object != nullptr;
     }
 
     /// <summary>A string table entry formatted with a mover's name (the original's 254-byte buffer).</summary>
@@ -114,12 +129,11 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
     if (!mouseEvent.has_value())
     {
-        // Port-only (Redux HD): over MODERN's deck, the battle is over nothing (SPEC-menus.md, "The order mode").
-        if (DeckHasMouse())
+        // Port-only (Redux HD): over MODERN's deck, the battle is over nothing (SPEC-menus.md, "The order mode"); so it is
+        // under a menu, a question or a notice over it, which has the mouse wherever it is.
+        if (DeckHasMouse() || MCInput::LayerShowsScreen())
         {
-            HideTags();
-            MouseTarget = MCMouseTarget::Nothing;
-            MouseObject.reset();
+            MouseOffBattle();
             return;
         }
 
@@ -137,6 +151,14 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
         if (cursorEvent.Target.expired())
         {
+            return;
+        }
+
+        // Port-only (Redux HD): over CLASSIC's CHAT, the arrow, as over the page's tabs: no order goes there.
+        if (OverChat(cursorEvent.TargetObject()))
+        {
+            MouseOffBattle();
+            SetCursor(MCInterfaceCursor::Normal);
             return;
         }
 
@@ -373,12 +395,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
                             }
                         }
 
-                        if (const std::shared_ptr<MCGameObject> highlighted = LockObject(_HighlightedObject);
-                            highlighted != nullptr)
-                        {
-                            highlighted->SetSelected(0);
-                            _HighlightedObject.reset();
-                        }
+                        DropHighlight();
 
                         // A turret shows its tag only while deployed (or fixed).
                         if (object->ObjectClass != MCObjectClass::Turret ||
@@ -545,11 +562,9 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         CaptureBlocked = object->GetCaptureBlocker(HomeTeam()->Alignment) != nullptr;
     }
 
-    if (const std::shared_ptr<MCGameObject> highlighted = LockObject(_HighlightedObject);
-        highlighted != nullptr && (object == nullptr || object->IsBuilding() == 0))
+    if (object == nullptr || object->IsBuilding() == 0)
     {
-        highlighted->SetSelected(0);
-        _HighlightedObject.reset();
+        DropHighlight();
     }
 
     if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
@@ -563,6 +578,28 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
     }
 
     UpdateCursor(*window, mousePos);
+}
+
+auto MCTacticalInterface::MouseOffBattle() -> void
+{
+    HideTags();
+    DropHighlight();
+    MouseTarget = MCMouseTarget::Nothing;
+    MouseObject.reset();
+
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->HighlightId = -1;
+    }
+}
+
+auto MCTacticalInterface::DropHighlight() -> void
+{
+    if (const std::shared_ptr<MCGameObject> highlighted = LockObject(_HighlightedObject); highlighted != nullptr)
+    {
+        highlighted->SetSelected(0);
+        _HighlightedObject.reset();
+    }
 }
 
 auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos) -> void

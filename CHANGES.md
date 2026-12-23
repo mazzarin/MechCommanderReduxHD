@@ -119,6 +119,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   scroll bar (mechs, pilots, vehicles, inventory, a mech's weapon list in the repair bay and briefing, saved games, the
   tactical map's info and salvage pages, the mission results, the multiplayer game list) it scrolls a row or line per
   notch, as the scroll arrows do. A list inside another list scrolls first.
+- **Redux HD.** Over the pause, a match's MENU and any other menu or question over a battle, the pointer is the menus'
+  arrow, and nothing under it answers: it shows no name or health bar for what's there, and doesn't scroll the map at the
+  screen's edges. Before, the pointer was still the battle's. It's the arrow over the battle's CHAT too.
 
 ### Keyboard
 

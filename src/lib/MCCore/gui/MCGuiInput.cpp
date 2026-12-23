@@ -96,6 +96,8 @@ namespace
     /// <summary>Whether the mouse buttons were down when <see cref="CheckMouse"/> last looked.</summary>
     bool LeftMouseButtonDown = false;
     bool RightMouseButtonDown = false;
+    /// <summary>OldMouseX and OldMouseY's place that no mouse is at: its next look is a move, wherever it stands.</summary>
+    constexpr int NotSeen = -1;
 
     /// <summary>Alt+Enter switches between full screen and a window (always on in MCX.EXE).</summary>
     constexpr bool AllowMagicWindowSwitching = true;
@@ -741,9 +743,9 @@ auto ScrollScreen() -> void
         return;
     }
 
-    // Port-only: the pause takes the mouse, so the cursor's last place (at an edge, say) doesn't scroll on under it; so
-    // does the touchpad notice (iface/MCTouchpadNotice.h).
-    if (MCPauseScreen::Shows() || MCTouchpadNotice::Shows())
+    // Port-only: a menu, a question or a notice over the battle takes the mouse, so its place (at an edge, say) doesn't
+    // scroll the view under it.
+    if (MCInput::LayerShowsScreen())
     {
         return;
     }
@@ -1228,6 +1230,24 @@ auto CheckMouse() -> void
         event.X = MouseScreenX;
         event.Y = MouseScreenY;
         DispatchGuiEvent(event);
+    }
+
+    // Port-only: with a remade screen up the mouse is that one's, the game's cursor following it all the same (it has to
+    // be in place as the screen closes). What the game had under it is left, and gone into again, moved or not, once the
+    // screen has closed.
+    if (MCInput::LayerShowsScreen())
+    {
+        MCGuiSystem& gui = GuiSystem();
+
+        if (const std::shared_ptr<MCGuiObject> current = gui.CurrentObject(); current != nullptr)
+        {
+            current->Leave();
+            gui.SetCurrentObject({});
+        }
+
+        OldMouseX = NotSeen;
+        OldMouseY = NotSeen;
+        return;
     }
 
     if (OldMouseX != MouseScreenX || OldMouseY != MouseScreenY)
