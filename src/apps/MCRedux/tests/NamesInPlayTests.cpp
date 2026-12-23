@@ -33,11 +33,13 @@
 #include "network/MCNameFilter.h"
 #include "network/MCRoomEnd.h"
 #include "object/MCMover.h"
+#include "platform/MCFileSystem.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <ranges>
@@ -118,12 +120,14 @@ namespace
     }
 
     /// <summary>
-    /// The name the player entered before a launcher starts the game: saved as it starts, in the test's own user folder,
-    /// before it reads the launcher's.
+    /// The name a player entered before the start a test then makes: kept in the tests' user folder, as that start has it
+    /// (a launcher's name is kept while the game starts).
     /// </summary>
-    void EnteredBefore(std::string name)
+    void EnteredBefore(std::string_view name)
     {
-        MCTestGame::BootOptions.Started = [name = std::move(name)] { SaveUserName(name); };
+        std::filesystem::create_directories(MCTestGame::UserFolder());
+        MCFileSystem::SetUserRoot(MCTestGame::UserFolder());
+        SaveUserName(name);
     }
 
     /// <summary>This game's player's name as DirectPlay has it, which it tells everyone who joins.</summary>
