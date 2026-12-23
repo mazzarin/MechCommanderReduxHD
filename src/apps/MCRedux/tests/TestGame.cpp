@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../MCGameFolder.h"
 #include "iface/MCInterfaceTypes.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
@@ -655,7 +656,7 @@ namespace MCTestGame
             const std::filesystem::path root =
                 option ? MCFileSystem::FromUtf8(*option) : std::filesystem::current_path();
 
-            if (!std::filesystem::is_regular_file(root / "SYSTEM.CFG"))
+            if (!MCGameFolder::HasGameData(root))
             {
                 return false;
             }
@@ -909,7 +910,11 @@ namespace MCTestGame
             afterBoot();
         }
 
-        // The intro movie (if any) and the main menu's entrance.
+        // The intro movies are looked for where there are none, as in an install without them: the CD's last four and a
+        // half minutes, and the time they take changes the frames recorded after them.
+        const std::string moviePath = std::exchange(CDmoviePath, "no movies\\");
+
+        // The main menu's entrance.
         for (int32_t frame = 0; frame < 3000; frame++)
         {
             RunFrame(1.0f / 15.0f);
@@ -917,10 +922,12 @@ namespace MCTestGame
             if (Mission()->State == MCMissionState::Logistics && MainMenuUp() && GuiSystem().SmackerWindow == nullptr &&
                 !MCScreenChange::Running())
             {
+                CDmoviePath = moviePath;
                 return true;
             }
         }
 
+        CDmoviePath = moviePath;
         std::cout << "  logistics never came up (mission state " << std::to_underlying(Mission()->State) << ")\n";
         return false;
     }
