@@ -310,6 +310,36 @@ TEST_CASE(
 }
 
 /// <summary>
+/// A line of MCO's room by a player whose name the chat's letters have nothing of comes with no name before its ": " (from
+/// this game's list, and from an earlier version's host): what they say is a player's words, left as they are, not a notice of
+/// the game's whose names are starred.
+/// </summary>
+TEST_CASE(
+    "network: a player of MechCommander Online's whose name the chat can't write is Player, what they say as they "
+    "said it")
+{
+    const std::string said = std::format("{} is here", MCRefusedNames::Slurs(1).front());
+    MCLogChat chat;
+
+    // Chinese, two words of it, and Cyrillic.
+    for (const std::string_view name :
+         {"\xe6\x9d\x8e", "\xe6\x9d\x8e \xe9\x9b\xb7", "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd"})
+    {
+        const MCTest::Scope scope(name);
+        chat.AddMcoLine(MCChatView::AsChatBytes(std::format("{}: {}", name, said)));
+        const MCChatView::MCLine line = MCChatView::ReadLine(chat.Lines.back());
+        CHECK(!line.Game);
+        CHECK_EQ(line.Name, std::string("Player"));
+        CHECK_EQ(line.Text, said);
+        CHECK_EQ(MCChatView::ClassicBytes(chat.Lines.back()), std::format("Player: {}", said));
+    }
+
+    // MCO's own line about one is still the game's.
+    chat.AddMcoLine(MCChatView::AsChatBytes("\xe6\x9d\x8e joined."));
+    CHECK(MCChatView::ReadLine(chat.Lines.back()).Game);
+}
+
+/// <summary>
 /// Two guests whose games send offensive names join this game's LAN room: each is PLAYER and its number in both looks'
 /// room, its chat, REMOVE's question and the lines other games send about it; no message this game sends holds either
 /// name; and a rematch keeps each one's place, finding it back under the name it joins with again. ANN, whose name is

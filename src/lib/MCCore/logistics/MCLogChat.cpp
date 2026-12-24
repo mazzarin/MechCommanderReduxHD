@@ -11,6 +11,8 @@ namespace
 {
     /// <summary>Between a name and its text in a line of MCO's room, as MCMcoSeats words it ("Clanner: text").</summary>
     constexpr std::string_view McoNameEnd = ": ";
+    /// <summary>The sayer of a line whose name the chat's bytes have nothing of (Chinese letters).</summary>
+    constexpr std::string_view UnwrittenName = "Player";
 
     /// <summary>The text formatter's code character (MCSmuti), and what it draws one for.</summary>
     constexpr char Code = '%';
@@ -121,15 +123,17 @@ auto MCLogChat::AddMcoLine(std::string_view line) -> void
     const std::string plain = AsTyped(line);
     const size_t nameEnd = plain.find(McoNameEnd);
 
-    if (nameEnd == 0 || nameEnd == plain.npos || nameEnd + McoNameEnd.size() >= plain.size())
+    if (nameEnd == plain.npos || nameEnd + McoNameEnd.size() >= plain.size())
     {
         AddLine(NameStarred(plain));
         return;
     }
 
-    // Port-only (Redux HD): the sayer's name checked: an earlier version's host sends MCO's as it had it.
+    // Port-only (Redux HD): the sayer's name checked: an earlier version's host sends MCO's as it had it. One the chat's
+    // bytes have nothing of, or only its spaces, is a player's all the same: their words aren't a notice's, to be starred.
     const std::string said = MCChatView::AsUtf8(std::string_view(plain).substr(0, nameEnd));
-    std::string sayer = MCNameFilter::PlayerName(said);
+    std::string sayer =
+        said.find_first_not_of(' ') == said.npos ? std::string(UnwrittenName) : MCNameFilter::PlayerName(said);
     std::string text = sayer == said ? plain : sayer + plain.substr(nameEnd);
     Append(HistoryLine{.Text = std::move(text), .Sender = std::move(sayer), .FromMco = true});
 }
