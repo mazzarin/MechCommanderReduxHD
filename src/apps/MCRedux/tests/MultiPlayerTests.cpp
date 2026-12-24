@@ -1466,14 +1466,32 @@ namespace
         }
 
         /// <summary>
+        /// <paramref name="order"/> queued behind the 'Mech's others (a shift-click), as the host's game takes a guest's:
+        /// on the guest's own queue till told.
+        /// </summary>
+        void Queue(MCTacticalOrder order)
+        {
+            REQUIRE_EQ(Pilot->NextTacOrderId, LastId + 1);
+            REQUIRE(Guest->QueuedOrders.Push({.Id = ++LastId, .Point = order.GetWayPoint(0)}));
+            MCGameContext::Current().SetMultiPlayer(Game);
+            Mech->HandleTacticalOrder(order, 1, 1);
+            MCGameContext::Current().SetMultiPlayer(nullptr);
+        }
+
+        /// <summary>
         /// A player's order of <paramref name="code"/> to the first open ground <paramref name="metres"/> away that the
         /// 'Mech can walk to, round the compass.
         /// </summary>
         MCTacticalOrder To(MCTacticalOrderCode code, float metres) const
         {
+            return To(code, metres, Mech->GetPosition());
+        }
+
+        /// <summary>The same, that far from <paramref name="from"/>.</summary>
+        static MCTacticalOrder To(MCTacticalOrderCode code, float metres, const MCVector3D& from)
+        {
             constexpr int32_t FullTurn = 360;
             constexpr int32_t TurnStep = 5;
-            const MCVector3D from = Mech->GetPosition();
             MCVector3D goal = from;
             bool open = false;
 
@@ -1593,6 +1611,75 @@ TEST_CASE_ISOLATED("game: a player's order over before the host tells of it stil
     CHECK_EQ(host.Updates.front().Order, host.LastId);
     CHECK_EQ(host.Updates.back().Order, 0);
     CHECK(host.Guest->QueuedOrders.Empty());
+}
+
+/// <summary>
+/// Port fix (Redux HD): a jump a guest queues at the end of a long walk is made there, its reach judged where it starts
+/// from, as in single player; one out of reach from there is refused as it starts, and told, so the guest's marker goes.
+/// Red before: the host judged it as it came, from where the 'Mech stood then, dropped it, and the marker stayed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a jump a guest queues at the end of a long walk is made there, or refused there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float MostSeconds = 240.0f;
+    constexpr float WithinReach = 0.5f;
+    constexpr float PastReach = 2.0f;
+    MCToldOrders host(MatchUpdateSeconds);
+    const int32_t side = HomeTeam()->Alignment;
+
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+    {
+        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+            mover != nullptr && mover->GetAlignment() != side)
+        {
+            mover->SetAwake(0);
+        }
+    }
+
+    const auto reach = static_cast<float>(host.Mech->JumpReachMeters());
+
+    for (const bool within : {true, false})
+    {
+        MCTest::Scope scope(within ? "within its reach from there" : "out of its reach from there");
+        // Far enough for the jump's end to be out of reach by the host's old look, whichever way it goes.
+        const float walkMetres = host.Mech->GetJumpRange() + PastReach * reach;
+        const MCTacticalOrder walk = host.To(MCTacticalOrderCode::MoveToPoint, walkMetres);
+        const MCTacticalOrder jump = MCToldOrders::To(MCTacticalOrderCode::JumpToPoint,
+                                                      (within ? WithinReach : PastReach) * reach, walk.GetWayPoint(0));
+        host.Queue(walk);
+        host.Queue(jump);
+        const int32_t jumpId = host.LastId;
+        bool jumped = false;
+
+        for (const float from = ScenarioTime;
+             ScenarioTime < from + MostSeconds &&
+             !std::ranges::contains(host.Updates, jumpId, &MCToldOrders::MCUpdate::Order);)
+        {
+            host.Frame(MCBusyBattle::TurnSeconds);
+            jumped = jumped || host.Mech->GetStatusChunk().JumpOrder != 0;
+        }
+
+        MCVector3D walked = walk.GetWayPoint(0);
+        std::cout << std::format("  {:.0f} m walked for, {:.0f} m from its end as the jump is told\n", walkMetres,
+                                 host.Mech->DistanceFrom(walked));
+        CHECK(std::ranges::contains(host.Updates, jumpId, &MCToldOrders::MCUpdate::Order));
+        CHECK_EQ(jumped, within);
+
+        // The jump over: nothing left of either on the guest's map.
+        for (const float from = ScenarioTime; ScenarioTime < from + MostSeconds && host.Pilot->CurTacOrder.Id != 0;)
+        {
+            host.Frame(MCBusyBattle::TurnSeconds);
+        }
+
+        host.Frame(MCBusyBattle::TurnSeconds);
+        host.Frame(MatchUpdateSeconds);
+        CHECK(host.Guest->QueuedOrders.Empty());
+        host.Updates.clear();
+    }
 }
 
 /// <summary>

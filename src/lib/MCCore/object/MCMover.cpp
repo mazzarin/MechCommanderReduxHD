@@ -743,7 +743,10 @@ auto MCMover::HandleTacticalOrder(MCTacticalOrder tacOrder, int32_t priority, in
             const float jumpRange = GetJumpRange();
             MCVector3D jumpGoal = tacOrder.GetWayPoint(0);
 
-            if (jumpRange < DistanceFrom(jumpGoal))
+            // Port fix (Redux HD): a queued jump's reach is judged where it starts from, as it starts
+            // (RefuseJumpOutOfReach), as single player's is. A guest's was judged here, from where the 'Mech was as the
+            // host heard of it: one queued at the end of a long walk was lost, its marker left on the guest's map.
+            if (queuePlayerOrder == 0 && jumpRange < DistanceFrom(jumpGoal))
             {
                 canJumpThere = 0;
             }

@@ -886,6 +886,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
   longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
+- **Redux HD.** A jump you queue at the end of a long walk in another player's match is made once the 'Mech gets there.
+  In 0.9.4, the host measured it from where the 'Mech stood as you gave the order: too far from there, it was never made,
+  and its marker stayed on your map.
 
 ### Graphics and Text
 
