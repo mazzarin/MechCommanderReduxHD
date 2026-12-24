@@ -750,6 +750,17 @@ auto TranslateGuiMessage(uint32_t message, uint32_t wParam, int32_t lParam) -> i
             event.ShiftKey = low & MK_SHIFT;
             break;
         }
+        case WM_MBUTTONUP:
+        {
+            // Port-only (Redux HD): the wheel held down on CHAT's lines lets go of the mouse here, before the frame's
+            // clicks and turns of the wheel are looked at.
+            if (const auto chat = std::dynamic_pointer_cast<MCGuiChatWindow>(GuiSystem().GrabbedObject());
+                chat != nullptr)
+            {
+                chat->FollowPressedWheel();
+            }
+            break;
+        }
         case WM_MOUSEWHEEL:
         {
             MouseWheel(static_cast<int16_t>(wParam >> 16), cursor);
@@ -1125,6 +1136,9 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
                     TacticalInterface()->ReleaseHeldKeys();
                 }
 
+                // A press the game hasn't looked at yet too (one slow frame saw it and the loss): DropPress leaves a
+                // strike aimed, which that press would call.
+                MCInput::LetGoOfMouse();
                 DropPress();
             }
 

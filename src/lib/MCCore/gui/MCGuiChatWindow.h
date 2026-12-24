@@ -118,6 +118,13 @@ public:
     /// <summary>Port-only (Redux HD): the newest lines shown, and followed as more come.</summary>
     void ShowNewest();
 
+    /// <summary>
+    /// Port-only (Redux HD): the wheel pressed over the lines and the mouse moved away scrolls them until it's let go, as
+    /// CLASSIC's lists in the menus (ui/MCRmlDrawnScroll.h); each frame's, and at once as the wheel comes up. It holds
+    /// the mouse meanwhile, as a finger's drag does: the battle under it takes no click and no turn of the wheel.
+    /// </summary>
+    void FollowPressedWheel();
+
     /// <summary>The entry line under the incoming lines.</summary>
     MCGuiHandle<MCGuiChatInput> ChatInput;
 
@@ -144,12 +151,6 @@ public:
 private:
     /// <summary>The lines on show (<see cref="_Shown"/>) and where the first starts, from how far back it's scrolled.</summary>
     void PlaceLines();
-    /// <summary>
-    /// Port-only (Redux HD): the wheel pressed over the lines and the mouse moved away scrolls them until it's let go, as
-    /// CLASSIC's lists in the menus (ui/MCRmlDrawnScroll.h); each frame's. It holds the mouse meanwhile, as a finger's
-    /// drag does: the battle under it takes no click and no turn of the wheel.
-    /// </summary>
-    void FollowPressedWheel();
     /// <summary>The wheel's hold on the lines over, if they have it.</summary>
     void EndPressedWheel();
 

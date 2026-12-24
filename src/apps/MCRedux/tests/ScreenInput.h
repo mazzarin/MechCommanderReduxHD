@@ -63,8 +63,10 @@ namespace MCScreenInput
     /// </summary>
     void RealButton(bool down);
 
-    /// <summary>Sends that button event alone, without a frame (several in one slow frame).</summary>
-    void SendButton(bool down);
+    /// <summary>
+    /// Sends that button event alone, <paramref name="button"/>'s (SDL's), without a frame (several in one slow frame).
+    /// </summary>
+    void SendButton(bool down, uint8_t button = SDL_BUTTON_LEFT);
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 8): the mouse moved to (<paramref name="x"/>, <paramref name="y"/>) in the
