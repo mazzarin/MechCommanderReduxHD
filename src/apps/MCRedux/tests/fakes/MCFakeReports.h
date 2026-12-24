@@ -37,6 +37,12 @@ namespace MCReportsTest
         int32_t PowerReads = 0;
         /// <summary>The time the computer has been awake: it moves only as a test moves it.</summary>
         std::chrono::nanoseconds Awake{};
+        /// <summary>How often a frame's clocks were read: the time awake, and the processor time.</summary>
+        int32_t ClockReads = 0;
+        /// <summary>The processor time used so far: none said, but as a test says it.</summary>
+        MCTelemetry::MCProcessorTimes Used;
+        /// <summary>The primary display's graphics adapter (empty: the system isn't asked).</summary>
+        std::string Adapter;
     };
 
     class MCFakeBackend final : public MCTelemetry::MCBackend
@@ -72,7 +78,19 @@ namespace MCReportsTest
 
         int64_t Now() override { return _Log->Now; }
 
-        std::chrono::nanoseconds Awake() override { return _Log->Awake; }
+        std::chrono::nanoseconds Awake() override
+        {
+            _Log->ClockReads++;
+            return _Log->Awake;
+        }
+
+        MCTelemetry::MCProcessorTimes ProcessorTimes() override
+        {
+            _Log->ClockReads++;
+            return _Log->Used;
+        }
+
+        std::string Adapter() override { return _Log->Adapter; }
 
         void Request(std::string path, std::string body, std::function<void(int32_t, std::string)> done) override
         {

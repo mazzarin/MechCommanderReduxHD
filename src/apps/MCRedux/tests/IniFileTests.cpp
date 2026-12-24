@@ -7,6 +7,9 @@
 #include "main/MCGameContext.h"
 #include "platform/MCUtf8Path.h"
 
+#include <array>
+#include <fstream>
+
 namespace
 {
     /// <summary>A scratch path outside the game install.</summary>
@@ -23,6 +26,61 @@ namespace
         MCFitIniFile File;
         int32_t Result = 0;
     };
+}
+
+/// <summary>
+/// Port-only (Redux HD): an array longer than the reader's longest line (the reports' histogram of frame times) reads back
+/// whole, wherever its lines are cut: on one line, the byte after each cut was lost (OB-135), and mostly the array with it.
+/// </summary>
+TEST_CASE("inifile: an array too long for a line reads back whole")
+{
+    constexpr size_t LongestLine = 0xfe;
+    const std::string path = ScratchPath("mc_inifile_long_array_test.fit");
+    const std::array<std::string_view, 3> names{"A", "Some", "Histogram"};
+    std::vector<int32_t> values(501);
+
+    for (size_t i = 0; i < values.size(); i++)
+    {
+        values[i] = i % 7 == 0 ? static_cast<int32_t>(i * i * 100) : 0;
+    }
+
+    {
+        MCFitIniFile out;
+        REQUIRE_EQ(out.Create(path), 0);
+        out.WriteBlock("Arrays");
+
+        for (const std::string_view name : names)
+        {
+            CHECK(out.WriteIdLongArray(name, values) > 0);
+        }
+
+        out.WriteIdLong("After", 5);
+    }
+
+    MCFitIniFile in;
+    REQUIRE_EQ(in.Open(path), 0);
+    REQUIRE_EQ(in.SeekBlock("Arrays"), 0);
+
+    for (const std::string_view name : names)
+    {
+        const MCTest::Scope scope(std::string{name});
+        const MCFitResult<std::vector<int32_t>> read = in.ReadArray<int32_t>(name);
+        REQUIRE(read.has_value());
+        CHECK(*read == values);
+    }
+
+    CHECK_EQ(in.Read<int32_t>("After").value_or(0), 5);
+    in.Close();
+    std::ifstream file(MCFileSystem::FromUtf8(path), std::ios::binary);
+    size_t lines = 0;
+
+    for (std::string line; std::getline(file, line); lines++)
+    {
+        // Its line feed is taken off by getline, its carriage return isn't.
+        CHECK(line.size() <= LongestLine + 1);
+    }
+
+    CHECK(lines > names.size());
 }
 
 TEST_CASE("inifile: a written FIT file reads back")

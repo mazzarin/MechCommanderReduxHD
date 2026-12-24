@@ -61,12 +61,13 @@ uint32_t MCScreenWaits::Run(const Wait& wait, uint64_t nowNs)
 
     while (!_Paused && _Due > 0)
     {
-        if (!wait(WaitLongest))
+        if (const MCEnd end = wait(WaitLongest); end != MCEnd::Came)
         {
             // Out of step, or the screen takes no frames: drained before anything more is waited for.
             _Due = 0;
             _Paused = true;
             _RetryNs = nowNs;
+            _Timeouts += end == MCEnd::TimedOut ? 1 : 0;
             break;
         }
 
@@ -95,7 +96,7 @@ uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
 
     while (came < DrainMost && !emptied)
     {
-        emptied = !wait(longest);
+        emptied = wait(longest) != MCEnd::Came;
 
         if (!emptied)
         {
@@ -342,8 +343,8 @@ namespace
                                                                  SDL_PROP_RENDERER_D3D11_DEVICE_POINTER, nullptr));
     }
 
-    /// <summary>One wait on the waitable, at most <paramref name="longest"/>: whether it came.</summary>
-    bool WaitFor(HANDLE waitable, std::chrono::milliseconds longest)
+    /// <summary>One wait on the waitable, at most <paramref name="longest"/>.</summary>
+    MCScreenWaits::MCEnd WaitFor(HANDLE waitable, std::chrono::milliseconds longest)
     {
         const DWORD result = WaitForSingleObjectEx(waitable, static_cast<DWORD>(longest.count()), FALSE);
 
@@ -355,7 +356,9 @@ namespace
                 static_cast<unsigned long>(GetLastError()));
         }
 
-        return result == WAIT_OBJECT_0;
+        return result == WAIT_OBJECT_0  ? MCScreenWaits::MCEnd::Came
+               : result == WAIT_TIMEOUT ? MCScreenWaits::MCEnd::TimedOut
+                                        : MCScreenWaits::MCEnd::Failed;
     }
 }
 
@@ -614,6 +617,11 @@ bool MCSdlDirect3D::WaitForScreen()
     return !drain && came > 0 && !state.Waits.Paused();
 }
 
+std::optional<uint32_t> MCSdlDirect3D::TakeTimeouts()
+{
+    return _State->Waitable != nullptr ? std::optional(_State->Waits.TakeTimeouts()) : std::nullopt;
+}
+
 void MCSdlDirect3D::Presented()
 {
     State& state = *_State;
@@ -677,6 +685,11 @@ bool MCSdlDirect3D::ScreenDue()
 bool MCSdlDirect3D::WaitForScreen()
 {
     return false;
+}
+
+std::optional<uint32_t> MCSdlDirect3D::TakeTimeouts()
+{
+    return std::nullopt;
 }
 
 void MCSdlDirect3D::Presented()

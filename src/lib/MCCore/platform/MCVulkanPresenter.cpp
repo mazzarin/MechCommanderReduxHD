@@ -2342,7 +2342,7 @@ std::expected<void, std::string> MCVulkanPresenter::ShowFrame(SDL_GPUCommandBuff
     // sliding away, where a wait for one lasts a second.
     const bool reaches = _Pacing.Reaches(*_Window);
 
-    if (MCFrameLog::Scope part("present.acquire"); true)
+    if (MCFrameLog::ShowScope part("present.acquire"); true)
     {
         // How long the image (and the frames held on the GPU) kept the frame waiting.
         const uint64_t waitStart = SDL_GetPerformanceCounter();
@@ -2427,7 +2427,7 @@ std::expected<void, std::string> MCVulkanPresenter::ShowFrame(SDL_GPUCommandBuff
 
     std::expected<void, std::string> submitted;
 
-    if (MCFrameLog::Scope part("present.submit"); _ThirdImage)
+    if (MCFrameLog::ShowScope part("present.submit"); _ThirdImage)
     {
         // Its fence, for a later frame to wait on (HoldFramesOnGpu): the next with three images, the one after with two.
         // The work submitted before it is done too.

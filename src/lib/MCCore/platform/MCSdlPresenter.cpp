@@ -174,10 +174,7 @@ void MCSdlPresenter::ShowBeforeInput()
     }
 
     const uint64_t startNs = SDL_GetTicksNS();
-    {
-        MCFrameLog::Scope part("screen.wait");
-        NoteTaken(_Direct3D->WaitForScreen());
-    }
+    WaitForScreen();
 
     // The screen's hold, as a wait for an image is (MCScreenPacing), and not the frame's work (MCFrameQueuePacing).
     const uint64_t waitNs = SDL_GetTicksNS() - startNs;
@@ -340,7 +337,13 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     if (!uploaded && _Direct3D->DeviceGone())
     {
         SDL_Log("MCSdlPresenter: %s; the graphics device is gone, SDL makes another", uploaded.error().c_str());
-        SDL_RenderPresent(_Renderer.get());
+        part.reset();
+        {
+            const MCFrameLog::ShowScope show("present.show");
+            SDL_RenderPresent(_Renderer.get());
+        }
+
+        part.emplace("present.frame");
         uploaded = Upload(frame);
     }
 
@@ -404,23 +407,20 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     PaceQueue();
+    part.reset();
 
     // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
     // would have before the input (ShowBeforeInput); counted in the screen's hold below.
     if (_Direct3D->ScreenDue())
     {
-        part.emplace("screen.wait");
-        NoteTaken(_Direct3D->WaitForScreen());
+        WaitForScreen();
     }
 
-    part.emplace("present.show");
-
-    if (!SDL_RenderPresent(_Renderer.get()))
+    if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
 
-    part.reset();
     _ShownEndNs = SDL_GetTicksNS();
     _Direct3D->Presented();
 
@@ -625,6 +625,17 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
     _OverlayStale.clear();
     _OverlayWhole = false;
     return {};
+}
+
+void MCSdlPresenter::WaitForScreen()
+{
+    MCFrameLog::ShowScope part("screen.wait");
+    NoteTaken(_Direct3D->WaitForScreen());
+
+    if (const std::optional<uint32_t> timeouts = _Direct3D->TakeTimeouts(); timeouts.has_value())
+    {
+        MCFrameLog::NoteScreenWaits(*timeouts);
+    }
 }
 
 void MCSdlPresenter::NoteTaken(bool took)

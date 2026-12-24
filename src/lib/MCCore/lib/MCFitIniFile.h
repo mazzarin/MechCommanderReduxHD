@@ -228,7 +228,7 @@ public:
     int32_t WriteIdString(std::string_view varName, std::string_view text);
     /// <summary>Writes <c>us[n] varName=v1,v2,...,</c>.</summary>
     int32_t WriteIdUShortArray(std::string_view varName, std::span<const uint16_t> values);
-    /// <summary>Writes <c>l[n] varName=v1,v2,...,</c>.</summary>
+    /// <summary>Writes <c>l[n] varName=v1,v2,...,</c>, over as many lines as its elements need.</summary>
     int32_t WriteIdLongArray(std::string_view varName, std::span<const int32_t> values);
     /// <summary>Writes <c>f[n] varName=v1, v2, ...,</c> with two decimals.</summary>
     int32_t WriteIdFloatArray(std::string_view varName, std::span<const float> values);

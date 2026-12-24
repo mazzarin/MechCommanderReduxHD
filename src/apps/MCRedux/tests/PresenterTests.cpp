@@ -27,6 +27,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameComposer.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRegisteredBlock.h"
@@ -42,7 +43,9 @@
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
+#include <atomic>
 #include <random>
+#include <thread>
 #include <vector>
 
 namespace
@@ -155,6 +158,49 @@ namespace
         }
 
         CHECK_EQ(different, 0);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): with no frame log open, the frames' wait to be shown is timed for the reports' freezes
+    /// (MCFrameLog::ShowScope), on the game's thread alone: by a clock that moves on each time it's read.
+    /// </summary>
+    void CheckShowWait(MCDisplay& display)
+    {
+        constexpr int32_t Frames = 3;
+        const std::thread::id game = std::this_thread::get_id();
+        std::atomic<uint64_t> ticks = 0;
+        std::atomic<bool> readElsewhere = false;
+        CHECK(!MCFrameLog::Enabled());
+        MCFrameLog::SetClockForTests(
+            [game, &ticks, &readElsewhere]
+            {
+                if (std::this_thread::get_id() != game)
+                {
+                    readElsewhere = true;
+                }
+
+                return ++ticks;
+            });
+
+        // Timed while it's asked, and no clock read while it isn't.
+        for (const bool timed : {true, false})
+        {
+            MCFrameLog::TimeWaits(timed);
+
+            for (int32_t frame = 0; frame < Frames; frame++)
+            {
+                MCTestGame::RunFrame(1.0f / 15.0f);
+                MCFrameLog::TakeWaits();
+                const uint64_t before = ticks;
+                CHECK(display.Present().has_value());
+                display.ShowPresented();
+                CHECK_EQ(ticks > before, timed);
+                CHECK_EQ(MCFrameLog::TakeWaits().ShowMilliseconds > 0.0, timed);
+            }
+        }
+
+        MCFrameLog::SetClockForTests(nullptr);
+        CHECK(!readElsewhere);
     }
 
     /// <summary>
@@ -1028,12 +1074,13 @@ namespace
     using Ms = std::chrono::milliseconds;
 
     /// <summary>
-    /// A waitable for MCScreenWaits' counting test: <see cref="Counts"/> waits come, then each times out; every wait's
-    /// longest kept.
+    /// A waitable for MCScreenWaits' counting test: <see cref="Counts"/> waits come, then each times out, or ends as
+    /// <see cref="After"/> says; every wait's longest kept.
     /// </summary>
     struct ScriptedWaitable
     {
         uint32_t Counts = 0;
+        MCScreenWaits::MCEnd After = MCScreenWaits::MCEnd::TimedOut;
         std::vector<Ms> Asked;
 
         MCScreenWaits::Wait Wait()
@@ -1044,14 +1091,33 @@ namespace
 
                 if (Counts == 0)
                 {
-                    return false;
+                    return After;
                 }
 
                 --Counts;
-                return true;
+                return MCScreenWaits::MCEnd::Came;
             };
         }
     };
+}
+
+/// <summary>
+/// Port-only (Redux HD): a wait the system failed pauses the waits as one that timed out does, and the reports don't take
+/// it for one: it didn't last the 100 ms.
+/// </summary>
+TEST_CASE("presenter: a wait for the screen that fails pauses the waits, and isn't counted as timed out")
+{
+    constexpr uint64_t Now = MCScreenWaits::RetryEvery;
+
+    for (const MCScreenWaits::MCEnd end : {MCScreenWaits::MCEnd::Failed, MCScreenWaits::MCEnd::TimedOut})
+    {
+        MCScreenWaits waits;
+        ScriptedWaitable waitable{.After = end};
+        waits.Begin();
+        CHECK_EQ(waits.WaitForScreen(waitable.Wait(), 1, Now), 0u);
+        CHECK(waits.Paused());
+        CHECK_EQ(waits.TakeTimeouts(), end == MCScreenWaits::MCEnd::TimedOut ? 1u : 0u);
+    }
 }
 
 /// <summary>
@@ -1092,11 +1158,14 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     waits.Lowered(1);
     CHECK_EQ(waitFor(5, 1), 2u);
     CHECK_EQ(waits.Due(), 0);
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
 
     // A time-out pauses the waits, nothing more due: none run, a drain due at once.
     waits.Presented();
     waits.Presented();
     CHECK_EQ(waitFor(0, 2), 0u);
+    CHECK_EQ(waits.TakeTimeouts(), 1u);
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
     CHECK_EQ(waitable.Asked.size(), 1u);
     CHECK(waits.Paused());
     CHECK_EQ(waits.Due(), 0);
@@ -1108,6 +1177,8 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     CHECK(waitable.Asked == std::vector<Ms>(4, MCScreenWaits::DrainWait));
     CHECK(!waits.Paused());
     CHECK_EQ(waits.Due(), -1);
+    // The wait that ended the drain isn't one for a frame.
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
     waits.Presented();
     CHECK(!waits.WaitDue(now));
     waits.Presented();
@@ -1258,7 +1329,10 @@ TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its
     {
         if (waits.WaitDue(now))
         {
-            waits.WaitForScreen([&screen](Ms longest) { return screen.Wait(longest); }, screen.Latency, now);
+            waits.WaitForScreen(
+                [&screen](Ms longest)
+                { return screen.Wait(longest) ? MCScreenWaits::MCEnd::Came : MCScreenWaits::MCEnd::TimedOut; },
+                screen.Latency, now);
         }
     };
 
@@ -2520,6 +2594,7 @@ TEST_CASE_ISOLATED("game: the software renderer shows the CPU's composite")
     CheckReadFrame(*display);
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+    CheckShowWait(*display);
 }
 
 /// <summary>
@@ -2659,6 +2734,7 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer presents and maps the mouse")
     // The GPU's surfaces hold colours already resolved through the palette, so this is the fade the palette can't do.
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+    CheckShowWait(*display);
 }
 
 /// <summary>

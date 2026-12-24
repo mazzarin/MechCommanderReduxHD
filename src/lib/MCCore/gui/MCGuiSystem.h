@@ -106,10 +106,17 @@ public:
     void Run();
     /// <summary>
     /// Port fix (Redux HD, H010): one frame's messages (<see cref="MCInput::PumpMessages"/>), a multiplayer game's network
-    /// kept going while the system holds the window (<see cref="MCMission::TendNetwork"/>).
+    /// kept going while the system holds the window (<see cref="MCMission::TendNetwork"/>). A frame it was held in isn't
+    /// play for the reports: a title bar held for 15 s would be a freeze of 15 s.
     /// </summary>
     /// <returns>False once the game should quit.</returns>
     bool PumpMessages();
+    /// <summary>
+    /// Port-only (Redux HD): the reports' part of a frame, as one starts (MCTelemetry::Frame): the frame before it is
+    /// measured, unless the player couldn't see it (the window minimized or covered) or the battle stood still (paused,
+    /// or a match behind its loading screen or waiting for its host's start).
+    /// </summary>
+    void ReportFrame();
     /// <summary>Runs the frame callbacks (the ones there when the frame starts; one removed meanwhile is skipped).</summary>
     /// <param name="includeAdded">Also runs the ones added while they run, as the tests' frame step always has.</param>
     void RunFrameCallbacks(bool includeAdded = false);

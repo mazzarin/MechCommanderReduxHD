@@ -4,6 +4,7 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCFakeReports.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiPort.h"
@@ -665,6 +666,65 @@ TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system 
     CHECK(heardInHold);
     CHECK(!actedInHold);
     CHECK(manager.GetPlayer(annId) == nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the reports' freezes are the game's, not the player's hold of the window: Windows keeps the game
+/// inside the pump for as long as its title bar, an edge or its menu is held. The next frame is measured again.
+/// </summary>
+TEST_CASE_ISOLATED("game: the reports count no freeze for a frame the system held the window in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Frames = 13000;
+    constexpr std::chrono::milliseconds Steady{10};
+    constexpr std::chrono::seconds Hold{15};
+    const MCTestGame::KeepPrefs prefs;
+    MCReportsTest::MCFakeReports reports;
+    REQUIRE(MCTestGame::StartLogistics());
+    StartReporting(reports);
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+
+    for (int32_t frame = 0; frame < Frames; frame++)
+    {
+        MCTelemetry::Frame(static_cast<double>(Steady.count()));
+    }
+
+    // A frame of the game's loop: the pump, then the rest of it.
+    const auto frame = [&reports](std::chrono::milliseconds rest)
+    {
+        MCTelemetry::Frame();
+        GuiSystem().PumpMessages();
+        reports.Log->Awake += rest;
+    };
+
+    MCInput::SetWindowProc(
+        [&](uint32_t message, uint32_t wParam, int32_t lParam)
+        {
+            if (message != WM_CLOSE)
+            {
+                return WindowProc(message, wParam, lParam);
+            }
+
+            PushExposed(FromHeldLoop);
+            reports.Log->Awake += Hold;
+            return 1;
+        });
+    frame(Steady);
+    PushHold();
+    frame(Steady);
+    frame(Steady);
+    MCInput::SetWindowProc(WindowProc);
+    // As long a frame with the window not held is one.
+    frame(std::chrono::milliseconds(150));
+    MCTelemetry::Frame();
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(reports.Log->Requests[0].second.contains(R"("worst":150.00,"over33":1,"over100":1,"freezes":{"ms":150.00,)"));
 }
 
 TEST_CASE("input: a posted WM_CLOSE destroys the window and quits, as DefWindowProc did")

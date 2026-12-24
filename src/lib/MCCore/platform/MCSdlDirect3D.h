@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 struct SDL_Renderer;
 
@@ -26,8 +27,16 @@ struct SDL_Renderer;
 class MCScreenWaits
 {
 public:
-    /// <summary>One wait on the waitable, at most <c>longest</c>: whether it came.</summary>
-    using Wait = std::function<bool(std::chrono::milliseconds longest)>;
+    /// <summary>How a wait on the waitable ended: one that failed is paused for as one timed out, but isn't counted as one.</summary>
+    enum class MCEnd : uint8_t
+    {
+        Came,
+        TimedOut,
+        Failed,
+    };
+
+    /// <summary>One wait on the waitable, at most <c>longest</c>.</summary>
+    using Wait = std::function<MCEnd(std::chrono::milliseconds longest)>;
 
     /// <summary>A new swap chain's waitable: its count the latency, no frame queued; a wait due before its first frame.</summary>
     void Begin();
@@ -58,6 +67,11 @@ public:
     bool Paused() const { return _Paused; }
     /// <summary>Whether a drain is due at <paramref name="nowNs"/>.</summary>
     bool DrainDue(uint64_t nowNs) const { return _Paused && nowNs >= _RetryNs; }
+    /// <summary>
+    /// The waits for a frame that timed out since this was last asked (Redux HD: for the reports' freezes): not a
+    /// drain's last wait, which ends it by timing out.
+    /// </summary>
+    uint32_t TakeTimeouts() { return std::exchange(_Timeouts, 0); }
 
     /// <summary>The longest one wait for the screen lasts (a frame leaves the queue within a refresh or two).</summary>
     static constexpr std::chrono::milliseconds WaitLongest{100};
@@ -80,6 +94,8 @@ private:
     uint32_t _RaisedCounts = 0;
     /// <summary>When a paused waitable is next drained (SDL_GetTicksNS).</summary>
     uint64_t _RetryNs = 0;
+    /// <summary>The waits that timed out since last taken (<see cref="TakeTimeouts"/>).</summary>
+    uint32_t _Timeouts = 0;
 };
 
 /// <summary>
@@ -129,6 +145,12 @@ public:
     /// buffer from letting frames queue ahead of the screen, so the input is no older when its frame is shown.
     /// </summary>
     bool WaitForScreen();
+
+    /// <summary>
+    /// The waits for the screen that timed out since this was last asked (<see cref="MCScreenWaits::TakeTimeouts"/>);
+    /// none without a waitable to wait on (another of SDL's renderers, a swap chain made without one).
+    /// </summary>
+    std::optional<uint32_t> TakeTimeouts();
 
     /// <summary>A frame was handed to the screen just now.</summary>
     void Presented();
