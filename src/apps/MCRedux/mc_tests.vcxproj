@@ -845,6 +845,12 @@
     <CopyFileToFolders Include="..\..\res\ui\fonts\SairaSemiCondensed-SemiBold.ttf">
       <DestinationFolders>$(OutDir)ui\fonts</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\main_menu_campaigns.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\main_menu_solo.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
